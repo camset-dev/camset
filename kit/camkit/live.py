@@ -220,15 +220,21 @@ def reader_label(path, timeout: float = READER_TIMEOUT) -> tuple[str, str]:
 def _may_open_matches(text: str, safe_may: list, values=None, labels=None) -> bool:
     """Whether `text` matches a non-refused name in `safe_may`: exact label, or label + valid/safe value tail,
     without stripping real 2-letter prefixes ('IP', 'AF', 'PW', 'IR') from `may_open`."""
+    raw = safety.fold(text).strip()
     forms = [safety._plain_label(text)]
     if not safety._two_letter_prefix(text):
-        cleaned = safety.clean_label(safety.fold(text))
+        cleaned = safety.clean_label(raw)
         if cleaned and cleaned not in forms:
             forms.append(cleaned)
+    if re.match(r"^[^a-z\s](?=[A-Z][a-z])", raw):
+        glued = safety._plain_label(raw[1:])
+        if glued and glued not in forms:
+            forms.append(glued)
     forms = [f for f in forms if f]
     if not forms:
         return False
     vals = values if isinstance(values, dict) else {}
+    plain_text = safety.plain(text)
     for m in safe_may:
         name = safety._plain_label(m)
         if not name:
@@ -249,7 +255,8 @@ def _may_open_matches(text: str, safe_may: list, values=None, labels=None) -> bo
                     return True
                 continue
             if safety.unknown_tail(rest) and not safety._action_value(rest) \
-                    and (labels is None or not safety.other_label(r, labels, {name}, m)):
+                    and (labels is None or (not safety.other_label(r, labels, {name}, m)
+                                            and not safety.other_label(plain_text, labels, {name}, m))):
                 return True
     return False
 

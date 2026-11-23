@@ -2465,3 +2465,7 @@ def test_open_refused_blocks_never_lifted_and_substring_may_open_bypasses():
     assert live.open_refused("Anti-Dust Function", {"Anti-Dust"})
     assert live.open_refused("Pre\u2011AF  Off", {"Pre-AF"}) == ""
     assert live.open_refused("Audio Signal Volume  3", {"Audio Signal Volume"}) == ""
+    assert live.open_refused("QEnlarge Image", {"Enlarge Image"}) == ""
+    assert live.open_refused("QEnlarge Image", {"Image"})
+    assert live.open_refused("QEnlarge Image", {"Enlarge Imagery"})
+    assert live.open_refused("QEnlarge Image Reset", {"Enlarge Image"})

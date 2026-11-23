@@ -1090,6 +1090,19 @@ def test_classify_rejects_synthetic_battery_less_playback_and_shooting_frames():
     bright_help[y0:y1, x1 - 1:x1 + 1] = 150
     assert screen.classify(screen.features(bright_help)) == "unknown"
 
+    bright_popup = np.full((480, 640, 3), 160, np.uint8)
+    popup_f = screen.features(bright_popup)
+    assert popup_f["radios"] > 0 and popup_f["popup_frame"] < 0.8
+    assert screen.classify(popup_f) == "unknown"
+
+    group_col_menu = np.zeros((480, 640, 3), np.uint8)
+    group_col_menu[45:425, 0:640] = (30, 30, 30)
+    for y in range(60, 360, 60):
+        group_col_menu[y:y + 30, 8:42] = (180, 120, 40)
+    gf = screen.features(group_col_menu)
+    assert gf["menu_bar_rows"] == 0 and gf["icon_tabs"] >= 3
+    assert screen.classify(gf) == "menu"
+
 
 def test_a_panels_consent_answers_no_other_screen_nor_key(tmp_path, monkeypatch):
     """On a notice the panel's consent lifts nothing (the notice's own judgement stands); the trash button on the panel

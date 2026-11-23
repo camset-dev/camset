@@ -523,14 +523,14 @@ def test_a_slider_over_a_picture_reads_as_a_slider_with_its_marker_at_every_leve
 
 
 @pytest.mark.parametrize("band, trees, rules", [
-    (1.0, True, "unknown"), (0.5, True, "slider"), (1.0, False, "notice")], ids=["untouched", "half", "evenly-lit"])
+    (1.0, True, "unknown"), (0.5, True, "slider"), (1.0, False, "unknown")], ids=["untouched", "half", "evenly-lit"])
 def test_what_the_level_changes_decides_nothing(band, trees, rules):
     """What the bands' level moves, and what the rules alone would read the screen as: untouched (kit2_pass2 261808 to
     261812, 3 down to 1), the − and + no longer stand alone, leaves lit round them (_bare_signs' "alone", which the
     reading once rested on), so no slider rule reads it: unknown; half as light, they stand alone but the footer's rule
     measured across the whole width reads over half a line (the bands' grey path), so the slider rule reads it, its
-    number in OCR's box; a band lit evenly draws a notice's frame lines (x 30 and 609). Each time the screen reads as
-    the slider over a picture, its marker where it stands."""
+    number in OCR's box; a band lit evenly lacks both dark-bordered notice and popup frames (unknown without
+    picture_slider). Each time the screen reads as the slider over a picture, its marker where it stands."""
     a = picture_slider(3, band=band, trees=trees)
     f = screen.features(a)
     assert screen.classify({**f, "picture_slider": None}) == rules

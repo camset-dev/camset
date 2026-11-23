@@ -485,10 +485,10 @@ def features(a: np.ndarray) -> dict:
     # a popup panel is framed by 1-px light lines at x 64/577 and y 9/470: grey ~102 on OSD frames,
     # ~85 on HDMI (scaling blurs 1-px lines; 2026-10-28), and the bottom line can be as faint as 70
     # (Color Space list, 2026-10-29); the panel's surroundings are 0
-    popup = min(max(float((g[15:465, x] > 50).mean()) for x in (63, 64, 65)),
-                max(float((g[15:465, x] > 50).mean()) for x in (576, 577, 578)),
-                max(float((g[y, 70:570] > 50).mean()) for y in (8, 9, 10)),
-                max(float((g[y, 70:570] > 50).mean()) for y in (469, 470, 471)))
+    popup = min(max(float(((g[15:465, x] > 50) & (g16[15:465, x] - g16[15:465, x - 4] > 20)).mean()) for x in (63, 64, 65)),
+                max(float(((g[15:465, x] > 50) & (g16[15:465, x] - g16[15:465, x + 4] > 20)).mean()) for x in (576, 577, 578)),
+                max(float(((g[y, 70:570] > 50) & (g16[y, 70:570] - g16[y - 4, 70:570] > 20)).mean()) for y in (8, 9, 10)),
+                max(float(((g[y, 70:570] > 50) & (g16[y, 70:570] - g16[y + 4, 70:570] > 20)).mean()) for y in (469, 470, 471)))
     cell = _cell_box(o)
     field_box = _active_field(o)
     arrows = _arrow_found(g, field_box) if field_box else (None, None)
@@ -1199,7 +1199,7 @@ def _classify(f: dict) -> str:
         # Fn Menu Settings' orange tile in the first column makes the left edge colourful
         if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and _fn_tile(f):
             return "fnmenu"
-        if f["menu_bar_rows"] > 0:
+        if f["menu_bar_rows"] > 0 or f["icon_tabs"] >= 3:
             return "menu"
     if f["sub_bar"] > 0.8 and (f["left_dark"] > 0.9 or f["dark_col"] > 0.95):
         return "submenu"
