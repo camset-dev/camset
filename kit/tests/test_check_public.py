@@ -1191,3 +1191,32 @@ def test_an_answer_that_is_not_the_object_asked_for_fails_closed(tmp_path, monke
         reader.read(oid)
     with pytest.raises(C.Unreadable, match="not an object id"):
         reader.read(f"HEAD:{'docs/notes.md'}")
+
+
+def test_make_sample_personal_catches_exact_and_encoded_text_and_respects_exclusions():
+    """make_sample.personal detects exact 4-byte ASCII, tabs/newlines, 0xff padding, non-ASCII UTF-8, and UTF-16LE/BE
+    strings while respecting not_text, keep_text, and repeating small binary arrays."""
+    import make_sample as MS
+    rules = MS.Personal(zeroed={}, defaults={}, not_text=frozenset({0x9001}),
+                        keep_text=frozenset({"KEEP", "SAFE", "SONYCAM1", "SONY_CAM", "ABCD_EFG"}))
+    assert MS.personal(0x1000, b"John", rules) == "John"
+    assert MS.personal(0x1000, b"A\tB\r\nC\0\0", rules) == "A\tB\r\nC"
+    assert MS.personal(0x1000, b"\xff\xffOwner\xff\xff", rules) == "Owner"
+    assert MS.personal(0x1000, "José".encode() + b"\0\0", rules) == "José"
+    assert MS.personal(0x1000, "田中太郎".encode(), rules) == "田中太郎"
+    assert MS.personal(0x1000, "José".encode("utf-16-le") + b"\x00\x00", rules) == "José"
+    assert MS.personal(0x1000, b"\x01" + "AAAA".encode("utf-16-le"), rules) == "AAAA"
+    assert MS.personal(0x1000, "田中太郎".encode("utf-16-be"), rules) == "田中太郎"
+    assert MS.personal(0x1000, bytes([1] * 16), rules) == ""
+    assert MS.personal(0x1000, b"    \t\r\n ", rules) == ""
+    assert MS.personal(0x9001, b"Owner", rules) == ""
+    assert MS.personal(0x9001, "José".encode("utf-16-le"), rules) == ""
+    assert MS.personal(0x1000, b"KEEP\xff\xff", rules) == ""
+    assert MS.personal(0x1000, b"SONYCAM1", rules) == ""
+    assert MS.personal(0x1000, "SAFE".encode("utf-16-le"), rules) == ""
+    assert MS.personal(0x1000, b"\x01" + "SAFE".encode("utf-16-le"), rules) == ""
+    assert MS.personal(0x1000, "SONY_CAM".encode("utf-16-le"), rules) == ""
+    assert MS.personal(0x1000, "ABCD_EFG".encode("utf-16-be"), rules) == ""
+    d = MS.Personal(zeroed={}, defaults={0x0b5b: (b"DSC\0", "prefix")}, not_text=frozenset(), keep_text=frozenset())
+    assert MS.default_due(0x0b5b, b"DSC\0", d) is None
+    assert MS.default_due(0x0b5b, b"QZX\0", d) == b"DSC\0"

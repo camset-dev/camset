@@ -176,7 +176,7 @@ impl WebServer {
         let url = format!("http://{}", SocketAddr::new(bound.ip(), bound.port()));
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, requests) = mpsc::channel();
-        let gate = Arc::new(Gate::new(code, bound.port()));
+        let gate = Arc::new(Gate::new_on(code, bound.ip(), bound.port()));
         let open = Arc::new(AtomicUsize::new(0));
         let (stop2, gate2, open2) = (stop.clone(), gate.clone(), open.clone());
         let thread = std::thread::spawn(move || {
@@ -243,13 +243,27 @@ fn lan_address() -> Option<std::net::IpAddr> {
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
-/// `N` bytes from the system's random source (/dev/urandom on Unix and macOS); elsewhere, or when it cannot be read,
-/// from hashers the standard library keys from it.
+/// `N` bytes from the system's random source (/dev/urandom on Unix and macOS, BCryptGenRandom on Windows);
+/// elsewhere, or when it cannot be read, from hashers the standard library keys from it.
 fn random_bytes<const N: usize>() -> [u8; N] {
     let mut out = [0u8; N];
     #[cfg(unix)]
     if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut out)).is_ok() {
         return out;
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "bcrypt")]
+        unsafe extern "system" {
+            fn BCryptGenRandom(alg: *mut core::ffi::c_void, buf: *mut u8, len: u32, flags: u32) -> i32;
+        }
+        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+        if let Ok(len) = u32::try_from(out.len()) {
+            // SAFETY: `out` is a writable stack buffer of `len` bytes.
+            if unsafe { BCryptGenRandom(core::ptr::null_mut(), out.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } == 0 {
+                return out;
+            }
+        }
     }
     use std::hash::{BuildHasher, Hasher};
     static DRAWN: AtomicUsize = AtomicUsize::new(0);
@@ -311,6 +325,7 @@ struct Gate {
     /// The access code as compared (`normal_code`).
     code: String,
     port: u16,
+    bound: Option<IpAddr>,
     names: Vec<String>,
     sessions: Mutex<HashMap<String, Instant>>,
     wrong: Mutex<HashMap<IpAddr, Vec<Instant>>>,
@@ -323,13 +338,31 @@ struct Gate {
 
 impl Gate {
     fn new(code: &str, port: u16) -> Gate {
-        Gate { code: normal_code(code), port, names: host_names(), sessions: Mutex::default(), wrong: Mutex::default(),
+        Gate { code: normal_code(code), port, bound: None, names: host_names(), sessions: Mutex::default(), wrong: Mutex::default(),
                session_idle: SESSION_IDLE, wrong_window: WRONG_WINDOW, closing: AtomicBool::new(false) }
     }
 
+    fn new_on(code: &str, bound: IpAddr, port: u16) -> Gate {
+        Gate { bound: Some(bound), ..Gate::new(code, port) }
+    }
+
+    fn normal_ip(ip: IpAddr) -> IpAddr {
+        match ip {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+            v4 => v4,
+        }
+    }
+
+    fn local_ip(ip: IpAddr) -> bool {
+        match Self::normal_ip(ip) {
+            IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64),
+            IpAddr::V6(v6) => v6.is_unicast_link_local() || (v6.octets()[0] & 0xfe) == 0xfc,
+        }
+    }
+
     /// The request was sent to this server: to a loopback name or address (any port: an SSH tunnel may forward
-    /// another), or with this server's port to an address (v4 or v6) or this computer's name. A site that has its own
-    /// name point at this computer (DNS rebinding) sends its own name, which is none of these.
+    /// another), or with this server's port to this server's bound/local address or this computer's name. A site that
+    /// has its own name point at this computer (DNS rebinding) sends its own name, and a public IP is refused.
     fn host_ok(&self, host: &str) -> bool {
         let host = host.trim().to_ascii_lowercase();
         let (name, port) = match host.rsplit_once(':') {
@@ -337,11 +370,20 @@ impl Gate {
             _ => (host.as_str(), None),
         };
         let bare = name.trim_start_matches('[').trim_end_matches(']');
-        let ip = bare.parse::<IpAddr>().ok();
+        let ip = bare.parse::<IpAddr>().ok().map(Self::normal_ip);
         if bare == "localhost" || ip.is_some_and(|ip| ip.is_loopback()) {
             return true;
         }
-        port == Some(self.port) && (ip.is_some() || self.names.iter().any(|n| n == bare))
+        if self.bound.is_some_and(|b| Self::normal_ip(b).is_loopback()) {
+            return false;
+        }
+        port == Some(self.port) && match ip {
+            Some(ip) => match self.bound.map(Self::normal_ip).filter(|b| !b.is_unspecified()) {
+                Some(bound) => ip == bound,
+                None => Self::local_ip(ip),
+            },
+            None => self.names.iter().any(|n| n == bare),
+        }
     }
 
     /// The client address wrong codes are counted under: its IPv6 network (the first 64 bits), so one client cannot
@@ -471,9 +513,25 @@ fn serve(mut stream: TcpStream, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender
     // an accepted socket can inherit the listener's non-blocking mode
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-    let reply = match read_request(&mut stream) {
-        Ok(req) => route(req, peer, gate, tx, ctx),
-        Err(why) => WebReply::error(400, &why),
+    let reply = match read_head(&mut stream) {
+        Ok((mut req, extra, len)) => match check_head(&req, peer, gate, len) {
+            Ready::Reply(reply) => reply,
+            Ready::Api { name } => {
+                if len > 0 && req.header("expect").eq_ignore_ascii_case("100-continue") {
+                    if let Err(e) = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n") {
+                        return Err(e);
+                    }
+                }
+                match read_body(&mut stream, extra, len) {
+                    Ok(body) => {
+                        req.body = body;
+                        dispatch(name, req, peer, gate, tx, ctx)
+                    }
+                    Err((status, why)) => WebReply::error(status, &why),
+                }
+            }
+        },
+        Err((status, why)) => WebReply::error(status, &why),
     };
     write_reply(&mut stream, &reply)
 }
@@ -488,20 +546,23 @@ fn read_by(s: &mut TcpStream, buf: &mut [u8], until: Instant) -> Result<usize, S
     s.read(buf).map_err(|e| e.to_string())
 }
 
-fn read_request(s: &mut TcpStream) -> Result<Request, String> {
+fn read_head(s: &mut TcpStream) -> Result<(Request, Vec<u8>, usize), (u16, String)> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16 << 10];
     let head_by = Instant::now() + HEAD_DEADLINE;
     let head_end = loop {
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            if i > MAX_HEAD {
+                return Err((400, "request head too long".into()));
+            }
             break i;
         }
         if buf.len() > MAX_HEAD {
-            return Err("request head too long".into());
+            return Err((400, "request head too long".into()));
         }
-        let n = read_by(s, &mut chunk, head_by)?;
+        let n = read_by(s, &mut chunk, head_by).map_err(|e| (400, e))?;
         if n == 0 {
-            return Err("connection closed".into());
+            return Err((400, "connection closed".into()));
         }
         buf.extend_from_slice(&chunk[..n]);
     };
@@ -511,70 +572,115 @@ fn read_request(s: &mut TcpStream) -> Result<Request, String> {
     let method = first.next().unwrap_or("").to_string();
     let path = first.next().unwrap_or("/").split('?').next().unwrap_or("/").to_string();
     let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).collect();
-    let mut req = Request { method, path, headers, body: Vec::new() };
-    if !req.header("transfer-encoding").is_empty() {
-        return Err("send the body with a Content-Length".into());
+    let req = Request { method, path, headers, body: Vec::new() };
+    if req.headers.iter().filter(|(k, _)| k == "host").count() > 1 {
+        return Err((400, "duplicate Host header".into()));
     }
-    let len: usize = req.header("content-length").parse().unwrap_or(0);
-    if len > MAX_BODY {
-        return Err("request too large".into());
+    if req.headers.iter().any(|(k, _)| k == "transfer-encoding") {
+        return Err((400, "send the body with a Content-Length".into()));
     }
-    if req.header("expect").eq_ignore_ascii_case("100-continue") {
-        s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(|e| e.to_string())?;
+    let mut content_len: Option<usize> = None;
+    for (k, v) in &req.headers {
+        if k != "content-length" {
+            continue;
+        }
+        if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+            return Err((400, "invalid Content-Length".into()));
+        }
+        let n = v.parse::<usize>().map_err(|_| (400, "invalid Content-Length".into()))?;
+        if content_len.is_some_and(|prev| prev != n) {
+            return Err((400, "conflicting Content-Length".into()));
+        }
+        content_len = Some(n);
     }
-    let mut body = buf[head_end + 4..].to_vec();
+    let len = content_len.unwrap_or(0);
+    Ok((req, buf[head_end + 4..].to_vec(), len))
+}
+
+fn read_body(s: &mut TcpStream, mut body: Vec<u8>, len: usize) -> Result<Vec<u8>, (u16, String)> {
+    if body.len() >= len {
+        body.truncate(len);
+        return Ok(body);
+    }
+    let mut chunk = [0u8; 16 << 10];
     let body_by = Instant::now() + BODY_DEADLINE;
     while body.len() < len {
-        let n = read_by(s, &mut chunk, body_by)?;
+        let n = read_by(s, &mut chunk, body_by).map_err(|e| (400, e))?;
         if n == 0 {
-            return Err("request cut short".into());
+            return Err((400, "request cut short".into()));
         }
-        body.extend_from_slice(&chunk[..n]);
+        let take = n.min(len - body.len());
+        body.extend_from_slice(&chunk[..take]);
     }
     body.truncate(len);
-    req.body = body;
-    Ok(req)
+    Ok(body)
+}
+
+enum Ready {
+    Reply(WebReply),
+    Api { name: String },
+}
+
+/// Check `Host`, `Origin`, route, authentication (`gate.admit`), and body-size limit before sending `100 Continue` or
+/// reading a request body.
+fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> Ready {
+    let host = req.header("host");
+    if !gate.host_ok(host) {
+        return Ready::Reply(WebReply::error(403, "Open the page at the address the editor shows."));
+    }
+    let origin = req.header("origin");
+    let same_origin = origin.is_empty() || origin.eq_ignore_ascii_case(&format!("http://{}", host.trim()));
+    let small = body_len > 1024;
+    match (req.method.as_str(), req.path.as_str()) {
+        ("POST", p) if p.starts_with("/api/") && !same_origin => Ready::Reply(WebReply::error(403, "Only the editor's own page may send it requests.")),
+        ("POST", "/api/login") if small => Ready::Reply(WebReply::error(413, "request too large")),
+        ("POST", "/api/login") => Ready::Reply(gate.login(req.header("x-camset-code"), peer.ip())),
+        ("POST", "/api/logout") if small => Ready::Reply(WebReply::error(413, "request too large")),
+        ("POST", "/api/logout") => Ready::Reply(gate.logout(req.header("x-camset-session"))),
+        ("POST", p) if p.starts_with("/api/") => {
+            if let Err(refused) = gate.admit(req, peer.ip()) {
+                return Ready::Reply(refused);
+            }
+            if gate.closing.load(Ordering::Relaxed) {
+                return Ready::Reply(WebReply::closed());
+            }
+            if body_len > MAX_BODY {
+                return Ready::Reply(WebReply::error(413, "request too large"));
+            }
+            Ready::Api { name: p["/api/".len()..].to_string() }
+        }
+        _ if small => Ready::Reply(WebReply::error(413, "request too large")),
+        ("GET", "/" | "/index.html") => Ready::Reply(WebReply::fixed("text/html; charset=utf-8", PAGE.as_bytes())),
+        ("GET", "/app.js") => Ready::Reply(WebReply::fixed("text/javascript; charset=utf-8", SCRIPT.as_bytes())),
+        ("GET", "/icon.png") => Ready::Reply(WebReply::fixed("image/png", ICON)),
+        ("GET", "/font-ubuntu.ttf") => Ready::Reply(WebReply::font("Ubuntu-Light")),
+        ("GET", "/font-hack.ttf") => Ready::Reply(WebReply::font("Hack")),
+        ("GET", _) => Ready::Reply(WebReply::error(404, "not found")),
+        _ => Ready::Reply(WebReply::error(405, "not allowed")),
+    }
+}
+
+fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender<WebRequest>, ctx: &egui::Context) -> WebReply {
+    let (reply, answer) = mpsc::channel();
+    let discard = req.header("x-camset-discard") == "1";
+    let r = WebRequest { name, file_name: req.header("x-file-name").to_string(), discard, body: req.body, peer: peer.ip().to_string(), reply };
+    if tx.send(r).is_err() {
+        return WebReply::closed();
+    }
+    ctx.request_repaint();
+    answer.recv_timeout(REPLY_WAIT).unwrap_or_else(|_| {
+        if gate.closing.load(Ordering::Relaxed) { WebReply::closed() } else { WebReply::error(503, "The editor did not answer. Is its window still open?") }
+    })
 }
 
 /// The page and its files are served here; API requests go to the editor once the gate lets them through. Every
 /// request must be sent to this server (`Gate::host_ok`); a request for the editor that a page sent must come from
 /// this server's own page (`Origin`, when present). No CORS header is ever sent, so no other site may read an answer.
+#[cfg(test)]
 fn route(req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender<WebRequest>, ctx: &egui::Context) -> WebReply {
-    let host = req.header("host");
-    if !gate.host_ok(host) {
-        return WebReply::error(403, "Open the page at the address the editor shows.");
-    }
-    let origin = req.header("origin");
-    let same_origin = origin.is_empty() || origin.eq_ignore_ascii_case(&format!("http://{}", host.trim()));
-    match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/") | ("GET", "/index.html") => WebReply::fixed("text/html; charset=utf-8", PAGE.as_bytes()),
-        ("GET", "/app.js") => WebReply::fixed("text/javascript; charset=utf-8", SCRIPT.as_bytes()),
-        ("GET", "/icon.png") => WebReply::fixed("image/png", ICON),
-        ("GET", "/font-ubuntu.ttf") => WebReply::font("Ubuntu-Light"),
-        ("GET", "/font-hack.ttf") => WebReply::font("Hack"),
-        ("POST", p) if p.starts_with("/api/") && !same_origin => WebReply::error(403, "Only the editor's own page may send it requests."),
-        ("POST", "/api/login") => gate.login(req.header("x-camset-code"), peer.ip()),
-        ("POST", "/api/logout") => gate.logout(req.header("x-camset-session")),
-        ("POST", p) if p.starts_with("/api/") => {
-            if let Err(refused) = gate.admit(&req, peer.ip()) {
-                return refused;
-            }
-            if gate.closing.load(Ordering::Relaxed) {
-                return WebReply::closed();
-            }
-            let (reply, answer) = mpsc::channel();
-            let discard = req.header("x-camset-discard") == "1";
-            let r = WebRequest { name: p["/api/".len()..].to_string(), file_name: req.header("x-file-name").to_string(), discard, body: req.body, peer: peer.ip().to_string(), reply };
-            if tx.send(r).is_err() {
-                return WebReply::closed();
-            }
-            ctx.request_repaint();
-            answer.recv_timeout(REPLY_WAIT).unwrap_or_else(|_| {
-                if gate.closing.load(Ordering::Relaxed) { WebReply::closed() } else { WebReply::error(503, "The editor did not answer. Is its window still open?") }
-            })
-        }
-        ("GET", _) => WebReply::error(404, "not found"),
-        _ => WebReply::error(405, "not allowed"),
+    match check_head(&req, peer, gate, req.body.len()) {
+        Ready::Reply(reply) => reply,
+        Ready::Api { name } => dispatch(name, req, peer, gate, tx, ctx),
     }
 }
 
@@ -588,6 +694,7 @@ fn reason(status: u16) -> &'static str {
         404 => "Not Found",
         405 => "Method Not Allowed",
         409 => "Conflict",
+        413 => "Payload Too Large",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
@@ -721,9 +828,16 @@ mod tests {
         for ok in ["192.168.1.20:8642", "studio.local:8642", "STUDIO:8642", "[fe80::1]:8642", "localhost:9000", "127.0.0.1:1234", "[::1]:8642", "localhost"] {
             assert!(gate.host_ok(ok), "{ok}");
         }
-        for bad in ["", "evil.example:8642", "studio.local:8000", "192.168.1.20:80", "192.168.1.20", "studio.local", "localhost.evil.example:8642"] {
+        for bad in ["", "evil.example:8642", "studio.local:8000", "192.168.1.20:80", "192.168.1.20", "studio.local", "localhost.evil.example:8642", "8.8.8.8:8642", "[2001:4860:4860::8888]:8642"] {
             assert!(!gate.host_ok(bad), "{bad}");
         }
+        let loop_gate = Gate::new_on("ABCD-EFGH", "127.0.0.1".parse().unwrap(), 8642);
+        assert!(loop_gate.host_ok("127.0.0.1:8642") && loop_gate.host_ok("localhost:9000"));
+        assert!(!loop_gate.host_ok("192.168.1.20:8642") && !loop_gate.host_ok("8.8.8.8:8642"));
+        let mut lan_gate = Gate::new_on("ABCD-EFGH", "192.168.1.20".parse().unwrap(), 8642);
+        lan_gate.names = vec!["studio.local".into()];
+        assert!(lan_gate.host_ok("192.168.1.20:8642") && lan_gate.host_ok("[::ffff:192.168.1.20]:8642") && lan_gate.host_ok("studio.local:8642"));
+        assert!(!lan_gate.host_ok("192.168.1.77:8642") && !lan_gate.host_ok("8.8.8.8:8642"));
         assert_eq!(post(&gate, "192.168.1.77", "/api/state", &[("host", "evil.example:8642"), ("x-camset-code", "ABCD-EFGH")]).status, 403);
         let cross = post(&gate, "192.168.1.77", "/api/login", &[("origin", "http://evil.example"), ("x-camset-code", "ABCD-EFGH")]);
         assert_eq!(cross.status, 403);
@@ -837,5 +951,41 @@ mod tests {
         assert!(!get("/").keep);
         assert!(!get("/app.js").keep);
         assert_eq!(get("/font-other.ttf").status, 404);
+    }
+
+    /// Unauthenticated, invalid, conflicting, or oversized-body requests are rejected from the request head alone,
+    /// without waiting for a body or sending 100 Continue.
+    #[test]
+    fn pre_auth_and_content_length_checks() {
+        let w = WebServer::start(0, false, "ABCD-EFGH", egui::Context::default()).unwrap();
+        let addr = w.url.trim_start_matches("http://").to_string();
+        let ask = |raw: String| -> String {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            s.write_all(raw.as_bytes()).unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            out
+        };
+        let unauth = ask(format!(
+            "POST /api/state HTTP/1.1\r\nHost: {addr}\r\nExpect: 100-continue\r\nContent-Length: 4194304\r\n\r\n"
+        ));
+        assert!(unauth.starts_with("HTTP/1.1 401") && !unauth.contains("100 Continue"), "{unauth}");
+        let bad_cl = ask(format!(
+            "POST /api/state HTTP/1.1\r\nHost: {addr}\r\nX-Camset-Code: ABCD-EFGH\r\nContent-Length: abc\r\n\r\n"
+        ));
+        assert!(bad_cl.starts_with("HTTP/1.1 400"), "{bad_cl}");
+        let conflict = ask(format!(
+            "POST /api/state HTTP/1.1\r\nHost: {addr}\r\nX-Camset-Code: ABCD-EFGH\r\nContent-Length: 2\r\nContent-Length: 4\r\n\r\n{{}}"
+        ));
+        assert!(conflict.starts_with("HTTP/1.1 400"), "{conflict}");
+        let too_big = ask(format!(
+            "POST /api/state HTTP/1.1\r\nHost: {addr}\r\nX-Camset-Code: ABCD-EFGH\r\nExpect: 100-continue\r\nContent-Length: 5000000\r\n\r\n"
+        ));
+        assert!(too_big.starts_with("HTTP/1.1 413") && !too_big.contains("100 Continue"), "{too_big}");
+        let big_login = ask(format!(
+            "POST /api/login HTTP/1.1\r\nHost: {addr}\r\nX-Camset-Code: ABCD-EFGH\r\nContent-Length: 2048\r\n\r\n"
+        ));
+        assert!(big_login.starts_with("HTTP/1.1 413"), "{big_login}");
     }
 }

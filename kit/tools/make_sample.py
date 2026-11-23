@@ -251,18 +251,94 @@ def camera_rules(cs) -> Personal:
     return rules
 
 
+def _decoded_text(chunk: bytes) -> str:
+    """Return decoded text when `chunk` holds 4+ printable UTF-8 characters (with at least one alphanumeric); else ''."""
+    try:
+        s = chunk.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    if len(s) < 4 or not any(c.isalnum() for c in s):
+        return ""
+    for c in s:
+        if c in "\t\r\n":
+            continue
+        o = ord(c)
+        if o < 32 or o == 127 or (127 < o < 0xA0) or not c.isprintable():
+            return ""
+    return s
+
+
+def _is_latin1_utf16_cp(cp: int) -> bool:
+    return (32 <= cp < 127) or cp in (9, 10, 13) or (0x00A0 <= cp <= 0x00FF)
+
+
+def _is_wide_utf16_cp(cp: int) -> bool:
+    """Latin-1 or wide BMP text codepoints while avoiding repeating small binary integers (0x0101)."""
+    return _is_latin1_utf16_cp(cp) or (cp >= 0x3000 and cp != 0xFFFF and chr(cp).isprintable())
+
+
+def _utf16_runs(data: bytes | bytearray, allow):
+    for endian in ("little", "big"):
+        for start in (0, 1):
+            limit = start + ((len(data) - start) // 2) * 2
+            run: list[str] = []
+            run_start = start
+            for i in range(start, limit + 2, 2):
+                cp = int.from_bytes(data[i : i + 2], endian) if i < limit else 0
+                if cp != 0 and allow(cp):
+                    if not run:
+                        run_start = i
+                    run.append(chr(cp))
+                elif run:
+                    if len(run) >= 4:
+                        s = "".join(run)
+                        if any(c.isalnum() for c in s):
+                            wide = {c for c in s if ord(c) >= 0x3000}
+                            if not wide or (len(wide) >= 3 and not all((ord(c) & 0xFF) == 0 for c in wide)):
+                                yield run_start, i, s
+                    run.clear()
+
+
+def _utf16_scan(work: bytearray, keep_text, allow) -> str:
+    """Scan UTF-16LE/BE at byte offsets 0 and 1, masking `keep_text` spans in `work` before reporting matches so
+    opposite-endian slices or wide CJK passes never re-read kept strings."""
+    snap = bytes(work)
+    for start, end, s in _utf16_runs(snap, allow):
+        if s.strip() in keep_text:
+            work[start:end] = bytes(end - start)
+    for _, _, s in _utf16_runs(work, allow):
+        if s.strip() not in keep_text:
+            return s
+    return ""
+
+
 def personal(rid: int, raw: bytes, rules: Personal) -> str:
     """Why a record is zeroed: what its personal records say it holds (a record they list), or the text it holds (to
     be counted, never shown); "" when it is kept."""
-    text = raw.rstrip(b"\0")
     if rid in rules.zeroed:
         return rules.zeroed[rid] or "personal record"
-    if len(text) >= 4 and len(raw) > 4 and all(32 <= b < 127 for b in text) and text.decode("ascii").strip() not in rules.keep_text:
-        return text.decode("ascii")
-    if b"\0" in raw and rid not in rules.not_text:
-        for chunk in raw.split(b"\0"):
-            if len(chunk) >= 4 and all(32 <= b < 127 for b in chunk) and chunk.decode("ascii").strip() not in rules.keep_text:
-                return chunk.decode("ascii")
+    if rid in rules.not_text:
+        return ""
+    work = bytearray(raw)
+    stripped = bytes(work).rstrip(b"\0\xff")
+    s = _decoded_text(stripped)
+    if s:
+        if s.strip() in rules.keep_text:
+            work[: len(stripped)] = bytes(len(stripped))
+        else:
+            return s
+    for m in re.finditer(rb"[^\x00\xff]+", bytes(work)):
+        s = _decoded_text(m.group(0))
+        if s:
+            if s.strip() in rules.keep_text:
+                work[m.start() : m.end()] = bytes(m.end() - m.start())
+            else:
+                return s
+    # Scan single-byte (ASCII/Latin-1) UTF-16 before wide CJK so unaligned `\x01 + A\x00A\x00...` isn't misread as CJK.
+    for allow in (_is_latin1_utf16_cp, _is_wide_utf16_cp):
+        found = _utf16_scan(work, rules.keep_text, allow)
+        if found:
+            return found
     return ""
 
 
@@ -1080,7 +1156,7 @@ def main(argv=None):
             why = personal(rid, raw, rules)
             if (si, rid) in taken_keys and (why or rid in rules.defaults):
                 sys.exit(f"make_sample: {keyname((si, rid))} is taken and also zeroed as personal: take another record")
-            default = default_due(rid, r.raw, rules)
+            default = default_due(rid, raw, rules)
             if default is not None:
                 changes[(si, rid)] = default
                 zeroed.append((si, rid, len(r.raw), f"{rules.defaults[rid][1] or 'personal record'}: set to the "
