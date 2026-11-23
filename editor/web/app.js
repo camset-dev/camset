@@ -278,7 +278,7 @@ const session = {
 function placed(name, body) {
   if (name === "login" || name === "logout") return body;
   if (name === "state") return view.menu ? { ...body, menu: view.menu } : body;
-  return { target: view.target, ...body, menu: curMenu() };
+  return { target: view.target, menu: curMenu(), ...body };
 }
 
 /** One request to the editor: JSON in and out, or a file up (`file`) or down (a Response). A file sent up carries
@@ -1811,7 +1811,7 @@ function drawRow(r) {
   if (r.copy_note) under.push(el("div", { class: "note", "data-copy-note": "", title: r.copy_note_why || undefined }, plain(r.copy_note)));
   if (r.inactive) {
     under.push(el("div", { class: "weak" }, r.inactive.text, " ",
-      r.inactive.unlock ? el("button", { class: "small", onclick: () => act("activate", { target: rowTarget(r), key: r.key }) }, r.inactive.unlock) : null,
+      r.inactive.unlock ? el("button", { class: "small", onclick: () => act("activate", { target: rowTarget(r), key: r.key, ...(r.inactive.menu ? { menu: r.inactive.menu } : {}) }) }, r.inactive.unlock) : null,
       // a rule of modes none of this menu's: no Activate, and why
       r.inactive.muted ? el("span", { class: "small", "data-muted": "" }, " " + r.inactive.muted) : null,
       // a rule that needs a device on the HDMI socket: the cable is the owner's

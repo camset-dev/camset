@@ -421,14 +421,14 @@ impl App {
         ui.add_space(8.0);
 
         // greyed out on the camera? (the value is kept and used once the blocker changes)
-        if let Some(r) = s.inactive_when.as_ref().filter(|r| r.inactive(doc.value(self.target, (r.record, None)))) {
+        if let Some((r, sec, rec, bv)) = self.inactive_when_holds(s, self.target) {
             egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| {
                 ui.label(format!(
                     "Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
-                    r.name, Self::describe_record(&self.schema, r.record, doc.value(self.target, (r.record, None))), r.name
+                    r.name, Self::describe_record(&self.schema, rec, bv), r.name
                 ));
                 if editable && ui.button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
-                    actions.push(Action::Set(self.target, (r.record, None), r.unlock));
+                    actions.push(Action::Set(sec, (rec, None), r.unlock));
                 }
             });
             ui.add_space(8.0);
@@ -437,9 +437,9 @@ impl App {
         for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.activate.is_some() || l.muted.is_some()) {
             egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| {
                 ui.label(&line.text);
-                if let Some((record, unlock, name, label)) = &line.activate {
+                if let Some((sec, record, unlock, name, label)) = &line.activate {
                     if editable && ui.button(format!("Activate (set {name} to {label})")).clicked() {
-                        actions.push(Action::Set(self.target, (*record, None), *unlock));
+                        actions.push(Action::Set(*sec, (*record, None), *unlock));
                     }
                 }
                 // its modes none of this menu's: no Activate, and why
@@ -839,7 +839,7 @@ pub(crate) struct Grey {
 /// words that say the cable is the owner's.
 pub(crate) struct GreyLine {
     pub(crate) text: String,
-    pub(crate) activate: Option<(u16, i64, String, String)>,
+    pub(crate) activate: Option<(usize, u16, i64, String, String)>,
     pub(crate) muted: Option<String>,
     pub(crate) cable: Option<String>,
 }
@@ -898,13 +898,50 @@ impl App {
         self.grey_in_modes(s).map(|l| format!("The camera greys this out in {}.", modes_words(&l)))
     }
 
+    /// Which section and record hold a grey blocker (`record`) when editing set `target`:
+    /// `target` itself when present there (`in_sets` blockers); otherwise the camera's memory
+    /// exposure mode (`exposure.memory_mode_key`, e.g. `set:0x0b8d`) when `record` is the live
+    /// exposure mode (`exposure.mode_key`, e.g. `global:0x10b6`) and values share numbering;
+    /// otherwise section `0` when the blocker is live-only (`in_sets: false`).
+    pub(crate) fn blocker_target(&self, target: usize, record: u16) -> (usize, u16) {
+        let Some(doc) = &self.doc else { return (target, record) };
+        if target == 0 || doc.value(target, (record, None)).is_some() {
+            return (target, record);
+        }
+        if let Some(ex) = &self.schema.camera.exposure {
+            let find = |k: &str| (!k.is_empty()).then(|| self.schema.settings.iter().find(|s| s.key == k)).flatten();
+            if let (Some(live), Some(mem)) = (find(&ex.mode_key), find(&ex.memory_mode_key)) {
+                if live.id == record && live.index.is_none() && mem.index.is_none() && mem.in_sets
+                    && doc.value(target, (mem.id, None)).is_some()
+                    && mem.values.iter().all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
+                {
+                    return (target, mem.id);
+                }
+            }
+        }
+        if doc.value(0, (record, None)).is_some() {
+            return (0, record);
+        }
+        (target, record)
+    }
+
+    /// `s`'s `inactive_when` where its rule holds in set `target` by the file, with the blocker's section, record id,
+    /// and value there.
+    pub(crate) fn inactive_when_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveRule, usize, u16, Option<i64>)> {
+        let r = s.inactive_when.as_ref()?;
+        let (sec, rec) = self.blocker_target(target, r.record);
+        let v = self.doc.as_ref()?.value(sec, (rec, None));
+        r.inactive(v).then_some((r, sec, rec, v))
+    }
+
     /// `s`'s `inactive_if` where its rule holds in set `target` by the file (and the definition names its modes), with
-    /// the record's value there.
-    fn inactive_if_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveIf, Option<i64>)> {
+    /// the blocker's section, record id, and value there.
+    fn inactive_if_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveIf, usize, u16, Option<i64>)> {
         let r = s.inactive_if.as_ref()?;
         self.named_modes(&r.family)?;
-        let v = self.doc.as_ref()?.value(target, (r.rule.record, None));
-        r.rule.inactive(v).then_some((r, v))
+        let (sec, rec) = self.blocker_target(target, r.rule.record);
+        let v = self.doc.as_ref()?.value(sec, (rec, None));
+        r.rule.inactive(v).then_some((r, sec, rec, v))
     }
 
     /// What a row of `s` shows in a view of menu `menu` for set `target` (`view_modes`) of the greys the camera keeps:
@@ -915,7 +952,7 @@ impl App {
     pub(crate) fn grey(&self, s: &Setting, target: usize, menu: Option<&str>) -> Grey {
         let view = self.view_modes(target, menu);
         let covered = |list: &[String]| -> Vec<String> { view.iter().filter(|m| list.contains(m)).cloned().collect() };
-        let mut dim = self.doc.as_ref().is_some_and(|d| s.inactive_when.as_ref().is_some_and(|r| r.inactive(d.value(target, (r.record, None)))));
+        let mut dim = self.inactive_when_holds(s, target).is_some();
         let mut notes: Vec<String> = Vec::new();
         if let Some(list) = self.grey_in_modes(s) {
             let c = covered(&list);
@@ -925,7 +962,7 @@ impl App {
                 notes.push(format!("grey in {}", modes_words(&c)));
             }
         }
-        if let Some((r, v)) = self.inactive_if_holds(s, target) {
+        if let Some((r, _sec, rec, v)) = self.inactive_if_holds(s, target) {
             let c = covered(&r.family);
             let all = r.family.is_empty() || (!c.is_empty() && c.len() == view.len());
             let some = !all && !c.is_empty();
@@ -937,7 +974,7 @@ impl App {
             } else if all {
                 dim = true;
             } else if some {
-                notes.push(format!("greyed while {} = {}, in {}", r.rule.name, Self::describe_record(&self.schema, r.rule.record, v), modes_words(&c)));
+                notes.push(format!("greyed while {} = {}, in {}", r.rule.name, Self::describe_record(&self.schema, rec, v), modes_words(&c)));
             }
         }
         Grey { dim, note: (!notes.is_empty()).then(|| notes.join("; ")) }
@@ -949,15 +986,15 @@ impl App {
     /// HDMI socket that the cable is the owner's.
     pub(crate) fn grey_lines(&self, s: &Setting, target: usize, menu: Option<&str>) -> Vec<GreyLine> {
         let mut out: Vec<GreyLine> = self.grey_in_words(s).into_iter().map(|text| GreyLine { text, activate: None, muted: None, cable: None }).collect();
-        if let Some((r, v)) = self.inactive_if_holds(s, target) {
-            let what = format!("{} = {}", r.rule.name, Self::describe_record(&self.schema, r.rule.record, v));
+        if let Some((r, sec, rec, v)) = self.inactive_if_holds(s, target) {
+            let what = format!("{} = {}", r.rule.name, Self::describe_record(&self.schema, rec, v));
             let device = if r.hdmi_device { " and a device is connected to the HDMI socket" } else { "" };
             let only = if r.family.is_empty() { String::new() } else { format!(", in {} only", modes_words(&r.family)) };
             let view = self.view_modes(target, menu);
             let here = r.family.is_empty() || r.family.iter().any(|m| view.contains(m));
             out.push(GreyLine {
                 text: format!("Greyed out on the camera while {what}{device}{only}."),
-                activate: here.then(|| (r.rule.record, r.rule.unlock, r.rule.name.clone(), r.rule.unlock_label.clone())),
+                activate: here.then(|| (sec, rec, r.rule.unlock, r.rule.name.clone(), r.rule.unlock_label.clone())),
                 muted: (!here).then(|| format!("Nothing to activate in this menu: the camera greys it in {} only.", modes_words(&r.family))),
                 cable: r.hdmi_device.then(|| "Unplugging the HDMI device is yours to do: Activate changes the setting only.".to_string()),
             });
@@ -967,12 +1004,11 @@ impl App {
 
     /// The switch Activate sets for `s` in set `target` as menu `menu` shows it, the window's and the page's alike:
     /// `inactive_when`'s where its rule holds, else `inactive_if`'s where its rule holds and its modes meet the view's
-    /// (`grey_lines`): the record, its value, the record's name and that value's label. None where nothing here is greyed
-    /// that a setting lifts.
-    pub(crate) fn activate_rule(&self, s: &Setting, target: usize, menu: Option<&str>) -> Option<(u16, i64, String, String)> {
-        let d = self.doc.as_ref()?;
-        if let Some(r) = s.inactive_when.as_ref().filter(|r| r.inactive(d.value(target, (r.record, None)))) {
-            return Some((r.record, r.unlock, r.name.clone(), r.unlock_label.clone()));
+    /// (`grey_lines`): the section, record, its value, the record's name and that value's label. None where nothing here
+    /// is greyed that a setting lifts.
+    pub(crate) fn activate_rule(&self, s: &Setting, target: usize, menu: Option<&str>) -> Option<(usize, u16, i64, String, String)> {
+        if let Some((r, sec, rec, _)) = self.inactive_when_holds(s, target) {
+            return Some((sec, rec, r.unlock, r.name.clone(), r.unlock_label.clone()));
         }
         self.grey_lines(s, target, menu).into_iter().find_map(|l| l.activate)
     }
@@ -1164,7 +1200,7 @@ mod grey_tests {
         assert!(app.grey(&zoom, 7, Some("S&Q")).dim, "an S&Q memory edited: dimmed");
         let lines = app.grey_lines(&zoom, 0, Some("S&Q"));
         assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Greyed out on the camera while S&Q Frame Rate = 120fps, in S&Q only."]);
-        assert_eq!(lines[0].activate.as_ref().map(|a| (a.0, a.1)), Some((584, 4)));
+        assert_eq!(lines[0].activate.as_ref().map(|a| (a.0, a.1, a.2)), Some((0, 584, 4)));
         assert!(app.cell_editable(Col::a(0), std::slice::from_ref(&zoom)), "still editable");
         done(&dir, &user);
     }
@@ -1182,7 +1218,7 @@ mod grey_tests {
         }
         let lines = app.grey_lines(&touch, 0, Some("Still"));
         assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Greyed out on the camera while HDMI Info. Display = On and a device is connected to the HDMI socket."]);
-        assert!(lines[0].activate.as_ref().is_some_and(|a| a.0 == 1180 && a.1 == 1) && lines[0].cable.is_some());
+        assert!(lines[0].activate.as_ref().is_some_and(|a| a.0 == 0 && a.1 == 1180 && a.2 == 1) && lines[0].cable.is_some());
         put(&mut app, 0, 1180, 1);
         assert!(app.grey(&touch, 0, Some("Still")).note.is_none() && app.grey_lines(&touch, 0, Some("Still")).is_empty(), "HDMI Info. Display Off");
         done(&dir, &user);
@@ -1212,7 +1248,7 @@ mod grey_tests {
         };
         let press = |app: &mut App, menu: &str| answer(app, "activate", serde_json::json!({ "target": 0, "key": "global:0x02ff", "menu": menu }));
         // only inactive_if's rule holds (S&Q Frame Rate 120fps, HDMI Info. Display Off)
-        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1)), Some((584, 4)), "the window's switch");
+        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1, a.2)), Some((0, 584, 4)), "the window's switch");
         assert_eq!(row(&mut app, "S&Q")["inactive"]["unlock"], "Activate (set S&Q Frame Rate to 60fps)", "the page's button");
         assert_eq!(press(&mut app, "S&Q").status, 200);
         assert_eq!((value(&app, 584), value(&app, 1180)), (Some(4), Some(1)), "S&Q Frame Rate set, HDMI Info. Display left");
@@ -1220,7 +1256,7 @@ mod grey_tests {
         assert!(refused.status == 409 && String::from_utf8_lossy(&refused.body).contains("Nothing to activate here"), "neither holds now: refused");
         // inactive_when's holds: its own switch
         put(&mut app, 0, 1180, 0);
-        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1)), Some((1180, 1)));
+        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1, a.2)), Some((0, 1180, 1)));
         put(&mut app, 0, 1180, 1);
         // the Still menu, the rule of S&Q only holding: the line stays, no Activate, and why
         put(&mut app, 0, 584, 2);
@@ -1270,6 +1306,49 @@ mod grey_tests {
         assert!(texts(&mut app).iter().any(|t| t == "grey in S&Q"), "the third column");
         (app.view, app.search) = (View::Search, "Time Code Run".into());
         assert!(texts(&mut app).iter().any(|t| t == "grey in S&Q"), "the search list");
+        done(&dir, &user);
+    }
+
+    /// Memory sets (`target != 0`) evaluate live-only blockers (`0x0470` Touch Operation, `0x049c` HDMI Info. Display)
+    /// against section `0` and memory exposure mode (`0x10b6` -> `0x0b8d`) against section `target`, routing Activate
+    /// to the resolved section.
+    #[test]
+    fn global_and_memory_blockers_work_in_memory_sets_too() {
+        use crate::web::tests::answer;
+        let (mut app, dir, user) = sample_app("grey_mem", Some(grey_stub));
+        let framing = by(&app, "global:0x116a");
+        let iso_min = by(&app, "global:0x0336");
+        // Add an HDMI inactive_if rule on Aspect Marker Level (an in_sets: true setting)
+        for s in app.schema.settings.iter_mut().filter(|s| s.key == "global:0x1476") {
+            s.inactive_if = serde_json::from_value(serde_json::json!({
+                "record": 0x049c, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off", "hdmi_device": true
+            })).unwrap();
+        }
+        app.schema_gen += 1;
+        let aspect = by(&app, "global:0x1476");
+        let val = |app: &App, sec: usize, id: u16| app.doc.as_ref().unwrap().value(sec, (id, None));
+
+        // 1. Live-only blocker Touch Operation (0x0470) in section 0 greys Framing Stabilizer (0x116a) in Memory 1
+        put(&mut app, 0, 0x0470, 2);
+        assert!(app.grey(&framing, 1, Some("Movie")).dim);
+        assert_eq!(app.activate_rule(&framing, 1, Some("Movie")).map(|a| (a.0, a.1, a.2)), Some((0, 0x0470, 0)));
+        assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 1, "key": framing.key, "menu": "Movie" })).status, 200);
+        assert_eq!(val(&app, 0, 0x0470), Some(0));
+
+        // 2. Exposure mode maps 0x10b6 -> 0x0b8d in Memory 1 (M=4 in set 1 while P=1 in section 0)
+        put(&mut app, 0, 0x10b6, 1);
+        put(&mut app, 1, 0x0b8d, 4);
+        assert!(app.grey(&iso_min, 1, Some("Still")).dim);
+        assert_eq!(app.activate_rule(&iso_min, 1, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((1, 0x0b8d, 1)));
+        assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 1, "key": iso_min.key, "menu": "Still" })).status, 200);
+        assert_eq!((val(&app, 1, 0x0b8d), val(&app, 0, 0x10b6)), (Some(1), Some(1)));
+
+        // 3. Live-only HDMI inactive_if on in_sets: true Aspect Marker Level (0x1476) works in Memory 1
+        put(&mut app, 0, 0x049c, 0);
+        assert_eq!(app.grey(&aspect, 1, Some("Still")).note.as_deref(), Some("greyed with an HDMI device connected"));
+        assert_eq!(app.activate_rule(&aspect, 1, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((0, 0x049c, 1)));
+        assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 1, "key": aspect.key, "menu": "Still" })).status, 200);
+        assert_eq!(val(&app, 0, 0x049c), Some(1));
         done(&dir, &user);
     }
 }

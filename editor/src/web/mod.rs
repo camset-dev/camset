@@ -300,7 +300,7 @@ impl App {
                 let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
                 // the switch the row's Activate names (`activate_rule`): `inactive_when`'s where its rule holds, else
                 // `inactive_if`'s where its rule holds and its modes meet the menu's; none, refused in plain words
-                let Some((record, unlock, name, label)) = self.activate_rule(&linked[0], target, menu) else {
+                let Some((sec, record, unlock, name, label)) = self.activate_rule(&linked[0], target, menu) else {
                     self.status = "Nothing to activate here: the camera does not grey this setting out now, or not in this menu's modes.".to_string();
                     return WebReply::error(409, &self.status);
                 };
@@ -309,7 +309,7 @@ impl App {
                 }
                 // a refusal (the record view only outside Expert mode, a file left other than the camera keeps it) is
                 // said, as every handler that changes the file says it, and the status keeps the reason
-                if let Some(why) = self.apply(vec![Action::Set(target, (record, None), unlock)]) {
+                if let Some(why) = self.apply(vec![Action::Set(sec, (record, None), unlock)]) {
                     return WebReply::error(409, &why);
                 }
                 self.status = format!("{name} set to {label} {from}");
@@ -1500,17 +1500,18 @@ impl App {
                 row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
             }
         }
-        if let Some(r) = s.inactive_when.as_ref().filter(|r| r.inactive(doc.value(target, (r.record, None)))) {
+        if let Some((r, _sec, rec, bv)) = self.inactive_when_holds(s, target) {
             row["inactive"] = json!({
                 "text": format!("Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
-                    r.name, Self::describe_record(&self.schema, r.record, doc.value(target, (r.record, None))), r.name),
+                    r.name, Self::describe_record(&self.schema, rec, bv), r.name),
                 "unlock": if editable { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
+                "menu": now,
             });
         } else if let Some(line) = self.grey_lines(s, target, now).into_iter().find(|l| l.activate.is_some() || l.muted.is_some()) {
             // greyed in some modes only, or with a device on the HDMI socket (`inactive_if`): the window's words, its
             // Activate where its modes meet the menu's, else why there is none
-            let unlock = line.activate.as_ref().filter(|_| editable).map(|(_, _, name, label)| format!("Activate (set {name} to {label})"));
-            row["inactive"] = json!({ "text": line.text, "unlock": unlock, "muted": line.muted, "cable": line.cable });
+            let unlock = line.activate.as_ref().filter(|_| editable).map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
+            row["inactive"] = json!({ "text": line.text, "unlock": unlock, "muted": line.muted, "cable": line.cable, "menu": now });
         }
         // as the menu shown stands for it (`grey`): dimmed, or as usual with the words beside it; and where the camera
         // greys it whatever the file holds (`grey_in`), for the details
@@ -1736,8 +1737,15 @@ impl App {
         // the rows greyed out (or no longer) by a record this change wrote, each once
         let ids: Vec<u16> = linked.iter().map(|l| l.id).collect();
         let mut keys: Vec<String> = Vec::new();
+        let hits = |r: &camset_editor::schema::InactiveRule| {
+            let (sec, rec) = self.blocker_target(target, r.record);
+            sec == target && ids.contains(&rec)
+        };
         for o in self.settings_in(target, None) {
-            if o.inactive_when.as_ref().is_some_and(|r| ids.contains(&r.record)) && !linked.iter().any(|l| l.key == o.key) {
+            if (o.inactive_when.as_ref().is_some_and(&hits)
+                || o.inactive_if.as_ref().is_some_and(|r| hits(&r.rule)))
+                && !linked.iter().any(|l| l.key == o.key)
+            {
                 let first = self.web_linked_in(target, menu, &o.key).and_then(|l| l.first().map(|f| f.key.clone()));
                 if let Some(k) = first.filter(|k| !keys.contains(k)) {
                     keys.push(k);
@@ -5280,6 +5288,46 @@ pub(crate) mod tests {
             }
         }
         ask(&mut app, "set", json!({ "target": 0, "key": st.key, "value": cur }));
+    }
+
+    /// Changing an `inactive_if` blocker via `"set"` returns dependent rows in `"rows"`, and search results carry their
+    /// evaluated menu in `row["inactive"]["menu"]` so Activate succeeds even when another sidebar menu is selected.
+    #[test]
+    fn set_refreshes_inactive_if_dependents_and_search_carries_activate_menu() {
+        let (mut app, dir, user) = crate::test_support::sample_app("web_inactive_if", Some(crate::test_support::grey_stub));
+        let set_val = |app: &mut App, id: u16, v: i64| {
+            app.doc.as_mut().unwrap().edited.sections[0].get_mut(id).unwrap().put(None, v).unwrap();
+            app.schema_gen += 1;
+        };
+        set_val(&mut app, 0x13bf, 0);
+        set_val(&mut app, 0x0248, 2); // S&Q Frame Rate = 120fps (greys Zoom Range in S&Q)
+        set_val(&mut app, 0x049c, 0); // HDMI Info. Display = On
+        for s in app.schema.settings.iter_mut().filter(|s| s.key == "global:0x02ff") {
+            s.row_menus = vec!["S&Q".into()];
+        }
+        app.schema_gen += 1;
+
+        // 1. web_set on S&Q Frame Rate (0x0248) refreshes Zoom Range (0x02ff)
+        let r_sq = ask(&mut app, "set", json!({ "target": 0, "key": "global:0x0248", "value": 4, "menu": "S&Q" }));
+        assert!(r_sq["rows"].as_array().unwrap().iter().any(|r| r["key"] == "global:0x02ff"));
+        // web_set on HDMI Info. Display (0x049c) refreshes Touch Func. in Shooting (0x0476)
+        let r_hdmi = ask(&mut app, "set", json!({ "target": 0, "key": "global:0x049c", "value": 1, "menu": "Still" }));
+        assert!(r_hdmi["rows"].as_array().unwrap().iter().any(|r| r["key"] == "global:0x0476"));
+
+        // 2. Search while sidebar menu is "Still": Zoom Range evaluates under "S&Q" and emits inactive.menu = "S&Q"
+        ask(&mut app, "set", json!({ "target": 0, "key": "global:0x0248", "value": 2, "menu": "S&Q" }));
+        let found = ask(&mut app, "tab", json!({ "target": 0, "q": "Zoom Range", "menu": "Still" }));
+        let zoom_row = found["groups"].as_array().unwrap().iter()
+            .flat_map(|g| g["rows"].as_array().unwrap().iter())
+            .find(|r| r["key"] == "global:0x02ff").cloned().expect("Zoom Range search hit");
+        assert_eq!(zoom_row["inactive"]["menu"], json!("S&Q"));
+        assert!(zoom_row["inactive"]["unlock"].as_str().is_some());
+        assert_eq!(answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "Still" })).status, 409);
+        let act_res = answer(&mut app, "activate", json!({
+            "target": 0, "key": "global:0x02ff", "menu": zoom_row["inactive"]["menu"].as_str().unwrap()
+        }));
+        assert_eq!(act_res.status, 200);
+        crate::test_support::done(&dir, &user);
     }
 
     /// The page's status line names no folder of this computer and no address, whatever the window's says.

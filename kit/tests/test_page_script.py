@@ -540,6 +540,29 @@ console.log(JSON.stringify({
 
 
 @needs_node
+def test_activate_button_sends_rows_evaluated_menu_when_different_from_sidebar(tmp_path):
+    """Clicking Activate on a search/row whose inactive rule was evaluated in another menu sends that row's
+    inactive.menu rather than letting placed() overwrite it with the sidebar's curMenu()."""
+    got = run(tmp_path, MENUS + """
+act = pageAct;
+state.menu = "Still";
+view.menu = "Still";
+view.target = 0;
+replies.activate = () => ({ row: row("k:zr", "Zoom Range"), rows: [], rev: "r2", message: "done" });
+const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+const zr = drawRow(row("k:zr", "Zoom Range", {
+  inactive: { text: "Greyed out on the camera while S&Q Frame Rate = 120fps, in S&Q only.", unlock: "Activate (set S&Q Frame Rate to 60fps)", menu: "S&Q" }
+}));
+const btn = zr.querySelector(".under button");
+(async () => {
+  btn.click(); await settle();
+  console.log(JSON.stringify(sentTo("activate")));
+})();
+""")
+    assert got == [{"target": 0, "menu": "S&Q", "key": "k:zr"}]
+
+
+@needs_node
 def test_a_tab_without_an_entry_goes_where_the_editor_routes_it(tmp_path):
     """menuPlace: a tab with its own Menu entry is shown there; a tab with none goes where the editor's routes say:
     My Menu's tab to the My Menu page, "Not in the menus" to the first tab when the flat list has no such entry, an
