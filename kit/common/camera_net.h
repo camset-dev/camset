@@ -481,7 +481,7 @@ inline bool writePrivateFile(const std::filesystem::path& p, const std::string& 
         fs::create_directories(dir, ec);
         fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
     }
-    const fs::path tmp = dir / ("." + p.filename().u8string() + ".part");
+    const fs::path tmp = dir / fs::u8path("." + p.filename().u8string() + ".part");
     {
         std::ofstream make(tmp, std::ios::binary | std::ios::trunc);
         if (!make) return false;

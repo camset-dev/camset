@@ -472,6 +472,7 @@ class Link:
         # the SDK's network error on the remote link (NET_ERROR, NET_RECOVERED): in error since when (the clock's time),
         # recovered when; no disconnect (gone stays ""), and over once the recovery comes (network_error, wait_recovered)
         self._clock, self._sleep = time.monotonic, time.sleep       # the tests' own clock and sleep stand in
+        self._state_cond = threading.Condition()
         self._net_reset()
 
     # -------------------------------------------------------------- lifetime
@@ -497,45 +498,55 @@ class Link:
             _catch_signals(self.run)
         # bytes both ways (see the module docstring); buffered, and every command is flushed
         opening = time.monotonic()
-        self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, **own_group)
-        self.output_ended = False
-        self.disconnected, self._dropped_after = "", -1      # a new session: nothing of the last one's drop
-        self._net_reset()                                    # nor of its network error
-        threading.Thread(target=self._pump, args=(self.proc.stdout, self._stdout_line), daemon=True).start()
-        self._stderr_pump = threading.Thread(target=self._pump, args=(self.proc.stderr, self._event), daemon=True)
-        self._stderr_pump.start()
         try:
-            first = self._reply(timeout)
-        except LinkError as e:
-            raise LinkError(self._not_ready(str(e)), opened=False) from None
-        self.run.log("link_open", args=self.args[1:], reply=first, process_started=round(STARTED, 3))
-        # what the start took before this link opened, and its own open, timed (camkit.budget): one line
-        budget.add("link open", time.monotonic() - opening)
-        budget.report(self.run)
-        if not first.get("ok"):
-            self.proc.wait(5)
-            raise LinkError(f"camera link did not connect: {first.get('error')}", opened=False)
-        if first.get("upload_sha256") is not True:
-            # an older camlink refuses every upload line the kit now sends, so a run would change the camera and fail
-            # at its put-back: it is refused here, before anything is sent
-            self.run.log("link_refused", why=OLD_CAMLINK)
+            self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, **own_group)
+            with self._cond_lock():
+                self.output_ended = False
+                self.disconnected, self._dropped_after = "", -1      # a new session: nothing of the last one's drop
+                self._net_reset()                                    # nor of its network error
+            threading.Thread(target=self._pump, args=(self.proc.stdout, self._stdout_line), daemon=True).start()
+            self._stderr_pump = threading.Thread(target=self._pump, args=(self.proc.stderr, self._event), daemon=True)
+            self._stderr_pump.start()
+            try:
+                first = self._reply(timeout)
+            except LinkError as e:
+                msg = self._not_ready(str(e))
+                raise LinkError(msg, opened=False) from None
+            self.run.log("link_open", args=self.args[1:], reply=first, process_started=round(STARTED, 3))
+            # what the start took before this link opened, and its own open, timed (camkit.budget): one line
+            budget.add("link open", time.monotonic() - opening)
+            budget.report(self.run)
+            if not first.get("ok"):
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(5)
+                raise LinkError(f"camera link did not connect: {first.get('error')}", opened=False)
+            if first.get("upload_sha256") is not True:
+                # an older camlink refuses every upload line the kit now sends, so a run would change the camera and fail
+                # at its put-back: it is refused here, before anything is sent
+                self.run.log("link_refused", why=OLD_CAMLINK)
+                raise LinkError(OLD_CAMLINK, opened=False)
+            self.model = first.get("ready")
+            self.connection = (str(first.get("connection") or "").split() or [""])[0].lower()
+            self._mode_listed, self._props_failed = None, False     # learnt afresh for every link opened
+            return self
+        except BaseException:
             self.close()
-            raise LinkError(OLD_CAMLINK, opened=False)
-        self.model = first.get("ready")
-        self.connection = (str(first.get("connection") or "").split() or [""])[0].lower()
-        self._mode_listed, self._props_failed = None, False     # learnt afresh for every link opened
-        return self
+            raise
 
     def _not_ready(self, why: str) -> str:
         """Why no ready line came: OLD_HELPER when camlink exited after printing its usage line (an option it does not
         know), naming the helper started (inside the repository, from its root); else `why` as it was."""
-        if not self.output_ended:
+        with self._cond_lock():
+            ended = self.output_ended
+        if not ended:
             return why                  # no reply in time: camlink runs on
         with contextlib.suppress(subprocess.TimeoutExpired):
             self.proc.wait(5)
         self._stderr_pump.join(5)       # its stderr read to the end, the usage line among the events
-        if any(ev.get("event") == "text" and str(ev.get("text") or "").startswith(USAGE) for ev in list(self.events)):
+        with self._cond_lock():
+            events = list(self.events)
+        if any(ev.get("event") == "text" and str(ev.get("text") or "").startswith(USAGE) for ev in events):
             return OLD_HELPER.format(helper=paths.shown(self.helper))
         return why
 
@@ -553,6 +564,8 @@ class Link:
     def close(self):
         """Clean disconnect. Callers must have closed any dialog first (see module docstring). camlink
         finishes the command in progress before it reads quit; terminate() asks it the same way (SIGTERM)."""
+        if getattr(self, "run", None) in _RUNS:
+            _RUNS.remove(self.run)
         if not self.proc:
             return
         try:
@@ -565,6 +578,8 @@ class Link:
                 self.proc.wait(30)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(5)
         with contextlib.suppress(OSError):
             self.proc.stdin.close()     # its stdout and stderr close as the pumps reach their end
         self.run.log("link_close")
@@ -587,10 +602,20 @@ class Link:
                 sink(raw.decode("utf-8", errors="replace"))
         sink(None)
 
+    def _cond_lock(self):
+        return getattr(self, "_state_cond", None) or contextlib.nullcontext()
+
+    def _wake(self) -> None:
+        cond = getattr(self, "_state_cond", None)
+        if cond is not None:
+            cond.notify_all()
+
     def _stdout_line(self, line):
         """A line of camlink's stdout into the reply queue; None, its end, also marks the output ended (gone)."""
         if line is None:
-            self.output_ended = True
+            with self._cond_lock():
+                self.output_ended = True
+                self._wake()
         self._out.put(line)
 
     def gone(self) -> str:
@@ -604,13 +629,16 @@ class Link:
         code = proc.poll()
         if code is not None:
             return f"camlink has exited (status {code})"
-        if getattr(self, "output_ended", False):
-            return "camlink's output has ended"
-        return getattr(self, "disconnected", "")
+        with self._cond_lock():
+            if getattr(self, "output_ended", False):
+                return "camlink's output has ended"
+            return getattr(self, "disconnected", "")
 
     def _net_reset(self) -> None:
-        self.net_error_since, self.net_recovered_at = None, None
-        self._net_lost = None           # the error (its start) _net_wait gave up on: no second wait for it
+        with self._cond_lock():
+            self.net_error_since, self.net_recovered_at = None, None
+            self._net_lost = None           # the error (its start) _net_wait gave up on: no second wait for it
+            self._wake()
 
     def _now(self) -> float:
         return getattr(self, "_clock", time.monotonic)()
@@ -619,15 +647,18 @@ class Link:
         """Why the camera's remote link is in the SDK's network-error state, in plain words, or "" when it is not: from
         NetworkErrorOccurred until NetworkErrorRecovered (_event). It is no disconnect (gone stays ""): the session comes
         back by itself, about a minute later, if the kit keeps it and sends nothing (wait_recovered)."""
-        since = getattr(self, "net_error_since", None)
+        with self._cond_lock():
+            since = getattr(self, "net_error_since", None)
         if since is None:
             return ""
         return f"the camera's remote link reported a network error {max(0.0, self._now() - since):.0f} s ago"
 
     def _settling(self) -> bool:
         """The SDK's network error recovered less than RECOVER_SETTLE s ago (a key sent at the recovery was refused)."""
-        rec = getattr(self, "net_recovered_at", None)
-        return getattr(self, "net_error_since", None) is None and rec is not None and self._now() - rec < RECOVER_SETTLE
+        with self._cond_lock():
+            since = getattr(self, "net_error_since", None)
+            rec = getattr(self, "net_recovered_at", None)
+        return since is None and rec is not None and self._now() - rec < RECOVER_SETTLE
 
     def wait_recovered(self, timeout: float = RECOVER_TIMEOUT, settle: float = RECOVER_SETTLE, stop=None) -> bool:
         """Sending nothing, until the SDK's network error is over: in the error state, waits for NetworkErrorRecovered,
@@ -637,26 +668,42 @@ class Link:
         given the rest of it; with no error at all it returns True at once. Each wait is logged ("network_wait": its
         outcome and seconds)."""
         sleep = getattr(self, "_sleep", time.sleep)
+        cond = getattr(self, "_state_cond", None)
         start = self._now()
-        waited = getattr(self, "net_error_since", None) is not None
+        waited = False
         outcome = "recovered"
-        while getattr(self, "net_error_since", None) is not None:
-            if self.gone():
-                outcome = f"dropped ({self.gone()})"
+        while True:
+            with self._cond_lock():
+                since = getattr(self, "net_error_since", None)
+                rec = getattr(self, "net_recovered_at", None)
+            rem = 0.0
+            if since is None:
+                rem = (settle - (self._now() - rec)) if rec is not None else 0.0
+                if rem <= 0:
+                    break
+                waited = True
+            else:
+                waited = True
+            why_gone = self.gone()
+            if why_gone:
+                outcome = f"dropped ({why_gone})"
                 break
             if stop is not None and stop():
                 outcome = "stopped"
                 break
             left = timeout - (self._now() - start)
-            if left <= 0:
+            if since is not None and left <= 0:
                 outcome = "timed out"
                 break
-            sleep(min(RECOVER_POLL, left))
-        if getattr(self, "net_error_since", None) is None:
-            rec = getattr(self, "net_recovered_at", None)
-            if rec is not None and self._now() - rec < settle:
-                sleep(settle - (self._now() - rec))
-                waited = True
+            step = (min(RECOVER_POLL, left) if since is not None
+                    else (min(RECOVER_POLL, rem) if sleep is time.sleep else rem))
+            if sleep is time.sleep and cond is not None:
+                with cond:
+                    cur_since = getattr(self, "net_error_since", None)
+                    if not self.gone() and (cur_since is not None) == (since is not None):
+                        cond.wait(step)
+            else:
+                sleep(step)
         if waited:
             self.run.log("network_wait", outcome=outcome, s=round(self._now() - start, 1))
         return outcome == "recovered"
@@ -673,14 +720,18 @@ class Link:
             ev = None
         if not isinstance(ev, dict):
             ev = {"event": "text", "text": line.strip()}
-        self.events.append(ev)
-        if ev.get("event") == "disconnected":
-            self._dropped_after = self._seq
-            self.disconnected = "the SDK reported the camera disconnected"
-        elif _is(ev, NET_ERROR):
-            self.net_error_since = self._now()          # no disconnect: the session may come back (wait_recovered)
-        elif _is(ev, NET_RECOVERED):
-            self.net_error_since, self.net_recovered_at = None, self._now()
+        with self._cond_lock():
+            self.events.append(ev)
+            if ev.get("event") == "disconnected":
+                self._dropped_after = self._seq
+                self.disconnected = "the SDK reported the camera disconnected"
+                self._wake()
+            elif _is(ev, NET_ERROR):
+                self.net_error_since = self._now()          # no disconnect: the session may come back (wait_recovered)
+                self._wake()
+            elif _is(ev, NET_RECOVERED):
+                self.net_error_since, self.net_recovered_at = None, self._now()
+                self._wake()
         try:
             # the log's own keys ("t", "kind") are kept apart from the event's
             self.run.log("sdk_event", **{(f"event_{k}" if k in ("t", "kind") else k): v for k, v in ev.items()})
@@ -755,10 +806,12 @@ class Link:
                 self.moved_at = time.monotonic()    # answered or not: the screen may have moved until now
         if verb == "press" and args[:1] == ["menu"] and isinstance(r, dict) and r.get("ok"):
             self.menus += 1                     # a MENU the camera took: one it refused, or no answer, counts none
-        if isinstance(r, dict) and (r.get("error") == "disconnected" or (verb == "ping" and r.get("connected") is False)):
-            self.disconnected = "camlink answers that the camera is disconnected"
-        elif isinstance(r, dict) and r.get("ok") and n > self._dropped_after:
-            self.disconnected = ""              # a request sent after the drop answered: the session is there
+        with self._cond_lock():
+            if isinstance(r, dict) and (r.get("error") == "disconnected" or (verb == "ping" and r.get("connected") is False)):
+                self.disconnected = "camlink answers that the camera is disconnected"
+                self._wake()
+            elif isinstance(r, dict) and r.get("ok") and n > self._dropped_after:
+                self.disconnected = ""              # a request sent after the drop answered: the session is there
         self.run.log("cmd", cmd=command, id=n, reply=r if logged is None else logged(r),
                      ms=round((time.monotonic() - t0) * 1000))
         return r
@@ -772,7 +825,8 @@ class Link:
         for meanwhile, so the run's stop path cancels, its cleanup MENU waiting in turn; a drop raises Disconnected; no
         recovery within RECOVER_TIMEOUT raises NetworkError saying so (NET_LOST_SAID), nothing sent, and so does every
         command after it while that same error lasts, with no second wait. Each refusal is logged ("cmd_refused")."""
-        since = getattr(self, "net_error_since", None)
+        with self._cond_lock():
+            since = getattr(self, "net_error_since", None)
         if since is None:
             self.wait_recovered()           # a recovery less than RECOVER_SETTLE s past: the rest of it, nothing said
             return

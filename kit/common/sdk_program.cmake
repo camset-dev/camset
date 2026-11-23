@@ -42,6 +42,8 @@ function(camset_sdk_program name source)
     if(NOT MSVC)
         target_compile_options(${name} PRIVATE -Wall -Wextra)
         set_source_files_properties(${CAMSET_SDK_APP}/CrDebugString.cpp PROPERTIES COMPILE_OPTIONS -w)
+    else()
+        target_compile_options(${name} PRIVATE /utf-8)
     endif()
 
     if(WIN32)

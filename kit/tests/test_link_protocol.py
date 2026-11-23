@@ -569,3 +569,61 @@ def compiled(tmp_path, name: str) -> Path:
 def test_the_cpp_guards(tmp_path):
     r = subprocess.run([str(compiled(tmp_path, "guards_test"))], capture_output=True, text=True, timeout=60, cwd=ROOT)
     assert r.returncode == 0, r.stderr
+
+
+def test_open_failure_and_close_clean_up_process_and_runs(spaced, monkeypatch):
+    import threading
+    import time
+    from camkit import link as link_mod
+    from camkit.link import LinkError
+    run, _ = spaced
+    monkeypatch.setattr(link_mod, "_RUNS", [run])
+    monkeypatch.setenv("FAKE_CAMLINK_NO_READY", "1")
+    failed = Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False)
+    with pytest.raises(LinkError) as exc:
+        failed.open()
+    assert exc.value.opened is False and failed.proc is None and run not in link_mod._RUNS
+    monkeypatch.delenv("FAKE_CAMLINK_NO_READY")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(link_mod, "_RUNS", [run])
+        mp.setattr(Link, "_reply", lambda self, timeout=30.0, want=None: {"ok": False, "error": "nope"})
+        refused = Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False)
+        with pytest.raises(LinkError, match="did not connect: nope"):
+            refused.open()
+        assert refused.proc is None and run not in link_mod._RUNS
+
+    with monkeypatch.context() as mp:
+        mp.setattr(link_mod, "_RUNS", [run])
+        missing = Link(run, ip="192.0.2.10", binary=["/no/such/camlink"], catch_signals=False)
+        with pytest.raises(OSError):
+            missing.open()
+        assert missing.proc is None and run not in link_mod._RUNS
+
+    with monkeypatch.context() as mp:
+        mp.setattr(link_mod, "_RUNS", [run])
+        with Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False) as lk:
+            assert run in link_mod._RUNS
+            lk._event(json.dumps({"event": "warning", "code": 131079, "text": "NetworkErrorOccurred"}))
+            timer = threading.Timer(0.05, lambda: lk._event(json.dumps({"event": "warning", "code": 131080,
+                                                                        "text": "NetworkErrorRecovered"})))
+            timer.start()
+            try:
+                t0 = time.monotonic()
+                assert lk.wait_recovered(timeout=5.0, settle=0.05) is True
+                assert time.monotonic() - t0 < 1.0
+            finally:
+                timer.cancel()
+
+            # A disconnect during settle wakes wait_recovered and returns False (never "recovered").
+            lk._net_reset()
+            lk._event(json.dumps({"event": "warning", "code": 131080, "text": "NetworkErrorRecovered"}))
+            timer = threading.Timer(0.05, lambda: lk._event(json.dumps({"event": "disconnected", "code": 33282})))
+            timer.start()
+            try:
+                t0 = time.monotonic()
+                assert lk.wait_recovered(timeout=5.0, settle=2.0) is False
+                assert time.monotonic() - t0 < 1.0
+            finally:
+                timer.cancel()
+        assert lk.proc is None and run not in link_mod._RUNS

@@ -960,3 +960,26 @@ def test_the_tool_needs_the_look_and_logs_it(monkeypatch, luts, capsys):
     after = out.split("ImportLUTFile_Result_OK", 1)[1]
     assert "kit/drive.py" in after and "Import/Edit" in after and "--press down" in after and "CAMSET_EYES=osd" in after
 
+
+def test_unasked_import_drops_asked_at(monkeypatch, luts, capsys):
+    from camkit import safety
+    unasked = (
+        LutNotImported("refused", {"ok": False, "cause": "not_a_lut", "called": False}),
+        safety.Refused("blocked"),
+        StopRequested("stop"),
+    )
+    for exc in unasked:
+        tool(monkeypatch, luts, Camera(imports=exc))
+        capsys.readouterr()
+        line = jsonl_lines()[-1]
+        assert line["called"] is False and "asked_at" not in line
+    asked = (
+        LutNotImported("unconfirmed", {"ok": False, "cause": "import_unconfirmed", "called": True}),
+        LinkError("no reply"),
+    )
+    for exc in asked:
+        tool(monkeypatch, luts, Camera(imports=exc))
+        capsys.readouterr()
+        line = jsonl_lines()[-1]
+        assert line["called"] is True and isinstance(line["asked_at"], float)
+

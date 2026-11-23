@@ -373,16 +373,20 @@ def importing(link, lut: Path, out: dict) -> dict:
             r = link.import_lut(lut)
         except LutNotImported as e:
             got["called"] = e.called
+            if not got["called"]:
+                out.pop("asked_at", None)
             out["result"] = e.reply.get("result") or e.reply.get("cause")
             say(f"no import confirmed: {e}")
             got["unconfirmed"] = e.reply.get("cause") == UNCONFIRMED
             got["code"] = EXIT_INCOMPLETE
         except safety.Refused as e:
             got["called"] = False
+            out.pop("asked_at", None)
             say(f"the kit's guards refused the import ({e}); nothing was imported")
             got["code"] = EXIT_REFUSED
         except StopRequested as e:
             got["called"] = False
+            out.pop("asked_at", None)
             say(f"a STOP was asked for before the import ({e}); nothing was imported")
         except LinkError as e:
             # no answer at all (camlink gone, the link in a network error): whether the SDK was asked is not known, so

@@ -214,6 +214,7 @@ static CallbackWait g_wait;
 static std::atomic<bool> g_connected{false};
 // importlut: the camera's last ImportLUTFile answer (an OnWarning code, 0 for none since the command asked)
 static std::atomic<CrInt32u> g_lutWarning{0};
+static std::atomic<bool> g_lutWaiting{false};
 
 // lut_file.h needs none of the SDK's headers, so its numbers are tied to the SDK's names here
 static_assert(lut_file::kEnable == SCRSDK::CrBaseLookImportOperation_Enable, "lut_file.h's Enable is the SDK's");
@@ -260,7 +261,7 @@ public:
             case SCRSDK::CrWarning_ImportLUTFile_Result_DeviceStorageFull:
             case SCRSDK::CrWarning_ImportLUTFile_Result_InvalidParameter:
             case SCRSDK::CrWarning_ImportLUTFile_Result_InvalidFile:
-                g_lutWarning = w;
+                if (g_lutWaiting.load()) g_lutWarning = w;
                 event(Obj().s("event", "warning").i("code", w).s("text", errorText(w)));
                 g_wait.finish("importlut", w == SCRSDK::CrWarning_ImportLUTFile_Result_OK, errorText(w));
                 return;
@@ -673,7 +674,17 @@ static void cmdImportLut(const std::string& path, const std::string& placeText, 
     };
     std::error_code ec;
     const fs::path copies = fs::temp_directory_path(ec);
-    lut_file::Plan plan = lut_file::plan(place, fs::u8path(path), expected, fs::u8path(CAMSET_LUT_DIR), readCamera, copies);
+    if (ec || copies.empty())
+        return notImported("not imported: the system's temporary folder is not available" + (ec ? ": " + ec.message() : ""),
+                           "not_a_lut", false, Obj());
+    fs::path given, lutDir;
+    try {
+        given = fs::u8path(path);
+        lutDir = fs::u8path(CAMSET_LUT_DIR);
+    } catch (const std::exception& e) {
+        return notImported(std::string("not imported: ") + e.what(), "refused", false, Obj());
+    }
+    lut_file::Plan plan = lut_file::plan(place, given, expected, lutDir, readCamera, copies);
     Obj read;
     if (plan.file.problem.empty() && !plan.file.name.empty())
         read.s("file", plan.file.name).i("bytes", static_cast<long long>(plan.file.bytes)).s("sha256", plan.file.sha256)
@@ -685,10 +696,14 @@ static void cmdImportLut(const std::string& path, const std::string& placeText, 
     }
     if (!plan.problem.empty()) return notImported(plan.problem, plan.cause, false, read);
     sdk_session::CrString file = sdk_session::crPath(plan.copy.path);   // the copy of the checked bytes, never the file
-    g_lutWarning = 0;
+    struct LutWaitGuard {
+        LutWaitGuard() { g_lutWarning = 0; g_lutWaiting = true; }
+        ~LutWaitGuard() { g_lutWaiting = false; }
+    } waitGuard;
     g_wait.arm("importlut");
     const auto t0 = Clock::now();
     if (const SCRSDK::CrError err = SCRSDK::ImportLUTFile(g_dev, file.data(), static_cast<SCRSDK::CrBaseLookNumber>(place))) {
+        g_lutWaiting = false;
         g_wait.arm("");
         lut_file::removeCopy(&plan.copy);
         return notImported("not imported: the SDK refused the call (" + CrErrorString(err) + ")", "import_refused", true,
@@ -698,6 +713,7 @@ static void cmdImportLut(const std::string& path, const std::string& placeText, 
     const CallbackWait::Ended ended = g_wait.wait(kImportWait, &detail);
     // an OK the camera sent just as a dropped session ended the wait: looked for a moment longer, so it is said
     for (int k = 0; k < 10 && ended == CallbackWait::Ended::failed && !g_lutWarning; ++k) std::this_thread::sleep_for(50ms);
+    g_lutWaiting = false;
     const CrInt32u w = g_lutWarning;
     read.i("ms", msSince(t0));
     if (w) read.s("result", errorText(w)).i("warning", w);
@@ -812,21 +828,31 @@ static void serve() {
         if (g_signal) break;              // a command read as the signal came: it is answered below, with its id, not run
         if (cmd.empty()) {
             if (!g_id.empty()) replyError("no command after the request's id");   // every request gets its one reply
+            g_id.clear();
             continue;
         }
-        if (cmd == "quit") break;
-        if (!g_connected && cmd != "ping") { replyError("disconnected"); continue; }
+        if (cmd == "quit") {
+            g_id.clear();
+            break;
+        }
+        if (!g_connected && cmd != "ping") {
+            replyError("disconnected");
+            g_id.clear();
+            continue;
+        }
         try {
             runCommand(cmd, in);
         } catch (const std::exception& e) {
             replyError(std::string("bad arguments: ") + e.what());
         }
+        g_id.clear();
     }
     if (const int sig = g_signal) {
         event(Obj().s("event", "signal").s("signal", signalName(sig)));
         reply(Obj().b("ok", false).s("cause", "signal")
                   .s("error", "camlink stopped on " + signalName(sig) + " after the command in progress finished; "
                               "the session is closed cleanly"));
+        g_id.clear();
     }
 }
 
