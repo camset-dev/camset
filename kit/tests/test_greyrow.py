@@ -714,3 +714,13 @@ def test_the_lit_rows_grey_is_told_on_the_cameras_frames(rel, grey):
     frame = load(f)
     got, p = greyrow.row_grey(SimpleNamespace(frame=frame, read=lambda: screen.read(frame)))
     assert got is grey, (rel, p)
+
+
+def test_glued_label_strips_leading_icon_token_before_matching_label():
+    """glued_label strips a leading ICON_LEAD token separated by a space just like bar_label."""
+    assert greyrow.glued_label("S Time Code Outputa Off", "Time Code Output",
+                               reader=lambda: "Time Code Output") == "Time Code Output"
+    assert greyrow.glued_label("Time Code Outputa Off", "Time Code Output",
+                               reader=lambda: "Time Code Output") == "Time Code Output"
+    assert greyrow.glued_label("S Proxy Recordings", "Proxy Recording",
+                               reader=lambda: "Proxy Recordings") is None

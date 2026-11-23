@@ -157,12 +157,19 @@ def glued_label(lit: str, label: str, reader=None) -> str | None:
     """`label` where OCR glued ONE stray letter onto it on the lit bar ("Time Code Outputa Off": a grey label lit, the
     a1 II's HDMI Output Settings in S&Q and Time-lapse, kit2_greyrow 04405 and 04479 over both eyes) and the second
     reader (`reader()`: its label for the lit bar, camkit.live.reader_label) reads the bar as that label exactly: two
-    signs, as a lit letter's (proving.screens.lit_letter); None otherwise, and with no reader. A longer word another row
-    could have ("Proxy Recordings") stays another label unless the reader reads the label alone."""
+    signs, as a lit letter's (proving.screens.lit_letter); None otherwise, and with no reader. A leading icon token
+    (at most camkit.row_names.ICON_LEAD characters) before the label is stripped first, as bar_label strips it. A
+    longer word another row could have ("Proxy Recordings") stays another label unless the reader reads the label
+    alone."""
     seen, want = safety.plain(lit), safety.plain(label)
-    if not seen or not want or reader is None or not seen.startswith(want):
+    if not seen or not want or reader is None:
         return None
-    glued = seen[len(want):].split(" ", 1)[0]
+    token, _, rest = seen.partition(" ")
+    match = next((t for t in (seen, rest if 0 < len(token) <= row_names.ICON_LEAD else "")
+                  if t.startswith(want)), None)
+    if match is None:
+        return None
+    glued = match[len(want):].split(" ", 1)[0]
     if len(glued) != 1 or not glued.isalnum():
         return None
     try:

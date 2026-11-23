@@ -327,3 +327,59 @@ def test_a_readouts_value_stays_as_it_was_without_a_proved_namesake_at_its_code(
     assert values["global:0x0111"] == {2: "inferred from a shared list", 3: "not yet tried", 5: "not yet tried"}
     _, values, _ = given(ISO_LIKE[1:], every, note="The value the camera is using.")()
     assert set(values["global:0x0111"].values()) == {"not yet tried"}
+
+
+def test_decimal_and_slash_comparisons_never_equate_different_numbers():
+    """picker_label, alike, name_of, judge_functions, and contained distinguish decimal/slash values ('1.3\"' vs '13\"',
+    '1.34' vs '13.4', '1.3' vs '21.3', '1/25' vs '1/250', 'F1.1' vs 'F11') while keeping '4:3' in '4:3 4:3'."""
+    assert R.picker_label({"label": '1.3"', "vlm": '13"'}) == '1.3"'
+    for a, b in (('1.3"', '13"'), ("1.34", "13.4"), ("1.3", "21.3"), ("1/25", "1/250"), ("F1.1", "F11"),
+                 ("1.3", "1.3.4"), ("3.4", "1.3.4")):
+        assert not R.alike(a, b), (a, b)
+    assert R.alike("4:3", "4:3 4:3") and R.alike("FINE", "FINE Fine")
+    assert R.name_of({"kind": "list", "label": '1.3"', "vlm": '13"'})[:2] == ('1.3"', "disputed")
+    assert R.name_of({"kind": "table", "opens": "picker", "label": '1.3"', "vlm": '13"'})[:2] == ('1.3"', "one reader (ocr)")
+    assert R.judge_functions({'1.3"': 1}, {1: '13"'})[0] == "conflict"
+    assert not R.contained("1.3", "21.3", {"21.3": 1})
+    assert not R.contained("1/25", "1/250", {"1/250": 1})
+    assert R.contained("5", "5(Wide)", {"5(Wide)": 1})
+
+
+def test_idle_lines_missing_bases_and_struck_proofs(tmp_path, monkeypatch):
+    """An idle line (identical non-empty changes to the prior line) is flagged by carried_over and never overwrites a
+    writing proof in rows_of; a missing session base does not borrow another session's start value; mirror_lines,
+    camera_kept, and still_failing respect struck_lines."""
+    import hashlib
+
+    base1, base2 = "00010_before.DAT", "00030_before.DAT"
+    zero = side(0, "Standard", 9, base1, [(KEY, 0, 1)])
+    first = side(1, "S-Gamut3", 11, base1, [(KEY, 0, 9)])
+    idle = side(2, "BT.2020", 13, base1, [(KEY, 0, 9)])
+    earlier_wrote = side(2, "BT.2020", 1, "00001_before.DAT", [(KEY, 0, 10)])
+    carried = R.carried_over([zero, first, idle])
+    assert [(c["key"], c["label"], c["value"]) for c in carried] == [(KEY, "BT.2020", 9)]
+    row = R.rows_of(None, [earlier_wrote, zero, first, idle])[" > ".join(PATH)]
+    assert row[2]["dat"] == earlier_wrote["dat"]
+
+    monkeypatch.setattr(R, "base_value", lambda base, key: 11 if base == base1 else None)
+    opts = R.rows_of(None, [
+        side(1, "S-Gamut3", 11, base1, [(KEY, 11, 9)]),
+        side(2, "Off", 31, base2, []),
+    ])[" > ".join(PATH)]
+    assert R.values_of(opts)[KEY] == {"S-Gamut3": 9}
+
+    cam_dir = tmp_path / "ILCE-TEST_fw1.00"
+    run = cam_dir / "kit2_pass2"
+    (run / "dat").mkdir(parents=True)
+    bad = json.dumps({"path": ["Zone"], "kind": R.MIRROR_KIND, "applied": True, "record": "set1:0x0001", "value": 1})
+    good = json.dumps({"path": ["Zone"], "kind": R.MIRROR_KIND, "applied": True, "record": "set1:0x0002", "value": 2})
+    (run / "proofs.jsonl").write_text(f"{bad}\n{good}\n", encoding="utf-8")
+    (run / "failures.jsonl").write_text(json.dumps({"path": ["Zone"], "why": "failed", "frame": "00005_m.png"}) + "\n",
+                                         encoding="utf-8")
+    struck = tmp_path / "struck.json"
+    struck.write_text(json.dumps({"struck": [{"run": run.name, "line": 1,
+                                              "sha256": hashlib.sha256(bad.encode("utf-8")).hexdigest(),
+                                              "why": "bad test line"}]}), encoding="utf-8")
+    monkeypatch.setattr(R, "struck_file", lambda cam: struck)
+    assert [m["record"] for m in R.mirror_lines(run)] == ["set1:0x0002"]
+    assert R.still_failing(run)[1] == {"Zone": "failed"}

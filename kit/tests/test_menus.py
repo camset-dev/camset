@@ -1356,3 +1356,18 @@ def test_a_silent_proof_whose_base_download_is_gone_adds_no_mode_not_even_stills
     got = placement.by_menu(copy.deepcopy(d), tree, menus, modes=modes)
     assert (got["global:0x0001"]["row_menus"], got["global:0x0002"]["row_menus"]) == (["Still"], ["Movie"])
     assert placement.settings(copy.deepcopy(d), tree, None, placement.with_modes(placement.proof_paths, modes, every))["global:0x0002"]["row"] == ["D-Range Optimizer"]
+
+
+def test_glued_icon_options_without_space_populate_drawn_options():
+    """drawn_options catches glued leading icon letters without a space ('ERating' vs 'Rating', 'EVoice Mem' vs
+    'Voice Memo') while keeping un-evidenced leading capitals intact."""
+    readings = {
+        "Date": {"Date"},
+        "ERating": {"ERating", "Rating"},
+        "EVoice Mem": {"EVoice Mem", "Voice Memo"},
+        "HDR": {"HDR"},
+    }
+    assert menu_tree.drawn_options(["Date", "ERating", "EVoice Mem", "HDR"], readings) == {
+        "ERating": "Rating",
+        "EVoice Mem": "Voice Memo",
+    }

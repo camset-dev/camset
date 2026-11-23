@@ -2265,3 +2265,74 @@ def test_a_retraction_naming_a_mode_withdraws_the_row_in_that_mode_alone(camera)
     assert seen() == [(path, "Movie")]
     add_looks(camera, look(path, result="retract"))
     assert seen() == []
+
+
+def test_ungreyed_handles_except_inactive_if_grey_in_and_mode_facts(camera, monkeypatch, tmp_path):
+    """ungreyed handles except-only rules (Creative Look), mode-scoped inactive_if, and grey_in; known_labels and
+    _row_statuses respect inactive_if/grey_in within the public schema; public_ledger scopes retractions by mode and
+    _facts keeps S&Q page_models and mode-tagged proofs/failures in their own modes."""
+    from camkit import camset
+
+    d = json.loads(json.dumps(definitions.load(CAM, evidence=False)))
+    d["settings"] += [
+        setting("global:0x0190", "Look Choice", ["Foxtrot"], ONOFF,
+                inactive_when={"record": 0x0100, "name": "Picture Profile", "values": [], "except": [0]}),
+        setting("global:0x0191", "Zoom Choice", ["SQZoom"], ONOFF, row_mode="S&Q",
+                inactive_if={"record": 0x0101, "name": "S&Q Frame Rate", "values": [0, 2], "family": ["S&Q"]}),
+        setting("global:0x0192", "Audio Choice", ["SQAudio"], ONOFF, row_mode="S&Q", grey_in=["S&Q"]),
+        setting("global:0x0193", "Touch HDMI", ["Kilo"], ONOFF,
+                inactive_if={"record": 0x0101, "name": "HDMI Info. Display", "values": [0], "hdmi_device": True}),
+    ]
+    defn_path = tmp_path / "defn.json"
+    defn_path.write_text(json.dumps(d), encoding="utf-8")
+    led = coverage.build(CAM, src=coverage.load_sources(CAM, public=True, definition=defn_path, records=RECORDS))
+    assert "S&Q Frame Rate" in coverage.known_labels(d)
+    b_sq = row(led, "SQZoom")
+    c_sq = row(led, "SQAudio")
+    assert row(led, "Kilo")["status"] == "not yet tried"
+    assert b_sq["mode"] == "S&Q" and b_sq["status"] == "greyed in state" and b_sq["inferred"] == "inactive_when"
+    assert c_sq["mode"] == "S&Q" and c_sq["status"] == "greyed in state" and c_sq["inferred"] == "inactive_when"
+    pub = coverage.public_doc(led)
+    assert coverage.public_problems(pub, coverage.text(pub),
+                                    coverage.Vocab(d, led.src.help_rows, led.src.camera_file), CAM) == []
+
+    class File:
+        def __init__(self, vals):
+            self.vals = vals
+
+        def get(self, section, rid):
+            v = self.vals.get(rid)
+            return SimpleNamespace(value=lambda: v) if v is not None else None
+    state = {"v": {0x0100: 1, 0x0101: 0}}
+    monkeypatch.setattr(camset, "read", lambda p: File(state["v"]))
+    a_row = row(led, "Foxtrot")
+    assert coverage.ungreyed(led, a_row, tmp_path / "f") is False
+    state["v"][0x0100] = 0
+    assert coverage.ungreyed(led, a_row, tmp_path / "f") is True
+    assert coverage.ungreyed(led, b_sq, tmp_path / "f") is False
+    assert coverage.ungreyed(led, {**b_sq, "mode": "Movie"}, tmp_path / "f") is None
+    assert coverage.ungreyed(led, row(led, "Kilo"), tmp_path / "f") is None
+    state["v"][0x0101] = 1
+    assert coverage.ungreyed(led, b_sq, tmp_path / "f") is True
+    assert coverage.ungreyed(led, row(led, "Kilo"), tmp_path / "f") is True
+    assert coverage.ungreyed(led, c_sq, tmp_path / "f") is False
+
+    committed = [{"kind": "info", "mode": "Movie", "tab": "Shooting", "group": "G1", "path": ["Echo"], "fields": ["IP Address"]},
+                 {"kind": "info", "mode": "S&Q", "tab": "Shooting", "group": "G1", "path": ["Echo"], "fields": ["IP Address"]}]
+    kept = coverage.merged_facts(committed, [], [(("echo",), "S&Q", "open")])
+    assert [x["mode"] for x in kept] == ["Movie"]
+
+    d["settings"] = [s for s in d["settings"] if s["key"] != "global:0x0107"] + [
+        setting("global:0x0107", "Mike", ["Mike"], ONOFF, row_mode="Movie"),
+        setting("global:0x0109", "SQOnly", ["SQOnly"], ONOFF, row_mode="S&Q"),
+    ]
+    defn_path.write_text(json.dumps(d), encoding="utf-8")
+    src = coverage.load_sources(CAM, public=False, definition=defn_path, records=RECORDS)
+    src.page_models["S&Q"] = ("kit2_scan_sq", [{"page": "1/1", "breadcrumb": "Shooting > G1",
+                                                "rows": [{"label": "Mike", "greyed": True},
+                                                         {"label": "SQOnly", "greyed": True}]}], "2026-11-22")
+    src.proofs = [("kit2_pass2", 1, {"path": ["SQOnly"], "context": "S&Q mode", "applied": False,
+                                     "blocker": {"row": "Alpha"}})]
+    priv = coverage.build(CAM, src=src)
+    assert row(priv, "SQOnly")["status"] == "greyed in state"
+    assert row(priv, "Mike")["status"] == "not yet tried"

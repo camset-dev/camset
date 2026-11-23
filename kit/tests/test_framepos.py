@@ -3095,3 +3095,37 @@ def test_the_slot_screens_words_in_movie_and_s_and_q_read_as_the_slot_screen(sai
     """The words kit2_memmirror's drive.jsonl read off the Movie and S&Q slot screens (00245, 00320): "MR Memory", the
     tabs, that mode's settings below (M3 read with a Cyrillic letter, as there)."""
     assert F.SLOT_SCREEN.search(said)
+
+
+def test_slot_records_includes_set_extra_and_single_axis_put_back_pushes_measured_axis_only(monkeypatch, tmp_path):
+    """slot_records includes 0x0170 for ILCE-1M2 S&Q/Time-lapse memory sets 7..12; put_back_area only pushes the
+    axes measured by files_m rather than stranding an unmeasured axis at its far corner."""
+    assert "set7:0x0170" in F.slot_records(7, "ILCE-1M2") and len(F.slot_records(7, "ILCE-1M2")) == 4
+    assert "set10:0x0170" in F.slot_records(10, "ILCE-1M2")
+    assert "set7:0x0170" in F.slot_words({**mode_doc(), "model": "ILCE-1M2"}, "S&Q", None)[1]
+    assert len(F.slot_records(1, "ILCE-1M2")) == 3 and "set1:0x0170" not in F.slot_records(1, "ILCE-1M2")
+
+    import afreg_run
+    import prove_run
+    import runner
+    pushed, cs_vals = [], [{X: 150}, {X: 200}, {X: 100}]
+    monkeypatch.setattr(afreg_run, "choose_area", lambda *a, **k: {"chosen_frame": "01_c.png", "row_frame": "02_r.png"})
+    monkeypatch.setattr(prove_run, "to_shooting", lambda *a, **k: None)
+    monkeypatch.setattr(runner, "close_screen", lambda *a, **k: None)
+    monkeypatch.setattr(F, "register_slot", lambda *a, **k: {"frames": []})
+    monkeypatch.setattr(F, "download", lambda *a, **k: (tmp_path / f"{len(pushed)}.DAT", 0.0))
+    monkeypatch.setattr(afreg_run, "ready_to_hold", lambda *a, **k: None)
+    monkeypatch.setattr("camkit.camset.read", lambda p: Download(cs_vals.pop(0)))
+    monkeypatch.setattr(F, "push", lambda cam, moves, turned: pushed.append(moves) or [])
+    monkeypatch.setattr(F, "edge_way_back", lambda cur, base, m: ([["ms_left", 10]], {}) if cur[X] != base[X] else ([], {}))
+
+    src = {"values": {"base": {X: 100}, "high": {X: 200}}, "files": {"base": "001_b.DAT"}, "from_files": True}
+    m = {"h": {"keys": [X], "step": {X: 10}, "first": {X: 10}, "corner": {X: 200}, "low": {X: 26}, "high": {X: 614},
+               "centre": {X: 320}, "short": []},
+         "v": {"keys": [], "step": {}, "first": {}, "corner": {}, "low": {}, "high": {}, "centre": {}, "short": []},
+         "odd": []}
+    a = SimpleNamespace(edge_presses=40, put_back="kit2_prev", allow=[], memory_set=1)
+    line = F.put_back_area(None, None, None, SimpleNamespace(dir=tmp_path), None, None, None, None,
+                           {"label": "Custom 1", "code": 109}, (), a, {}, None, src, m)
+    assert line["back"]["same"] is True
+    assert pushed[0] == [["ms_right", 40]]

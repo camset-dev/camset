@@ -698,3 +698,28 @@ def test_the_a1s_picture_profiles_sit_on_each_profiles_page():
     assert by["global:0x0b19[9]"]["row_at"][1:] == [9, 8, 1, 5]
     order = sorted(page, key=lambda b: next(iter(page[b]))[1])
     assert order[:3] == ["Black Level", "Gamma", "Black Gamma Range"] and order[-1] == "Detail Adjust Hi Light Detail"
+
+
+def test_walked_checklist_rows_grow_their_children_instead_of_flattening():
+    """Walked checklist rows (e.g. Playback Filter Condition, kind='checklist' with non-empty options) keep their
+    children grown from proof paths in grown() instead of flattening every setting onto the parent row."""
+    tree_doc = {"model": "TEST", "firmware": "1.00", "tabs": [{"tab": "Playback", "pages": [
+        {"page": "1/1", "group": "Selection", "rows": [
+            {"label": "Playback Filter Condition", "kind": "checklist", "state": "walked",
+             "options": ["Date", "Rating"], "children": []},
+        ]},
+    ]}]}
+    d = {
+        "model": "TEST",
+        "tabs": ["Playback"],
+        "layouts": [{"model": "TEST", "firmware": "1.00"}],
+        "menu": [{"tab": "Playback", "group": "Selection", "label": "Playback Filter Condition", "order": 1}],
+        "settings": [
+            {"key": "global:0x0010", "area": "global", "id": 16, "name": "Filter by Rating", "tab": "Playback",
+             "group": "Selection", "order": 1, "values": [[0, "Off"], [1, "On"]],
+             "proved": {"run": "kit2_pass2", "date": "2026-11-22",
+                        "menu": ["Playback Filter Condition > Rating > ★"]}},
+        ],
+    }
+    got = placement.settings(d, tree_doc)
+    assert got["global:0x0010"]["row"] == ["Playback Filter Condition", "Rating", "★"]

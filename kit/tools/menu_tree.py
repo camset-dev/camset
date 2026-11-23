@@ -94,17 +94,40 @@ def crawl_readings(crawl: Path) -> dict:
 
 def drawn_options(opts: list, readings: dict) -> dict:
     """{option: its label as the camera draws it} for the options whose leading token (at most row_names.ICON_LEAD
-    characters) another reading of the same option left out (`readings`: crawl_readings' for the row): the evidence
-    that the token is an icon's letters ("W Rating", which the vision reader read "Rating"); none on length alone.
-    A glyph the camera draws before an option is caught the same way ("› On" under S&Q's Peaking Display, "/ Histogram"
-    on the Monitor list): harmless, since placement.option_names only reads it where no option names a label exactly,
-    and a glyph is no part of a label either."""
+    characters, with a space after it as in "W Rating" or glued directly before an uppercase label start as in
+    "ERating" / "EVoice Mem") another reading of the same option left out (`readings`: crawl_readings' for the row):
+    the evidence that the token is an icon's letters ("W Rating" -> "Rating", "ERating" -> "Rating", "EVoice Mem" ->
+    "Voice Memo"); none on length alone. A glyph the camera draws before an option is caught the same way ("› On" under
+    S&Q's Peaking Display, "/ Histogram" on the Monitor list): harmless, since placement.option_names only reads it
+    where no option names a label exactly, and a glyph is no part of a label either."""
     out = {}
     for o in opts:
+        seen = readings.get(o, ())
         token, _, rest = o.partition(" ")
         if rest and 0 < len(token) <= row_names.ICON_LEAD and any(placement.norm(x) == placement.norm(rest)
-                                                                    for x in readings.get(o, ())):
+                                                                    for x in seen):
             out[o] = rest
+            continue
+        for k in range(1, min(row_names.ICON_LEAD + 1, len(o))):
+            if o[k].isupper():
+                tail = o[k:]
+                nt = placement.norm(tail)
+                if any(placement.norm(x) == nt for x in seen):
+                    out[o] = tail
+                    break
+        if o in out or not seen:
+            continue
+        for k in range(1, min(row_names.ICON_LEAD + 1, len(o))):
+            if o[k].isupper():
+                tail = o[k:]
+                nt = placement.norm(tail)
+                if len(nt) >= 5:
+                    hit = next((x.strip() for x in seen
+                                if placement.norm(x).startswith(nt) and 0 < len(placement.norm(x)) - len(nt) <= 2),
+                               None)
+                    if hit:
+                        out[o] = hit
+                        break
     return out
 
 

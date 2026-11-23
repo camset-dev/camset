@@ -117,6 +117,12 @@ def close(a: str, b: str) -> float:
 # 13", F1.1 not F11, 1/250 not 1250, 4:3 not 43), so kept() keeps it as a mark of its own, as camkit.reading.agree does
 _BETWEEN_DIGITS = re.compile(r"(?<=\d)\s*([.:/])\s*(?=\d)")
 _MARKS = {".": "#p", ":": "#c", "/": "#s"}
+_MARKED_NUM = re.compile(r"\d+(?:\s*[.:/]\s*\d+)+")
+
+
+def _marked_nums(t) -> set[str]:
+    """Every multi-part number (decimal, ratio, fraction) in `t`, spaces stripped, so "1.34" and "13.4" never equate."""
+    return {re.sub(r"\s+", "", m) for m in _MARKED_NUM.findall(str(t or ""))}
 
 
 def kept(t) -> str:
@@ -126,8 +132,39 @@ def kept(t) -> str:
 
 
 def kept_close(a: str, b: str) -> float:
-    """close() on kept(): two labels that differ only by a decimal point or a fraction slash are not alike."""
-    return difflib.SequenceMatcher(None, kept(a), kept(b)).ratio()
+    """close() with decimal points, colons and fraction slashes between digits preserved when both strings hold digits:
+    two numeric labels that differ in a point or slash ("1.3\"" vs "13\"", "1.34" vs "13.4", "1/25" vs "1/250",
+    "F1.1" vs "F11") return 0.0; when one string holds no digits (e.g. an icon read as "1 / 2" beside "⏮ / ⏭"),
+    falls back to close()."""
+    a, b = str(a or ""), str(b or "")
+    if re.search(r"\d", a) and re.search(r"\d", b):
+        ma, mb = _marked_nums(a), _marked_nums(b)
+        if (ma or mb) and ma != mb:
+            return 0.0
+        return difflib.SequenceMatcher(None, kept(a), kept(b)).ratio()
+    return close(a, b)
+
+
+def _held_in(small: str, big: str) -> bool:
+    """Whether `small` is held whole in `big` by kept(), without splitting a number across digit boundaries ("1.3"
+    never matches inside "21.3" or "1.34"; "1/25" never inside "1/250")."""
+    x, y = kept(small), kept(big)
+    if not x or x not in y:
+        return False
+    if not (x[0].isdigit() or x[-1].isdigit()):
+        return True
+    toks = [kept(tok) for tok in _BETWEEN_DIGITS.sub(lambda m: _MARKS[m[1]], str(big or "")).split()]
+    spaced = " ".join(t for t in toks if t)
+    toks_x = [kept(tok) for tok in _BETWEEN_DIGITS.sub(lambda m: _MARKS[m[1]], str(small or "")).split()]
+    spaced_x = " ".join(t for t in toks_x if t)
+    for needle in (x, spaced_x):
+        if not needle:
+            continue
+        pat = (r"(?<!\d)(?<!#[pcs])" if needle[0].isdigit() else "") + re.escape(needle) \
+            + (r"(?!(?:\d|#[pcs]\d))" if needle[-1].isdigit() else "")
+        if re.search(pat, spaced):
+            return True
+    return False
 
 
 def same_label(a, b) -> bool:
@@ -204,28 +241,26 @@ def picker_label(o: dict) -> str:
     if re.search(r"rating\s*\(", t, re.I) and (n := picker_stars(o)):
         return re.sub(r"\(.*", "(" + "★" * n + ")", t)
     v = str(o.get("vlm") or "")
-    if v and close(v, t) >= 0.75 and len(norm(v)) >= len(norm(t)) - 2:
-        if close(v, t) >= 0.9:
+    if v and kept_close(v, t) >= 0.75 and len(kept(v)) >= len(kept(t)) - 2:
+        if kept_close(v, t) >= 0.9:
             SURE.add(v)
         return v
     return t
 
 
-AGREE = 0.8                # two readings this alike (close) name the same thing
+AGREE = 0.8                # two readings this alike (kept_close) name the same thing
 
 
 def alike(a: str, b: str) -> bool:
-    """Two readings of one name: one label (same_label), or AGREE alike, or one held whole in the other (the vision
-    model reads "FINE" of the camera's "FINE Fine", the OCR doubles "4:3" as "4:3 4:3"). The likeness never stands for
-    two that both hold digits but not the same kinds of mark between them (_BETWEEN_DIGITS), and one is held in the
-    other by kept(): "F1.1" is never "F11", nor "1/250" "1250", nor "13\"" held in "1.3\""."""
+    """Two readings of one name: one label (same_label), or AGREE alike (kept_close), or one held whole in the other
+    without splitting a number (the vision model reads "FINE" of the camera's "FINE Fine", the OCR doubles "4:3" as
+    "4:3 4:3"). Two with different decimal/ratio numbers ("1.34" vs "13.4", "F1.1" vs "F11", "1/250" vs "1250") or
+    digit-attached substrings ("13\"" inside "1.3\"", "1.3" inside "21.3") are never alike."""
     if same_label(a, b):
         return True
     a, b = str(a or ""), str(b or "")
-    marks_differ = bool(re.search(r"\d", a) and re.search(r"\d", b)) and \
-        set(_BETWEEN_DIGITS.findall(a)) != set(_BETWEEN_DIGITS.findall(b))
-    x, y = sorted((kept(a), kept(b)), key=len)
-    return (close(a, b) >= AGREE and not marks_differ) or (len(x) >= 2 and x in y)
+    small, big = (a, b) if len(kept(a)) <= len(kept(b)) else (b, a)
+    return kept_close(a, b) >= AGREE or (len(kept(small)) >= 2 and _held_in(small, big))
 
 
 def glued_icon(label: str, shown: str) -> bool:
@@ -344,7 +379,7 @@ def name_of(o: dict) -> tuple:
         return (o["kept"] if o.get("applied") is False else o["value"]), "number", None
     if kind == "table" and o.get("opens") == "picker":
         lab = picker_label(o)
-        return lab, ("two readers" if V and close(V, lab) >= AGREE else "one reader (ocr)"), None
+        return lab, ("two readers" if V and kept_close(V, lab) >= AGREE else "one reader (ocr)"), None
     if o.get("read_by") == "reader":
         return L, "vision model", None     # kit/provers/scale_run.py: V is the one answer that read the number
     if o.get("scale"):
@@ -353,12 +388,12 @@ def name_of(o: dict) -> tuple:
     if re.search(r"[★→]", L):
         return L, "pixels", None           # stars are counted from pixels and checked live; OCR reads "*", "+"
     if kind == "sidelist":
-        return L, ("two readers" if V and close(V, L) >= AGREE else "one reader (map)"), None
+        return L, ("two readers" if V and kept_close(V, L) >= AGREE else "one reader (map)"), None
     if kind in ("dialog", "axis", "lookbase"):
         # the title the camera showed is the fuller name only when it reads like the label: a slot's title is its
         # contents (Custom Look 5 shows the look it was made from, the user's own: 2026-10-29)
-        lab = L if not S or close(S, L) < 0.5 else S
-        return lab, ("two readers" if V and close(V, lab) >= AGREE else "carousel"), None
+        lab = L if not S or kept_close(S, L) < 0.5 else S
+        return lab, ("two readers" if V and kept_close(V, lab) >= AGREE else "carousel"), None
     L = unglue(L, S, V)
     seen = {"label": str(o["label"]), "shown": S or None, "vlm": V or None}
     if V and not alike(V, L) and (reads_a_row(V) or (o.get("my_menu") and norm(V) in MENU_NAMES)):
@@ -366,11 +401,11 @@ def name_of(o: dict) -> tuple:
     if V:
         if alike(V, L):
             return L, "two readers", None
-        if S and norm(S) != norm(L) and close(V, S) >= AGREE:
+        if S and kept(S) != kept(L) and kept_close(V, S) >= AGREE:
             return S, "two readers", None
         if part_of(V, L):
             return L, "one reader (map)", None
-        if S and norm(S) == norm(L):
+        if S and kept(S) == kept(L):
             return L, "two readers", None
         return L, "disputed", seen
     if not S or alike(S, L):
@@ -426,7 +461,7 @@ def judge_functions(vals: dict, known: dict) -> tuple:
         s = known.get(v)
         neighbour = any(w != v and same_label(str(t), lab) for w, t in known.items() if t)
         lost = cut_words(s, lab, vals) if s and not neighbour else None
-        near = bool(s) and close(s, lab) >= 0.6
+        near = bool(s) and kept_close(s, lab) >= 0.6
         if near and not lost:
             continue
         # "wording" only where the likeness held too: a reading far from the label stays a conflict, the gate's
@@ -441,10 +476,10 @@ def contained(s: str, lab: str, vals: dict) -> bool:
     record holds it as well: the schema's "Hi" under the camera's "Cont. Shooting: Hi" is not agreement while
     "Cont. Shooting: Hi+" is proved too. A label of three characters or more may sit anywhere in lab; a shorter one
     only as a whole word ("5" in "5(Wide)", "S" in "Spot: S"; never "M" in "Medium" or "P" in "Program Auto"). Held
-    by kept(): "13\"" is not held in "1.3\""."""
+    by _held_in(): "13\"" is not held in "1.3\"", nor "1.3" in "21.3"."""
     def fit(t: str) -> int:              # 2: a whole word, 1: anywhere (three characters or more), 0: not held
         n = kept(s)
-        if not n or n not in kept(t):
+        if not n or not _held_in(s, t):
             return 0
         if re.search(r"(?<![A-Za-z0-9])" + re.escape(str(s).strip()) + r"(?![A-Za-z0-9])", str(t), re.I):
             return 2
@@ -577,8 +612,27 @@ def struck_lines(camera: str) -> dict:
         sys.exit(f"pass2_report: {p.name} cannot be read as struck proof lines ({e}): nothing reported")
 
 
+def _read_proofs(part: Path, struck: dict | None = None, gone: list | None = None) -> list:
+    """Read `part/proofs.jsonl`, validating and leaving out any hand-struck lines (`struck_lines`)."""
+    if struck is None:
+        struck = struck_lines(part.parent.name)
+    out = []
+    for n, raw, r in jsonl.read_numbered(part / "proofs.jsonl"):
+        hit = struck.get((part.name, n))
+        if hit is not None:
+            if hashlib.sha256(raw.encode("utf-8")).hexdigest() != hit["sha256"]:
+                sys.exit(f"pass2_report: {struck_file(part.parent.name).name} strikes {part.name} line {n}, whose "
+                         "bytes are not the ones it names (the file moved or changed): nothing reported; correct "
+                         "the entry, or take it out")
+            if gone is not None:
+                gone.append(hit)
+            continue                       # struck by hand: as if the line were not there (struck_lines)
+        out.append(r)
+    return out
+
+
 def proofs_of(run: Path) -> list:
-    return jsonl.read(run / "proofs.jsonl")
+    return _read_proofs(run)
 
 
 MAIN_RUN = runs.MAIN_RUN       # the run the definition is written from (kit/schema_update.py's RUN)
@@ -720,9 +774,9 @@ def mirror_lines(run: Path, alone: bool = False) -> list:
     their run (a line of the main run as it is), in order: a memory slot registered after a live setting was chosen
     (memreg_run.py: "live" names the live record, "record" its copy), or after a frame was moved (framepos_run.py
     --zone-grid: "record" alone, the place no live record holds)."""
-    out = []
+    out, struck = [], struck_lines(run.parent.name)
     for part in proof_runs(run, alone):
-        out += [qualified(r, part.name, run.name) for r in jsonl.read(part / "proofs.jsonl")
+        out += [qualified(r, part.name, run.name) for r in _read_proofs(part, struck)
                 if r.get("kind") == MIRROR_KIND and r.get("applied") is True]
     return out
 
@@ -880,16 +934,7 @@ def report_proofs(run: Path, alone: bool = False) -> tuple:
     struck, gone = struck_lines(run.parent.name), []
     for part in proof_runs(run, alone):
         own = []
-        lines = jsonl.read_numbered(part / "proofs.jsonl")
-        for n, raw, r in lines:
-            hit = struck.get((part.name, n))
-            if hit is not None:
-                if hashlib.sha256(raw.encode("utf-8")).hexdigest() != hit["sha256"]:
-                    sys.exit(f"pass2_report: {struck_file(run.parent.name).name} strikes {part.name} line {n}, whose "
-                             "bytes are not the ones it names (the file moved or changed): nothing reported; correct "
-                             "the entry, or take it out")
-                gone.append(hit)
-                continue                       # struck by hand: as if the line were not there (struck_lines)
+        for r in _read_proofs(part, struck, gone):
             if r.get("kind") == MIRROR_KIND:
                 continue                       # a registration's copy, no row's proof (mirror_lines reads it)
             r = own_changes(qualified(plus_minus_read(r), part.name, run.name))
@@ -1291,8 +1336,9 @@ def rows_of(run: Path, proofs: list | None = None, skip: set = frozenset()) -> d
         if r.get("applied") is False and r.get("kind") != "fields" and k in opts and opts[k].get("applied") is not False \
                 and id(opts[k]) not in idle:
             continue        # refused or drawn grey later: the option's proof the camera applied stays its latest
-        if k in opts and opts[k].get("applied") is not False and wrote(opts[k]) and put_back_only(r, last):
-            continue        # the session's own start put back: the option's proof that wrote stays its latest
+        if k in opts and opts[k].get("applied") is not False and wrote(opts[k]) and id(opts[k]) not in idle \
+                and (put_back_only(r, last) or id(r) in idle):
+            continue        # the session's own start put back, or idle line: the option's proof that wrote stays its latest
         opts[k] = r
     return rows
 
@@ -1415,7 +1461,8 @@ def carried_over(proofs: list, skip: set = frozenset()) -> list:
                        and any(c["key"] == k and json.dumps(c["after"]) == v for c in element_changes(o))
                        for o in by_base.get(base_row(row), ())):
                     continue
-                if any(prev.get(o) != cur.get(o) for o in set(prev) | set(cur) if o != k):
+                if any(prev.get(o) != cur.get(o) for o in set(prev) | set(cur) if o != k) \
+                        or (prev == cur and not same_label(rs[n - 1].get("label"), r.get("label"))):
                     out.append({"row": row, "key": k, "label": str(r.get("label")), "value": json.loads(v),
                                 "dat": r.get("dat")})
     return out
@@ -1622,7 +1669,7 @@ def grid_independence(run: Path) -> list:
     (grid_groups: a stills corner says nothing of the Movie grid's records). One line per preset and context:
     (preset with its context, corners checked, mismatches)."""
     out = []
-    for (P, ctx), rs in grid_groups(jsonl.read(run / "proofs.jsonl")).items():
+    for (P, ctx), rs in grid_groups(_read_proofs(run)).items():
         cross = [r for r in rs if r["axis"] in ("A-B", "G-M")]
         lines = {}                                  # record -> (axis, {position: stored})
         for r in cross:
@@ -2133,10 +2180,15 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
                     # its session moved other records of the row, never this one: no option's value (ISO AUTO Minimum's
                     # movie copy in a session made with its Different Set box ticked held its factory 3, 2026-11-19)
                     continue
-                v = befores.get(o.get("base"))
+                base = o.get("base")
+                v = befores.get(base)
                 if v is None:
-                    v = base_value(o.get("base"), key)
-                vals[lab] = before if v is None else v
+                    v = base_value(base, key)
+                if v is None:
+                    if base is not None:
+                        continue
+                    v = before
+                vals[lab] = v
             else:
                 continue
             src[lab] = how
@@ -2696,7 +2748,7 @@ def camera_kept(run: Path) -> dict:
     from types import SimpleNamespace
 
     from proving.putback import put_back_leftovers
-    lines = [r for r in jsonl.read(run / "proofs.jsonl") if r.get("kind") == "sidelist" and not r.get("attempt")]
+    lines = [r for r in _read_proofs(run) if r.get("kind") == "sidelist" and not r.get("attempt")]
     out = {}
     for f in fails:
         frame = frame_no(f.get("frame"))
@@ -2731,7 +2783,7 @@ def still_failing(run: Path) -> tuple:
     key = fail_key
     kept = camera_kept(run)
     last_proof = collections.defaultdict(int)
-    for r in jsonl.read(run / "proofs.jsonl"):
+    for r in _read_proofs(run):
         last_proof[key(r)] = max(last_proof[key(r)], frame_no(r.get("chosen_frame")), frame_no(r.get("dat")))
         here = " > ".join(row_names.renamed(r["path"], placement.camera()))
         last_proof[here] = max(last_proof[here], last_proof[key(r)])

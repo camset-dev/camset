@@ -516,16 +516,17 @@ def slot_words(doc: dict, mode: str, n: int | None) -> tuple:
     """(the slot in words, its registration records' keys in words) for the plan: Stills' "slot 1" and EXPECTED_LEFT;
     another mode's by the camera section's names ("Movie Memory 1 (memory set 4)"); S&Q's two families both, the start
     download deciding."""
+    model = doc.get("model")
     if mode == "Stills":
-        return "slot 1", ", ".join(slot_records(n or 1))
+        return "slot 1", ", ".join(slot_records(n or 1, model))
     if n is None:
         sq, tl = memory_set(doc, "S&Q"), memory_set(doc, "Time-lapse")
         if not tl:
-            return f"{memory_name(doc, sq)} (memory set {sq})", ", ".join(slot_records(sq))
+            return f"{memory_name(doc, sq)} (memory set {sq})", ", ".join(slot_records(sq, model))
         return (f"{memory_name(doc, sq)} (memory set {sq}; {memory_name(doc, tl)}, memory set {tl}, where the start "
                 "download has S&Q Shoot Mode on Time-lapse)",
-                f"{', '.join(slot_records(sq))} ({memory_name(doc, tl)}'s: {', '.join(slot_records(tl))})")
-    return f"{memory_name(doc, n)} (memory set {n})", ", ".join(slot_records(n))
+                f"{', '.join(slot_records(sq, model))} ({memory_name(doc, tl)}'s: {', '.join(slot_records(tl, model))})")
+    return f"{memory_name(doc, n)} (memory set {n})", ", ".join(slot_records(n, model))
 
 
 def memory_set(doc: dict, mode: str) -> int | None:
@@ -553,8 +554,12 @@ def sq_family(index: dict, cs) -> str | None:
     return {"S&Q Motion": "S&Q", "Time-lapse": "Time-lapse"}.get(label)
 
 
-def slot_records(n: int = 1) -> tuple:
-    """Memory set `n`'s registration records, which no settings file sets back (EXPECTED_LEFT is Stills' set 1)."""
+def slot_records(n: int = 1, model: str | None = None) -> tuple:
+    """Memory set `n`'s registration records, which no settings file sets back (EXPECTED_LEFT is Stills' set 1;
+    camkit.not_by_file.memory_left adds SET_EXTRA such as S&Q/Time-lapse sets' 0x0170 for known models)."""
+    from camkit import not_by_file
+    if model in not_by_file.NOT_BY_FILE:
+        return tuple(sorted(not_by_file.memory_left(model, (n,))))
     return tuple(f"set{n}:{k.split(':', 1)[1]}" for k in EXPECTED_LEFT)
 
 
@@ -2146,7 +2151,10 @@ def put_back_area(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: 
         if not check("now"):
             w.line["back"] = {"same": True, "off": [], "tries": 0, "presses": [], "under": "Standard", "already": True}
             return w.line
-        w.pushed([["ms_right", a.edge_presses], ["ms_down", a.edge_presses]])
+        pushes = ([["ms_right", a.edge_presses]] if m["h"]["keys"] else []) + \
+                 ([["ms_down", a.edge_presses]] if m["v"]["keys"] else [])
+        if pushes:
+            w.pushed(pushes)
         w.reg("high")
         high = w.line["values"]["high"] = w.held("high", keys)
         far = [{"key": k, "delta": high[k] - src["values"]["high"][k]} for k in keys
@@ -2255,7 +2263,8 @@ def prove(a, doc: dict, todo: list, focus: bool, drive: bool, context: str, allo
     # the registration records of the set registered, which no settings file sets back (slot 1's EXPECTED_LEFT in
     # Stills, Movie Memory 1's in Movie); S&Q's once the start download names its family (areas: run_set)
     n = getattr(a, "memory_set", 1)
-    a.expected = set(slot_records(n)) if n else set()
+    a.camera_model = doc.get("model")
+    a.expected = set(slot_records(n, a.camera_model)) if n else set()
     try:
         with prover_session(run, hdmi, may_open=may_open, show=0, expected=a.expected,
                             end_why="the settings download after the frames") as s:
@@ -2315,7 +2324,7 @@ def areas(s, a, run, hdmi, cycle, model, labels, axes, todo, routes, index, focu
                      "(no settings file empties it); this run registers a filled slot only. Filling it is the owner's "
                      f"choice: registered once by hand ({MEMORY_ROW}, slot 1, in {mode} mode), a run can go")
     if getattr(a, "expected", None) is not None:
-        a.expected.update(slot_records(n))
+        a.expected.update(slot_records(n, getattr(start, "model", None) or getattr(a, "camera_model", None)))
     if mode != "Stills":
         tag["memory_set"] = zone_tag["memory_set"] = n
     if getattr(a, "put_back", None):

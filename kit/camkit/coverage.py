@@ -66,7 +66,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import ROOT, budget, definitions, jsonl, match, paths, placement, row_names, safety
+from . import ROOT, budget, definitions, grey_rules, jsonl, match, paths, placement, row_names, safety
 
 FORMAT = 1
 # the mode the definition's menu was walked in (pass 1 runs in Stills: runner.SCAN_MODES' first); a setting's
@@ -960,7 +960,7 @@ def public_ledger(led: Ledger) -> Ledger:
             local = allowed_from_looks(led.src.looks, load_sources(led.camera, public=True,
                                                                    definition=g.get("definition"),
                                                                    data_dir=g.get("data_dir"), allowed=[]))
-            facts = merged_facts(facts, local, retracted(led.src.looks))
+            facts = merged_facts(facts, local, retractions(led.src.looks))
         led._seen = normalized_facts(facts, public(facts))
         led._public = public(led._seen)
     return led._public
@@ -1190,8 +1190,9 @@ def known_labels(defn: dict, help_rows=(), camera_file: dict = None) -> set:
     for s in defn.get("settings") or []:
         out |= set(s.get("row") or [])
         out.add(s.get("name") or "")
-        if isinstance(s.get("inactive_when"), dict):
-            out.add(s["inactive_when"].get("name") or "")
+        for f in ("inactive_when", "inactive_if"):
+            if isinstance(s.get(f), dict):
+                out.add(s[f].get("name") or "")
     for h in help_rows or ():
         out |= {p.strip() for p in str(h.get("item") or "").split(": ")}
     for row in save_load(camera_file or {})[0]:
@@ -1368,11 +1369,15 @@ def allowed_from_looks(looks: list, src: Sources) -> list:
 
 def merged_facts(committed: list, local: list, gone: list) -> list:
     """The seen file's facts (`committed`) with the local looks' own (`local`), so a computer whose looks file lacks
-    some committed fact keeps it; a local retraction (`gone`: retracted's (row, did)) takes out the committed facts of
-    that row the look's kind gives (RETRACTS)."""
+    some committed fact keeps it; a local retraction (`gone`: retractions' (row, mode, did) or retracted's (row, did))
+    takes out the committed facts of that row and mode the look's kind gives (RETRACTS)."""
     def taken(x):
         row = tuple(plain(p) for p in x.get("path") or [])
-        return any(row == r and x.get("kind") in RETRACTS.get(did, ()) for r, did in gone)
+        for g in gone:
+            r, m, did = (g[0], None, g[1]) if len(g) == 2 else g
+            if row == r and (m is None or x.get("mode") == m) and x.get("kind") in RETRACTS.get(did, ()):
+                return True
+        return False
     return [x for x in committed if not taken(x)] + list(local)
 
 
@@ -1437,6 +1442,13 @@ def _allowed_facts(f: Facts, led: Ledger, src: Sources, by_key: dict) -> None:
                         f.option(key, code, kind, fact)
             if isinstance(x.get("option"), str):
                 _option_fact(f, led, e, by_key, x["option"], kind, fact)
+
+
+def _mode_of(r: dict) -> str | None:
+    if r.get("mode") in MODES:
+        return r["mode"]
+    ctx = r.get("context")
+    return placement.mode_of(f"x [{ctx}]", MODES) if ctx else None
 
 
 def _look_entry(led: Ledger, lk: dict) -> dict | None:
@@ -1526,7 +1538,7 @@ def _facts(led: Ledger, src: Sources, by_key: dict) -> Facts:
                 continue
             for row in p.get("rows") or []:
                 if row.get("greyed") is True and row.get("label"):
-                    es = led.find([row["label"]], mode if mode != "S&Q" else None, crumb[0], crumb[1])
+                    es = led.find([row["label"]], mode, crumb[0], crumb[1])
                     for e in es[:1]:
                         f.row(e, "greyed", {"scan": run, "page": " > ".join(crumb[:2]), "blocker": None})
     # proofs: refused options, options chosen with nothing changed, records changed that no setting covers
@@ -1535,7 +1547,8 @@ def _facts(led: Ledger, src: Sources, by_key: dict) -> Facts:
     closing = _closing_proofs(src)
     for run, line, p in src.proofs:
         path = p.get("path") or []
-        es = led.find(path)
+        pmode = _mode_of(p)
+        es = (led.find(path, pmode) if pmode else []) or led.find(path)
         cite = {"proof": line, "run": run}
         # a line the camera refused, or one never tried (an option drawn grey), is never credited, whatever it carries: an
         # older refused line's diff is another option's, the record still differing from the row's base
@@ -1567,7 +1580,9 @@ def _facts(led: Ledger, src: Sources, by_key: dict) -> Facts:
             f.row(e, "proof_changed", cite)
     # failures: a refusal names its blocker; the kit's own failure is "kit cannot read" only when it comes again
     for run, line, x in src.failures:
-        es = led.find(x.get("path") or [])
+        xpath = x.get("path") or []
+        xmode = _mode_of(x)
+        es = (led.find(xpath, xmode) if xmode else []) or led.find(xpath)
         if not es:
             continue
         cite = {"failure": line, "run": run}
@@ -1850,14 +1865,22 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, frame: di
         status = "no proof possible"
         e["reason"] = sorted({(s.get("unproved_reason") or {}).get("kind") for s in ss
                               if setting_state(s) == "no proof possible"} - {None})
-    elif fx.get("greyed") or fx.get("proof_refused") or any(s.get("inactive_when") for s in ss):
+    elif fx.get("greyed") or fx.get("proof_refused") or any(s.get("inactive_when") for s in ss) \
+            or any(isinstance(s.get("inactive_if"), dict) and not s["inactive_if"].get("hdmi_device")
+                   and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"]) for s in ss) \
+            or any(e.get("mode") in (s.get("grey_in") or []) for s in ss):
         status = "greyed in state"
         cites = (fx.get("greyed") or []) + (fx.get("proof_refused") or [])
         blockers = [c["blocker"] for c in cites if c.get("blocker")]
-        rules = [{"row": s["inactive_when"].get("name")} for s in ss if isinstance(s.get("inactive_when"), dict)]
+        inact = [s["inactive_when"] for s in ss if isinstance(s.get("inactive_when"), dict)] + [
+            s["inactive_if"] for s in ss if isinstance(s.get("inactive_if"), dict)
+            and not s["inactive_if"].get("hdmi_device")
+            and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"])
+        ]
+        rules = [{"row": r.get("name")} for r in inact if r.get("name")]
         if blockers or rules:
             e["blocker"] = (blockers or rules)[0]
-        if not cites and rules:
+        if not cites and (inact or any(e.get("mode") in (s.get("grey_in") or []) for s in ss)):
             e["inferred"] = "inactive_when"
     elif fx.get("kit"):
         status = "kit cannot read"
@@ -2923,27 +2946,36 @@ def _download_by_sha(src: Sources, sha) -> Path | None:
 
 
 def ungreyed(led: Ledger, e: dict, start: Path | None) -> bool | None:
-    """Whether the start file un-greys a row found greyed: by its settings' inactive_when (the record's value no longer
-    among those that grey it), else by the blocker's records holding other bytes than in the file the look started
-    from; None when neither can tell."""
+    """Whether the start file un-greys a row found greyed: by its settings' grey_in, inactive_when and mode-matching
+    inactive_if (camkit.grey_rules.holds), else by the blocker's records holding other bytes than in the file the look
+    started from; None when neither can tell."""
     if start is None:
         return None
     by_key = {s["key"]: s for s in led.src.definition.get("settings") or []}
-    rules = [by_key[k]["inactive_when"] for k in _row_settings(led, e) if isinstance(by_key.get(k, {}).get(
-        "inactive_when"), dict)]
+    ss = [by_key[k] for k in _row_settings(led, e) if k in by_key]
+    if any(e.get("mode") in (s.get("grey_in") or []) for s in ss):
+        return False
+    rules = [s["inactive_when"] for s in ss if isinstance(s.get("inactive_when"), dict)] + [
+        s["inactive_if"] for s in ss if isinstance(s.get("inactive_if"), dict)
+        and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"])
+    ]
     if rules:
         from . import camset
         try:
             cs = camset.read(start)
         except (OSError, ValueError):
             return None
+        unsure = False
         for r in rules:
             rec = cs.get(0, int(r.get("record", -1)))
             if rec is None:
                 return None
-            if rec.value() in (r.get("values") or []) and rec.value() not in (r.get("except") or []):
-                return False
-        return True
+            if grey_rules.holds(r, rec.value()):
+                if not r.get("hdmi_device"):
+                    return False
+                unsure = True
+        if not unsure:
+            return True
     blocker = (e.get("blocker") or {}).get("row")
     sha = next((c.get("start_sha256") for c in e.get("cites") or [] if c.get("start_sha256")), None)
     if not blocker or not sha:

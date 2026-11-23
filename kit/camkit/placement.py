@@ -254,8 +254,8 @@ class Tree:
         written = (*written, r["label"])
         path = path + [row_names.renamed(written, _CAMERA.get())[-1] if r["label"] else r["label"]]
         walk = walks.get(tuple(norm(x) for x in path)) or walks.get(tuple(norm(x) for x in written), [])
-        out = {"id": f"{self.mode}:n{n[0]}" if self.mode else f"n{n[0]}", "l": path[-1], "st": r.get("state") or "", "why": r.get("why") or "",
-               "opts": r.get("options") or [], "walk": walk,
+        out = {"id": f"{self.mode}:n{n[0]}" if self.mode else f"n{n[0]}", "l": path[-1], "kind": r.get("kind") or "",
+               "st": r.get("state") or "", "why": r.get("why") or "", "opts": r.get("options") or [], "walk": walk,
                "kids": [self._node(c, path, at + [i], group, walks, n, written) for i, c in enumerate(r.get("children") or [])],
                "recs": [], "subs": []}
         if r.get("drawn_options"):          # an option's label as the camera draws it, an icon's letters left out
@@ -490,9 +490,11 @@ def reach(t: "Tree", modes: list, paths: list, tab: str, near, name: str) -> tup
 def leaf_rows(menus: list) -> dict:
     """The rows whose rows under them the tree does not know, in each of `menus` (Trees) by id(): none listed, and
     not a screen the walk read (a list, a dialog, number fields), whose steps past it are its options ("Drive Mode >
-    Self-timer(Cont.)"). Worked out before grown() makes any row."""
+    Self-timer(Cont.)"). Checklists (e.g. Playback Filter Condition) keep their own child rows grown from proofs.
+    Worked out before grown() makes any row."""
     return {id(m): {x["id"] for tb in m.tabs for g in tb["groups"] for x, _ in m.nodes(g["rows"])
-                    if not x["kids"] and not x["opts"] and x["st"] != "walked"} for m in menus}
+                    if not x["kids"] and (x.get("kind") == "checklist" or (not x["opts"] and x["st"] != "walked"))}
+            for m in menus}
 
 
 def grown(t: "Tree", modes: list, leaves: dict, paths: list, tab: str, near, name: str) -> tuple:
