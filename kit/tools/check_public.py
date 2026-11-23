@@ -154,23 +154,27 @@ HOME_RE = re.compile(r"/(?:home|(?<!(?<![A-Za-z])[A-Za-z]:/)Users|(?i:mnt/[a-z]/
                      r"/([A-Za-z0-9._-]+)")
 HOME_WIN_RE = re.compile(r"(?<=[A-Za-z]):(?:\\{1,2}(?i:users)\\{1,2}|(?<=(?<![A-Za-z])[A-Za-z]:)/(?i:users)/)"
                          r"([A-Za-z0-9._-]+)")
-HOME_OK = {"first", "you", "user", "username", "name", "me", "runner", "shared", "public", "example", "your-name",
-           "yourname", "default"}
+HOME_OK = {"first", "first last", "you", "user", "username", "name", "your name", "me", "runner", "shared", "public",
+           "example", "your-name", "yourname", "default"}
 # the EXIF tags of a published image that name the body or the person (Pillow reads them; the Exif sub-directory as
 # well as the first, and the GPS one when it holds a latitude or a longitude, tags 1 to 4); the PNG text keys and
 # XMP's Dublin Core fields of the same kind
-IMAGE_TAGS = {0xA431: "the body's serial number", 0xC62F: "the camera's serial number",
-              0xA430: "the camera owner's name", 0x013B: "an artist's name", 0x8298: "a copyright holder",
-              0x927C: "the camera maker's notes", 0x8825: "a GPS position"}
+IMAGE_TAGS = {0xA431: "the body's serial number", 0xA435: "the lens's serial number",
+              0xC62F: "the camera's serial number", 0xA430: "the camera owner's name",
+              0x013B: "an artist's name", 0x8298: "a copyright holder",
+              0x927C: "the camera maker's notes", 0x9286: "a user comment", 0x8825: "a GPS position"}
 PNG_TEXT = {"Author": "an author's name", "Artist": "an artist's name", "Copyright": "a copyright holder",
             "Creator": "a creator's name"}
 XMP_RE = re.compile(r"<dc:(creator|rights)\b(?:(?!</dc:).){0,4096}?</dc:\1>", re.S)
 # Sony's SDK, by file or folder name anywhere in the tree
-SDK_FILE_RE = re.compile(
-    r"(^|/)(CrSDK_[^/]*|I?Cr[A-Z][A-Za-z0-9_]*\.(h|cpp)|IDeviceCallback\.h|PropertyValueTable\.h"
+SDK_FILE_RE = re.compile(r"(^|/)(I?Cr[A-Z][A-Za-z0-9_]*\.(h|cpp))$")
+SDK_CI_RE = re.compile(
+    r"(^|/)(CrSDK_[^/]*|IDeviceCallback\.h|PropertyValueTable\.h"
     r"|(lib)?Cr_[A-Za-z0-9_]*\.(so|dylib|dll|lib)[^/]*|libmonitor_protocol[^/]*|[^/]*Remote_?SDK[^/]*"
     r"|RemoteSampleApp[^/]*|(RemoteCli|SimpleCli)[^/]*)$"
-    r"|(^|/)(CrAdapter|RemoteCli|SimpleCli|SourceCodeOfOpenSourceSoftware)/")
+    r"|(^|/)(CrAdapter|RemoteCli|SimpleCli|SourceCodeOfOpenSourceSoftware)/",
+    re.I,
+)
 NEVER_TRACKED = ("private/", "runs/", "kit/sdk/")
 # the places in private/ a public file may name (docs/decisions/0018), by the first name after private/: the kit's
 # settings and the folders the docs tell everyone to use (lut: the user LUTs kit/tools/lut_import.py imports, the only
@@ -195,6 +199,16 @@ BACKSLASH_FILE_RE = re.compile(r"\.[A-Za-z0-9]{1,8}$")
 # binary files that may be published: the docs' images, the editor's icon, the screen reader's glyphs (and the
 # definitions' samples, samples() below)
 BINARY_OK = ["docs/images/*", "editor/assets/*", "kit/camkit/glyphs/*"]
+IMAGE_SIGNATURES = {
+    ".png": lambda d: d.startswith(b"\x89PNG\r\n\x1a\n"),
+    ".jpg": lambda d: d.startswith(b"\xff\xd8\xff"),
+    ".jpeg": lambda d: d.startswith(b"\xff\xd8\xff"),
+    ".gif": lambda d: d.startswith((b"GIF87a", b"GIF89a")),
+    ".webp": lambda d: len(d) >= 12 and d[:4] == b"RIFF" and d[8:12] == b"WEBP",
+    ".ico": lambda d: d.startswith(b"\x00\x00\x01\x00"),
+    ".icns": lambda d: d.startswith(b"icns"),
+    ".bmp": lambda d: d.startswith(b"BM"),
+}
 
 
 _DEFINITIONS = {}
@@ -315,7 +329,10 @@ def personal_weakened(before, after, against: str = None) -> list:
 
 def sony_sdk(path: str) -> bool:
     """A tracked path that is Sony's SDK: anything in kit/sdk/ but its README, or one of the SDK's own files anywhere."""
-    return (path.startswith("kit/sdk/") and path != "kit/sdk/README.md") or bool(SDK_FILE_RE.search(path))
+    low = path.lower()
+    return ((low.startswith("kit/sdk/") and low != "kit/sdk/readme.md")
+            or bool(SDK_FILE_RE.search(path))
+            or bool(SDK_CI_RE.search(path)))
 
 
 def words(text: str) -> list:
@@ -350,6 +367,15 @@ def git(*args) -> list:
 def ascii_strings(data: bytes, least: int = 6) -> str:
     """The printable ASCII runs of a binary file, one per line (as `strings` gives them)."""
     return "\n".join(m.decode("ascii") for m in re.findall(rb"[\x20-\x7e]{%d,}" % least, data))
+
+
+def utf16_strings(data: bytes, least: int = 6) -> str:
+    """The printable ASCII UTF-16LE and UTF-16BE runs of a binary file, one per line."""
+    found = []
+    for pat, enc in ((rb"(?:[\x20-\x7e]\x00){%d,}" % least, "utf-16-le"),
+                     (rb"(?:\x00[\x20-\x7e]){%d,}" % least, "utf-16-be")):
+        found += [m.decode(enc) for m in re.findall(pat, data)]
+    return "\n".join(found)
 
 
 def ipv4(text: str):
@@ -418,9 +444,13 @@ def leaks(text: str) -> list:
             out.append(("a private network address", m.group(0)))
     for written, ip in ipv6s(text):
         mac = eui64_mac(ip)
+        mapped = ip.ipv4_mapped
         if mac and not mac_placeholder(mac):
             out.append(("a MAC address (an IPv6 address made from it)", written))
-        elif not ip.ipv4_mapped and private6(ip):
+        elif mapped is not None:
+            if any(mapped in n for n in PRIVATE_NETS) and str(mapped) not in IP_PLACEHOLDERS:
+                out.append(("a private network address", written))
+        elif private6(ip):
             out.append(("a private network address", written))
     for rx in SERIAL_RES:
         out += [("a serial number", m.group(1)) for m in rx.finditer(text) if m.group(1) not in SERIAL_PLACEHOLDERS]
@@ -428,14 +458,21 @@ def leaks(text: str) -> list:
         if not EMAIL_OK.search(m.group(0)):
             out.append(("an e-mail address", m.group(0)))
     for rx, back in ((HOME_RE, 0), (HOME_WIN_RE, 1)):          # Windows': shown from its drive letter
-        out += [("a home folder", text[m.start() - back:m.end()]) for m in rx.finditer(text)
-                if m.group(1).lower() not in HOME_OK]
+        for m in rx.finditer(text):
+            user, end = m.group(1), m.end()
+            extra = re.match(r"(?: [A-Za-z0-9._-]+)+(?=[/\\])", text[end:])
+            if extra is not None:
+                user += extra.group(0)
+                end += extra.end()
+            if user.lower() not in HOME_OK:
+                out.append(("a home folder", text[m.start() - back:end]))
     return out
 
 
 def never_published(path: str) -> bool:
     """A path under private/, runs/ or kit/sdk/ (but the SDK folder's README)."""
-    return path.startswith(NEVER_TRACKED) and path != "kit/sdk/README.md"
+    low = path.lower()
+    return low.startswith(NEVER_TRACKED) and low != "kit/sdk/readme.md"
 
 
 def macos_own(text: str, at: int, sep: str, first: str) -> bool:
@@ -577,8 +614,9 @@ def image_problems(f: str, data: bytes) -> list:
     def held(v) -> bool:
         return v not in (None, b"") and (not isinstance(v, str) or v.strip() != "")
     found = [why for tag, why in IMAGE_TAGS.items() if held(tags.get(tag))]
-    found += [why for key, why in PNG_TEXT.items() if held(info.get(key)) and why not in found]
-    xmp = info.get("XML:com.adobe.xmp") or info.get("xmp") or ""
+    info_low = {str(k).lower(): v for k, v in info.items()}
+    found += [why for key, why in PNG_TEXT.items() if held(info_low.get(key.lower())) and why not in found]
+    xmp = info_low.get("xml:com.adobe.xmp") or info_low.get("xmp") or ""
     xmp = xmp.decode("utf-8", "replace") if isinstance(xmp, bytes) else str(xmp)
     for m in XMP_RE.finditer(xmp):
         why = "a creator's name" if m.group(1) == "creator" else "a copyright holder"
@@ -603,8 +641,8 @@ def content_problems(files: list, home: set, owner: set) -> list:
 
 def file_problems(f: str, data: bytes, home: set, owner: set, published: dict) -> list:
     """The content rules over one file, `f` its path and `data` its bytes (from the tree, or a commit's blob): a binary
-    file by the binary rule (the published images' metadata, the definitions' samples) and its ASCII strings, a text
-    file by its text; `published` the definitions' samples."""
+    file by the binary rule (the published images' metadata, the definitions' samples) and its ASCII/UTF-16 strings, a
+    text file by its text; `published` the definitions' samples."""
     out = []
     try:
         text, binary = data.decode("utf-8"), b"\0" in data
@@ -612,18 +650,22 @@ def file_problems(f: str, data: bytes, home: set, owner: set, published: dict) -
         text, binary = None, True
     if binary:
         if any(fnmatch.fnmatch(f, g) for g in BINARY_OK):
-            out += image_problems(f, data)
+            sig = IMAGE_SIGNATURES.get(os.path.splitext(f)[1].lower())
+            if sig and sig(data):
+                out += image_problems(f, data)
+            else:
+                out.append(f"{f}: under {', '.join(BINARY_OK)}, which holds image files alone "
+                           f"({', '.join(sorted(IMAGE_SIGNATURES))}) whose bytes match their type")
         elif f not in published:
             out.append(f"{f}: a binary file outside the published images ({', '.join(BINARY_OK)}) and the "
                        "definitions' samples: camera frames and downloads stay in runs/ and private/")
-        text = ascii_strings(data)
+        text = "\n".join(part for part in (ascii_strings(data), utf16_strings(data)) if part)
     own = owner_problems(f, text, home, owner)
     out += own
     if home and not any("home network address" in x for x in own) and raw_home(data, home):
         out.append(f"{f}: holds a home network address from private/config.json as raw bytes (written out in a "
                    "binary string, or packed)")
-    if not binary:
-        out += private_path_problems(f, text)
+    out += private_path_problems(f, text)
     if f == "kit/tools/check_public.py":
         return out                                        # this file's own placeholders and patterns
     seen = set()
@@ -735,13 +777,15 @@ def definition_help_problems(p: Path, doc: dict, tracked: list) -> list:
             out.append(f"{where}: shares {RUN} words in a row with the camera's In-Camera Guide text")
     names = menu_names(doc)
     for f in tracked:
-        if not f.startswith(("data/", "docs/")):
+        if not (f in ("README.md", "CHANGELOG.md", "AGENTS.md")
+                or f.startswith(("data/", "docs/"))
+                or (f.startswith("editor/src/") and f.endswith(".rs"))):
             continue
         try:
             text = (ROOT / f).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        out += guide_problems(f, text, theirs, names)
+        out += guide_problems(f, text, theirs, names, python=False)
     for p in sorted((ROOT / "kit").rglob("*.py")):
         try:
             text = p.read_text(encoding="utf-8")

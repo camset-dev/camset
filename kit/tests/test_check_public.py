@@ -1006,7 +1006,7 @@ def test_a_clean_commit_range_passes(tmp_path):
     (tmp_path / "docs" / "images").mkdir(parents=True)
     (tmp_path / "docs" / "notes.md").write_text("Use 00:11:22:33:44:55 and " + ip(192, 168, 1, 50) + ".\n",
                                                 encoding="utf-8")
-    (tmp_path / "docs" / "images" / "a.bin").write_bytes(b"\0\1\2")
+    (tmp_path / "docs" / "images" / "a.png").write_bytes(png_with_text("made with care"))
     git("add", "-A")
     git("commit", "-q", "-m", "one")
     (tmp_path / "README.md").write_text("y\n", encoding="utf-8")
@@ -1220,3 +1220,88 @@ def test_make_sample_personal_catches_exact_and_encoded_text_and_respects_exclus
     d = MS.Personal(zeroed={}, defaults={0x0b5b: (b"DSC\0", "prefix")}, not_text=frozenset(), keep_text=frozenset())
     assert MS.default_due(0x0b5b, b"DSC\0", d) is None
     assert MS.default_due(0x0b5b, b"QZX\0", d) == b"DSC\0"
+
+
+def test_check_public_closes_ipv4_mapped_utf16_binary_case_home_and_metadata_bypasses(tmp_path, monkeypatch):
+    """Commit 3B: close bypasses for hex IPv4-mapped IPv6, arbitrary binaries under BINARY_OK, UTF-16LE/BE & binary
+    private/ paths, space-containing HOME_OK prefixes, case-insensitive NEVER_TRACKED/SDK paths, lens serial /
+    user comment EXIF & lowercase PNG keys, and help-text checks in root docs / editor Rust sources."""
+    import io
+    from PIL import Image, PngImagePlugin
+    # 1. IPv4-mapped IPv6 in hex form (private caught; TEST-NET allowed)
+    mapped_a = f"::ffff:{0xc0:02x}{0xa8:02x}:9"
+    mapped_b = f"::FFFF:{0xac:02x}{0x14:02x}:0001"
+    mapped_pub = f"::ffff:{0xc0:02x}{0x00:02x}:0201"
+    assert C.leaks(mapped_a) == [("a private network address", mapped_a)]
+    assert C.leaks(mapped_b) == [("a private network address", mapped_b)]
+    assert C.leaks(mapped_pub) == []
+
+    # 2. Space-containing HOME_OK usernames: documented placeholders pass, real second tokens fail
+    assert C.leaks("C:\\Users\\First Last\\camset and /Users/Your Name/work") == []
+    assert C.leaks("see /Users/first in prose") == []
+    real_mac = "/Users/" + "First RealName/foo"
+    real_win = "C:\\Users\\" + "First Secret\\camset"
+    assert C.leaks(real_mac) == [("a home folder", "/Users/" + "First RealName")]
+    assert C.leaks(real_win) == [("a home folder", "C:\\Users\\" + "First Secret")]
+
+    # 3. Case-insensitive NEVER_TRACKED & sony_sdk (without flagging ordinary Cr-prefixed names like create.h)
+    for bad in ("Private/notes.md", "RUNS/a/b.png", "Kit/SDK/foo.h", "x/CRSDK_v2.zip", "x/cradapter/a.dll"):
+        assert C.never_published(bad) or C.sony_sdk(bad), bad
+    assert not C.sony_sdk("src/create.h")
+
+    # 4. BINARY_OK validates extension + image magic header, extracts UTF-16LE/BE strings, and runs private_path_problems
+    monkeypatch.setattr(C, "ROOT", tmp_path)
+    (tmp_path / "docs" / "images").mkdir(parents=True)
+    for bad_name, payload in (("docs/images/foo.exe", b"MZ\x00\x01\x02"),
+                              ("docs/images/x.bin", b"\x00\x01\x02\x03"),
+                              ("docs/images/fake.png", b"NOTPNG\x00")):
+        found = C.file_problems(bad_name, payload, set(), set(), {})
+        assert any("image files alone" in msg for msg in found), (bad_name, found)
+    secret_home = "/Users/" + "secretuser/camset"
+    secret_priv = "private" + "/secret_notes/plan.md"
+    utf16_payload = (png_with_text("clean")
+                     + secret_home.encode("utf-16-le")
+                     + secret_priv.encode("utf-16-be"))
+    found_u16 = C.file_problems("docs/images/ok.png", utf16_payload, set(), set(), {})
+    assert any("a home folder" in msg and "secretuser" in msg for msg in found_u16), found_u16
+    assert any(secret_priv in msg for msg in found_u16), found_u16
+
+    # 5. EXIF 0xA435 (LensSerialNumber), 0x9286 (UserComment), and lowercase PNG keys are caught
+    exif = Image.Exif()
+    exif[0xA435] = "LENS999"
+    exif[0x9286] = b"ASCII\x00\x00\x00owner note"
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(buf, "JPEG", exif=exif)
+    jpg_found = C.image_problems("docs/images/lens.jpg", buf.getvalue())
+    assert jpg_found and "lens's serial number" in jpg_found[0] and "user comment" in jpg_found[0]
+
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text("author", "Alice")
+    meta.add_text("copyright", "2026 Alice")
+    pbuf = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(pbuf, "PNG", pnginfo=meta)
+    png_found = C.image_problems("docs/images/low.png", pbuf.getvalue())
+    assert png_found and "an author's name" in png_found[0] and "a copyright holder" in png_found[0]
+
+    # 6. definition_help_problems scans README.md, CHANGELOG.md, AGENTS.md, and editor/src/*.rs
+    (tmp_path / "editor" / "src").mkdir(parents=True)
+    (tmp_path / "editor" / "definitions").mkdir(parents=True)
+    (tmp_path / "data" / "ILCE-0X0_fw1.00").mkdir(parents=True)
+    (tmp_path / "private" / "help").mkdir(parents=True, exist_ok=True)
+    theirs = {("this", "exact", "eight", "word", "sony", "help", "prose", "sentence")}
+    for target in ("README.md", "CHANGELOG.md", "AGENTS.md", "editor/src/main.rs"):
+        assert C.guide_problems(target, "this exact eight word sony help prose sentence", theirs, set(), python=False)
+    help_doc = {"global:0x0001": {"help": "this exact eight word sony help prose sentence"}}
+    (tmp_path / "README.md").write_text("See: this exact eight word sony help prose sentence.\n", encoding="utf-8")
+    (tmp_path / "editor" / "src" / "main.rs").write_text(
+        "// this exact eight word sony help prose sentence\n", encoding="utf-8")
+    def_p = tmp_path / "editor" / "definitions" / "ILCE-0X0_fw1.00.json"
+    def_doc = {"model": "ILCE-0X0", "layouts": [{"firmware": "1.00"}], "settings": []}
+    monkeypatch.setattr(C.help_files, "PRIVATE", tmp_path / "private" / "help")
+    monkeypatch.setattr(C.help_files, "refused", lambda p, d: "")
+    monkeypatch.setattr(C.help_files, "own_path", lambda doc: tmp_path / "data" / "ILCE-0X0_fw1.00" / "help.json")
+    monkeypatch.setattr(C.help_files, "name", lambda doc: "help_ILCE-0X0_fw1.00.json")
+    monkeypatch.setattr(C.help_files, "read", lambda p, d: help_doc if "private" in str(p) else {})
+    help_hits = C.definition_help_problems(def_p, def_doc, ["README.md", "editor/src/main.rs"])
+    assert any(h.startswith("README.md:") for h in help_hits)
+    assert any(h.startswith("editor/src/main.rs:") for h in help_hits)
