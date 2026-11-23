@@ -3,6 +3,7 @@
  "title": "A camera's menus (private/evidence/<model>_fw<firmware>/menu_tree_<model>_fw<firmware>.json)",
  "description": "Every row of the camera's menus, page by page, as the kit's walk read them: the Stills menu, and the other shooting modes' menus it holds. The mapper's own file, private whole and never submitted (docs/decisions/0016): which rows the walk found greyed or could not read, which option lists it read and where each began, are the state the camera stood in. kit/tools/menu_tree.py writes it; kit/schema_update.py places each setting on its rows, and the definition's menu list and places are what is public of the menus.",
  "type": "object",
+ "additionalProperties": false,
  "required": [
   "model",
   "firmware",
@@ -37,6 +38,7 @@
    "description": "The menus of the camera's other shooting modes (Movie, S&Q), each written by kit/tools/menu_tree.py --mode from that mode's page scan and crawls; the Stills menu (tabs) is left as it is.",
    "items": {
     "type": "object",
+    "additionalProperties": false,
     "required": [
      "mode",
      "tabs"
@@ -63,6 +65,7 @@
  "$defs": {
   "tab": {
    "type": "object",
+   "additionalProperties": false,
    "required": [
     "tab",
     "pages"
@@ -75,6 +78,7 @@
      "type": "array",
      "items": {
       "type": "object",
+      "additionalProperties": false,
       "required": [
        "page",
        "group",
@@ -100,6 +104,7 @@
   },
   "row": {
    "type": "object",
+   "additionalProperties": false,
    "required": [
     "label"
    ],

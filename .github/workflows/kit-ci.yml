@@ -56,12 +56,16 @@ jobs:
         run: python kit/tools/check_public.py --commits "$BASE..$HEAD"
       - name: The camera helpers' network code (kit/common/camera_net_test.cpp; no camera, no SDK)
         run: |
-          c++ -std=c++17 -Wall -Wextra -I kit/common kit/common/camera_net_test.cpp -o "$RUNNER_TEMP/camera_net_test"
+          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/camera_net_test.cpp -o "$RUNNER_TEMP/camera_net_test"
           "$RUNNER_TEMP/camera_net_test"
       - name: The guards both camera helpers compile in (kit/common/guards_test.cpp; no camera, no SDK)
         run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -I kit/common kit/common/guards_test.cpp -o "$RUNNER_TEMP/guards_test"
+          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/guards_test.cpp -o "$RUNNER_TEMP/guards_test"
           "$RUNNER_TEMP/guards_test"
+      - name: The LUT import checks (kit/common/lut_file_test.cpp; no camera, no SDK)
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/lut_file_test.cpp -o "$RUNNER_TEMP/lut_file_test"
+          "$RUNNER_TEMP/lut_file_test"
       - name: The committed generated files are current (kit/tools/build_docs.py --check)
         run: python kit/tools/build_docs.py --check
       - name: Every definition and the data files match their JSON Schemas

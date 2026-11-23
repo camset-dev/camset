@@ -18,5 +18,12 @@ done
 ln -sf "$share/camset_editor" "$HOME/.local/bin/camset_editor"
 install -m 644 "$here/camset-editor.png" "$HOME/.local/share/icons/hicolor/512x512/apps/camset-editor.png"
 # the program's full path, quoted as the desktop entry spec wants a path with a space quoted
-sed "s|^Exec=camset_editor|Exec=\"$HOME/.local/bin/camset_editor\"|" "$here/camset-editor.desktop" > "$HOME/.local/share/applications/camset-editor.desktop"
+CAMSET_BIN="$HOME/.local/bin/camset_editor" awk '{
+  if (index($0, "Exec=camset_editor") == 1) {
+    sub(/^Exec=camset_editor/, "")
+    printf "Exec=\"%s\"%s\n", ENVIRON["CAMSET_BIN"], $0
+  } else {
+    print
+  }
+}' "$here/camset-editor.desktop" > "$HOME/.local/share/applications/camset-editor.desktop"
 echo "Installed. Camset Editor is in your applications menu."

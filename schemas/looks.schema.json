@@ -15,6 +15,7 @@
  "properties": {
   "t": {
    "type": "string",
+   "minLength": 1,
    "description": "When, as an ISO date and time."
   },
   "run": {
@@ -110,16 +111,20 @@
    "additionalProperties": false,
    "properties": {
     "row": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1
     },
     "option": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1
     },
     "equipment": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1
     },
     "remote": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1
     }
    },
    "description": "What greyed or refused it, as a rule: a row the kit knows (never its value), equipment, a remote session."
@@ -127,14 +132,16 @@
   "fields": {
    "type": "array",
    "items": {
-    "type": "string"
+    "type": "string",
+    "minLength": 1
    },
    "description": "Field names and row labels the screen showed (safety.kept_screen's, safety.screen_fields'), never a value."
   },
   "options": {
    "type": "array",
    "items": {
-    "type": "string"
+    "type": "string",
+    "minLength": 1
    },
    "description": "A list's option names where the run kept the whole set (never which one was lit)."
   },
@@ -168,6 +175,7 @@
   },
   "records_changed": {
    "type": "array",
+   "uniqueItems": true,
    "items": {
     "type": "string",
     "pattern": "^(global|set(\\d+)?):0x[0-9a-f]{4}$"

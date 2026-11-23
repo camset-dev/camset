@@ -11,6 +11,7 @@
  "additionalProperties": false,
  "patternProperties": {
   "^[$_]": {
+   "type": "string",
    "description": "A key the kit does not read (\"$schema\", \"$comment\", \"_comment\")."
   }
  },
@@ -42,6 +43,7 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "note+": {
         "$ref": "#/$defs/after"
@@ -63,10 +65,12 @@
        },
        "run": {
         "type": "string",
+        "minLength": 1,
         "description": "The run the hand proof was made in (a hand proof names it, its day and its menu row)."
        },
        "date": {
         "type": "string",
+        "minLength": 1,
         "description": "The day it was made."
        },
        "menu": {
@@ -85,6 +89,7 @@
        },
        "allowance": {
         "type": "string",
+        "minLength": 1,
         "description": "The owner's word for a never-open row the hand proof opened (\"the owner allowed <row> remotely, <date>\")."
        }
       }
@@ -107,6 +112,7 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "note+": {
         "$ref": "#/$defs/after"
@@ -137,6 +143,7 @@
           },
           "mode": {
            "type": "string",
+           "minLength": 1,
            "description": "The shooting mode the camera stood in, as camera.live_mode names it (read from the look's start download)."
           },
           "drawn": {
@@ -195,9 +202,11 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "evidence": {
         "type": "string",
+        "minLength": 1,
         "description": "What shows the list whole: the walks it names and that each went round."
        }
       }
@@ -212,6 +221,7 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "$key": {
         "$ref": "#/$defs/key",
@@ -247,9 +257,11 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "evidence": {
         "type": "string",
+        "minLength": 1,
         "description": "What the camera showed."
        }
       }
@@ -269,6 +281,7 @@
       "additionalProperties": {
        "type": "object",
        "additionalProperties": false,
+       "minProperties": 1,
        "properties": {
         "$setting": {
          "$ref": "#/$defs/key",
@@ -295,6 +308,7 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "evidence": {
         "type": "object",
@@ -322,9 +336,11 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "evidence": {
         "type": "string",
+        "minLength": 1,
         "description": "What measured the entry: the runs, their day and what each showed."
        }
       }
@@ -339,9 +355,11 @@
      "additionalProperties": {
       "type": "object",
       "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
        "1": {
         "type": "string",
+        "minLength": 1,
         "description": "The day."
        }
       }
@@ -351,6 +369,7 @@
      "type": "object",
      "description": "My Menu's empty place: its line's evidence.",
      "additionalProperties": false,
+     "minProperties": 1,
      "properties": {
       "line+": {
        "$ref": "#/$defs/after"
@@ -389,6 +408,7 @@
   },
   "after": {
    "type": "string",
+   "minLength": 1,
    "description": "Evidence put after the public words, one space between (\"(seen on the camera, <day>)\"): it names a run or a day, and the writer sets it apart from the note."
   },
   "notes": {
@@ -399,6 +419,7 @@
    "additionalProperties": {
     "type": "object",
     "additionalProperties": false,
+    "minProperties": 1,
     "properties": {
      "note+": {
       "$ref": "#/$defs/after"

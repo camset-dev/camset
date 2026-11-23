@@ -53,7 +53,7 @@ jobs:
           restore-keys: |
             editor-${{ runner.os }}-
       - name: Build
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: The Windows program's version details (build.rs links them and the icon from one .res file; a build that could not make it only warns)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -93,6 +93,6 @@ jobs:
           if ($info.ProductName -cne 'Camset Editor' -or $info.ProductVersion -cne $v -or $info.FileVersion -cne $v -or $info.FileDescription -cne 'Camset Editor Setup' -or $info.CompanyName -cne 'Camset contributors' -or $info.LegalCopyright -cne $copyright) { throw "$($setup.Name) lacks its version details (Camset Editor $v and the copyright sentence of camset_editor.exe): the VersionInfo lines of installer.iss say what it carries" }
           Remove-Item -Recurse -Force target/dist
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --locked
       - name: Clippy
-        run: cargo clippy --release --all-targets -- -D warnings
+        run: cargo clippy --release --locked --all-targets -- -D warnings

@@ -385,14 +385,15 @@ def test_the_docs_verify_a_download_against_the_release_workflow():
 
 
 def test_the_released_program_is_built_from_the_locked_crates():
-    """Every cargo build and test of the release workflow, and of the packaging scripts it runs, takes --locked: the
-    crates are editor/Cargo.lock's, or the build stops (docs/CODE_SIGNING_POLICY.md says so), as cargo about already
-    does; editor-ci.yml checks pull requests as before."""
+    """Every cargo build, test, clippy, and about invocation of the release workflow, editor CI, packaging scripts,
+    and kit/setup.py takes --locked so Cargo.lock governs all builds."""
     packaging = ROOT / "editor" / "packaging"
-    scripts = [RELEASE, packaging / "build_macos_app.sh", packaging / "build_linux.sh"]
+    scripts = [RELEASE, EDITOR_CI, packaging / "build_macos_app.sh", packaging / "build_linux.sh"]
     runs = [ln.strip().removeprefix("run: ") for p in scripts for ln in p.read_text(encoding="utf-8").splitlines()
-            if re.match(r"\s*(run: )?cargo (build|test|about)\b", ln)]
-    assert len(runs) == 6 and all("--locked" in r.split() for r in runs), runs
+            if re.match(r"\s*(run: )?cargo (build|test|clippy|about)\b", ln)]
+    assert len(runs) == 9 and all("--locked" in r.split() for r in runs), runs
+    setup_py = (ROOT / "kit" / "setup.py").read_text(encoding="utf-8")
+    assert 'run(["cargo", "build", "--release", "--locked"]' in setup_py
 
 
 def test_editor_ci_checks_the_windows_program_s_details():
@@ -401,12 +402,29 @@ def test_editor_ci_checks_the_windows_program_s_details():
     job = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))["jobs"]["editor"]
     assert "windows-latest" in job["strategy"]["matrix"]["os"] and job["defaults"]["run"]["working-directory"] == "editor"
     names = [s.get("name") or "" for s in job["steps"]]
-    assert step(job, "Build")["run"] == "cargo build --release"
+    assert step(job, "Build")["run"] == "cargo build --release --locked"
     check = step(job, "Windows program's version details")
     assert check["if"] == "runner.os == 'Windows'" and check["shell"] == "pwsh"
     assert check["run"].splitlines() == DETAILS_CHECK
     at = names.index(check["name"])
     assert names.index("Build") < at < names.index("Test")
+
+
+def test_docs_pr_and_kit_ci_cpp_asan():
+    """Docs workflow builds and runs proof_viewer on pull requests without deploying; kit-ci compiles all three C++
+    self-tests with -Werror and ASan+UBSan."""
+    docs = yaml.safe_load((ROOT / ".github" / "workflows" / "docs.yml").read_text(encoding="utf-8"))
+    on = docs.get("on", docs.get(True))
+    assert "pull_request" in on and on["pull_request"]["paths"] == on["push"]["paths"]
+    upload = next(s for s in docs["jobs"]["build"]["steps"]
+                  if s.get("uses", "").startswith("actions/upload-pages-artifact@"))
+    assert "github.event_name != 'pull_request'" in upload.get("if", "")
+    assert "github.event_name != 'pull_request'" in docs["jobs"]["deploy"].get("if", "")
+
+    wf = workflow()
+    for target in ("camera_net_test.cpp", "guards_test.cpp", "lut_file_test.cpp"):
+        s = next(st for st in wf["jobs"]["kit"]["steps"] if target in (st.get("run") or ""))
+        assert "-Werror" in s["run"] and "-fsanitize=address,undefined" in s["run"], target
 
 
 def test_the_installer_installs_the_zips_four_for_this_user_alone():

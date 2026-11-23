@@ -492,7 +492,7 @@ pub(crate) mod definitions_tests {
     #[test]
     fn packages_carry_the_definitions() {
         let mac = include_str!("../../packaging/build_macos_app.sh");
-        let copy = mac.find("cp definitions/* \"$APP/Contents/Resources/definitions/\"").expect("the app carries the definitions");
+        let copy = mac.find("cp -R definitions/. \"$APP/Contents/Resources/definitions/\"").expect("the app carries the definitions");
         assert!(copy < mac.find("codesign --force").unwrap(), "copied before the app is signed");
         let linux = include_str!("../../packaging/build_linux.sh");
         assert!(linux.contains("cp -R definitions \"$DIR/\""));

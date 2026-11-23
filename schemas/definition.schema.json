@@ -3,6 +3,7 @@
  "title": "Camset Editor definition (editor/definitions/<model>_fw<firmware>.json)",
  "description": "What every record of one camera model and firmware's settings file means: the editor's contract, written by kit/schema_update.py, one file per model and firmware (docs/decisions/0019).",
  "type": "object",
+ "additionalProperties": false,
  "required": [
   "definition_format",
   "model",
@@ -18,6 +19,7 @@
   "definition_format": {
    "type": "integer",
    "minimum": 2,
+   "maximum": 2,
    "description": "The layout of this file: 2, the lean definition (what the camera is; how, when and from which state each thing was proved is the mapping's evidence, kept in the mapper's private overlay, docs/decisions/0016). An editor refuses a newer format with a clear message instead of misreading it, and an editor that reads format 2 refuses format 1, which carried that evidence, saying to write it again with the kit."
   },
   "model": {
@@ -35,6 +37,7 @@
    "type": "array",
    "items": {
     "type": "object",
+    "additionalProperties": false,
     "required": [
      "signature",
      "model",
@@ -87,6 +90,7 @@
    "type": "array",
    "items": {
     "type": "object",
+    "additionalProperties": false,
     "required": [
      "tab",
      "group",
@@ -112,6 +116,7 @@
   },
   "camera": {
    "$ref": "camera.schema.json",
+   "unevaluatedProperties": false,
    "not": {
     "required": [
      "save_load_excluded"
@@ -165,7 +170,8 @@
  "$defs": {
   "setting": {
    "type": "object",
-   "description": "One setting: where it is stored and what its values mean. New fields may be added (the editor ignores fields it does not know), but none of the mapping's evidence (propertyNames).",
+   "additionalProperties": false,
+   "description": "One setting: where it is stored and what its values mean. Keeps every known public field and refuses mapping evidence (propertyNames) or unmodeled fields.",
    "required": [
     "key",
     "area",
@@ -447,6 +453,19 @@
       "array",
       "null"
      ],
+     "items": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "integer"
+       }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+     },
      "description": "Values the camera takes but replaces on load, as [written, stored] pairs, from verification runs."
     },
     "display_rule": {
@@ -692,6 +711,7 @@
     },
     "text": {
      "type": "object",
+     "additionalProperties": false,
      "properties": {
       "min_len": {
        "type": "integer"
@@ -710,6 +730,7 @@
     },
     "inactive_when": {
      "type": "object",
+     "additionalProperties": false,
      "required": [
       "record",
       "values"
@@ -728,7 +749,10 @@
        }
       },
       "except": {
-       "type": "array"
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
       },
       "unlock": {
        "type": "integer"
@@ -763,7 +787,10 @@
        }
       },
       "except": {
-       "type": "array"
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
       },
       "unlock": {
        "type": "integer"

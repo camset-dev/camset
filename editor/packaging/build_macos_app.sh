@@ -54,7 +54,7 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 # the shipped camera definitions, read-only inside the app: copied before codesign seals Contents/Resources
 ls definitions/*.json >/dev/null 2>&1 || { echo "definitions/ holds no camera definition" >&2; exit 1; }
 mkdir -p "$APP/Contents/Resources/definitions"
-cp definitions/* "$APP/Contents/Resources/definitions/"
+cp -R definitions/. "$APP/Contents/Resources/definitions/"
 if [ -n "$INTERNAL" ]; then
   mkdir -p "$APP/Contents/Resources/help"
   cp ../private/help/help_*.json "$APP/Contents/Resources/help/"
@@ -71,7 +71,12 @@ fi
 # workflow does; editor/about.toml, editor/about.hbs): inside the app, and beside it on the disk image
 cp ../LICENSE "$APP/Contents/Resources/LICENSE.txt"
 LICENSES=target/dist/THIRD_PARTY_LICENSES.html
-if [ -f "$LICENSES" ]; then cp "$LICENSES" "$APP/Contents/Resources/"; fi
+if [ -f "$LICENSES" ]; then
+  cp "$LICENSES" "$APP/Contents/Resources/"
+elif [ -n "${CI:-}" ]; then
+  echo "$LICENSES is missing in CI: generate it with cargo about before packaging" >&2
+  exit 1
+fi
 # the name, version (Cargo.toml's) and copyright line macOS's own About panel shows for the app
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@IDENTIFIER@/$IDENTIFIER/g" -e "s|@COPYRIGHT@|$COPYRIGHT|g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP"

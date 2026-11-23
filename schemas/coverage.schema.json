@@ -20,6 +20,7 @@
   },
   "about": {
    "type": "string",
+   "minLength": 1,
    "description": "What the file is, in words: the kit's own."
   },
   "format": {
@@ -27,10 +28,12 @@
    "description": "The file's layout (camkit.coverage.FORMAT)."
   },
   "model": {
-   "type": "string"
+   "type": "string",
+   "minLength": 1
   },
   "firmware": {
-   "type": "string"
+   "type": "string",
+   "minLength": 1
   },
   "rows": {
    "type": "array",
@@ -96,16 +99,19 @@
      "description": "The menu's mode: Stills (the definition's menu) or another (a setting's row_mode, the Help Guide's)."
     },
     "tab": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1
     },
     "group": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1
     },
     "path": {
      "type": "array",
      "minItems": 1,
      "items": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
      },
      "description": "The row's labels from its top row down."
     },
@@ -119,6 +125,7 @@
     },
     "same_label_as": {
      "type": "string",
+     "minLength": 1,
      "description": "A repeated label holding no setting of its own: the group of the first, whose status it takes."
     },
     "rule": {
@@ -167,6 +174,7 @@
      "properties": {
       "row": {
        "type": "string",
+       "minLength": 1,
        "description": "A row label the definition knows."
       }
      },
@@ -174,6 +182,7 @@
     },
     "equipment": {
      "type": "string",
+     "minLength": 1,
      "description": "The equipment a setting's unproved_reason names (camkit.coverage.EQUIPMENT_NAMES), never what a look saw."
     },
     "fields": {
@@ -200,6 +209,7 @@
     },
     "sony_note": {
      "type": "string",
+     "minLength": 1,
      "description": "The note the camera file's Save/Load list gives the row."
     },
     "inferred": {

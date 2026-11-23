@@ -1394,12 +1394,12 @@ def step_editor(env: Env, rebuild: bool) -> None:
             env.add("editor", "FAIL", f"{shown(clean)} failed (exit {code}) in editor/", "the output above")
             tail(log)
             return
-    with long_step(env, "building the editor (cargo build --release: only what changed)", "building the editor",
+    with long_step(env, "building the editor (cargo build --release --locked: only what changed)", "building the editor",
                    EDITOR_TIME, EDITOR_SLOW, build_progress):
-        code, log = run(["cargo", "build", "--release"], cwd=editor)
+        code, log = run(["cargo", "build", "--release", "--locked"], cwd=editor)
     out = built(editor / "target" / "release", "camset_editor", env.system)
     if code or not out.exists():
-        env.add("editor", "FAIL", f"cargo build --release failed (exit {code}) in editor/", "the output above")
+        env.add("editor", "FAIL", f"cargo build --release --locked failed (exit {code}) in editor/", "the output above")
         tail(log)
         return
     env.add("editor", "OK", f"{outcome(before, out)} ({env.rel(out)})")

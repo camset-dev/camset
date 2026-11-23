@@ -472,7 +472,7 @@ def test_the_editor_runs_cargo_even_when_it_is_built(tmp_path, builder):
     env = ready(tmp_path, editor=True)
     program(tmp_path / "editor/target/release/camset_editor", lib=False)
     kitsetup.step_editor(env, False)
-    assert builder.calls == [["cargo", "build", "--release"]]
+    assert builder.calls == [["cargo", "build", "--release", "--locked"]]
     assert (env.rows[-1].state, env.rows[-1].what) == ("OK", "up to date (editor/target/release/camset_editor)")
     builder.changed.add("editor")                                    # a pull changed editor/src/main.rs
     kitsetup.step_editor(env, False)
@@ -480,7 +480,8 @@ def test_the_editor_runs_cargo_even_when_it_is_built(tmp_path, builder):
     builder.calls.clear()
     builder.changed.clear()
     kitsetup.step_editor(env, True)                                  # --force: the editor's crate compiled again
-    assert builder.calls == [["cargo", "clean", "-p", "camset-editor", "--release"], ["cargo", "build", "--release"]]
+    assert builder.calls == [["cargo", "clean", "-p", "camset-editor", "--release"],
+                             ["cargo", "build", "--release", "--locked"]]
     assert env.rows[-1].what == "built (editor/target/release/camset_editor)"
     builder.calls.clear()
     plain = ready(tmp_path)                                          # not asked for: not built, and not called OK

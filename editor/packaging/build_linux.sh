@@ -19,6 +19,11 @@ cp assets/icon.png "$DIR/camset-editor.png"
 # the project's licence, and the crates' and fonts' licences when cargo about has written them (the release
 # workflow does; editor/about.toml, editor/about.hbs)
 cp ../LICENSE "$DIR/LICENSE"
-if [ -f target/dist/THIRD_PARTY_LICENSES.html ]; then cp target/dist/THIRD_PARTY_LICENSES.html "$DIR/"; fi
+if [ -f target/dist/THIRD_PARTY_LICENSES.html ]; then
+  cp target/dist/THIRD_PARTY_LICENSES.html "$DIR/"
+elif [ -n "${CI:-}" ]; then
+  echo "target/dist/THIRD_PARTY_LICENSES.html is missing in CI: generate it with cargo about before packaging" >&2
+  exit 1
+fi
 tar -C target/dist -czf "target/dist/$NAME.tar.gz" "$NAME"
 echo "target/dist/$NAME.tar.gz"

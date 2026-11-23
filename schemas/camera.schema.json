@@ -41,6 +41,7 @@
    "type": "array",
    "items": {
     "type": "object",
+    "additionalProperties": false,
     "properties": {
      "name": {
       "type": "string",
@@ -50,6 +51,7 @@
       "type": "array",
       "items": {
        "type": "object",
+       "additionalProperties": false,
        "properties": {
         "caption": {
          "type": "string",
@@ -98,6 +100,7 @@
   },
   "my_menu": {
    "type": "object",
+   "additionalProperties": false,
    "properties": {
     "records": {
      "type": "array",
@@ -126,6 +129,7 @@
   },
   "memory_sets": {
    "type": "object",
+   "additionalProperties": false,
    "properties": {
     "dial": {
      "type": "array",
@@ -248,6 +252,7 @@
    "type": "array",
    "items": {
     "type": "object",
+    "additionalProperties": false,
     "properties": {
      "record": {
       "type": "integer",
@@ -463,6 +468,7 @@
    "type": "array",
    "items": {
     "type": "object",
+    "additionalProperties": false,
     "properties": {
      "prefix": {
       "type": "string"
@@ -490,6 +496,7 @@
   },
   "text": {
    "type": "object",
+   "additionalProperties": false,
    "description": "Camera wording the editor shows; every key is optional and the editor words things plainly without it.",
    "properties": {
     "memories_title": {
@@ -597,6 +604,7 @@
   },
   "exposure": {
    "type": "object",
+   "additionalProperties": false,
    "properties": {
     "title": {
      "type": "string",
@@ -618,6 +626,7 @@
      "type": "object",
      "additionalProperties": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
        "aperture": {
         "enum": [
@@ -646,6 +655,7 @@
     },
     "aperture": {
      "type": "object",
+     "additionalProperties": false,
      "properties": {
       "key": {
        "type": "string",
@@ -676,6 +686,7 @@
        "description": "Limits on what the camera may choose for this side.",
        "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
          "name": {
           "type": "string",
@@ -717,6 +728,7 @@
     },
     "shutter": {
      "type": "object",
+     "additionalProperties": false,
      "properties": {
       "key": {
        "type": "string",
@@ -747,6 +759,7 @@
        "description": "Limits on what the camera may choose for this side.",
        "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
          "name": {
           "type": "string",
@@ -788,6 +801,7 @@
     },
     "iso": {
      "type": "object",
+     "additionalProperties": false,
      "properties": {
       "key": {
        "type": "string",
@@ -818,6 +832,7 @@
        "description": "Limits on what the camera may choose for this side.",
        "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
          "name": {
           "type": "string",
