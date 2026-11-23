@@ -204,24 +204,32 @@ impl App {
                 match (back, &self.sent) {
                     (Ok(back), Some((_, sent))) => {
                         let diffs = self.record_diff(sent, &back);
-                        if diffs.is_empty() {
+                        if sent.sections.len() != back.sections.len() {
+                            ok = false;
+                            lines.push((format!("The camera read back {} section(s), while {} were written.", back.sections.len(), sent.sections.len()), true));
+                        }
+                        if diffs.is_empty() && ok {
                             lines.push((if self.prefs.expert { "Every record read back equals the file that was written." } else { "The camera holds exactly the file that was written." }.to_string(), false));
                             confirmed = Some(back);
-                        } else {
+                        } else if !diffs.is_empty() {
                             let volatile = |sec: usize, id: u16| sec == 0 && self.schema.camera.volatile_records.contains(&id);
                             let flags: Vec<&(usize, u16, String)> = diffs.iter().filter(|(s, id, _)| volatile(*s, *id)).collect();
                             let real = diffs.len() - flags.len();
                             // the definition's own words for the values the camera resets are for Expert mode; plain words otherwise
                             let note = self.schema.camera.text.volatile_note.as_deref().filter(|t| !t.is_empty() && self.prefs.expert)
                                 .unwrap_or("Only {n} values the camera resets on every start differ: it holds what was written.");
-                            if real == 0 { lines.push((note.replace("{n}", &flags.len().to_string()), false)); confirmed = Some(back); }
-                            else if self.prefs.expert { ok = false; lines.push((format!("{real} record(s) differ from the file that was written (plus {} the camera changes on every load):", flags.len()), true)); }
-                            else { ok = false; lines.push((format!("{real} settings differ from what was written:"), true)); }
-                            for (sec, id, name) in diffs.iter().filter(|d| !volatile(d.0, d.1)).take(20) {
-                                let place = self.schema.camera.target_name(*sec);
-                                let name = if name == "(unmapped)" { "a setting the editor does not know yet".to_string() } else { name.clone() };
-                                // the record number is for Expert mode
-                                lines.push((if self.prefs.expert { format!("    0x{id:04x} {place}: {name}") } else { format!("    {place}: {name}") }, true));
+                            if real == 0 && ok {
+                                lines.push((note.replace("{n}", &flags.len().to_string()), false));
+                                confirmed = Some(back);
+                            } else if real > 0 {
+                                if self.prefs.expert { ok = false; lines.push((format!("{real} record(s) differ from the file that was written (plus {} the camera changes on every load):", flags.len()), true)); }
+                                else { ok = false; lines.push((format!("{real} settings differ from what was written:"), true)); }
+                                for (sec, id, name) in diffs.iter().filter(|d| !volatile(d.0, d.1)).take(20) {
+                                    let place = self.schema.camera.target_name(*sec);
+                                    let name = if name == "(unmapped)" { "a setting the editor does not know yet".to_string() } else { name.clone() };
+                                    // the record number is for Expert mode
+                                    lines.push((if self.prefs.expert { format!("    0x{id:04x} {place}: {name}") } else { format!("    {place}: {name}") }, true));
+                                }
                             }
                         }
                     }
@@ -369,17 +377,30 @@ impl App {
         open
     }
 
-    /// (section, id, name) of every record whose bytes differ between two files (header left out).
+    /// (section, id, name) of every record whose bytes differ between two files (header left out), in either file.
     pub(crate) fn record_diff(&self, a: &CamSet, b: &CamSet) -> Vec<(usize, u16, String)> {
         let mut out = Vec::new();
-        for (si, (x, y)) in a.sections.iter().zip(b.sections.iter()).enumerate() {
-            for r in &x.records {
-                let other = y.get(r.id);
-                if other.map(|o| o.value != r.value || o.elem_size != r.elem_size || o.count != r.count).unwrap_or(true) {
-                    let name = self.schema.settings.iter()
-                        .find(|s| s.id == r.id && if si == 0 { s.area == "global" } else { s.in_sets })
-                        .map(|s| s.name.clone()).unwrap_or_else(|| "(unmapped)".into());
-                    out.push((si, r.id, name));
+        let name_of = |si: usize, id: u16| {
+            self.schema.settings.iter()
+                .find(|s| s.id == id && if si == 0 { s.area == "global" } else { s.in_sets })
+                .map(|s| s.name.clone()).unwrap_or_else(|| "(unmapped)".into())
+        };
+        for si in 0..a.sections.len().max(b.sections.len()) {
+            let x = a.sections.get(si);
+            let y = b.sections.get(si);
+            if let Some(x) = x {
+                for r in &x.records {
+                    let other = y.and_then(|y| y.get(r.id));
+                    if other.map(|o| o.value != r.value || o.elem_size != r.elem_size || o.count != r.count).unwrap_or(true) {
+                        out.push((si, r.id, name_of(si, r.id)));
+                    }
+                }
+            }
+            if let Some(y) = y {
+                for r in &y.records {
+                    if x.and_then(|x| x.get(r.id)).is_none() {
+                        out.push((si, r.id, name_of(si, r.id)));
+                    }
                 }
             }
         }
@@ -503,7 +524,7 @@ impl App {
         if close || do_retry || do_connect || do_usb || do_put_back { self.camera_report = None; }
         if do_put_back { self.put_camera_back(); }
         if do_retry {
-            if let Some((kind, upload)) = retry { self.retry_job(kind, upload); }
+            if let Some((kind, upload)) = retry { let _ = self.retry_job(kind, upload); }
         }
         if do_connect { self.show_connect = true; }
         if do_usb {
@@ -599,6 +620,44 @@ mod link_report_tests {
         app.camera_job = Some(CameraJob::finished(JobKind::Read, Err("no camera\n".into()), None));
         app.poll_camera_job();
         assert!(app.camera_report.as_ref().unwrap().lines.iter().any(|(l, _)| l.contains("set to remote control over USB")));
+        done(&dir, &user);
+    }
+
+    /// `record_diff` compares both sent and read-back records (catching extra records in read-back and extra/missing
+    /// sections), and `JobKind::Verify` never confirms a read-back whose section count differs.
+    #[test]
+    fn record_diff_and_verify_check_both_files_and_section_counts() {
+        let (mut app, dir, user) = sample_app("diff_sym", None);
+        let sent = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+        let mut extra_rec = sent.clone();
+        let unused_id = (0x8000u16..0xffff).find(|id| sent.sections[0].get(*id).is_none()).unwrap();
+        extra_rec.sections[0].records.push(crate::camset::Record { id: unused_id, elem_size: 1, count: 1, value: vec![1] });
+        let diffs = app.record_diff(&sent, &extra_rec);
+        assert!(diffs.iter().any(|(si, id, _)| *si == 0 && *id == unused_id), "{diffs:?}");
+
+        let p = dir.join("verify_extra_rec.DAT");
+        std::fs::write(&p, extra_rec.to_bytes()).unwrap();
+        app.sent = Some((dir.join("SEND.DAT"), sent.clone()));
+        app.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((p, String::new())), None));
+        app.poll_camera_job();
+        assert_eq!(app.camera_report.as_ref().map(|r| r.title.as_str()), Some("⚠ Camera differs from what was written"));
+
+        // truncated read-back sections (even with volatile record present) must never confirm
+        let mut trunc = sent.clone();
+        trunc.sections.pop();
+        let trunc_empty = {
+            let mut t = sent.clone();
+            t.sections.push(crate::camset::Section::new(Vec::new()));
+            t
+        };
+        let p2 = dir.join("verify_extra_sec.DAT");
+        std::fs::write(&p2, trunc_empty.to_bytes()).unwrap();
+        app.sent = Some((dir.join("SEND.DAT"), sent.clone()));
+        app.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((p2, String::new())), None));
+        app.poll_camera_job();
+        let r = app.camera_report.as_ref().unwrap();
+        assert!(!r.ok && r.title.starts_with("⚠") && r.lines.iter().any(|(l, _)| l.contains("read back")), "{:?}", r.lines);
+        assert!(!app.record_diff(&sent, &trunc).is_empty());
         done(&dir, &user);
     }
 }

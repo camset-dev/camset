@@ -512,7 +512,7 @@ impl App {
                     ui.end_row();
                 }
             });
-            if cur_text != orig_text && ui.button(format!("Revert to {orig_text}")).clicked() {
+            if cur_text != orig_text && ui.add_enabled(editable, egui::Button::new(format!("Revert to {orig_text}"))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
                 actions.push(Action::Revert(self.target, (s.id, None)));
                 ui.data_mut(|d| d.remove::<String>(id));
             }
@@ -563,14 +563,14 @@ impl App {
                 }
             });
             // a fraction tile's part goes back with its other part (`revert_actions`)
-            if changed && ui.button(format!("Revert to {}", Self::describe(s, orig))).clicked() {
+            if changed && ui.add_enabled(editable, egui::Button::new(format!("Revert to {}", Self::describe(s, orig)))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
                 actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
             }
             // where the plain Revert does not serve: a value a Save As kept put back to what the camera wrote, a copy put
             // back in step with its setting (`put_back_choice`), its hover saying which (`put_back_hover`)
             if let Some((words, fix)) = self.put_back_choice(linked, self.target) {
                 let hover = Self::put_back_hover(&words);
-                if ui.button(words).on_hover_text(hover).clicked() {
+                if ui.add_enabled(editable, egui::Button::new(words)).on_hover_text(hover).on_disabled_hover_text("View only: this file cannot be edited, so nothing is changed.").clicked() {
                     actions.extend(fix);
                 }
             }

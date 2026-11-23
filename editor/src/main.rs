@@ -129,6 +129,9 @@ struct App {
     net_pass: String,
     /// The file last sent to the camera, for the read-back check after it restarts.
     sent: Option<(PathBuf, CamSet)>,
+    /// The open file's revision when `sent` came from `send_with` (None for Put-the-camera-back), so retrying a
+    /// failed write refuses if the file was edited, closed or became blocked meanwhile.
+    sent_rev: Option<u64>,
     /// A file from disk whose edits the camera's read-back confirmed (its opening, its state, the file sent): while it
     /// stays in that state and nothing else is sent, its edits are on the camera but not saved to it (`edits_on_camera`).
     on_camera: Option<(u64, u64, PathBuf)>,
@@ -357,6 +360,7 @@ impl App {
             net_user: String::new(),
             net_pass: String::new(),
             sent: None,
+            sent_rev: None,
             on_camera: None,
             unsaved_ask: None,
             read_as_b: false,

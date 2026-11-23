@@ -489,6 +489,7 @@ impl App {
             return Err(why);
         }
         self.sent = Some((f.clone(), parsed));
+        self.sent_rev = self.revision();
         self.run_job(JobKind::Send, Some(f), None, before);
         Ok(())
     }
@@ -1135,7 +1136,7 @@ pub(crate) mod safety_tests {
         assert!(r.title.contains("Nothing written") && r.lines[0].0.contains("could not be read first"), "{}", r.title);
         assert_eq!(r.retry.as_ref().map(|(k, _)| *k), Some(JobKind::BeforeWrite));
         app.camera_job = None;
-        app.retry_job(JobKind::BeforeWrite, None);
+        app.retry_job(JobKind::BeforeWrite, None).unwrap();
         assert!(app.pending.is_some() && app.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite));
         // the camera holds another firmware's layout: nothing is written, and the report says why
         let older = dir.join("before_write_older.DAT");
@@ -1785,6 +1786,36 @@ pub(crate) mod safety_tests {
         app.prefs.expert = true;
         let _ = app.open_now(bad);
         assert!(app.status.contains("checksum"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Retrying a failed write re-checks both `send_blocked` and the file's revision so edits or view-only locks
+    /// since the failed attempt refuse to resend stale bytes.
+    #[test]
+    fn retry_send_refuses_when_file_changed_or_blocked() {
+        let dir = scratch("retry_send");
+        let stand_in = dir.join("not_a_program");
+        std::fs::write(&stand_in, "").unwrap();
+        let mut app = opened(&dir, "CAMSET01.DAT", &camera_file());
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(stand_in.display().to_string());
+        let (s, v) = changeable(&app);
+        app.apply(vec![Action::Set(0, s.slot(), v)]);
+        app.do_send().unwrap();
+        let _ = app.camera_job.take().unwrap();
+        let send_path = app.sent.as_ref().unwrap().0.clone();
+        assert!(app.sent_rev == app.revision());
+
+        // edit the open file after the failed Send: retrying must refuse
+        app.undo();
+        let err = app.retry_job(JobKind::Send, Some(send_path.clone())).unwrap_err();
+        assert!(err.contains("changed since this write was started") && app.camera_job.is_none(), "{err}");
+
+        // even if reverted back to the sent revision, becoming blocked (e.g. Sample) blocks retry
+        app.redo();
+        app.doc.as_mut().unwrap().source = Source::Sample;
+        let err = app.retry_job(JobKind::Send, Some(send_path)).unwrap_err();
+        assert!(err.contains("not a camera's own file") && app.camera_job.is_none(), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

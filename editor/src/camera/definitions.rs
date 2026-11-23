@@ -166,16 +166,16 @@ impl App {
         };
         let def = &self.defs.list[i];
         let (model, fw, word) = (def.model.clone(), def.firmware().to_string(), def.origin.word());
+        if self.unsaved() > 0 {
+            self.status = format!("Reading with {model} firmware {fw} would strand unsaved edits: save or undo your edits first.");
+            return;
+        }
         let Some(block) = def.camera.file.clone() else {
             self.status = format!("The {model} firmware {fw} definition describes no file, so it cannot read this one.");
             return;
         };
         let mut reread = None;
         if block != **d.edited.format() {
-            if !d.changes().is_empty() {
-                self.status = format!("The {model} firmware {fw} definition reads files another way, so the file is opened again with it: save or undo your edits first.");
-                return;
-            }
             // the file as last saved, and the baseline its edits are judged against, each from its own bytes
             let block = std::sync::Arc::new(block);
             match CamSet::read(&d.original.to_bytes(), &block).and_then(|c| Ok((c, CamSet::read(&d.baseline.to_bytes(), &block)?))) {
@@ -822,6 +822,30 @@ pub(crate) mod override_tests {
         app.override_definition(Some(theirs));
         assert!(app.status.contains("does not read this file"), "{}", app.status);
         assert!(app.doc.as_ref().unwrap().override_def.is_none() && app.schema.origin.is_shipped());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&user);
+    }
+
+    /// Even with the same container block, overriding a definition while unsaved edits are open is refused so the
+    /// edits are never stranded under another definition.
+    #[test]
+    fn an_override_of_same_container_also_needs_no_edits() {
+        let (dir, user) = (scratch("over_same_src"), scratch("over_same_user"));
+        std::fs::write(user.join("ILCE-0X0_fw1.00.json"), a1_with(|v| {
+            v["model"] = "ILCE-0X0".into(); v["layouts"][0]["model"] = "ILCE-0X0".into(); v["layouts"][0]["firmware"] = "1.00".into();
+            v["camera"]["model"] = "ILCE-0X0".into();
+        })).unwrap();
+        let mut app = app_with(&user);
+        app.prefs.expert = true;
+        let f = dir.join("CAMSET01.DAT");
+        std::fs::write(&f, include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+        app.open(f);
+        let (s, v) = crate::write::safety_tests::changeable(&app);
+        app.apply(vec![Action::Set(0, s.slot(), v)]);
+        let other = app.defs.find("ILCE-0X0", "1.00").unwrap().origin.clone();
+        app.override_definition(Some(other));
+        assert!(app.status.contains("save or undo your edits first"), "{}", app.status);
+        assert!(app.doc.as_ref().unwrap().override_def.is_none() && app.schema.model == "ILCE-1M2");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&user);
     }

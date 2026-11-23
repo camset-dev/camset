@@ -80,8 +80,8 @@ impl App {
     pub(crate) fn open_recovered(&mut self, base: &str) -> Result<(), String> {
         let [dat, orig, json] = recovery::paths(&self.journal.dir, base);
         let meta: recovery::Meta = std::fs::read_to_string(&json).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let sample = meta.kind == "sample";
-        let read = std::fs::read(&dat).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, sample).map_err(LoadError::Parse));
+        let shipped = meta.kind == "sample" && self.defs.samples().into_iter().next().is_some_and(|(i, _)| self.defs.list[i].origin.is_shipped());
+        let read = std::fs::read(&dat).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, shipped).map_err(LoadError::Parse));
         let o = match read {
             Ok(o) => o,
             Err(e) => {
@@ -91,12 +91,12 @@ impl App {
         };
         // the file as it was opened, so the edits show as edits; without it, the recovered file stands for both, and its
         // edits count as unsaved all the same (`Doc::recovered`), so nothing lets them go without a question
-        let original = std::fs::read(&orig).ok().and_then(|b| self.defs.open(&b, sample).ok()).map(|x| x.set)
+        let original = std::fs::read(&orig).ok().and_then(|b| self.defs.open(&b, shipped).ok()).map(|x| x.set)
             .filter(|c| c.sections.len() == o.set.sections.len() && c.model() == o.set.model());
         let kept_original = original.is_some();
         let original = original.unwrap_or_else(|| o.set.clone());
         // the file as first opened or read in that session, when a Save As came between: what its edits were judged against
-        let baseline = std::fs::read(recovery::baseline_path(&self.journal.dir, base)).ok().and_then(|b| self.defs.open(&b, sample).ok()).map(|x| x.set)
+        let baseline = std::fs::read(recovery::baseline_path(&self.journal.dir, base)).ok().and_then(|b| self.defs.open(&b, shipped).ok()).map(|x| x.set)
             .filter(|c| kept_original && c.sections.len() == o.set.sections.len() && c.model() == o.set.model())
             .unwrap_or_else(|| original.clone());
         let signature = original.layout_signature();
@@ -122,6 +122,7 @@ impl App {
         let closed = std::mem::replace(&mut self.status, was);
         self.remember_session();
         self.journal.adopt(base.to_string(), opened);
+        self.recovered.retain(|f| f.base != base);
         let n = self.unsaved();
         self.status = if kept_original {
             format!("Recovered {n} unsaved {} to {name}. Save them with Save As….", if n == 1 { "edit" } else { "edits" })
@@ -138,10 +139,11 @@ impl App {
     /// replaces edits open now), or throw them away.
     fn answer_recovered(&mut self, open: bool) {
         if self.recovered.is_empty() { return; }
-        let f = self.recovered.remove(0);
         if open {
-            self.guard(Replace::Recover(f.base));
+            let base = self.recovered[0].base.clone();
+            self.guard(Replace::Recover(base));
         } else {
+            let f = self.recovered.remove(0);
             recovery::remove(&self.journal.dir, &f.base);
             self.status = format!("The recovered edits to {} were thrown away.", f.name());
         }
@@ -150,6 +152,7 @@ impl App {
     /// At start, edits an earlier session left unsaved (`recovered`, the newest first), one at a time: "The editor
     /// closed with N unsaved edits to CAMSET01.DAT." Open the recovered edits, or Discard.
     pub(crate) fn recovery_window(&mut self, ctx: &egui::Context) {
+        if self.unsaved_ask.is_some() { return; }
         let Some(f) = self.recovered.first() else { return };
         let n = f.meta.edits;
         let when = when_words(&f.meta.time);
@@ -426,6 +429,72 @@ pub(crate) mod recovery_tests {
         app.journal_at(std::time::Instant::now());
         app.journal.finish();
         assert!(recovery::paths(&App::recovery_dir(), &base).iter().all(|p| !p.exists()), "the journal goes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Answering Open on a recovered journal when unsaved edits are already open does not drop the recovered offer if
+    /// the unsaved-edits confirmation is cancelled, and recovering a user-definition sample loads user definitions.
+    #[test]
+    fn answer_recovered_keeps_entry_until_open_and_recovers_user_sample() {
+        let dir = std::env::temp_dir().join(format!("camset_recovery_keep_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("CAMSET99.DAT");
+        let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+        std::fs::write(&src, sample).unwrap();
+        let mut first = App::new(vec![src.display().to_string()], Prefs::default());
+        first.apply(first.demo_edits());
+        journal_written(&mut first);
+        let base = first.journal.base().expect("a journal").to_string();
+        drop(first);
+
+        let mut app = App::new(vec![src.display().to_string()], Prefs::default());
+        let at = app.recovered.iter().position(|f| f.base == base).expect("offered");
+        app.recovered.swap(0, at);
+        app.apply(app.demo_edits());
+        app.answer_recovered(true);
+        assert!(matches!(app.unsaved_ask, Some(Replace::Recover(_))));
+        assert!(app.recovered.iter().any(|f| f.base == base), "kept while confirmation is pending");
+        let pending = app.unsaved_ask.take().unwrap();
+        app.keep(pending);
+        assert!(app.recovered.iter().any(|f| f.base == base), "still offered after Cancel");
+        // once opened, it is removed from recovered
+        app.open_recovered(&base).unwrap();
+        assert!(!app.recovered.iter().any(|f| f.base == base), "removed after opening");
+        app.journal.close();
+
+        // a recovered user-definition sample opens with user definitions when no shipped sample owns it
+        let user = dir.join("user_defs");
+        std::fs::create_dir_all(&user).unwrap();
+        let custom_sample = user.join("MY_SAMPLE.DAT");
+        let mut c = crate::test_parse(sample).unwrap();
+        let name = b"MY-CAM";
+        c.header[5..0x15].fill(0);
+        c.header[5..5 + name.len()].copy_from_slice(name);
+        std::fs::write(&custom_sample, c.to_bytes()).unwrap();
+        let mut def: serde_json::Value = serde_json::from_str(include_str!("../../definitions/ILCE-1M2_fw4.00.json")).unwrap();
+        def["model"] = "MY-CAM".into();
+        def["camera"]["model"] = "MY-CAM".into();
+        def["camera"]["sample"] = "MY_SAMPLE.DAT".into();
+        def["layouts"][0]["model"] = "MY-CAM".into();
+        def["layouts"][0]["signature"] = c.layout_signature().into();
+        std::fs::write(user.join("MY-CAM_fw4.00.json"), def.to_string()).unwrap();
+
+        let mut user_app = App::new(vec![], Prefs::default());
+        user_app.defs = Definitions::load(None, vec![], user.clone(), &[]);
+        user_app.open_sample_now();
+        assert_eq!(user_app.schema.model, "MY-CAM");
+        user_app.apply(user_app.demo_edits());
+        journal_written(&mut user_app);
+        let ubase = user_app.journal.base().expect("a user sample journal").to_string();
+        drop(user_app);
+
+        let mut reopen = App::new(vec![], Prefs::default());
+        reopen.defs = Definitions::load(None, vec![], user.clone(), &[]);
+        reopen.open_recovered(&ubase).unwrap();
+        assert_eq!(reopen.schema.model, "MY-CAM");
+        assert!(reopen.doc.as_ref().is_some_and(|d| d.source == Source::Sample));
+        reopen.journal.close();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

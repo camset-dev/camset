@@ -155,6 +155,10 @@ pub(crate) enum Action {
 
 impl App {
     pub(crate) fn undo(&mut self) {
+        if !self.editable() {
+            self.status = self.view_only_why(false);
+            return;
+        }
         if let (Some(prev), Some(doc)) = (self.undo.pop(), self.doc.as_mut()) {
             self.redo.push(std::mem::replace(&mut doc.edited, prev));
             doc.rev = next_open();
@@ -163,6 +167,10 @@ impl App {
     }
 
     pub(crate) fn redo(&mut self) {
+        if !self.editable() {
+            self.status = self.view_only_why(false);
+            return;
+        }
         if let (Some(next), Some(doc)) = (self.redo.pop(), self.doc.as_mut()) {
             self.undo.push(std::mem::replace(&mut doc.edited, next));
             doc.rev = next_open();
@@ -793,6 +801,14 @@ impl App {
                 self.search = format!("0x{id:04x}");
                 self.mode = Mode::Edit;
             }
+        }
+        if actions.is_empty() {
+            return None;
+        }
+        if !self.editable() {
+            let why = self.view_only_why(false);
+            self.status = why.clone();
+            return Some(why);
         }
         let expert = self.prefs.expert;
         let rules = self.copy_rules();

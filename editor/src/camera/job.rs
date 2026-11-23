@@ -549,6 +549,7 @@ impl App {
         match self.read_file(&p) {
             Ok(c) => {
                 self.sent = Some((p.clone(), c));
+                self.sent_rev = None;
                 self.start_camera_job(Some(p));
                 self.status = format!("Putting the camera back as it was at {}…", when_words(&at));
             }
@@ -707,14 +708,33 @@ impl App {
 
     /// "Try again" on a camera report: the job again; a read before a write opens the Write window again; the
     /// read-back after a write reads at once (`read_back_now`), the camera having restarted long ago.
-    pub(crate) fn retry_job(&mut self, kind: JobKind, upload: Option<PathBuf>) {
+    pub(crate) fn retry_job(&mut self, kind: JobKind, upload: Option<PathBuf>) -> Result<(), String> {
         if kind == JobKind::BeforeWrite {
             self.send_to_camera();
-            return;
+            return Ok(());
+        }
+        if kind == JobKind::Send {
+            if let Some(expected_rev) = self.sent_rev {
+                if let Some(why) = self.send_blocked() {
+                    self.status = why.clone();
+                    return Err(why);
+                }
+                if self.revision() != Some(expected_rev) {
+                    let why = "The open file changed since this write was started. Open Write to camera again to check what it will send.".to_string();
+                    self.status = why.clone();
+                    return Err(why);
+                }
+            }
+            if !upload.as_ref().is_some_and(|p| p.is_file()) {
+                let why = "The file to send is no longer on this computer. Open Write to camera again to send it.".to_string();
+                self.status = why.clone();
+                return Err(why);
+            }
         }
         self.read_back_now = kind == JobKind::Verify;
         self.start_job(kind, upload);
         self.read_back_now = false;
+        Ok(())
     }
 
     /// How long the camera link usually takes: as the open file's definition says, else the definition of the
@@ -887,7 +907,7 @@ mod link_timing_tests {
         app.start_job(JobKind::Verify, None);
         let job = app.camera_job.take().unwrap();
         assert_eq!((job.timing.restart_s, job.progress().0), (30, "Camera restarting…"));
-        app.retry_job(JobKind::Verify, None);
+        app.retry_job(JobKind::Verify, None).unwrap();
         let job = app.camera_job.take().unwrap();
         assert_eq!((job.timing.restart_s, job.progress().0), (0, "Checking what the camera holds…"));
         assert_eq!(app.status, "Reading back what the camera holds…");

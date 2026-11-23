@@ -239,6 +239,9 @@ impl App {
             }
             "revert" => {
                 let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
+                if !self.editable() {
+                    return WebReply::error(409, &self.view_only_why(true));
+                }
                 // as the window's Revert: a copy in step with its setting takes the setting and its other copies back
                 // along (`apply`); a step that would leave a setting held by none of its copies is refused, with why; a
                 // fraction tile's part goes back with its other part (`revert_actions`)
@@ -273,6 +276,9 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "revert_record" => {
+                if !self.editable() {
+                    return WebReply::error(409, &self.view_only_why(true));
+                }
                 let si = body["section"].as_u64().and_then(|i| usize::try_from(i).ok()).unwrap_or(usize::MAX);
                 let Some(id) = body["id"].as_u64().and_then(|i| u16::try_from(i).ok()) else { return WebReply::error(400, "Name a record.") };
                 if si >= self.n_sections() {
@@ -287,6 +293,9 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "revert_flagged" => {
+                if !self.editable() {
+                    return WebReply::error(409, &self.view_only_why(true));
+                }
                 // what the window's Revert all flagged puts back: each listed value's own fix (`issue_fix`)
                 let fixes: Vec<Vec<Action>> = self.write_issues().iter().filter_map(|is| self.issue_fix(is).map(|(_, a)| a)).collect();
                 let n = fixes.len();
@@ -316,10 +325,16 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "undo" => {
+                if !self.editable() {
+                    return WebReply::error(409, &self.view_only_why(true));
+                }
                 self.undo();
                 WebReply::json(json!({ "ok": true }))
             }
             "redo" => {
+                if !self.editable() {
+                    return WebReply::error(409, &self.view_only_why(true));
+                }
                 self.redo();
                 WebReply::json(json!({ "ok": true }))
             }
@@ -441,10 +456,14 @@ impl App {
             "retry" => match self.camera_report.as_ref().and_then(|c| c.retry.clone()) {
                 Some((JobKind::BeforeWrite, _)) => WebReply::error(409, "Press Write again: it reads the camera first, then lists what the write changes."),
                 Some((kind, upload)) if idle => {
-                    self.camera_report = None;
-                    // as the window's Try again: a read-back tried again reads at once
-                    self.retry_job(kind, upload);
-                    WebReply::json(json!({ "ok": true }))
+                    let prev = self.camera_report.take();
+                    match self.retry_job(kind, upload) {
+                        Ok(()) => WebReply::json(json!({ "ok": true })),
+                        Err(why) => {
+                            self.camera_report = prev;
+                            WebReply::error(409, &why)
+                        }
+                    }
                 }
                 _ => WebReply::error(409, "Nothing to try again now."),
             },
@@ -2786,9 +2805,12 @@ impl App {
         without_addresses(&s)
     }
 
-    /// A request that replaces file A while it has unsaved edits: refused (409) unless the page says to discard them,
-    /// which it does only after asking the person (app.js `ask`).
+    /// A request that replaces file A while an unsaved-edits confirmation is open in the window or while A has unsaved
+    /// edits: refused (409) unless the prompt is cleared and the page says to discard them (`ask`).
     fn web_unsaved(&self, discard: bool) -> Option<WebReply> {
+        if self.unsaved_ask.is_some() {
+            return Some(WebReply::error(409, "Finish answering the unsaved-edits prompt in the editor window first."));
+        }
         let n = self.unsaved();
         let camera = if self.edits_on_camera() { ", written to the camera but not saved to a file," } else { "," };
         (n > 0 && !discard).then(|| WebReply::error(409, &format!(
@@ -6274,6 +6296,70 @@ mod safety_tests {
         assert!(check["issues"].as_array().unwrap().is_empty(), "{check}");
         assert_eq!(check["words"]["all_clear"], json!(ALL_CLEAR_SHARED));
         assert!(!ALL_CLEAR_SHARED.contains("checked on the camera"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Neither `apply`/`undo`/`redo` nor the Web revert/undo/redo/read endpoints modify a view-only file or bypass an
+    /// active unsaved-edits dialog.
+    #[test]
+    fn view_only_blocks_apply_undo_redo_and_web_reverts() {
+        let dir = std::env::temp_dir().join(format!("camset_web_ro_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("CAMSET01.DAT");
+        std::fs::write(&p, camera_file()).unwrap();
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_now(p).unwrap();
+        let (s, v) = changeable(&app);
+        let orig = app.doc.as_ref().unwrap().value(0, s.slot());
+        assert!(app.apply(vec![Action::Set(0, s.slot(), v)]).is_none());
+        assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(v));
+
+        // turn editing off via unchecked other-firmware signature (as Edit anyway off)
+        app.doc.as_mut().unwrap().signature = "deadbeef".into();
+        assert!(!app.editable());
+        let why = app.apply(vec![Action::Set(0, s.slot(), orig.unwrap())]);
+        assert!(why.is_some() && app.doc.as_ref().unwrap().value(0, s.slot()) == Some(v), "{why:?}");
+        app.undo();
+        assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(v), "undo blocked when view-only");
+        app.redo();
+        assert_eq!(app.undo.len(), 1);
+
+        for (ep, body) in [
+            ("revert", json!({ "target": 0, "key": s.key })),
+            ("revert_record", json!({ "section": 0, "id": s.id })),
+            ("revert_flagged", json!({})),
+            ("undo", json!({})),
+            ("redo", json!({})),
+        ] {
+            let r = request(&mut app, ep, body, None);
+            assert_eq!(r.status, 409, "{ep}: {}", String::from_utf8_lossy(&r.body));
+        }
+        assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(v), "value untouched");
+
+        // desktop unsaved_ask blocks file-replacing web requests (even with discard)
+        app.unsaved_ask = Some(Replace::Close);
+        let r = request(&mut app, "read", json!({}), None);
+        assert_eq!(r.status, 409);
+        assert!(said(&r).contains("unsaved-edits prompt"), "{}", said(&r));
+        let r_sample = app.web_answer(&WebRequest { name: "sample".into(), body: b"{}".to_vec(), file_name: String::new(), discard: true, peer: "test".into(), reply: mpsc::channel().0 });
+        assert_eq!(r_sample.status, 409);
+        assert!(said(&r_sample).contains("unsaved-edits prompt"), "{}", said(&r_sample));
+
+        // web retry preserves synchronous errors/reports and propagates Err
+        app.unsaved_ask = None;
+        app.open_sample_now();
+        app.prefs.probe_path = None;
+        app.prefs.link = "network".into();
+        app.prefs.camera_ip.clear();
+        app.camera_report = Some(CameraReport { title: "✖ Nothing read".into(), ok: false, lines: vec![], probe: String::new(), retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
+        let r_retry = request(&mut app, "retry", json!({}), None);
+        assert_eq!(r_retry.status, 200);
+        assert!(app.camera_report.as_ref().is_some_and(|c| c.title == "✖ No camera address" || c.title == "✖ Camera link program not found"), "synchronous report preserved: {:?}", app.camera_report.as_ref().map(|c| &c.title));
+        app.camera_report = Some(CameraReport { title: "✖ Write failed".into(), ok: false, lines: vec![], probe: String::new(), retry: Some((JobKind::Send, Some(dir.join("missing.DAT")))), offer_usb: false, put_back: false });
+        let r_err = request(&mut app, "retry", json!({}), None);
+        assert_eq!(r_err.status, 409);
+        assert!(app.camera_report.as_ref().is_some_and(|c| c.title == "✖ Write failed"), "previous report restored on Err");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

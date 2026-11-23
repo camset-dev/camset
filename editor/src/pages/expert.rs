@@ -44,6 +44,7 @@ impl App {
             return actions;
         };
         // setting by setting, as every list of edits shows them (`edit_lines`)
+        let editable = self.editable();
         let changes = self.edit_lines(&doc.original, &doc.edited);
         if changes.is_empty() {
             ui.label("No edits yet.");
@@ -63,7 +64,8 @@ impl App {
                 ui.label(RichText::new(&l.after).color(tone::edit(ui.visuals())));
                 // this setting back as the file was last opened or saved, its other records with it; another setting
                 // kept in the same record keeps its edit; My Menu's line all of My Menu, and it says so
-                let r = ui.small_button("Revert");
+                let r = ui.add_enabled(editable, egui::Button::new("Revert").small())
+                    .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
                 let r = match self.edit_line_revert_words(&l, false) { Some(w) => r.on_hover_text(w), None => r };
                 if r.clicked() {
                     actions.extend(l.slots.iter().map(|&slot| Action::Revert(l.si, slot)));

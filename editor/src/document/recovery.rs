@@ -302,9 +302,7 @@ pub fn crash_hook(log: PathBuf, version: String) {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let window = std::thread::current().name() == Some("main");
-        if window {
-            CRASHED.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
+        CRASHED.store(true, std::sync::atomic::Ordering::SeqCst);
         let place = info.location().map(|l| format!("{} line {}", tidy(l.file()), l.line())).unwrap_or_default();
         let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
