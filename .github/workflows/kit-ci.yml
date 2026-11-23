@@ -34,7 +34,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install the kit's Python packages (pinned, kit/requirements.txt)
-        run: python -m pip install -r kit/requirements.txt
+        run: |
+          python -m pip install -r kit/requirements.txt
+          python -m pip install --no-deps rapidocr_onnxruntime==1.2.3    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
       # the same check as the pre-commit ruff hook, at the version its rev pins (kit/tests/test_workflows.py checks that
       # the two agree); uv pinned as pip installs it
       - name: ruff over kit/ (the rules in pyproject.toml)
@@ -93,7 +95,36 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the kit's Python packages (pinned, kit/requirements.txt)
-        run: python -m pip install -r kit/requirements.txt
+        run: |
+          python -m pip install -r kit/requirements.txt
+          python -m pip install --no-deps rapidocr_onnxruntime==1.2.3    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+      - name: The kit's tests
+        run: python -m pytest -q kit/tests
+
+  # the kit's tests on macOS as well: only the tests (as on Windows), with a matrix of Python versions.
+  # CAMSET_OCR=rapidocr: the Apple Vision OCR helper (kit/ocr/ocr.swift) is not built here; rapidocr is
+  # installed and provides the OCR engine. Tests that need OCR run against it; without CAMSET_OCR they
+  # would default to "apple" on macOS and skip (the helper binary is absent).
+  kit-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CAMSET_OCR: rapidocr
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the kit's Python packages (pinned, kit/requirements.txt)
+        run: |
+          python -m pip install -r kit/requirements.txt
+          python -m pip install --no-deps rapidocr_onnxruntime==1.2.3    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
       - name: The kit's tests
         run: python -m pytest -q kit/tests
 

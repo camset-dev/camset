@@ -1211,7 +1211,38 @@ def step_venv(env: Env) -> None:
                 env.add("packages", "DO", newer_python_hint(env, ver), env.move_aside, blocking=True)
             env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
             return
-        env.add("packages", "OK", "kit/requirements.txt installed in .venv")
+        # rapidocr_onnxruntime with --no-deps: its opencv-python dependency is excluded (opencv-python-headless provides cv2);
+        # its other deps (pyclipper, onnxruntime, six, shapely) are in kit/requirements.txt with hashes
+        code, out = run([py, "-u", "-m", "pip", "install", "--no-deps", "rapidocr_onnxruntime==1.2.3"], cwd=env.root)
+        if code:
+            env.add("packages", "FAIL", f"pip install --no-deps rapidocr_onnxruntime failed (exit {code})", "the output above")
+            tail(out)
+            env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
+            return
+        # opencv-python cleanup: a prior install may have pulled it in as rapidocr's transitive dep; it conflicts with
+        # opencv-python-headless at the file level (both provide cv2). If both are present, uninstall both and reinstall
+        # headless alone — uninstalling just opencv-python leaves cv2 broken (shared files removed).
+        code_headless, _ = run([py, "-m", "pip", "show", "opencv-python-headless"], cwd=env.root)
+        code_full, _ = run([py, "-m", "pip", "show", "opencv-python"], cwd=env.root)
+        if code_headless == 0 and code_full == 0:
+            # both present: uninstall both, reinstall headless
+            code, out = run([py, "-u", "-m", "pip", "uninstall", "-y", "opencv-python", "opencv-python-headless"], cwd=env.root)
+            if code:
+                env.add("packages", "FAIL", f"pip uninstall opencv-python + headless failed (exit {code})", "the output above")
+                tail(out)
+                env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
+                return
+            # reinstall from the locked file: hash-checked, and the pin lives in one place (kit/requirements.txt)
+            code, out = run([py, "-u", "-m", "pip", "install", "-r", "kit/requirements.txt"], cwd=env.root)
+            if code:
+                env.add("packages", "FAIL", f"pip install -r kit/requirements.txt (headless reinstall) failed (exit {code})",
+                        "the output above")
+                tail(out)
+                env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
+                return
+            env.add("packages", "OK", "kit/requirements.txt installed in .venv (opencv-python removed; headless reinstalled)")
+        else:
+            env.add("packages", "OK", "kit/requirements.txt installed in .venv")
     step_hooks(env)
 
 

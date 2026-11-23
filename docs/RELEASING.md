@@ -114,6 +114,16 @@ so it does not build unchanged) and numpy (pinned twice by Python version; an up
 needs). A pin is raised only when its pull request is merged, after CI. Dependabot's commits carry no sign-off, so the
 maintainer takes a bump over in a signed-off commit of their own.
 
+`kit/requirements.txt` is hash-locked (`uv pip compile --generate-hashes --universal`, its header says how to
+regenerate). `rapidocr_onnxruntime` is installed with `--no-deps` by `kit/setup.py` and CI: its transitive dependency
+on `opencv-python` would otherwise pull the non-headless OpenCV in alongside the pinned
+`opencv-python-headless` (which provides the same `cv2` module without the GUI libraries Linux CI lacks). Any prior
+install that pulled `opencv-python` in is cleaned up by `kit/setup.py` (it uninstalls both `opencv-python` and
+`opencv-python-headless`, then reinstalls `opencv-python-headless` alone — they share files at the filesystem level,
+so removing just one leaves `cv2` broken). `pip check` therefore reports one known metadata warning —
+"rapidocr-onnxruntime requires opencv-python, which is not installed" — by design; `cv2` imports and RapidOCR works
+from the headless wheel alone.
+
 ## Other workflows
 
 - **The docs site:** `.github/workflows/docs.yml` builds and publishes it to GitHub Pages on a push to `main` that
