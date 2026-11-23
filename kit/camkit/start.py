@@ -133,11 +133,12 @@ def command(root: Path, argv: list, main: str | None, windows: bool, module: str
     return " ".join([venv_python(windows)] + [quoted(a, windows) for a in [shown, *argv[1:]]])
 
 
-def quoted(word: str, windows: bool) -> str:
+def quoted(word: str, windows: bool | None = None) -> str:
     """One word of a command, quoted so that it can be pasted: shlex.quote on macOS and Linux; on Windows double quotes
     around a word with any character outside SAFE_WINDOWS, a quote in it doubled and a backslash at its end doubled
     (else it would escape the closing quote). Inside double quotes Command Prompt still expands %NAME% and PowerShell
     $name and `: quoting them does no harm but does not make them safe, and no argument the kit takes holds them."""
+    windows = os.name == "nt" if windows is None else windows
     if not windows:
         import shlex
         return shlex.quote(word)
@@ -161,6 +162,25 @@ def full_python(root: Path, windows: bool) -> str:
 def venv_python(windows: bool) -> str:
     """The kit's Python as typed in the camset folder (the docs' spelling)."""
     return ".venv\\Scripts\\python" if windows else ".venv/bin/python"
+
+
+def kit_command(script: str, *args: str, env: dict[str, str] | None = None,
+                unbuffered: bool = False, windows: bool | None = None) -> str:
+    """A copy-pasteable command running `script` (POSIX relative path from repo root) with the kit's .venv Python
+    and `args`, formatted for this OS's terminal (or `windows` when given)."""
+    windows = os.name == "nt" if windows is None else windows
+    shown = script.replace("/", "\\") if windows else script
+    parts = [venv_python(windows), *(["-u"] if unbuffered else []), quoted(shown, windows),
+             *(quoted(str(a), windows) for a in args)]
+    cmd = " ".join(parts)
+    if env:
+        if windows:
+            cmd_env = " && ".join(f'set "{k}={str(v).replace(chr(34), "")}"' for k, v in env.items())
+            ps_env = "; ".join(f"$env:{k}='{str(v).replace(chr(39), chr(39) * 2)}'" for k, v in env.items())
+            return f"{cmd_env} && {cmd}  (in PowerShell: {ps_env}; {cmd})"
+        prefix = " ".join(f"{k}={quoted(str(v), False)}" for k, v in env.items())
+        return f"{prefix} {cmd}"
+    return cmd
 
 
 def words(root: Path, argv: list, main: str | None, missing: str = "", windows: bool | None = None,

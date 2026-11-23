@@ -731,23 +731,22 @@ impl App {
         }
     }
 
-    /// Settings matching the search box, across every tab and every menu (live settings only), as `search_hits_in`
-    /// orders them for the window.
+    /// Settings matching the search box, across every tab and every menu (live settings when editing the live settings,
+    /// and settings memories keep when editing one), as `search_hits_in` orders them for the window.
     pub(crate) fn search_hits(&self) -> Vec<Setting> {
         self.search_hits_in(self.target, self.menu_shown().as_deref(), &self.search).into_iter().map(|(s, _)| s).collect()
     }
 
-    /// The live settings matching the search `q` (name, group or a value label), across every tab and every menu, the
-    /// definition's settings themselves (one per tab and name), each with the menu a click on it opens for set `target`
-    /// while the Menu shows menu `now` (`jump_place`; None without menus): in the menus' order, then the Menu's order of
-    /// tabs and the camera's order in that menu. The window's and the page's search alike.
+    /// The settings matching `q` (name, group or value label) visible in set `target` across every tab and menu
+    /// (live settings for `target == 0`, memory-kept settings for `target != 0`), paired with the menu a click on it
+    /// opens while the Menu shows menu `now` (`jump_place`; None without menus). The window's and page's search alike.
     pub(crate) fn search_hits_in(&self, target: usize, now: Option<&str>, q: &str) -> Vec<(Setting, Option<String>)> {
         let q = Self::query(q);
         if q.is_empty() { return Vec::new(); }
         let mut seen = std::collections::HashSet::new();
         let tab_idx = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(99);
         let list: Vec<Setting> = self.schema.settings.iter()
-            .filter(|s| s.area == "global" && Self::matches_query(s, &q) && (self.prefs.expert || !Self::expert_only(s)))
+            .filter(|s| (if target != 0 { s.in_sets } else { s.area == "global" }) && Self::matches_query(s, &q) && (self.prefs.expert || !Self::expert_only(s)))
             .filter(|s| seen.insert((s.tab.clone(), s.name.clone())))
             .cloned().collect();
         if self.menus().is_empty() {
@@ -772,6 +771,21 @@ impl App {
         }).collect();
         hits.sort_by_key(|(k, _)| *k);
         hits.into_iter().map(|(_, h)| h).collect()
+    }
+
+    /// Edit's line under a live-settings search that finds settings only the memories keep, saying how many match and
+    /// how to see them. None when editing a memory (`target != 0`) or when none matches.
+    pub(crate) fn edit_memory_note(&self, q: &str, target: usize) -> Option<String> {
+        let q = Self::query(q);
+        if q.is_empty() || target != 0 {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let n = self.schema.settings.iter()
+            .filter(|s| s.area == "set" && s.in_sets && (self.prefs.expert || !Self::expert_only(s)) && Self::matches_query(s, &q))
+            .filter(|s| seen.insert((s.tab.as_str(), s.name.as_str())))
+            .count();
+        (n > 0).then(|| format!("{n} setting(s) that match are kept only in the memories: pick a memory in Editing to see them."))
     }
 
     /// Open the page an option opens on the camera, by a setting on it (`menu_rows::Page::key`): its tab and the group

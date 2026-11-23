@@ -63,6 +63,7 @@ from pathlib import Path
 from camkit import KIT
 from camkit import link as camlink
 from camkit import budget, live, safety, screen, session
+from camkit.start import kit_command, quoted
 from camkit.frames import eyes_default, load
 from camkit.link import Link, StopRequested
 from camkit.live import LiveCamera, body_of, close, lit_text, lone_of, text_of, withheld_on
@@ -490,12 +491,13 @@ def switch_advice(record: Path, kept: dict | None = None, left: str | None = Non
             f"({', '.join(SHOWN_EXPOSURES[:-1])} or {SHOWN_EXPOSURES[-1]}, Intelligent Auto).\n"
             "If the camera has been put back since (by hand, or by a later session's restore), this record is stale: "
             "remove it, saying what the screen shows, with\n"
-            f"  .venv/bin/python kit/provers/mode_switch.py --forget --shows <the mode it shows> --run {run}\n"
+            f"  {kit_command('kit/provers/mode_switch.py', '--forget', '--shows')} <the mode it shows> "
+            f"--run {quoted(run)}\n"
             "the family first and the exposure mode after it when you say one (--shows Movie, --shows \"Stills M\"); "
             "it only renames the record and sends nothing to the camera (it refuses while the screen shows the "
             "mode the switch went to).\n"
             f"Only if the camera is still in {where}, put it back with\n"
-            f"  .venv/bin/python kit/provers/mode_switch.py --restore --run {run}\n"
+            f"  {kit_command('kit/provers/mode_switch.py', '--restore', '--run', run)}\n"
             f"Mind what that does: it uploads {start}, the settings file downloaded just before the switch, so every "
             "setting goes back to what it was then, and whatever was changed on the camera since is undone.")
 
@@ -608,7 +610,7 @@ def no_scan_message(mode: str, root: Path | None = None, auto: bool = False, eye
                       "Name the scan to use with --scan <run>; build a page model older than its lap again with "
                       "kit/page_model.py <run>; finish a scan that has not finished its lap with kit/page_scan.py; or "
                       "record the mode a scan was made in, once, with",
-                      f"  .venv/bin/python kit/page_model.py --mode {mode} <run>",
+                      f"  {kit_command('kit/page_model.py', '--mode', mode)} <run>",
                       f"only for a scan you know was made in {mode} mode (its own run log or frames say it)."])
 
 
@@ -684,8 +686,7 @@ def load_scan(scan, mode: str | None = None, eyes: str | None = None) -> tuple[l
     if not (scan / "model.json").is_file():
         sys.exit(f"The page scan {paths.shown(scan)} has no page model yet (model.json), so its menu pages cannot be "
                  "told apart. Nothing was sent to the camera. Build it with\n"
-                 f"  .venv/bin/python kit/page_model.py --vlm {named}\n"
-                 f"(on Windows: .venv\\Scripts\\python kit\\page_model.py --vlm {named}), then run this again.")
+                 f"  {kit_command('kit/page_model.py', '--vlm', named)}, then run this again.")
     with budget.phase("page scan"):
         with open(scan / "scan_rekeyed.json", encoding="utf-8") as f:
             cycle = json.load(f)[:-1]

@@ -687,12 +687,19 @@ impl App {
 
     pub(crate) fn search_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let hits = self.search_hits();
+        let memory_note = self.edit_memory_note(&self.search, self.target);
         ui.heading(format!("Search: \"{}\"", self.search.trim()));
         if hits.is_empty() {
             ui.label("Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn.");
+            if let Some(note) = &memory_note {
+                ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
+            }
             return Vec::new();
         }
         ui.label(RichText::new(format!("{} setting(s). Click one to open it in its menu.", hits.len())).small().color(tone::weak(ui.visuals())));
+        if let Some(note) = &memory_note {
+            ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
+        }
         ui.add_space(6.0);
         let mut go: Option<Setting> = None;
         let mut my_actions: Vec<Action> = Vec::new();

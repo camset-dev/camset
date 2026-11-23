@@ -127,15 +127,16 @@ def summary(r) -> dict:
     opts = None
     icon = {"icon": r.icon} if getattr(r, "icon", None) else {}     # an icon before the label (camkit.crawl.icon_entry)
     if w is not None and type(w).__name__ == "SubCrawl":    # a crawled submenu: its rows, nested
-        return {"page": r.page, "slot": r.slot, "label": r.label, "outcome": r.outcome, "kind": r.kind,
-                "presses": r.presses, "submenu": [summary(x) for x in w.rows], "note": w.stopped, **icon}
-    if w is not None:
-        opts = ([len(x.options) for x in w.rows] if type(w).__name__ == "GridWalk" else
-                len(w.options) if hasattr(w, "options") else
-                [len(f.options) for f in w.fields] if hasattr(w, "fields") else
-                {k: len(v[0]) for k, v in w.axes.items()})
-    out = {"page": r.page, "slot": r.slot, "label": r.label, "outcome": r.outcome, "kind": r.kind,
-           "options": opts, "presses": r.presses, "note": getattr(w, "note", "") if w else "", **icon}
+        out = {"page": r.page, "slot": r.slot, "label": r.label, "outcome": r.outcome, "kind": r.kind,
+               "presses": r.presses, "submenu": [summary(x) for x in w.rows], "note": w.stopped, **icon}
+    else:
+        if w is not None:
+            opts = ([len(x.options) for x in w.rows] if type(w).__name__ == "GridWalk" else
+                    len(w.options) if hasattr(w, "options") else
+                    [len(f.options) for f in w.fields] if hasattr(w, "fields") else
+                    {k: len(v[0]) for k, v in w.axes.items()})
+        out = {"page": r.page, "slot": r.slot, "label": r.label, "outcome": r.outcome, "kind": r.kind,
+               "options": opts, "presses": r.presses, "note": getattr(w, "note", "") if w else "", **icon}
     if getattr(r, "network", ""):
         out["network"] = r.network                          # opened under a network decision: safety.lift_class
     if getattr(r, "decided", ""):
@@ -144,6 +145,8 @@ def summary(r) -> dict:
         out["notice"] = r.notice                            # why the row is greyed: notice_kept, notice_named
     if getattr(r, "info_ok", None):
         out["info_ok"] = r.info_ok                          # the notice --info-ok named, taken with its OK (its frame)
+    if w is not None and type(w).__name__ == "SubCrawl":
+        return out
     frames = option_frames(w)
     if frames:
         out["frames"] = frames                              # per option, the saved frame it was seen on

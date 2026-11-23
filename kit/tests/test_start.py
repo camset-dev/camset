@@ -371,3 +371,39 @@ def test_every_kit_program_imports_camkit_before_any_other_package():
             wrong += [f"{p.relative_to(ROOT).as_posix()} imports {t} and never camkit"
                       for t in imports_anywhere(p) if t in wanted]
     assert wrong == []
+
+
+def test_kit_command_formats_paths_and_quoting_for_windows_and_unix(tmp_path, monkeypatch):
+    """start.kit_command switches Python/script slashes and quoting by OS, and formats helper commands on Windows."""
+    from types import SimpleNamespace
+    assert start.kit_command("kit/tools/upload_check.py", "a b.DAT", unbuffered=True, windows=False) == \
+        ".venv/bin/python -u kit/tools/upload_check.py 'a b.DAT'"
+    assert start.kit_command("kit/tools/upload_check.py", "a b.DAT", unbuffered=True, windows=True) == \
+        '.venv\\Scripts\\python -u kit\\tools\\upload_check.py "a b.DAT"'
+    assert start.kit_command("kit/drive.py", "--note", "x", env={"CAMSET_EYES": "osd"}, windows=False) == \
+        "CAMSET_EYES=osd .venv/bin/python kit/drive.py --note x"
+    assert start.kit_command("kit/drive.py", "--note", "x", env={"CAMSET_EYES": "osd"}, windows=True) == (
+        'set "CAMSET_EYES=osd" && .venv\\Scripts\\python kit\\drive.py --note x'
+        "  (in PowerShell: $env:CAMSET_EYES='osd'; .venv\\Scripts\\python kit\\drive.py --note x)"
+    )
+    import runner
+    sys.path.insert(1, str(KIT / "provers"))
+    import customshoot_run
+    from tools import lut_import
+    monkeypatch.setattr(start, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setenv("CAMSET_EYES", "hdmi")
+    advice = runner.switch_advice(KIT / "kit2_pass2" / "mode_switch.json",
+                                  {"start": "s.DAT", "to": "Movie", "t": "2026-11-23 12:00:00"}, "Movie")
+    assert ".venv\\Scripts\\python kit\\provers\\mode_switch.py --forget --shows <the mode it shows> --run kit2_pass2" in advice
+    assert ".venv\\Scripts\\python kit\\provers\\mode_switch.py --restore --run kit2_pass2" in advice
+    s = tmp_path / "kit2_page_scan"
+    s.mkdir()
+    (s / "scan_rekeyed.json").write_text("[]", encoding="utf-8")
+    (s / "model.json").write_text("[]", encoding="utf-8")
+    assert ".venv\\Scripts\\python kit\\page_model.py --mode Stills <run>" in runner.no_scan_message("Stills", root=tmp_path)
+    put_back = customshoot_run.put_back_command(Path("kit2_scan"))
+    assert 'set "CAMSET_EYES=hdmi" && .venv\\Scripts\\python -u kit\\provers\\customshoot_values.py' in put_back
+    assert "$env:CAMSET_EYES='hdmi'; .venv\\Scripts\\python -u kit\\provers\\customshoot_values.py" in put_back
+    look = lut_import.look_command(tmp_path)
+    assert ".venv\\Scripts\\python -u kit\\drive.py" in look and 'set "CAMSET_EYES=osd" && ' in look
+    assert "$env:CAMSET_EYES='osd'; " in look and '"<a Movie page scan, OSD eyes>"' in look

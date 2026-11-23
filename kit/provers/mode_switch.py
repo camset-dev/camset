@@ -53,7 +53,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, match, ocr, paths, safety, session  # noqa: E402
+from camkit import camset, match, ocr, paths, safety, session, start  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
@@ -697,8 +697,9 @@ def forget(kept: Path, shows: str, say) -> Path:
     why = forget_refused(info, shows, switch_left(info))
     if why:
         sys.exit(f"not forgotten: {why}, so the switch is still in effect. Nothing was sent to the camera and the record "
-                 f"stays. Put the camera back with\n  .venv/bin/python kit/provers/mode_switch.py --restore --run "
-                 f"{kept.parent.name}\n(it uploads the settings file from before the switch: whatever was changed on "
+                 f"stays. Put the camera back with\n  "
+                 f"{start.kit_command('kit/provers/mode_switch.py', '--restore', '--run', kept.parent.name)}\n"
+                 f"(it uploads the settings file from before the switch: whatever was changed on "
                  "the camera since is undone). If the screen shows another mode, say that one with --shows.")
     to = kept.with_name(f"{kept.stem}.forgotten-{time.strftime('%Y%m%d-%H%M%S')}{kept.suffix}")
     write_json(to, {**info, "forgotten": {"shows": shows, "t": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -714,6 +715,19 @@ def forget(kept: Path, shows: str, say) -> Path:
 def _quoted(p) -> str:
     """A path in single quotes for a POSIX shell, a quote inside it written so the shell reads it back."""
     return "'" + str(p).replace("'", "'\\''") + "'"
+
+
+def _read_kept(kept: Path, required: tuple[str, ...] = ()) -> dict:
+    """Read a waiting mode_switch.json safely; exit in plain words if corrupt or missing required string fields."""
+    try:
+        info = read_json(kept)
+    except (OSError, ValueError):
+        info = None
+    if not isinstance(info, dict) or not info or any(not isinstance(info.get(k), str) or not info[k] for k in required):
+        sys.exit(f"{kept} is corrupt, empty, or missing required fields, so nothing was sent to the camera. "
+                 f"Inspect it or, only if you are sure the camera is in the mode it should be, remove it by hand:\n"
+                 f"  rm {_quoted(kept)}\n(Windows: del \"{kept}\")")
+    return info
 
 
 def main():
@@ -773,7 +787,7 @@ def main():
     if a.restore:
         if not kept.exists():
             sys.exit(f"no switch is waiting ({kept})")
-        info = read_json(kept)
+        info = _read_kept(kept, ("start",))
         start = Path(info["start"])
         hdmi = eyes_from_config(run)
         # a memory slot the switch's session registered (memreg_run in a Movie, S&Q or Time-lapse slot) stays filled:
@@ -797,8 +811,18 @@ def main():
     if a.set and not a.to:
         if not kept.exists():
             sys.exit(f"--set wants a switch waiting for --restore ({kept}), whose start file covers what it changes")
-        info = read_json(kept)
-        now = info.get("scan_mode") or switched_mode(info["to"])
+        info = _read_kept(kept)
+        if info.get("scan_mode"):
+            raw_mode, resolve = info["scan_mode"], scan_mode
+        else:
+            raw_mode, resolve = info.get("to"), switched_mode
+        if not isinstance(raw_mode, str) or not raw_mode:
+            sys.exit(f"{kept} is corrupt or missing \"to\"/\"scan_mode\", so nothing was sent to the camera. "
+                     f"Inspect or remove it by hand:\n  rm {_quoted(kept)}\n(Windows: del \"{kept}\")")
+        try:
+            now = resolve(raw_mode)
+        except ValueError as e:
+            sys.exit(f"{kept} has an unknown mode {raw_mode!r}: {e}")
         if a.in_mode and a.in_mode != now:
             sys.exit(f"--in {a.in_mode}: the switch waiting in {kept} left the camera in {now} mode; nothing was sent")
         scanned = []

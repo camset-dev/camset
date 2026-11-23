@@ -2754,3 +2754,20 @@ replies.state = () => ({ ...state, tabs: ["Shoot"], menu: "Still", targets: [[0,
     assert (got["target"], got["menu"]) == (4, "Still")
     assert got["state"] == {"target": 4, "menu": "Still"}
     assert (got["tab"]["target"], got["tab"]["menu"]) == (4, "Still")
+
+
+@needs_node
+def test_search_renders_memory_only_note_with_or_without_hits(tmp_path):
+    """drawSearch renders memory_note whether live settings also matched or nothing matched."""
+    got = run(tmp_path, """
+view.mode = "edit"; view.q = "slot";
+const note = "2 setting(s) that match are kept only in the memories: pick a memory in Editing to see them.";
+const empty = drawSearch([], { memory_note: note }).map((n) => n.textContent || "").join("\\n");
+const memRow = { key: "global:0x0001", name: "Drive Mode", value: 0, values: [[0, "Single"]],
+                 raw: "00", bytes: 1, editable: true, changed: false };
+const withHits = drawSearch([{ name: "Shoot", color: "#555", tab: "Shooting", rows: [memRow] }], { memory_note: note })
+  .map((n) => n.textContent || "").join("\\n");
+console.log(JSON.stringify({ empty, withHits }));
+""")
+    assert "kept only in the memories" in got["empty"]
+    assert "kept only in the memories" in got["withHits"]

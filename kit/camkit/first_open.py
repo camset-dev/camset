@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from . import budget, coverage, jsonl, paths, row_names, safety
+from .start import kit_command
 from .link import StopRequested
 from .runs import clear_restore_by_hand, mark_restore_by_hand
 
@@ -505,4 +506,4 @@ def owner_words(rows, why: str, marker, start: Path, run) -> str:
     return (f"the first open of {names} on this body: {why}. {marker} names the start file, and no run opens a link "
             "until it is back. Look at the camera first: whatever it still shows is closed there by hand, with MENU or "
             "Cancel, never OK. Once the camera is reachable again, put the start file back with\n"
-            f"  .venv/bin/python -u kit/tools/upload_check.py {shown}\n(docs/decisions/0015)")
+            f"  {kit_command('kit/tools/upload_check.py', shown, unbuffered=True)}\n(docs/decisions/0015)")

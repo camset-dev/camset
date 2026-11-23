@@ -44,7 +44,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, ocr, paths, safety, screen  # noqa: E402
+from camkit import camset, ocr, paths, safety, screen, start  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, StopRequested  # noqa: E402
 from camkit.live import LiveCamera  # noqa: E402
@@ -281,9 +281,13 @@ def put_back_command(scan, against=None, under=None) -> str:
     the eyes and the page scan this run used (the scan by its folder's name in the camera's runs, as runner.load_scan
     names it) and, as --against, the file whose working copy it must end equal to (the run's start file)."""
     eyes = os.environ.get("CAMSET_EYES")
-    return (f"{f'CAMSET_EYES={eyes} ' if eyes else ''}.venv/bin/python -u {PROVER} --allow {ROW!r} --put-back "
-            + (f"--against {named_path(against, under)} " if against is not None else "")
-            + f"--scan {named_path(scan)}")
+    return start.kit_command(
+        PROVER, "--allow", ROW, "--put-back",
+        *(["--against", named_path(against, under)] if against is not None else []),
+        "--scan", named_path(scan),
+        env={"CAMSET_EYES": eyes} if eyes else None,
+        unbuffered=True,
+    )
 
 
 def hold_restores(start_copy: list) -> list:

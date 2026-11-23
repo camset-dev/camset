@@ -210,6 +210,57 @@ def run_step(step: dict, env: dict, chain_log) -> int:
     return p.returncode
 
 
+def clear_stale_switches(run_root: Path | None, before: set[Path], end_file: Path, say) -> list[Path]:
+    """After a clean end-file upload, forget newly created `mode_switch.json` records when `runner.forget_refused`
+    confirms the uploaded end file's mode already left the switched mode."""
+    if run_root is None or not run_root.is_dir():
+        return []
+    fresh = sorted(set(run_root.glob("*/mode_switch.json")) - before)
+    if not fresh:
+        return []
+    import json
+    from camkit import camset, definitions, live_modes
+    try:
+        cs = camset.read(end_file)
+        cam_file = definitions.camera_file(paths.key(cs.model, cs.firmware))
+        if not cam_file.is_file():
+            return []
+        cam_data = json.loads(cam_file.read_text(encoding="utf-8"))
+        live_mode = cam_data.get("live_mode") if isinstance(cam_data, dict) else None
+    except (OSError, ValueError):
+        return []
+    end_mode = live_modes.Reader(live_mode, None).mode(end_file)
+    if not end_mode:
+        return []
+    from runner import forget_refused, switch_left
+    cleared: list[Path] = []
+    for p in fresh:
+        try:
+            info = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            say(f"   {rel(p)}: unreadable mode_switch.json, left in place")
+            continue
+        if not isinstance(info, dict) or not info:
+            say(f"   {rel(p)}: empty or invalid mode_switch.json, left in place")
+            continue
+        try:
+            why = forget_refused(info, end_mode, switch_left(info))
+        except ValueError as e:
+            say(f"   {rel(p)}: left in place ({e})")
+            continue
+        if why is not None:
+            say(f"   {rel(p)}: left in place ({why})")
+            continue
+        to = p.with_name(f"{p.stem}.forgotten-{time.strftime('%Y%m%d-%H%M%S')}{p.suffix}")
+        to.write_text(json.dumps({**info, "forgotten": {"shows": end_mode, "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                        "said": "the chain uploaded its end file back onto the camera"}},
+                                 indent=1) + "\n", encoding="utf-8")
+        p.unlink()
+        say(f"   cleared stale {rel(p)} -> {to.name} (end file restored {end_mode} mode)")
+        cleared.append(to)
+    return cleared
+
+
 def main() -> int:
     """Runs the chain; returns its exit status (the module docstring's last point)."""
     ap = argparse.ArgumentParser()
@@ -252,6 +303,7 @@ def main() -> int:
         sys.exit(f"the end file {end} is not there: the camera could not be left as its owner had it")
     say(f"chain {chain.get('name', Path(a.chain).stem)}: {len(steps)} steps"
         + (f", ending on {Path(end).name}" if end else ", no end file"))
+    before_switches = set(RUN_ROOT.glob("*/mode_switch.json")) if RUN_ROOT and RUN_ROOT.is_dir() else set()
     failed, status = [], 0
     unrestored = False          # the chain stopped where the camera may not be on the step's start file
     try:
@@ -322,6 +374,8 @@ def main() -> int:
                 say(f"   the end file did not go back on the camera (the lines above say why): put it back with "
                     f"kit/tools/upload_check.py {end} before anything else runs on the camera")
                 status = EXIT_UNRESTORED
+            else:
+                clear_stale_switches(RUN_ROOT, before_switches, Path(end), say)
         elif unrestored:
             status = EXIT_UNRESTORED          # no end file put the camera back
         say(f"done{'; steps that failed: ' + str(failed) if failed else ''}")

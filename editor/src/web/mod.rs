@@ -1151,7 +1151,7 @@ impl App {
         let groups: Vec<Value> = groups.into_iter().map(|(name, tab, m, rows)| json!({
             "name": name, "color": css_color(tab_color(&self.schema.camera, &tab)), "tab": tab, "menu": m, "rows": rows,
         })).collect();
-        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list, "memory_note": self.edit_memory_note(q, target) })
     }
 
     /// The rows of one tab for `target`, by group; with `q`, the settings of every tab that match it: the page's own
@@ -1243,7 +1243,7 @@ impl App {
         }).collect();
         let groups: Vec<Value> = families.into_iter().chain(groups).collect();
         // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
-        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list, "memory_note": self.edit_memory_note(q, target) })
     }
 
     /// Every record that stores the setting `key` in `target`, the leading one first.
@@ -5683,6 +5683,27 @@ pub(crate) mod tests {
             assert_eq!(rows.len(), hits.len(), "{q}: one row per hit");
         }
         done(&dir, &user);
+    }
+
+    /// A search in Edit on live settings (`target == 0`) that matches `area == "set"` settings explains why they are
+    /// omitted via `memory_note`; searching a memory (`target == 1`) returns those settings and omits `memory_note`.
+    #[test]
+    fn search_live_shows_memory_only_note_and_memory_target_searches_memory_settings() {
+        use crate::test_support::{done, sample_app, strip_menus, stub_menus};
+        for (name, setup) in [("menus", stub_menus as fn(&mut Value)), ("flat", strip_menus as fn(&mut Value))] {
+            let (mut app, dir, user) = sample_app(&format!("web_mem_search_{name}"), Some(setup));
+            let mem_only = app.schema.settings.iter().find(|s| s.area == "set" && !App::expert_only(s)).unwrap().clone();
+            assert!(app.edit_memory_note(&mem_only.name, 0).is_some_and(|w| w.contains("kept only in the memories")));
+            assert!(app.edit_memory_note(&mem_only.name, 1).is_none());
+            let live = ask(&mut app, "tab", json!({ "target": 0, "q": mem_only.name }));
+            assert!(live["memory_note"].as_str().is_some_and(|w| w.contains("kept only in the memories")), "{name}: {live}");
+            let in_mem = ask(&mut app, "tab", json!({ "target": 1, "q": mem_only.name }));
+            assert!(in_mem["memory_note"].is_null(), "{name}: {in_mem}");
+            assert!(in_mem["groups"].as_array().unwrap().iter()
+                .flat_map(|g| g["rows"].as_array().unwrap().iter())
+                .any(|r| r["key"] == mem_only.key.as_str() || r["name"] == mem_only.name.as_str()), "{name}: {in_mem}");
+            done(&dir, &user);
+        }
     }
 
     /// Compare on the page in each of the camera's menus is what the window draws, the two built by the same functions:

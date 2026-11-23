@@ -83,6 +83,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, camset, definitions, jsonl, paths, provenance, safety, screen, session  # noqa: E402
+from camkit.start import kit_command  # noqa: E402
 from camkit.frames import OsdFeed  # noqa: E402
 from camkit.link import LUT_OK, LUT_PLACE, Link, LinkError, LutNotImported, StopRequested, lut_refused  # noqa: E402
 from camkit.not_by_file import USER_LUT  # noqa: E402
@@ -131,11 +132,10 @@ def look_command(root: Path | None = None) -> str:
         scan = latest_scan("Movie", root, auto=True, eyes="osd") or latest_scan("Movie", root, eyes="osd")
     except Exception:           # noqa: BLE001 (a placeholder says what to put there)
         scan = None
-    words = [".venv/bin/python", "-u", "kit/drive.py", "--scan", scan.name if scan else "<a Movie page scan, OSD eyes>",
-             "--run", "kit2_lut_look", "--note", "the user LUT table: is User16 empty; nothing chosen",
-             "--path", LOOK_PATH[0], "--path", LOOK_PATH[1], "--press", "right"]
-    words += ["--press", "down"] * LOOK_DOWNS + ["--press", "menu"]
-    return "CAMSET_EYES=osd " + shlex.join(words)
+    args = ["--scan", scan.name if scan else "<a Movie page scan, OSD eyes>", "--run", "kit2_lut_look", "--note",
+            "the user LUT table: is User16 empty; nothing chosen", "--path", LOOK_PATH[0], "--path", LOOK_PATH[1],
+            "--press", "right", *(["--press", "down"] * LOOK_DOWNS), "--press", "menu"]
+    return kit_command("kit/drive.py", *args, env={"CAMSET_EYES": "osd"}, unbuffered=True)
 
 
 def _local_time(text) -> float | None:
@@ -414,7 +414,7 @@ def unconfirmed_end(link, eyes, run, start: Path) -> int:
         shown = str(start)
     say(f"nothing more is sent: an upload would restart the camera while it may still be importing. Look at {WHERE} > "
         f"Import/Edit on the camera: whether User{LUT_PLACE} holds the LUT. Then put the start file back with\n"
-        f"  .venv/bin/python -u kit/tools/upload_check.py {shown}\n({marker} names it; docs/decisions/0015)")
+        f"  {kit_command('kit/tools/upload_check.py', shown, unbuffered=True)}\n({marker} names it; docs/decisions/0015)")
     kind = screen_kind(link, eyes)
     if kind != "shooting":
         held(link, eyes, start, kind)

@@ -1278,3 +1278,53 @@ def test_card_actions_judges_each_press_as_drive_does(monkeypatch):
     now.update(kind="shooting", text="", lit="")
     assert "shooting screen" in C.press_judged(cam, "down", None, [])
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize("flag, payload, expected", [
+    ("--restore", "{bad json", "nothing was sent"),
+    ("--restore", "{}", "nothing was sent"),
+    ("--restore", '{"to": "Movie"}', "nothing was sent"),
+    ("--set", "{bad json", "nothing was sent"),
+    ("--set", '{"start": "s.DAT"}', "nothing was sent"),
+    ("--set", '{"scan_mode": "Bogus", "start": "s.DAT"}', "unknown mode"),
+], ids=["restore-bad-json", "restore-empty", "restore-no-start", "set-bad-json", "set-no-mode", "set-bad-scan-mode"])
+def test_mode_switch_refuses_corrupt_or_incomplete_kept_record(tmp_path, monkeypatch, flag, payload, expected):
+    """Corrupt, empty, or incomplete mode_switch.json stops cleanly via SystemExit rather than crashing with a
+    JSONDecodeError or KeyError traceback."""
+    sys.path.insert(1, str(ROOT / "kit" / "provers"))
+    import mode_switch
+    kept = tmp_path / mode_switch.KEPT
+    kept.write_text(payload, encoding="utf-8")
+    monkeypatch.setattr(mode_switch, "Run", lambda name: SimpleNamespace(dir=tmp_path))
+    argv = ["mode_switch.py", flag, *(["X=Y"] if flag == "--set" else [])]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as stop:
+        mode_switch.main()
+    assert str(kept) in str(stop.value) and expected in str(stop.value)
+
+
+def test_chain_clear_stale_switches_clears_only_fresh_compatible_switches(tmp_path):
+    """chain.clear_stale_switches forgets a newly created switched-mode record matching the restored end file's mode,
+    while leaving pre-existing switches, incompatible exposure-mode switches, and corrupt files untouched."""
+    from tools import chain
+    end_dat = tmp_path / "owner.DAT"
+    end_dat.write_bytes((ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT").read_bytes())
+    pre_dir, fresh_dir, stills_dir, bad_dir = [tmp_path / n for n in ("r_pre", "r_fresh", "r_stills", "r_bad")]
+    for d in (pre_dir, fresh_dir, stills_dir, bad_dir):
+        d.mkdir()
+    pre = pre_dir / "mode_switch.json"
+    fresh = fresh_dir / "mode_switch.json"
+    stills = stills_dir / "mode_switch.json"
+    bad = bad_dir / "mode_switch.json"
+    pre.write_text(json.dumps({"to": "Movie", "scan_mode": "Movie", "from": "Stills"}), encoding="utf-8")
+    before = {pre}
+    fresh.write_text(json.dumps({"to": "Movie", "scan_mode": "Movie", "from": "Stills", "start": "s.DAT"}), encoding="utf-8")
+    stills.write_text(json.dumps({"to": "M", "from": "Stills", "start": "s.DAT"}), encoding="utf-8")
+    bad.write_text("{corrupt", encoding="utf-8")
+    logs: list[str] = []
+    cleared = chain.clear_stale_switches(tmp_path, before, end_dat, logs.append)
+    assert pre.exists() and stills.exists() and bad.exists() and not fresh.exists()
+    assert len(cleared) == 1 and cleared[0].parent == fresh_dir and cleared[0].name.startswith("mode_switch.forgotten-")
+    saved = json.loads(cleared[0].read_text(encoding="utf-8"))
+    assert saved["forgotten"]["shows"] == "Stills" and "end file" in saved["forgotten"]["said"]
+    assert any("unreadable mode_switch.json" in line for line in logs)

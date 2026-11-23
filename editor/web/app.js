@@ -1193,7 +1193,7 @@ function maybeDraw() {
 const pages = {
   main: { load: () => api("main", { target: view.target, set: view.set }), draw: drawMain, patch: patchMain },
   tab: { load: () => api("tab", { target: view.target, tab: view.tab }), draw: (j) => drawTab(j.groups, j), patch: (a, b) => patchGroups(a.groups, b.groups) },
-  search: { load: () => api("tab", { target: view.target, q: view.q }), draw: (j) => drawSearch(j.groups), patch: (a, b) => patchGroups(a.groups, b.groups) },
+  search: { load: () => api("tab", { target: view.target, q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
   memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }) }),
     draw: drawMemories },
@@ -1505,15 +1505,16 @@ function drawTab(groups, j = {}) {
   return [head, ...drawGroups(groups, view.tab, view.only)];
 }
 
-function drawSearch(groups) {
+function drawSearch(groups, j = {}) {
   hits = groups.reduce((n, g) => n + g.rows.length, 0);
   const head = el("div", { class: "head" }, el("h1", {}, `Search: "${view.q}"`));
-  if (!hits) return [head, el("p", {}, "Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn.")];
+  const note = j.memory_note ? el("p", { class: "small weak" }, j.memory_note) : null;
+  if (!hits) return [head, el("p", {}, "Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn."), note].filter(Boolean);
   groups = onlyEdited(groups);
-  if (!groups.length) return [head, el("p", {}, `No edited settings match: none of the ${hits} setting(s) that match is edited.`)];
+  if (!groups.length) return [head, el("p", {}, `No edited settings match: none of the ${hits} setting(s) that match is edited.`), note].filter(Boolean);
   head.append(groupFolds("of the results"));
   return [head, el("p", { class: "small weak" }, `${hits} setting(s)${view.only ? ", the edited ones shown" : ""}`),
-    ...drawGroups(groups, "?", true)];
+    note, ...drawGroups(groups, "?", true)].filter(Boolean);
 }
 
 /** The window's switch above the rows: as on the camera (the camera's order, a submenu's rows under it) or one flat
