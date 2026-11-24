@@ -78,6 +78,9 @@
      },
      "name": {
       "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^\\S(.*\\S)?$",
       "description": "Its name."
      }
     }
@@ -98,7 +101,10 @@
     "$ref": "#/$defs/key"
    },
    "additionalProperties": {
-    "type": "string"
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200,
+    "pattern": "^\\S(.*\\S)?$"
    }
   },
   "LATE_COPY": {
@@ -107,9 +113,11 @@
     "pattern": "^0x[0-9a-f]{4}$"
    },
    "additionalProperties": {
-    "type": "string"
+    "type": "string",
+    "minLength": 1,
+    "pattern": ".*\\S"
    },
-   "description": "Records the camera writes only once their screen is first saved, by record id (\"0x16bd\"): the sentence added to the note of a record first proved through a checklist. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "Records the camera writes only once their screen is first saved, by record id (\"0x16bd\"): the sentence added to the note of a record first proved through a checklist. It may start with the space that separates it from the note it joins, but it must hold a word (so the bound here is \"has something to say\", not \"is trimmed\"). Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
   },
   "ZONE": {
    "$ref": "#/$defs/values",
@@ -241,20 +249,41 @@
   "LABEL_FIXES": {
    "type": "object",
    "description": "OCR slips the old crawl left in value names, each slip and its mend: applied before anything is compared; a mended name no proof or rule backs stays \"schema kept\". Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "propertyNames": {
+    "type": "string",
+    "minLength": 1,
+    "pattern": ".*\\S",
+    "description": "The slip exactly as the old crawl wrote it: the name is looked up whole (schema_update.py), so it holds the words it is to find, spaces and all, but never nothing."
+   },
    "additionalProperties": {
-    "type": "string"
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200,
+    "pattern": "^\\S(.*\\S)?$",
+    "description": "The mend, which becomes the value's name in the definition: never blank, never padded, the same shape a value name takes elsewhere in this file."
    }
   },
   "GROUP_NAMES": {
    "type": "object",
    "description": "The camera's own names for menu groups a breadcrumb was read cut, or with its icon as a letter, each read name and the camera's. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "propertyNames": {
+    "type": "string",
+    "minLength": 1,
+    "pattern": ".*\\S",
+    "description": "The name as it was read, looked up whole (schema_update.py): it holds the reading it is to mend, and never nothing."
+   },
    "additionalProperties": {
-    "type": "string"
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200,
+    "pattern": "^\\S(.*\\S)?$",
+    "description": "The camera's own name for the group, which the definition holds as its group: never blank, never padded."
    }
   },
   "MY_MENU_ROW": {
    "type": "string",
-   "description": "The menu row whose proofs add My Menu's items: the writer reads those proofs, not the report's row. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "minLength": 1,
+   "description": "The menu row whose proofs add My Menu's items: the writer reads those proofs, not the report's row. Never blank: a blank row names nothing, and no proof matches it. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
   },
   "MY_MENU_EMPTY": {
    "type": "object",
@@ -267,11 +296,14 @@
    "properties": {
     "label": {
      "type": "string",
-     "description": "Its name in every slot."
+     "minLength": 1,
+     "pattern": "^\\S(.*\\S)?$",
+     "description": "Its name in every slot: the words the camera draws for an empty place (\"(empty)\"), which the definition holds as that value's name, so it names something and carries no space at either end."
     },
     "line": {
      "type": "string",
-     "description": "The line added to each slot's note; {code} is the camera file's my_menu.empty."
+     "minLength": 1,
+     "description": "The line added to each slot's note; {code} is the camera file's my_menu.empty. The kit reads this field's {code} and nothing else about its shape (kit/writer/hand_tables.py); only that it says something is the bound here."
     }
    }
   },
@@ -279,11 +311,12 @@
    "type": "object",
    "additionalProperties": {
     "type": "array",
+    "minItems": 1,
     "items": {
      "$ref": "#/$defs/key"
     }
    },
-   "description": "By shooting family, the records whose values that family's Shoot Mode carousel describes. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "By shooting family, the records whose values that family's Shoot Mode carousel describes. Each family names at least one record: schema_update.py reads the list to give each of those records the carousel screen's text for the matching value, so a family naming none gets nothing. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
   },
   "PICKER_LISTS": {
    "type": "object",
@@ -351,11 +384,15 @@
    "type": "array",
    "items": {
     "type": "array",
+    "minItems": 1,
+    "uniqueItems": true,
     "items": {
-     "type": "string"
+     "type": "string",
+     "minLength": 1,
+     "pattern": "^\\S(.*\\S)?$"
     }
    },
-   "description": "The modes whose value each copy is, by its place in COPIES, named as camera.memory_sets.modes names them."
+   "description": "The modes whose value each copy is, by its place in COPIES, named as camera.memory_sets.modes names them. Each entry names at least one mode and no mode twice, the same shape MENUS' modes take: writer/copies.py writes the entry as that copy's copy_for, so an empty one would say a copy is nobody's mode, and the write's rule reads it as a set (mode in modes)."
   },
   "COPY_MODES_UNKNOWN": {
    "type": "array",
@@ -424,13 +461,19 @@
   "CONTEXT_WORDS": {
    "type": "object",
    "description": "Proof contexts in other words, a pattern (Python's) and its words, applied in this order where a row enters the definition and to the rows it kept.",
+   "propertyNames": {
+    "type": "string",
+    "minLength": 1,
+    "description": "The pattern, never blank: an empty one matches everywhere, which would reword every row. kit/writer/hand_tables.py compiles each pattern and tries it once with its words, so a pattern that does not compile is refused there; a blank replacement, which takes the matched words out, is left allowed here."
+   },
    "additionalProperties": {
     "type": "string"
    }
   },
   "ORIENTED": {
    "type": "string",
-   "description": "A pattern (Python's) for the report's rows proved holding the camera one way; its group names the way. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "minLength": 1,
+   "description": "A pattern (Python's) for the report's rows proved holding the camera one way; its group names the way. Never blank: an empty pattern matches every row, which would mark the whole report oriented. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
   },
   "ROW_NAMES": {
    "type": "object",
@@ -532,7 +575,7 @@
   },
   "values": {
    "type": "array",
-   "description": "Value names, [code, name].",
+   "description": "Value names, [code, name]. An empty list is a thing: the record's values are the proofs', this table names none of them.",
    "items": {
     "type": "array",
     "minItems": 2,
@@ -542,7 +585,11 @@
       "type": "integer"
      },
      {
-      "type": "string"
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "The value's name, as the camera shows it: this table exists to name values, so a blank one names nothing, and one padded at either end is written into the definition with the space, where it matches no proof's reading of the row. 200 is a generous sanity bound, not a limit the contract states: a value's name is the screen's own few words, never help text (help is the help file's, docs/decisions/0013)."
      }
     ]
    }
@@ -559,9 +606,12 @@
      "type": "integer"
     },
     {
-     "type": "string"
+     "type": "string",
+     "minLength": 1,
+     "pattern": "^\\S(.*\\S)?$"
     }
-   ]
+   ],
+   "description": "[key, value, label], the value's own code and the words that stand for it. The label is never blank and carries no space at either end: it goes into the definition as the value's name, word for word (kit/writer/hand_facts.py)."
   },
   "record_fix": {
    "type": "object",
@@ -572,7 +622,10 @@
    "properties": {
     "name": {
      "type": "string",
-     "description": "The setting's name."
+     "minLength": 1,
+     "maxLength": 200,
+     "pattern": "^\\S(.*\\S)?$",
+     "description": "The setting's name: the words an editor shows for the record, and what a row's name is compared with. Never blank and never padded (fromdata.py's mapping-words check refuses a name that reads as a word of how the kit found the record rather than as the photographer's, and a name with a space at either end reads as neither); the definition requires the field on every setting (schemas/definition.schema.json)."
     },
     "note": {
      "type": "string",
@@ -623,6 +676,9 @@
       },
       "name": {
        "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^\\S(.*\\S)?$",
        "description": "That record's setting's name."
       },
       "values": {
@@ -645,6 +701,9 @@
       },
       "unlock_label": {
        "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^\\S(.*\\S)?$",
        "description": "That value's name."
       }
      },
@@ -667,6 +726,9 @@
       },
       "name": {
        "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^\\S(.*\\S)?$",
        "description": "That record's setting's name."
       },
       "values": {
@@ -689,6 +751,9 @@
       },
       "unlock_label": {
        "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^\\S(.*\\S)?$",
        "description": "That value's name."
       },
       "family": {
@@ -747,6 +812,9 @@
     },
     "name": {
      "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "pattern": "^\\S(.*\\S)?$",
      "description": "Its name."
     },
     "values": {
@@ -806,11 +874,13 @@
    "properties": {
     "keys": {
      "type": "string",
+     "minLength": 1,
      "description": "A pattern (Python's) for the keys of the settings the list is for: an array record's slots, or keys whose pickers offer one list (\"^global:0x0445\\\\[(?:[0-9]|1[01])\\\\]$\")."
     },
     "walk": {
      "type": "string",
-     "description": "A pattern (Python's) for the report's rows that walked the list whole, one in each state the list was proved in: each proves one setting it covers, chose every place by its proof lines (no sample from the option the camera held) and names as many options and wrote as many distinct codes as the list has places, all of them the same codes. A row may walk another slot or key than the setting's own: the table walk shows every setting's picker lists the same functions in the same order."
+     "minLength": 1,
+     "description": "A pattern (Python's) for the report's rows that walked the list whole, one in each state the list was proved in: each proves one setting it covers, chose every place by its proof lines (no sample from the option the camera held) and names as many options and wrote as many distinct codes as the list has places, all of them the same codes. A row may walk another slot or key than the setting's own: the table walk shows every setting's picker lists the same functions in the same order. A pattern here is never blank: an empty one matches every row of the report, and every walk would then stand for every list. The same rule holds for keys above."
     },
     "table": {
      "type": "array",
@@ -818,20 +888,25 @@
      "maxItems": 2,
      "prefixItems": [
       {
-       "type": "string"
+       "type": "string",
+       "minLength": 1,
+       "pattern": "^\\S(.*\\S)?$"
       },
       {
        "type": [
         "string",
         "null"
-       ]
+       ],
+       "minLength": 1,
+       "pattern": "^\\S(.*\\S)?$"
       }
      ],
-     "description": "The table walk's screen the pickers are on, [screen, page or section or null]: a keyset's page by its title, a table's section by the start of its rows' labels (\"Still\" for the Fn menu's Still Upper and Still Lower), null for the whole screen. Each setting's picker is found there through a report row that proves the setting, and every one went round to its start."
+     "description": "The table walk's screen the pickers are on, [screen, page or section or null]: a keyset's page by its title, a table's section by the start of its rows' labels (\"Still\" for the Fn menu's Still Upper and Still Lower), null for the whole screen. Each setting's picker is found there through a report row that proves the setting, and every one went round to its start. The two names are matched as written, so neither is blank nor padded: null is how the whole screen is said, never an empty page."
     },
     "why": {
      "type": "string",
-     "description": "Why the list is the picker's whole list, in plain words (that it was walked full circle, and whose codes the others are), naming no run and no day."
+     "minLength": 1,
+     "description": "Why the list is the picker's whole list, in plain words (that it was walked full circle, and whose codes the others are), naming no run and no day. Never blank: this is the entry's reason, given in the open with the walk that backs it."
     }
    }
   },
@@ -863,22 +938,27 @@
     "values": {
      "type": "array",
      "minItems": 1,
+     "uniqueItems": true,
      "items": {
       "type": "integer"
      },
-     "description": "The values the menus never offer."
+     "description": "The values the menus never offer. Never empty (a mark naming no value marks nothing) and no code twice: the mark is read as the set of codes it leaves out."
     },
     "why": {
      "type": "string",
-     "description": "Why, in plain words, for the editor (it says them after \"Not on the camera's list: A, B.\"), naming neither the values nor how many."
+     "minLength": 1,
+     "description": "Why, in plain words, for the editor (it says them after \"Not on the camera's list: A, B.\"), naming neither the values nor how many. Never blank: the editor shows these words after its own, and a blank mark would leave the reader with the values and no reason."
     },
     "menu": {
      "type": "string",
-     "description": "The menu whose list leaves them out."
+     "minLength": 1,
+     "pattern": "^\\S(.*\\S)?$",
+     "description": "The menu whose list leaves them out. Never blank, never padded: the writer puts these words in each mark's menu field through row_names.renamed_name (kit/writer/offered.py), so they are shown as the camera draws the row, and a padded name would show with the space."
     },
     "walk": {
      "type": "string",
-     "description": "A pattern (Python's) for the report's rows that walked the row's whole list: each must prove the record and none may write the value; a row that chose only a sample of a picker from the option the camera held counts for none. Where no row it names proves the record, a row it names that walked another key's or slot's picker whole stands for it when the table walk shows both pickers listing the same functions in the same order."
+     "minLength": 1,
+     "description": "A pattern (Python's) for the report's rows that walked the row's whole list: each must prove the record and none may write the value; a row that chose only a sample of a picker from the option the camera held counts for none. Where no row it names proves the record, a row it names that walked another key's or slot's picker whole stands for it when the table walk shows both pickers listing the same functions in the same order. Never blank: an empty pattern matches every row of the report, and the walk would then cover rows that never went round the list."
     },
     "table": {
      "type": "array",
@@ -886,16 +966,20 @@
      "maxItems": 2,
      "prefixItems": [
       {
-       "type": "string"
+       "type": "string",
+       "minLength": 1,
+       "pattern": "^\\S(.*\\S)?$"
       },
       {
        "type": [
         "string",
         "null"
-       ]
+       ],
+       "minLength": 1,
+       "pattern": "^\\S(.*\\S)?$"
       }
      ],
-     "description": "The table walk's screen, [table, page or null], every picker list of which must go round to its start without the function."
+     "description": "The table walk's screen, [table, page or null], every picker list of which must go round to its start without the function. The screen and page are matched as written, so neither is blank nor padded, and null is how the whole screen is said."
     },
     "held": {
      "const": true,

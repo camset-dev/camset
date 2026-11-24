@@ -30,7 +30,7 @@ Initialize leaves are taken from each profile's own Reset, and the limits of tha
 | File | How it is made | Needed |
 |---|---|---|
 | `camera_<model>_fw<fw>.json`: the camera's own facts (its container block, tabs, memories, link-critical and volatile records, the records that hold an owner's own data, its wording) | By hand; the container block from `kit/tools/identify.py`'s draft when no known block reads the camera's files | Yes: the definition's `camera` section is copied from it, and the kit reads the camera's files through its block |
-| `help_guide_menu_<model>_fw<fw>.jsonl`: the Help Guide's menu list | By hand, from Sony's published Help Guide: one line per item with its tab, group, name and modes, and no other text of Sony's (decision 13) | Optional: `kit/schema_update.py` and the safety review (`python -m camkit.safety`) read it |
+| `help_guide_menu_<model>_fw<fw>.jsonl`: the Help Guide's menu list | By hand, from Sony's published Help Guide: one line per item with its tab, group, name and modes, and no other text of Sony's (decision 13). One JSON object per line, each line checked against `schemas/help-guide-menu.schema.json` by CI — a line names no schema, being a line, not a file | Optional: `kit/schema_update.py` and the safety review (`python -m camkit.safety`) read it |
 | `help_<model>_fw<fw>.json`: each setting's help | By hand, in your own words, never Sony's (decision 13): what each setting a person meets in the menus does; records shown in Expert mode only get none | Optional |
 | `hand_tables_<model>_fw<fw>.json`: what the mapping found by hand | By hand, as the mapping finds each fact (the playbook, Phase 6), never by a kit step | Optional: `kit/schema_update.py` applies it to the definition ([below](#the-hand-tables-file-what-the-mapping-found-by-hand)) |
 | `settings_reset_<model>_fw<fw>.json`: which settings Camera Settings Reset and Initialize put back | By hand, from the downloads before and after each reset, only where the owner allows one (the playbook, Phase 5) | Optional: the model page shows it |
@@ -349,6 +349,24 @@ A `FRAME_TRAVEL` entry, and each of its `limits`, its `boxes` and its `pictures`
 {{ schema_fields("hand-tables", "$defs/frame_box") }}
 
 {{ schema_fields("hand-tables", "$defs/frame_picture") }}
+
+## The reviewed scope: what pass 2 may prove, and what the owner said
+
+`data/pass2_scope_template.json` is the pattern for one camera's reviewed scope: the rows pass 2 is to prove, the
+groups of rows the rules keep out of the proofs, the rows that need the owner's own hand, and under `decisions` the
+owner's dated decisions and statements. Whoever maps a camera copies it to
+`runs/<model>_fw<fw>/kit2_pass1/pass2_scope_draft.json` and reviews it there; that file is the one the kit reads
+(`kit/proving/jobs.py`, `kit/camkit/safety.py`, `kit/camkit/statements.py`), and it stays with the runs, never
+committed ([decision 18](decisions/0018-one-public-codebase-with-a-private-overlay.md)). The template is the versioned
+half of the shape, and CI checks it against `schemas/pass2-scope.schema.json` — given on the command line, because the
+file says what it is in its own `note` and carries no `$schema` key. What a decision may lift is the records' business,
+not this page's: [decision 4](decisions/0004-never-delete-or-format-the-cards.md),
+[5](decisions/0005-settings-resets-for-proofs-the-narrowest-never-initialize.md),
+[8](decisions/0008-by-hand-only-usb-language-region-and-network-identity.md),
+[9](decisions/0009-credentials-are-never-read-or-stored.md); and the playbook's
+[section 1](REMAPPING_PLAYBOOK.md#1-rules-that-are-never-broken) says how an owner allows more on their own camera. The
+schema describes the shape and the fields' types, never whether a row may be opened: that is each reader's own
+judgement, and a decision the kit cannot take is refused in words and lifts nothing.
 
 ## Proof lines struck by hand (private)
 

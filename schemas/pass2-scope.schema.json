@@ -1,0 +1,311 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "pass2-scope.schema.json",
+ "title": "A camera's reviewed scope (data/pass2_scope_template.json, copied to runs/<model>_fw<fw>/kit2_pass1/pass2_scope_draft.json)",
+ "description": "What pass 2 may prove on one camera, and every word the owner said about it: the rows to prove, the groups of rows the rules keep out of the proofs, the rows that need the owner's hand, and under 'decisions' the owner's dated decisions and statements. `data/pass2_scope_template.json` is the pattern for a new body, with the a1 II's rows in each group and no decisions; the mapper reviews it, copies it to the camera's pass-1 run, and the kit reads that file: proving.jobs.scope_file (its 'prove' and 'exclude' and 'ask_user'), camkit.safety.approved_rows, network_decided and owner_decided (its 'decisions'), camkit.statements (the owner's statements, written only by the person at their own terminal through kit/tools/owner_statement.py and kit/tools/take_picture.py). The reviewed copy stays in runs/, never committed (docs/decisions/0018); the template is the one versioned file of the shape, and CI checks it against this schema. A scope file names no schema of its own (the kit copies the template, and its 'note' says what the file is), so `check-jsonschema` is pointed at this schema from CI, and the template carries no `$schema` key: one is allowed here for a reviewer who prefers it, and the kit reads no part of the file it does not name below. The template's 'prove' is empty, which proving.jobs reads as every row of the pass-1 map except the excluded ones.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "prove",
+  "exclude",
+  "decisions"
+ ],
+ "properties": {
+  "$schema": {
+   "type": "string",
+   "description": "This file's JSON Schema, relative to the file. The template carries none: it says what it is in 'note'."
+  },
+  "note": {
+   "type": "string",
+   "description": "What the file is and how to review it, for the person reading it; the kit reads no part of it. The template's note is the one that tells a new body's mapper what each key means."
+  },
+  "prove": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/row_name"
+   },
+   "description": "The rows pass 2 is to prove, each the path of its labels with \" > \" between (\"Image Quality/Rec > JPEG/HEIF Switch\"). Empty for a new body: proving.jobs then takes the scope from the pass-1 map, less 'exclude'. A row named here is matched against the map's rows exactly, spaces and all, which is why every row name here holds no leading or trailing space."
+  },
+  "exclude": {
+   "type": "object",
+   "description": "The rows the rules keep out of the proofs whatever is decided, grouped by why in plain words (\"sound\", \"power / sleep\", \"could take the menus off HDMI or blank a screen\"). proving.jobs takes every group's rows together; one group's name is read by nothing but proving.jobs' OSD_GROUP, which names the HDMI group for a run that reads rows through the camera's own picture.",
+   "propertyNames": {
+    "$ref": "#/$defs/group_name"
+   },
+   "additionalProperties": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/row_name"
+    }
+   }
+  },
+  "ask_user": {
+   "type": "object",
+   "description": "Rows left out of the proofs until a dated owner decision names them (nothing under 'lifts': a decision that only keeps a row by the owner's hand names it here), grouped by what the owner would have to do (\"sound, light or motion: changing them is silent and dark, and no proof shoots\"). Read with 'exclude' together by proving.jobs.scope_rows.",
+   "propertyNames": {
+    "$ref": "#/$defs/group_name"
+   },
+   "additionalProperties": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/row_name"
+    }
+   }
+  },
+  "special": {
+   "type": "object",
+   "description": "Rows whose proof needs a word of its own, grouped by that word (\"checklists: toggle one box, OK, diff, toggle back; DISP rows last, since they can change the shooting screen\"). For the reviewer and the mapper: no kit step reads it, and nothing here lifts a guard.",
+   "propertyNames": {
+    "$ref": "#/$defs/group_name"
+   },
+   "additionalProperties": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/row_name"
+    }
+   }
+  },
+  "decisions": {
+   "type": "array",
+   "description": "The owner's dated decisions and statements, oldest first, each read whole by the kit and refused entry by entry where it cannot be taken (camkit.safety, camkit.statements): a decision the kit cannot read lifts nothing and the run says so. Required even when empty: a scope written without the key reads as a camera whose owner has decided nothing, which is safe but not what the mapper means. Only the answer a person types at their own terminal writes a statement (kit/tools/owner_statement.py, kit/tools/take_picture.py); an agent never writes one for the owner.",
+   "items": {
+    "$ref": "#/$defs/decision"
+   }
+  }
+ },
+ "$defs": {
+  "row_name": {
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^\\S(.*\\S)?$",
+   "description": "One menu row, its labels from its tab or group down with \" > \" between, as the camera's menu draws them (\"HDMI Output Settings > Output Resolution\"). proving.jobs compares it with the pass-1 map's rows exactly, so a leading or trailing space is a row nothing matches."
+  },
+  "group_name": {
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^\\S(.*\\S)?$",
+   "description": "A group's own words, why its rows are kept out or what they need (\"connection, by hand only\"). A label for the person reviewing the scope; the kit reads the rows under it, never its name, except proving.jobs' OSD_GROUP, which names one exclusion group exactly."
+  },
+  "date": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+   "description": "The day the owner decided or said it, written YYYY-MM-DD (\"2026-11-13\"). The kit also refuses a day still to come (camkit.safety._valid_day): a decision is one the owner has made."
+  },
+  "why": {
+   "type": "string",
+   "minLength": 1,
+   "description": "Why, in the owner's or the mapper's words. Required and never blank: safety refuses a decision that says no why, and camkit.statements refuses a statement that does (\"it says no why, so it lifts nothing\")."
+  },
+  "rows": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "$ref": "#/$defs/decided_row"
+   },
+   "description": "The rows the decision names. Never empty: a decision that names no rows is refused whole (safety.network_decided, owner_decided), and it lifts nothing."
+  },
+  "decided_row": {
+   "type": "string",
+   "minLength": 1,
+   "description": "A row a decision names, as its label or as its whole path (\"Tab > Group > Row\") where the kit knows the label in more than one place, or where it reads as an action or a card (docs/decisions/0004). Unlike a scope's own row lists, this one is compared with its outer spaces stripped (safety.plain, entry.strip()), so padding costs nothing here; what the row may be is each reader's own judgement (network_refused, owner_row_refused), not this schema's."
+  },
+  "options": {
+   "type": "object",
+   "description": "The options of the named rows the kit may choose, by row: without it such a row opens to look only, and its options are read but none chosen. Each row it names must be one the decision names in \"rows\"; an address screen has no option to choose, and a Language, NTSC/PAL or Area/Date/Time row never has one (docs/decisions/0008).",
+   "propertyNames": {
+    "type": "string",
+    "minLength": 1
+   },
+   "additionalProperties": {
+    "type": "array",
+    "minItems": 1,
+    "items": {
+     "type": "string",
+     "minLength": 1
+    },
+    "description": "The options, as the list writes them. Never an empty list, never a blank name: both are refused whole by the kit (safety._network_decisions, owner_decided), and a button's word or a name of the never-open list is refused as an option."
+   }
+  },
+  "decision": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/statement"
+    },
+    {
+     "$ref": "#/$defs/network_decision"
+    },
+    {
+     "$ref": "#/$defs/owner_decision"
+    },
+    {
+     "$ref": "#/$defs/plain_decision"
+    }
+   ],
+   "description": "One dated entry: the owner's statement, a network decision, an owner decision, or a plain decision that names rows to keep them out of the runs. Which one it is turns on \"lifts\" and on whether it names \"rows\": camkit.statements, safety.network_decided and safety.owner_decided each read their own and pass the others by."
+  },
+  "statement": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "date",
+      "cards",
+      "why"
+     ],
+     "properties": {
+      "date": {
+       "$ref": "#/$defs/date"
+      },
+      "cards": {
+       "enum": [
+        "blank",
+        "withdrawn"
+       ],
+       "description": "Every card in the camera holds nothing the owner wants kept and they stay in for the mapping (\"blank\"), or the owner put a card they keep back in (\"withdrawn\"). The latest one governs: a row the kit has not yet seen opened on this body opens only while the latest says \"blank\" (camkit.first_open)."
+      },
+      "why": {
+       "$ref": "#/$defs/why"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "date",
+      "picture",
+      "why"
+     ],
+     "properties": {
+      "date": {
+       "$ref": "#/$defs/date"
+      },
+      "picture": {
+       "const": "once",
+       "description": "The owner let kit/tools/take_picture.py release the shutter once, told what it would sound and light (docs/decisions/0002)."
+      },
+      "why": {
+       "$ref": "#/$defs/why"
+      }
+     }
+    }
+   ],
+   "description": "The owner's own answer, dated: cards or picture, with date and why and nothing else (camkit.statements.KINDS, problem()). It lifts nothing: Format and Delete stay refused exactly as before. An agent never writes one; only what the person typed at their own terminal does."
+  },
+  "plain_decision": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "date",
+    "rows",
+    "why"
+   ],
+   "properties": {
+    "date": {
+     "$ref": "#/$defs/date"
+    },
+    "rows": {
+     "$ref": "#/$defs/rows"
+    },
+    "why": {
+     "$ref": "#/$defs/why"
+    }
+   },
+   "description": "A dated decision that lifts nothing: the rows the owner keeps by their own hand, named so that a run leaves them out and a proof does not choose them (safety.approved_rows reads date and rows and no more; the a1 II's owner's of 2026-10-30 named Bluetooth Rmt Ctrl this way). It carries no \"lifts\", and no \"options\", \"confirm\", \"link_loss\", \"values\", \"steps_seen\" or \"unattended\": nothing reads those without a \"lifts\", so writing one here would claim a lifting the kit will not give (docs/decisions/0008)."
+  },
+  "network_decision": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "date",
+    "lifts",
+    "rows",
+    "why"
+   ],
+   "properties": {
+    "date": {
+     "$ref": "#/$defs/date"
+    },
+    "lifts": {
+     "const": "network"
+    },
+    "rows": {
+     "$ref": "#/$defs/rows"
+    },
+    "why": {
+     "$ref": "#/$defs/why"
+    },
+    "options": {
+     "$ref": "#/$defs/options"
+    }
+   },
+   "description": "A dated owner decision that lets a run given --network open the Wi-Fi and Bluetooth settings, address screens and identity and connection rows it names (docs/decisions/0008, camkit.safety.network_decided and network_options): each row opens to look, with \"options\" naming the options the kit may choose in it, and none goes to a credentials screen's or an address screen's choices. Only a --network run reads it, and it never lifts \"confirm\", \"link_loss\", \"values\", \"steps_seen\" or \"unattended\" — those belong to an owner decision alone, so a network decision that says one is refused whole."
+  },
+  "owner_decision": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "date",
+    "lifts",
+    "rows",
+    "why"
+   ],
+   "properties": {
+    "date": {
+     "$ref": "#/$defs/date"
+    },
+    "lifts": {
+     "const": "owner"
+    },
+    "rows": {
+     "$ref": "#/$defs/rows"
+    },
+    "why": {
+     "$ref": "#/$defs/why"
+    },
+    "options": {
+     "$ref": "#/$defs/options"
+    },
+    "confirm": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "minLength": 1
+     },
+     "description": "The actions whose confirmation, or the rows whose opening acts, a run given --confirm may press as its one armed last press, each named as \"rows\" names it. Only kit/drive.py --owner reads it, and only after the person at the terminal has typed that row's name (docs/decisions/0004). An empty list confirms nothing, which is why it is refused here."
+    },
+    "steps_seen": {
+     "type": "object",
+     "description": "Of an action's steps, those the owner has seen lead only to a question on this camera, by row: only such a step's Enter may go before the run's last press (safety.owner_enter), and never in a row whose first Enter registers. Its steps must be among that row's \"options\".",
+     "propertyNames": {
+      "type": "string",
+      "minLength": 1
+     },
+     "additionalProperties": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    },
+    "link_loss": {
+     "type": "boolean",
+     "description": "That press may drop the link the run is on. Needed to confirm Reset Network Set. or SSID/PW Reset, to open a row whose opening may change the network, and to choose an option of a row whose choice does (docs/decisions/0005, 0008). Read as true or false only, so a string there is refused; a run that loses the link stops at the exit the record names, and no link opens again until kit/tools/upload_check.py has put the start file back."
+    },
+    "values": {
+     "const": "logged",
+     "description": "The run keeps the text of these rows' screens, in runs/ only (docs/decisions/0009): frames as they are in the run's shots/, their text in its drive.jsonl, never in the console, the proof viewer or a packed copy. Left out, they are withheld, and a credentials screen's frames are saved black. Only \"logged\" is a thing a decision can say; to keep them withheld, leave the key out."
+    },
+    "unattended": {
+     "type": "boolean",
+     "description": "A run given --confirm asks no question at the terminal before it connects (docs/decisions/0004). The owner waives it themselves, and only beside an armed press: rows under \"confirm\", or a never-choose row's \"options\" with \"link_loss\": true (safety.waives_question). It stops a careless agent, not a determined one, which is why the records say the owner types what matters themselves."
+    }
+   },
+   "description": "A dated owner decision that lets kit/drive.py --owner go where the rules otherwise never go remotely (docs/decisions/0004, 0005, 0008, 0009): it may name any never-open row but a firmware update, what loads a file, and sound, light, motion or the Screen Reader, and it may say what the kit may choose, what it may press last, and what the run may keep. One row per run, its whole place printed before the run connects, and the person at the terminal typing the row's name unless the decision itself waives that."
+  }
+ }
+}

@@ -78,6 +78,45 @@ jobs:
           check-jsonschema --schemafile schemas/settings-reset.schema.json data/*/settings_reset_*_fw*.json
           check-jsonschema --schemafile schemas/hand-tables.schema.json data/*/hand_tables_*_fw*.json
           check-jsonschema --schemafile schemas/coverage-seen.schema.json data/*/seen_*_fw*.json
+      # the reviewed scope is the file the rules are read from (proving.jobs, camkit.safety, camkit.statements): the
+      # template is its one versioned copy, and it names no schema of its own (its note says what it is), so the
+      # schema is given here (docs/DATA_CONTRACTS.md, "The reviewed scope"). Its own step, because the check above is
+      # the six kinds of data file a camera's folder holds and their count is what kit/tests/test_workflows.py holds
+      # the commit hooks to.
+      - name: The reviewed scope template matches its schema
+        run: check-jsonschema --schemafile schemas/pass2-scope.schema.json data/pass2_scope_template.json
+      # a Help Guide menu list is one JSON object per line, which check-jsonschema cannot take a file at a time for:
+      # jsonschema (kit/requirements.txt) validates every line of every camera's list against
+      # schemas/help-guide-menu.schema.json, the shape docs/decisions/0013 keeps (decision 13: the list's tab, group,
+      # name and modes and no other text of Sony's)
+      - name: Every Help Guide menu list line matches its schema
+        run: |
+          python - <<'PY'
+          import glob, json, sys
+          import jsonschema
+          schema = json.loads(open("schemas/help-guide-menu.schema.json", encoding="utf-8").read())
+          check = jsonschema.Draft202012Validator(schema)
+          files = sorted(glob.glob("data/*/help_guide_menu_*.jsonl"))
+          problems, lines = [], 0
+          for path in files:
+              for n, raw in enumerate(open(path, encoding="utf-8"), 1):
+                  if not raw.strip():
+                      continue
+                  lines += 1
+                  try:
+                      line = json.loads(raw)
+                  except ValueError as e:
+                      problems.append(f"{path}: line {n} is not JSON ({e})")
+                      continue
+                  for e in check.iter_errors(line):
+                      where = "/".join(str(x) for x in e.absolute_path) or "the line"
+                      problems.append(f"{path}: line {n}: {where}: {e.message}")
+          for why in problems[:20]:
+              print(why)
+          if problems:
+              sys.exit(f"{len(problems)} problems in {lines} Help Guide menu lines over {len(files)} files")
+          print(f"ok: {lines} Help Guide menu lines over {len(files)} files")
+          PY
 
   # the kit's tests on Windows as well (first run there by hand on 2026-11-12, docs/PORTING.md): only the tests, the
   # guard and the other checks above run on Linux alone. PYTHONUTF8: the kit needs Python's UTF-8 mode on Windows, and

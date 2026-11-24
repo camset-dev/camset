@@ -1,0 +1,42 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "help-guide-menu.schema.json",
+ "title": "A line of a camera's Help Guide menu list (data/<model>_fw<fw>/help_guide_menu_<model>_fw<fw>.jsonl)",
+ "description": "One JSON object per line, written by hand from Sony's published Help Guide: the camera's menu list, each item with the tab and group it stands under, its own name and the shooting modes the Help Guide names for it. Nothing else of Sony's is kept (docs/decisions/0013), which is why the four keys below are the whole object and every value is a menu label rather than a sentence: kit/tools/check_public.py refuses a file under data/ that shares a run of eight words with the camera's In-Camera Guide text, as far as the mapper's own private/help/ lets it compare, and this schema is the shape the list keeps beside that rule. A JSON Lines file names no schema in its lines, and `check-jsonschema` validates a whole file rather than one line, so CI checks every line of every camera's list with `jsonschema` itself, in an inline step of .github/workflows/kit-ci.yml. The kit reads the list tolerantly (camkit.jsonl.read with bad=\"skip\", which leaves out a line that is not JSON or not an object), so this is what a contributed list must hold: a damaged line costs the ledger a row, silently. Readers: kit/camkit/coverage.py (the ledger's rows the Help Guide gives, its closed vocabulary of tabs, groups and labels), kit/writer/fromdata.py and kit/camkit/placement.py (which menu a row stands in, by each item's modes), kit/provers/mymenu_run.py (My Menu's item names) and kit/camkit/safety.py's review (`python -m camkit.safety`, which prints every item against the never-open list).",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "tab",
+  "group",
+  "item",
+  "modes"
+ ],
+ "properties": {
+  "tab": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 120,
+   "pattern": "^\\S(.*\\S)?$",
+   "description": "The tab the item stands under, as the Help Guide names it (\"Shooting\", \"Setup\", \"Focus\", \"Exposure/Color\", \"Network\", \"Playback\", \"My Menu\" are the a1 II's). Not an enum: another body's tabs are its own, and coverage.py takes the list's tabs into the camera's vocabulary as they come. The bounds are a label's: a tab name is short, says something, and carries no Sony prose; maxLength is a generous sanity bound, not a limit the Help Guide states."
+  },
+  "group": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 120,
+   "pattern": "^\\S(.*\\S)?$",
+   "description": "The group under that tab, as the Help Guide names it (\"Image Quality/Rec\", \"Cnct./Remote Sht.\"). coverage.py's vocabulary of groups and the ledger's group for a row the Help Guide alone names; the same label bounds as tab."
+  },
+  "item": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 160,
+   "pattern": "^\\S(.*\\S)?$",
+   "description": "The item's own name, as the Help Guide writes it (\"JPEG/HEIF Switch\"). An item the Help Guide lists under another name says both, \"Group: Item\" (\"Rec. Media Settings: Recording Media\"): the kit reads the item as the part before the first \": \" (coverage.py) and knows both parts as labels (known_labels), so the colon is the list's own shape, not a slip. The same item may repeat, once per tab or group it stands under, so the list is not unique by item."
+  },
+  "modes": {
+   "type": "string",
+   "maxLength": 120,
+   "description": "The Help Guide's words for the shooting modes the item applies in, \", \" between, as it spells them (\"still image\", \"movie\", \"slow&quick motion\"; the a1 II's \"still image, movie, slow&quick motion\"). Empty for an item the Help Guide gives under no mode: placement.py reads each word by splitting on \",\" and stripping, and coverage.py leaves such a row out of the mode-led rows rather than guess a mode for it. Not an enum: another body's Help Guide names its modes in its own words. The list's words are matched against MENUS' guide in the camera's hand tables, so a word neither gives is read, never proved."
+  }
+ }
+}
