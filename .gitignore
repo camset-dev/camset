@@ -38,6 +38,7 @@ kit/CrSDK_*.zip
 .claude/
 # Qwen Code's session state and agent worktrees
 .qwen/
+.qwen-session*
 .idea/
 .vscode/
 
@@ -55,7 +56,8 @@ probe_out/
 data/camsets/
 data/samples/
 /*.DAT
-# vendor LUT packs, re-downloadable and unreferenced by kit/ or editor/; kept on disk, not versioned
+# vendor LUT packs lived here; they now live in private/lut/ (decision 26). Kept as a defensive guard: a pack
+# dropped at the top level is never versioned, and check_public's tests assert this path is ignored.
 lut/
 
 # --- OS junk ---
