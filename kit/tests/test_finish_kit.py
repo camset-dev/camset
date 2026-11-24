@@ -316,7 +316,8 @@ def test_the_two_bars_refused_this_morning_are_their_rows(name, path, row, opene
     seen = first_open.Seen(opened)
     assert b is not None and drive.lit_refused(lit, row[:-1], row, seen, labels | {b}, None, {}, None) == ("", tuple(row))
     without = drive.lit_refused(lit, row[:-1], row, seen, labels, None, {}, None)
-    if lit in labels:
+    from camkit import menu_rows
+    if menu_rows.norm(lit) == menu_rows.norm(row[-1]):
         assert without == ("", tuple(row)), "a clean reading of the row's own label names the row without the bar"
     else:
         assert without[1] is None, "the morning's refusal stands where the reading runs past the row"

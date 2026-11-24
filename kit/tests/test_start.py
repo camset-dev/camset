@@ -304,11 +304,23 @@ def test_the_hook_explains_a_missing_package_and_passes_anything_else_on(tmp_pat
 
 def test_requirements_are_named_as_programs_import_them():
     """Each package of kit/requirements.txt by its import name (IMPORT_NAMES where it differs), as Python names it in
-    the error: each one is there in the Python the tests run with, which has the kit's packages."""
+    the error: each one whose markers fit this Python is there in the Python the tests run with. The lock is universal
+    (every platform and Python, with hashes), so a package named for another environment is not asked for here."""
+    import re
+
+    from packaging.requirements import Requirement
     wanted = start.requirements(ROOT)
     assert {"numpy", "cv2", "PIL", "yaml", "kaitaistruct", "anthropic"} <= set(wanted)
     assert wanted["cv2"] == "opencv-python-headless" and wanted["PIL"] == "pillow" and wanted["yaml"] == "pyyaml"
-    assert [n for n in wanted if importlib.util.find_spec(n) is None] == []
+    here = []
+    for line in (ROOT / "kit" / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = re.sub(r"\s+--hash=\S+", "", line.strip()).rstrip("\\").strip()
+        if not line or line.startswith("#") or line.startswith("-"):
+            continue
+        r = Requirement(line)
+        if r.marker is None or r.marker.evaluate():
+            here.append(start.IMPORT_NAMES.get(r.name.lower(), r.name.lower().replace("-", "_")))
+    assert [n for n in here if importlib.util.find_spec(n) is None] == []
 
 
 def top_level_imports(path: Path) -> list:

@@ -569,7 +569,7 @@ def try_clear_stale_switches(mode: str, root: Path | None = None) -> tuple:
             run.log("stale_probe_screen", screen=kind)
             if kind in PROBE_DOWNLOAD_ON:
                 saw = "asked"
-                downloaded = Path(link.download("before"))
+                downloaded = Path(link.download("probe"))
                 saw = "downloaded"
                 if run.stop_requested():
                     # a stop asked while the link is open (one Ctrl-C, decision 15, or a STOP file written
@@ -583,7 +583,7 @@ def try_clear_stale_switches(mode: str, root: Path | None = None) -> tuple:
                 if downloaded.parent != run.dat:
                     # a link that saved the download elsewhere (a test's stand-in): the run keeps a copy of its own,
                     # so its evidence is whole whatever link answered it
-                    kept_as = run.dat / f"{run.dat_name('before')}.DAT"
+                    kept_as = run.dat / f"{run.dat_name('probe')}.DAT"
                     shutil.copy2(downloaded, kept_as)
                     run.log("stale_probe_download_kept", file=kept_as.name)
                 inferred = None

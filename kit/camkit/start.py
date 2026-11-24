@@ -25,7 +25,9 @@ from pathlib import Path
 
 OLDEST = (3, 11)        # the oldest Python the kit runs on, as kit/setup.py checks it (a test keeps the two alike)
 # the packages of kit/requirements.txt whose import name is not their own name (lowercase, with _ for -)
-IMPORT_NAMES = {"opencv-python-headless": "cv2", "pillow": "PIL", "pyyaml": "yaml"}
+IMPORT_NAMES = {"opencv-python-headless": "cv2", "pillow": "PIL", "pyyaml": "yaml",
+                "opentelemetry-api": "opentelemetry", "protobuf": "google", "pymdown-extensions": "pymdownx",
+                "rpds-py": "rpds", "ruamel-yaml": "ruamel"}
 # Windows: the characters a word of a command may hold and be pasted as it is into both Command Prompt and PowerShell;
 # any other (a space, & % ^ | < > , ; $ ` ( ) or a quote) and the word is put in double quotes
 SAFE_WINDOWS = re.compile(r"[A-Za-z0-9_\-./\\:=+]+")
@@ -88,7 +90,7 @@ def requirements(root: Path) -> dict:
     found = {}
     for line in text.splitlines():
         name = re.split(r"[\s;=<>!~\[#]", line.strip(), maxsplit=1)[0]
-        if name:
+        if name and not name.startswith(("-", "\\")):
             found[IMPORT_NAMES.get(name.lower(), name.lower().replace("-", "_"))] = name
     return found
 
