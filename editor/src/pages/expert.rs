@@ -2,6 +2,7 @@
 
 use crate::*;
 use camset_editor::schema::{UNMAPPED_PAGE_WORDS, UNMAPPED_WORDS};
+use egui_extras::{Column, TableBuilder};
 
 /// A record of the set shown, as the Record map and the Unmapped page list it, worked out once per state of the
 /// file (`RecordsKey`): where it starts, its shape, the setting it holds (an index into the definition's settings),
@@ -50,28 +51,50 @@ impl App {
             ui.label("No edits yet.");
             return actions;
         }
-        egui::Grid::new("changes").striped(true).num_columns(5).spacing([18.0, 6.0]).show(ui, |ui| {
-            ui.strong("Where");
-            ui.strong("Setting");
-            ui.strong("Was");
-            ui.strong("Now");
-            ui.label("");
-            ui.end_row();
-            for l in changes {
-                ui.label(self.schema.camera.target_name(l.si));
-                ui.label(&l.name);
-                ui.label(&l.before);
-                ui.label(RichText::new(&l.after).color(tone::edit(ui.visuals())));
-                // this setting back as the file was last opened or saved, its other records with it; another setting
-                // kept in the same record keeps its edit; My Menu's line all of My Menu, and it says so
-                let r = ui.add_enabled(editable, egui::Button::new("Revert").small())
-                    .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
-                let r = match self.edit_line_revert_words(&l, false) { Some(w) => r.on_hover_text(w), None => r };
-                if r.clicked() {
-                    actions.extend(l.slots.iter().map(|&slot| Action::Revert(l.si, slot)));
-                }
-                ui.end_row();
-            }
+        // a table, not a grid: the columns keep the width the person drags them to for the session
+        // (`egui_extras` keeps them in ui.data temp storage, as this file keeps `rm_expanded`); the page's own
+        // scroll area scrolls it (`vscroll(false)`), as it scrolled the grid
+        let row_h = ui.spacing().interact_size.y;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
+            TableBuilder::new(ui)
+                .id_salt("changes")
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(110.0))                    // Where
+                .column(Column::initial(180.0))                    // Setting
+                .column(Column::initial(120.0))                    // Was
+                .column(Column::initial(120.0))                    // Now
+                .column(Column::initial(64.0).clip(true))          // Revert
+                .header(row_h, |mut h| {
+                    h.col(|ui| { ui.strong("Where"); });
+                    h.col(|ui| { ui.strong("Setting"); });
+                    h.col(|ui| { ui.strong("Was"); });
+                    h.col(|ui| { ui.strong("Now"); });
+                    h.col(|ui| { ui.label(""); });
+                })
+                .body(|mut body| {
+                    for l in changes {
+                        body.row(row_h, |mut row| {
+                            // a cell is as wide as its column: the texts stay on one line and widen it, as in the grid
+                            row.col(|ui| { ui.add(egui::Label::new(self.schema.camera.target_name(l.si)).extend()); });
+                            row.col(|ui| { ui.add(egui::Label::new(&l.name).extend()); });
+                            row.col(|ui| { ui.add(egui::Label::new(&l.before).extend()); });
+                            row.col(|ui| { ui.add(egui::Label::new(RichText::new(&l.after).color(tone::edit(ui.visuals()))).extend()); });
+                            row.col(|ui| {
+                                // this setting back as the file was last opened or saved, its other records with it; another setting
+                                // kept in the same record keeps its edit; My Menu's line all of My Menu, and it says so
+                                let r = ui.add_enabled(editable, egui::Button::new("Revert").small())
+                                    .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                                let r = match self.edit_line_revert_words(&l, false) { Some(w) => r.on_hover_text(w), None => r };
+                                if r.clicked() {
+                                    actions.extend(l.slots.iter().map(|&slot| Action::Revert(l.si, slot)));
+                                }
+                            });
+                        });
+                    }
+                });
         });
         actions
     }
@@ -175,31 +198,48 @@ impl App {
         let rows = self.record_rows();
         let q = self.search.to_lowercase();
         let editable = self.editable() && self.allow_raw_edits;
-        egui::Grid::new("unmapped").striped(true).num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
-            ui.strong("Record");
-            ui.strong("Shape");
-            ui.strong("Value");
-            ui.end_row();
-            for r in rows.iter().filter(|r| r.setting.is_none()) {
-                let id = format!("0x{:04x}", r.id);
-                if !q.is_empty() && !id.contains(&q) {
-                    continue;
-                }
-                if self.only_changed && !r.edited {
-                    continue;
-                }
-                ui.label(RichText::new(&id).monospace());
-                ui.label(&r.shape);
-                if let (true, Some(mut v)) = (editable, r.int) {
-                    if named(ui.add(egui::DragValue::new(&mut v)), &format!("Record {id}")).changed() {
-                        actions.push(Action::Set(self.target, (r.id, None), v));
+        // a table with drag-resizable columns, as All edits (which says how the widths are kept)
+        let row_h = ui.spacing().interact_size.y;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(18.0, 4.0);
+            TableBuilder::new(ui)
+                .id_salt("unmapped")
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(70.0).clip(true))       // Record
+                .column(Column::initial(70.0).clip(true))       // Shape
+                .column(Column::initial(140.0))                 // Value
+                .header(row_h, |mut h| {
+                    h.col(|ui| { ui.strong("Record"); });
+                    h.col(|ui| { ui.strong("Shape"); });
+                    h.col(|ui| { ui.strong("Value"); });
+                })
+                .body(|mut body| {
+                    for r in rows.iter().filter(|r| r.setting.is_none()) {
+                        let id = format!("0x{:04x}", r.id);
+                        if !q.is_empty() && !id.contains(&q) {
+                            continue;
+                        }
+                        if self.only_changed && !r.edited {
+                            continue;
+                        }
+                        body.row(row_h, |mut row| {
+                            row.col(|ui| { ui.label(RichText::new(&id).monospace()); });
+                            row.col(|ui| { ui.label(&r.shape); });
+                            row.col(|ui| {
+                                if let (true, Some(mut v)) = (editable, r.int) {
+                                    if named(ui.add(egui::DragValue::new(&mut v)), &format!("Record {id}")).changed() {
+                                        actions.push(Action::Set(self.target, (r.id, None), v));
+                                    }
+                                } else {
+                                    let t = RichText::new(&r.raw).monospace();
+                                    ui.add(egui::Label::new(if r.edited { t.color(tone::edit(ui.visuals())) } else { t }).extend());
+                                }
+                            });
+                        });
                     }
-                } else {
-                    let t = RichText::new(&r.raw).monospace();
-                    ui.label(if r.edited { t.color(tone::edit(ui.visuals())) } else { t });
-                }
-                ui.end_row();
-            }
+                });
         });
         actions
     }
@@ -249,73 +289,112 @@ impl App {
         let q = self.search.to_lowercase();
         let mut jump: Option<Setting> = None;
         let mut shown = 0;
-        egui::Grid::new(("record_map", self.target)).striped(true).num_columns(6).spacing([16.0, 3.0]).show(ui, |ui| {
-            ui.strong("Offset");
-            ui.strong("Record");
-            ui.strong("Shape");
-            ui.strong("Setting");
-            ui.strong("Value");
-            ui.strong("Raw");
-            ui.end_row();
-            for row in rows.iter() {
-                let setting = row.setting.and_then(|i| self.schema.settings.get(i));
-                let id = format!("0x{:04x}", row.id);
-                if u && setting.is_some() { continue; }
-                if i && !row.edited { continue; }
-                if !q.is_empty() && !id.contains(&q) && !setting.is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q)) && !row.value.to_lowercase().contains(&q) {
-                    continue;
-                }
-                shown += 1;
-                if forced == Some(false) && row.big {
-                    expanded.insert(row.id);
-                }
-                let color = if row.edited { Some(tone::edit(ui.visuals())) } else if setting.is_none() { Some(tone::unnamed(ui.visuals())) } else { None };
-                let paint = |t: String| { let t = RichText::new(t).monospace(); if let Some(c) = color { t.color(c) } else { t } };
-                ui.label(paint(format!("{:06x}", row.offset)));
-                ui.label(paint(id));
-                let big = row.big;
-                let shape = ui.add(egui::Label::new(paint(format!("{}{}", row.shape, if big { if expanded.contains(&row.id) { " ▾" } else { " ▸" } } else { "" }))).sense(if big { egui::Sense::click() } else { egui::Sense::hover() }));
-                if big && shape.on_hover_text("Click to show the bytes").clicked() && !expanded.remove(&row.id) {
-                    expanded.insert(row.id);
-                }
-                match setting {
-                    Some(s) => {
-                        let title = match fields.get(&row.id) { Some(fs) if fs.len() > 1 => format!("{} known fields ({}, …)", fs.len(), s.name), _ => s.name.clone() };
-                        let text = RichText::new(title);
-                        let text = if let Some(c) = color { text.color(c) } else { text };
-                        if ui.add(egui::Label::new(text).sense(egui::Sense::click())).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
-                            jump = Some(s.clone());
+        // a table with drag-resizable columns, as All edits (which says how the widths are kept); a row's height is
+        // known before it is drawn, so the stripes cover a record's open bytes too
+        let row_h = ui.spacing().interact_size.y;
+        let dump_font = egui::FontId::new(egui::TextStyle::Small.resolve(ui.style()).size, egui::FontFamily::Monospace);
+        let dump_lh = ui.fonts(|f| f.row_height(&dump_font));
+        let (edit_ink, unnamed_ink) = (tone::edit(ui.visuals()), tone::unnamed(ui.visuals()));
+        let target = self.target;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(16.0, 3.0);
+            TableBuilder::new(ui)
+                .id_salt(("record_map", target))
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(60.0).clip(true))      // Offset
+                .column(Column::initial(62.0).clip(true))      // Record
+                .column(Column::initial(66.0).clip(true))      // Shape
+                .column(Column::initial(200.0))                // Setting
+                .column(Column::initial(140.0))                // Value
+                .column(Column::initial(180.0).clip(true))     // Raw
+                .header(row_h, |mut h| {
+                    h.col(|ui| { ui.strong("Offset"); });
+                    h.col(|ui| { ui.strong("Record"); });
+                    h.col(|ui| { ui.strong("Shape"); });
+                    h.col(|ui| { ui.strong("Setting"); });
+                    h.col(|ui| { ui.strong("Value"); });
+                    h.col(|ui| { ui.strong("Raw"); });
+                })
+                .body(|mut body| {
+                    for row in rows.iter() {
+                        let setting = row.setting.and_then(|i| self.schema.settings.get(i));
+                        let id = format!("0x{:04x}", row.id);
+                        if u && setting.is_some() { continue; }
+                        if i && !row.edited { continue; }
+                        if !q.is_empty() && !id.contains(&q) && !setting.is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q)) && !row.value.to_lowercase().contains(&q) {
+                            continue;
                         }
-                    }
-                    None => { ui.label(RichText::new("— unmapped —").color(tone::unnamed(ui.visuals()))).on_hover_text(UNMAPPED_WORDS); }
-                }
-                // the bytes of a record shown open, from the file as it is now
-                let r = section.and_then(|sec| sec.get(row.id)).filter(|_| big && expanded.contains(&row.id));
-                if let Some(r) = r {
-                    // byte dump with the known fields marked, in the value column
-                    let mut dump = String::new();
-                    for (n, chunk) in r.value.chunks(16).enumerate() {
-                        let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
-                        let asc: String = chunk.iter().map(|&b| if (32..127).contains(&b) { b as char } else { '.' }).collect();
-                        dump += &format!("{:04x}  {:<47}  {}\n", n * 16, hex.join(" "), asc);
-                    }
-                    if let Some(fs) = fields.get(&r.id) {
-                        dump += "fields:\n";
-                        let mut fs = fs.clone(); fs.sort();
-                        for (off, name, ix) in fs {
-                            let v = r.get(Some(ix)).map(|v| v.to_string()).unwrap_or_default();
-                            dump += &format!("  @{off:<4} {name} = {v}\n");
+                        shown += 1;
+                        if forced == Some(false) && row.big {
+                            expanded.insert(row.id);
                         }
+                        // the bytes of a record shown open, from the file as it is now: worked out here, not in the
+                        // cell, so the row's height is known before it is laid out (a click that opens the bytes
+                        // shows them, and the row grows, from the next frame)
+                        let dump = if row.big && expanded.contains(&row.id) {
+                            section.and_then(|sec| sec.get(row.id)).map(|r| {
+                                // byte dump with the known fields marked
+                                let mut dump = String::new();
+                                for (n, chunk) in r.value.chunks(16).enumerate() {
+                                    let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
+                                    let asc: String = chunk.iter().map(|&b| if (32..127).contains(&b) { b as char } else { '.' }).collect();
+                                    dump += &format!("{:04x}  {:<47}  {}\n", n * 16, hex.join(" "), asc);
+                                }
+                                if let Some(fs) = fields.get(&r.id) {
+                                    dump += "fields:\n";
+                                    let mut fs = fs.clone(); fs.sort();
+                                    for (off, name, ix) in fs {
+                                        let v = r.get(Some(ix)).map(|v| v.to_string()).unwrap_or_default();
+                                        dump += &format!("  @{off:<4} {name} = {v}\n");
+                                    }
+                                }
+                                dump.trim_end().to_string()
+                            })
+                        } else {
+                            None
+                        };
+                        let h = dump.as_ref().map_or(row_h, |d| d.lines().count() as f32 * dump_lh + 2.0);
+                        body.row(h, |mut tr| {
+                            let color = if row.edited { Some(edit_ink) } else if setting.is_none() { Some(unnamed_ink) } else { None };
+                            let paint = |t: String| { let t = RichText::new(t).monospace(); if let Some(c) = color { t.color(c) } else { t } };
+                            tr.col(|ui| { ui.label(paint(format!("{:06x}", row.offset))); });
+                            tr.col(|ui| { ui.label(paint(id.clone())); });
+                            tr.col(|ui| {
+                                let big = row.big;
+                                let shape = ui.add(egui::Label::new(paint(format!("{}{}", row.shape, if big { if expanded.contains(&row.id) { " ▾" } else { " ▸" } } else { "" }))).sense(if big { egui::Sense::click() } else { egui::Sense::hover() }));
+                                if big && shape.on_hover_text("Click to show the bytes").clicked() && !expanded.remove(&row.id) {
+                                    expanded.insert(row.id);
+                                }
+                            });
+                            tr.col(|ui| {
+                                match setting {
+                                    Some(s) => {
+                                        let title = match fields.get(&row.id) { Some(fs) if fs.len() > 1 => format!("{} known fields ({}, …)", fs.len(), s.name), _ => s.name.clone() };
+                                        let text = RichText::new(title);
+                                        let text = if let Some(c) = color { text.color(c) } else { text };
+                                        if ui.add(egui::Label::new(text).sense(egui::Sense::click()).extend()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
+                                            jump = Some(s.clone());
+                                        }
+                                    }
+                                    None => { ui.label(RichText::new("— unmapped —").color(unnamed_ink)).on_hover_text(UNMAPPED_WORDS); }
+                                }
+                            });
+                            tr.col(|ui| {
+                                match &dump {
+                                    Some(d) => { ui.add(egui::Label::new(RichText::new(d).monospace().small()).extend()); }
+                                    None => { ui.add(egui::Label::new(paint(row.value.clone())).extend()); }
+                                }
+                            });
+                            tr.col(|ui| {
+                                let raw = &row.raw;
+                                let raw_short: String = if raw.chars().count() > 24 { format!("{}…", raw.chars().take(24).collect::<String>()) } else { raw.clone() };
+                                ui.label(paint(raw_short)).on_hover_text(raw);
+                            });
+                        });
                     }
-                    ui.label(RichText::new(dump.trim_end().to_string()).monospace().small());
-                } else {
-                    ui.label(paint(row.value.clone()));
-                }
-                let raw = &row.raw;
-                let raw_short: String = if raw.chars().count() > 24 { format!("{}…", raw.chars().take(24).collect::<String>()) } else { raw.clone() };
-                ui.label(paint(raw_short)).on_hover_text(raw);
-                ui.end_row();
-            }
+                });
         });
         if shown == 0 {
             ui.label("No records match.");

@@ -1,6 +1,7 @@
 //! Compare's view: the matrix of columns, its picker, the change map beside it, and the record map of every record.
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 impl App {
     /// The column picker shared by the settings matrix and the record map: one row of section
@@ -56,60 +57,84 @@ impl App {
         let q = self.search.to_lowercase();
         let mut jump: Option<Setting> = None;
         let diff_fill = tone::differs(ui.visuals());
-        egui::Grid::new(("record_matrix", base.section)).striped(true).num_columns(4 + cols.len()).spacing([14.0, 3.0]).show(ui, |ui| {
-            ui.strong("Offset");
-            ui.strong("Record");
-            ui.strong("Shape");
-            ui.strong("Setting");
-            for c in &cols {
-                self.col_title(ui, *c);
+        // a table with drag-resizable columns, as the settings matrix (which says how the widths are kept)
+        let row_h = ui.spacing().interact_size.y;
+        let amber = tone::unnamed(ui.visuals());
+        let sec = base.section;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(14.0, 3.0);
+            let mut t = TableBuilder::new(ui)
+                .id_salt(("record_matrix", sec))
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(60.0).clip(true))     // Offset
+                .column(Column::initial(62.0).clip(true))     // Record
+                .column(Column::initial(56.0).clip(true))     // Shape
+                .column(Column::initial(200.0));              // Setting
+            for _ in &cols {
+                t = t.column(Column::initial(220.0).clip(true));
             }
-            ui.end_row();
-            for (ri, r) in base_sec.records.iter().enumerate() {
-                let off = offsets.get(ri).copied().unwrap_or_default();
-                let setting = self.setting_at(in_set, r.id);
-                let cell = |rec: Option<&camset_editor::camset::Record>| -> String {
-                    match rec {
-                        None => "—".into(),
-                        Some(rec) => match &setting {
-                            Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
-                            Some(s) if s.scalar => if self.show_raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
-                            _ => rec.display_value(),
-                        },
-                    }
-                };
-                let values: Vec<(String, bool)> = cols.iter().map(|c| {
-                    let rec = set_of(*c).and_then(|s| s.sections.get(c.section)).and_then(|s| s.get(r.id));
-                    (cell(rec), rec.is_some_and(|x| x.value != r.value))
-                }).collect();
-                let differs = values.iter().any(|(_, d)| *d);
-                if self.matrix_only_diff && !differs { continue; }
-                let id = format!("0x{:04x}", r.id);
-                if !q.is_empty() && !id.contains(&q) && !setting.as_ref().is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q)) && !values.iter().any(|(v, _)| v.to_lowercase().contains(&q)) {
-                    continue;
+            t.header(row_h, |mut h| {
+                h.col(|ui| { ui.strong("Offset"); });
+                h.col(|ui| { ui.strong("Record"); });
+                h.col(|ui| { ui.strong("Shape"); });
+                h.col(|ui| { ui.strong("Setting"); });
+                for c in &cols {
+                    h.col(|ui| { self.col_title(ui, *c); });
                 }
-                let amber = tone::unnamed(ui.visuals());
-                let mono = |t: String| if setting.is_none() { RichText::new(t).monospace().color(amber) } else { RichText::new(t).monospace() };
-                ui.label(mono(format!("{off:06x}")));
-                ui.label(mono(id));
-                ui.label(mono(format!("{}×{}", r.elem_size, r.count)));
-                match setting {
-                    Some(s) => {
-                        if ui.add(egui::Label::new(&s.name).sense(egui::Sense::click())).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
-                            jump = Some(s.clone());
+            })
+                .body(|mut body| {
+                    for (ri, r) in base_sec.records.iter().enumerate() {
+                        let off = offsets.get(ri).copied().unwrap_or_default();
+                        let setting = self.setting_at(in_set, r.id);
+                        let cell = |rec: Option<&camset_editor::camset::Record>| -> String {
+                            match rec {
+                                None => "—".into(),
+                                Some(rec) => match &setting {
+                                    Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
+                                    Some(s) if s.scalar => if self.show_raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
+                                    _ => rec.display_value(),
+                                },
+                            }
+                        };
+                        let values: Vec<(String, bool)> = cols.iter().map(|c| {
+                            let rec = set_of(*c).and_then(|s| s.sections.get(c.section)).and_then(|s| s.get(r.id));
+                            (cell(rec), rec.is_some_and(|x| x.value != r.value))
+                        }).collect();
+                        let differs = values.iter().any(|(_, d)| *d);
+                        if self.matrix_only_diff && !differs { continue; }
+                        let id = format!("0x{:04x}", r.id);
+                        if !q.is_empty() && !id.contains(&q) && !setting.as_ref().is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q)) && !values.iter().any(|(v, _)| v.to_lowercase().contains(&q)) {
+                            continue;
                         }
+                        body.row(row_h, |mut tr| {
+                            let mono = |t: String| if setting.is_none() { RichText::new(t).monospace().color(amber) } else { RichText::new(t).monospace() };
+                            tr.col(|ui| { ui.label(mono(format!("{off:06x}"))); });
+                            tr.col(|ui| { ui.label(mono(id.clone())); });
+                            tr.col(|ui| { ui.label(mono(format!("{}×{}", r.elem_size, r.count))); });
+                            tr.col(|ui| {
+                                match setting {
+                                    Some(s) => {
+                                        if ui.add(egui::Label::new(&s.name).sense(egui::Sense::click()).extend()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
+                                            jump = Some(s.clone());
+                                        }
+                                    }
+                                    None => { ui.label(RichText::new("— unmapped —").color(amber)).on_hover_text(camset_editor::schema::UNMAPPED_WORDS); }
+                                }
+                            });
+                            for (i, (v, d)) in values.iter().enumerate() {
+                                tr.col(|ui| {
+                                    let short: String = if v.chars().count() > 28 { format!("{}…", v.chars().take(28).collect::<String>()) } else { v.clone() };
+                                    let fill = if i > 0 && *d { diff_fill } else { Color32::TRANSPARENT };
+                                    let resp = egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(3.0)
+                                        .show(ui, |ui| { ui.label(RichText::new(short).monospace()); }).response;
+                                    if v.chars().count() > 28 { resp.on_hover_text(v.clone()); }
+                                });
+                            }
+                        });
                     }
-                    None => { ui.label(RichText::new("— unmapped —").color(amber)).on_hover_text(camset_editor::schema::UNMAPPED_WORDS); }
-                }
-                for (i, (v, d)) in values.iter().enumerate() {
-                    let short: String = if v.chars().count() > 28 { format!("{}…", v.chars().take(28).collect::<String>()) } else { v.clone() };
-                    let fill = if i > 0 && *d { diff_fill } else { Color32::TRANSPARENT };
-                    let resp = egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(3.0)
-                        .show(ui, |ui| { ui.label(RichText::new(short).monospace()); }).response;
-                    if v.chars().count() > 28 { resp.on_hover_text(v.clone()); }
-                }
-                ui.end_row();
-            }
+                });
         });
         if let Some(s) = jump {
             // as every jump: in the camera's menu Compare shows where it lists the setting (`go_to`)
@@ -403,203 +428,260 @@ impl App {
         // a setting to open in Edit (its name clicked, or Open in Edit on a value of file A), in that section
         let mut open_edit: Option<(Setting, usize)> = None;
 
-        egui::Grid::new("matrix").striped(true).num_columns(ncols).spacing([8.0, 4.0]).min_col_width(0.0).show(ui, |ui| {
-            ui.horizontal(|ui| { ui.set_width(name_w); ui.strong("Setting"); });
-            if three.is_some() { ui.strong("Changes").on_hover_text("Against the base file. A: changed in A only; B: changed in B only; A=B: the same change in both; !: changed differently in each"); }
-            for (i, c) in cols.iter().enumerate() {
-                if i > 0 { ui.label(""); }
-                let head = if i == 0 { "the others are compared with it".to_string() } else { format!("{} differ", counts[i]) };
-                let r = ui.vertical(|ui| { ui.set_width(cell_w + 8.0); self.col_title(ui, *c); ui.label(RichText::new(head).small().color(tone::weak(ui.visuals()))); }).response;
-                r.context_menu(|ui| {
-                    if i > 0 && ui.button("Compare the others with this column").clicked() {
-                        self.cols.swap(0, i); self.diff_cursor = None; ui.close_menu();
-                    }
-                    if ui.button("Remove column").clicked() {
-                        self.cols.retain(|x| x != c); self.diff_cursor = None; ui.close_menu();
-                    }
-                    for t in cols.iter().filter(|t| t.editable() && *t != c) {
-                        if editable && ui.button(format!("Copy all shown rows to {}", self.col_name(*t))).clicked() {
-                            self.copying_over(shown.iter().copied());
-                            for (_, _, linked) in &shown { actions.extend(self.copy_row(linked, *c, *t)); }
-                            self.pin_families((c.src == Src::A).then_some(c.section), t.section, &mut actions);
-                            ui.close_menu();
-                        }
-                    }
-                });
+        // a table with drag-resizable columns: the names' column starts at the widest name shown (as the grid
+        // sized it) and every value column at one width; a dragged width is kept for the session (egui_extras' own
+        // ui.data temp storage), and each column takes a drag down to a sliver, so the matrix stays usable in a
+        // narrow window
+        let head_h = ui.fonts(|f| {
+            f.row_height(&egui::TextStyle::Body.resolve(ui.style())) + f.row_height(&egui::TextStyle::Small.resolve(ui.style()))
+        }) + 6.0;
+        let full_h = ui.spacing().interact_size.y;
+        // the narrow column between two values holds their copy arrows: its width is what they allocate, and it is
+        // layout, not data, so it never resizes
+        let gap_w = |i: usize| if editable { (usize::from(cols[i - 1].editable()) + usize::from(cols[i].editable())) as f32 * Self::ARROW.x } else { 0.0 };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+            let mut t = TableBuilder::new(ui)
+                .id_salt("matrix")
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(name_w).clip(true).at_least(80.0));
+            if three.is_some() {
+                t = t.column(Column::initial(56.0).clip(true));
             }
-            ui.end_row();
-            // tab and group headings fold what is under them (a click opens or closes one)
-            let mut last_group = (String::new(), String::new());
-            for (ri, ((tab, group, linked), x)) in shown.iter().zip(&shown_info).enumerate() {
-                let tab_key = (tab.clone(), String::new());
-                if *tab != last_group.0 {
-                    let closed = self.matrix_closed.contains(&tab_key);
-                    let (n, d) = tally.get(&tab_key).copied().unwrap_or_default();
-                    let head = RichText::new(format!("{} {tab}", if closed { "⏵" } else { "⏷" })).strong().size(15.0).color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                    if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the tab").clicked() {
-                        if closed { self.matrix_closed.remove(&tab_key); } else { self.matrix_closed.insert(tab_key.clone()); }
-                    }
-                    ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals())));
-                    for _ in 0..ncols - 2 { ui.label(""); }
-                    ui.end_row();
-                    last_group = (tab.clone(), String::new());
+            for i in 0..cols.len() {
+                if i > 0 {
+                    t = t.column(Column::exact(gap_w(i)).resizable(false));
                 }
-                let tab_closed = self.matrix_closed.contains(&tab_key);
-                let group_key = (tab.clone(), group.clone());
-                if !tab_closed && *group != last_group.1 {
-                    let closed = self.matrix_closed.contains(&group_key);
-                    let (n, d) = tally.get(&group_key).copied().unwrap_or_default();
-                    let head = RichText::new(format!("   {} {group}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                    if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the group").clicked() {
-                        if closed { self.matrix_closed.remove(&group_key); } else { self.matrix_closed.insert(group_key.clone()); }
-                    }
-                    ui.label(RichText::new(format!("{n} · {d} differ")).small().color(tone::weak(ui.visuals())));
-                    for _ in 0..ncols - 2 { ui.label(""); }
-                    ui.end_row();
-                    last_group.1 = group.clone();
-                }
-                let s = &linked[0];
-                // a folded row is not drawn; its mark stays, so the change map and the difference cursor still count it
-                if tab_closed || self.matrix_closed.contains(&group_key) {
-                    continue;
-                }
-                // a row off screen only keeps its place (its height as last drawn), unless it is to be scrolled to
-                let top = ui.cursor().top();
-                let on_screen = top <= clip.bottom() + row_h && top + row_h >= clip.top() - row_h;
-                if !on_screen && scroll_to != Some(ri) {
-                    ui.allocate_space(egui::vec2(name_w, row_h));
-                    ui.end_row();
-                    continue;
-                }
-                let on_cursor = cursor == Some(ri);
-                let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
-                let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
-                // the name is a link, underlined under the pointer: a click opens the setting in Edit, in the first
-                // column of file A that keeps it (else the live settings)
-                let a_sec = cols.iter().find(|c| c.editable() && kept_in(s, c.section)).map_or(0, |c| c.section);
-                let name_r = ui.horizontal(|ui| {
-                    ui.set_width(name_w);
-                    let r = ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::click()));
-                    if r.hovered() {
-                        ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(1.0_f32, ui.visuals().text_color()));
-                    }
-                    as_button(r, &format!("Open {} in Edit", s.name))
-                        .on_hover_text(format!("{}\nClick to open it in Edit ({})", self.where_kept(s), self.schema.camera.target_name(a_sec)))
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                }).inner;
-                if name_r.clicked() {
-                    open_edit = Some((s.clone(), a_sec));
-                }
-                drawn_h = drawn_h.max(name_r.rect.height());
-                if scroll_to == Some(ri) {
-                    name_r.scroll_to_me(Some(egui::Align::Center));
-                }
-                if name_r.rect.intersects(clip) {
-                    visible = Some(match visible { None => (ri, ri), Some((a, _)) => (a, ri) });
-                }
-                if let Some(c) = x.class {
-                    let (tag, hover) = c.tag();
-                    ui.label(RichText::new(tag).strong().color(c.tone(ui.visuals()))).on_hover_text(hover);
+                t = t.column(Column::initial(cell_w + 8.0).clip(true).at_least(40.0));
+            }
+            t.header(head_h, |mut h| {
+                h.col(|ui| { ui.horizontal(|ui| { ui.set_width(ui.max_rect().width()); ui.strong("Setting"); }); });
+                if three.is_some() {
+                    h.col(|ui| { ui.strong("Changes").on_hover_text("Against the base file. A: changed in A only; B: changed in B only; A=B: the same change in both; !: changed differently in each"); });
                 }
                 for (i, c) in cols.iter().enumerate() {
-                    if i > 0 { actions.extend(self.gap_cell(ui, linked, cols[i - 1], *c)); }
-                    let (v, stored, edited) = (x.vals[i], x.stored[i], x.edited[i]);
-                    let shown_text = if s.text.is_some() { self.col_text(*c, s).unwrap_or_default() } else { Self::describe(s, v) };
-                    let mut text = if stored { RichText::new(shown_text) } else { RichText::new("—").weak() };
-                    if self.show_raw { if let Some(v) = v { text = RichText::new(format!("{}  [{v}]", Self::describe(s, Some(v)))); } }
-                    let differs_here = x.differs_at(i);
-                    // one line per cell: long values are cut short, the full text is on hover
-                    let r = Self::value_cell_w(ui, text, differs_here, edited, Some(cell_w)).interact(egui::Sense::click());
-                    drawn_h = drawn_h.max(r.rect.height());
-                    if !stored { continue; }
-                    // a number with no name yet says why on hover
-                    let r = match self.unnamed_why(s, v) { Some(why) => r.on_hover_text(why), None => r };
-                    // an edit says what it was on hover, as Edit's row does
-                    let r = if edited { r.on_hover_text(format!("was {}", self.col_was(*c, s))) } else { r };
-                    // a value of file A that is view only outside Expert mode says why it takes none (`locked_why`), and
-                    // one the camera keeps in more than one record what changing it changes (`copy_note`)
-                    let r = match self.locked_why(s, c.section).filter(|_| c.editable()) { Some((why, _)) => r.on_hover_text(why), None => r };
-                    // one of My Menu's places says where it is changed instead (`place_why`)
-                    let r = match self.compare_why(s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
-                    // a fraction's part says it goes with its other part (`fraction_words`)
-                    let r = match self.fraction_words(s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
-                    // the other menus named as Compare binds their rows (`Bind::Menu`)
-                    let r = match self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| c.editable()) { Some((note, _)) => r.on_hover_text(note), None => r };
-                    // a value of file A that can change opens Compare's picker on a click (or the menu's "Change…",
-                    // the frame after its menu closes)
-                    let changeable = editable && self.cell_editable(*c, linked);
-                    let pick_id = Self::picker_id(s, c.section);
-                    let r = if changeable { r.on_hover_text("Click to change this value").on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
-                    let pending = changeable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
-                    if changeable && (r.clicked() || pending) {
-                        Self::open_compare_picker(ui, pick_id, r.clicked());
-                    }
-                    if changeable && self.compare_picker(ui, pick_id, &r, c.section, linked, &mut actions) {
-                        self.cmp_kept = Some((tab.clone(), s.key.clone()));
-                    }
-                    // a value copies only into the other columns of file A that the compare shows; a column of file A
-                    // also opens the setting in Edit, in that column's set
-                    let targets = self.copy_targets(*c, s);
-                    let can_copy = editable && !targets.is_empty();
-                    let open_here = c.editable();
-                    if !can_copy && editable && !edited && !open_here { continue; }
-                    let r = if can_copy { r.on_hover_text_at_pointer("Right-click to put this value into another column of file A") } else { r };
-                    r.context_menu(|ui| {
-                        if can_copy {
-                            ui.label(RichText::new(format!("Copy {} from {}", s.name, self.col_name(*c))).color(tone::weak(ui.visuals())).small());
-                            if let Some(w) = self.fraction_words(s) {
-                                ui.label(RichText::new(w).color(tone::weak(ui.visuals())).small());
+                    if i > 0 { h.col(|_| {}); }
+                    h.col(|ui| {
+                        let head = if i == 0 { "the others are compared with it".to_string() } else { format!("{} differ", counts[i]) };
+                        let r = ui.vertical(|ui| { ui.set_width(ui.max_rect().width()); self.col_title(ui, *c); ui.label(RichText::new(head).small().color(tone::weak(ui.visuals()))); }).response;
+                        r.context_menu(|ui| {
+                            if i > 0 && ui.button("Compare the others with this column").clicked() {
+                                self.cols.swap(0, i); self.diff_cursor = None; ui.close_menu();
                             }
-                            for t in &targets {
-                                // the arrow points from this cell's column toward the column the value goes into
-                                let arrow = if cols.iter().position(|x| x == t).is_some_and(|p| p < i) { "◀" } else { "▶" };
-                                let name = self.col_name(*t);
-                                if ui.button(format!("{arrow} {name}")).on_hover_text(format!("Put this value into {name}")).clicked() {
-                                    actions.extend(self.copy_row(linked, *c, *t)); ui.close_menu();
-                                }
+                            if ui.button("Remove column").clicked() {
+                                self.cols.retain(|x| x != c); self.diff_cursor = None; ui.close_menu();
                             }
-                            if targets.len() > 1 {
-                                let names = targets.iter().map(|t| self.col_name(*t)).collect::<Vec<_>>().join(", ");
-                                if ui.button(format!("All of A ({} columns)", targets.len())).on_hover_text(format!("Put this value into {names}")).clicked() {
-                                    for t in &targets { actions.extend(self.copy_row(linked, *c, *t)); }
+                            for tc2 in cols.iter().filter(|tc2| tc2.editable() && *tc2 != c) {
+                                if editable && ui.button(format!("Copy all shown rows to {}", self.col_name(*tc2))).clicked() {
+                                    self.copying_over(shown.iter().copied());
+                                    for (_, _, linked) in &shown { actions.extend(self.copy_row(linked, *c, *tc2)); }
+                                    self.pin_families((c.src == Src::A).then_some(c.section), tc2.section, &mut actions);
                                     ui.close_menu();
                                 }
                             }
-                            ui.separator();
-                        }
-                        if changeable && ui.button("Change…").on_hover_text("Choose another value here, as in Edit").clicked() {
-                            ui.data_mut(|d| d.insert_temp(pick_id.with("pending"), true));
-                            ui.ctx().request_repaint();
-                            ui.close_menu();
-                        }
-                        if open_here && ui.button(format!("Open in Edit: {}", self.col_name(*c))).on_hover_text("Open this setting in Edit, in this column's set").clicked() {
-                            open_edit = Some((s.clone(), c.section));
-                            ui.close_menu();
-                        }
-                        // one of My Menu's places, outside Expert mode: all of My Menu back as opened, never one place
-                        // (`cell_revert`)
-                        if edited {
-                            let (words, acts) = self.cell_revert(linked, c.section);
-                            if ui.button(words).clicked() {
-                                actions.extend(acts);
-                                ui.close_menu();
-                            }
-                        }
-                        // where the plain Revert does not serve: back where the camera keeps it (`put_back_choice`)
-                        if editable && c.editable() {
-                            if let Some((words, fix)) = self.put_back_choice(linked, c.section) {
-                                if ui.button(words).clicked() { actions.extend(fix); ui.close_menu(); }
-                            }
-                        }
-                        if !editable { ui.label(self.view_only_why(false)); }
+                        });
                     });
                 }
-                if on_cursor {
-                    let row = egui::Rect::from_min_max(egui::pos2(name_r.rect.left() - 4.0, name_r.rect.top() - 2.0), egui::pos2(ui.max_rect().right(), name_r.rect.bottom() + 2.0));
-                    ui.painter().rect_stroke(row, 3.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Outside);
-                }
-                ui.end_row();
-            }
+            })
+                .body(|mut body| {
+                    // tab and group headings fold what is under them (a click opens or closes one)
+                    let mut last_group = (String::new(), String::new());
+                    for (ri, ((tab, group, linked), x)) in shown.iter().zip(&shown_info).enumerate() {
+                        let tab_key = (tab.clone(), String::new());
+                        if *tab != last_group.0 {
+                            let closed = self.matrix_closed.contains(&tab_key);
+                            let (n, d) = tally.get(&tab_key).copied().unwrap_or_default();
+                            body.row(full_h, |mut tr| {
+                                tr.col(|ui| {
+                                    let head = RichText::new(format!("{} {tab}", if closed { "⏵" } else { "⏷" })).strong().size(15.0).color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                    if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the tab").clicked() {
+                                        if closed { self.matrix_closed.remove(&tab_key); } else { self.matrix_closed.insert(tab_key.clone()); }
+                                    }
+                                });
+                                tr.col(|ui| { ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals()))); });
+                                for _ in 0..ncols - 2 { tr.col(|_| {}); }
+                            });
+                            last_group = (tab.clone(), String::new());
+                        }
+                        let tab_closed = self.matrix_closed.contains(&tab_key);
+                        let group_key = (tab.clone(), group.clone());
+                        if !tab_closed && *group != last_group.1 {
+                            let closed = self.matrix_closed.contains(&group_key);
+                            let (n, d) = tally.get(&group_key).copied().unwrap_or_default();
+                            body.row(full_h, |mut tr| {
+                                tr.col(|ui| {
+                                    let head = RichText::new(format!("   {} {group}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                    if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the group").clicked() {
+                                        if closed { self.matrix_closed.remove(&group_key); } else { self.matrix_closed.insert(group_key.clone()); }
+                                    }
+                                });
+                                tr.col(|ui| { ui.label(RichText::new(format!("{n} · {d} differ")).small().color(tone::weak(ui.visuals()))); });
+                                for _ in 0..ncols - 2 { tr.col(|_| {}); }
+                            });
+                            last_group.1 = group.clone();
+                        }
+                        let s = &linked[0];
+                        // a folded row is not drawn; its mark stays, so the change map and the difference cursor still count it
+                        if tab_closed || self.matrix_closed.contains(&group_key) {
+                            continue;
+                        }
+                        // a row off screen only keeps its place (its height as last drawn), unless it is to be scrolled to
+                        let top = body.ui_mut().cursor().top();
+                        let on_screen = top <= clip.bottom() + row_h && top + row_h >= clip.top() - row_h;
+                        if !on_screen && scroll_to != Some(ri) {
+                            body.row(row_h, |mut tr| { for _ in 0..ncols { tr.col(|_| {}); } });
+                            continue;
+                        }
+                        let on_cursor = cursor == Some(ri);
+                        let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
+                        let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
+                        // the name is a link, underlined under the pointer: a click opens the setting in Edit, in the first
+                        // column of file A that keeps it (else the live settings)
+                        let a_sec = cols.iter().find(|c| c.editable() && kept_in(s, c.section)).map_or(0, |c| c.section);
+                        let mut name_rect: Option<egui::Rect> = None;
+                        body.row(full_h, |mut tr| {
+                            tr.col(|ui| {
+                                let name_r = ui.horizontal(|ui| {
+                                    ui.set_width(ui.max_rect().width());
+                                    let r = ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::click()));
+                                    if r.hovered() {
+                                        ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(1.0_f32, ui.visuals().text_color()));
+                                    }
+                                    as_button(r, &format!("Open {} in Edit", s.name))
+                                        .on_hover_text(format!("{}\nClick to open it in Edit ({})", self.where_kept(s), self.schema.camera.target_name(a_sec)))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                }).inner;
+                                name_rect = Some(name_r.rect);
+                                if name_r.clicked() {
+                                    open_edit = Some((s.clone(), a_sec));
+                                }
+                                drawn_h = drawn_h.max(name_r.rect.height());
+                                if scroll_to == Some(ri) {
+                                    name_r.scroll_to_me(Some(egui::Align::Center));
+                                }
+                                if name_r.rect.intersects(clip) {
+                                    visible = Some(match visible { None => (ri, ri), Some((a, _)) => (a, ri) });
+                                }
+                            });
+                            if three.is_some() {
+                                tr.col(|ui| {
+                                    if let Some(c3) = x.class {
+                                        let (tag, hover) = c3.tag();
+                                        ui.label(RichText::new(tag).strong().color(c3.tone(ui.visuals()))).on_hover_text(hover);
+                                    }
+                                });
+                            }
+                            for (i, c) in cols.iter().enumerate() {
+                                if i > 0 {
+                                    tr.col(|ui| { actions.extend(self.gap_cell(ui, linked, cols[i - 1], *c)); });
+                                }
+                                tr.col(|ui| {
+                                    let (v, stored, edited) = (x.vals[i], x.stored[i], x.edited[i]);
+                                    let shown_text = if s.text.is_some() { self.col_text(*c, s).unwrap_or_default() } else { Self::describe(s, v) };
+                                    let mut text = if stored { RichText::new(shown_text) } else { RichText::new("—").weak() };
+                                    if self.show_raw { if let Some(v) = v { text = RichText::new(format!("{}  [{v}]", Self::describe(s, Some(v)))); } }
+                                    let differs_here = x.differs_at(i);
+                                    // one line per cell: long values are cut short, the full text is on hover
+                                    let w = ui.max_rect().width();
+                                    let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
+                                    drawn_h = drawn_h.max(r.rect.height());
+                                    if !stored { return; }
+                                    // a number with no name yet says why on hover
+                                    let r = match self.unnamed_why(s, v) { Some(why) => r.on_hover_text(why), None => r };
+                                    // an edit says what it was on hover, as Edit's row does
+                                    let r = if edited { r.on_hover_text(format!("was {}", self.col_was(*c, s))) } else { r };
+                                    // a value of file A that is view only outside Expert mode says why it takes none (`locked_why`), and
+                                    // one the camera keeps in more than one record what changing it changes (`copy_note`)
+                                    let r = match self.locked_why(s, c.section).filter(|_| c.editable()) { Some((why, _)) => r.on_hover_text(why), None => r };
+                                    // one of My Menu's places says where it is changed instead (`place_why`)
+                                    let r = match self.compare_why(s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
+                                    // a fraction's part says it goes with its other part (`fraction_words`)
+                                    let r = match self.fraction_words(s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
+                                    // the other menus named as Compare binds their rows (`Bind::Menu`)
+                                    let r = match self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| c.editable()) { Some((note, _)) => r.on_hover_text(note), None => r };
+                                    // a value of file A that can change opens Compare's picker on a click (or the menu's "Change…",
+                                    // the frame after its menu closes)
+                                    let changeable = editable && self.cell_editable(*c, linked);
+                                    let pick_id = Self::picker_id(s, c.section);
+                                    let r = if changeable { r.on_hover_text("Click to change this value").on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
+                                    let pending = changeable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
+                                    if changeable && (r.clicked() || pending) {
+                                        Self::open_compare_picker(ui, pick_id, r.clicked());
+                                    }
+                                    if changeable && self.compare_picker(ui, pick_id, &r, c.section, linked, &mut actions) {
+                                        self.cmp_kept = Some((tab.clone(), s.key.clone()));
+                                    }
+                                    // a value copies only into the other columns of file A that the compare shows; a column of file A
+                                    // also opens the setting in Edit, in that column's set
+                                    let targets = self.copy_targets(*c, s);
+                                    let can_copy = editable && !targets.is_empty();
+                                    let open_here = c.editable();
+                                    if !can_copy && editable && !edited && !open_here { return; }
+                                    let r = if can_copy { r.on_hover_text_at_pointer("Right-click to put this value into another column of file A") } else { r };
+                                    r.context_menu(|ui| {
+                                        if can_copy {
+                                            ui.label(RichText::new(format!("Copy {} from {}", s.name, self.col_name(*c))).color(tone::weak(ui.visuals())).small());
+                                            if let Some(w) = self.fraction_words(s) {
+                                                ui.label(RichText::new(w).color(tone::weak(ui.visuals())).small());
+                                            }
+                                            for tg in &targets {
+                                                // the arrow points from this cell's column toward the column the value goes into
+                                                let arrow = if cols.iter().position(|px| px == tg).is_some_and(|p| p < i) { "◀" } else { "▶" };
+                                                let name = self.col_name(*tg);
+                                                if ui.button(format!("{arrow} {name}")).on_hover_text(format!("Put this value into {name}")).clicked() {
+                                                    actions.extend(self.copy_row(linked, *c, *tg)); ui.close_menu();
+                                                }
+                                            }
+                                            if targets.len() > 1 {
+                                                let names = targets.iter().map(|tg| self.col_name(*tg)).collect::<Vec<_>>().join(", ");
+                                                if ui.button(format!("All of A ({} columns)", targets.len())).on_hover_text(format!("Put this value into {names}")).clicked() {
+                                                    for tg in &targets { actions.extend(self.copy_row(linked, *c, *tg)); }
+                                                    ui.close_menu();
+                                                }
+                                            }
+                                            ui.separator();
+                                        }
+                                        if changeable && ui.button("Change…").on_hover_text("Choose another value here, as in Edit").clicked() {
+                                            ui.data_mut(|d| d.insert_temp(pick_id.with("pending"), true));
+                                            ui.ctx().request_repaint();
+                                            ui.close_menu();
+                                        }
+                                        if open_here && ui.button(format!("Open in Edit: {}", self.col_name(*c))).on_hover_text("Open this setting in Edit, in this column's set").clicked() {
+                                            open_edit = Some((s.clone(), c.section));
+                                            ui.close_menu();
+                                        }
+                                        // one of My Menu's places, outside Expert mode: all of My Menu back as opened, never one place
+                                        // (`cell_revert`)
+                                        if edited {
+                                            let (words, acts) = self.cell_revert(linked, c.section);
+                                            if ui.button(words).clicked() {
+                                                actions.extend(acts);
+                                                ui.close_menu();
+                                            }
+                                        }
+                                        // where the plain Revert does not serve: back where the camera keeps it (`put_back_choice`)
+                                        if editable && c.editable() {
+                                            if let Some((words, fix)) = self.put_back_choice(linked, c.section) {
+                                                if ui.button(words).clicked() { actions.extend(fix); ui.close_menu(); }
+                                            }
+                                        }
+                                        if !editable { ui.label(self.view_only_why(false)); }
+                                    });
+                                });
+                            }
+                        });
+                        // the row under the difference cursor, framed
+                        if on_cursor {
+                            if let Some(nr) = name_rect {
+                                let ui = body.ui_mut();
+                                let row = egui::Rect::from_min_max(egui::pos2(nr.left() - 4.0, nr.top() - 2.0), egui::pos2(ui.max_rect().right(), nr.bottom() + 2.0));
+                                ui.painter().rect_stroke(row, 3.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Outside);
+                            }
+                        }
+                    }
+                });
         });
         if drawn_h > 0.0 { self.matrix_row_h.set(drawn_h); }
         self.mm_rows = marks;

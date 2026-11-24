@@ -2,6 +2,7 @@
 //! Settings on the About tab), and the switches that only Expert mode shows.
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 /// The editor's version alone, `version` in Cargo.toml ("0.2.0"): the window's title and the status bar give it, short.
 pub(crate) fn version_short() -> &'static str {
@@ -588,32 +589,56 @@ impl App {
                                     let in_use = self.schema.origin.clone();
                                     // the Proved column is mapping work: Expert mode only
                                     let expert = self.prefs.expert;
-                                    egui::Grid::new("schema_list").striped(true).num_columns(if expert { 6 } else { 5 }).spacing([14.0, 4.0]).show(ui, |ui| {
-                                        for h in ["Model", "Firmware", "Source", "Settings", "Proved", "File"] {
-                                            if expert || h != "Proved" { ui.strong(h); }
+                                    // a table with drag-resizable columns: the widths are kept for the session
+                                    // (egui_extras' own ui.data temp storage, as Expert's record map keeps its folds);
+                                    // Expert mode's column comes and goes, and with the column count the widths start over
+                                    let row_h = ui.spacing().interact_size.y;
+                                    let (ok_ink, weak_ink) = (tone::ok(ui.visuals()), tone::weak(ui.visuals()));
+                                    ui.scope(|ui| {
+                                        ui.spacing_mut().item_spacing = egui::vec2(14.0, 4.0);
+                                        let mut t = TableBuilder::new(ui)
+                                            .id_salt("schema_list")
+                                            .striped(true)
+                                            .resizable(true)
+                                            .vscroll(false)
+                                            .column(Column::initial(100.0).clip(true))     // Model
+                                            .column(Column::initial(70.0).clip(true))      // Firmware
+                                            .column(Column::initial(190.0))                // Source
+                                            .column(Column::initial(60.0).clip(true));     // Settings
+                                        if expert {
+                                            t = t.column(Column::initial(60.0).clip(true));    // Proved
                                         }
-                                        ui.end_row();
-                                        for s in &self.defs.list {
-                                            let active = s.origin == in_use;
-                                            let (ok, weak) = (tone::ok(ui.visuals()), tone::weak(ui.visuals()));
-                                            let mark = |t: String| if active { RichText::new(t).strong().color(ok) } else if s.overridden { RichText::new(t).color(weak) } else { RichText::new(t) };
-                                            let source = match (&s.origin, s.overrides, s.overridden) {
-                                                (_, true, _) => "yours, in place of the built-in one".to_string(),
-                                                (_, _, true) => "built-in, not used: yours is".to_string(),
-                                                (o, _, _) => o.word().to_string(),
-                                            };
-                                            ui.label(mark(s.model.clone()));
-                                            ui.label(mark(s.firmware().to_string()));
-                                            ui.label(mark(source));
-                                            ui.label(mark(s.settings.len().to_string()));
-                                            if expert {
-                                                ui.label(mark(s.proved().to_string())).on_hover_text("Settings proved on the camera: each option chosen in its menu and the file compared");
-                                            }
-                                            let file = s.origin.path().and_then(Path::file_name).unwrap_or_default().to_string_lossy().to_string();
-                                            let path = s.origin.path().map(shown_path).unwrap_or_default();
-                                            ui.label(mark(file)).on_hover_text(if active { format!("{path}\nIn use for the open file") } else { path });
-                                            ui.end_row();
-                                        }
+                                        t.column(Column::initial(240.0).clip(true))            // File
+                                            .header(row_h, |mut h| {
+                                                for name in ["Model", "Firmware", "Source", "Settings", "Proved", "File"] {
+                                                    if expert || name != "Proved" { h.col(|ui| { ui.strong(name); }); }
+                                                }
+                                            })
+                                            .body(|mut body| {
+                                                for s in &self.defs.list {
+                                                    body.row(row_h, |mut row| {
+                                                        let active = s.origin == in_use;
+                                                        let mark = |t: String| if active { RichText::new(t).strong().color(ok_ink) } else if s.overridden { RichText::new(t).color(weak_ink) } else { RichText::new(t) };
+                                                        let source = match (&s.origin, s.overrides, s.overridden) {
+                                                            (_, true, _) => "yours, in place of the built-in one".to_string(),
+                                                            (_, _, true) => "built-in, not used: yours is".to_string(),
+                                                            (o, _, _) => o.word().to_string(),
+                                                        };
+                                                        row.col(|ui| { ui.label(mark(s.model.clone())); });
+                                                        row.col(|ui| { ui.label(mark(s.firmware().to_string())); });
+                                                        row.col(|ui| { ui.add(egui::Label::new(mark(source)).extend()); });
+                                                        row.col(|ui| { ui.label(mark(s.settings.len().to_string())); });
+                                                        if expert {
+                                                            row.col(|ui| { ui.label(mark(s.proved().to_string())).on_hover_text("Settings proved on the camera: each option chosen in its menu and the file compared"); });
+                                                        }
+                                                        row.col(|ui| {
+                                                            let file = s.origin.path().and_then(Path::file_name).unwrap_or_default().to_string_lossy().to_string();
+                                                            let path = s.origin.path().map(shown_path).unwrap_or_default();
+                                                            ui.label(mark(file)).on_hover_text(if active { format!("{path}\nIn use for the open file") } else { path });
+                                                        });
+                                                    });
+                                                }
+                                            });
                                     });
                                     for (p, why) in &self.defs.rejected {
                                         let name = p.file_name().unwrap_or_default().to_string_lossy();

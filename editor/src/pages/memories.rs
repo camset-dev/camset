@@ -1,6 +1,7 @@
 //! The Memories page: the mode dial's memories beside the live settings, with recall and register.
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 impl App {
     /// Heading of the memories page, e.g. "Memories 1, 2, 3": the definition's words (`text.memories_title`), "{list}"
@@ -115,64 +116,104 @@ impl App {
         let room = ui.available_width() - gap * (1 + dial.len()) as f32 - arrows * dial.len() as f32;
         let name_w = (room * 0.3).clamp(160.0, 320.0);
         let value_w = ((room - name_w) / (1 + dial.len()) as f32).clamp(70.0, 220.0);
-        let fixed = |ui: &mut egui::Ui, text: RichText, w: f32| { ui.scope(|ui| { ui.set_width(w); ui.add(egui::Label::new(text).truncate()); }); };
-        egui::Grid::new("memories").striped(true).num_columns(2 + dial.len()).spacing([gap, 4.0]).show(ui, |ui| {
-            ui.strong("Setting"); ui.strong("Live");
-            for &m in &dial { ui.strong(self.schema.camera.target_name(m)); }
-            ui.end_row();
-            for (tab, group, linked) in rows {
-                let g = format!("{tab} > {group}");
-                let closed = self.mem_closed.contains(&g);
-                if g != last_group {
-                    // the group's heading folds or shows its rows, by a click or by Enter or Space with the focus on it
-                    let head = RichText::new(format!("{} {g}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                    let r = ui.scope(|ui| { ui.set_width(name_w); ui.add(egui::Label::new(head).truncate().sense(egui::Sense::click())) }).inner;
-                    heads.insert(g.clone(), r.id);
-                    if r.on_hover_text(if closed { "Click to show this group's settings" } else { "Click to fold this group's settings" }).clicked() {
-                        toggle = Some(g.clone());
-                    }
-                    for _ in 0..=dial.len() { ui.label(""); }
-                    ui.end_row();
-                    last_group = g.clone();
-                }
-                if closed {
-                    continue;
-                }
-                let s = &linked[0];
-                let text = |c: Col| -> String {
-                    if s.text.is_some() { self.col_text(c, s).unwrap_or_default() } else { Self::describe(s, self.col_value(c, s)) }
-                };
-                fixed(ui, RichText::new(self.setting_title(s)), name_w);
-                let edited = |c: Col| self.doc.as_ref().is_some_and(|d| d.original_value(c.section, s.slot()) != self.col_value(c, s));
-                // a number with no name yet says why on hover
-                let why = |r: egui::Response, c: Col| if let Some(w) = self.unnamed_why(s, self.col_value(c, s)) { r.on_hover_text(w); };
-                why(Self::value_cell_w(ui, text(live), false, edited(live), Some(value_w)), live);
-                for &m in &dial {
-                    let c = Col::a(m);
-                    let differs = self.memory_differs(c, s);
-                    ui.horizontal(|ui| {
-                        why(Self::value_cell_w(ui, text(c), differs, edited(c), Some(value_w)), c);
-                        if editable && differs {
-                            let (back, to) = (Self::arrow_words(&self.col_name(c), &self.col_name(live)), Self::arrow_words(&self.col_name(live), &self.col_name(c)));
-                            // an arrow only into a set that takes a value of it (not where it is view only: `locked_why`),
-                            // saying what the copy changes there where the camera keeps the value in more than one record
-                            // (`copy_note`)
-                            let say = |words: &str, into: usize| match self.copy_note(s, into) { Some((note, _)) => format!("{words}\n\n{note}"), None => words.to_string() };
-                            if !self.locked(s, 0) {
-                                let b = named(ui.small_button("⬅"), &back).on_hover_text(say(&back, 0));
-                                if b.has_focus() { focus_now = Some(g.clone()); }
-                                if b.clicked() { actions.extend(self.copy_row(linked, c, live)); }
-                            }
-                            if !self.locked(s, m) {
-                                let b = named(ui.small_button("➡"), &to).on_hover_text(say(&to, m));
-                                if b.has_focus() { focus_now = Some(g.clone()); }
-                                if b.clicked() { actions.extend(self.copy_row(linked, live, c)); }
-                            }
-                        }
-                    });
-                }
-                ui.end_row();
+        // a table with drag-resizable columns: they start at the widths that fit the room shown, and a width the
+        // person drags is kept for the session (egui_extras' own ui.data temp storage) until the room, and with it
+        // the fit, changes (tracked in its own temp key)
+        let row_h = ui.spacing().interact_size.y;
+        let fit = (name_w, value_w);
+        let fit_key = egui::Id::new("memories_fit");
+        let refit = ui.data(|d| d.get_temp::<(f32, f32)>(fit_key)) != Some(fit);
+        if refit { ui.data_mut(|d| d.insert_temp(fit_key, fit)); }
+        // the cells' own spacing, which the table's column spacing below replaces
+        let inner = ui.spacing().item_spacing;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(gap, 4.0);
+            let mut t = TableBuilder::new(ui)
+                .id_salt("memories")
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(name_w).clip(true).at_least(60.0))
+                .column(Column::initial(value_w).clip(true).at_least(40.0));
+            for _ in &dial {
+                // a memory's column keeps the room its copy arrows need, so a drag never clips them away
+                t = t.column(Column::initial(value_w + arrows).clip(true).at_least(value_w + arrows));
             }
+            if refit { t.reset(); }
+            t.header(row_h, |mut h| {
+                h.col(|ui| { ui.strong("Setting"); });
+                h.col(|ui| { ui.strong("Live"); });
+                for &m in &dial { h.col(|ui| { ui.strong(self.schema.camera.target_name(m)); }); }
+            })
+                .body(|mut body| {
+                    for (tab, group, linked) in rows {
+                        let g = format!("{tab} > {group}");
+                        let closed = self.mem_closed.contains(&g);
+                        if g != last_group {
+                            body.row(row_h, |mut tr| {
+                                tr.col(|ui| {
+                                    // the group's heading folds or shows its rows, by a click or by Enter or Space with the focus on it
+                                    let head = RichText::new(format!("{} {g}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                    let r = ui.scope(|ui| { ui.set_width(ui.max_rect().width()); ui.add(egui::Label::new(head).truncate().sense(egui::Sense::click())) }).inner;
+                                    heads.insert(g.clone(), r.id);
+                                    if r.on_hover_text(if closed { "Click to show this group's settings" } else { "Click to fold this group's settings" }).clicked() {
+                                        toggle = Some(g.clone());
+                                    }
+                                });
+                                for _ in 0..1 + dial.len() { tr.col(|_| {}); }
+                            });
+                            last_group = g.clone();
+                        }
+                        if closed {
+                            continue;
+                        }
+                        let s = &linked[0];
+                        body.row(row_h, |mut tr| {
+                            let text = |c: Col| -> String {
+                                if s.text.is_some() { self.col_text(c, s).unwrap_or_default() } else { Self::describe(s, self.col_value(c, s)) }
+                            };
+                            let edited = |c: Col| self.doc.as_ref().is_some_and(|d| d.original_value(c.section, s.slot()) != self.col_value(c, s));
+                            // a number with no name yet says why on hover
+                            let why = |r: egui::Response, c: Col| if let Some(w) = self.unnamed_why(s, self.col_value(c, s)) { r.on_hover_text(w); };
+                            tr.col(|ui| {
+                                ui.scope(|ui| { ui.set_width(ui.max_rect().width()); ui.add(egui::Label::new(RichText::new(self.setting_title(s))).truncate()); });
+                            });
+                            tr.col(|ui| {
+                                let w = ui.max_rect().width().max(40.0);
+                                why(Self::value_cell_w(ui, text(live), false, edited(live), Some(w)), live);
+                            });
+                            for &m in &dial {
+                                let c = Col::a(m);
+                                let differs = self.memory_differs(c, s);
+                                tr.col(|ui| {
+                                    ui.spacing_mut().item_spacing = inner;
+                                    // the value keeps its column's width minus the room the arrows may need
+                                    let w = (ui.max_rect().width() - arrows).max(40.0);
+                                    ui.horizontal(|ui| {
+                                        why(Self::value_cell_w(ui, text(c), differs, edited(c), Some(w)), c);
+                                        if editable && differs {
+                                            let (back, to) = (Self::arrow_words(&self.col_name(c), &self.col_name(live)), Self::arrow_words(&self.col_name(live), &self.col_name(c)));
+                                            // an arrow only into a set that takes a value of it (not where it is view only: `locked_why`),
+                                            // saying what the copy changes there where the camera keeps the value in more than one record
+                                            // (`copy_note`)
+                                            let say = |words: &str, into: usize| match self.copy_note(s, into) { Some((note, _)) => format!("{words}\n\n{note}"), None => words.to_string() };
+                                            if !self.locked(s, 0) {
+                                                let b = named(ui.small_button("⬅"), &back).on_hover_text(say(&back, 0));
+                                                if b.has_focus() { focus_now = Some(g.clone()); }
+                                                if b.clicked() { actions.extend(self.copy_row(linked, c, live)); }
+                                            }
+                                            if !self.locked(s, m) {
+                                                let b = named(ui.small_button("➡"), &to).on_hover_text(say(&to, m));
+                                                if b.has_focus() { focus_now = Some(g.clone()); }
+                                                if b.clicked() { actions.extend(self.copy_row(linked, live, c)); }
+                                            }
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                    }
+                });
         });
         // a row control with egui's focus last frame whose group is folded now (by the keys or Collapse all): the focus
         // goes to that group's heading, never left on a control no longer drawn; again the next frame (`refocus`, in

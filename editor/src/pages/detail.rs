@@ -2,6 +2,7 @@
 //! beside an option, a family's table, and what is known about the setting.
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 /// A number put on its setting's steps counted from `lo`: the nearest step, never past `hi` (the last step at or
 /// below it, when `hi - lo` is not a whole number of steps) nor below `lo`.
@@ -287,62 +288,82 @@ impl App {
             .show(ui, |ui| {
                 ui.label(RichText::new(format!("{}Values the camera never produces are not offered.", self.family_note(pp))).small().color(tone::weak(ui.visuals())));
                 egui::ScrollArea::horizontal().id_salt((title, "scroll")).show(ui, |ui| {
-                    egui::Grid::new((title, "grid", self.target)).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
-                        ui.strong("Parameter");
-                        for i in 0..n_profiles {
-                            ui.strong(col_title(i));
+                    // a table with drag-resizable columns: a dragged width is kept for the session (egui_extras'
+                    // own ui.data temp storage), per family table and set
+                    let row_h = ui.spacing().interact_size.y;
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(10.0, 4.0);
+                        let mut t = TableBuilder::new(ui)
+                            .id_salt((title, "grid", self.target))
+                            .striped(true)
+                            .resizable(true)
+                            .vscroll(false)
+                            .column(Column::initial(140.0));   // Parameter
+                        for _ in 0..n_profiles {
+                            // a profile's column holds a number box or a picker: it never drags narrower than those
+                            t = t.column(Column::initial(124.0));
                         }
-                        ui.end_row();
-                        for name in &params {
-                            ui.label(name);
+                        t.header(row_h, |mut h| {
+                            h.col(|ui| { ui.strong("Parameter"); });
                             for i in 0..n_profiles {
-                                // the linked copies of this parameter for profile i
-                                let linked: Vec<&Setting> = pp.iter().filter(|s| &s.name == name && s.index == Some(i as u16)).collect();
-                                let Some(s) = linked.first() else { ui.label(""); continue };
-                                let cur = doc.value(self.target, s.slot());
-                                let changed = cur != doc.original_value(self.target, s.slot());
-                                // a profile no menu writes is view only outside Expert mode (`locked_why`); a value the
-                                // camera keeps in more than one record says what changing it changes (`copy_note`)
-                                let locked = linked.iter().find_map(|l| self.locked_why(l, self.target));
-                                let note = linked.iter().find_map(|l| self.copy_note(l, self.target));
-                                let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
-                                let mut chosen = cur;
-                                let spoken = format!("{} {name}", col_title(i));
-                                let cell = ui.add_enabled_ui(can_edit, |ui| {
-                                    if let (Some((lo, hi)), Some(mut v)) = (s.range, cur) {
-                                        let step = s.step.unwrap_or(1).max(1);
-                                        named(ui.add(egui::DragValue::new(&mut v).range(lo..=hi).speed(0.2 * step as f64)), &spoken);
-                                        chosen = Some(snap_to_step(v, lo, hi, step));
-                                    } else {
-                                        let r = egui::ComboBox::from_id_salt((s.key.as_str(), self.target)).width(110.0)
-                                            .selected_text(Self::describe(s, cur))
-                                            .show_ui(ui, |ui| {
-                                                for (v, label) in self.offered_values(s, self.target) {
-                                                    ui.selectable_value(&mut chosen, Some(v), label);
+                                h.col(|ui| { ui.strong(col_title(i)); });
+                            }
+                        })
+                            .body(|mut body| {
+                                for name in &params {
+                                    body.row(row_h, |mut tr| {
+                                        tr.col(|ui| { ui.add(egui::Label::new(name.as_str()).extend()); });
+                                        for i in 0..n_profiles {
+                                            tr.col(|ui| {
+                                                // the linked copies of this parameter for profile i
+                                                let linked: Vec<&Setting> = pp.iter().filter(|s| &s.name == name && s.index == Some(i as u16)).collect();
+                                                let Some(s) = linked.first() else { ui.label(""); return };
+                                                let cur = doc.value(self.target, s.slot());
+                                                let changed = cur != doc.original_value(self.target, s.slot());
+                                                // a profile no menu writes is view only outside Expert mode (`locked_why`); a value the
+                                                // camera keeps in more than one record says what changing it changes (`copy_note`)
+                                                let locked = linked.iter().find_map(|l| self.locked_why(l, self.target));
+                                                let note = linked.iter().find_map(|l| self.copy_note(l, self.target));
+                                                let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
+                                                let mut chosen = cur;
+                                                let spoken = format!("{} {name}", col_title(i));
+                                                let cell = ui.add_enabled_ui(can_edit, |ui| {
+                                                    if let (Some((lo, hi)), Some(mut v)) = (s.range, cur) {
+                                                        let step = s.step.unwrap_or(1).max(1);
+                                                        named(ui.add(egui::DragValue::new(&mut v).range(lo..=hi).speed(0.2 * step as f64)), &spoken);
+                                                        chosen = Some(snap_to_step(v, lo, hi, step));
+                                                    } else {
+                                                        let r = egui::ComboBox::from_id_salt((s.key.as_str(), self.target)).width(110.0)
+                                                            .selected_text(Self::describe(s, cur))
+                                                            .show_ui(ui, |ui| {
+                                                                for (v, label) in self.offered_values(s, self.target) {
+                                                                    ui.selectable_value(&mut chosen, Some(v), label);
+                                                                }
+                                                            });
+                                                        named(r.response, &spoken);
+                                                    }
+                                                });
+                                                let r = cell.response.rect;
+                                                let radius = egui::CornerRadius::same(2);
+                                                if changed {
+                                                    ui.painter().rect_stroke(r, radius, egui::Stroke::new(1.5_f32, tone::edit(ui.visuals())), egui::StrokeKind::Outside);
+                                                }
+                                                let hover = if self.prefs.expert { format!("{} {name}: record 0x{:04x}[{i}]", col_title(i), s.id) } else { format!("{} {name}", col_title(i)) };
+                                                let hover = match self.unnamed_why(s, cur) { Some(w) => format!("{hover}\n\n{w}"), None => hover };
+                                                let hover = match &locked { Some((w, _)) => format!("{hover}\n\n{w}"), None => hover };
+                                                let hover = match &note { Some((w, _)) => format!("{hover}\n\n{w}"), None => hover };
+                                                cell.response.on_hover_text(hover.clone()).on_disabled_hover_text(hover);
+                                                // its other records follow it, by the value of the same name (`apply`)
+                                                if chosen != cur {
+                                                    if let Some(v) = chosen {
+                                                        actions.push(Action::Set(self.target, s.slot(), v));
+                                                    }
                                                 }
                                             });
-                                        named(r.response, &spoken);
-                                    }
-                                });
-                                let r = cell.response.rect;
-                                let radius = egui::CornerRadius::same(2);
-                                if changed {
-                                    ui.painter().rect_stroke(r, radius, egui::Stroke::new(1.5_f32, tone::edit(ui.visuals())), egui::StrokeKind::Outside);
+                                        }
+                                    });
                                 }
-                                let hover = if self.prefs.expert { format!("{} {name}: record 0x{:04x}[{i}]", col_title(i), s.id) } else { format!("{} {name}", col_title(i)) };
-                                let hover = match self.unnamed_why(s, cur) { Some(w) => format!("{hover}\n\n{w}"), None => hover };
-                                let hover = match &locked { Some((w, _)) => format!("{hover}\n\n{w}"), None => hover };
-                                let hover = match &note { Some((w, _)) => format!("{hover}\n\n{w}"), None => hover };
-                                cell.response.on_hover_text(hover.clone()).on_disabled_hover_text(hover);
-                                // its other records follow it, by the value of the same name (`apply`)
-                                if chosen != cur {
-                                    if let Some(v) = chosen {
-                                        actions.push(Action::Set(self.target, s.slot(), v));
-                                    }
-                                }
-                            }
-                            ui.end_row();
-                        }
+                            });
                     });
                 });
             });

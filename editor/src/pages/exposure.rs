@@ -8,6 +8,7 @@
 use crate::*;
 use camset_editor::schema::{Control, Exposure, ExposureLimit, ExposureSide};
 use camset_editor::stops::{self, Side};
+use egui_extras::{Column, TableBuilder};
 
 /// A stop scale's size at most; it narrows with its column.
 const STRIP: egui::Vec2 = egui::vec2(210.0, 30.0);
@@ -328,74 +329,158 @@ impl App {
         let n = sections.len().max(1) as f32;
         let room = ui.available_width() - NAME_W - GAP * n - ui.spacing().scroll.bar_width - 2.0 * ui.spacing().scroll.bar_outer_margin;
         let cell_w = (room / n).clamp(CELL_MIN, CELL_W);
+        // a table with drag-resizable columns: they start at the widths that fit the room shown (the sections
+        // beside the row names, as the grid sized them) and re-fit when the room changes; a width the person
+        // drags is kept for the session in between (egui_extras' own ui.data temp storage, the fit tracked in
+        // its own temp key)
         let row_name = |ui: &mut egui::Ui, text: &str| { ui.set_width(NAME_W); ui.add(egui::Label::new(RichText::new(text).strong()).wrap()); };
+        let inner = ui.spacing().item_spacing;
+        let body_font = egui::TextStyle::Body.resolve(ui.style());
+        let small_font = egui::TextStyle::Small.resolve(ui.style());
+        let (body_lh, small_lh) = ui.fonts(|f| (f.row_height(&body_font), f.row_height(&small_font)));
+        // a wrapped label's height, measured as its cell will draw it: a row's height is known before it is
+        // laid out, so the stripes cover a row whose words wrap too
+        let wh = |text: &str, font: &egui::FontId, w: f32| -> f32 {
+            ui.fonts(|f| {
+                let mut job = egui::text::LayoutJob::default();
+                job.append(text, 0.0, egui::TextFormat { font_id: font.clone(), ..Default::default() });
+                job.wrap.max_width = w;
+                f.layout_job(job).size().y
+            })
+        };
+        let scales: Vec<_> = SIDES.iter().map(|(side, _)| {
+            let def = Self::ex_side(&ex, *side);
+            self.ex_scale(*side, &def.scale_key)
+        }).collect();
+        let head_h = body_lh + 4.0;
+        let mut mode_row_h = wh("Exposure mode", &body_font, NAME_W);
+        for (i, &sec) in sections.iter().enumerate() {
+            let mut h = wh(modes[i].as_deref().unwrap_or("—"), &body_font, cell_w);
+            if let Some(c) = modes[i].as_ref().and_then(|m| ex.control.get(m)) {
+                h += inner.y + wh(&Self::ex_control(c), &small_font, cell_w);
+            }
+            if sec == 0 && !ex.mode_note.is_empty() {
+                h += inner.y + wh(&ex.mode_note, &small_font, cell_w);
+            }
+            mode_row_h = mode_row_h.max(h);
+        }
+        let mode_row_h = mode_row_h + 2.0;
+        let chip_h = small_lh.max(10.0);
+        let mut side_row_hs = [0.0_f32; 3];
+        for (k, (_side, side_name)) in SIDES.iter().enumerate() {
+            let mut h = wh(side_name, &body_font, NAME_W);
+            if let Some(((_, a), (_, b))) = &scales[k] {
+                h += inner.y + wh(&format!("{a} to {b}"), &small_font, NAME_W);
+            }
+            for row in &cells {
+                let c = &row[k];
+                let mut ch = wh(&c.text, &body_font, cell_w) + inner.y + chip_h;
+                if scales[k].is_some() { ch += inner.y + STRIP.y; }
+                for n in c.notes.iter().chain(&c.odd) { ch += inner.y + wh(n, &small_font, cell_w); }
+                h = h.max(ch);
+            }
+            side_row_hs[k] = h + 2.0;
+        }
+        let mut comp_row_h = wh("Exposure comp.", &body_font, NAME_W);
+        for (i, &sec) in sections.iter().enumerate() {
+            comp_row_h = comp_row_h.max(wh(&self.ex_comp(&ex, sec), &body_font, cell_w) + inner.y + wh(Self::ex_comp_note(&cells[i]), &small_font, cell_w));
+        }
+        let comp_row_h = comp_row_h + 2.0;
+        let mut exp_row_h = wh("Exposes for", &body_font, NAME_W);
+        for row in &cells {
+            exp_row_h = exp_row_h.max(match Self::ex_exposes(row) {
+                Some(ev) => wh(&format!("EV {ev:.1} at ISO 100"), &body_font, cell_w),
+                None => small_lh,
+            });
+        }
+        let exp_row_h = exp_row_h + 2.0;
+        let fit_key = egui::Id::new("exposure_fit");
+        let refit = ui.data(|d| d.get_temp::<f32>(fit_key)) != Some(cell_w);
+        if refit { ui.data_mut(|d| d.insert_temp(fit_key, cell_w)); }
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            egui::Grid::new("exposure").striped(true).num_columns(1 + sections.len()).spacing([GAP, 8.0]).show(ui, |ui| {
-                ui.vertical(|ui| ui.set_width(NAME_W));
-                for &s in &sections { ui.vertical(|ui| { ui.set_width(cell_w); ui.strong(self.schema.camera.target_name(s)); }); }
-                ui.end_row();
-
-                ui.vertical(|ui| row_name(ui, "Exposure mode"));
-                for (i, &sec) in sections.iter().enumerate() {
-                    ui.vertical(|ui| {
-                        ui.set_width(cell_w);
-                        ui.label(RichText::new(modes[i].clone().unwrap_or_else(|| "—".into())).strong());
-                        if let Some(c) = modes[i].as_ref().and_then(|m| ex.control.get(m)) {
-                            ui.label(RichText::new(Self::ex_control(c)).small());
-                        }
-                        if sec == 0 && !ex.mode_note.is_empty() {
-                            ui.label(RichText::new(&ex.mode_note).small().color(tone::weak(ui.visuals())));
-                        }
-                    });
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(GAP, 8.0);
+                let mut t = TableBuilder::new(ui)
+                    .id_salt("exposure")
+                    .striped(true)
+                    .resizable(true)
+                    .vscroll(false)
+                    .column(Column::initial(NAME_W).at_least(NAME_W));
+                for _ in &sections {
+                    t = t.column(Column::initial(cell_w).at_least(CELL_MIN));
                 }
-                ui.end_row();
-
-                for (k, (side, side_name)) in SIDES.iter().enumerate() {
-                    let def = Self::ex_side(&ex, *side);
-                    let scale = self.ex_scale(*side, &def.scale_key);
-                    ui.vertical(|ui| {
-                        row_name(ui, side_name);
-                        if let Some(((_, a), (_, b))) = &scale {
-                            ui.label(RichText::new(format!("{a} to {b}")).small().color(tone::weak(ui.visuals())));
-                        }
-                    });
-                    for row in &cells {
-                        let c = &row[k];
-                        ui.vertical(|ui| {
-                            ui.set_width(cell_w);
-                            ui.label(RichText::new(&c.text).strong());
-                            ui.horizontal(|ui| c.who.chip(ui));
-                            if let Some(((lo, _), (hi, _))) = scale {
-                                Self::ex_strip(ui, cell_w, (lo, hi), c, Self::ex_hover(side_name, c));
+                if refit { t.reset(); }
+                t.header(head_h, |mut h| {
+                    h.col(|_| {});
+                    for &s in &sections { h.col(|ui| { ui.strong(self.schema.camera.target_name(s)); }); }
+                })
+                    .body(|mut body| {
+                        body.row(mode_row_h, |mut tr| {
+                            tr.col(|ui| { ui.spacing_mut().item_spacing = inner; row_name(ui, "Exposure mode"); });
+                            for (i, &sec) in sections.iter().enumerate() {
+                                tr.col(|ui| {
+                                    ui.spacing_mut().item_spacing = inner;
+                                    ui.set_width(ui.max_rect().width());
+                                    ui.label(RichText::new(modes[i].clone().unwrap_or_else(|| "—".into())).strong());
+                                    if let Some(c) = modes[i].as_ref().and_then(|m| ex.control.get(m)) {
+                                        ui.label(RichText::new(Self::ex_control(c)).small());
+                                    }
+                                    if sec == 0 && !ex.mode_note.is_empty() {
+                                        ui.label(RichText::new(&ex.mode_note).small().color(tone::weak(ui.visuals())));
+                                    }
+                                });
                             }
-                            for n in &c.notes { ui.label(RichText::new(n).small().color(tone::weak(ui.visuals()))); }
-                            for n in &c.odd { ui.add(egui::Label::new(RichText::new(n).small().color(tone::caution(ui.visuals()))).wrap()); }
                         });
-                    }
-                    ui.end_row();
-                }
-
-                ui.vertical(|ui| row_name(ui, "Exposure comp."));
-                for (i, &sec) in sections.iter().enumerate() {
-                    ui.vertical(|ui| {
-                        ui.set_width(cell_w);
-                        ui.label(RichText::new(self.ex_comp(&ex, sec)).strong());
-                        ui.label(RichText::new(Self::ex_comp_note(&cells[i])).small().color(tone::weak(ui.visuals())));
-                    });
-                }
-                ui.end_row();
-
-                ui.vertical(|ui| row_name(ui, "Exposes for"));
-                for row in &cells {
-                    ui.vertical(|ui| {
-                        ui.set_width(cell_w);
-                        match Self::ex_exposes(row) {
-                            Some(ev) => { ui.label(format!("EV {ev:.1} at ISO 100")).on_hover_text(EV_HOVER); }
-                            None => { ui.label(RichText::new("the camera meters the scene").small().color(tone::weak(ui.visuals()))); }
+                        for (k, (_side, side_name)) in SIDES.iter().enumerate() {
+                            let scale = &scales[k];
+                            body.row(side_row_hs[k], |mut tr| {
+                                tr.col(|ui| {
+                                    ui.spacing_mut().item_spacing = inner;
+                                    row_name(ui, side_name);
+                                    if let Some(((_, a), (_, b))) = scale {
+                                        ui.label(RichText::new(format!("{a} to {b}")).small().color(tone::weak(ui.visuals())));
+                                    }
+                                });
+                                for row in &cells {
+                                    let c = &row[k];
+                                    tr.col(|ui| {
+                                        ui.spacing_mut().item_spacing = inner;
+                                        ui.set_width(ui.max_rect().width());
+                                        ui.label(RichText::new(&c.text).strong());
+                                        ui.horizontal(|ui| c.who.chip(ui));
+                                        if let Some(((lo, _), (hi, _))) = scale {
+                                            Self::ex_strip(ui, cell_w, (*lo, *hi), c, Self::ex_hover(side_name, c));
+                                        }
+                                        for n in &c.notes { ui.label(RichText::new(n).small().color(tone::weak(ui.visuals()))); }
+                                        for n in &c.odd { ui.add(egui::Label::new(RichText::new(n).small().color(tone::caution(ui.visuals()))).wrap()); }
+                                    });
+                                }
+                            });
                         }
+                        body.row(comp_row_h, |mut tr| {
+                            tr.col(|ui| { ui.spacing_mut().item_spacing = inner; row_name(ui, "Exposure comp."); });
+                            for (i, &sec) in sections.iter().enumerate() {
+                                tr.col(|ui| {
+                                    ui.spacing_mut().item_spacing = inner;
+                                    ui.set_width(ui.max_rect().width());
+                                    ui.label(RichText::new(self.ex_comp(&ex, sec)).strong());
+                                    ui.label(RichText::new(Self::ex_comp_note(&cells[i])).small().color(tone::weak(ui.visuals())));
+                                });
+                            }
+                        });
+                        body.row(exp_row_h, |mut tr| {
+                            tr.col(|ui| { ui.spacing_mut().item_spacing = inner; row_name(ui, "Exposes for"); });
+                            for row in &cells {
+                                tr.col(|ui| {
+                                    ui.set_width(ui.max_rect().width());
+                                    match Self::ex_exposes(row) {
+                                        Some(ev) => { ui.label(format!("EV {ev:.1} at ISO 100")).on_hover_text(EV_HOVER); }
+                                        None => { ui.label(RichText::new("the camera meters the scene").small().color(tone::weak(ui.visuals()))); }
+                                    }
+                                });
+                            }
+                        });
                     });
-                }
-                ui.end_row();
             });
 
             ui.add_space(10.0);

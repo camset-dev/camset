@@ -1,6 +1,7 @@
 //! The Backups window (every copy the editor keeps) and the Edit history window.
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 /// A copy the editor keeps (the Backups window).
 pub(crate) struct Backup {
@@ -139,23 +140,49 @@ impl App {
             ui.label(RichText::new("Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             // snapshot i is the file before edit i; the file after edit i is snapshot i+1 (or the current file)
+            // a table with drag-resizable columns: the widths the person drags them to are kept for the session
+            // (egui_extras' own ui.data temp storage); the window's scroll area scrolls it, as it did the grid
+            let row_h = ui.spacing().interact_size.y;
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                egui::Grid::new("history").striped(true).num_columns(5).spacing([16.0, 4.0]).show(ui, |ui| {
-                    ui.strong("#"); ui.strong("Setting"); ui.strong("Before"); ui.strong("After"); ui.label(""); ui.end_row();
-                    for i in 0..self.undo.len() {
-                        let before = &self.undo[i];
-                        for line in self.history_lines(i, &doc.edited).iter() {
-                            ui.label((i + 1).to_string());
-                            ui.label(&line.name);
-                            ui.label(&line.before);
-                            ui.label(RichText::new(&line.after).color(tone::edit(ui.visuals())));
-                            let words = self.history_revert_words(i, line, &doc.edited).unwrap_or_else(|| "Put this setting back to its value before this edit; later edits stay".to_string());
-                            if ui.add_enabled(self.editable(), egui::Button::new("Revert").small()).on_hover_text(words).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
-                                actions.extend(line.put_back(before, &doc.edited));
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(16.0, 4.0);
+                    TableBuilder::new(ui)
+                        .id_salt("history")
+                        .striped(true)
+                        .resizable(true)
+                        .vscroll(false)
+                        .column(Column::initial(28.0).clip(true))      // #
+                        .column(Column::initial(200.0))                // Setting
+                        .column(Column::initial(130.0))                // Before
+                        .column(Column::initial(130.0))                // After
+                        .column(Column::initial(64.0).clip(true))      // Revert
+                        .header(row_h, |mut h| {
+                            h.col(|ui| { ui.strong("#"); });
+                            h.col(|ui| { ui.strong("Setting"); });
+                            h.col(|ui| { ui.strong("Before"); });
+                            h.col(|ui| { ui.strong("After"); });
+                            h.col(|ui| { ui.label(""); });
+                        })
+                        .body(|mut body| {
+                            for i in 0..self.undo.len() {
+                                let before = &self.undo[i];
+                                for line in self.history_lines(i, &doc.edited).iter() {
+                                    body.row(row_h, |mut row| {
+                                        // the texts stay on one line and widen their column, as they did the grid's
+                                        row.col(|ui| { ui.label((i + 1).to_string()); });
+                                        row.col(|ui| { ui.add(egui::Label::new(&line.name).extend()); });
+                                        row.col(|ui| { ui.add(egui::Label::new(&line.before).extend()); });
+                                        row.col(|ui| { ui.add(egui::Label::new(RichText::new(&line.after).color(tone::edit(ui.visuals()))).extend()); });
+                                        row.col(|ui| {
+                                            let words = self.history_revert_words(i, line, &doc.edited).unwrap_or_else(|| "Put this setting back to its value before this edit; later edits stay".to_string());
+                                            if ui.add_enabled(self.editable(), egui::Button::new("Revert").small()).on_hover_text(words).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
+                                                actions.extend(line.put_back(before, &doc.edited));
+                                            }
+                                        });
+                                    });
+                                }
                             }
-                            ui.end_row();
-                        }
-                    }
+                        });
                 });
             });
         });

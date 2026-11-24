@@ -2,6 +2,7 @@
 //! setup steps, the known cameras, the network address and login, the camera link program).
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 /// What the found-cameras table did this frame.
 #[derive(Default)]
@@ -21,48 +22,78 @@ pub(crate) struct GridOutcome {
 /// `expert`: Expert mode is on (an empty Serial cell's hover then names the raw id the search sent).
 pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered], cams: &mut Vec<KnownCamera>, expert: bool) -> GridOutcome {
     let mut out = GridOutcome::default();
+    // a table with drag-resizable columns: each starts at its content's own width, as the grid's did, and the widths
+    // the person drags them to are kept for the session (egui_extras' own ui.data temp storage)
+    let row_h = ui.spacing().interact_size.y;
+    let body_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
+    let small_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Small.resolve(ui.style())));
     egui::ScrollArea::horizontal().id_salt((id, "scroll")).auto_shrink([true, true]).show(ui, |ui| {
-        egui::Grid::new(id).striped(true).num_columns(6).spacing([14.0, 4.0]).show(ui, |ui| {
-            ui.strong("");
-            ui.strong("Model");
-            ui.strong("Link");
-            ui.strong("Your name").on_hover_text("Your own name for this camera; the editor names it so wherever it names the camera");
-            ui.strong("Serial").on_hover_text("The body's serial number: a USB camera sends it, a network camera tells it when the editor first connects");
-            ui.strong("MAC address").on_hover_text("The camera's network card: the search sends it, or for a camera answered at its address, this computer's network table. Each camera's user name and password are kept under it");
-            ui.end_row();
-            for (row, d) in found.iter().enumerate() {
-                let k = known_index(cams, d);
-                if ui.button("Use this one").clicked() { out.pick = Some(d.clone()); }
-                let model = ui.label(&d.model);
-                if !d.name.trim().is_empty() { model.on_hover_text(format!("The camera's own name for itself: {}", d.name.trim())); }
-                let (link, by_address) = d.link_lines();
-                match by_address {
-                    Some(second) => {
-                        ui.vertical(|ui| {
-                            ui.add(egui::Label::new(link).extend()).on_hover_text(d.link_hover());
-                            ui.add(egui::Label::new(RichText::new(second).small().color(tone::weak(ui.visuals()))).extend()).on_hover_text(d.link_hover());
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(14.0, 4.0);
+            TableBuilder::new(ui)
+                .id_salt(id)
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .columns(Column::auto().resizable(true), 6)
+                .header(row_h, |mut h| {
+                    h.col(|ui| { ui.strong(""); });
+                    h.col(|ui| { ui.strong("Model"); });
+                    h.col(|ui| { ui.strong("Link"); });
+                    h.col(|ui| { ui.strong("Your name").on_hover_text("Your own name for this camera; the editor names it so wherever it names the camera"); });
+                    h.col(|ui| { ui.strong("Serial").on_hover_text("The body's serial number: a USB camera sends it, a network camera tells it when the editor first connects"); });
+                    h.col(|ui| { ui.strong("MAC address").on_hover_text("The camera's network card: the search sends it, or for a camera answered at its address, this computer's network table. Each camera's user name and password are kept under it"); });
+                })
+                .body(|mut body| {
+                    for (row, d) in found.iter().enumerate() {
+                        let k = known_index(cams, d);
+                        let (link, by_address) = d.link_lines();
+                        // a link told in two lines is the row's height too, so its stripe covers it
+                        let h = if by_address.is_some() { body_lh + small_lh + 6.0 } else { row_h };
+                        body.row(h, |mut tr| {
+                            tr.col(|ui| {
+                                if ui.button("Use this one").clicked() { out.pick = Some(d.clone()); }
+                            });
+                            tr.col(|ui| {
+                                let model = ui.add(egui::Label::new(&d.model).extend());
+                                if !d.name.trim().is_empty() { model.on_hover_text(format!("The camera's own name for itself: {}", d.name.trim())); }
+                            });
+                            tr.col(|ui| {
+                                match by_address {
+                                    Some(second) => {
+                                        ui.vertical(|ui| {
+                                            ui.add(egui::Label::new(link.clone()).extend()).on_hover_text(d.link_hover());
+                                            ui.add(egui::Label::new(RichText::new(second).small().color(tone::weak(ui.visuals()))).extend()).on_hover_text(d.link_hover());
+                                        });
+                                    }
+                                    None => {
+                                        let r = ui.add(egui::Label::new(link.clone()).extend());
+                                        if expert { r.on_hover_text(d.link_hover()); }
+                                    }
+                                }
+                            });
+                            tr.col(|ui| {
+                                let mut name = k.map(|i| cams[i].name.clone()).unwrap_or_default();
+                                let can_name = k.is_some() || !d.serial().is_empty() || !norm_mac(&d.mac).is_empty() || d.is_network();
+                                let r = name_field(ui, (id, "name", row), &mut name, can_name);
+                                if r.changed() {
+                                    let i = k.unwrap_or_else(|| remember_camera(cams, &d.as_known(&local_stamp())));
+                                    cams[i].name = name;
+                                    out.renamed = true;
+                                }
+                                out.name_done |= r.lost_focus();
+                            });
+                            tr.col(|ui| {
+                                let serial = if d.serial().is_empty() { k.map(|i| cams[i].serial.clone()).unwrap_or_default() } else { d.serial().to_string() };
+                                id_cell(ui, &serial, &serial_why(d, expert));
+                            });
+                            tr.col(|ui| {
+                                let mac = Some(norm_mac(&d.mac)).filter(|m| !m.is_empty()).or_else(|| k.map(|i| norm_mac(&cams[i].mac))).unwrap_or_default();
+                                id_cell(ui, &mac, if d.by_address() { "This computer's network table held no MAC address for the camera's address. Learned when the editor first connects to it" } else { LEARNED_ON_CONNECT });
+                            });
                         });
                     }
-                    None => {
-                        let r = ui.label(link);
-                        if expert { r.on_hover_text(d.link_hover()); }
-                    }
-                }
-                let mut name = k.map(|i| cams[i].name.clone()).unwrap_or_default();
-                let can_name = k.is_some() || !d.serial().is_empty() || !norm_mac(&d.mac).is_empty() || d.is_network();
-                let r = name_field(ui, (id, "name", row), &mut name, can_name);
-                if r.changed() {
-                    let i = k.unwrap_or_else(|| remember_camera(cams, &d.as_known(&local_stamp())));
-                    cams[i].name = name;
-                    out.renamed = true;
-                }
-                out.name_done |= r.lost_focus();
-                let serial = if d.serial().is_empty() { k.map(|i| cams[i].serial.clone()).unwrap_or_default() } else { d.serial().to_string() };
-                id_cell(ui, &serial, &serial_why(d, expert));
-                let mac = Some(norm_mac(&d.mac)).filter(|m| !m.is_empty()).or_else(|| k.map(|i| norm_mac(&cams[i].mac))).unwrap_or_default();
-                id_cell(ui, &mac, if d.by_address() { "This computer's network table held no MAC address for the camera's address. Learned when the editor first connects to it" } else { LEARNED_ON_CONNECT });
-                ui.end_row();
-            }
+                });
         });
     });
     out
@@ -227,24 +258,43 @@ impl App {
             }
             ui.label(RichText::new("Give each camera a name of your own. Each camera's user name and password are kept separately, under its MAC address.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
+            // a table with drag-resizable columns, as the found cameras' (which says how the widths are kept)
+            let row_h = ui.spacing().interact_size.y;
             egui::ScrollArea::horizontal().id_salt("known_cameras_scroll").auto_shrink([true, true]).show(ui, |ui| {
-                egui::Grid::new("known_cameras").striped(true).num_columns(7).spacing([12.0, 4.0]).show(ui, |ui| {
-                    for h in ["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""] { ui.strong(h); }
-                    ui.end_row();
-                    for (i, k) in self.prefs.cameras.iter_mut().enumerate() {
-                        let r = name_field(ui, ("known_name", i), &mut k.name, true);
-                        out.changed |= r.changed();
-                        out.names_done |= r.lost_focus();
-                        ui.label(&k.model);
-                        id_cell(ui, &k.serial, LEARNED_ON_CONNECT);
-                        id_cell(ui, &k.mac, LEARNED_ON_CONNECT);
-                        ui.label(k.link_text());
-                        ui.label(when_words(&k.last_seen));
-                        if ui.small_button("Forget").on_hover_text("Remove this camera from the list, and its user name and password and the trust in it from this computer").clicked() {
-                            out.forget = Some(i);
-                        }
-                        ui.end_row();
-                    }
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);
+                    TableBuilder::new(ui)
+                        .id_salt("known_cameras")
+                        .striped(true)
+                        .resizable(true)
+                        .vscroll(false)
+                        .columns(Column::auto().resizable(true), 7)
+                        .header(row_h, |mut h| {
+                            for name in ["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""] {
+                                h.col(|ui| { ui.strong(name); });
+                            }
+                        })
+                        .body(|mut body| {
+                            for (i, k) in self.prefs.cameras.iter_mut().enumerate() {
+                                body.row(row_h, |mut tr| {
+                                    tr.col(|ui| {
+                                        let r = name_field(ui, ("known_name", i), &mut k.name, true);
+                                        out.changed |= r.changed();
+                                        out.names_done |= r.lost_focus();
+                                    });
+                                    tr.col(|ui| { ui.add(egui::Label::new(k.model.clone()).extend()); });
+                                    tr.col(|ui| { id_cell(ui, &k.serial, LEARNED_ON_CONNECT); });
+                                    tr.col(|ui| { id_cell(ui, &k.mac, LEARNED_ON_CONNECT); });
+                                    tr.col(|ui| { ui.add(egui::Label::new(k.link_text()).extend()); });
+                                    tr.col(|ui| { ui.label(when_words(&k.last_seen)); });
+                                    tr.col(|ui| {
+                                        if ui.small_button("Forget").on_hover_text("Remove this camera from the list, and its user name and password and the trust in it from this computer").clicked() {
+                                            out.forget = Some(i);
+                                        }
+                                    });
+                                });
+                            }
+                        });
                 });
             });
         });
