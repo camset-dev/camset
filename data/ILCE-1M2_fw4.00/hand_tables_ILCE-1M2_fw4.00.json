@@ -2808,6 +2808,7 @@
     ["global:0x036f", 1, "D-Range Optimizer: Auto"]
   ],
   "VALUE_FIXES": [
+    ["global:0x13bd", 2, "Auto/Off"],
     ["global:0x0e08", 2, "Spot"],
     ["global:0x118b", 1, "Time-lapse"],
     ["global:0x03a7", 7, "Airplane"],

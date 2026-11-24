@@ -3652,7 +3652,7 @@ enums:
         1 of 1 settings on it proved on the camera.'
     0x13bd:
       id: release_lag_start_disp
-      doc: 'Release Lag/Start Disp. [Shooting > Shutter/Silent]: 0 Fastest Release/On, 1 Stable Release/On, 2 Off.
+      doc: 'Release Lag/Start Disp. [Shooting > Shutter/Silent]: 0 Fastest Release/On, 1 Stable Release/On, 2 Auto/Off.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x13bf:
       id: shooting_family_13bf
