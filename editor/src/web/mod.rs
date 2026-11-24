@@ -35,7 +35,7 @@ use server::*;
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
 /// and Edit anyway open what can harm the camera, so they are set in the desktop app only; theme, text size and row
 /// spacing are the page's own, kept in its browser.
-const WEB_DISPLAY_PREFS: [&str; 6] = ["show_record_ids", "show_proof", "show_raw", "flat_list", "matrix_only_diff", "all_memory_cols"];
+const WEB_DISPLAY_PREFS: [&str; 7] = ["show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff", "all_memory_cols"];
 /// Files sent up from the page kept in the editor's camera/web folder (the latest; one open now is never removed).
 const WEB_UPLOADS_KEPT: usize = 20;
 /// Search results shown at most.
@@ -695,6 +695,7 @@ impl App {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.prefs.expert, self.allow_unobserved, self.prefs.show_proof, self.show_raw, self.prefs.show_record_ids, self.allow_raw_edits, &self.schema.origin, self.schema_gen).hash(&mut h);
         self.prefs.flat_list.hash(&mut h);          // the rows' layout: as on the camera, or the flat list
+        self.prefs.show_no_record.hash(&mut h);     // and whether it draws the camera's rows the file does not hold
         if let Some(d) = &self.doc {
             d.path.hash(&mut h);
             d.rev.hash(&mut h);
@@ -1130,7 +1131,7 @@ impl App {
             // camera's rows that are headings, each setting's depth, the settings it does not place last)
             let mut layout = None;
             if camera {
-                let lines = self.group_lines(&rows);
+                let lines = self.view_lines(&rows);
                 if lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })) {
                     layout = Some(lines.iter().map(|l| match l {
                         Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
@@ -1138,6 +1139,8 @@ impl App {
                         Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
                         Line::Screen { index, depth } => Self::web_screen_line(&rows, *index, *depth),
                         Line::More => json!({ "more": menu_rows::MORE }),
+                        // a camera menu row the file does not hold: static text on the page, nothing to open
+                        Line::NoRecord { label, depth, at } => json!({ "no_record": label, "depth": depth, "at": at }),
                     }).collect::<Vec<_>>());
                 }
                 rows = Self::web_row_order(&rows, &lines).into_iter().map(|i| rows[i].clone()).collect();
@@ -1249,7 +1252,7 @@ impl App {
             // search's in the camera's order, as the window's search lists them
             let mut layout = None;
             if camera && q.is_empty() {
-                let lines = menu_rows::lay_out(&rows);
+                let lines = self.view_lines(&rows);
                 if lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })) {
                     layout = Some(lines.iter().map(|l| match l {
                         Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
@@ -1257,6 +1260,8 @@ impl App {
                         Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
                         Line::Screen { index, depth } => Self::web_screen_line(&rows, *index, *depth),
                         Line::More => json!({ "more": menu_rows::MORE }),
+                        // a camera menu row the file does not hold: static text on the page, nothing to open
+                        Line::NoRecord { label, depth, at } => json!({ "no_record": label, "depth": depth, "at": at }),
                     }).collect::<Vec<_>>());
                 }
                 let order = Self::web_row_order(&rows, &lines);
@@ -2900,7 +2905,7 @@ impl App {
         let p = &self.prefs;
         json!({
             "expert": p.expert, "show_raw": p.show_raw, "show_record_ids": p.show_record_ids, "show_proof": p.show_proof,
-            "flat_list": p.flat_list,
+            "flat_list": p.flat_list, "show_no_record": p.show_no_record,
             "allow_unobserved": p.allow_unobserved, "allow_raw_edits": p.allow_raw_edits,
             "matrix_only_diff": p.matrix_only_diff, "all_memory_cols": p.all_memory_cols, "backup_on_save": p.backup_on_save,
             "reopen_last": p.reopen_last, "definitions_dir": shown_path(&self.defs.user_dir),
@@ -2938,6 +2943,10 @@ impl App {
             "flat_list" => {
                 self.set_flat_list(v);
                 "A group's settings as one flat list"
+            }
+            "show_no_record" => {
+                self.set_show_no_record(v);
+                "The camera's menu rows the file does not hold"
             }
             "matrix_only_diff" => {
                 self.prefs.matrix_only_diff = v;

@@ -2,7 +2,7 @@
 //! and the sets of the file a page shows.
 
 use crate::*;
-use camset_editor::schema::MenuDef;
+use camset_editor::schema::{MenuDef, MenuRow};
 
 /// The window's choice of one of the camera's menus (`App::set_menu`): the menu's name, and the set edited and the
 /// opening of the file it was made for, so that a file opened, or another set edited, opens on its own menu again
@@ -605,7 +605,28 @@ impl App {
     /// A group's rows as drawn: as on the camera (`menu_rows::lay_out`), or the flat list in the definition's order.
     pub(crate) fn group_lines(&self, rows: &[Vec<Setting>]) -> Vec<Line> {
         if self.camera_layout() {
-            menu_rows::lay_out(rows)
+            menu_rows::lay_out(rows, &[], true)
+        } else {
+            (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
+        }
+    }
+
+    /// The definition's camera menu rows of the group `rows` is (`Schema::menu`): the rows of the camera tab and
+    /// camera group its placed settings sit in. A group with no placed row (the entry for what the menus do not hold,
+    /// a family's, or a definition that places nothing or lists no menu rows) has none.
+    fn group_menu(&self, rows: &[Vec<Setting>]) -> Vec<MenuRow> {
+        let Some(s) = rows.iter().map(|r| &r[0]).find(|s| s.placed()) else { return Vec::new() };
+        let (t, g) = (menu_rows::camera_tab(s), menu_rows::camera_group(s));
+        self.schema.menu.iter().filter(|m| m.tab == t && m.group == g).cloned().collect()
+    }
+
+    /// A group's rows as the Menu view and the web page draw them: `group_lines` plus, as on the camera, the camera's
+    /// menu rows no setting's row claims (`Line::NoRecord`, Settings' "Show rows the file does not hold"); the flat
+    /// list has none of them. The golden Menu and the orders worked out from it stay `group_lines`: a no-record line
+    /// holds no setting, and the kit's twin layout is compared with the file's rows alone.
+    pub(crate) fn view_lines(&self, rows: &[Vec<Setting>]) -> Vec<Line> {
+        if self.camera_layout() {
+            menu_rows::lay_out(rows, &self.group_menu(rows), self.prefs.show_no_record)
         } else {
             (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
         }
@@ -666,7 +687,7 @@ impl App {
             let firsts: Vec<&Setting> = rows.iter().map(|r| &r[0]).collect();
             // the laid-out order; a screen's line brings its panes' and also-kept rows with it, right after its
             // master's, which `order` alone would leave out (they are no lines of their own)
-            let lines = menu_rows::lay_out(&rows);
+            let lines = menu_rows::lay_out(&rows, &[], true);
             let mut seq: Vec<usize> = Vec::new();
             for l in &lines {
                 match l {
@@ -745,6 +766,15 @@ impl App {
                 let view = matches!(self.view, View::Tab(_)).then_some(v);
                 self.select(view, Some(g), Some((&s.name, &s.key)));
             }
+        }
+    }
+
+    /// Settings' "Show rows the file does not hold": whether the camera's layout also draws the camera menu rows no
+    /// setting's row claims (`Line::NoRecord`). The rows keep their indexes either way, so a choice stays as it is.
+    pub(crate) fn set_show_no_record(&mut self, show: bool) {
+        if self.prefs.show_no_record != show {
+            self.prefs.show_no_record = show;
+            self.prefs.save();
         }
     }
 
@@ -2391,7 +2421,7 @@ pub(crate) mod facts_tests {
         assert_eq!(title(&app, &adjust, "Still"), "SteadyShot Adjust.", "drawn without its #1");
         let groups = app.tab_groups_in(0, Some("Still"), &media.tab, "", false);
         let (_, _, rows) = groups.iter().find(|(g, _, _)| *g == media.group).unwrap();
-        let lines = menu_rows::lay_out(rows);
+        let lines = menu_rows::lay_out(rows, &[], true);
         assert!(lines.iter().any(|l| matches!(l, Line::Heading { label, path, .. } if label == "Rec. Media Settings" && path == &["Rec. Media Settings#1".to_string()])), "{lines:?}");
         assert_eq!(menu_rows::place_words(&media).map(|_| ()), Some(()));
         let placed = app.schema.settings.iter().find(|s| s.key == movie.key).cloned().unwrap();
@@ -3555,6 +3585,9 @@ mod tests {
                         Line::Mode(m) => serde_json::json!(["mode", m]),
                         Line::Screen { index, depth } => serde_json::json!(["screen", index, depth]),
                         Line::More => serde_json::json!(["more"]),
+                        // the golden holds the file's rows alone: `group_lines` lays out without the definition's
+                        // menu rows, so a no-record line never reaches here (the views' `view_lines` draws them)
+                        Line::NoRecord { .. } => unreachable!("group_lines lays out no Line::NoRecord"),
                     }).collect();
                     serde_json::json!({ "group": name, "family": false, "lines": lines })
                 };

@@ -17,6 +17,9 @@ import collections
 OTHER_TAB = "Other"          # the editor's entry for the tabs a definition does not list (pages/menu.rs)
 MORE = "More settings in this group"
 ALSO_KEPT = "Also kept on this screen"          # a screen's section for the records no pane claims (also_kept)
+CAMERA_ONLY = "Camera only"          # the chip a ("no_record", ...) line carries (menu_rows::CAMERA_ONLY)
+NO_RECORD_HOVER = ("The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads "
+                   "as the camera draws it; nothing on it is saved, changed or compared.")
 
 
 def drawn(label: str) -> str:
@@ -291,17 +294,25 @@ def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tup
                 lines.append(("row", i, level + 1))
 
 
-def lay_out(rows: list) -> list:
+def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
     """A group's rows (each a list of linked settings, the first leading) as the camera lists them, as lines:
     ("heading", label, depth, labels), ("row", index, depth), ("screen", index, depth) for a two-pane screen's row
     (the master record's row, whose pane members and also-kept records are no lines of their own: screen_panes,
     also_kept), ("mode", name) over the rows only another shooting mode's menu has, and ("more",) over the rows the
-    definition does not place; a group that places none is the flat list."""
+    definition does not place; a group that places none is the flat list.
+
+    `menu` is the group's camera menu rows (the definition's "menu" array, Schema::menu, filtered by the caller to
+    the group's tab and camera group; empty for a definition without one): with `show_no_record`, a row of it no
+    placed setting of the group claims (none whose row[0] is its label, compared as the kit compares menu labels:
+    norm(drawn(...))) becomes a ("no_record", label, depth, at) line in the camera's order, interleaved with the
+    Stills rows by the label sequence (_with_no_record; an order and a row_at are different numeric spaces and are
+    never compared), the mode sections and ("more",) staying after them as they were. Without `show_no_record`, or
+    with no `menu`, the lines are exactly the file's rows' (menu_rows::lay_out)."""
     firsts = [r[0] for r in rows]
-    placed_rows = [i for i in range(len(rows)) if placed(rows[i][0])]
-    if not placed_rows:
+    every_placed = [i for i in range(len(rows)) if placed(rows[i][0])]
+    if not every_placed:
         return [("row", i, 0) for i in range(len(rows))]
-    placed_rows = [i for i in placed_rows if beside_owner(firsts, rows[i][0]) is None]
+    placed_rows = [i for i in every_placed if beside_owner(firsts, rows[i][0]) is None]
     lead = []
     for i in placed_rows:
         s, n = rows[i][0], page_prefix(rows[i][0])
@@ -327,7 +338,55 @@ def lay_out(rows: list) -> list:
     if rest:
         lines.append(("more",))
         lines += [("row", i, 0) for i in rest]
+    if show_no_record and menu:
+        lines = _with_no_record(rows, every_placed, list(menu), lines)
     return lines
+
+
+def _with_no_record(rows, placed_rows, menu, lines):
+    """The camera's menu rows `menu` no row of the group claims interleaved among `lines` as ("no_record", label,
+    depth, at) (menu_rows::with_no_record): the stills part of `lines` cut into its top-level blocks (a depth-0 line
+    with the deeper lines under it), then `menu` walked in the camera's order - a claimed label flushes the blocks up
+    to the one whose top line bears it (a block no menu row names flushes with the next claimed one, so the file's
+    rows keep their order among themselves), and an unclaimed one becomes its ("no_record", ...) line where the walk
+    stands. The blocks none claimed, then the mode and more sections, stay after, as they were. The claims are every
+    placed row's row[0] - a mode's row and one shown beside its owner's options too: the camera has the row, it is
+    only no line of its own here."""
+    claims = {norm(drawn(rows[i][0]["row"][0])) for i in placed_rows}
+    split = next((n for n, l in enumerate(lines) if l[0] in ("mode", "more")), len(lines))
+    head, tail = lines[:split], lines[split:]
+    blocks = []
+    for l in head:
+        depth = l[2] if l[0] in ("heading", "row", "screen") else 0
+        if depth == 0 or not blocks:
+            blocks.append([l])
+        else:
+            blocks[-1].append(l)
+
+    def top(b):
+        # a block's top label: a heading's labels begin at the camera's top one, a row's is its first setting's row[0]
+        l = b[0]
+        if l[0] == "heading":
+            return (l[3] or [""])[0]
+        if l[0] in ("row", "screen"):
+            row = rows[l[1]][0].get("row") or []
+            return row[0] if row else ""
+        return ""
+
+    out, nxt = [], 0
+    for m in sorted(menu, key=lambda m: m["order"]):
+        want = norm(drawn(m["label"]))
+        if want in claims:
+            j = next((k for k in range(nxt, len(blocks)) if norm(drawn(top(blocks[k]))) == want), None)
+            if j is not None:
+                for b in blocks[nxt:j + 1]:
+                    out += b
+                nxt = j + 1
+        else:
+            out.append(("no_record", m["label"], 0, m["order"]))
+    for b in blocks[nxt:]:
+        out += b
+    return out + tail
 
 
 # ---------------------------------------------------------------- the split view's sections and folds (menu_rows.rs)
@@ -406,7 +465,7 @@ def hidden(lines: list, rows: list, folded) -> list:
     out, under = [], None
     for a, l in enumerate(lines):
         kind = l[0]
-        depth = l[2] if kind in ("heading", "row", "screen") else 0
+        depth = l[2] if kind in ("heading", "row", "screen", "no_record") else 0
         if (under is not None and depth <= under) or kind in ("mode", "more"):
             under = None
         out.append(under is not None)

@@ -54,6 +54,11 @@ pub(crate) struct Prefs {
     /// camera's order, a submenu's rows under it), which is the default when the definition places its settings.
     #[serde(default)]
     pub(crate) flat_list: bool,
+    /// The camera's layout also draws the camera menu rows a settings file does not hold ("Camera only", dimmed,
+    /// static): on unless turned off, and on from a prefs file that lacks the switch. Settings' "Show rows the file
+    /// does not hold".
+    #[serde(default = "default_true")]
+    pub(crate) show_no_record: bool,
     #[serde(default)]
     pub(crate) all_memory_cols: bool,
     #[serde(default)]
@@ -127,6 +132,7 @@ impl Default for Prefs {
             matrix_only_diff: true,
             memories_only_diff: true,
             flat_list: false,
+            show_no_record: true,
             all_memory_cols: false,
             last_a: None,
             last_b: None,

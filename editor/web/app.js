@@ -1575,12 +1575,21 @@ function groupRows(g, where) {
   lines.forEach((l, i) => {
     if ("key" in l) out.push(drawRow({ ...byKey.get(l.key), depth: l.depth }));
     else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey));
+    else if ("no_record" in l) out.push(noRecordRow(l));
     else if (!holds(i)) return;
     else if ("head" in l) out.push(rowHead(l, g, where));
     else if ("mode" in l) out.push(el("div", { class: "row rowmore rowmode", "data-depth": 0, title: `The rows below are in the camera's menu in ${l.name} mode only` }, el("div", { class: "name" }, l.mode)));
     else out.push(el("div", { class: "row rowmore", "data-depth": 0, title: "The settings whose row in the camera's menu is not known yet" }, el("div", { class: "name" }, l.more)));
   });
   return out;
+}
+
+/** A row of the camera's menu a settings file does not hold (`Line::NoRecord`, the window's dimmed static line):
+ *  its camera label with the "Camera only" chip, the window's hover, nothing to open, edit or compare. */
+function noRecordRow(l) {
+  const title = "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared.";
+  return el("div", { class: "row rowmore rownorec", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) }, title },
+    el("div", { class: "name" }, l.no_record, el("span", { class: "norec-chip" }, "Camera only")));
 }
 
 /** A two-pane screen of the camera, as the window's split view (`Line::Screen`): the master record's row (a click
@@ -4049,6 +4058,9 @@ function settingsAppearance() {
       el("div", { class: "set-row" }, "Row spacing:", ...spacing.map((label, i) => selButton(density === i, label, () => { setPageDensity(i); again(); }))),
       el("div", { class: "small weak" }, `These three are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
         + `${{ system: "Follow the system", light: "Light", dark: "Dark" }[p.theme] || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
+    setCard("Menu",
+      prefBox("show_no_record", "Show rows the file does not hold",
+        { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
   ];
 }
 

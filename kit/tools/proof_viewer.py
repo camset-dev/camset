@@ -1353,8 +1353,10 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
     empty value). Every setting listed is on at least one row. Where the definition lists the camera's menus
     (camera.menus, menu_rows.menu_list), `cam_menu` names the one to lay out and the default is the first of them (the
     a1 II's Still menu, first_menu), as the editor lays it out for the live settings saved in its first mode
-    (menu_rows.Menu.listed, a row titled as the camera draws it); the Expert one stays every setting, so a row only
-    another menu has is there."""
+    (menu_rows.Menu.listed, a row titled as the camera draws it); the Expert one stays every menu's rows at once and
+    also holds the camera's menu rows a settings file does not hold (menu_rows.lay_out's ("no_record", ...) lines,
+    each a record-less node badged "Camera only"), which the default tree leaves out as the editor's golden Menu,
+    the parity tests' reference, lays them out."""
     menu, n = menu_rows.Menu(doc), [0]
     first = None if expert else (cam_menu or first_menu(doc))
     if first is None:
@@ -1391,7 +1393,23 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                 g["rows"].append(head)
                 continue
             stack, mode, more = [], None, False
-            for line in menu_rows.lay_out(rows):
+            # the group's camera menu rows (the definition's "menu" array, Schema::menu), for the Expert tree only:
+            # its rows no placed setting claims come out as ("no_record", ...) lines. The default tree stays the
+            # file's rows alone, as the editor's golden Menu the parity tests hold this page to lays them out
+            # (kit/tests/test_menu_rows.py regenerates it from the twin's one-argument lay_out; the editor draws the
+            # no-record lines itself, its Menu and web page, decision 28).
+            first = next((r[0] for r in rows if menu_rows.placed(r[0])), None) if expert else None
+            gm = [m for m in doc.get("menu") or []
+                  if first is not None and m.get("tab") == menu_rows.camera_tab(first) and m.get("group") == menu_rows.camera_group(first)]
+            for line in menu_rows.lay_out(rows, menu=gm):
+                if line[0] == "no_record":
+                    # a row of the camera's menu a settings file does not hold: a node with no records, so the page
+                    # opens nothing on it and edits nothing (its label badged with the words the page already draws
+                    # beside a node's, "Camera only"; menu_rows.CAMERA_ONLY, the editor's chip)
+                    x = node(line[1])
+                    x["icon"] = menu_rows.CAMERA_ONLY
+                    g["rows"].append(x)
+                    continue
                 if line[0] == "mode":
                     mode = line[1]
                     continue

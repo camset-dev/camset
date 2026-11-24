@@ -922,6 +922,19 @@ impl Setting {
     }
 }
 
+/// One top row of the camera's menus ("menu" in schemas/definition.schema.json, written by kit/schema_update.py from
+/// the camera's menu tree): the tab and camera group whose page holds it, its label as the tree names it (the labels
+/// a setting's `row` begins with, `#n` included), and its place (`order`, a counter over the whole tree). A row no
+/// placed setting of its tab and group claims (none whose `row[0]` is its label) is a row of the camera's menu a
+/// settings file does not hold: `menu_rows::lay_out` lays it out as a `Line::NoRecord` among the group's rows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct MenuRow {
+    pub tab: String,
+    pub group: String,
+    pub label: String,
+    pub order: i64,
+}
+
 /// A camera definition (editor/definitions/<model>_fw<firmware>.json): what every record of one model and firmware's
 /// settings file means. `Schema::default()` is no definition at all: no tabs, no settings, nothing named.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -933,6 +946,10 @@ pub struct Schema {
     /// The one record layout the definition was checked on (exactly one: `Schema::check`).
     pub layouts: Vec<Layout>,
     pub settings: Vec<Setting>,
+    /// The camera's top menu rows in the camera's order (`MenuRow`): what the Menu shows of the camera's rows a
+    /// settings file does not hold (`Line::NoRecord`). A definition without the array (an older one) has none.
+    #[serde(default)]
+    pub menu: Vec<MenuRow>,
     /// Everything the editor knows about this camera body beyond its settings. A missing part
     /// hides the feature it drives.
     #[serde(default)]

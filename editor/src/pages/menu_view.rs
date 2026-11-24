@@ -361,8 +361,9 @@ impl App {
         }
         let gi = groups.iter().position(|(n, _, _)| Some(n) == self.group.as_ref()).unwrap_or(0);
         let (gname, family, rows) = &groups[gi];
-        // the group's rows as drawn (as on the camera, or the flat list), and the rows a folded row of the camera hides
-        let lines = if *family { Vec::new() } else { self.group_lines(rows) };
+        // the group's rows as drawn (as on the camera, with the camera's rows the file does not hold, or the flat
+        // list), and the rows a folded row of the camera hides
+        let lines = if *family { Vec::new() } else { self.view_lines(rows) };
         let fold_key = |path: &[String]| Self::fold_key(tab, gname, path);
         if !*family {
             // a sub-choice shown beside its owner's option, opened from elsewhere, opens its owner's row, its box marked
@@ -523,6 +524,7 @@ impl App {
             let mut fold = None;
             let mut also_toggle = None;
             let mut set_flat = None;
+            let mut set_show = None;
             let mut fold_every = None;
             egui::CentralPanel::default().show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -543,6 +545,14 @@ impl App {
                             }
                             if ui.selectable_label(!flat, "As on the camera").on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them").clicked() {
                                 set_flat = Some(false);
+                            }
+                            // the camera's menu rows a settings file does not hold ("Camera only"), shown as on the
+                            // camera only: Settings' "Show rows the file does not hold"
+                            if !flat && !self.schema.menu.is_empty() {
+                                let mut show = self.prefs.show_no_record;
+                                if ui.checkbox(&mut show, "Show rows the file does not hold").on_hover_text(menu_rows::NO_RECORD_HOVER).changed() {
+                                    set_show = Some(show);
+                                }
                             }
                         });
                     }
@@ -568,6 +578,23 @@ impl App {
                                         Line::More => {
                                             ui.label(RichText::new(menu_rows::MORE).strong().color(tone::weak(ui.visuals())))
                                                 .on_hover_text("Camset doesn't know which menu row shows these.");
+                                            ui.label("");
+                                            ui.end_row();
+                                            continue;
+                                        }
+                                        Line::NoRecord { label, depth, .. } => {
+                                            // a row of the camera's menu a settings file does not hold: dimmed static
+                                            // text with its chip — no value cell, nothing to choose, fold or compare
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(ROW_INDENT * *depth as f32);
+                                                ui.label(RichText::new(label).color(tone::weak(ui.visuals())))
+                                                    .on_hover_text(menu_rows::NO_RECORD_HOVER);
+                                                let chip = egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 1))
+                                                    .fill(ui.visuals().widgets.inactive.bg_fill)
+                                                    .show(ui, |ui| { ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals()))); })
+                                                    .response;
+                                                chip.on_hover_text(menu_rows::NO_RECORD_HOVER);
+                                            });
                                             ui.label("");
                                             ui.end_row();
                                             continue;
@@ -754,6 +781,9 @@ impl App {
             if let Some(flat) = set_flat {
                 self.set_flat_list(flat);
             }
+            if let Some(show) = set_show {
+                self.set_show_no_record(show);
+            }
             if let Some(collapse) = fold_every {
                 self.fold_all(collapse);
             }
@@ -792,7 +822,7 @@ impl App {
                     self.head_fold = Some(collapse);
                     return;
                 }
-                let lines = self.group_lines(rows);
+                let lines = self.view_lines(rows);
                 for (li, l) in lines.iter().enumerate() {
                     // a camera row that holds others: a heading over its rows, or an own row over the records it
                     // stores under it (`own_row_fold_id`). A screen's also-kept section folds the other way round

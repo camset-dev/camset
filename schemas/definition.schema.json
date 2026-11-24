@@ -99,20 +99,24 @@
     ],
     "properties": {
      "tab": {
-      "type": "string"
+      "type": "string",
+      "description": "The definition's tab whose camera pages hold the row (one of \"tabs\")."
      },
      "group": {
-      "type": "string"
+      "type": "string",
+      "description": "The camera group whose page holds the row, by the camera's own group names (the group a setting placed there sits in, camera_group)."
      },
      "label": {
-      "type": "string"
+      "type": "string",
+      "description": "The row's label as the camera's menu tree names it: the labels a setting's row begins with, \"#n\" included."
      },
      "order": {
-      "type": "integer"
+      "type": "integer",
+      "description": "The row's place, a counter over the whole menu tree (the camera's order). Not a row_at position, and never compared with one."
      }
     }
    },
-   "description": "The camera's top menu rows by tab and group, each with its place (order): kit/schema_update.py writes it from the camera's menu tree (the top rows of its tabs, as the tree labels them, the labels each setting's row begins with; kept as written where the tree is not on the computer) and names each setting's group by the camera's own group names from it. The editor does not read it."
+   "description": "The camera's top menu rows by tab and group, each with its place (order): kit/schema_update.py writes it from the camera's menu tree (the top rows of its tabs, as the tree labels them, the labels each setting's row begins with; kept as written where the tree is not on the computer) and names each setting's group by the camera's own group names from it. The editor reads it: in the camera's layout, a row no placed setting of its tab and group claims (none whose row begins with its label) is drawn in its group, in the camera's order, as a dimmed static \"Camera only\" row a settings file does not hold (editor/src/menu_rows.rs's Line::NoRecord, camkit/menu_rows.py's (\"no_record\", label, depth, at); Settings' \"Show rows the file does not hold\", on by default). Nothing on such a row is saved, changed or compared. A definition without the array (an older one) shows none and lays out exactly as before."
   },
   "camera": {
    "$ref": "camera.schema.json",

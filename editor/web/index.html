@@ -264,6 +264,9 @@ select option { background: var(--panel); color: var(--text); }
 .row.rowhead > .name::before { content: "\23F7\00a0"; }
 .row.rowhead.folded > .name::before { content: "\23F5\00a0"; }
 .row.rowmore > .name { color: var(--weak); }
+/* a row of the camera's menu a settings file does not hold ("Camera only"): dimmed static text, its chip behind it */
+.row.rownorec > .name { display: flex; align-items: center; gap: 8px; }
+.row.rownorec .norec-chip { flex: none; padding: 1px 8px; border: 1px solid var(--sep); border-radius: 8px; font-size: 0.8em; color: var(--weak); }
 .row .detail .subs { display: flex; flex-direction: column; gap: 3px; }
 .row .detail .subs .grid { padding: 4px 6px; border: 1px solid var(--sep); border-radius: 4px; }
 .row .detail .subs .grid.focus { border-color: var(--focus-name); border-width: 2px; }

@@ -98,7 +98,7 @@ fn screen_and_pane_deserialize_with_defaults() {
 #[test]
 fn a_screen_row_lays_out_as_one_split_view_line() {
     let rows = screen_rows(true);
-    let lines = lay_out(&rows);
+    let lines = lay_out(&rows, &[], true);
     assert_eq!(lines, vec![
         Line::Screen { index: 0, depth: 0 },
         Line::Row { index: 4, depth: 0 }, Line::Row { index: 5, depth: 1 }, Line::Row { index: 6, depth: 1 },
@@ -117,13 +117,13 @@ fn a_screen_row_lays_out_as_one_split_view_line() {
     // no tree that fits the values, no rail: today's heading layout, no split view
     let mut no_tree = screen_rows(true);
     no_tree[0][0].option_tree = Vec::new();
-    let lines = lay_out(&no_tree);
+    let lines = lay_out(&no_tree, &[], true);
     assert!(lines.iter().all(|l| !matches!(l, Line::Screen { .. })));
     assert_eq!(lines[0], Line::Heading { label: "Focus Area".into(), depth: 0, path: vec!["Focus Area".into()], at: vec![14] });
     assert!(screen_panes(&no_tree[0][0], &no_tree).is_empty() && also_kept(&no_tree[0][0], &no_tree).is_empty());
     // the flag alone makes no screen: without it, no split view whatever the tree
     let no_flag = screen_rows(false);
-    assert!(lay_out(&no_flag).iter().all(|l| !matches!(l, Line::Screen { .. })));
+    assert!(lay_out(&no_flag, &[], true).iter().all(|l| !matches!(l, Line::Screen { .. })));
     assert!(screen_panes(&no_flag[0][0], &no_flag).is_empty() && also_kept(&no_flag[0][0], &no_flag).is_empty());
 }
 
@@ -135,7 +135,7 @@ fn a_screen_row_lays_out_as_one_split_view_line() {
 #[test]
 fn an_own_row_with_sub_rows_folds() {
     let rows = screen_rows(true);
-    let lines = lay_out(&rows);
+    let lines = lay_out(&rows, &[], true);
     let caret = fold_id(&["AF Area Registration".into()], &[18]);
     assert_eq!(caret, vec!["AF Area Registration@18".to_string()]);
     assert_eq!(own_row_fold_id(&lines, &rows, 1).as_deref(), Some(caret.as_slice()));
@@ -154,13 +154,13 @@ fn an_own_row_in_a_modes_menu_folds_apart_from_the_stills_row_of_the_same_label(
     for i in [4, 5, 6] {
         rows[i][0].row_mode = Some("Movie".to_string());
     }
-    let lines = lay_out(&rows);
+    let lines = lay_out(&rows, &[], true);
     let at = lines.iter().position(|l| matches!(l, Line::Row { index: 4, .. })).expect("the movie own row");
     assert!(matches!(lines[at - 1], Line::Mode(_)), "the mode's heading leads its rows");
     let id = own_row_fold_id(&lines, &rows, at).expect("the movie own row folds");
     assert_eq!(id, vec!["Movie".to_string(), "AF Area Registration@18".into()]);
     let stills = screen_rows(true);
-    let stills_id = own_row_fold_id(&lay_out(&stills), &stills, 1).unwrap();
+    let stills_id = own_row_fold_id(&lay_out(&stills, &[], true), &stills, 1).unwrap();
     assert_ne!(id, stills_id, "two rows of one label fold apart");
     assert_eq!(hidden(&lines, &rows, |p| p == id.as_slice()), vec![false, false, false, false, true, true]);
 }
@@ -173,7 +173,7 @@ fn an_own_row_in_a_modes_menu_folds_apart_from_the_stills_row_of_the_same_label(
 #[test]
 fn the_split_view_loses_no_record_the_other_views_walk() {
     let rows = screen_rows(true);
-    let lines = lay_out(&rows);
+    let lines = lay_out(&rows, &[], true);
     let mut reached: std::collections::BTreeSet<usize> = order(&lines).into_iter().collect();
     for p in screen_panes(&rows[0][0], &rows) {
         reached.extend(p.rows);
@@ -198,7 +198,7 @@ fn the_split_view_loses_no_record_the_other_views_walk() {
 #[test]
 fn a_definition_without_the_fields_lays_out_as_before() {
     let rows = screen_rows(false);
-    let lines = lay_out(&rows);
+    let lines = lay_out(&rows, &[], true);
     assert_eq!(lines, vec![
         Line::Heading { label: "Focus Area".into(), depth: 0, path: vec!["Focus Area".into()], at: vec![14] },
         Line::Row { index: 0, depth: 1 }, Line::Row { index: 1, depth: 1 },
