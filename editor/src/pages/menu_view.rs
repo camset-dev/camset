@@ -1,6 +1,7 @@
 //! Edit mode's columns: the Menu on the left, a tab's groups and rows, and the search's results.
 
 use crate::*;
+use egui_extras::{Column, TableBuilder};
 
 /// How far a submenu's rows are indented under the row that opens it, per level, in the "As on the camera" layout.
 const ROW_INDENT: f32 = 14.0;
@@ -864,26 +865,58 @@ impl App {
         let mut go: Option<Setting> = None;
         let mut my_actions: Vec<Action> = Vec::new();
         let has_mymenu = self.mymenu_pages().is_some();
-        egui::Grid::new("search_hits").striped(true).num_columns(3).spacing([18.0, 6.0]).show(ui, |ui| {
-            ui.strong("Where"); ui.strong("Setting"); ui.strong("Value"); ui.end_row();
-            for s in &hits {
-                ui.label(RichText::new(self.where_shown(s)).color(tab_ink(ui.visuals(), &self.schema.camera, &s.tab)));
-                // greyed on the camera as the menu it opens in stands for it (`grey`), as the page's search says
-                let grey = self.grey(s, self.target, self.jump_place(s, self.target, self.menu_shown().as_deref()).0.as_deref());
-                let r = ui.link(&s.name).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
-                if r.clicked() { go = Some(s.clone()); }
-                self.mymenu_context(&r, s, &mut my_actions);
-                let v = ui.horizontal(|ui| {
-                    let value = RichText::new(self.row_value(s));
-                    let v = ui.label(if grey.dim { value.weak() } else { value });
-                    if let Some(note) = &grey.note {
-                        ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
+        // a table, not a grid: each column starts at its own hits' width, as the grid sized itself to them, and a
+        // width the person drags is kept for the session (egui_extras' own ui.data temp storage); the page's own
+        // scroll area scrolls it (`vscroll(false)`), as it scrolled the grid
+        let row_h = ui.spacing().interact_size.y;
+        // a new search has hits of its own widths, so the stored ones are dropped and re-measured, as the grid
+        // re-measured them every frame (the Memories page does this for its room)
+        let fit = self.search.trim().to_string();
+        let fit_key = egui::Id::new("search_hits_fit");
+        let refit = ui.data(|d| d.get_temp::<String>(fit_key)).as_deref() != Some(fit.as_str());
+        if refit { ui.data_mut(|d| d.insert_temp(fit_key, fit)); }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
+            let t = TableBuilder::new(ui)
+                .id_salt("search_hits")
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .columns(Column::auto().resizable(true), 3);
+            if refit { t.reset(); }
+            t.header(row_h, |mut h| {
+                h.col(|ui| { ui.strong("Where"); });
+                h.col(|ui| { ui.strong("Setting"); });
+                h.col(|ui| { ui.strong("Value"); });
+            })
+                .body(|mut body| {
+                    for s in &hits {
+                        body.row(row_h, |mut tr| {
+                            tr.col(|ui| {
+                                let where_ = RichText::new(self.where_shown(s)).color(tab_ink(ui.visuals(), &self.schema.camera, &s.tab));
+                                ui.add(egui::Label::new(where_).extend());
+                            });
+                            // greyed on the camera as the menu it opens in stands for it (`grey`), as the page's search says
+                            let grey = self.grey(s, self.target, self.jump_place(s, self.target, self.menu_shown().as_deref()).0.as_deref());
+                            tr.col(|ui| {
+                                let r = ui.link(&s.name).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
+                                if r.clicked() { go = Some(s.clone()); }
+                                self.mymenu_context(&r, s, &mut my_actions);
+                            });
+                            tr.col(|ui| {
+                                let v = ui.horizontal(|ui| {
+                                    let value = RichText::new(self.row_value(s));
+                                    let v = ui.label(if grey.dim { value.weak() } else { value });
+                                    if let Some(note) = &grey.note {
+                                        ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
+                                    }
+                                    v
+                                }).inner;
+                                if let Some(why) = self.doc.as_ref().and_then(|d| self.unnamed_why(s, d.value(self.target, s.slot()))) { v.on_hover_text(why); }
+                            });
+                        });
                     }
-                    v
-                }).inner;
-                if let Some(why) = self.doc.as_ref().and_then(|d| self.unnamed_why(s, d.value(self.target, s.slot()))) { v.on_hover_text(why); }
-                ui.end_row();
-            }
+                });
         });
         if let Some(s) = go {
             // as every jump: the camera's menu that shows it (this one if it does, else the file's, else the first)

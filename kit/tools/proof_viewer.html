@@ -117,6 +117,18 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .tag-filter { margin-left: 10px; font-size: .78rem; background: var(--warn); color: #000; border: 0; border-radius: 3px; padding: 1px 8px; cursor: pointer; }
 .ihead { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 12px 6px 3px; border-bottom: 1px solid var(--rule); margin-bottom: 2px; }
 
+/* a two-pane screen of the camera as the camera shows it (docs/decisions/0028): the rail of its panes' labels on the
+   left, the pane chosen's rows on the right, and the rows no pane claims in a folded section under them. The rail's
+   width drags, as the structure's columns do (resizableColumns, its --tc1 on #ilist). */
+.screenview { grid-column: 1 / -1; display: grid; grid-template-columns: var(--tc1, 150px) minmax(0, 1fr); gap: 0 8px; align-items: start; }
+.screenview > .chead { position: relative; overflow: visible; font-size: .76rem; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .04em; padding: 8px 6px 3px; border-bottom: 1px solid var(--rule); }
+.rail { display: flex; flex-direction: column; gap: 2px; padding: 3px 0; }
+.rail .sel { font-size: .88rem; min-height: 25px; align-items: center; }
+.rail .rl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.screenview .items { align-content: start; }
+.screenview .items > .empty { grid-column: 1 / -1; padding: 6px; }
+
 /* column 4: the chosen row */
 .crumb { font-size: .82rem; margin-bottom: 2px; }
 .title { font-size: 1.6rem; color: var(--strong); margin: 0 0 4px; line-height: 1.2; overflow-wrap: anywhere; }
@@ -784,7 +796,8 @@ $("cmp-show").addEventListener("change", (e) => setCompare(+e.target.value, CMP.
 $("cmp-with").addEventListener("change", (e) => { const v = e.target.value; setCompare(CMP.show, /^\d+$/.test(v) ? +v : v); });
 
 // every visit starts on All: a filter kept from the last visit hid most of the page (2026-11-03)
-const state = { tab: (DATA.menu.find((t) => t.kind !== "main") || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", open: new Set() };
+const state = { tab: (DATA.menu.find((t) => t.kind !== "main") || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", open: new Set(),
+  pane: {} };          // pane: a two-pane screen's row (its node id) -> the label of the rail entry whose pane is shown
 function fileLabel(name) {
   // the definition viewer: the camera, and whose values (the definition's sample until a file is opened); no build
   // date, no pictures
@@ -894,6 +907,17 @@ function chips() {
     onclick: () => { state.filter = id; chips(); draw(); } }, lab)));
 }
 
+// the head of the section of a screen's rows no pane of its rail claims, as the build labels it (menu_rows.ALSO_KEPT,
+// its count after it); it is the screen node's last kid, its panes the ones before
+const ALSO_KEPT = "Also kept on this screen";
+// a two-pane screen node's rail: its panes in the rail's order, each with the records its pane shows, and its
+// also-kept section, which the page folds rather than shows as a pane (the camera's rail has no entry for it)
+function railOf(node) {
+  const last = node.kids[node.kids.length - 1];
+  const also = last && last.l.startsWith(ALSO_KEPT) ? last : null;
+  return { panes: (also ? node.kids.slice(0, -1) : node.kids).map((p) => ({ label: p.l, node: p, rs: p.kids.flatMap((k) => recsOf(k)) })), also };
+}
+
 // column 3's lines: the camera's rows, a submenu's rows indented, the records on each row beneath it, a
 // family's profiles or looks as folded subsections, then the group's records no row names. Every row is a row of the
 // camera menu shown: another of the camera's menus has a row set of its own, which the switcher picks
@@ -901,22 +925,43 @@ function chips() {
 // keepNode and keepRec, so a check runs it on its own (node).
 function linesOf(group) {
   const lines = [];
-  const walk = (node, depth) => {
+  const walk = (node, depth, inside) => {
     if (!keepNode(node)) return;
     const own = node.recs.map((k) => R[k]).filter(Boolean);
     // the row is its setting (one record, or copies of one name): one line, as in the editor
     const single = own.length > 0 && !node.subs.length && own.every((r) => r.n.toLowerCase() === node.l.toLowerCase());
-    lines.push({ id: node.id, node, depth, rec: single ? own[0] : null, same: single ? own : null, rs: recsOf(node), parent: node.kids.length > 0 || node.subs.length > 0 || (own.length > 0 && !single) });
-    if (!single) for (const row of rowsOf(own.filter(keepRec))) lines.push({ id: row[0].k, rec: row[0], same: row, under: node, depth: depth + 1, rs: row });
+    lines.push({ inside, id: node.id, node, depth, rec: single ? own[0] : null, same: single ? own : null, rs: recsOf(node), parent: node.kids.length > 0 || node.subs.length > 0 || (own.length > 0 && !single) });
+    if (!single) for (const row of rowsOf(own.filter(keepRec))) lines.push({ inside, id: row[0].k, rec: row[0], same: row, under: node, depth: depth + 1, rs: row });
     for (const s of node.subs) {
       const rs = s.keys.map((k) => R[k]).filter((r) => r && keepRec(r));
       if (!rs.length) continue;
       const sid = node.id + ":" + s.name;
       const open = state.open.has(sid) || !!state.q;
-      lines.push({ id: sid, sub: s, node, depth: depth + 1, rs, toggle: sid, open });
-      if (open) for (const row of rowsOf(rs)) lines.push({ id: row[0].k, rec: row[0], same: row, under: node, depth: depth + 2, rs: row });
+      lines.push({ inside, id: sid, sub: s, node, depth: depth + 1, rs, toggle: sid, open });
+      if (open) for (const row of rowsOf(rs)) lines.push({ inside, id: row[0].k, rec: row[0], same: row, under: node, depth: depth + 2, rs: row });
     }
-    for (const k of node.kids) walk(k, depth + 1);
+    // a two-pane screen of the camera (the index menu_rows.lay_out laid its row out at, decision 28): the row's own
+    // line above stands for it, and what is under it is drawn as the camera shows it — a rail of the panes' labels
+    // with the pane chosen's rows beside it, and the rows no pane claims folded under them — not as rows nested
+    if (node.screen !== undefined && node.kids.length) {
+      const { panes, also } = railOf(node);
+      const sid = node.id + ":screen";
+      // the pane the rail has chosen, else the one holding the row already chosen (a link into the page restores it),
+      // else the first with a row the search and the filter keep, else the first
+      const holds = (p) => p.node.kids.some((k) => k.id === state.item || recsOf(k).some((r) => r.k === state.item));
+      const sel = panes.find((p) => p.label === state.pane[node.id]) || panes.find(holds)
+        || panes.find((p) => p.rs.some(keepRec)) || panes[0];
+      lines.push({ inside, split: { node, panes, sel, sid }, depth });
+      if (sel) for (const k of sel.node.kids) walk(k, depth + 1, sid);
+      if (also && keepNode(also)) {
+        const aid = also.id, open = state.open.has(aid) || !!state.q;
+        lines.push({ inside: sid, id: aid, node: also, fold: true, toggle: aid, open, depth: depth + 1,
+          rs: also.kids.flatMap((k) => recsOf(k)).filter(keepRec) });
+        if (open) for (const k of also.kids) walk(k, depth + 2, sid);
+      }
+      return;
+    }
+    for (const k of node.kids) walk(k, depth + 1, inside);
   };
   for (const node of group.rows) walk(node, 0);
   const extra = group.extra.map((k) => R[k]).filter((r) => r && keepRec(r));
@@ -958,24 +1003,8 @@ function draw() {
   const tiles = group && group.kind === "main" ? lines.filter((x) => x.id) : null;
   const cmpHead = !cmpOn || (group && group.spec && !tiles) ? null : el("div", { class: "ihead" }, `${setName(CMP.show)} → ${cmpName()} · `
     + (tiles ? `${tiles.filter((x) => x.dif).length} of ${tiles.length} tiles differ` : `${recs.filter(differs).length} of ${recs.length} differ`));
-  $("ilist").replaceChildren(...(cmpHead ? [cmpHead] : []), ...lines.map((it) => {
-    if (it.head) return el("div", { class: "ihead" }, it.head);
-    if (it.special) return specialItem(it, cmpOn);
-    const proved = it.rs.filter((r) => r.proved).length, pics = it.rs.reduce((n, r) => n + r.pics, 0);
-    const na = it.rs.length && it.rs.every((r) => r.proved || r.why) && it.rs.some((r) => r.why);
-    const st = it.node && !it.rec && !it.sub ? it.node.st : "";
-    const off = ["greyed", "never", "button", "info"].includes(st) || (!!it.node && !it.sub && !it.rs.length);
-    const name = it.sub ? `${it.open ? "▾" : "▸"} ${it.sub.name}` : it.rec && it.rec.n !== (it.node && it.node.l) && !it.node ? it.rec.n : (it.node ? drawnLabel(it.node) : it.rec.n);
-    const value = it.rec ? fmt(it.rec, shownVal(it.rec)) : it.node && !it.sub && !it.rs.length ? ({ never: "action or by hand", greyed: "greyed", info: "notice" }[st] || "") : "";
-    const d = cmpOn && it.rs.some(differs);
-    return el("div", { class: `item d${Math.min(it.depth, 4)}${it.parent ? " parent" : ""}${off ? " off" : ""}${d ? " dif" : ""}`,
-      "aria-current": String(it.id === state.item), tabindex: "0", role: "button", title: lineTip(it),
-      onclick: () => { if (it.toggle) { if (state.open.has(it.toggle)) state.open.delete(it.toggle); else state.open.add(it.toggle); } state.item = it.id; show("detail"); draw(); } },
-      el("span", { class: "nm" }, name), el("span", { class: "vl" }, value),
-      // a row of linked records shows the first one's values; when only another of them differs, it says so
-      cmpOn ? el("span", { class: "cv" }, it.rec ? `${differs(it.rec) ? "→ " : ""}${fmt(it.rec, cmpVal(it.rec))}${d && !differs(it.rec) ? " · a linked record differs" : ""}` : "") : null,
-      el("span", { class: "mk" }, pics ? `▣ ${pics}` : "", it.rs.length ? el("span", { class: "dot " + (proved === it.rs.length ? "yes" : na && !proved ? "na" : proved ? "part" : "") }) : ""));
-  }));
+  $("ilist").replaceChildren(...(cmpHead ? [cmpHead] : []), ...lines.map((it) => it.inside ? null
+    : it.split ? screenEl(it, lines, cmpOn) : itemEl(it, cmpOn)).filter(Boolean));
   detail(lines.find((x) => x.id === state.item), tab.tab, group);
   if (first && window.innerWidth >= 760) {
     first = false;
@@ -984,6 +1013,64 @@ function draw() {
   if ($("lay").hidden) location.replace("#" + encodeURIComponent([state.tab, state.group, state.item].join("|")));
 }
 let first = true;
+
+// one line of column 3, drawn the same wherever it sits: in the column itself, or in a two-pane screen's pane beside
+// its rail (screenEl), so a click, the arrow keys, the search and the compare column work in a pane as anywhere else
+function itemEl(it, cmpOn) {
+  if (it.head) return el("div", { class: "ihead" }, it.head);
+  if (it.special) return specialItem(it, cmpOn);
+  const proved = it.rs.filter((r) => r.proved).length, pics = it.rs.reduce((n, r) => n + r.pics, 0);
+  const na = it.rs.length && it.rs.every((r) => r.proved || r.why) && it.rs.some((r) => r.why);
+  const st = it.node && !it.rec && !it.sub ? it.node.st : "";
+  const off = ["greyed", "never", "button", "info"].includes(st) || (!!it.node && !it.sub && !it.rs.length);
+  const name = it.sub || it.fold ? `${it.open ? "▾" : "▸"} ${it.sub ? it.sub.name : drawnLabel(it.node)}` : it.rec && it.rec.n !== (it.node && it.node.l) && !it.node ? it.rec.n : (it.node ? drawnLabel(it.node) : it.rec.n);
+  const value = it.rec ? fmt(it.rec, shownVal(it.rec)) : it.node && !it.sub && !it.rs.length ? ({ never: "action or by hand", greyed: "greyed", info: "notice" }[st] || "") : "";
+  const d = cmpOn && it.rs.some(differs);
+  return el("div", { class: `item d${Math.min(it.depth, 4)}${it.parent ? " parent" : ""}${off ? " off" : ""}${d ? " dif" : ""}`,
+    "aria-current": String(it.id === state.item), tabindex: "0", role: "button", title: lineTip(it),
+    onclick: () => { if (it.toggle) { if (state.open.has(it.toggle)) state.open.delete(it.toggle); else state.open.add(it.toggle); } state.item = it.id; show("detail"); draw(); } },
+    el("span", { class: "nm" }, name), el("span", { class: "vl" }, value),
+    // a row of linked records shows the first one's values; when only another of them differs, it says so
+    cmpOn ? el("span", { class: "cv" }, it.rec ? `${differs(it.rec) ? "→ " : ""}${fmt(it.rec, cmpVal(it.rec))}${d && !differs(it.rec) ? " · a linked record differs" : ""}` : "") : null,
+    el("span", { class: "mk" }, pics ? `▣ ${pics}` : "", it.rs.length ? el("span", { class: "dot " + (proved === it.rs.length ? "yes" : na && !proved ? "na" : proved ? "part" : "") }) : ""));
+}
+
+// a two-pane screen of the camera as the camera shows it (docs/decisions/0028): on the left the rail of its panes'
+// labels, which the camera's own left column is, and on the right the rows of the pane the rail has chosen. The rows
+// the screen keeps that no pane claims are no rail entry of the camera's, so they fold under the pane's own rows.
+// The rail's width drags as the structure's columns do (resizableColumns, RAILCOLS).
+const RAIL_TIP = "A rail entry of the screen's row above: choosing it on the camera shows these settings in its pane";
+function screenEl(it, lines, cmpOn) {
+  const { node, panes, sel, sid } = it.split;
+  const rows = lines.filter((x) => x.inside === sid).map((x) => itemEl(x, cmpOn));
+  const rail = el("ul", { class: "list rail", "data-node": node.id, "aria-label": `${drawnLabel(node)}: the screen's rail` },
+    ...panes.map((p) => el("li", {}, el("button", { class: "sel", "data-k": `${node.id}|${p.label}`,
+      "aria-current": String(sel === p), title: RAIL_TIP,
+      onclick: () => { state.pane[node.id] = p.label; state.item = node.id; show("detail"); draw(); refocusRail(`${node.id}|${p.label}`); } },
+      el("span", { class: "rl" }, p.label), el("span", { class: "n" }, `(${p.rs.filter(keepRec).length})`)))));
+  rail.addEventListener("keydown", (e) => railKeys(e, node.id));
+  return el("div", { class: "screenview" },
+    el("div", { class: "chead" }, "Rail", colGrip(1, "rail", 1)),
+    el("div", { class: "chead" }, sel ? sel.label : "No pane"),
+    rail,
+    el("div", { class: "items" + (cmpOn ? " cmp" : "") }, ...rows.length ? rows
+      : [el("p", { class: "empty" }, sel ? "Nothing matches in this pane." : "No setting in the file belongs to a pane of this screen.")]));
+}
+
+// the rail's keys, as the tree's rows have them: the arrows walk its entries and show the pane walked to, Home and End
+// go to its ends, and the focus is put back on the entry drawn for the one walked to (the page drew itself again)
+function refocusRail(k) { [...document.querySelectorAll(".rail .sel")].find((b) => b.dataset.k === k)?.focus({ preventScroll: false }); }
+function railKeys(e, id) {
+  const bs = [...$("ilist").querySelectorAll(`.rail[data-node="${id}"] .sel`)], i = bs.indexOf(document.activeElement);
+  if (i < 0 || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+  e.preventDefault(); e.stopPropagation();          // the rail's arrows are its own, not the rows'
+  const j = Math.max(0, Math.min(bs.length - 1, e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1
+    : i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1)));
+  if (j === i) return;
+  const k = bs[j].dataset.k;
+  bs[j].click();
+  refocusRail(k);
+}
 
 // column 4: the row as the editor's detail shows it, then its frames
 const STATES = { greyed: "Greyed", never: "Not opened by the kit (an action, or by hand only)", info: "A notice comes first",
@@ -1000,7 +1087,8 @@ function detail(it, tab, group) {
     if (!it.sub && node.st && !["walked", "submenu"].includes(node.st)) out.push(el("div", { class: "why" }, own(STATES, node.st) || node.st, node.why ? `: ${node.why}` : ""));
     if (!it.sub && node.help) out.push(helpBlock(node.help, node.hg, node.hs));
     if (!it.sub && node.opts.length) out.push(walkBlock(node));
-    const rs = it.sub ? it.rs : node.recs.map((k) => R[k]).filter((r) => r && keepRec(r));
+    // a screen's also-kept fold carries its rows itself: the section node's own "recs" is empty
+    const rs = it.sub || it.fold ? it.rs : node.recs.map((k) => R[k]).filter((r) => r && keepRec(r));
     // a row that is one setting: that setting's own detail at once, which is where the screen that confirms its value
     // is (docs/decisions/0028); a row of several: the list that picks one of them
     if (!it.sub && rs.length === 1) {
@@ -2077,6 +2165,7 @@ $("tree").addEventListener("keydown", (e) => {
 // the boundary to its right, and the last one's boundary is the table's own edge.
 const COLMIN = 36, COLMAX = 900, COLSTEP = 16;
 const TCOLS = "camset-viewer-tree-columns";       // the structure
+const RAILCOLS = "camset-viewer-rail-columns";     // a two-pane screen's rail
 const ICOLS = "camset-viewer-items-columns";      // the inspector's list of a file's or a section's items
 const HCOLS = "camset-viewer-head-columns";       // a record's own header fields
 const ECOLS = "camset-viewer-element-columns";    // a record's elements
@@ -2135,6 +2224,8 @@ function resizableColumns(host, key, n, cellSel) {
   host.addEventListener("click", (e) => { if (e.target.closest(".colgrip")) e.stopPropagation(); }, true);
 }
 resizableColumns($("tree"), TCOLS, 6, ".row:not(.head) > span");
+// a two-pane screen's rail drags as the tree's columns do: one width, the same for every screen the page draws
+resizableColumns($("ilist"), RAILCOLS, 1, ".rail .rl");
 // a table whose columns resize from their headings: `cols` is every column as [its heading, the --tc variable it
 // drags, a fixed width for a column that drags nothing], `rows` its rows
 function colTable(cls, key, cols, rows) {

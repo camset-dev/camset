@@ -66,6 +66,10 @@ SCHEMA_REF = "../../schemas/hand-evidence.schema.json"      # the "$schema" the 
 # picker's list was walked whole (without it the list is not cut), what proved a KEEPS_APART entry (without it the entry,
 # or its untick_sets, is not written), what measured a FRAME_TRAVEL entry (without it the entry is not written). A
 # definition written from tables that hold any of them, without the file, would lose those proofs.
+# SCREEN_PANES is deliberately absent: its entries state camera facts (which record is a two-pane screen's master,
+# which pane a member proved by another route shows), the same for every mapper of that model and firmware, and the
+# writer applies them whatever the evidence file holds (writer/fromdata.py with_screens), so none is lost without it.
+# A pane taken from the evidence paths' own grammar is a FRAME_PROOFS entry's evidence, and FRAME_PROOFS is here.
 COMPLETES = ("FRAME_PROOFS", "UNPROVED", "NOT_OFFERED", "PICKER_LISTS", "KEEPS_APART", "FRAME_TRAVEL")
 
 
