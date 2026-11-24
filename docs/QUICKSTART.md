@@ -274,10 +274,29 @@ python3 kit/setup.py --check                                  # what is set up, 
 .venv/bin/python kit/tools/build_docs.py [--check]           # the generated files, the reader and the viewer (--check: list the stale ones)
 .venv/bin/python kit/tools/build_docs.py --write-schema       # the definition first, then the generated files
 .venv/bin/python kit/tools/build_docs.py --definitions        # every definition's parts from data/ (after editing a camera file), no runs
-.venv/bin/python kit/tools/proof_viewer.py --open            # the proof viewer: each value with the frames that proved it
-.venv/bin/python kit/tools/proof_viewer.py --pack [--png]     # the same, with a copy of its frames, to open on another computer
 ```
 
-The proof viewer is built from your camera's runs, at `runs/<model>_fw<fw>/_viewer/index.html`, and is never part of
-a submission: it shows the camera's own screens, so keep it, packed or not, out of every repository. The notes at the
-top of `kit/tools/proof_viewer.py` say the rest.
+## The proof viewer
+
+A local page that shows each setting beside the camera's own screens that proved it. It is built from your camera's
+runs, at `runs/<model>_fw<fw>/_viewer/index.html`; where the kit has not run on the camera, the command writes nothing
+and says why (exit status 3).
+
+```sh
+.venv/bin/python kit/tools/proof_viewer.py --open                     # build the page and open it in the browser
+.venv/bin/python kit/tools/proof_viewer.py --open --values FILE.DAT   # with another download's values (default: the newest session start file)
+.venv/bin/python kit/tools/proof_viewer.py --pack [--png]             # copy its frames beside it: the folder then opens on any computer
+```
+
+On the page:
+
+- **Menu** lays the settings out as the camera's menu does: tabs, groups, rows. The buttons above them keep the
+  proved settings, the unproved ones or those with pictures, and the search box finds a setting, group or value.
+- Choose a row for its values, each marked "✓ proved" where a proof checked it. Click a value marked ▣, or "All
+  pictures", for the screens; click a picture to enlarge it (the arrow keys step, Esc closes).
+- **File layout** shows the file's bytes, each record named, and the proved share of the file. "Go to" takes an
+  offset or a record id, "Find" bytes or a setting's name.
+- **Open settings file…** shows another `.DAT` file's values (read in the browser, sent nowhere).
+
+The page shows the camera's own screens, so it is never part of a submission: keep it, packed or not, out of every
+repository. The notes at the top of `kit/tools/proof_viewer.py` say the rest.

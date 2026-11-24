@@ -93,7 +93,8 @@ what only a person can do, such as turning a dial. At the end the kit writes you
 Add definition…). Send it back as a pull request ([CONTRIBUTING](CONTRIBUTING.md)) and the next release ships it.
 
 Every value the kit proves is kept with the camera's screens that proved it: `kit/tools/proof_viewer.py --open` shows
-them in the definition viewer's page, on the computer where the kit ran. Below, the a1 II's sample in it:
+them in the definition viewer's page, on the computer where the kit ran
+([how to use it](docs/QUICKSTART.md#the-proof-viewer)). Below, the a1 II's sample in it:
 
 ![The proof viewer's Menu view: the Playback tab, the Playback Target group's rows, and the chosen row's two values, each proved, with the camera's screen that proved the first](docs/images/proof-viewer-menu.png)
 
