@@ -282,6 +282,26 @@ table.egrid { border-collapse: collapse; }
 .egrid tr:nth-child(even) td { background: var(--stripe); }
 .egrid td.now { color: var(--edit); }
 .scrollx { overflow-x: auto; }
+/* column resize grips: a handle at each header cell's right edge, dragged to resize the column */
+.egrid th { position: relative; }
+.egrid .colgrip {
+  position: absolute; top: 0; right: -4px; width: 8px; height: 100%;
+  cursor: col-resize; z-index: 2; user-select: none; touch-action: none;
+}
+.egrid .colgrip:hover, .egrid .colgrip.drag {
+  background: linear-gradient(var(--sep), var(--sep)) center / 2px 100% no-repeat;
+}
+.egrid .colgrip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
+/* exposure grid resize grips (same look, on the grid's column-header cells) */
+.ex-colname { position: relative; }
+.ex-colname .colgrip {
+  position: absolute; top: 0; right: -9px; width: 8px; height: 100%;
+  cursor: col-resize; z-index: 2; user-select: none; touch-action: none;
+}
+.ex-colname .colgrip:hover, .ex-colname .colgrip.drag {
+  background: linear-gradient(var(--sep), var(--sep)) center / 2px 100% no-repeat;
+}
+.ex-colname .colgrip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
 /* the wide tables (Compare, Memories, Picture Profiles and Creative Looks) keep the setting's name in view while
    they scroll sideways; a heading row keeps its words in view */
 :is(.cmp-scroll, .mem-scroll, .fam .scrollx) :is(td, th):first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }

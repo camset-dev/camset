@@ -1928,6 +1928,115 @@ function rowDetail(r) {
   return out;
 }
 
+// --- Resizable table columns ---
+
+/** Make a `<table>`'s columns drag-resizable, replicating the proof viewer's structure-tree grip pattern.
+ *  A grip at each header cell's right edge (except the last resizable column, and any column whose `<th>`
+ *  carries `skipClass`) can be dragged to resize; double-click resets to default; ArrowLeft/ArrowRight
+ *  resize by 1rem (16 px). Widths persist in localStorage under `camset_cw_<key>`. The table gets
+ *  `table-layout: fixed` and a `<colgroup>` of `<col>` elements whose widths the drag updates. */
+function wireTableGrips(table, key, defaults, skipClass) {
+  const ths = [...table.querySelectorAll("thead > tr > th")];
+  const n = ths.length;
+  if (n < 2) return;
+  let stored = null;
+  try { stored = JSON.parse(store.get("cw_" + key) || "null"); } catch {}
+  const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : defaults.slice();
+  while (widths.length < n) widths.push(120);
+  table.style.tableLayout = "fixed";
+  const cg = el("colgroup");
+  const cols = [];
+  for (let i = 0; i < n; i++) { const c = el("col", { style: { width: widths[i] + "px" } }); cols.push(c); cg.append(c); }
+  table.prepend(cg);
+  // the last th that is not a skipClass column gets no grip (nothing to its right to resize)
+  let lastGrip = n - 1;
+  if (skipClass) while (lastGrip >= 0 && ths[lastGrip].classList.contains(skipClass)) lastGrip--;
+  for (let i = 0; i < n; i++) {
+    if (skipClass && ths[i].classList.contains(skipClass)) continue;
+    if (i === lastGrip) continue;
+    const grip = el("span", { class: "colgrip", role: "separator", tabindex: "0",
+      "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
+    ths[i].append(grip);
+  }
+  const save = () => store.set("cw_" + key, JSON.stringify(widths));
+  table.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !table.contains(grip)) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
+    grip.classList.add("drag");
+    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); cols[i].style.width = widths[i] + "px"; };
+    const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
+    grip.addEventListener("pointermove", onMove);
+    grip.addEventListener("pointerup", onUp, { once: true });
+    grip.addEventListener("pointercancel", onUp, { once: true });
+  });
+  table.addEventListener("dblclick", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !table.contains(grip)) return;
+    const i = +grip.dataset.col;
+    widths[i] = defaults[i] || 120; cols[i].style.width = widths[i] + "px"; save();
+  });
+  // a grip's click must not reach a header button beneath it (the compare matrix's column menu)
+  table.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".colgrip")) e.stopPropagation(); }, true);
+  table.addEventListener("keydown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !table.contains(grip)) return;
+    const step = 16; let delta = 0;
+    if (e.key === "ArrowLeft") delta = -step; else if (e.key === "ArrowRight") delta = step; else return;
+    e.preventDefault();
+    const i = +grip.dataset.col;
+    widths[i] = Math.max(36, widths[i] + delta); cols[i].style.width = widths[i] + "px"; save();
+  });
+}
+
+/** Same mechanism for a CSS-grid container (the Exposure page): each data column's width is a CSS variable,
+ *  the first (label) column stays `max-content`, and grips sit in the column-header cells (`.ex-colname`). */
+function wireGridGrips(grid, key, defaultW) {
+  const headers = [...grid.querySelectorAll(".ex-colname")];
+  const n = headers.length;
+  if (!n) return;
+  let stored = null;
+  try { stored = JSON.parse(store.get("cw_" + key) || "null"); } catch {}
+  const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : Array(n).fill(defaultW || 240);
+  const apply = () => { grid.style.gridTemplateColumns = `max-content ${widths.map((w) => w + "px").join(" ")}`; };
+  apply();
+  headers.forEach((h, i) => {
+    const grip = el("span", { class: "colgrip", role: "separator", tabindex: "0",
+      "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
+    h.append(grip);
+  });
+  const save = () => store.set("cw_" + key, JSON.stringify(widths));
+  grid.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !grid.contains(grip)) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
+    grip.classList.add("drag");
+    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); apply(); };
+    const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
+    grip.addEventListener("pointermove", onMove);
+    grip.addEventListener("pointerup", onUp, { once: true });
+    grip.addEventListener("pointercancel", onUp, { once: true });
+  });
+  grid.addEventListener("dblclick", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !grid.contains(grip)) return;
+    widths[+grip.dataset.col] = defaultW || 240; apply(); save();
+  });
+  grid.addEventListener("keydown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !grid.contains(grip)) return;
+    const step = 16; let delta = 0;
+    if (e.key === "ArrowLeft") delta = -step; else if (e.key === "ArrowRight") delta = step; else return;
+    e.preventDefault();
+    const i = +grip.dataset.col;
+    widths[i] = Math.max(36, widths[i] + delta); apply(); save();
+  });
+}
+
 /** A family (Picture Profiles, Creative Looks) as the window's table: a row per parameter, a column per profile, its
  *  cells made when the group is first opened. */
 function drawFamily(g, open, allOpen) {
@@ -1942,10 +2051,12 @@ function drawFamily(g, open, allOpen) {
     const now = d._group;
     const byKey = new Map(now.rows.map((r) => [r.key, r]));
     const lines = now.params.map((p, i) => [p, now.cells[i].map((k) => (k && byKey.get(k)) || null)]).filter(([, cells]) => cells.some(Boolean));
+    const famTable = el("table", { class: "egrid" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Parameter"), ...now.profiles.map((p) => el("th", {}, p)))),
+      el("tbody", {}, ...lines.map(([name, cells]) => el("tr", {}, el("td", {}, name), ...cells.map(familyCell)))));
+    wireTableGrips(famTable, "family", [200, ...now.profiles.map(() => 200)]);
     body.append(el("div", { class: "small weak" }, now.note),
-      el("div", { class: "scrollx" }, el("table", { class: "egrid" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Parameter"), ...now.profiles.map((p) => el("th", {}, p)))),
-        el("tbody", {}, ...lines.map(([name, cells]) => el("tr", {}, el("td", {}, name), ...cells.map(familyCell)))))));
+      el("div", { class: "scrollx" }, famTable));
   };
   if (d.open) fill();
   d.addEventListener("toggle", () => {
@@ -2062,11 +2173,13 @@ const sameNumber = (t) => String(t ?? "").replace(/^([+-]?\d+(?:\.\d+)?)\s*\[\1\
 function drawChanges(list) {
   const head = el("div", { class: "head" }, el("h1", {}, "All edits"));
   if (!list.length) return [head, el("p", {}, "No edits yet.")];
-  return [head, el("div", { class: "scrollx" }, el("table", { class: "egrid" },
+  const t = el("table", { class: "egrid" },
     el("thead", {}, el("tr", {}, el("th", {}, "Where"), el("th", {}, "Setting"), el("th", {}, "Was"), el("th", {}, "Now"), el("th", {}, ""))),
     el("tbody", {}, ...list.map((c) => el("tr", {},
       el("td", {}, c.where), el("td", {}, c.name), el("td", {}, sameNumber(c.was)), el("td", { class: "now" }, sameNumber(c.now)),
-      el("td", {}, el("button", { class: "small", title: c.revert_words || undefined, onclick: () => (c.key ? act("revert", { target: c.section, key: c.key }) : act("revert_record", { section: c.section, id: c.id })) }, "Revert")))))))];
+      el("td", {}, el("button", { class: "small", title: c.revert_words || undefined, onclick: () => (c.key ? act("revert", { target: c.section, key: c.key }) : act("revert_record", { section: c.section, id: c.id })) }, "Revert"))))));
+  wireTableGrips(t, "edits", [160, 200, 120, 120, 80]);
+  return [head, el("div", { class: "scrollx" }, t)];
 }
 
 // --- Memories ---
@@ -2184,9 +2297,11 @@ function drawMemories(j) {
     }
     head._show();
   }
-  kids.push(el("div", { class: "scrollx mem-scroll" }, el("table", { class: "egrid mem" },
+  const memTable = el("table", { class: "egrid mem" },
     el("thead", {}, el("tr", {}, el("th", {}, "Setting"), el("th", {}, "Live"), ...j.cols.map(([, n]) => el("th", {}, n)))),
-    body)));
+    body);
+  wireTableGrips(memTable, "memories", [200, 120, ...j.cols.map(() => 160)]);
+  kids.push(el("div", { class: "scrollx mem-scroll" }, memTable));
   return kids;
 }
 
@@ -2257,7 +2372,7 @@ async function exShowInMenu(s) {
  *  then what decides each side. On a phone the columns stack, each cell named. */
 function drawExposure(j) {
   const n = j.columns.length;
-  const grid = el("div", { class: "ex-grid", style: { "grid-template-columns": `max-content repeat(${n}, minmax(15rem, 17.9rem))` } });
+  const grid = el("div", { class: "ex-grid" });
   const at = (row, col) => ({ "grid-row": String(row), "grid-column": String(col) });
   const rowNames = ["", "Exposure mode", ...j.sides.map(([, name]) => name), "Exposure comp.", "Exposes for"];
   const range = (side) => { const sc = j.scales[side]; return sc ? `${sc.lo_label} to ${sc.hi_label}` : ""; };
@@ -2311,6 +2426,7 @@ function drawExposure(j) {
     det._side = d.side;
     return det;
   });
+  wireGridGrips(grid, "exposure", 240);
   return [el("div", { class: "head" }, el("h1", {}, j.title)),
     el("p", { class: "small weak" }, j.intro),
     el("div", { class: "scrollx ex-wrap" }, grid),
@@ -2485,9 +2601,10 @@ function drawUnmapped(j) {
       // what "unmapped" means, in the editor's own words (`UNMAPPED_PAGE_WORDS`), as the window says it
       el("span", { class: "um-warn" }, j.about)),
     el("hr"),
-    el("div", { class: "scrollx" }, el("table", { class: "egrid" },
+    (() => { const t = el("table", { class: "egrid" },
       el("thead", {}, el("tr", {}, el("th", {}, "Record"), el("th", {}, "Shape"), el("th", {}, "Value"))),
-      el("tbody", {}, ...j.rows.map((r) => el("tr", {}, el("td", { class: "mono" }, r.hex), el("td", {}, r.shape), el("td", {}, value(r))))))),
+      el("tbody", {}, ...j.rows.map((r) => el("tr", {}, el("td", { class: "mono" }, r.hex), el("td", {}, r.shape), el("td", {}, value(r))))));
+      wireTableGrips(t, "unmapped", [120, 120, 200]); return el("div", { class: "scrollx" }, t); })(),
   ];
 }
 
@@ -2518,9 +2635,11 @@ function drawRecords(j) {
       open && r.bytes ? el("td", {}, el("pre", { class: "rm-dump" }, r.bytes.dump)) : el("td", {}, r.value),
       el("td", { title: r.raw_full }, r.raw));
   };
-  return [head, el("hr"), el("div", { class: "scrollx" }, el("table", { class: "egrid rm" },
+  const rmTable = el("table", { class: "egrid rm" },
     el("thead", {}, el("tr", {}, ...["Offset", "Record", "Shape", "Setting", "Value", "Raw"].map((h) => el("th", {}, h)))),
-    el("tbody", {}, ...j.rows.map(row))))];
+    el("tbody", {}, ...j.rows.map(row)));
+  wireTableGrips(rmTable, "records", [80, 100, 100, 200, 160, 160]);
+  return [head, el("hr"), el("div", { class: "scrollx" }, rmTable)];
 }
 
 // --- Compare ---
@@ -2875,6 +2994,11 @@ function cmpTable(j) {
     body.push(cmpRow(j, r, i));
   });
   const table = el("table", { class: "egrid cmp" }, el("thead", {}, head), el("tbody", {}, ...body));
+  // build defaults matching the header's th count: Setting, optional 3-way, then gap+col pairs
+  const cmpDefaults = [200];
+  if (j.three) cmpDefaults.push(80);
+  cols.forEach((_, i) => { if (i > 0) cmpDefaults.push(32); cmpDefaults.push(180); });
+  wireTableGrips(table, "cmp_matrix", cmpDefaults, "cmp-gap");
   const fold = (e) => {
     const k = e.target.closest("[data-fold]");
     if (!k) return false;
@@ -3384,7 +3508,9 @@ function drawCompareRecords() {
           el("span", { class: "cmp-mono", title: long ? c.text : null }, long ? chars.slice(0, 28).join("") + "…" : c.text));
       }));
   });
-  return [...out, el("div", { class: "cmp-scroll" }, el("table", { class: "egrid cmp" }, el("thead", {}, head), el("tbody", {}, ...rows)))];
+  const cmpRecTable = el("table", { class: "egrid cmp" }, el("thead", {}, head), el("tbody", {}, ...rows));
+  wireTableGrips(cmpRecTable, "cmp_records", [80, 100, 100, 200, ...j.cols.map(() => 140)]);
+  return [...out, el("div", { class: "cmp-scroll" }, cmpRecTable)];
 }
 
 /** A setting of the record map opened in Edit mode, in the baseline column's set, as the window opens it: where the
@@ -3872,11 +3998,12 @@ function settingsDefinitions() {
         deskButton("Add definition…", "A file on the editor's computer: added in the desktop app"),
         el("button", { onclick: () => act("reload_schemas") }, "Reload")),
       el("div", { class: "mono" }, `Yours: ${p.definitions_dir || ""}`),
-      el("div", { class: "scrollx" }, el("table", { class: "egrid" },
+      (() => { const t = el("table", { class: "egrid" },
         el("thead", {}, el("tr", {}, ...["Model", "Firmware", "Settings", "File"].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...(s.schemas || []).map((d) => el("tr", { class: d.active ? "ok" : "" },
           el("td", {}, d.model), el("td", {}, d.firmwares), el("td", {}, String(d.settings)),
-          el("td", { title: d.active ? "in use for the opened file" : undefined }, d.src)))))),
+          el("td", { title: d.active ? "in use for the opened file" : undefined }, d.src)))));
+        wireTableGrips(t, "definitions", [160, 100, 80, 200]); return el("div", { class: "scrollx" }, t); })(),
       // the camera's own help text in use, by its file name, as the window's; and a help file of a definition's name
       // that is another camera's (or not a help file): not used, and why
       s.help_src ? el("div", { class: "small weak" }, `The camera's own help text: ${s.help_src}`) : null,
@@ -3941,14 +4068,15 @@ function cameraCards(where) {
   cards.push(setCard("Known cameras", ...(!c.known.length
     ? [el("div", { class: "small weak" }, "None yet. The editor remembers a camera when you pick it after a search, or when it connects to it.")]
     : [el("div", { class: "small weak" }, "Give each camera a name of your own. Each camera's user name and password are kept separately, under its MAC address."),
-      el("div", { class: "scrollx" }, el("table", { class: "egrid conn-table" },
+      (() => { const t = el("table", { class: "egrid conn-table" },
         el("thead", {}, el("tr", {}, ...["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...c.known.map((k) => el("tr", {},
           el("td", {}, nameField(k.name, false, (name) => act("camera_name", { known: k.index, name }))),
           el("td", {}, k.model), el("td", {}, idCell(k.serial, c.learned)), el("td", {}, idCell(k.mac, c.learned)),
           el("td", {}, k.link), el("td", {}, k.last_seen),
           el("td", {}, el("button", { class: "small", title: "Take this camera off the list. Its user name and password, and the trust in it, stay on the editor's computer until Forget in the desktop app",
-            onclick: () => act("camera_forget", { index: k.index }) }, "Forget")))))))])));
+            onclick: () => act("camera_forget", { index: k.index }) }, "Forget"))))));
+        wireTableGrips(t, "known_cameras", [160, 120, 120, 140, 120, 100, 80]); return el("div", { class: "scrollx" }, t); })()])));
 
   if (net) {
     // the page picks among the addresses the editor has met a camera at; a new one is typed in the desktop app, or
@@ -4022,7 +4150,7 @@ function foundTable(c, found) {
   const head = [[""], ["Model"], ["Link"], ["Your name", "Your own name for this camera; the editor names it so wherever it names the camera"],
     ["Serial", "The body's serial number: a USB camera sends it, a network camera tells it when the editor first connects"],
     ["MAC address", "The camera's network card: the search sends it, or for a camera answered at its address, this computer's network table. Each camera's user name and password are kept under it"]];
-  return el("div", { class: "scrollx" }, el("table", { class: "egrid conn-table conn-found" },
+  const t = el("table", { class: "egrid conn-table conn-found" },
     el("thead", {}, el("tr", {}, ...head.map(([h, t]) => el("th", { title: t }, h)))),
     el("tbody", {}, ...found.map((d) => el("tr", {},
       el("td", {}, el("button", { onclick: () => act("camera_use", { index: d.index }) }, "Use this one")),
@@ -4030,7 +4158,9 @@ function foundTable(c, found) {
       el("td", { title: d.link_hover }, d.link, d.link_note ? el("div", { class: "small weak" }, d.link_note) : null),
       el("td", {}, nameField(d.name, !d.can_name, (name) => act("camera_name", { found: d.index, name }))),
       el("td", {}, idCell(d.serial, d.serial_why)),
-      el("td", {}, idCell(d.mac, d.mac_why)))))));
+      el("td", {}, idCell(d.mac, d.mac_why))))));
+  wireTableGrips(t, "found_cameras", [120, 120, 160, 160, 120, 140]);
+  return el("div", { class: "scrollx" }, t);
 }
 
 /** Connect to the camera: the camera cards and a button that connects and reads. */
@@ -4102,13 +4232,15 @@ function drawHistory() {
   if (!s.file) body = [el("p", {}, "No file open.")];
   else if (!s.history) body = [el("p", {}, "No edits yet in this session.")];
   else if (h) {
+    const histTable = el("table", { class: "egrid" },
+      el("thead", {}, el("tr", {}, ...["#", "Setting", "Before", "After", ""].map((x) => el("th", {}, x)))),
+      el("tbody", {}, ...h.steps.map((x) => el("tr", {},
+        el("td", {}, String(x.step + 1)), el("td", {}, x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
+        el("td", {}, x.revert === false ? null : el("button", { class: "small", title: x.revert_words || "Put this setting back to its value before this edit",
+          onclick: () => act("revert_history", { step: x.step, section: x.section, id: x.id, key: x.key }) }, "Revert"))))));
+    wireTableGrips(histTable, "history", [50, 200, 140, 140, 80]);
     body = [el("p", { class: "small weak" }, "Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list."),
-      el("div", { class: "scrollx" }, el("table", { class: "egrid" },
-        el("thead", {}, el("tr", {}, ...["#", "Setting", "Before", "After", ""].map((x) => el("th", {}, x)))),
-        el("tbody", {}, ...h.steps.map((x) => el("tr", {},
-          el("td", {}, String(x.step + 1)), el("td", {}, x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
-          el("td", {}, x.revert === false ? null : el("button", { class: "small", title: x.revert_words || "Put this setting back to its value before this edit",
-            onclick: () => act("revert_history", { step: x.step, section: x.section, id: x.id, key: x.key }) }, "Revert")))))))];
+      el("div", { class: "scrollx" }, histTable)];
   }
   fillWindow("history", "Edit history", ...body);
 }
