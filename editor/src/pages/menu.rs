@@ -1708,9 +1708,9 @@ pub(crate) mod facts_tests {
         assert_eq!(app.group_lines(&rows), (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect::<Vec<_>>());
         app.view = View::Main;
         app.step_edit(1);
-        assert_eq!(app.item.as_deref(), Some(limit.name.as_str()), "by order: Drive Mode Limit (47) before the choices (2000)");
-        assert!(at(&app.search_hits(), &speed.name) > at(&app.search_hits(), "Drive Mode Limit: Continuous Shooting: Hi"));
-        assert!(in_compare(&app, &speed.name) > in_compare(&app, "Drive Mode Limit: Continuous Shooting: Hi"));
+        assert_eq!(app.item.as_deref(), Some(speed.name.as_str()), "by order: the camera numbering puts Drive Mode's choices before Drive Mode Limit, flat as on the camera");
+        assert!(at(&app.search_hits(), &speed.name) < at(&app.search_hits(), "Drive Mode Limit: Continuous Shooting: Hi"));
+        assert!(in_compare(&app, &speed.name) < in_compare(&app, "Drive Mode Limit: Continuous Shooting: Hi"));
         // drawn both ways, the detail panel with Drive Mode's choice, a folded row and the named twin too
         let ctx = egui::Context::default();
         let mut frame = eframe::Frame::_new_kittest();
@@ -1871,7 +1871,7 @@ pub(crate) mod facts_tests {
         app.step_edit(1);
         assert_eq!(app.group.as_deref(), Some("Recall Custom hold 1"));
         let rank = app.menu_at();
-        assert!(rank(&hold) > rank(&drive), "by order");
+        assert!(rank(&hold) < rank(&drive), "by order: the camera numbering puts Recall Custom hold before Shooting Mode's Drive Mode");
         let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
         app.set_flat_list(false);
         assert_eq!(app.group.as_deref(), Some("Shooting Mode"));

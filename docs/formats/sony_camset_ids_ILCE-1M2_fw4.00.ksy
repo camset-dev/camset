@@ -1964,7 +1964,7 @@ enums:
         on the camera.
     0x0c31:
       id: af_on_registered_array
-      doc: 'AF On: registered [Shooting > Recall Custom hold 3]. live settings; 3 of 3 settings on it proved on
+      doc: 'AF On: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on
         the camera.'
     0x0c35:
       id: af_on_array

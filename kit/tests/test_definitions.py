@@ -1163,7 +1163,8 @@ def test_a_notes_evidence_is_apart_from_what_it_says():
             assert "runs/" not in note and S.split_evidence(note) == (note, ""), (p.name, note)
             if evidence:
                 assert list(item)[list(item).index("note") + 1] == "note_evidence", item.get("key")
-    one = json.loads(json.dumps(next(s for s in DOC["settings"] if "runs/" in s.get("note_evidence", ""))))
+    one = json.loads(json.dumps(next(s for s in DOC["settings"]
+                                     if " with it on HEIF; the switch writes HEIF 4 here from JPEG." in s.get("note", ""))))
     whole = dict(one, note=one["note"].replace(" with it on HEIF; the switch writes HEIF 4 here from JPEG.",
                                                " with it on HEIF; the switch writes HEIF 4 here from JPEG (runs/kit2_x, 2026-11-09)."))
     assert whole["note"] != one["note"]

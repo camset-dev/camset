@@ -427,22 +427,64 @@ def with_menu(doc: dict) -> dict:
     return doc
 
 
-def family_order(doc: dict) -> None:
-    """A family page's settings sorted in the editor's Flat list with the row whose page their group is ("Picture
-    Profile PP2" with Color/Tone's Picture Profile row, the menu array's order of it), not on a base-level number
-    after every camera group of the tab: the top row their proofs went through is that row, placed or not (a column
-    the row never offers, PP7-PP9 on the a1 II, is a page of it all the same)."""
+def camera_order(doc: dict) -> None:
+    """Every setting's `order` derived anew from the camera's layout, and the settings[] array sorted by it (stable),
+    so the definition's numbering and the array's own order both read as the camera's menus do, on every face the
+    editor orders a list by (the flat list's group keys and its rows, the Search and Compare fallback, the entry for
+    what the menus do not hold): the camera rows themselves (`row_at`, camkit.placement) this follows, never reshapes.
+
+    A setting the definition places on a row of a tab it lists takes that row's rank: the distinct (tab, row_at)
+    places numbered from 1 in the layout's order (the tab as doc["tabs"] lists the tabs, the row as row_at numbers
+    it, the merged all-modes numbering of camkit.placement.merge_tops and the Help Guide's list), so the records of
+    one camera row share one rank and a row no menu[] entry numbers (a page's own rows, a Movie-only row like Auto
+    Slow Shutter) ranks where the camera has it, never on a fallback after the numbered ones. A family's settings
+    (camera.families' prefixes) all take the rank of the row whose page their group is - the family_order rule ("Pic-
+    ture Profile PP2" with Color/Tone's Picture Profile row: the top row their proofs went through, placed or not, a
+    column the row never offers, PP7-PP9 on the a1 II, a page of it all the same), in the derived numbering - so the
+    family's table sits inside that row's block and every column of the family shares one number, the tie
+    camkit.placement.settings' columns keep their order by. A setting the layout numbers not (no row, or a row of a
+    tab doc["tabs"] does not list, My Menu's) stays after every numbered row, in the relative order its `order` had,
+    which the off-menu entry and the memories' own lists read; the writer derives the numbers on every write, from
+    the public definition alone, so two runs give the same ones and the numbers mean nothing but their sequence."""
+    settings = doc.get("settings") or []
+    tabs = {t: i for i, t in enumerate(doc.get("tabs") or [])}
+
+    def cam_key(s: dict) -> tuple | None:
+        """A setting's place in the camera's layout: its tab's place, then its row_at; None where the layout numbers
+        it not (no row, or a row of a tab the definition does not list)."""
+        if menu_rows.placed(s):
+            t = tabs.get(menu_rows.camera_tab(s))
+            if t is not None:
+                return (t, tuple(s["row_at"]))
+        return None
+
+    keys = [cam_key(s) for s in settings]
+    ranks = {k: n for n, k in enumerate(sorted({k for k in keys if k is not None}), 1)}
+    tops = {}                                  # (tab, norm(a row's first label)): that row's rank, the least
+    for s, k in zip(settings, keys, strict=True):
+        if k is not None:
+            at = (menu_rows.camera_tab(s), menu_rows.norm(s["row"][0]))
+            tops[at] = min(tops.get(at, ranks[k]), ranks[k])
     fams = [f["prefix"] for f in (doc.get("camera") or {}).get("families", []) if f.get("prefix")]
-    if not fams:
-        return
-    for s in doc["settings"]:
-        p = next((f for f in fams if (s.get("group") or "").startswith(f)), None)
-        if not p:
-            continue
+
+    def family_rank(s: dict, p: str) -> int | None:
+        """The rank of the row whose page a family setting's group is (the family_order row, in the derived
+        numbering); None where the menu list names no row of it, or no placed setting's row bears it."""
         row = max((m for m in doc.get("menu") or [] if m["tab"] == s.get("tab") and m["label"] != p
                    and p.startswith(m["label"])), key=lambda m: len(m["label"]), default=None)
-        if row:
-            s["order"] = row["order"]
+        return tops.get((row["tab"], menu_rows.norm(row["label"]))) if row else None
+
+    fam = {}                                   # a family setting's index: its family row's rank (None: no row)
+    for i, s in enumerate(settings):
+        p = next((f for f in fams if (s.get("group") or "").startswith(f)), None)
+        if p:
+            fam[i] = family_rank(s, p)
+    tail = {o: len(ranks) + n for n, o in enumerate(sorted(
+        {s.get("order", 0) for i, s in enumerate(settings) if keys[i] is None and fam.get(i) is None}), 1)}
+    for i, s in enumerate(settings):
+        s["order"] = fam[i] if fam.get(i) is not None else \
+            ranks[keys[i]] if keys[i] is not None else tail[s.get("order", 0)]
+    doc["settings"] = sorted(settings, key=lambda s: s["order"])   # stable: a rank's records keep their array order
 
 
 def linked_refusal(doc: dict) -> str | None:
@@ -682,7 +724,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     doc["settings"] = [with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand)
                        for s in doc["settings"]]
     with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
-    family_order(doc)
+    camera_order(doc)                               # each setting's `order` from the camera's layout, the array sorted by it
     say_lost_menus(lost_menus(was, doc))          # a write refuses it unless told the count (lost_refusal)
     why = linked_refusal(doc)
     if why:
