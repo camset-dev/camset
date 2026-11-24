@@ -433,6 +433,16 @@ def test_a_name_published_as_part_of_the_line_drawn_is_named_by_a_reading_that_h
     assert la.within("Zqx Hi Lo", ["Lo", "Hi"]) is None and la.held("Hi", "Zqx Bracket: Hi") == 2
 
 
+def test_a_single_segment_of_a_slash_compound_is_not_held():
+    """As pass2_report.contained denies it: "Off" (or "Auto") is only a segment of the camera's "Auto/Off", not held;
+    the whole compound, a colon compound and a digit's slash stay held."""
+    import label_audit as la
+    assert la.held("Off", "Auto/Off") == 0 and la.held("Auto", "Auto/Off") == 0
+    assert la.held("Auto/Off", "Auto/Off") == 2
+    assert la.held("Hi", "Cont. Shooting: Hi") == 2 and la.held("20", "20 images/s") == 2
+    assert la.within("Auto/Off", ["Off", "On"]) is None
+
+
 def test_a_name_whose_proof_line_carries_the_rows_older_name_is_found(own_runs, tmp_path, monkeypatch, capsys):
     """A row the camera's hand tables rename (ROW_NAMES, camkit.row_names: an icon's letters the records read into its
     label): the report, made after the renaming, names it as the camera draws it, its proof lines keep the older name,

@@ -454,6 +454,12 @@ impl App {
                                     });
                                 });
 
+                                Self::settings_card(ui, "Menu", |ui| {
+                                    if ui.checkbox(&mut self.prefs.show_no_record, "Show rows the file does not hold").on_hover_text("The camera's menu rows a settings file does not store, shown in camera order and marked Camera only").changed() {
+                                        changed = true;
+                                    }
+                                });
+
                             }
 
                             SettingsTab::Camera => {

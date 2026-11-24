@@ -453,9 +453,12 @@ def local_readers(cfgs: list, names: list) -> tuple:
 def held(name, text) -> int:
     """How a name is held in a reading, as kit/pass2_report.py's contained() weighs a label held in another (kept():
     without case, spaces or OCR look-alikes, a point between digits kept): 2 as a whole word, 1 anywhere (three
-    characters or more), 0 not."""
+    characters or more), 0 not. A name that is only one segment of a slash compound in the reading ("Off" of
+    "Auto/Off") is not held, as contained() denies it (pass2_report.only_a_segment)."""
     k = p2.kept(name)
     if not k or k not in p2.kept(text):
+        return 0
+    if p2.only_a_segment(name, text):
         return 0
     if re.search(r"(?<![A-Za-z0-9])" + re.escape(str(name).strip()) + r"(?![A-Za-z0-9])", str(text), re.I):
         return 2
