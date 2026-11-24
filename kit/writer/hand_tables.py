@@ -11,7 +11,9 @@ offer (NOT_OFFERED), the copies the camera keeps (COPIES) and the switches that 
 record cannot be proved (UNPROVED), the rows the records name otherwise than the camera draws them (ROW_NAMES,
 which camkit.row_names reads for every comparison of a row's name), the camera's menus by shooting mode (MENUS) and
 the rows given by hand (HAND_PLACES: a record a row's own function writes, a row the walk can never read, seen on the
-camera) and what a row's icon means where two rows of one label stand side by side (ROW_ICONS), which writer/fromdata.py
+camera) and what a row's icon means where two rows of one label stand side by side (ROW_ICONS) and the two-pane
+screens (SCREEN_PANES: a master record whose option_tree is the camera's left rail, and the pane labels of the
+members proved off it), which writer/fromdata.py
 reads, and the label fixes and proof-row rules the writer applies. The file holds what the camera is, the same for every owner of that model
 and firmware, and is written and edited by hand. How, when and in which run each hand fact was proved is the mapping's
 evidence, kept in the private overlay (private/evidence/<model>_fw<fw>.hand.json) and put back into the tables by
@@ -59,14 +61,15 @@ TABLES = {
     "NOT_OFFERED": "not_offered", "VIDEO_SYSTEM_VALUES": "entries", "COPIES": "lists", "COPY_MODES": "tuple", "COPY_MODES_UNKNOWN": "frozenset",
     "KEEPS_APART": "keeps_apart", "LIMIT_PAIRS": "limit_pairs",
     "UNPROVED": "unproved", "CONTEXT_WORDS": "context_words", "ORIENTED": "pattern", "ROW_NAMES": "row_names",
-    "MENUS": "menus", "HAND_PLACES": "hand_places", "ROW_ICONS": "row_icons",
+    "MENUS": "menus", "HAND_PLACES": "hand_places", "ROW_ICONS": "row_icons", "SCREEN_PANES": "screen_panes",
 }
 OWN_KEYS = ("$schema", "_comment", "camera")
 EMPTY = {"entries": dict, "new_records": dict, "new_like": dict, "words": dict, "lists": dict, "context_words": dict,
          "my_menu_empty": dict, "set": set, "frozenset": frozenset, "record_ids": dict, "values": list, "steps": dict,
          "rows": dict, "text": lambda: None, "not_offered": list, "tuple": tuple, "unproved": dict,
          "pattern": lambda: None, "picker_lists": dict, "keeps_apart": dict, "limit_pairs": dict,
-         "frame_travel": dict, "row_names": dict, "menus": list, "hand_places": dict, "row_icons": dict}
+         "frame_travel": dict, "row_names": dict, "menus": list, "hand_places": dict, "row_icons": dict,
+         "screen_panes": dict}
 REF = "#/FILTER_FLAGS/"         # the one $ref a file may hold: a NEW_RECORDS entry that is FILTER_FLAGS' own
 PLACED_KEY = re.compile(r"(global|set):0x[0-9a-f]{4}(\[\d+\]|@\d+)?")          # a setting's key (HAND_PLACES)
 ICON_WORDS = r"[A-Za-z][A-Za-z&-]*( [A-Za-z][A-Za-z&-]*)?"          # what a row's icon means, in words (ROW_ICONS)
@@ -626,6 +629,22 @@ def _shaped(name: str, kind: str, raw):
             extra = sorted(set(e) - {"row"})
             if extra:
                 raise _Shape(f"{k!r} holds {', '.join(map(repr, extra))}, which a hand place does not have")
+        return raw
+    if kind == "screen_panes":
+        # a two-pane screen of the camera, by its master record's key (the left rail is the master's own option_tree's
+        # top level): each entry the pane labels of the members proved off the rail, by their keys; a member proved
+        # through a rail entry takes its pane from the evidence path's own grammar ("Focus Area / Spot"), which
+        # writer/fromdata.py reads. An empty entry declares the screen with every pane from the grammar. Which rail
+        # entry a pane label is holds the writer (the master's option_tree is no hand table's); why a member is in
+        # that pane is evidence, kept in the private hand evidence (writer/hand_evidence.py)
+        for k, e in _need(raw, dict, "the table").items():
+            if not PLACED_KEY.fullmatch(k):
+                raise _Shape(f"{k!r} is not a setting's key (\"global:0x....\", \"set:0x....\", with [n] or @n)")
+            for mk, lab in _need(e, dict, repr(k)).items():
+                if not PLACED_KEY.fullmatch(mk):
+                    raise _Shape(f"{k!r} holds {mk!r}, which is not a setting's key")
+                if not _need(lab, str, f"{k!r}'s {mk!r}").strip():
+                    raise _Shape(f"{k!r}'s {mk!r} is empty: a pane is a rail entry's label")
         return raw
     if kind == "row_icons":
         # what the icon before a row's label means, by the row's path (its tab, its top row's group, then the labels

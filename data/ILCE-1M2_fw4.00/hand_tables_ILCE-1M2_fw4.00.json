@@ -4978,5 +4978,21 @@
     "Setup > Operation Customize > Fn Menu Settings#1": "Playback",
     "Shooting > Media > Rec. Media Settings > Recording Media": "Still",
     "Shooting > Media > Rec. Media Settings > Recording Media#1": "Movie"
+  },
+  "SCREEN_PANES": {
+    "global:0x0f46": {
+      "set:0x019a": "Zone",
+      "set:0x0f0b": "Zone",
+      "set:0x0f0d": "Zone",
+      "set:0x0f2c": "Zone",
+      "set:0x0f2e": "Zone",
+      "set:0x0f30": "Zone",
+      "set:0x0f32": "Zone",
+      "set:0x0f34": "Zone",
+      "set:0x0f36": "Zone",
+      "set:0x0f38": "Zone",
+      "set:0x0f3a": "Zone",
+      "set:0x0f3c": "Zone"
+    }
   }
 }

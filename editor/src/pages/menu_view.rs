@@ -5,6 +5,15 @@ use crate::*;
 /// How far a submenu's rows are indented under the row that opens it, per level, in the "As on the camera" layout.
 const ROW_INDENT: f32 = 14.0;
 
+/// One entry of the items column: a line of the group's layout (`lines[li]`), or a part of a screen's split view
+/// (`Line::Screen`): a rail entry's label with the pane's rows under it, and the head of the also-kept section.
+enum Item {
+    Line(usize),
+    Pane(String, usize),
+    Member(usize, usize),
+    Also(usize, usize, Vec<String>),
+}
+
 impl App {
     /// A small count of edits in a pill, like the badges on the camera's menu tabs: the edit's orange.
     pub(crate) fn badge(ui: &mut egui::Ui, text: String, hover: &str) {
@@ -291,6 +300,52 @@ impl App {
         }
     }
 
+    /// What names a screen's row for folding (its master's labels and places, `menu_rows::fold_id`), and its
+    /// also-kept section (that id and the section's words). The section is the one inversion of `folded`: it is
+    /// OPEN while `folded` holds its key, so it is folded by default.
+    fn screen_id(s: &Setting) -> Vec<String> {
+        let labels: Vec<String> = s.row_mode.iter().chain(s.row.iter()).cloned().collect();
+        menu_rows::fold_id(&labels, &s.row_at)
+    }
+
+    fn also_id(s: &Setting) -> Vec<String> {
+        let mut id = Self::screen_id(s);
+        id.push(menu_rows::ALSO_KEPT.to_string());
+        id
+    }
+
+    /// What the items column draws: the group's lines a fold leaves shown, and under each screen's line its rail
+    /// entries' labels with their panes' rows (`menu_rows::screen_panes`), then its also-kept section's head
+    /// (`menu_rows::also_kept`) and, while it is open, its rows too.
+    fn screen_items(&self, lines: &[Line], hidden: &[bool], rows: &[Vec<Setting>], tab: &str, group: &str) -> Vec<Item> {
+        let mut out = Vec::new();
+        for (li, l) in lines.iter().enumerate() {
+            if hidden[li] {
+                continue;
+            }
+            out.push(Item::Line(li));
+            let Line::Screen { index, depth } = l else { continue };
+            let s = &rows[*index][0];
+            for pane in menu_rows::screen_panes(s, rows) {
+                if pane.rows.is_empty() {
+                    continue;
+                }
+                out.push(Item::Pane(pane.label, depth + 1));
+                out.extend(pane.rows.into_iter().map(|i| Item::Member(i, depth + 1)));
+            }
+            let also = menu_rows::also_kept(s, rows);
+            if !also.is_empty() {
+                let id = Self::also_id(s);
+                let open = self.folded.contains(&Self::fold_key(tab, group, &id));
+                out.push(Item::Also(also.len(), depth + 1, id));
+                if open {
+                    out.extend(also.into_iter().map(|i| Item::Member(i, depth + 1)));
+                }
+            }
+        }
+        out
+    }
+
     /// The camera-menu layout: groups of the tab | items of the group | the selected item.
     pub(crate) fn menu_view(&mut self, ui: &mut egui::Ui, tab: &str) -> Vec<Action> {
         let mut actions = Vec::new();
@@ -319,51 +374,75 @@ impl App {
             }
             match Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref()) {
                 None => {
-                    let hidden = menu_rows::hidden(&lines, |p| self.folded.contains(&fold_key(p)));
+                    let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&fold_key(p)));
                     // a row of the camera's menu chosen by the keys stays the choice while it is shown
                     let head_shown = self.item_head.as_ref().is_some_and(|p| lines.iter().zip(&hidden).any(|(l, h)| !h && matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *p)));
                     if !head_shown {
-                        // the first row a fold leaves shown, or where every row is under a folded one, the first heading
-                        let first = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Row { index, .. } if !h => Some(&rows[*index][0]), _ => None });
+                        // the first row a fold leaves shown (a screen's line is its master's row), or where every row is under a folded one, the first heading
+                        let first = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some(&rows[*index][0]), _ => None });
                         self.select(None, self.group.clone(), first.map(|s| (s.name.as_str(), s.key.as_str())));
                         if first.is_none() {
                             self.item_head = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Heading { path, at, .. } if !h => Some(menu_rows::fold_id(path, at)), _ => None });
                         }
                     }
                 }
-                // a jump to a row a folded row of the camera hides unfolds it
+                // a jump to a row a folded row of the camera hides unfolds it; a jump to a record a screen's
+                // also-kept section holds opens the section too
                 Some(i) => {
-                    if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } if *index == i)) {
-                        for p in menu_rows::headings_above(&lines, at) {
+                    if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == i)) {
+                        for p in menu_rows::headings_above(&lines, rows, at) {
                             self.folded.remove(&fold_key(&p));
+                        }
+                    } else if let Some(at) = lines.iter().position(|l| matches!(l, Line::Screen { index, .. } if menu_rows::also_kept(&rows[*index][0], rows).contains(&i))) {
+                        for p in menu_rows::headings_above(&lines, rows, at) {
+                            self.folded.remove(&fold_key(&p));
+                        }
+                        if let Line::Screen { index, .. } = &lines[at] {
+                            self.folded.insert(fold_key(&Self::also_id(&rows[*index][0])));
                         }
                     }
                 }
             }
         }
-        let hidden = menu_rows::hidden(&lines, |p| self.folded.contains(&fold_key(p)));
+        let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&fold_key(p)));
+        let items = if *family { Vec::new() } else { self.screen_items(&lines, &hidden, rows, tab, gname) };
         // Up/Down move through the items as drawn, like the camera's menu, stopping on its rows that hold others too
-        // (Left/Right pick the column, or fold a row that holds others: see keyboard_nav)
+        // (Left/Right pick the column, or fold a row that holds others: see keyboard_nav), and on a screen's pane rows
         let mut moved = false;
         if !*family && self.focus == Focus::Items && !typing(ui.ctx()) {
-            let stops: Vec<usize> = (0..lines.len()).filter(|&a| !hidden[a] && matches!(lines[a], Line::Row { .. } | Line::Heading { .. })).collect();
+            let stops: Vec<usize> = (0..items.len()).filter(|&a| match &items[a] {
+                Item::Line(li) => matches!(lines[*li], Line::Row { .. } | Line::Heading { .. } | Line::Screen { .. }),
+                Item::Member(..) => true,
+                _ => false,
+            }).collect();
             let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
-            let at = lines.iter().position(|l| match l {
-                Line::Heading { path, at, .. } => self.item_head.as_ref() == Some(&menu_rows::fold_id(path, at)),
-                Line::Row { index, .. } => self.item_head.is_none() && Some(*index) == cur,
+            let at = items.iter().position(|it| match it {
+                Item::Line(li) => match &lines[*li] {
+                    Line::Heading { path, at, .. } => self.item_head.as_ref() == Some(&menu_rows::fold_id(path, at)),
+                    Line::Row { index, .. } | Line::Screen { index, .. } => self.item_head.is_none() && Some(*index) == cur,
+                    _ => false,
+                },
+                Item::Member(i, _) => self.item_head.is_none() && Some(*i) == cur,
                 _ => false,
             });
             let pos = at.and_then(|a| stops.iter().position(|&s| s == a)).unwrap_or(0);
             let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
             let to = if down && pos + 1 < stops.len() { Some(stops[pos + 1]) } else if up && pos > 0 { Some(stops[pos - 1]) } else { None };
-            match to.map(|a| &lines[a]) {
-                Some(Line::Row { index, .. }) => {
-                    self.select(None, self.group.clone(), Some((&rows[*index][0].name, &rows[*index][0].key)));
-                    moved = true;
-                }
-                Some(Line::Heading { path, at, .. }) => {
-                    self.select(None, self.group.clone(), None);
-                    self.item_head = Some(menu_rows::fold_id(path, at));
+            match to.map(|a| &items[a]) {
+                Some(Item::Line(li)) => match &lines[*li] {
+                    Line::Row { index, .. } | Line::Screen { index, .. } => {
+                        self.select(None, self.group.clone(), Some((&rows[*index][0].name, &rows[*index][0].key)));
+                        moved = true;
+                    }
+                    Line::Heading { path, at, .. } => {
+                        self.select(None, self.group.clone(), None);
+                        self.item_head = Some(menu_rows::fold_id(path, at));
+                        moved = true;
+                    }
+                    _ => {}
+                },
+                Some(Item::Member(i, _)) => {
+                    self.select(None, self.group.clone(), Some((&rows[*i][0].name, &rows[*i][0].key)));
                     moved = true;
                 }
                 _ => {}
@@ -441,6 +520,7 @@ impl App {
             // column 3: items and their values
             let mut pick_item = None;
             let mut fold = None;
+            let mut also_toggle = None;
             let mut set_flat = None;
             let mut fold_every = None;
             egui::CentralPanel::default().show_inside(ui, |ui| {
@@ -469,56 +549,90 @@ impl App {
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt("items_scroll").auto_shrink([false, false]).show(ui, |ui| {
                     egui::Grid::new(("items", tab, gname, self.target)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                        for (li, line) in lines.iter().enumerate() {
-                            if hidden[li] {
-                                continue;
-                            }
-                            let (index, depth) = match line {
-                                Line::Mode(mode) => {
-                                    ui.label(RichText::new(menu_rows::mode_words(mode)).strong().color(tone::weak(ui.visuals())))
-                                        .on_hover_text(format!("The rows below are in the camera's menu in {mode} mode only"));
-                                    ui.label("");
-                                    ui.end_row();
-                                    continue;
+                        for item in &items {
+                            // a screen's line draws its master's row (the rail's selection edits that record: its
+                            // detail panel is the master's own edit path), and a screen's members draw as rows under it;
+                            // an own row of the camera's menu with records under it draws its folding caret (`caret`)
+                            let (index, depth, is_screen, caret) = match item {
+                                Item::Line(li) => {
+                                    let line = &lines[*li];
+                                    match line {
+                                        Line::Mode(mode) => {
+                                            ui.label(RichText::new(menu_rows::mode_words(mode)).strong().color(tone::weak(ui.visuals())))
+                                                .on_hover_text(format!("The rows below are in the camera's menu in {mode} mode only"));
+                                            ui.label("");
+                                            ui.end_row();
+                                            continue;
+                                        }
+                                        Line::More => {
+                                            ui.label(RichText::new(menu_rows::MORE).strong().color(tone::weak(ui.visuals())))
+                                                .on_hover_text("Camset doesn't know which menu row shows these.");
+                                            ui.label("");
+                                            ui.end_row();
+                                            continue;
+                                        }
+                                        Line::Heading { label, depth, path, at } => {
+                                            // named for folding by its labels and their places (`fold_id`): two rows of one
+                                            // label fold apart
+                                            let id = menu_rows::fold_id(path, at);
+                                            let closed = self.folded.contains(&fold_key(&id));
+                                            // the edited settings under it, shown while it is folded
+                                            let under = lines[li + 1..].iter().take_while(|l| matches!(l, Line::Row { depth: d, .. } | Line::Heading { depth: d, .. } | Line::Screen { depth: d, .. } if d > depth));
+                                            let edited = under.filter(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if rows[*index].iter().any(|s| self.changed(s)))).count();
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(ROW_INDENT * *depth as f32);
+                                                let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
+                                                // chosen by the keys (`item_head`): marked as a chosen row is
+                                                let chosen = self.item_head.as_ref() == Some(&id);
+                                                let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
+                                                let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                                                    .on_hover_text(if closed { "A row of the camera's menu: click to show the settings under it" } else { "A row of the camera's menu: click to fold the settings under it" });
+                                                if r.clicked() {
+                                                    fold = Some(id.clone());
+                                                }
+                                                if chosen && moved {
+                                                    r.scroll_to_me(None);
+                                                }
+                                                if closed && edited > 0 {
+                                                    Self::badge(ui, edited.to_string(), "settings edited under this row");
+                                                }
+                                            });
+                                            ui.label("");
+                                            ui.end_row();
+                                            continue;
+                                        }
+                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, rows, *li)),
+                                        Line::Screen { index, depth } => (*index, *depth, true, None),
+                                    }
                                 }
-                                Line::More => {
-                                    ui.label(RichText::new(menu_rows::MORE).strong().color(tone::weak(ui.visuals())))
-                                        .on_hover_text("Camset doesn't know which menu row shows these.");
-                                    ui.label("");
-                                    ui.end_row();
-                                    continue;
-                                }
-                                Line::Heading { label, depth, path, at } => {
-                                    // named for folding by its labels and their places (`fold_id`): two rows of one
-                                    // label fold apart
-                                    let id = menu_rows::fold_id(path, at);
-                                    let closed = self.folded.contains(&fold_key(&id));
-                                    // the edited settings under it, shown while it is folded
-                                    let under = lines[li + 1..].iter().take_while(|l| matches!(l, Line::Row { depth: d, .. } | Line::Heading { depth: d, .. } if d > depth));
-                                    let edited = under.filter(|l| matches!(l, Line::Row { index, .. } if rows[*index].iter().any(|s| self.changed(s)))).count();
+                                Item::Pane(label, depth) => {
+                                    // a rail entry of the screen above: the records its pane shows are the rows under it
                                     ui.horizontal(|ui| {
                                         ui.add_space(ROW_INDENT * *depth as f32);
-                                        let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
-                                        // chosen by the keys (`item_head`): marked as a chosen row is
-                                        let chosen = self.item_head.as_ref() == Some(&id);
-                                        let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
+                                        ui.label(RichText::new(label).strong().color(tone::weak(ui.visuals())));
+                                    }).response.on_hover_text("A rail entry of the screen above: choosing it on the camera shows these records in its pane");
+                                    ui.label("");
+                                    ui.end_row();
+                                    continue;
+                                }
+                                Item::Also(count, depth, id) => {
+                                    // the screen's also-kept section: folded until opened (the one inversion of `folded`)
+                                    let key = fold_key(id);
+                                    let open = self.folded.contains(&key);
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(ROW_INDENT * *depth as f32);
+                                        let head = RichText::new(format!("{} {} ({count})", if open { "⏷" } else { "⏵" }, menu_rows::ALSO_KEPT)).strong().color(tone::weak(ui.visuals()));
                                         let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                                            .on_hover_text(if closed { "A row of the camera's menu: click to show the settings under it" } else { "A row of the camera's menu: click to fold the settings under it" });
+                                            .on_hover_text(if open { "The records this screen's row keeps that no rail entry's pane shows: click to hide them" } else { "The records this screen's row keeps that no rail entry's pane shows: click to show them" });
                                         if r.clicked() {
-                                            fold = Some(id.clone());
-                                        }
-                                        if chosen && moved {
-                                            r.scroll_to_me(None);
-                                        }
-                                        if closed && edited > 0 {
-                                            Self::badge(ui, edited.to_string(), "settings edited under this row");
+                                            also_toggle = Some(key.clone());
                                         }
                                     });
                                     ui.label("");
                                     ui.end_row();
                                     continue;
                                 }
-                                Line::Row { index, depth } => (*index, *depth),
+                                Item::Member(index, depth) => (*index, *depth, false, None),
                             };
                             let row = &rows[index];
                             let s = &row[0];
@@ -528,7 +642,16 @@ impl App {
                             // the words beside it
                             let grey = self.grey(s, self.target, self.menu_shown().as_deref());
                             let inactive = grey.dim;
-                            let mut name = RichText::new(self.setting_title(s));
+                            // a screen's row is named as the camera names it (its row's label, its icon's words), not
+                            // as the definition names its master record
+                            let mut name = RichText::new(if is_screen {
+                                menu_rows::with_words(s.row.last().map(String::as_str).unwrap_or(s.name.as_str()), s.row_words(s.row.len().saturating_sub(1)))
+                            } else {
+                                self.setting_title(s)
+                            });
+                            if is_screen {
+                                name = name.strong();
+                            }
                             let mut value = RichText::new(if edited { format!("{EDIT_MARK} {}", self.row_value(s)) } else { self.row_value(s) });
                             if foreign { value = value.weak(); }
                             if edited {
@@ -539,11 +662,21 @@ impl App {
                                 name = name.weak();
                                 value = value.weak();
                             }
-                            let r1 = if depth == 0 && grey.note.is_none() {
+                            let r1 = if caret.is_none() && depth == 0 && grey.note.is_none() {
                                 ui.selectable_label(selected, name)
                             } else {
                                 ui.horizontal(|ui| {
                                     ui.add_space(ROW_INDENT * depth as f32);
+                                    if let Some(id) = &caret {
+                                        // an own row of the camera's menu holding the records it stores under it
+                                        // (AF Area Registration): its caret folds them, as a heading's does
+                                        let closed = self.folded.contains(&fold_key(id));
+                                        let c = ui.add(egui::Label::new(RichText::new(if closed { "⏵" } else { "⏷" })).sense(egui::Sense::click()))
+                                            .on_hover_text(if closed { "A row of the camera's menu with the records it stores under it: click to show them" } else { "A row of the camera's menu with the records it stores under it: click to fold them" });
+                                        if c.clicked() {
+                                            fold = Some(id.clone());
+                                        }
+                                    }
                                     let r = ui.selectable_label(selected, name);
                                     if let Some(note) = &grey.note {
                                         ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
@@ -594,9 +727,9 @@ impl App {
                 if !self.folded.remove(&key) {
                     self.folded.insert(key);
                     // the row chosen goes out of sight with it: the nearest row still shown is chosen instead
-                    let hidden = menu_rows::hidden(&lines, |p| self.folded.contains(&fold_key(p)));
-                    let shown: Vec<(usize, usize)> = lines.iter().enumerate().zip(&hidden).filter_map(|((at, l), h)| match l { Line::Row { index, .. } if !h => Some((at, *index)), _ => None }).collect();
-                    let at = lines.iter().position(|l| matches!(l, Line::Row { index, .. } if Some(*index) == current));
+                    let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&fold_key(p)));
+                    let shown: Vec<(usize, usize)> = lines.iter().enumerate().zip(&hidden).filter_map(|((at, l), h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some((at, *index)), _ => None }).collect();
+                    let at = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == current));
                     if let Some(at) = at.filter(|&a| hidden[a]) {
                         let near = shown.iter().find(|(a, _)| *a > at).or(shown.iter().rev().find(|(a, _)| *a < at));
                         match near {
@@ -608,6 +741,13 @@ impl App {
                             }
                         }
                     }
+                }
+            }
+            if let Some(key) = also_toggle {
+                // a screen's also-kept section: open while `folded` holds its key (the one inversion), so a click
+                // takes it out to hide the rows and puts it in to show them
+                if !self.folded.remove(&key) {
+                    self.folded.insert(key);
                 }
             }
             if let Some(flat) = set_flat {
@@ -652,18 +792,38 @@ impl App {
                     return;
                 }
                 let lines = self.group_lines(rows);
-                for l in &lines {
-                    if let Line::Heading { path, at, .. } = l {
-                        let k = Self::fold_key(&tab, gname, &menu_rows::fold_id(path, at));
-                        if collapse { self.folded.insert(k); } else { self.folded.remove(&k); }
+                for (li, l) in lines.iter().enumerate() {
+                    // a camera row that holds others: a heading over its rows, or an own row over the records it
+                    // stores under it (`own_row_fold_id`). A screen's also-kept section folds the other way round
+                    // (`folded` holds it OPEN), so collapsing takes its key and expanding puts it in.
+                    let (ins, rem): (Vec<Vec<String>>, Vec<Vec<String>>) = match l {
+                        Line::Heading { path, at, .. } => {
+                            let id = menu_rows::fold_id(path, at);
+                            if collapse { (vec![id], Vec::new()) } else { (Vec::new(), vec![id]) }
+                        }
+                        Line::Row { .. } => {
+                            let ids = menu_rows::own_row_fold_id(&lines, rows, li).into_iter().collect::<Vec<_>>();
+                            if collapse { (ids, Vec::new()) } else { (Vec::new(), ids) }
+                        }
+                        Line::Screen { index, .. } => {
+                            let ids = vec![Self::also_id(&rows[*index][0])];
+                            if collapse { (Vec::new(), ids) } else { (ids, Vec::new()) }
+                        }
+                        _ => (Vec::new(), Vec::new()),
+                    };
+                    for id in ins {
+                        self.folded.insert(Self::fold_key(&tab, gname, &id));
+                    }
+                    for id in rem {
+                        self.folded.remove(&Self::fold_key(&tab, gname, &id));
                     }
                 }
-                let hidden = menu_rows::hidden(&lines, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
+                let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
                 let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
-                if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } if Some(*index) == cur)).filter(|&a| hidden[a]) {
-                    let shown = |a: &usize| !hidden[*a] && matches!(lines[*a], Line::Row { .. });
+                if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == cur)).filter(|&a| hidden[a]) {
+                    let shown = |a: &usize| !hidden[*a] && matches!(lines[*a], Line::Row { .. } | Line::Screen { .. });
                     let near = (0..at).rev().find(shown).or_else(|| (at..lines.len()).find(shown));
-                    let row = near.and_then(|a| match lines[a] { Line::Row { index, .. } => Some(rows[index][0].clone()), _ => None });
+                    let row = near.and_then(|a| match lines[a] { Line::Row { index, .. } | Line::Screen { index, .. } => Some(rows[index][0].clone()), _ => None });
                     self.select(None, Some(gname.clone()), row.as_ref().map(|s| (s.name.as_str(), s.key.as_str())));
                     // none left shown: the row of the camera's menu, still shown, that holds it, so the keys have somewhere to be
                     if row.is_none() {

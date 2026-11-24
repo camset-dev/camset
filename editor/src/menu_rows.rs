@@ -21,12 +21,23 @@ pub enum Line {
     /// The heading over the rows only another shooting mode's menu has (`row_mode`, its name as the definition gives
     /// it), after the group's Stills rows and in that mode's order: `mode_words` says it.
     Mode(String),
+    /// A two-pane screen of the camera (`Setting::screen` on the master record `rows[index]`, its `option_tree()` the
+    /// left rail): one line for the screen's camera row, at the depth the row sits, in place of the heading and the
+    /// record lines the row would otherwise lay out as. What the screen holds is read from the group's rows, never
+    /// from lines: `screen_panes` (the rail's panes, each with the rows whose `pane` names it) and `also_kept` (the
+    /// rows on the screen's row that no pane claims). A master whose `option_tree()` does not fit its values has no
+    /// rail to draw: its row lays out as any other.
+    Screen { index: usize, depth: usize },
     /// The heading over the settings the definition does not place, after the camera's rows.
     More,
 }
 
 /// The words of `Line::More`.
 pub const MORE: &str = "More settings in this group";
+
+/// The words of a screen's also-kept section (`also_kept`), the count of its records after them: the window's and
+/// the page's one section for them.
+pub const ALSO_KEPT: &str = "Also kept on this screen";
 
 /// The words of a `Line::Mode` heading: "In Movie mode".
 pub fn mode_words(mode: &str) -> String {
@@ -226,13 +237,41 @@ fn key(rows: &[Vec<Setting>], i: usize) -> Vec<i64> {
     k
 }
 
+/// The two-pane screens among a group's placed rows (`lay_out`): the master rows (`Setting::screen` with an
+/// `option_tree()` that fits the values, so there is a rail to draw) and the rows on a screen's camera row that the
+/// screen line stands for (`screen_panes`, `also_kept` reach them; no line of their own).
+#[derive(Default)]
+struct Screens {
+    masters: HashSet<usize>,
+    members: HashSet<usize>,
+}
+
+fn screens_of(rows: &[Vec<Setting>], placed: &[usize]) -> Screens {
+    let mut out = Screens::default();
+    for &i in placed {
+        let s = &rows[i][0];
+        if !s.screen || s.option_tree().is_none() {
+            continue;
+        }
+        out.masters.insert(i);
+        for &j in placed {
+            if j != i && rows[j][0].same_row(s) {
+                out.members.insert(j);
+            }
+        }
+    }
+    out
+}
+
 /// The group's rows (each a row of linked settings, the first leading) laid out as the camera lists them: the rows
 /// its definition places in the camera's order, a submenu's rows indented under it, a row with no setting of its own
 /// as a heading over its settings; an option's sub-choice is no row when its row's own setting is in the group
 /// (`beside_owner`: the detail panel shows it beside the option, as the camera opens it with Right), else under the
 /// row's heading; a setting on the page an option opens (`Setting::on_page`) is laid out as that page, its owner's
 /// row and the option left out (kept as the top heading when the group holds the pages of several options), its
-/// rows' headings over their rows, the stills and movie copies of one parameter side by side; then the rows only another
+/// rows' headings over their rows, the stills and movie copies of one parameter side by side; a two-pane screen of
+/// the camera (`Setting::screen` on the master record) is one `Line::Screen` for its row, the records the screen
+/// holds left to `screen_panes` and `also_kept`; then the rows only another
 /// mode's menu has, under `Line::Mode`, mode by mode (the one whose first row comes first, first); then, under
 /// `Line::More`, the rows it does not place, as they came. A group whose definition places none of its rows comes
 /// back as it is, with no heading.
@@ -255,8 +294,9 @@ pub fn lay_out(rows: &[Vec<Setting>]) -> Vec<Line> {
     }
     let one = lead.len() == 1;
     let strip = |s: &Setting| s.page_prefix().map_or(0, |n| if one { n } else { n - 1 });
+    let screens = screens_of(rows, &placed);
     let mut lines = Vec::new();
-    nest(rows, placed.iter().copied().filter(|&i| rows[i][0].row_mode.is_none()).collect(), None, &strip, &mut lines);
+    nest(rows, placed.iter().copied().filter(|&i| rows[i][0].row_mode.is_none()).collect(), None, &strip, &screens, &mut lines);
     let mut modes: Vec<(i64, &str)> = Vec::new();
     for &i in &placed {
         if let Some(m) = rows[i][0].row_mode.as_deref() {
@@ -269,7 +309,7 @@ pub fn lay_out(rows: &[Vec<Setting>]) -> Vec<Line> {
     modes.sort();
     for (_, m) in modes {
         lines.push(Line::Mode(m.to_string()));
-        nest(rows, placed.iter().copied().filter(|&i| rows[i][0].row_mode.as_deref() == Some(m)).collect(), Some(m), &strip, &mut lines);
+        nest(rows, placed.iter().copied().filter(|&i| rows[i][0].row_mode.as_deref() == Some(m)).collect(), Some(m), &strip, &screens, &mut lines);
     }
     let rest: Vec<usize> = (0..rows.len()).filter(|&i| !rows[i][0].placed()).collect();
     if !rest.is_empty() {
@@ -281,8 +321,9 @@ pub fn lay_out(rows: &[Vec<Setting>]) -> Vec<Line> {
 
 /// The rows `placed` of one menu (the Stills menu's, or `mode`'s) nested as the camera lists them, onto `lines`; a
 /// mode's headings are named for folding after the mode, so they fold apart from the Stills rows of the same labels.
-/// `strip(s)` is how many of a setting's labels lead to the page it is on and are left out (`lay_out`).
-fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &dyn Fn(&Setting) -> usize, lines: &mut Vec<Line>) {
+/// `strip(s)` is how many of a setting's labels lead to the page it is on and are left out (`lay_out`). A screen's
+/// master row is its `Line::Screen`, and the rows the screen holds (`screens.members`) get no line of their own.
+fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &dyn Fn(&Setting) -> usize, screens: &Screens, lines: &mut Vec<Line>) {
     type Node = (Vec<i64>, Vec<String>);
     let node = |s: &Setting, n: usize| -> Node { let k = strip(s); (s.row_at[k..k + n].to_vec(), s.row[k..k + n].to_vec()) };
     let len = |s: &Setting| s.row.len() - strip(s);
@@ -311,6 +352,9 @@ fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &d
     let mut open: Vec<(i64, String)> = Vec::new();          // the camera's rows open above the next line
     let mut row_here: Option<Vec<(i64, String)>> = None;          // the page's row drawn as its setting's own line
     for i in order {
+        if screens.members.contains(&i) {
+            continue;          // a screen's record: its Line::Screen stands for it (screen_panes, also_kept)
+        }
         let s = &rows[i][0];
         let k = strip(s);
         let path: Vec<(i64, String)> = s.row_at[k..].iter().copied().zip(s.row[k..].iter().cloned()).collect();
@@ -331,6 +375,8 @@ fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &d
             let mine = node(s, level + 1);
             if level + 1 < path.len() {
                 lines.push(Line::Heading { label, depth: level, path: labels, at });
+            } else if screens.masters.contains(&i) {
+                lines.push(Line::Screen { index: i, depth: level });
             } else if is_own(s) || ((s.under_option.is_none() || s.on_page()) && here.get(&mine).is_some_and(|h| h.len() == 1) && !deeper.contains(&mine)) {
                 // its own setting, or one alone on it with no rows under it: the row itself
                 lines.push(Line::Row { index: i, depth: level });
@@ -345,45 +391,116 @@ fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &d
     }
 }
 
-/// The rows of `lines` in the order they are drawn.
+/// One pane of a two-pane screen (`screen_panes`): a rail entry's label, and the indexes of the rows its pane shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pane {
+    pub label: String,
+    pub rows: Vec<usize>,
+}
+
+/// The panes of the screen whose master record is `master`, one per rail entry (a top-level `option_tree()` node) in
+/// the rail's order, empty panes included (the rail is the tree's own): each holding the indexes of the rows whose
+/// first setting's `pane` names it. Empty where `master` is no screen, or its `option_tree()` does not fit its values
+/// (no rail to draw: its row lays out as any other). A pane label no rail entry bears holds no row here; `also_kept`
+/// keeps the record.
+pub fn screen_panes(master: &Setting, rows: &[Vec<Setting>]) -> Vec<Pane> {
+    let Some(rail) = master.screen.then(|| master.option_tree()).flatten() else { return Vec::new() };
+    rail.iter().map(|n| Pane {
+        label: n.label.clone(),
+        rows: rows.iter().enumerate().filter(|(_, r)| r[0].pane.as_deref() == Some(n.label.as_str())).map(|(i, _)| i).collect(),
+    }).collect()
+}
+
+/// The rows on the screen's camera row that no pane claims (`screen_panes`): the "Also kept on this screen" section,
+/// the master's own row left out (its `Line::Screen` is that row). A pane label no rail entry bears is never lost:
+/// its row is here. Empty where `master` is no screen with a rail to draw.
+pub fn also_kept(master: &Setting, rows: &[Vec<Setting>]) -> Vec<usize> {
+    let Some(rail) = master.screen.then(|| master.option_tree()).flatten() else { return Vec::new() };
+    let rail: HashSet<&str> = rail.iter().map(|n| n.label.as_str()).collect();
+    rows.iter().enumerate()
+        .filter(|(_, r)| r[0].key != master.key && r[0].same_row(master))
+        .filter(|(_, r)| !r[0].pane.as_deref().is_some_and(|p| rail.contains(p)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The rows of `lines` in the order they are drawn (a screen's line among them: its master record's row).
 pub fn order(lines: &[Line]) -> Vec<usize> {
-    lines.iter().filter_map(|l| match l { Line::Row { index, .. } => Some(*index), _ => None }).collect()
+    lines.iter().filter_map(|l| match l { Line::Row { index, .. } | Line::Screen { index, .. } => Some(*index), _ => None }).collect()
+}
+
+/// What an own row of the camera's menu with the records it stores under it (AF Area Registration and the registered
+/// areas) folds by, where line `at` is one: the row's own fold id (`fold_id` of its labels and places, a mode's name
+/// first under `Line::Mode`, so it folds apart from the Stills row of the same labels). None for any other line: a
+/// screen's line (its also-kept section is the view's own, folded by default), a sub-row, and an own row alone.
+pub fn own_row_fold_id(lines: &[Line], rows: &[Vec<Setting>], at: usize) -> Option<Vec<String>> {
+    let Line::Row { index, depth } = lines.get(at)? else { return None };
+    let s = rows.get(*index)?.first()?;
+    if !is_own(s) {
+        return None;
+    }
+    // the records it stores under it: the next line is one of its own, deeper
+    let deeper = match lines.get(at + 1) {
+        Some(Line::Row { depth: d, .. } | Line::Heading { depth: d, .. }) => *d > *depth,
+        _ => false,
+    };
+    if !deeper {
+        return None;
+    }
+    let labels: Vec<String> = s.row_mode.iter().chain(s.row.iter()).cloned().collect();
+    Some(fold_id(&labels, &s.row_at))
 }
 
 /// Which lines a folded heading hides: `folded(id)` says whether the heading of that fold id (`fold_id`: its labels and
-/// their places) is folded. Each line's flag, true when one of the headings above it is folded.
-pub fn hidden(lines: &[Line], folded: impl Fn(&[String]) -> bool) -> Vec<bool> {
+/// their places) is folded. Each line's flag, true when one of the headings above it is folded. An own row of the
+/// camera's menu with the records it stores under it folds as a heading does (`own_row_fold_id`).
+pub fn hidden(lines: &[Line], rows: &[Vec<Setting>], folded: impl Fn(&[String]) -> bool) -> Vec<bool> {
     let mut out = Vec::with_capacity(lines.len());
     let mut under: Option<usize> = None;          // the depth of the folded heading lines are hidden below
-    for l in lines {
-        let depth = match l { Line::Heading { depth, .. } | Line::Row { depth, .. } => *depth, Line::Mode(_) | Line::More => 0 };
+    for (at, l) in lines.iter().enumerate() {
+        let depth = match l {
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } => *depth,
+            Line::Mode(_) | Line::More => 0,
+        };
         if under.is_some_and(|d| depth <= d) || matches!(l, Line::Mode(_) | Line::More) {
             under = None;
         }
         out.push(under.is_some());
         if under.is_none() {
-            if let Line::Heading { path, depth, at, .. } = l {
-                if folded(&fold_id(path, at)) {
-                    under = Some(*depth);
-                }
+            let id = match l {
+                Line::Heading { path, at, .. } => Some(fold_id(path, at)),
+                Line::Row { .. } => own_row_fold_id(lines, rows, at),
+                _ => None,
+            };
+            if id.is_some_and(|id| folded(&id)) {
+                under = Some(depth);
             }
         }
     }
     out
 }
 
-/// The headings above line `at` (each by its fold id, `fold_id`), the nearest last: the ones to unfold to show it.
-pub fn headings_above(lines: &[Line], at: usize) -> Vec<Vec<String>> {
-    let mut depth = match lines.get(at) { Some(Line::Heading { depth, .. } | Line::Row { depth, .. }) => *depth, _ => return Vec::new() };
+/// The headings above line `at` (each by its fold id, `fold_id`), the nearest last: the ones to unfold to show it. An
+/// own row the line sits under folds as a heading does (`own_row_fold_id`).
+pub fn headings_above(lines: &[Line], rows: &[Vec<Setting>], at: usize) -> Vec<Vec<String>> {
+    let mut depth = match lines.get(at) {
+        Some(Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. }) => *depth,
+        _ => return Vec::new(),
+    };
     let mut out = Vec::new();
-    for l in lines[..at].iter().rev() {
+    for (a, l) in lines[..at].iter().enumerate().rev() {
         match l {
             Line::Mode(_) | Line::More => break,
             Line::Heading { depth: d, path, at: places, .. } if *d < depth => {
                 out.push(fold_id(path, places));
                 depth = *d;
             }
-            Line::Row { depth: d, .. } if *d < depth => depth = *d,
+            Line::Row { depth: d, .. } if *d < depth => {
+                if let Some(id) = own_row_fold_id(lines, rows, a) {
+                    out.push(id);
+                }
+                depth = *d;
+            }
             _ => {}
         }
         if depth == 0 {
@@ -451,8 +568,8 @@ mod tests {
         assert_eq!(heads[1].1, &vec![6]);
         let first = fold_id(heads[0].0, heads[0].1);
         assert_ne!(first, fold_id(heads[1].0, heads[1].1), "two fold ids");
-        assert_eq!(hidden(&lines, |id| id == first.as_slice()), vec![false, true, false, false], "the first folded, the second shown");
-        assert_eq!(headings_above(&lines, 3), vec![fold_id(heads[1].0, heads[1].1)], "a jump to the second unfolds the second alone");
+        assert_eq!(hidden(&lines, &r, |id| id == first.as_slice()), vec![false, true, false, false], "the first folded, the second shown");
+        assert_eq!(headings_above(&lines, &r, 3), vec![fold_id(heads[1].0, heads[1].1)], "a jump to the second unfolds the second alone");
         assert_eq!(fold_id(&["Movie".into(), "SteadyShot".into()], &[7]), vec!["Movie".to_string(), "SteadyShot@7".into()], "a mode's name as it is");
     }
 
@@ -476,6 +593,7 @@ mod tests {
             Line::Heading { label, depth, path, .. } => serde_json::json!(["heading", label, depth, path]),
             Line::Row { index, depth } => serde_json::json!(["row", index, depth]),
             Line::Mode(m) => serde_json::json!(["mode", m]),
+            Line::Screen { index, depth } => serde_json::json!(["screen", index, depth]),
             Line::More => serde_json::json!(["more"]),
         }).collect();
         assert_eq!(serde_json::Value::Array(lines), case["lines"]);
@@ -557,9 +675,9 @@ mod tests {
         // a folded Stills heading hides nothing past the mode's heading; the headings above a mode's row are its own
         let lens = lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if label == "Lens Compensation" => Some(fold_id(path, at)), _ => None }).unwrap();
         let fold = |p: &[String]| p == lens.as_slice();
-        assert_eq!(hidden(&lines, fold), vec![false, false, true, false, false, false, false, false, false, false, false, false]);
-        assert_eq!(headings_above(&lines, 6).len(), 2);
-        assert!(headings_above(&lines, 4).is_empty());
+        assert_eq!(hidden(&lines, &r, fold), vec![false, false, true, false, false, false, false, false, false, false, false, false]);
+        assert_eq!(headings_above(&lines, &r, 6).len(), 2);
+        assert!(headings_above(&lines, &r, 4).is_empty());
     }
 
     /// As on the camera a setting is in the camera group whose page holds its row, and a tab's groups follow the
@@ -719,10 +837,10 @@ mod tests {
         assert_eq!(lines.len(), 6, "{lines:?}");          // Bracket Settings, b, Focus Bracket Settings, a, Interval Shoot Func., c
         // each heading by its fold id (`fold_id`: its labels with their places)
         let fold = |p: &[String]| p == ["Bracket Settings@32".to_string(), "Focus Bracket Settings@3".to_string()];
-        assert_eq!(hidden(&lines, fold), vec![false, false, false, true, false, false]);
+        assert_eq!(hidden(&lines, &r, fold), vec![false, false, false, true, false, false]);
         let all = |p: &[String]| p.len() == 1 && p[0] == "Bracket Settings@32";
-        assert_eq!(hidden(&lines, all), vec![false, true, true, true, false, false]);
-        assert_eq!(headings_above(&lines, 3), vec![vec!["Bracket Settings@32".to_string()], vec!["Bracket Settings@32".to_string(), "Focus Bracket Settings@3".to_string()]]);
-        assert!(headings_above(&lines, 0).is_empty());
+        assert_eq!(hidden(&lines, &r, all), vec![false, true, true, true, false, false]);
+        assert_eq!(headings_above(&lines, &r, 3), vec![vec!["Bracket Settings@32".to_string()], vec!["Bracket Settings@32".to_string(), "Focus Bracket Settings@3".to_string()]]);
+        assert!(headings_above(&lines, &r, 0).is_empty());
     }
 }

@@ -413,6 +413,15 @@
      },
      "description": "The setting's options as the camera lays them out, when the camera nests them: its main options in order, each either one value or the choices of its own axis (Focus Area's Spot with its sizes). Every value of \"values\" is in it exactly once and at least one main option has choices; \"values\" stays the flat list, with the flat labels (\"Spot: M\") that comparisons, exports and searches show. Written by kit/schema_update.py from pass 2's dialog and axis proofs (camkit.option_tree) only where the camera showed the nest; absent otherwise, and an editor then lists \"values\" flat."
     },
+    "screen": {
+     "type": "boolean",
+     "description": "The master record of a two-pane screen of the camera (Focus Area: a scrollable left rail of entries, each opening a right pane of its own): the rail is this setting's \"option_tree\" top level, and each record one pane shows names that entry in its \"pane\". Written by kit/schema_update.py from the camera's SCREEN_PANES hand table, never derived from the tree's shape; absent (or false) on every other setting, and a master whose \"option_tree\" does not fit its \"values\" has no rail to draw and lays out as any other record."
+    },
+    "pane": {
+     "type": "string",
+     "minLength": 1,
+     "description": "A record of a two-pane screen's right pane (\"screen\" on its master record): the label of the rail entry (a top-level node of the master's \"option_tree\") whose pane shows it. Written by kit/schema_update.py from the SCREEN_PANES hand table and the evidence paths' own grammar (\"Focus Area / Spot\"); a label no rail entry bears is never lost, the layout's also-kept section holds the record. Absent where no pane names it."
+    },
     "note": {
      "type": "string",
      "description": "What the setting is and how it behaves, in plain words, shown under it."

@@ -6,7 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from camkit import ROOT, datafiles, definitions, grey_rules, help_files, jsonl, models, paths, placement, row_names
+from camkit import ROOT, datafiles, definitions, grey_rules, help_files, jsonl, menu_rows, models, paths, placement, \
+    row_names
 from runner import read_json
 
 from . import hand_tables
@@ -509,6 +510,125 @@ def with_place(s: dict, place: dict) -> dict:
     return out if "order" in s else {**out, **place}
 
 
+def pane_from_paths(s: dict, master: dict, rail: list) -> str | None:
+    """The rail entry whose pane shows the setting, from its proof paths' own grammar (never a guess from a name or a
+    tree's shape): a path whose row part is the screen's row and whose one choice is a rail entry ("Focus Area /
+    Spot"). None unless every such path of the setting goes through one and the same rail entry and none is on the
+    bare row (a record proved on the row itself, or through two entries, is no pane's own: the also-kept section
+    keeps it)."""
+    hits, bare = set(), False
+    for p in placement.proof_paths(s):
+        st = placement.steps(p)
+        if [lab for how, lab in st if how != "/"] != (master.get("row") or []):
+            continue
+        if len(st) == len(master["row"]) + 1 and st[-1][0] == "/" and st[-1][1] in rail:
+            hits.add(st[-1][1])
+        else:
+            bare = True
+    return hits.pop() if len(hits) == 1 and not bare else None
+
+
+def with_screens(doc: dict, panes: dict) -> None:
+    """The definition's two-pane screens (the SCREEN_PANES hand table, {master key: {member key: pane label}}): each
+    master takes "screen", each member proved off the rail its pane's label ("pane"), and each member proved through
+    a rail entry takes its label from the evidence path's own grammar (pane_from_paths). The rail is the master's own
+    option_tree's top level, so a master the definition lacks, one with no option_tree that fits its values, and a
+    pane label no rail entry bears are each Refused in plain words; nothing is derived by heuristic: without the
+    table's entry there is no screen here. A master the definition as read already marks "screen" whose rail is not
+    here to rebuild (a run without the tree's proofs) keeps its fields as read, as a menu keeps the places the
+    writer cannot rebuild; a fresh declaration of it is still Refused. A grammar pane needs the proof paths, and
+    the paths are evidence: a public file alone (a fresh clone, CI) has none, so the panes such a file holds stay
+    as read too, while the table's own entries are applied whatever the file holds."""
+    if not panes:
+        return
+    where = paths.shown(datafiles.hand_tables_file(definitions.key(doc)))
+    by_key = {s["key"]: s for s in doc["settings"]}
+
+    def refuse(why: str, what: str):
+        raise hand_tables.Refused(f"{where}: SCREEN_PANES {why}. Nothing was written: {what}, then run the command "
+                                  "again.")
+
+    def rail_of(master_key: str):
+        m = by_key.get(master_key)
+        if m is None:
+            refuse(f"names {master_key} as a screen's master, which the definition has no setting of",
+                   "correct the key")
+        tree = menu_rows.option_tree(m)
+        if tree is None and not m.get("screen"):
+            refuse(f"names {master_key} as a screen's master, which holds no option_tree that fits its values: no "
+                   "rail for its panes to name", "give the master its option_tree (writer/options.py)")
+        return m, [n["label"] for n in tree] if tree is not None else None
+
+    rails = {k: rail_of(k) for k in panes}
+    if all(rail is None for _, rail in rails.values()):
+        # no rail could be rebuilt here: every declared screen stays exactly as the definition reads
+        for master_key in panes:
+            print(f"SCREEN_PANES: {master_key}'s rail is not here to rebuild in this run (no option_tree fits its "
+                  "values); its screen and pane fields kept as the definition reads")
+        return
+    # a master kept as read while another's rail rebuilds: its row's fields remembered before the strip and put back
+    kept = [{k: s[k] for k in ("key", "screen", "pane") if k in s}
+            for master_key, (_, rail) in rails.items() if rail is None
+            for s in doc["settings"]
+            if (s is by_key[master_key] or menu_rows.same_row(s, by_key[master_key]))
+            and (s.get("screen") or s.get("pane"))]
+    # a pane from the path grammar needs the paths, and the paths are evidence (a public file keeps the lean proof,
+    # never its menu rows): a public file alone (a fresh clone, CI) can rebuild no grammar pane, so the panes it
+    # holds stay exactly as read, as the menus keep the places the writer cannot rebuild; the table's own entries
+    # are data and are applied whatever the file holds
+    read_panes = {} if any((s.get("proved") or {}).get("menu") for s in doc["settings"]) else \
+        {s["key"]: s["pane"] for s in doc["settings"] if s.get("pane")}
+    fields = {}                                     # key -> {"screen": True} and/or {"pane": label}
+    for master_key, members in panes.items():
+        m, rail = rails[master_key]
+        if rail is None:
+            continue
+        fields.setdefault(master_key, {})["screen"] = True
+        for k, label in members.items():
+            if k not in by_key:
+                refuse(f"gives {master_key}'s pane {label!r} to {k}, which the definition has no setting of",
+                       "correct the key")
+            if label not in rail:
+                refuse(f"gives {k} the pane {label!r}, which is no rail entry of {master_key}'s option_tree "
+                       f"({', '.join(map(repr, rail))})", "correct the label")
+            fields.setdefault(k, {})["pane"] = label
+        for s in doc["settings"]:
+            if s["key"] == master_key or s["key"] in fields or not menu_rows.same_row(s, m):
+                continue
+            label = pane_from_paths(s, m, rail)
+            if label is not None:
+                fields.setdefault(s["key"], {})["pane"] = label
+    for old in kept:
+        fields.setdefault(old["key"], {}).update({f: old[f] for f in ("screen", "pane") if f in old})
+    for k, label in read_panes.items():
+        if k in by_key:
+            fields.setdefault(k, {}).setdefault("pane", label)
+    # the table is validated above before anything is touched: a refusal leaves the doc exactly as it was.
+    # the fields are this table's and the grammar's alone: what an earlier write put is rebuilt from them, so a
+    # stale field on a record the table no longer names never survives
+    for s in doc["settings"]:
+        s.pop("screen", None)
+        s.pop("pane", None)
+    if fields:
+        doc["settings"] = [_with_screen_fields(s, fields[s["key"]]) if s["key"] in fields else s
+                           for s in doc["settings"]]
+
+
+def _with_screen_fields(s: dict, add: dict) -> dict:
+    """The setting with its screen fields right after its place block (the last of PLACE_KEYS it holds, else
+    "order"): "screen" and "pane" are fields of where the camera shows it, and sit with the others."""
+    anchor = next((k for k in reversed(PLACE_KEYS) if k in s), "order")
+    out, done = {}, False
+    for k, v in s.items():
+        out[k] = v
+        if not done and k == anchor:
+            out.update(add)
+            done = True
+    if not done:
+        out.update(add)
+    return out
+
+
 def from_data(doc: dict, rebuild: bool | str = None) -> dict:
     """_from_data, the definition's own camera placed (camkit.placement.placing): its ROW_NAMES rename the records' older
     row names whatever camera the kit works on, so another owner's clone gives the same definition (decision 16)."""
@@ -561,6 +681,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     by_hand = frozenset(tables.HAND_PLACES)
     doc["settings"] = [with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand)
                        for s in doc["settings"]]
+    with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
     family_order(doc)
     say_lost_menus(lost_menus(was, doc))          # a write refuses it unless told the count (lost_refusal)
     why = linked_refusal(doc)

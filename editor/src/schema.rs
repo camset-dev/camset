@@ -70,6 +70,18 @@ pub struct Setting {
     /// the camera lists them flat; `option_tree()` checks it fits `values` before the detail panel uses it.
     #[serde(default)]
     pub option_tree: Vec<OptionNode>,
+    /// The master record of a two-pane camera screen (Focus Area: a scrollable left rail of entries, each opening a
+    /// right pane of its own): the rail is `option_tree()`'s top level, and each record the pane of one rail entry
+    /// shows names that entry in its `pane`. Written by kit/schema_update.py from its SCREEN_PANES hand table, never
+    /// derived from the tree's shape; a master whose `option_tree()` does not fit its values has no rail to draw and
+    /// lays out as any other record (`menu_rows::lay_out`).
+    #[serde(default)]
+    pub screen: bool,
+    /// A record of a two-pane screen's right pane (`screen` on its master record): the label of the rail entry
+    /// (a top-level `option_tree` node of the master) whose pane shows it. A pane no rail entry bears is never lost:
+    /// the layout's also-kept section holds the record (`menu_rows::also_kept`). None: no pane names it.
+    #[serde(default, deserialize_with = "pane_label")]
+    pub pane: Option<String>,
     /// What the setting is and how it behaves, in plain words: shown in Expert mode only (`note_shown`).
     #[serde(default)]
     pub note: String,
@@ -209,6 +221,16 @@ pub struct Setting {
     /// has one for that value (`option_help_from_file`).
     #[serde(default)]
     pub option_help: Vec<(i64, String)>,
+}
+
+/// `Setting::pane` as the definition holds it: a rail entry's label, or the field left out. An explicit null is
+/// refused as a wrong type (the field says nothing by being absent), so an editor of an older crate shows no pane
+/// rather than a false one.
+fn pane_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    match Option::<String>::deserialize(d)? {
+        Some(s) => Ok(Some(s)),
+        None => Err(serde::de::Error::custom("\"pane\" is a rail entry's label; leave the field out where none names the record")),
+    }
 }
 
 /// Where a setting sits in one of the camera's menus (`Setting::row_places`), where that is not where its top-level

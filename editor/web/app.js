@@ -214,6 +214,9 @@ const xp = {
   settingsTab: 0,                                             // the Settings tab shown (`SETTINGS_ABOUT` the last)
   folds: new Set(),                                           // the folding parts of the windows left open
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
+  screenRail: new Map(),                                      // a two-pane screen's rail entry chosen, by the screen's id
+  screenAlso: new Set(),                                      // the screens' "Also kept" sections opened, by the section's id
+  alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)
   subFocus: null,                                             // the sub-choice opened from elsewhere, marked beside its option, by key
   camera: null, cameraKey: null,                              // the camera cards (`camera_cards`), the state's camera they follow
   sending: false,                                             // Write… is being opened: a second tap waits for it
@@ -1557,25 +1560,122 @@ function drawGroups(groups, where, allOpen) {
 function groupRows(g, where) {
   if (!g.layout) return g.rows.map(drawRow);
   const byKey = new Map(g.rows.map((r) => [r.key, r]));
-  const lines = g.layout.filter((l) => !("key" in l) || byKey.has(l.key));
+  const lines = g.layout.filter((l) => !("key" in l) && !("screen" in l) || byKey.has(l.key || l.screen));
   const holds = (i) => {
     const l = lines[i];
     for (const m of lines.slice(i + 1)) {
-      if ("more" in l) { if ("key" in m) return true; continue; }
-      if ("mode" in l) { if ("key" in m) return true; if ("more" in m || "mode" in m) return false; continue; }
+      if ("more" in l) { if ("key" in m || "screen" in m) return true; continue; }
+      if ("mode" in l) { if ("key" in m || "screen" in m) return true; if ("more" in m || "mode" in m) return false; continue; }
       if ("more" in m || "mode" in m || m.depth <= l.depth) return false;
-      if ("key" in m) return true;
+      if ("key" in m || "screen" in m) return true;
     }
     return false;
   };
   const out = [];
   lines.forEach((l, i) => {
     if ("key" in l) out.push(drawRow({ ...byKey.get(l.key), depth: l.depth }));
+    else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey));
     else if (!holds(i)) return;
     else if ("head" in l) out.push(rowHead(l, g, where));
     else if ("mode" in l) out.push(el("div", { class: "row rowmore rowmode", "data-depth": 0, title: `The rows below are in the camera's menu in ${l.name} mode only` }, el("div", { class: "name" }, l.mode)));
     else out.push(el("div", { class: "row rowmore", "data-depth": 0, title: "The settings whose row in the camera's menu is not known yet" }, el("div", { class: "name" }, l.more)));
   });
+  return out;
+}
+
+/** A two-pane screen of the camera, as the window's split view (`Line::Screen`): the master record's row (a click
+ *  opens its details, the master's own edit path: the rail's choice is a value of that record), then a left rail of
+ *  the panes' labels (role=listbox, Up/Down move it, Right enters the pane) with the chosen pane's records beside it
+ *  (role=group, Left goes back to the rail), then the "Also kept on this screen (n)" section, folded until opened,
+ *  with the records of the screen's row that no pane claims. `l` is the layout line (`web_screen_line`), `byKey` the
+ *  group's rows by key: a record the answer left out (Only edited) draws nowhere here, as a row the layout drops. */
+function screenBlock(l, g, where, byKey) {
+  const out = [];
+  const master = byKey.get(l.screen);
+  if (!master) return out;
+  out.push(drawRow({ ...master, depth: l.depth }));
+  const panes = (l.panes || []).map((p) => ({ label: p.label, rows: (p.rows || []).filter((k) => byKey.has(k)) }))
+    .filter((p) => p.rows.length);
+  const also = (l.also || []).filter((k) => byKey.has(k));
+  const d = l.depth + 1;
+  const id = JSON.stringify([where, g.name, l.screen]);
+  if (!panes.length && !also.length) return out;
+  if (panes.length) {
+    let label = xp.screenRail.get(id);
+    if (!panes.some((p) => p.label === label)) label = panes[0].label;
+    // the pane's rows are a grid of their own (the page's `.grid` class, so its rows keep their subgrid columns and
+    // the narrow-screen rules); the rail is the split view's first column
+    const listBox = el("div", { class: "grid screenpane", role: "group", style: { gridColumn: "2 / -1", minWidth: 0 } });
+    const rail = el("div", { class: "screenrail", role: "listbox", tabindex: "0",
+      "aria-label": "The screen's rail: each entry opens its own pane of records",
+      title: "The camera's left rail: Up and Down move it, Right shows the pane's records, a click picks one",
+      style: { gridColumn: "1", alignSelf: "start", justifySelf: "stretch", paddingLeft: `calc(14px * ${d})` } });
+    const opts = panes.map((p) => el("div", { class: "screenrail-opt", role: "option", tabindex: "-1",
+      "aria-selected": "false", "data-label": p.label,
+      style: { padding: "3px 8px", borderRadius: "6px", cursor: "pointer" },
+      onclick: () => { pick(p.label); rail.focus(); } }, p.label));
+    const pick = (label2, focusPane) => {
+      label = label2;
+      xp.screenRail.set(id, label);
+      for (const o of opts) {
+        const on = o.dataset.label === label;
+        o.setAttribute("aria-selected", String(on));
+        o.style.fontWeight = on ? "600" : "";
+        o.style.background = on ? "rgba(127,127,127,0.22)" : "transparent";
+      }
+      const pane = panes.find((p) => p.label === label) || { rows: [] };
+      listBox.replaceChildren(...pane.rows.map((k) => drawRow({ ...byKey.get(k), depth: 0 })));
+      listBox.setAttribute("aria-label", `The records the ${label} pane shows`);
+      if (focusPane) {
+        const first = listBox.querySelector("select, input, button, [tabindex]");
+        if (first) first.focus();
+      }
+    };
+    rail.append(...opts);
+    // the camera's keys on the rail: Up/Down move the choice, Right enters the pane, Left (in the pane) comes back
+    rail.addEventListener("keydown", (e) => {
+      const at = opts.findIndex((o) => o.dataset.label === label);
+      if (e.key === "ArrowDown" && at + 1 < opts.length) { e.preventDefault(); pick(opts[at + 1].dataset.label); }
+      else if (e.key === "ArrowUp" && at > 0) { e.preventDefault(); pick(opts[at - 1].dataset.label); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); pick(label, true); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(label, true); }
+    });
+    listBox.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); rail.focus(); const o = opts.find((x) => x.dataset.label === label); if (o) o.focus(); }
+    });
+    pick(label);
+    // the split view: one row of the group's grid spanning its columns, subgrid so the rail takes the name column
+    // and the pane the rest (where subgrid is not read the declaration drops and the rail stacks above the pane)
+    out.push(el("div", { class: "screensplit", "data-depth": d,
+      style: { gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "subgrid", alignItems: "start" } },
+    rail, listBox));
+  }
+  if (also.length) {
+    const alsoId = JSON.stringify([where, g.name, l.screen, "also"]);
+    for (const k of also) xp.alsoReg.set(k, alsoId);
+    const head = el("div", { class: "row rowhead", "data-depth": d, "data-also": alsoId, style: { "--depth": String(d) } },
+      el("div", { class: "name", title: "The records this screen's row keeps that no rail entry's pane shows: click to show or hide them" },
+        `${l.also_words} (${also.length})`));
+    const name = head.querySelector(".name");
+    const rerender = () => {
+      const body = head.parentElement;
+      if (!body) return;
+      body.replaceChildren(...groupRows(g, where));
+      foldRows(body);
+    };
+    const show = () => {
+      const open = xp.screenAlso.has(alsoId);
+      name.textContent = `${open ? "⏷" : "⏵"} ${l.also_words} (${also.length})`;
+      name.setAttribute("aria-expanded", String(open));
+    };
+    pressable(name, () => {
+      if (xp.screenAlso.has(alsoId)) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+      rerender();
+    });
+    show();
+    out.push(head);
+    if (xp.screenAlso.has(alsoId)) out.push(...also.map((k) => drawRow({ ...byKey.get(k), depth: d })));
+  }
   return out;
 }
 
@@ -2135,6 +2235,12 @@ async function openSetting(s) {
       const fresh = document.querySelector(`details.grp > .grid > [data-key="${CSS.escape(owner._row.key)}"]`);
       at = (fresh && fresh.querySelector(`.subs [data-key="${key}"]`)) || fresh;
     }
+  }
+  if (!at && xp.alsoReg.has(shown)) {
+    // a record a screen's also-kept section holds: the section opens, then the row is there to find
+    const alsoId = xp.alsoReg.get(shown);
+    const head = document.querySelector(`[data-also="${CSS.escape(alsoId)}"]`);
+    if (head && !xp.screenAlso.has(alsoId)) head.querySelector(".name").click();
   }
   at = at || document.querySelector(`[data-key="${key}"]`);
   if (at && at.hidden) unfoldTo(at);

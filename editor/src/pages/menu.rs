@@ -664,7 +664,24 @@ impl App {
                 }
             }
             let firsts: Vec<&Setting> = rows.iter().map(|r| &r[0]).collect();
-            for i in menu_rows::order(&menu_rows::lay_out(&rows)) {
+            // the laid-out order; a screen's line brings its panes' and also-kept rows with it, right after its
+            // master's, which `order` alone would leave out (they are no lines of their own)
+            let lines = menu_rows::lay_out(&rows);
+            let mut seq: Vec<usize> = Vec::new();
+            for l in &lines {
+                match l {
+                    Line::Row { index, .. } => seq.push(*index),
+                    Line::Screen { index, .. } => {
+                        seq.push(*index);
+                        for p in menu_rows::screen_panes(&rows[*index][0], &rows) {
+                            seq.extend(p.rows);
+                        }
+                        seq.extend(menu_rows::also_kept(&rows[*index][0], &rows));
+                    }
+                    _ => {}
+                }
+            }
+            for i in seq {
                 for s in &rows[i] {
                     rank.entry(s.key.clone()).or_insert(n);
                 }
@@ -1655,7 +1672,7 @@ pub(crate) mod facts_tests {
         let drawn: Vec<(&str, usize)> = lines.iter().filter_map(|l| match l { Line::Row { index, depth, .. } => Some((rows[*index][0].name.as_str(), *depth)), _ => None }).collect();
         assert_eq!(drawn[0], ("Drive Mode", 0));
         assert!(!drawn.iter().any(|(n, _)| n.starts_with("Drive memory")), "the choices of its options are beside them, no rows: {drawn:?}");
-        assert_eq!(drawn.len() + 13, rows.len(), "the group still holds (and counts) its thirteen choices: Drive Mode's seven, Bracket Type's six");
+        assert_eq!(drawn.len() + 15, rows.len(), "the group still holds (and counts) its fifteen choices beside their options: Drive Mode's seven, Bracket Type's four, the two Focus Bracket records, and the two Self-timer Type delays");
         assert!(lines.iter().any(|l| matches!(l, Line::Heading { label, depth: 0, .. } if label == "Cont. Shooting Speed")));
         assert!(!lines.contains(&Line::More), "every Drive Mode setting has its place");
         // the choices of Drive Mode's options, as its detail panel names them
@@ -2573,7 +2590,7 @@ pub(crate) mod facts_tests {
         let heads: Vec<String> = lines.iter().filter_map(|l| match l { Line::Heading { path, at, .. } => Some(App::fold_key(tab, group, &menu_rows::fold_id(path, at))), _ => None }).collect();
         assert!(!heads.is_empty(), "the group has rows that hold others");
         // a row under one of them (a heading above it)
-        let under = lines.iter().enumerate().find_map(|(at, l)| match l { Line::Row { index, .. } if !menu_rows::headings_above(&lines, at).is_empty() => Some(rows[*index][0].clone()), _ => None }).unwrap();
+        let under = lines.iter().enumerate().find_map(|(at, l)| match l { Line::Row { index, .. } if !menu_rows::headings_above(&lines, &rows, at).is_empty() => Some(rows[*index][0].clone()), _ => None }).unwrap();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&under.name, &under.key)));
         let _ = w.run(&mut app, vec![]);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
@@ -2664,7 +2681,7 @@ pub(crate) mod facts_tests {
         let (keys, fns) = (twins("Custom Key/Dial Set."), twins("Fn Menu Settings"));
         assert!(keys.len() == 2 && fns.len() == 2, "the two pairs on main's definition: {keys:?} {fns:?}");
         assert!(keys[0].1 != keys[1].1 && fns[0].1 != fns[1].1, "four fold ids");
-        let folded_of = |app: &App| menu_rows::hidden(&lines, |p| app.folded.contains(&App::fold_key(tab, group, p)));
+        let folded_of = |app: &App| menu_rows::hidden(&lines, &rows, |p| app.folded.contains(&App::fold_key(tab, group, p)));
         // the rows under each heading
         let under = |at: usize| -> Vec<usize> { let d = match &lines[at] { Line::Heading { depth, .. } => *depth, _ => 0 }; (at + 1..lines.len()).take_while(|&j| match &lines[j] { Line::Heading { depth, .. } | Line::Row { depth, .. } => *depth > d, _ => false }).collect() };
         // a click on the first Custom Key heading, in the window
@@ -3536,6 +3553,7 @@ mod tests {
                         Line::Row { index, depth } if menu.is_some() && rows[index][0].name != app.full_name(&rows[index][0]) => serde_json::json!(["row", keys(index), depth, rows[index][0].name]),
                         Line::Row { index, depth } => serde_json::json!(["row", keys(index), depth]),
                         Line::Mode(m) => serde_json::json!(["mode", m]),
+                        Line::Screen { index, depth } => serde_json::json!(["screen", index, depth]),
                         Line::More => serde_json::json!(["more"]),
                     }).collect();
                     serde_json::json!({ "group": name, "family": false, "lines": lines })

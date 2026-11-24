@@ -1050,8 +1050,10 @@ TOP_MAY = TOP_KEYS | {"menus"}
 RECORD_KEYS = {"k", "n", "g", "vals", "pv", "menu", "sampled", "proved", "why", "us", "is", "note", "ev", "help"}
 RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
-# which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one
-NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode", "icon"}
+# which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
+# is the index the editor's own layout gave a two-pane screen's row (menu_rows.lay_out), which only a definition that
+# places one has
+NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode", "icon", "screen"}
 CAMERA_KEYS = {"key", "model", "firmware", "name", "file", "sample"}
 
 
@@ -1557,11 +1559,17 @@ def test_the_public_viewer_refuses_what_does_not_go_with_it(args, tmp_path):
 
 def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=None) -> list:
     """A group's nodes as the editor's golden file's lines: a row by its keys (in one of the camera's menus, with its
-    title last where that menu titles it otherwise than its setting), a heading by its label. The choices shown beside
-    a row's options (its first kids, an option's heading each) are left out, as the golden file leaves them out; so is
+    title last where that menu titles it otherwise than its setting), a heading by its label, a two-pane screen's row by
+    the index the editor's own layout gave it. The choices shown beside
+    a row's options (its first kids, an option's heading each) are left out, as the golden file leaves them out; so are
+    a screen's rail panes and also-kept records, which its one line stands for and the page draws from it
+    (menu_rows.lay_out's ("screen", index, depth), its members no lines of their own); so is
     a mode line, which the golden file has none of, a menu's rows being that menu's alone (decision 28)."""
     out = [] if out is None else out
     for x in rows:
+        if x.get("screen") is not None:
+            out.append(["screen", x["screen"], depth])
+            continue
         recs = x.get("recs") or []
         titled = [x["l"]] if in_menu and recs and x["l"] != names[recs[0]] else []
         out.append(["row", recs, depth] + titled if recs else ["heading", x["l"], depth])
@@ -2129,9 +2137,15 @@ def drawn(x) -> str:
 
 def viewer_lines(rows, depth: int, lines: list) -> None:
     """A row set's nodes as lines, deepest last: a node with records a row of them, one without a heading, each at its
-    depth. A family's subsections and the choices the editor shows beside a row's options (menu_rows.Menu.beside) are
+    depth, and a two-pane screen's row the one line the editor's own layout gives it, by the index that layout carries
+    on the row (menu_rows.lay_out's ("screen", index, depth)), its rail's panes and also-kept records that line's and
+    no lines of their own. A family's subsections and the choices the editor shows beside a row's options
+    (menu_rows.Menu.beside) are
     left out, as test_the_menus_are_the_editors_and_the_expert_one leaves them out; the fixture has neither."""
     for x in rows:
+        if x.get("screen") is not None:
+            lines.append(["screen", x["screen"], depth])
+            continue
         lines.append(["row", x["recs"], depth] if x.get("recs") else ["heading", drawn(x), depth])
         viewer_lines(x.get("kids") or [], depth + 1, lines)
 
@@ -2150,7 +2164,8 @@ def viewer_layout(tabs) -> list:
 def editor_layout(doc, name: str) -> list:
     """The editor's own layout of one of the camera's menus, as camkit.menu_rows gives it (the twin of
     editor/src/menu_rows.rs, which test_menu_rows.py holds to the editor's golden file): [(entry, group, its lines)], a
-    line ["heading", the camera's label, depth] or ["row", its records' keys, depth]. The fixture keeps no copy of a
+    line ["heading", the camera's label, depth], ["row", its records' keys, depth] or ["screen", a two-pane screen
+    row's index, depth] (menu_rows.lay_out's own three). The fixture keeps no copy of a
     setting per mode, so the mode the live settings were saved in cannot change what a menu lists
     (menu_rows.Menu.row_record)."""
     menu = menu_rows.Menu(doc)
@@ -2160,8 +2175,9 @@ def editor_layout(doc, name: str) -> list:
     for entry, settings in menu.entries(listed, in_menu=True):
         for group, _, rows in menu.groups(entry, settings):
             out.append((entry, group, [["heading", x[1], x[2]] if x[0] == "heading"
+                                       else ["screen", x[1], x[2]] if x[0] == "screen"
                                        else ["row", [s["key"] for s in rows[x[1]]], x[2]]
-                                       for x in menu_rows.lay_out(rows) if x[0] in ("heading", "row")]))
+                                       for x in menu_rows.lay_out(rows) if x[0] in ("heading", "row", "screen")]))
     return out
 
 

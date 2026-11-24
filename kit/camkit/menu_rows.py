@@ -16,6 +16,7 @@ import collections
 
 OTHER_TAB = "Other"          # the editor's entry for the tabs a definition does not list (pages/menu.rs)
 MORE = "More settings in this group"
+ALSO_KEPT = "Also kept on this screen"          # a screen's section for the records no pane claims (also_kept)
 
 
 def drawn(label: str) -> str:
@@ -224,7 +225,20 @@ def _key(rows: list, firsts: list, i: int) -> list:
     return k + [i]
 
 
-def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, lines: list) -> None:
+def _screens(rows: list, placed_rows: list) -> tuple:
+    """(masters, members) of the two-pane screens among the placed rows (menu_rows::screens_of): a master is a row
+    whose first setting says "screen" and whose option_tree fits its values (a rail to draw); the rows on its camera
+    row are the screen's members, which its ("screen", ...) line stands for (screen_panes, also_kept reach them)."""
+    masters, members = set(), set()
+    for i in placed_rows:
+        s = rows[i][0]
+        if s.get("screen") and option_tree(s) is not None:
+            masters.add(i)
+            members |= {j for j in placed_rows if j != i and j not in masters and same_row(rows[j][0], s)}
+    return masters, members
+
+
+def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tuple, lines: list) -> None:
     def node(s, n):
         k = strip(s)
         return tuple(s["row_at"][k:k + n]), tuple(s["row"][k:k + n])
@@ -244,7 +258,10 @@ def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, lines: list)
                 prev = words.get(node(s, n), unset)
                 words[node(s, n)] = w if prev is unset or prev == w else None
     opened, row_here = [], None
+    masters, members = screens
     for i in sorted(placed_rows, key=lambda i: _key(rows, firsts, i)):
+        if i in members:
+            continue                    # a screen's record: its ("screen", ...) line stands for it
         s = rows[i][0]
         k = strip(s)
         path = list(zip(s["row_at"][k:], s["row"][k:], strict=True))
@@ -263,6 +280,8 @@ def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, lines: list)
             mine = node(s, level + 1)
             if level + 1 < len(path):
                 lines.append(("heading", label, level, labels))
+            elif i in masters:
+                lines.append(("screen", i, level))
             elif is_own(s) or ((s.get("under_option") is None or on_page(s)) and len(here.get(mine, ())) == 1 and mine not in deeper):
                 lines.append(("row", i, level))          # its own setting, or one alone on it with no rows under it
                 if on_page(s):
@@ -274,8 +293,10 @@ def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, lines: list)
 
 def lay_out(rows: list) -> list:
     """A group's rows (each a list of linked settings, the first leading) as the camera lists them, as lines:
-    ("heading", label, depth, labels), ("row", index, depth), ("mode", name) over the rows only another shooting mode's
-    menu has, and ("more",) over the rows the definition does not place; a group that places none is the flat list."""
+    ("heading", label, depth, labels), ("row", index, depth), ("screen", index, depth) for a two-pane screen's row
+    (the master record's row, whose pane members and also-kept records are no lines of their own: screen_panes,
+    also_kept), ("mode", name) over the rows only another shooting mode's menu has, and ("more",) over the rows the
+    definition does not place; a group that places none is the flat list."""
     firsts = [r[0] for r in rows]
     placed_rows = [i for i in range(len(rows)) if placed(rows[i][0])]
     if not placed_rows:
@@ -291,8 +312,9 @@ def lay_out(rows: list) -> list:
     def strip(s):
         n = page_prefix(s)
         return 0 if n is None else n if one else n - 1
+    screens = _screens(rows, placed_rows)
     lines = []
-    _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") is None], None, strip, lines)
+    _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") is None], None, strip, screens, lines)
     modes = {}
     for i in placed_rows:
         m = rows[i][0].get("row_mode")
@@ -300,12 +322,99 @@ def lay_out(rows: list) -> list:
             modes[m] = min(modes.get(m, rows[i][0]["row_at"][0]), rows[i][0]["row_at"][0])
     for m in sorted(modes, key=lambda m: (modes[m], m)):
         lines.append(("mode", m))
-        _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") == m], m, strip, lines)
+        _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") == m], m, strip, screens, lines)
     rest = [i for i in range(len(rows)) if not placed(rows[i][0])]
     if rest:
         lines.append(("more",))
         lines += [("row", i, 0) for i in rest]
     return lines
+
+
+# ---------------------------------------------------------------- the split view's sections and folds (menu_rows.rs)
+
+def screen_panes(master, rows: list) -> list:
+    """[(label, [row indexes])]: the panes of the screen whose master record is `master`, one per rail entry (a
+    top-level option_tree node) in the rail's order, empty panes included (the rail is the tree's own): each holding
+    the indexes of the rows whose first setting's pane names it. [] where master is no screen, or its option_tree
+    does not fit its values (no rail to draw: its row lays out as any other). A pane label no rail entry bears holds
+    no row here; also_kept keeps the record (menu_rows::screen_panes)."""
+    tree = option_tree(master) if master.get("screen") else None
+    if tree is None:
+        return []
+    return [(n["label"], [i for i, r in enumerate(rows) if r[0].get("pane") == n["label"]]) for n in tree]
+
+
+def also_kept(master, rows: list) -> list:
+    """The indexes of the rows on the screen's camera row that no pane claims: the "Also kept on this screen"
+    section, the master's own row left out (its ("screen", ...) line is that row). A pane label no rail entry bears
+    is never lost: its row is here. [] where master is no screen with a rail to draw (menu_rows::also_kept)."""
+    tree = option_tree(master) if master.get("screen") else None
+    if tree is None:
+        return []
+    rail = {n["label"] for n in tree}
+    return [i for i, r in enumerate(rows)
+            if r[0]["key"] != master["key"] and same_row(r[0], master) and r[0].get("pane") not in rail]
+
+
+def fold_id(path: list, at: list) -> list:
+    """What names a heading for folding (menu_rows::fold_id): each of its labels with its place (row_at), a mode's
+    name (no place of its own) before them, so two rows of one label (told apart on the camera by an icon alone)
+    fold apart."""
+    lead = len(path) - len(at)
+    return [f"{lab}@{at[i - lead]}" if i >= lead else lab for i, lab in enumerate(path)]
+
+
+def own_row_fold_id(lines: list, rows: list, at: int):
+    """What an own row of the camera's menu with the records it stores under it folds by, where line `at` is one
+    (AF Area Registration and the registered areas): fold_id of its labels and places, a mode's name first under a
+    ("mode", ...) line, so it folds apart from the Stills row of the same labels. None for any other line: a screen's
+    line (its also-kept section is the viewer's own, folded by default), a sub-row, and an own row alone
+    (menu_rows::own_row_fold_id)."""
+    if at >= len(lines) or lines[at][0] != "row":
+        return None
+    _, i, depth = lines[at]
+    s = rows[i][0]
+    if not is_own(s):
+        return None
+    nxt = lines[at + 1] if at + 1 < len(lines) else None
+    if nxt is None or nxt[0] not in ("row", "heading") or nxt[2] <= depth:
+        return None
+    labels = ([s["row_mode"]] if s.get("row_mode") else []) + list(s["row"])
+    return fold_id(labels, s["row_at"])
+
+
+def _heading_fold_id(lines: list, rows: list, at: int):
+    """The fold id of the ("heading", ...) line at `at`: its labels, with the places of the first row under it (the
+    heading line carries no row_at of its own; the rows under it name the heading's labels as their own)."""
+    labels, depth = lines[at][3], lines[at][2]
+    for l in lines[at + 1:]:
+        if l[0] in ("mode", "more") or (l[0] == "heading" and l[2] <= depth):
+            return None
+        if l[0] in ("row", "screen") and l[2] > depth:
+            s = rows[l[1]][0]
+            lead = 1 if labels and labels[0] == s.get("row_mode") else 0
+            n = len(labels) - lead
+            return fold_id(labels, s["row_at"][len(s["row_at"]) - n:] if n else [])
+    return None
+
+
+def hidden(lines: list, rows: list, folded) -> list:
+    """Which lines a folded heading hides: folded(id) says whether the heading of that fold id (fold_id: its labels
+    and their places) is folded. Each line's flag, True when one of the headings above it is folded. An own row of
+    the camera's menu with the records it stores under it folds as a heading does (own_row_fold_id)
+    (menu_rows::hidden)."""
+    out, under = [], None
+    for a, l in enumerate(lines):
+        kind = l[0]
+        depth = l[2] if kind in ("heading", "row", "screen") else 0
+        if (under is not None and depth <= under) or kind in ("mode", "more"):
+            under = None
+        out.append(under is not None)
+        if under is None:
+            i = _heading_fold_id(lines, rows, a) if kind == "heading" else own_row_fold_id(lines, rows, a) if kind == "row" else None
+            if i is not None and folded(i):
+                under = depth
+    return out
 
 
 # ---------------------------------------------------------------- the Menu's entries and a tab's groups (pages/menu.rs)

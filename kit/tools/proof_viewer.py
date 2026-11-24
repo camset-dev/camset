@@ -1339,7 +1339,9 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
     and rows, which kit/tests/test_menu_rows.py checks against the editor's own), for the settings its Menu lists by
     default (the live settings without the Expert ones), or with `expert` for every setting (the page's Expert switch).
     In the page's shape: each camera row a node with the records on it, a submenu's rows its kids, a setting alone on
-    its row that row under its own name, a row only another shooting mode's menu has marked with that mode (the Expert
+    its row that row under its own name, a row of the camera's that is a two-pane screen (Focus Area) marked with the
+    index menu_rows.lay_out laid it out at ("screen", index, depth) and holding its rail's panes and its also-kept
+    records under it, a row only another shooting mode's menu has marked with that mode (the Expert
     set alone holds every menu's rows at once: decision 28 gives each menu a set of its own, which carries no such
     mark), and the settings the definition does not place in the group's
     "extra" (the page's "More settings in this group"). Where the editor shows a setting's sub-choices beside its
@@ -1399,6 +1401,28 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                     continue
                 if line[0] == "heading":
                     x, depth = node(line[1], (), mode), line[2]
+                elif line[0] == "screen":
+                    # a two-pane screen of the camera (menu_rows.lay_out): the master record's row, its rail's panes
+                    # and its also-kept section under it as kids, so every record of the row stays reachable. The row
+                    # keeps the index lay_out gave it (its ("screen", index, depth) line: the editor is the reference,
+                    # decision 28), so the page tells a screen's row from an ordinary one and draws it master-detail,
+                    # and the row set reads as the editor's own layout of the same rows does
+                    (s, *_), depth = rows[line[1]], line[2]
+                    x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)
+                    x["screen"] = line[1]
+                    for label, idxs in menu_rows.screen_panes(s, rows):
+                        if not idxs:
+                            continue
+                        pane = node(label, (), mode)
+                        pane["kids"] = [node(rows[i][0].get("name") or "", [y["key"] for y in rows[i]], mode)
+                                        for i in idxs]
+                        x.setdefault("kids", []).append(pane)
+                    kept = menu_rows.also_kept(s, rows)
+                    if kept:
+                        head = node(f"{menu_rows.ALSO_KEPT} ({len(kept)})", (), mode)
+                        head["kids"] = [node(rows[i][0].get("name") or "", [y["key"] for y in rows[i]], mode)
+                                        for i in kept]
+                        x.setdefault("kids", []).append(head)
                 else:
                     (s, *_), depth = rows[line[1]], line[2]
                     x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)

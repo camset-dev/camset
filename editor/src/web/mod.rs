@@ -1061,6 +1061,45 @@ impl App {
         settings.iter().map(|s| value(s)).collect::<Vec<_>>().join(" · ")
     }
 
+    /// The page's JSON of a screen's line (`Line::Screen`): its master record's key and depth, each pane the rail
+    /// shows with its rows' keys (an empty pane left out: the rail itself is the master's `option_tree`, which its
+    /// detail answer lists), the also-kept rows' keys (`menu_rows::also_kept`) and the section's words. The page
+    /// draws it as the window's split view: a rail of the panes' labels, the records of one pane beside it, the
+    /// also-kept section folded until opened.
+    fn web_screen_line(rows: &[Vec<Setting>], index: usize, depth: usize) -> Value {
+        let s = &rows[index][0];
+        json!({
+            "screen": s.key,
+            "depth": depth,
+            "panes": menu_rows::screen_panes(s, rows).into_iter().filter(|p| !p.rows.is_empty())
+                .map(|p| json!({ "label": p.label, "rows": p.rows.into_iter().map(|i| rows[i][0].key.clone()).collect::<Vec<_>>() }))
+                .collect::<Vec<_>>(),
+            "also": menu_rows::also_kept(s, rows).into_iter().map(|i| rows[i][0].key.clone()).collect::<Vec<_>>(),
+            "also_words": menu_rows::ALSO_KEPT,
+        })
+    }
+
+    /// The laid-out rows' indexes in the drawn order, a screen's pane rows and also-kept rows right after its
+    /// master's row (`menu_rows::order` alone leaves them out: they are no lines of their own, and the page must
+    /// lose no record the window walks).
+    fn web_row_order(rows: &[Vec<Setting>], lines: &[Line]) -> Vec<usize> {
+        let mut out = Vec::new();
+        for l in lines {
+            match l {
+                Line::Row { index, .. } => out.push(*index),
+                Line::Screen { index, .. } => {
+                    out.push(*index);
+                    for p in menu_rows::screen_panes(&rows[*index][0], rows) {
+                        out.extend(p.rows);
+                    }
+                    out.extend(menu_rows::also_kept(&rows[*index][0], rows));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// The rows of one Menu entry for `target` in the camera's menu `menu` (None: as before menus), by group, as the
     /// window lists them (`web_entry_groups`); with `q`, the settings of every entry that match it, where the definition
     /// lists menus of every menu (`web_search`).
@@ -1097,10 +1136,11 @@ impl App {
                         Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
                         Line::Row { index, depth } => json!({ "key": rows[*index][0].key, "depth": depth }),
                         Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
+                        Line::Screen { index, depth } => Self::web_screen_line(&rows, *index, *depth),
                         Line::More => json!({ "more": menu_rows::MORE }),
                     }).collect::<Vec<_>>());
                 }
-                rows = menu_rows::order(&lines).into_iter().map(|i| rows[i].clone()).collect();
+                rows = Self::web_row_order(&rows, &lines).into_iter().map(|i| rows[i].clone()).collect();
             }
             let mut g = json!({ "name": name, "color": css_color(tab_color(&self.schema.camera, &tab)), "tab": tab,
                 "rows": rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>() });
@@ -1215,10 +1255,11 @@ impl App {
                         Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
                         Line::Row { index, depth } => json!({ "key": rows[*index][0].key, "depth": depth }),
                         Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
+                        Line::Screen { index, depth } => Self::web_screen_line(&rows, *index, *depth),
                         Line::More => json!({ "more": menu_rows::MORE }),
                     }).collect::<Vec<_>>());
                 }
-                let order = menu_rows::order(&lines);
+                let order = Self::web_row_order(&rows, &lines);
                 rows = order.into_iter().map(|i| rows[i].clone()).collect();
             } else if camera {
                 rows.sort_by_key(|r| at(&r[0]));
@@ -5584,7 +5625,9 @@ pub(crate) mod tests {
                         continue;
                     }
                     let lines = app.group_lines(rows);
-                    let order: Vec<&Setting> = menu_rows::order(&lines).into_iter().map(|i| &rows[i][0]).collect();
+                    // the rows the window walks: the laid-out order, and a screen's pane and also-kept rows with it
+                    // (no lines of their own, `web_row_order`), which the page lists under the screen's split view
+                    let order: Vec<&Setting> = App::web_row_order(rows, &lines).into_iter().map(|i| &rows[i][0]).collect();
                     let page: Vec<&Value> = g["rows"].as_array().unwrap().iter().collect();
                     assert_eq!(page.iter().map(|r| r["key"].as_str().unwrap()).collect::<Vec<_>>(), order.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), "{m} > {t} > {name}");
                     for (r, s) in page.iter().zip(&order) {
