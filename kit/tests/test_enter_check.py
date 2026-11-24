@@ -429,7 +429,9 @@ def test_a_lone_lit_button_that_is_no_ok_is_never_pressed_as_a_way_out(tmp_path,
 def test_the_sessions_end_holds_for_the_owner_over_a_screen_that_asks(tmp_path, monkeypatch, capsys):
     """Fix 6: where the shooting screen does not come, the screen on show is looked at afresh; over one that asks
     nothing is downloaded or uploaded: RESTORE_BY_HAND is written, the link stays open while the owner clears the
-    screen, and the run exits EXIT_RESTORE_BY_HAND once the shooting screen is back."""
+    screen. Once the shooting screen is back and the link is healthy the kit restores the start file itself (the
+    owner's word, 2026-11-24): the marker is cleared only after the restore checks out, and the session's end returns
+    its ending; the owner is asked to clear the screen by hand while it is still up."""
     import runner
     from camkit.runs import RESTORE_BY_HAND
     # a run root named as no camera is: the marker goes there alone, never into the clone's own runs/ (camkit.runs)
@@ -445,17 +447,43 @@ def test_the_sessions_end_holds_for_the_owner_over_a_screen_that_asks(tmp_path, 
     def gives_up(link, eyes, why):
         raise RuntimeError("no shooting screen after MENU and 5 minutes")
     link = SimpleNamespace(run=run)
+    assert runner.end_session(link, "eyes", tmp_path / "start.DAT", reach=gives_up) == "end"
+    assert len(finished) == 1                      # the shooting screen came back: the kit restored it itself
+    assert len(looked) == 3                         # it waited until the shooting screen was back
+    assert not (run.root / RESTORE_BY_HAND).exists()   # the marker cleared once the restore checked out
+    assert not (Path(runner.__file__).parents[1] / "runs" / "end-test").exists()
+    kinds = [json.loads(l)["kind"] for l in (run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert kinds[-2:] == ["restore_held", "restore_held_restored"]
+    out = capsys.readouterr().out
+    assert "clear it on the camera by hand" in out
+    monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: ("menu", ""))      # a menu page: restored
+    assert runner.end_session(link, "eyes", tmp_path / "start.DAT", reach=gives_up) == "end" and len(finished) == 2
+
+
+def test_a_held_restore_that_fails_keeps_the_marker_for_upload_check(tmp_path, monkeypatch):
+    """The shooting screen comes back but the restore itself fails (the upload refused or unanswered): the marker
+    stays — no new run opens the link until upload_check.py has put the start file back — and the run exits
+    EXIT_RESTORE_BY_HAND, as before the kit tried the restore itself."""
+    import runner
+    from camkit.runs import RESTORE_BY_HAND
+    run = Run("kit2_end", root=tmp_path / "runs" / "end-fail")
+    looks = iter([(None, "a dialog asks"), ("shooting", "")])
+    monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: next(looks))
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+
+    def refuses(*a, **k):
+        raise RuntimeError("the upload was refused")
+    monkeypatch.setattr(runner.session, "finish", refuses)
+
+    def gives_up(link, eyes, why):
+        raise RuntimeError("no shooting screen")
+    link = SimpleNamespace(run=run)
     with pytest.raises(SystemExit) as stop:
         runner.end_session(link, "eyes", tmp_path / "start.DAT", reach=gives_up)
-    assert stop.value.code == runner.EXIT_RESTORE_BY_HAND and finished == []
-    assert len(looked) == 3                         # it waited until the shooting screen was back
-    assert (run.root / RESTORE_BY_HAND).exists() and not (Path(runner.__file__).parents[1] / "runs" / "end-test").exists()
+    assert stop.value.code == runner.EXIT_RESTORE_BY_HAND
+    assert (run.root / RESTORE_BY_HAND).exists()       # the marker stays for upload_check.py
     kinds = [json.loads(l)["kind"] for l in (run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert kinds[-2:] == ["restore_held", "restore_held_cleared"]
-    out = capsys.readouterr().out
-    assert "clear it on the camera by hand" in out and "upload_check.py" in out
-    monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: ("menu", ""))      # a menu page: restored
-    assert runner.end_session(link, "eyes", tmp_path / "start.DAT", reach=gives_up) == "end" and len(finished) == 1
+    assert kinds[-1] == "restore_held_restore_failed"
 
 
 @pytest.mark.parametrize("lit,restores", [("OK", True), ("Recover", False), ("", False)])
@@ -527,21 +555,23 @@ def test_osd_picture_fetches_into_the_runs_folder_and_takes_it_away(tmp_path, mo
 
 def held(tmp_path, monkeypatch, looks, gone=None, clock=None):
     """runner.hold_for_owner on a link whose screen reads `looks` in turn (restorable_now's answers), which `gone`
-    (Link.gone's answers, "" while it is there) says has gone; returns (the exit or exception, the run, the looks made,
+    (Link.gone's answers, "" while it is there) says has gone; returns (the exit or exception, OR the ending it
+    returned once the shooting screen came back and it restored the start file itself, the run, the looks made,
     the sleeps). The run's root is named as no camera is: its marker goes there alone."""
     import runner
     run = Run("kit2_end", root=tmp_path / "runs" / "end-test")
     looks, made, slept = iter(looks), [], []
     monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: made.append(1) or next(looks))
     monkeypatch.setattr(runner.time, "sleep", lambda s: slept.append(s))
+    monkeypatch.setattr(runner.session, "finish", lambda *a, **k: "end")
     if clock is not None:
         monkeypatch.setattr(runner.time, "monotonic", clock)
     link = SimpleNamespace(run=run, **({"gone": gone} if gone is not None else {}))
     try:
-        runner.hold_for_owner(link, "eyes", tmp_path / "start.DAT", "it asks", poll=5.0, say_every=120.0)
+        ending = runner.hold_for_owner(link, "eyes", tmp_path / "start.DAT", "it asks", poll=5.0, say_every=120.0)
     except (SystemExit, KeyboardInterrupt) as e:
         return e, run, made, slept
-    raise AssertionError("hold_for_owner returned")
+    return ending, run, made, slept
 
 
 def kinds_of(run) -> list:
@@ -562,10 +592,11 @@ def test_the_hold_leaves_when_the_link_has_gone_with_the_marker_kept(tmp_path, m
 
 def test_the_hold_leaves_on_the_shooting_screen_alone(tmp_path, monkeypatch):
     """Mutant Y9 of the third review: a screen a restore may go over (a menu page) does not end the hold; only the
-    shooting screen does, once the owner has cleared what asked."""
-    import runner
+    shooting screen does, once the owner has cleared what asked — and then the kit restores the start file itself."""
+    from camkit.runs import RESTORE_BY_HAND
     e, run, made, _ = held(tmp_path, monkeypatch, [("menu", ""), ("list", ""), ("shooting", "")])
-    assert e.code == runner.EXIT_RESTORE_BY_HAND and len(made) == 3
+    assert e == "end" and len(made) == 3
+    assert not (run.root / RESTORE_BY_HAND).exists() and kinds_of(run)[-1] == "restore_held_restored"
 
 
 def test_link_gone_on_a_disconnect_camlink_survives(tmp_path, monkeypatch):
@@ -646,14 +677,13 @@ def test_link_gone_says_why(tmp_path, monkeypatch):
 def test_a_stop_in_the_hold_is_said_once_and_ends_nothing(tmp_path, monkeypatch, capsys):
     """Finding 1c: a STOP (its file, or a first Ctrl-C) is said once: the link stays open until the screen is cleared,
     since closing could apply it; the wait goes on until the shooting screen is back."""
-    import runner
     from camkit.runs import Run as R
     monkeypatch.setattr(R, "stop_requested", lambda self: True)
     e, run, made, _ = held(tmp_path, monkeypatch, [(None, "asks"), (None, "asks"), (None, "asks"), ("shooting", "")])
-    assert e.code == runner.EXIT_RESTORE_BY_HAND and len(made) == 4
+    assert e == "end" and len(made) == 4
     out = capsys.readouterr().out
     assert out.count("a stop was asked for") == 1 and "A second Ctrl-C closes it anyway" in out
-    assert kinds_of(run).count("restore_held_stop") == 1 and kinds_of(run)[-1] == "restore_held_cleared"
+    assert kinds_of(run).count("restore_held_stop") == 1 and kinds_of(run)[-1] == "restore_held_restored"
 
 
 def test_a_second_ctrl_c_in_the_hold_closes_it_with_the_marker_kept(tmp_path, monkeypatch, capsys):
@@ -677,17 +707,16 @@ def test_a_second_ctrl_c_in_the_hold_closes_it_with_the_marker_kept(tmp_path, mo
 def test_the_hold_closes_on_no_timer_and_says_the_request_again(tmp_path, monkeypatch, capsys):
     """No time limit closes the link (closing could apply the screen): an unattended run keeps waiting, the request said
     again every say_every seconds (a fake clock, a minute a look), until the shooting screen is back."""
-    import runner
     t = iter(range(0, 100000, 60))
     e, run, made, _ = held(tmp_path, monkeypatch, [(None, "asks")] * 30 + [("shooting", "")], clock=lambda: float(next(t)))
-    assert e.code == runner.EXIT_RESTORE_BY_HAND and len(made) == 31
+    assert e == "end" and len(made) == 31
     assert capsys.readouterr().out.count("still waiting") >= 10
 
 
 def test_closing_that_gives_up_over_a_question_holds_for_the_owner(tmp_path, monkeypatch, capsys):
     """Finding 1a: camkit.live.close giving up on a screen restorable_after_close refuses no longer closes the link over
-    it (exit 4): RESTORE_BY_HAND is written for the run's start file, the link stays open while the owner clears the
-    screen, exit EXIT_RESTORE_BY_HAND."""
+    it: RESTORE_BY_HAND is written for the run's start file, the link stays open while the owner clears the screen,
+    and once the shooting screen is back the kit restores the start file itself and returns the ending (2026-11-24)."""
     import runner
     from camkit.runs import RESTORE_BY_HAND
     run = Run("kit2_end", root=tmp_path / "runs" / "end-test")
@@ -699,13 +728,12 @@ def test_closing_that_gives_up_over_a_question_holds_for_the_owner(tmp_path, mon
     looks = iter([(None, "asks"), ("shooting", "")])
     monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: next(looks))
     monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    monkeypatch.setattr(runner.session, "finish", lambda *a, **k: "end")
     cam = SimpleNamespace(hdmi="eyes", network=None, owner=None)
     link = SimpleNamespace(run=run, close=lambda: pytest.fail("the link was closed over the question"))
-    with pytest.raises(SystemExit) as stop:
-        runner.close_for_restore(cam, link, tmp_path / "start.DAT")
-    assert stop.value.code == runner.EXIT_RESTORE_BY_HAND
-    marker = json.loads((run.root / RESTORE_BY_HAND).read_text(encoding="utf-8"))
-    assert marker["start"].endswith("start.DAT") and kinds_of(run)[-2:] == ["restore_held", "restore_held_cleared"]
+    assert runner.close_for_restore(cam, link, tmp_path / "start.DAT") == "end"
+    assert not (run.root / RESTORE_BY_HAND).exists()       # cleared once the restore checked out
+    assert kinds_of(run)[-2:] == ["restore_held", "restore_held_restored"]
     out = capsys.readouterr().out
     assert "no restore is tried over it" in out and "clear it on the camera by hand" in out
 

@@ -400,13 +400,13 @@ class Refusing(Body):
 
 
 @pytest.mark.parametrize("left_on", ["the view after a failed leave", "a menu"])
-def test_the_runs_end_in_playback_asks_no_download_and_exits_5_with_the_marker(tmp_path, monkeypatch, capsys, left_on):
+def test_the_runs_end_in_playback_holds_then_restores_once_the_owner_leaves(tmp_path, monkeypatch, capsys, left_on):
     """The review of 7e8eda9: the leave failed, to_shooting's wait ended on a menu opened over the playback view,
     restorable_now took that menu, and the download was asked four times while the camera said Playback, exit 4, no
     RESTORE_BY_HAND. Now the camera's word comes first: nothing is restorable in Playback, whatever the screen reads
-    as (the view to_shooting now stops on after its failed leave, or a menu that would be restored over here); the
-    marker is written, the owner told how to leave the view, and once they have (on the first look) the run exits 5
-    with no download asked."""
+    as; the marker is written, the owner told how to leave the view, and once they have (on the first look) the kit
+    restores the start file itself and clears the marker (the owner's word, 2026-11-24) — no download asked while the
+    camera said Playback."""
     import runner
     from proving import base, nav
     clock = Clock()
@@ -419,16 +419,17 @@ def test_the_runs_end_in_playback_asks_no_download_and_exits_5_with_the_marker(t
     monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=owner_leaves, monotonic=clock.monotonic))
     monkeypatch.setattr(runner, "restorable_after_close", lambda cam: (cam.read().kind, ""))
     read_as(monkeypatch, body)
+    finished = []
+    monkeypatch.setattr(runner.session, "finish", lambda *a, **k: finished.append(a) or "end")
 
     def gave_up_on_a_menu(link, eyes, why):
         raise base.Failed(f"no shooting screen for {why} after MENU and 5 minutes")
     reach = {} if left_on.startswith("the view") else {"reach": gave_up_on_a_menu}
-    with pytest.raises(SystemExit) as e:
-        runner.end_session(body, body, tmp_path / "start.DAT", **reach)
-    assert e.value.code == EXIT_RESTORE_BY_HAND and body.asked_for == [] and restore_pending(tmp_path)
+    assert runner.end_session(body, body, tmp_path / "start.DAT", **reach) == "end"
+    assert body.asked_for == [] and len(finished) == 1 and not restore_pending(tmp_path)
     assert body.sent == ([] if reach else ["menu", "playback"])
     out = capsys.readouterr().out
-    assert "half-press of the shutter" in out and "upload_check.py" in out and "(MENU, or Cancel)" not in out
+    assert "half-press of the shutter" in out and "(MENU, or Cancel)" not in out
 
 
 def test_the_sessions_end_asks_no_download_or_upload_while_the_camera_says_playback(tmp_path, capsys):

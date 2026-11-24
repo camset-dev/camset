@@ -2296,16 +2296,18 @@ def main():
                 result_written = False
                 try:
                     with restoring("drive.py's restore", withhold=private):
-                        close_for_restore(cam, link, before)
+                        ending = close_for_restore(cam, link, before)
                         # the session's end every runner shares (runner.end_session): the shooting screen waited for
                         # (its playback view left with its Playback button once: runner.wait_shooting); a wait that
                         # gives up, a STOP or a first Ctrl-C meanwhile, or a link error there restores all the same over
-                        # a screen that asks nothing, and over any other the owner clears it first (hold_for_owner);
-                        # then the download, the diff, and the start file put back, before the log is written (a log
-                        # that cannot be written skips nothing)
-                        ending = end_session(link, hdmi, before, "the settings download after the presses",
-                                             reach=functools.partial(wait_shooting, wait=wait_for),
-                                             **(values_withheld(private) or {"show": 30}))
+                        # a screen that asks nothing, and over any other the owner clears it first (hold_for_owner),
+                        # which restores the start file itself once the shooting screen is back; then the download, the
+                        # diff, and the start file put back, before the log is written (a log that cannot be written
+                        # skips nothing). close_for_restore returns the ending when hold_for_owner already restored.
+                        if ending is None:
+                            ending = end_session(link, hdmi, before, "the settings download after the presses",
+                                                 reach=functools.partial(wait_shooting, wait=wait_for),
+                                                 **(values_withheld(private) or {"show": 30}))
                         log.write(json.dumps({"path": a.path, "presses": a.press, "note": a.note, "completed": ok,
                                               **({"on_shooting": sorted(on_shooting)} if on_shooting else {}),
                                               **({"c4_allowed": c4_allowed} if c4_allowed else {}),

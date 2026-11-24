@@ -960,6 +960,7 @@ def main():
             cam = LiveCamera(link, hdmi, run, network=network,
                              values={**row_values(model), **network_values(network, model)},
                              readings=network_readings(network, model), labels=label_readings(model), look=look)
+            ending = None
             try:
                 complete = crawl_from_menu(cam, link, cycle, model, a.limit, results, a.start_label, a.panels,
                                            tuple(a.tabs.split(",")) if a.tabs else None, network=network,
@@ -968,7 +969,7 @@ def main():
             except StopRequested:                           # a STOP: cancelled as ever, and no failure
                 print("STOP file: cancelling", flush=True)
                 complete = True
-                close_for_restore(cam, link, before)
+                ending = close_for_restore(cam, link, before)
             except Exception as e:                          # never leave a dialog or the menu open
                 said_e = f"{type(e).__name__}: {e}"
                 print(f"error: {safety.quoted_withheld(said_e) if look else said_e}; cancelling", flush=True)
@@ -980,12 +981,13 @@ def main():
                 # a refusal that stops the lap (after a press on its row, or on the way to a row): the run's work is
                 # not done, whatever the restore says (EXIT_REFUSED below)
                 refused = isinstance(e, safety.Refused)
-                close_for_restore(cam, link, before)            # cleanup presses; when they fail too, the restore all the same
+                ending = close_for_restore(cam, link, before)   # cleanup presses; when they fail too, the restore all the same
             # every run ends restoring its start file (decision 15), not only a --panels run, and even when the
             # shooting screen does not come back
             # a --network run says the records that differ by their keys alone (runner.values_withheld)
-            ending = end_session(link, hdmi, before, "the final settings download", reach=wait_shooting,
-                                 **values_withheld(look))
+            if ending is None:
+                ending = end_session(link, hdmi, before, "the final settings download", reach=wait_shooting,
+                                     **values_withheld(look))
             ledger.lap(ending)                              # the lap's diff, by record keys, into the looks file
         # while a first open's marker is there, the check reconnects as kit/tools/upload_check.py does
         held = first is not None and first.marker is not None

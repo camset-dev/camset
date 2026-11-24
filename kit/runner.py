@@ -67,7 +67,7 @@ from camkit.start import kit_command, quoted
 from camkit.frames import eyes_default, load
 from camkit.link import Link, StopRequested
 from camkit.live import LiveCamera, body_of, close, lit_text, lone_of, text_of, withheld_on
-from camkit.runs import mark_restore_by_hand
+from camkit.runs import clear_restore_by_hand, mark_restore_by_hand
 from camkit.vlm import check_readers
 from camkit.screen import same_position
 # A runner's exit status when the camera is not known to be as its start file at the end: the restore did not check
@@ -1136,7 +1136,7 @@ def end_session(link, eyes, start: Path, why: str = "the settings download after
             # over a screen that asks nothing, judged on a fresh frame; else the owner clears it first (2026-11-14)
             kind, why_not = restorable_now(link, eyes)
             if kind is None:
-                hold_for_owner(link, eyes, start, why_not, keys)
+                return hold_for_owner(link, eyes, start, why_not, keys)
         # no wait first: camlink waits up to 5 s for the camera to allow a settings download (sdk_session.h,
         # downloadSettings: SaveOperationEnableStatus), and the session's end tries it four times (session.ended)
         return session.finish(link, start, tag=tag, **({} if show is None else {"show": show}),
@@ -1204,7 +1204,9 @@ def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: 
     question can answer it, and a session dropped with it open can apply it (decision 15). RESTORE_BY_HAND is written
     first (camkit.runs: no link opens until kit/tools/upload_check.py has put the start file back), the link is kept
     open and nothing is pressed, the owner is asked to clear the screen by hand (MENU, or Cancel on the camera), and the
-    run waits, looking every `poll` s, until the screen reads as the shooting screen; only then does it close, exiting
+    run waits, looking every `poll` s, until the screen reads as the shooting screen; then, the link still healthy,
+    the kit restores the start file itself (session.finish, the owner's word 2026-11-24): the marker is cleared only
+    after the restore checks out and the ending returned; a restore that fails keeps the marker and exits
     EXIT_RESTORE_BY_HAND with the command that puts the start file back. With keys (a --network or --owner run) the
     reason's quoted texts are withheld.
     It leaves the wait, the marker kept, exit EXIT_RESTORE_BY_HAND, as soon as the link has gone (Link.gone: camlink
@@ -1258,10 +1260,17 @@ def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: 
               f"never OK), then put the start file back with kit/tools/upload_check.py ({marker} names it)", flush=True)
         run.log("restore_held_interrupted", marker=str(marker))
         raise
-    print(f"the shooting screen is back; the run closes without a restore. Put the start file back with "
-          f"kit/tools/upload_check.py ({marker} names it)", flush=True)
-    run.log("restore_held_cleared", marker=str(marker))
-    raise SystemExit(EXIT_RESTORE_BY_HAND)
+    print("the shooting screen is back; the kit restores the start file itself", flush=True)
+    try:
+        ending = session.finish(link, start, tag="after", **({"keys": True} if keys else {}))
+    except Exception as e:
+        print(f"   the restore failed ({said(f'{type(e).__name__}: {e}')}); put the start file back with "
+              f"kit/tools/upload_check.py ({marker} names it)", flush=True)
+        run.log("restore_held_restore_failed", marker=str(marker), why=said(f"{type(e).__name__}: {e}"))
+        raise SystemExit(EXIT_RESTORE_BY_HAND) from None
+    clear_restore_by_hand(run.root)
+    run.log("restore_held_restored", marker=str(marker))
+    return ending
 
 
 def wait_shooting(link, eyes, why: str, wait=None):
@@ -1374,7 +1383,7 @@ def restorable_after_close(cam) -> tuple:
     return kind, ""
 
 
-def close_for_restore(cam, link, start: Path) -> None:
+def close_for_restore(cam, link, start: Path):
     """After a body failed: back to the shooting screen with cleanup presses (camkit.live.close), which go out after a
     STOP too. When that fails as well (the eyes' feed gone: a RuntimeError), it is said and the session goes on to
     end_session, whose reach closes what is still open and whose restore is tried all the same: an unguarded close
@@ -1399,7 +1408,7 @@ def close_for_restore(cam, link, start: Path) -> None:
             kind, why_not = restorable_after_close(cam)
             if kind is None:
                 print(f"closing gave up and {withheld_on(cam, why_not)}: no restore is tried over it", flush=True)
-                hold_for_owner(link, getattr(cam, "hdmi", None), start, why_not, keys=withhold)
+                return hold_for_owner(link, getattr(cam, "hdmi", None), start, why_not, keys=withhold)
             print(f"closing gave up on a {kind} screen; restoring all the same", flush=True)
         except Exception as e:
             print(f"closing: {withheld_on(cam, f'{type(e).__name__}: {e}')}; restoring all the same", flush=True)
