@@ -471,12 +471,42 @@ def judge_functions(vals: dict, known: dict) -> tuple:
     return worst, notes
 
 
+def slash_parts(lab: str) -> list[str]:
+    """The parts of a slash compound ("Auto/Off", "Fastest Release/On"), a fraction's or ratio's slash no part's
+    (digits both sides, spaces aside: "1/250", "1 / 250", "4:3" has none of them), for kept() keeps such a slash as
+    a number's own mark: one part when lab is no compound."""
+    t = str(lab or "")
+    cuts = [m.start() for m in re.finditer("/", t)
+            if not (re.search(r"\d\s*$", t[:m.start()]) and re.match(r"\s*\d", t[m.end():]))]
+    parts, at = [], 0
+    for c in cuts:
+        parts.append(t[at:c])
+        at = c + 1
+    parts.append(t[at:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def only_a_segment(s: str, lab: str) -> bool:
+    """Whether the schema's s is one whole part of the camera's slash compound ("Off" and "Auto" both of "Auto/Off"):
+    a compound offers the states it names as one, so a label that is only one of them lacks the rest of what the
+    camera showed, and is the camera's wording, not an agreement (Release Lag/Start Disp. 2, proved "Auto/Off",
+    agreed with the schema's "Off" until 2026-11-24 and the wrong label stuck). A label that is no whole part of the
+    compound is left to contained's own weighing, whether it spans the slash or sits in a part beside other words:
+    "Memory/Recall Media" of "MB Memory/Recall Media", "20" of "20 images/s", "Ticked" of "Eye/Head/Body: ticked"
+    agree as they did (over the a1 II's kit2_pass2 report this rule turns 1 record of 3199 from "agrees" to
+    "wording", that one Release Lag/Start Disp.)."""
+    k, parts = kept(s), slash_parts(lab)
+    return bool(k) and len(parts) > 1 and any(k == kept(p) for p in parts)
+
+
 def contained(s: str, lab: str, vals: dict) -> bool:
     """The schema's label s read inside the camera's lab counts as agreement only when no other proved label of the
     record holds it as well: the schema's "Hi" under the camera's "Cont. Shooting: Hi" is not agreement while
     "Cont. Shooting: Hi+" is proved too. A label of three characters or more may sit anywhere in lab; a shorter one
     only as a whole word ("5" in "5(Wide)", "S" in "Spot: S"; never "M" in "Medium" or "P" in "Program Auto"). Held
-    by _held_in(): "13\"" is not held in "1.3\"", nor "1.3" in "21.3"."""
+    by _held_in(): "13\"" is not held in "1.3\"", nor "1.3" in "21.3". Nor is one part of a slash compound agreement
+    (only_a_segment): the schema's "Off" under the camera's "Auto/Off" is "wording", while a colon compound still
+    agrees ("Hi" under "Cont. Shooting: Hi", "Spot" under "Spot: Standard")."""
     def fit(t: str) -> int:              # 2: a whole word, 1: anywhere (three characters or more), 0: not held
         n = kept(s)
         if not n or not _held_in(s, t):
@@ -485,7 +515,7 @@ def contained(s: str, lab: str, vals: dict) -> bool:
             return 2
         return 1 if len(n) >= 3 else 0
     q = fit(lab)
-    return q > 0 and not any(o != lab and fit(o) >= q for o in vals)
+    return q > 0 and not only_a_segment(s, lab) and not any(o != lab and fit(o) >= q for o in vals)
 
 
 def abbreviates(s: str, lab: str, vals: dict) -> bool:
