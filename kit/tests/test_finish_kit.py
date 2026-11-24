@@ -300,7 +300,9 @@ REFUSED_BARS = [("varsh", A1 / "kit2_fin_look_varsh" / "shots" / "00020_down.png
 def test_the_two_bars_refused_this_morning_are_their_rows(name, path, row, opened):
     """Opt-in (skipped without the runs or this computer's OCR): each frame drive.py refused its Right on, its page read
     as drive.py reads it (OCR's labels and the reader's), is the --path's own row; without the bar's reading the
-    refusal of the morning stands."""
+    refusal of the morning stands where the reading runs past the row with words that are no value of it. An engine
+    that reads the bar clean as the row's own label names the row without the bar too (the glued-icon refusal stays
+    pinned by the synthetic varsh_bar tests above); the expectation follows the reading the engine gives."""
     from camkit import first_open, ocr
     if ocr.engine() not in ocr.available():
         pytest.skip(f"no {ocr.engine()} OCR on this computer")
@@ -313,7 +315,11 @@ def test_the_two_bars_refused_this_morning_are_their_rows(name, path, row, opene
     labels = {t for r in rows for t in (r["label"], *r["readings"])}
     seen = first_open.Seen(opened)
     assert b is not None and drive.lit_refused(lit, row[:-1], row, seen, labels | {b}, None, {}, None) == ("", tuple(row))
-    assert drive.lit_refused(lit, row[:-1], row, seen, labels, None, {}, None)[1] is None
+    without = drive.lit_refused(lit, row[:-1], row, seen, labels, None, {}, None)
+    if lit in labels:
+        assert without == ("", tuple(row)), "a clean reading of the row's own label names the row without the bar"
+    else:
+        assert without[1] is None, "the morning's refusal stands where the reading runs past the row"
 
 
 # ---------------------------------------------------------------- 3. two boxed options beside a drawing
