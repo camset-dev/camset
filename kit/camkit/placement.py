@@ -514,11 +514,43 @@ def grown(t: "Tree", modes: list, leaves: dict, paths: list, tab: str, near, nam
     return m, node
 
 
-def merge_tops(stills: "Tree", modes: list) -> dict:
+def guide_tops(line: list, tab: str, guide: list) -> list:
+    """A tab's merged top rows with each group's rows turned into the Help Guide menu list's item order (`guide`,
+    [{tab, group, item, modes}], its items each once in the list's order) where no one menu holds every row of the
+    group: the Stills menu and a mode's menu each hold part of it (Focus Assistant's Focus Map is Movie's alone,
+    Marker Display's Marker Display and Safety Zone are), so the merge can only guess between the rows one menu
+    lacks, and the Guide's list is the tracked order of the group as a whole. A group one menu holds whole keeps
+    that menu's order, as do the rows the Guide does not list (stable, after those it does)."""
+    want = {}
+    for e in guide or ():
+        if e.get("tab") == tab and e.get("group") and e.get("item"):
+            want.setdefault(norm(e["group"]), [])
+            if norm(e["item"]) not in want[norm(e["group"])]:
+                want[norm(e["group"])].append(norm(e["item"]))
+    if not want:
+        return line
+    line = list(line)
+    for g in dict.fromkeys(x[3] for x in line):
+        pos = [i for i, x in enumerate(line) if x[3] == g]
+        if pos != list(range(pos[0], pos[0] + len(pos))):
+            continue                    # the group's rows do not stand together: no page to reorder
+        block = [line[i] for i in pos]
+        order = want.get(g) or []
+        labels = {x[2] for x in block}
+        if len(labels & set(order)) < 2 or any(labels <= {x[2] for x in block if x[0] == m} for m in {x[0] for x in block}):
+            continue                    # one menu holds every row of the group: its own order stands
+        key = {lab: i for i, lab in enumerate(order)}
+        block.sort(key=lambda x: key.get(x[2], len(order)))
+        line[pos[0]:pos[0] + len(pos)] = block
+    return line
+
+
+def merge_tops(stills: "Tree", modes: list, guide: list = None) -> dict:
     """Each tab's top rows numbered as one list: the Stills menu's in its order, and each mode's (`modes`: [(name,
     Tree)]) matched to them by label, its own rows slotted in where that mode's menu has them: between the rows both
     menus have around them, after the last Stills row of their own group there (before them all when their group is
-    the one of the shared row before, after them all when no Stills row there is of it), in the mode's order.
+    the one of the shared row before, after them all when no Stills row there is of it), in the mode's order; then,
+    with `guide`, each group no one menu holds whole in the Guide's item order (guide_tops).
     {(mode or None, tab, the row's place in its own menu): its number}."""
     out = {}
     for tab in list(stills.tops) + [t for _, m in modes for t in m.tops if t not in stills.tops]:
@@ -545,6 +577,7 @@ def merge_tops(stills: "Tree", modes: list) -> dict:
                 for k, x in enumerate(gap):
                     merged += [x] + [y for y, a in zip(own, after, strict=True) if a == k]
             line = merged
+        line = guide_tops(line, tab, guide) if guide else line
         at = {x[:2]: n for n, x in enumerate(line)}
         for x in line:
             out[(x[0], tab, x[1])] = at[x[:2]]
@@ -785,7 +818,7 @@ def shown_in(s, m: "Tree", tab: str, g: dict, g_tree: str, groups: dict, t: "Tre
     return hits[0] if len(hits) == 1 else g["name"]
 
 
-def settings(doc, tree, boxes=None, paths_of=None) -> dict:
+def settings(doc, tree, boxes=None, paths_of=None, guide=None) -> dict:
     """Each setting's place on the camera: {key: {"row": [labels from its camera group's top row down], "row_at": [the
     top row's number in its tab (merge_tops), then each row's among its siblings], "under_option": the option of the
     row's own setting it is the choice for, "row_group": the definition's name for the camera group whose page holds
@@ -826,7 +859,7 @@ def settings(doc, tree, boxes=None, paths_of=None) -> dict:
     paths reach no row."""
     t = Tree(doc, tree)
     modes = mode_trees(doc, tree)
-    number = merge_tops(t, modes)
+    number = merge_tops(t, modes, guide)
     fams = [f["prefix"] for f in (doc.get("camera") or {}).get("families", []) if f.get("prefix")]
     groups = collections.defaultdict(set)          # tab -> the definition's groups
     for s in doc["settings"]:
@@ -995,7 +1028,7 @@ def opens_nothing(node: dict) -> bool:
     return node.get("st") == "unhandled" and node.get("why") == OPENS_NOTHING and not node.get("kids")
 
 
-def fewer_menus(doc, tree, menus: list, placed: dict, opened: list = None) -> list:
+def fewer_menus(doc, tree, menus: list, placed: dict, opened: list = None, guide: list = None) -> list:
     """[(key, tab, the top row's label, [the menus it lacks])] of every placed setting (`placed`: settings() with
     by_menu's row_menus, as writer.fromdata.places gives them; no copy) listed in fewer camera menus than the menus
     whose own tree holds its top row (the same top row by the merged numbering and its label), where that menu never
@@ -1018,7 +1051,7 @@ def fewer_menus(doc, tree, menus: list, placed: dict, opened: list = None) -> li
         return False
     t = Tree(doc, tree)
     modes = mode_trees(doc, tree)
-    number = merge_tops(t, modes)
+    number = merge_tops(t, modes, guide)
     trees = {None: t, **dict(modes)}
     tops = {}
     for menu in menus:
@@ -1125,7 +1158,7 @@ def icon_words(m: "Tree", icons: dict) -> dict:
     return out
 
 
-def with_icons(doc, tree, places: dict, icons: dict, menus: list = ()) -> list:
+def with_icons(doc, tree, places: dict, icons: dict, menus: list = (), guide: list = None) -> list:
     """Each place in `places` ({key: {"row", "row_at"[, "row_tab"][, "row_mode"][, "row_places"]}}, settings()' and
     by_menu's, changed in place) with "row_icons" where a row on its way is one the camera tells apart from a row of the
     same label beside it by its icon alone (icon_words): beside "row", one item a level, the icon's words or None,
@@ -1139,7 +1172,7 @@ def with_icons(doc, tree, places: dict, icons: dict, menus: list = ()) -> list:
         return []
     t = Tree(doc, tree)
     modes = mode_trees(doc, tree)
-    number = merge_tops(t, modes)
+    number = merge_tops(t, modes, guide)
     trees = {None: t, **dict(modes)}
     words = {key: icon_words(m, icons) for key, m in trees.items()}
     nodes = {key: _nodes_at(m, key, number) for key, m in trees.items()}
@@ -1453,10 +1486,10 @@ def by_menu(doc, tree, menus: list, boxes=None, hand=None, top=None, guide=None,
     every = set(menu_modes(tree)) | {m for menu in menus for m in menu.get("modes") or []}
     proved = with_modes(proof_paths, modes, every)
     paths_of = with_modes(with_hand(hand), modes, every)
-    top = settings(doc, tree, boxes, paths_of) if top is None else top
+    top = settings(doc, tree, boxes, paths_of, guide) if top is None else top
     t = Tree(doc, tree)
     modes = mode_trees(doc, tree)
-    number = merge_tops(t, modes)
+    number = merge_tops(t, modes, guide)
     trees = {None: t, **dict(modes)}
     groups = collections.defaultdict(set)
     for s in doc["settings"]:

@@ -1436,7 +1436,7 @@
    "initialize": "resets"
   },
   "global:0x117a": {
-   "name": "Face Eye Frame Display",
+   "name": "Sbj Recog Frm Disp.",
    "tab": "Focus",
    "result": "resets",
    "initialize": "resets"
@@ -1664,7 +1664,7 @@
    "initialize": "resets"
   },
   "global:0x1720": {
-   "name": "SoS after still img crt",
+   "name": "S>S after still img crt",
    "tab": "Playback",
    "result": "keeps",
    "initialize": "resets"

@@ -224,8 +224,10 @@ def places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str
         return None
     tree, boxes, hand = datafiles.load_menu_tree(tree), box_orders(definitions.key(doc)), hand or {}
     modes = placement.menu_modes_of(doc)          # from the proofs' evidence, never the runs
+    guide = definitions.data_dir(definitions.key(doc)) / f"help_guide_menu_{definitions.key(doc)}.jsonl"
+    guide = jsonl.read(guide, bad="skip") if guide.exists() else []
     # the proof viewer places by the same paths (placement.placing_paths): one placement for both
-    found = placement.settings(doc, tree, boxes, placement.placing_paths(doc, tree, hand, menus))
+    found = placement.settings(doc, tree, boxes, placement.placing_paths(doc, tree, hand, menus), guide)
     for k in sorted(set(hand) - set(found)):
         print("HAND_PLACES: " + hand_unplaced(doc, k, hand[k]))
     shifted = placement.hand_group_problems(doc, tree, hand)
@@ -235,20 +237,19 @@ def places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str
                                   + "; ".join(shifted) + ". Nothing was written: name each row as the menu tree holds it "
                                   "now, then run the command again.")
     if not menus:
-        icons_refusal(doc, placement.with_icons(doc, tree, found, icons or {}))
+        icons_refusal(doc, placement.with_icons(doc, tree, found, icons or {}, guide=guide))
         return found
     why = placement.menus_refusal(tree, menus)
     if why:
         raise hand_tables.Refused(f"{paths.shown(datafiles.hand_tables_file(definitions.key(doc)))}: {why}. Nothing was "
                                   "written: name MENUS' modes as the camera file and the menu tree name them (kit/tools/"
                                   "menu_tree.py --mode), then run the command again.")
-    guide = definitions.data_dir(definitions.key(doc)) / f"help_guide_menu_{definitions.key(doc)}.jsonl"
-    guide = jsonl.read(guide, bad="skip") if guide.exists() else []
     by = placement.by_menu(doc, tree, menus, boxes, hand, found, guide, modes)
     out = {k: {**v, **by.get(k, {})} for k, v in found.items()}
     opened = []
-    say_fewer_menus(placement.fewer_menus(doc, tree, menus, out, opened), [m["name"] for m in menus], opened)
-    icons_refusal(doc, placement.with_icons(doc, tree, out, icons or {}, menus))          # last: the camera's labels first
+    say_fewer_menus(placement.fewer_menus(doc, tree, menus, out, opened, guide), [m["name"] for m in menus], opened)
+    # last: the camera's labels first
+    icons_refusal(doc, placement.with_icons(doc, tree, out, icons or {}, menus, guide))
     return out
 
 
@@ -425,6 +426,24 @@ def with_menu(doc: dict) -> dict:
     return doc
 
 
+def family_order(doc: dict) -> None:
+    """A family page's settings sorted in the editor's Flat list with the row whose page their group is ("Picture
+    Profile PP2" with Color/Tone's Picture Profile row, the menu array's order of it), not on a base-level number
+    after every camera group of the tab: the top row their proofs went through is that row, placed or not (a column
+    the row never offers, PP7-PP9 on the a1 II, is a page of it all the same)."""
+    fams = [f["prefix"] for f in (doc.get("camera") or {}).get("families", []) if f.get("prefix")]
+    if not fams:
+        return
+    for s in doc["settings"]:
+        p = next((f for f in fams if (s.get("group") or "").startswith(f)), None)
+        if not p:
+            continue
+        row = max((m for m in doc.get("menu") or [] if m["tab"] == s.get("tab") and m["label"] != p
+                   and p.startswith(m["label"])), key=lambda m: len(m["label"]), default=None)
+        if row:
+            s["order"] = row["order"]
+
+
 def linked_refusal(doc: dict) -> str | None:
     """Why the camera's menus would show a row twice, in one plain sentence, or None: records of one name in one place
     (row, row_at, row_mode, under_option; no copy among them: the editor's linked records, a setting kept in several
@@ -542,6 +561,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     by_hand = frozenset(tables.HAND_PLACES)
     doc["settings"] = [with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand)
                        for s in doc["settings"]]
+    family_order(doc)
     say_lost_menus(lost_menus(was, doc))          # a write refuses it unless told the count (lost_refusal)
     why = linked_refusal(doc)
     if why:

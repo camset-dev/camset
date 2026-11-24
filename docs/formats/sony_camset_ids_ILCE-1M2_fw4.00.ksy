@@ -1391,9 +1391,9 @@ enums:
       doc: '14ch Audio Monitoring [Setup > Sound Option]: 0 CH1/CH2, 1 CH3/CH4, 2 CH1+3/CH2+4, 3 CH1/CH1, 4 CH2/CH2.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x048d:
-      id: audio_signals
-      doc: 'Audio Signals [Setup > Sound Option]: 0 On:all, 1 On:w/o shutter, 2 On:shutter only, 3 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: audio_signal
+      doc: 'Audio Signal(Shooting) [Setup > Sound Option]: 0 On:all, 1 On:w/o shutter, 2 On:shutter only, 3 Off.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x048e:
       id: usb_connection_mode
       doc: 'USB Connection Mode [Setup > USB]: 0 Sel. When Connect, 1 USB Streaming, 3 Mass Storage(MSC), 4 MTP,
@@ -3177,9 +3177,9 @@ enums:
       doc: 'HDMI Output [Shooting > Shooting Option]: 0 Crop, 1 Do not crop. live settings; 1 of 1 settings on it
         proved on the camera.'
     0x117a:
-      id: face_eye_frame_display
-      doc: 'Face Eye Frame Display [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      id: sbj_recog_frm_disp_117a
+      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x117c:
       id: sbj_recog_frm_disp
       doc: 'Sbj Recog Frm Disp. (Movie) [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings
@@ -3988,12 +3988,12 @@ enums:
       doc: 'AutoCreateStillImage (movie) [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x171e:
-      id: s_after_still_img_crt
-      doc: 'S after still img crt [Shooting > Shooting Option]: 0 Auto Delete, 1 Maintain. live settings; 1 of 1
-        settings on it proved on the camera.'
+      id: s_s_after_still_img_crt
+      doc: 'S>S after still img crt (Movie) [Shooting > Shooting Option]: 0 Auto Delete, 1 Maintain. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x1720:
-      id: sos_after_still_img_crt
-      doc: 'SoS after still img crt [Playback > Edit]: 0 Auto Delete, 1 Maintain. live settings; 1 of 1 settings
+      id: s_s_after_still_img_crt_1720
+      doc: 'S>S after still img crt [Playback > Edit]: 0 Auto Delete, 1 Maintain. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x1721:
       id: shot_mark_with_shutter_button
@@ -4057,11 +4057,15 @@ enums:
   sq_frame_rate: 0x0248
   fixed_speed_sby: 0x0312
   operation_in_vertical_orientatir: 0x0473
+  audio_signals: 0x048d
   movie_hdmi_output_raw: 0x0495
   monitoring_output_display_hdmi: 0x049c
   camera_position_state: 0x04e2
   movie_interval_rec_frame_rate_setting: 0x1137
   movie_interval_rec_recording_setting: 0x1145
+  face_eye_frame_display: 0x117a
   unknown_1479: 0x1479
   custom_box_in_use_height_x_1000: 0x148c
   custom_box_in_use_width_x_1000: 0x148e
+  s_after_still_img_crt: 0x171e
+  sos_after_still_img_crt: 0x1720

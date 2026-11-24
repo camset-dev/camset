@@ -367,7 +367,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         power_save_by_monitor = 1162
         auto_power_off_temp = 1163
         r_14ch_audio_monitoring = 1164
-        audio_signals = 1165
+        audio_signal = 1165
         usb_connection_mode = 1166
         usb_lun_setting = 1167
         usb_power_supply = 1168
@@ -822,7 +822,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         framing_tracking_speed = 4468
         movie_rec_streaming = 4470
         hdmi_output = 4472
-        face_eye_frame_display = 4474
+        sbj_recog_frm_disp_117a = 4474
         sbj_recog_frm_disp = 4476
         shoot_mode_sel_screen = 4479
         framing_stabilizer_subject_position = 4488
@@ -1028,8 +1028,8 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         preset_focus_zoom_slot_flag_b = 5875
         disp_set_of_multi_media = 5904
         autocreatestillimage = 5916
-        s_after_still_img_crt = 5918
-        sos_after_still_img_crt = 5920
+        s_s_after_still_img_crt = 5918
+        s_s_after_still_img_crt_1720 = 5920
         shot_mark_with_shutter_button = 5921
         wake_on_lan = 5922
         af_track_for_speed_change_array = 5924
