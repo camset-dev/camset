@@ -44,6 +44,20 @@ def drawn_row(s) -> str:
     return " > ".join(with_words(label, row_words(s, i)) for i, label in enumerate(s.get("row") or []))
 
 
+def leaf_label(s) -> str:
+    """The title of a leaf of the camera-layout tree (menu_rows::leaf_label): a leaf that is a row of the camera's
+    menu of its own (placed, with no option above it) is titled as the camera draws it, its row's last label with its
+    words ("Tracking Shift Range", "Custom Key/Dial Set. (Still)"); a leaf that is no row of the camera's own keeps
+    the internal name, which stays unique: an option's sub-choice, where the row's last label is the owner's row and
+    not the leaf's, and a setting the definition does not place. The flat list, Search, Compare and the exports draw
+    the internal name alone."""
+    if placed(s) and s.get("under_option") is None:
+        title = with_words(s["row"][-1], row_words(s, len(s["row"]) - 1))
+        if title:
+            return title
+    return s.get("name") or ""
+
+
 def norm(s) -> str:
     """Lower-case letters and digits only, as the editor compares menu labels (menu_rows::norm)."""
     return "".join(c for c in (s or "").lower() if c.isascii() and (c.islower() or c.isdigit()))
@@ -437,8 +451,9 @@ class Menu:
                 return (s.get("area"), camera_tab(s), camera_group(s), tuple(s["row"][:-1]), tuple(s["row_at"][:len(s["row"]) - 1]))
             alone = [s for s in rows if placed(s) and s.get("under_option") is None and not s.get("expert")]
             count = collections.Counter(key(s) for s in alone)
-            # titled as the camera draws the row, unless another row under the same heading would then be titled alike
-            titles = [with_words(s["row"][-1], row_words(s, len(s["row"]) - 1)) if not on_page(s) and count[key(s)] == 1 and drawn(s["row"][-1]) else None for s in alone]
+            # titled as the camera draws the row (leaf_label), unless another row under the same heading would then be
+            # titled alike
+            titles = [leaf_label(s) if not on_page(s) and count[key(s)] == 1 else None for s in alone]
             alike = collections.Counter((head(s), t or s["name"]) for s, t in zip(alone, titles, strict=True))
             for s, t in zip(alone, titles, strict=True):
                 if t and alike[(head(s), t)] == 1:

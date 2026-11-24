@@ -1199,8 +1199,8 @@ impl App {
         }
         if !expert {
             // a row alone on its place in the camera's menu (among the live settings', or one memory set's, that are
-            // not Expert mode's), titled as the camera draws it (`menu_rows::drawn`), unless another row under the same
-            // heading would then be titled alike
+            // not Expert mode's), titled as the camera draws it (`menu_rows::leaf_label`), unless another row under the
+            // same heading would then be titled alike
             let place = |s: &Setting| (s.area.clone(), s.row.clone(), s.row_at.clone(), menu_rows::camera_tab(s).to_string(), menu_rows::camera_group(s).to_string());
             let above = |s: &Setting| s.row.len().saturating_sub(1);
             let head = |s: &Setting| -> HeadKey { (s.area.clone(), menu_rows::camera_tab(s).to_string(), menu_rows::camera_group(s).to_string(), s.row[..above(s)].to_vec(), s.row_at[..above(s).min(s.row_at.len())].to_vec()) };
@@ -1210,7 +1210,7 @@ impl App {
                 *on.entry(place(s)).or_default() += 1;
             }
             let titles: Vec<Option<String>> = rows.iter().map(|s| {
-                (counted(s) && !s.on_page() && on.get(&place(s)) == Some(&1)).then(|| s.row.last().map(|l| menu_rows::with_words(l, s.row_words(s.row.len() - 1))).filter(|l| !l.is_empty())).flatten()
+                (counted(s) && !s.on_page() && on.get(&place(s)) == Some(&1)).then(|| menu_rows::leaf_label(s))
             }).collect();
             let mut alike: std::collections::HashMap<(HeadKey, String), usize> = Default::default();
             for (s, t) in rows.iter().zip(&titles).filter(|(s, _)| counted(s)) {

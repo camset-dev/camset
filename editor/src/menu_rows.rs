@@ -88,6 +88,22 @@ pub fn drawn_row(s: &Setting) -> String {
     s.row.iter().enumerate().map(|(i, l)| with_words(l, s.row_words(i))).collect::<Vec<_>>().join(" > ")
 }
 
+/// The title of a leaf of the camera-layout tree (a `Line::Row`): a leaf that is a row of the camera's menu of its own
+/// (placed, with no option above it) is titled as the camera draws it, its row's last label with its words
+/// (`with_words`: "Tracking Shift Range" for the row the definition names "Subject Recognition Person Tracking Subject
+/// Shift Range", "Custom Key/Dial Set. (Still)" where the camera tells such rows apart by an icon alone); a leaf that
+/// is no row of the camera's own keeps the internal name, which stays unique: an option's sub-choice, where the row's
+/// last label is the owner's row and not the leaf's, and a setting the definition does not place. The flat list,
+/// Search, Compare and the exports draw the internal name alone. Worked out here once, beside `lay_out`, for every
+/// consumer of the layout (the window's Menu, the web page, the kit's copy in camkit/menu_rows.py); which leaves a
+/// view draws, and which of two alike titles under one heading it keeps, is the caller's (`App::listed`).
+pub fn leaf_label(s: &Setting) -> String {
+    (s.placed() && s.under_option.is_none())
+        .then(|| s.row.last().map(|l| with_words(l, s.row_words(s.row.len() - 1))).filter(|t| !t.is_empty()))
+        .flatten()
+        .unwrap_or_else(|| s.name.clone())
+}
+
 /// What names a heading for folding (`Line::Heading`): each of its labels with its place (`row_at`), a mode's name before
 /// them as it is, so two rows of one label in one group (Custom Key/Dial Set. for stills and for movies) fold apart.
 pub fn fold_id(path: &[String], at: &[i64]) -> Vec<String> {
