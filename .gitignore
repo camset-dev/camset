@@ -1,36 +1,64 @@
-# tools and caches
-.venv/
-.DS_Store
+# camset .gitignore — local-only things, by kind. The publish guard (kit/tools/check_public.py) is the second check;
+# this file is the first. Patterns for owner-private folders are root-anchored WITHOUT a trailing slash so they also
+# match the symlinks a worktree makes to the main checkout's folders (a trailing slash matches directories only).
+
+# --- Python tooling and caches ---
+/.venv
 __pycache__/
+*.pyc
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 # Zensical's build cache; also kit/tools/sdk_support.py's table when private/ is absent
 .cache/
-# build outputs
+
+# --- build outputs ---
 editor/target/
 kit/probe/build/
 kit/link/build/
 kit/ocr/build/
-# the docs site, built by Zensical (mkdocs.yml)
+# web tooling (ESLint/Playwright, when added)
+node_modules/
+
+# --- the docs site, built by Zensical (mkdocs.yml) ---
 site/
-# the Sony Camera Remote SDK: each contributor downloads it from Sony into kit/sdk/, where kit/setup.py unpacks it and
-# keeps its own builds (kit/sdk/.build/); it is never shared (docs/RELEASING.md). Only the folder's README is tracked.
+
+# --- the Sony Camera Remote SDK: each contributor downloads it from Sony into kit/sdk/, where kit/setup.py unpacks
+# it and keeps its own builds (kit/sdk/.build/); it is never shared (docs/RELEASING.md). Only the folder's README is
+# tracked.
 kit/sdk/*
 !kit/sdk/README.md
 # the SDK's zip dropped into kit/ itself by mistake
 kit/CrSDK_*.zip
-# agent worktrees
-.claude/worktrees/
-# camera runs: local only
-runs/
+
+# --- agent and IDE state: local to each machine, never versioned ---
+# Claude Code's settings and worktrees; the global git ignore on one machine is not a repo rule
+.claude/
+# Qwen Code's session state and agent worktrees
+.qwen/
+.idea/
+.vscode/
+
+# --- camera evidence, local only (decision 15/16): frames, downloads, logs, proofs, the proof viewer ---
+/runs
 # the camera helper writes its output here, in whatever folder it runs from
 probe_out/
-# vendor LUT packs, re-downloadable and unreferenced by kit/ or editor/; kept on disk, not versioned
-lut/
-# settings files saved by cameras (ours and other owners'): real people's settings, kept in one's own private/
-# (private/camsets) since 2026-11-03; still ignored here, so a copy dropped in is never versioned
+# your own folder (config, camera files, the help text read off your camera, the SDK table): never published; keep it
+# in a repository of your own if you like (docs/decisions/0018)
+/private
+
+# --- settings files saved by cameras (ours and other owners'): real people's settings, kept in one's own private/
+# (private/camsets) since 2026-11-03; still ignored here, so a copy dropped in is never versioned. The one tracked
+# .DAT is a definition's scrubbed sample (editor/definitions/), which is why the root pattern stays root-anchored.
 data/camsets/
 data/samples/
 /*.DAT
-# your own folder (config, camera files, the help text read off your camera, the SDK table): never published; keep it
-# in a repository of your own if you like (docs/decisions/0018)
-private/
+# vendor LUT packs, re-downloadable and unreferenced by kit/ or editor/; kept on disk, not versioned
+lut/
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+desktop.ini
