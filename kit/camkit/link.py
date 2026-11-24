@@ -357,8 +357,10 @@ class StopRequested(Exception):
 # has sent nothing to the camera, so a failure before its first command left the camera as it was (runner.restoring)
 SENT = 0
 
-# The runs whose links this process opened: a signal asks each to stop. The handlers stay for the life of the
-# process once a link has opened (a runner's next link, and its restore, come after a stop).
+# The runs whose links this process opened: a signal asks each to stop. The handlers stay while a link is open (a
+# runner's next link, and its restore, come after a stop); when the last link closes and no run is left, the
+# previous handlers come back (close): with no run to stop, a signal must reach the process as it did before any
+# link opened, never swallowed by an _on_signal with nothing to ask.
 _RUNS: list = []
 _SIGNALS = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP") if hasattr(signal, n)]
 _PREVIOUS: dict = {}
@@ -566,6 +568,11 @@ class Link:
         finishes the command in progress before it reads quit; terminate() asks it the same way (SIGTERM)."""
         if getattr(self, "run", None) in _RUNS:
             _RUNS.remove(self.run)
+        if not _RUNS and _PREVIOUS and threading.current_thread() is threading.main_thread():
+            for s, h in _PREVIOUS.items():       # the last link closed: the process's own handlers come back, so a
+                with contextlib.suppress(OSError, ValueError):    # Ctrl-C is never swallowed with no run to stop
+                    signal.signal(s, h)
+            _PREVIOUS.clear()
         if not self.proc:
             return
         try:
@@ -1137,6 +1144,30 @@ class Link:
 
     def osd(self, path: Path) -> Path:
         return Path(self._must(f"osd {quoted(path)}")["path"])
+
+    def read_screen(self) -> str | None:
+        """The kind of the screen on show now (camkit.session's vocabulary: "shooting", "menu", "dialog",
+        session.PLAYBACK, ...), or None where it cannot be read. The camera's own picture of its screen (osd) is
+        fetched into a file of this process alone in the run's folder and taken away after, read by the kit's own
+        screen reader (camkit.screen.read) and judged as every wait for the shooting screen judges it
+        (camkit.session.kind_seen: a black frame the camera's own picture reads as the shooting screen, and the
+        playback view, which reads as the shooting screen while the camera says it is in Playback, in_playback).
+        Reads only, for a caller that must know the screen before it asks anything of the camera (the stale-switch
+        probe's download gate, runner.try_clear_stale_switches): no key is pressed, not even MENU. Any failure (the
+        link closed or gone, the picture refused or unreadable) is None."""
+        from . import screen as screens
+        from . import session
+        from .frames import load
+        path = Path(self.run.dir) / f"_read_screen_{os.getpid()}.png"
+        try:
+            f = load(self.osd(path))
+            return session.kind_seen(self, f, screens.read(f))
+        except Exception:
+            return None
+        finally:
+            for left in (path, path.with_name(path.name + ".part")):
+                with contextlib.suppress(OSError):
+                    left.unlink()
 
     def props(self) -> list[dict]:
         return self._must("props", timeout=60)["props"]

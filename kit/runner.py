@@ -502,17 +502,150 @@ def switch_advice(record: Path, kept: dict | None = None, left: str | None = Non
             "setting goes back to what it was then, and whatever was changed on the camera since is undone.")
 
 
+# The screens the stale-switch probe (try_clear_stale_switches) takes its one download on, by the kind the screen
+# reads as (Link.read_screen, camkit.session's vocabulary): the shooting screen and a menu, where a settings download
+# is safe (the download closes a menu itself, camkit.session; the camera refuses it in Playback, and over a dialog or
+# a question it can answer it, hold_for_owner). Any other screen, or one that cannot be read, asks no download at
+# all: the record stays and the refusal stands. No key is pressed to get a better screen, not even MENU.
+PROBE_DOWNLOAD_ON = ("shooting", "menu")
+
+# What the probe (try_clear_stale_switches) tells the refusal's words (refuse_switched) of its contact with the
+# camera, by how far it got: "" (its link never opened: nothing reached the camera), "opened" (the link opened and
+# the screen was read, and that screen asked no download), "asked" (one download was asked for and failed),
+# "downloaded" (one read-only download came back). After contact the refusal never claims nothing was sent: what a
+# run did with the camera is said, as decision 15's culture has it.
+PROBE_SAID = {
+    "": "Nothing was sent to the camera.",
+    "opened": ("The kit opened the camera's link to check this record and read its screen first: a settings "
+               "download goes only on the shooting screen or a menu, and this screen was neither (or could not be "
+               "read), so none was asked for. Nothing was changed on the camera."),
+    "asked": ("The kit opened the camera's link to check this record and asked for one read-only settings download; "
+              "the download failed, so nothing was checked. Nothing was changed on the camera."),
+    "downloaded": ("The kit opened the camera's link to check this record and took one read-only settings download; "
+                   "it did not prove the record stale. Nothing was changed on the camera."),
+}
+
+
+def try_clear_stale_switches(mode: str, root: Path | None = None) -> tuple:
+    """Before refusing a run for a kept switch, try to prove each waiting record stale with a fresh read-only
+    download, as kit/tools/chain.py's clear_stale_switches proves them with its end file. Opens the link only where
+    a record waits, reads the screen first (Link.read_screen) and downloads one settings file only on a screen that
+    allows it (PROBE_DOWNLOAD_ON); the mode the download shows is read with camkit.live_modes' Reader on the camera
+    file's live_mode, exactly as chain.py reads it, so a file that does not check out gives no mode and every record
+    stays (fail closed). forget_refused then judges each waiting record whose left != mode: one it returns None for
+    (provably stale) is renamed with a forgotten block (the same shape chain.py writes); any failure (link open,
+    screen, download, camera data missing, live_mode absent, record unreadable/empty, inference empty,
+    forget_refused refusal or exception) leaves that record in place. No key is pressed, not even MENU, and nothing
+    but the one download is asked: no upload, no property set, no release, no LUT.
+    The probe is a run of its own (a "probe_stale_switch-" folder under the camera's runs) and its evidence is kept
+    as every run's (decision 15): its events.jsonl says what it asked and saw, and the download stays in its dat/
+    folder. Returns (cleared, saw): cleared is True only when no waiting record remains; saw says how far the probe
+    got with the camera ("", "opened", "asked" or "downloaded": PROBE_SAID), for refuse_switched's honest words.
+    The owner's STOP is honoured at two checks and never swallowed: before the link opens, and again the moment
+    the download is back — a stop asked while the link is open (its file, or a signal the link caught) raises
+    StopRequested before anything is inferred, renamed or returned, since the probe sends reads alone, which
+    link._guard's STOP check does not refuse, and its run leaves _RUNS with the link's close."""
+    from camkit import paths
+    root = Path(root) if root is not None else paths.run_root(required=False)
+    waiting = [(f, kept, left) for f, kept, left in _switches(root) if left != mode]
+    if not waiting:
+        return False, ""
+    import shutil
+    from camkit import camset, definitions, live_modes
+    from camkit.runs import Run
+    saw = ""
+    try:
+        run = Run(f"probe_stale_switch-{time.strftime('%Y%m%d-%H%M%S')}", root=root)
+        run.log("stale_probe", mode=mode, waiting=[f.parent.name for f, _, _ in waiting])
+        if run.stop_requested():
+            raise StopRequested(run.stop_reason())
+        with Link(run) as link:
+            saw = "opened"
+            kind = None
+            read = getattr(link, "read_screen", None)
+            if callable(read):
+                with contextlib.suppress(Exception):
+                    kind = read()
+            run.log("stale_probe_screen", screen=kind)
+            if kind in PROBE_DOWNLOAD_ON:
+                saw = "asked"
+                downloaded = Path(link.download("before"))
+                saw = "downloaded"
+                if run.stop_requested():
+                    # a stop asked while the link is open (one Ctrl-C, decision 15, or a STOP file written
+                    # mid-probe): every command the probe sends is a read, which link._guard's STOP check does
+                    # not refuse, so the probe honours the stop itself, here, the moment its download is back:
+                    # nothing is inferred, renamed or judged after it, and the StopRequested reaches the outer
+                    # run, whose own stop path cancels and restores (the probe's run leaves _RUNS with the
+                    # link's close, and the request would be lost with it)
+                    run.log("stale_probe_stopped", why=run.stop_reason())
+                    raise StopRequested(run.stop_reason())
+                if downloaded.parent != run.dat:
+                    # a link that saved the download elsewhere (a test's stand-in): the run keeps a copy of its own,
+                    # so its evidence is whole whatever link answered it
+                    kept_as = run.dat / f"{run.dat_name('before')}.DAT"
+                    shutil.copy2(downloaded, kept_as)
+                    run.log("stale_probe_download_kept", file=kept_as.name)
+                inferred = None
+                try:
+                    cs = camset.read(downloaded)
+                    cam_file = definitions.camera_file(paths.key(cs.model, cs.firmware))
+                    if cam_file.is_file():
+                        cam_data = json.loads(cam_file.read_text(encoding="utf-8"))
+                        live_mode = cam_data.get("live_mode") if isinstance(cam_data, dict) else None
+                        inferred = live_modes.Reader(live_mode, None).mode(downloaded)
+                except (OSError, ValueError):
+                    inferred = None               # a file that does not check out, or no camera data: no mode
+                run.log("stale_probe_mode", shows=inferred, file=downloaded.name)
+                if inferred:
+                    said = f"a read-only probe download showed the camera in {inferred} mode"
+                    for f, kept, left in waiting:
+                        if not kept:
+                            run.log("stale_probe_record", record=f.parent.name,
+                                    kept="the record is empty or cannot be read")
+                            continue
+                        try:
+                            why = forget_refused(kept, inferred, left)
+                        except ValueError as e:   # a mode shown in words the kit does not know (chain.py's idiom)
+                            why = str(e)
+                        if why is not None:
+                            run.log("stale_probe_record", record=f.parent.name, kept=why)
+                            continue
+                        target = f.with_name(f"{f.stem}.forgotten-{time.strftime('%Y%m%d-%H%M%S')}{f.suffix}")
+                        write_json(target, {**kept, "forgotten": {
+                            "shows": inferred, "t": time.strftime("%Y-%m-%d %H:%M:%S"), "said": said}}, indent=1)
+                        f.unlink()
+                        run.log("stale_probe_cleared", record=f.parent.name, forgotten=target.name)
+            if run.stop_requested():
+                # a stop asked during the local work above (no camera command follows to notice it): honour it
+                # before the verdict, so the outer run never proceeds on a stop the probe's run would take with it
+                run.log("stale_probe_stopped", why=run.stop_reason())
+                raise StopRequested(run.stop_reason())
+        return not any(left != mode for _, _, left in _switches(root)), saw
+    except (StopRequested, KeyboardInterrupt):
+        raise                                   # the owner's STOP and Ctrl-C are the owner's: never swallowed here
+    except BaseException:
+        return False, saw                       # fail closed: any other failure (no config, which is a SystemExit,
+                                                # no link, no screen, no read, no parse) keeps every record and
+                                                # refuses as before
+
+
 def refuse_switched(mode: str, root: Path | None = None) -> None:
     """Stops, in plain words and before anything is sent, a run that works in `mode` while the kit's own record says
-    the camera was left in another (switch_waiting), saying what to do (switch_advice). The camera's own
-    Still/Movie/S&Q switch, turned by hand, is not seen here: the session reads no mode from the camera at its
-    start."""
+    the camera was left in another (switch_waiting), saying what to do (switch_advice). Before refusing, a read-only
+    probe (try_clear_stale_switches) may clear records a fresh download proves stale; when every waiting record is
+    cleared, the run proceeds. What the probe did with the camera is said honestly (PROBE_SAID): "nothing was sent"
+    only where its link never opened. The camera's own Still/Movie/S&Q switch, turned by hand, is not seen here: the
+    session reads no mode from the camera at its start."""
+    cleared, saw = try_clear_stale_switches(mode, root)
+    if cleared:
+        return
     from camkit import paths
     for f, kept, left in _switches(root):
         if left != mode:
             where = f"{left} mode" if left else "a mode its record does not name"
             sys.exit(f"A mode switch is waiting in {paths.shown(f)}: kit/provers/mode_switch.py left the camera in "
-                     f"{where}, and this run works in {mode} mode. Nothing was sent to the camera.\n"
+                     f"{where}, and this run works in {mode} mode. {PROBE_SAID[saw]}\n"
                      f"{switch_advice(f, kept, left)}\n"
                      f"Or run this in {left or 'that'} mode with that mode's page scan.")
 
