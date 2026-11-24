@@ -86,7 +86,6 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 #groups h2 { border-bottom-color: currentColor; }
 #groups .num { font: .75rem var(--mono); color: var(--muted); min-width: 1.5em; text-align: right; }
 #groups .sel[aria-current="true"] .num { color: inherit; }
-#groups .gmode { color: var(--muted); font-size: .8em; }
 .sep { margin: 12px 4px 4px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
 /* column 3: every row of the group and its value, the camera's submenus indented */
@@ -192,6 +191,14 @@ details.more > summary:hover { color: var(--strong); }
 .modes button { cursor: pointer; background: var(--field); border: 1px solid var(--rule); padding: 4px 14px; min-height: 32px; font-size: .95rem; }
 .modes button:first-child { border-radius: 3px 0 0 3px; } .modes button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
 .modes button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
+/* the camera's menus to pick one of (docs/decisions/0028), in the top bar, where every width and the tabs' strip show
+   it; its label is a span, so the buttons round and join by themselves, and the file layout has no use for it */
+#menus { align-items: center; }
+#menus[hidden] { display: none; }
+#menus .key { padding-right: 8px; }
+#menus button:first-of-type { border-radius: 3px 0 0 3px; }
+#menus button + button { border-left: 0; }
+body.layout #menus { display: none; }
 body.layout .tabstrip { display: none !important; }
 body.layout .find { display: none; }
 .laytools { display: none; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -348,6 +355,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <h1>Proof Viewer</h1>
   <label class="key" id="camlabel" hidden>Camera <select id="camera"></select></label><button class="button" id="camshow" hidden disabled>Show</button>
   <button class="button" id="expert" aria-pressed="false" hidden title="Expert: every setting the definition holds, the memory sets' and the editor's Expert ones too (a derived working copy, a flag, an alternate numbering). Off, the menu is the editor's own.">Expert</button>
+  <span class="modes menus" id="menus" role="group" aria-label="Camera menu" hidden></span>
   <div class="modes" role="group" aria-label="View"><button id="m-menu" aria-pressed="true">Menu</button><button id="m-layout" aria-pressed="false">File layout</button></div>
   <span class="file" id="file"></span>
   <label class="button" id="openfile" aria-disabled="true" title="Show another camera settings file's values here (read in the browser; nothing is sent anywhere)">Open settings file…<input type="file" id="mainfile" accept=".dat,.DAT" hidden disabled></label>
@@ -580,44 +588,82 @@ const color = (tab) => { const c = own(DATA.colors, tab); return Array.isArray(c
 // the Main entry at the top of the Menu column (camera.main_tiles: each mode a group, its tiles the rows) and My Menu
 // made whole (camera.my_menu: the file's pages and the item names by code, beside its stray settings); a definition
 // without either has neither
-// The definition viewer has two menus, the editor's own (the live settings without the Expert ones) and, with its
-// Expert switch, every setting (DATA.menu_expert); a node there carries only what it has, the rest its empty value.
-const MENUS = DATA.menu_expert ? { off: DATA.menu, on: DATA.menu_expert } : null;
-for (const menu of MENUS ? [MENUS.off, MENUS.on] : [DATA.menu]) {
-  if (MENUS) {
-    const fill = (rows) => { for (const x of rows) { Object.assign(x, { st: x.st || "", why: x.why || "", opts: x.opts || [], walk: x.walk || [], kids: x.kids || [], recs: x.recs || [], subs: x.subs || [] }); fill(x.kids); } };
-    for (const t of menu) for (const g of t.groups) fill(g.rows);
-  }
+// The page's row sets: one per camera menu where the definition lists them (DATA.menus, [{name, title, tabs}] in the
+// definition's order), which the switcher at the top picks between as the editor's menuSelector does, instead of
+// drawing another shooting mode's rows inline under a heading (docs/decisions/0028); a definition that lists fewer
+// than two menus has none (camkit.menu_rows.menu_list), and the page has the one row set it always had. The definition
+// viewer has, beside them, every setting (DATA.menu_expert) under its Expert switch. A node built from the definition
+// alone carries only what it has, the rest its empty value.
+const MENU_SETS = DATA.menus || null;
+const SETS = MENU_SETS ? Object.fromEntries(MENU_SETS.map((m) => [m.name, m.tabs])) : { "": DATA.menu };
+const SET_TITLE = MENU_SETS ? Object.fromEntries(MENU_SETS.map((m) => [m.name, m.title || ""])) : {};
+let MENU_NAMES = MENU_SETS ? MENU_SETS.map((m) => m.name) : [];
+let MENU_NOW = MENU_NAMES[0] || "";          // the camera menu shown, the first of them as the editor starts on it
+let EXPERT_SET = DATA.menu_expert || null;
+let expertOn = false;
+for (const tabs of [...Object.values(SETS), ...(EXPERT_SET ? [EXPERT_SET] : [])]) {
+  const fill = (rows) => { for (const x of rows) { Object.assign(x, { st: x.st || "", why: x.why || "", opts: x.opts || [], walk: x.walk || [], kids: x.kids || [], recs: x.recs || [], subs: x.subs || [] }); fill(x.kids); } };
+  for (const t of tabs) for (const g of t.groups) fill(g.rows);
   if (DATA.main && DATA.main.modes.length)
-    menu.unshift({ tab: DATA.main.title, kind: "main", groups: [], others: [],
+    tabs.unshift({ tab: DATA.main.title, kind: "main", groups: [], others: [],
       special: DATA.main.modes.map((m, i) => ({ name: m.name, num: i + 1, kind: "main", mode: m })) });
   if (DATA.my_menu) {
-    let t = menu.find((x) => x.tab === DATA.my_menu.title);
-    if (!t) menu.push(t = { tab: DATA.my_menu.title, groups: [], others: [] });
+    let t = tabs.find((x) => x.tab === DATA.my_menu.title);
+    if (!t) tabs.push(t = { tab: DATA.my_menu.title, groups: [], others: [] });
     t.special = [{ name: "Pages", num: 1, kind: "mmpages" }, { name: "Item names", num: 2, kind: "mmnames" }];
   }
 }
+// the row set the page draws: every setting with the Expert switch on, else the camera menu shown
+const tabsNow = () => (expertOn && EXPERT_SET ? EXPERT_SET : SETS[MENU_NOW] || SETS[MENU_NAMES[0]] || SETS[""]);
+// the page's own set, not the build's copy of it: DATA.menu and DATA.menus are two objects once the page's data has
+// been through JSON, and the rows filled above are the ones in DATA.menus
+DATA.menu = tabsNow();
 // the Expert switch, kept in this browser as the other preferences are
 const EXPERT = "camset-viewer-expert";
-// Where the definition lists the camera's menus, the default Menu is the first of them (DATA.menu_name), said over the
-// Menu column, the others named in its hover; Expert lists every setting, the other menus' rows among them
+// The camera menu shown, said over the Menu column, the others named in its hover (and, where Expert lists every
+// setting of every menu at once, that a setting only another menu lists is not missing but under Expert)
 function menuTitle(on) {
-  const name = !on && DATA.menu_name, others = (DATA.menu_names || []).filter((m) => m !== DATA.menu_name);
+  const names = MENU_NAMES.length ? MENU_NAMES : (DATA.menu_names || []);
+  const name = !on && (MENU_NOW || DATA.menu_name), others = names.filter((m) => m !== name);
   $("mtitle").textContent = name ? `${name} menu` : "Menu";
   $("mtitle").title = name ? `The camera's ${name} menu, as the editor lays it out` +
-    (others.length ? `; the editor shows its ${others.join(" and ")} menus too, and Expert lists every setting` : "") : "";
+    (others.length ? (EXPERT_SET ? `; the editor shows its ${others.join(" and ")} menus too, and Expert lists every setting`
+      : `; the switcher above shows its ${others.join(" and ")}`) : "") : "";
   // said where it is seen, not only on hover: a setting only another menu lists is not missing, it is under Expert
-  $("mnote").textContent = name && others.length ? `The camera's ${name} menu. Settings only its ${others.join(" and ")} menus list are under Expert.` : "";
+  $("mnote").textContent = name && others.length && EXPERT_SET ? `The camera's ${name} menu. Settings only its ${others.join(" and ")} menus list are under Expert.` : "";
   $("mnote").hidden = !$("mnote").textContent;
 }
+// the camera's menus to pick one of (docs/decisions/0028), as the editor's menuSelector draws them (editor/web/app.js):
+// each by its name, the one shown marked pressed, its hover the definition's own words for the switch's position it is
+// (camera.menus[].hover). None where the definition lists fewer than two menus, and none while Expert lists every
+// setting of every menu at once, so nothing to pick.
+function drawMenuPicker() {
+  const box = $("menus");
+  box.hidden = MENU_NAMES.length < 2 || expertOn;
+  if (box.hidden) return;
+  box.replaceChildren(el("span", { class: "key", "aria-hidden": "true" }, "Camera menu"),
+    ...MENU_NAMES.map((name) => el("button", { "aria-pressed": String(name === MENU_NOW), "data-menu": name,
+      title: SET_TITLE[name] || undefined, onclick: () => setMenu(name) }, name)));
+}
+function setMenu(name) {
+  if (!SETS[name] || name === MENU_NOW) return;
+  MENU_NOW = name;
+  DATA.menu = tabsNow();
+  state.group = state.item = null;          // another menu's groups and rows are others
+  menuTitle(expertOn);                      // the Menu column names the menu shown
+  draw();
+}
 function setExpert(on, chosen = false) {
-  if (!MENUS) return;
-  DATA.menu = on ? MENUS.on : MENUS.off;
+  if (!EXPERT_SET) return;
+  expertOn = on;
+  DATA.menu = tabsNow();
   $("expert").setAttribute("aria-pressed", String(on));
   menuTitle(on);
+  drawMenuPicker();
   if (chosen) store.set(EXPERT, on ? "1" : "0");          // a click on the switch; not a jump that needed it, nor a start
 }
-if (MENUS) setExpert(store.get(EXPERT) === "1");
+if (EXPERT_SET) setExpert(store.get(EXPERT) === "1");
+menuTitle(expertOn);          // said over the Menu column, with no Expert switch to have said it
 // a row's label as the page draws it: the camera's, and where its icon alone tells it from a row of its label beside it,
 // the icon's words after it ("Custom Key/Dial Set. (Movie)": the node's icon, the definition's row_icons)
 const drawnLabel = (n) => n.icon ? `${n.l} (${n.icon})` : n.l;
@@ -759,7 +805,7 @@ if (VIEWER) {
   $("camshow").addEventListener("click", () => { if (pick.value && pick.value !== DATA.camera) location.assign(`?camera=${encodeURIComponent(pick.value)}`); });
   // the list, and its Show, only when there is another camera to choose (or a file no definition describes)
   $("camlabel").hidden = $("camshow").hidden = VIEWER.cameras.length < 2 && !DATA.foreign;
-  if (MENUS) {
+  if (EXPERT_SET) {
     $("expert").hidden = false;
     $("expert").addEventListener("click", () => { setExpert($("expert").getAttribute("aria-pressed") !== "true", true); draw(); });
   }
@@ -798,7 +844,7 @@ function keepNode(node) {
 // settings counted as the editor counts them (records), each once
 function countNodes(rows) { return rows.reduce((n, x) => n + recsOf(x).filter(keepRec).length + countNodes(x.kids), 0); }
 function groupsOf(t) {
-  const gs = t.groups.map((g) => ({ id: "g:" + g.name, name: g.name, num: g.num, rows: g.rows, extra: g.extra, mode: g.mode,
+  const gs = t.groups.map((g) => ({ id: "g:" + g.name, name: g.name, num: g.num, rows: g.rows, extra: g.extra,
     n: countNodes(g.rows) + g.extra.filter((k) => R[k] && keepRec(R[k])).length }));
   const os = t.others.map((o) => ({ id: "o:" + o.name, name: o.name, num: null, rows: [], extra: o.keys,
     n: o.keys.filter((k) => R[k] && keepRec(R[k])).length }));
@@ -809,6 +855,9 @@ function groupsOf(t) {
 // what a tab's count is, on its hover
 const TAB_COUNT = "The settings in this tab, each counted once: a group counts its own, so a setting shown in two places (a family's setting in its table and on its page, or under its row) counts in each group and once here.";
 const TAB_RECORDS = "The records in this tab, each counted once.";
+// the heading over the groups of records no row of the camera's menu names (the build's "others"): no shooting mode's
+// name is baked into the page's words, the menu shown being the switcher's choice (docs/decisions/0028)
+const OFF_ROWS = "Not on a row of this menu";
 // a tab's settings, each once: the definition viewer shows a profile's settings in its family's table and on its page,
 // as the editor does
 function tabCount(t) {
@@ -831,12 +880,11 @@ function chips() {
     onclick: () => { state.filter = id; chips(); draw(); } }, lab)));
 }
 
-// the heading over the rows only another shooting mode's menu has, as the editor words it (menu_rows::mode_words)
-const modeWords = (mode) => `In ${mode} mode`;
 // column 3's lines: the camera's rows, a submenu's rows indented, the records on each row beneath it, a
-// family's profiles or looks as folded subsections, then each other shooting mode's rows under its heading ("In
-// Movie mode", after the Stills rows, in that mode's order: the build puts them there), then the group's records no
-// row names. It touches no page but through keepNode and keepRec, so a check runs it on its own (node).
+// family's profiles or looks as folded subsections, then the group's records no row names. Every row is a row of the
+// camera menu shown: another of the camera's menus has a row set of its own, which the switcher picks
+// (docs/decisions/0028), so no shooting mode's heading is spliced in among them. It touches no page but through
+// keepNode and keepRec, so a check runs it on its own (node).
 function linesOf(group) {
   const lines = [];
   const walk = (node, depth) => {
@@ -856,15 +904,7 @@ function linesOf(group) {
     }
     for (const k of node.kids) walk(k, depth + 1);
   };
-  let mode = null;
-  for (const node of group.rows) {
-    const at = lines.length;
-    walk(node, 0);
-    if (lines.length > at && (node.mode || null) !== mode) {          // the first row of a mode's kept: its heading
-      mode = node.mode || null;
-      if (mode) lines.splice(at, 0, { head: modeWords(mode), mode });
-    }
-  }
+  for (const node of group.rows) walk(node, 0);
   const extra = group.extra.map((k) => R[k]).filter((r) => r && keepRec(r));
   if (extra.length && group.rows.length) lines.push({ head: "More settings in this group" });
   for (const row of rowsOf(extra)) lines.push({ id: row[0].k, rec: row[0], same: row, depth: 0, rs: row });
@@ -872,6 +912,7 @@ function linesOf(group) {
 }
 
 function draw() {
+  drawMenuPicker();
   const tab = DATA.menu.find((t) => t.tab === state.tab) || DATA.menu[0];
   state.tab = tab.tab;
   const tabButton = (t) => el("button", { class: "sel", "aria-current": String(t.tab === state.tab), title: t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT,
@@ -886,10 +927,10 @@ function draw() {
   $("gtitle").textContent = tab.tab; $("gtitle").style.color = color(tab.tab);
   const off = groups.findIndex((g) => g.num === null);
   $("glist").replaceChildren(...groups.flatMap((g, i) => [
-    i === off ? el("li", { class: "sep" }, "Not in the Stills menu") : null,
+    i === off ? el("li", { class: "sep" }, OFF_ROWS) : null,
     el("li", {}, el("button", { class: "sel", "aria-current": String(g.id === state.group),
       onclick: () => { state.group = g.id; state.item = null; show("items"); draw(); } },
-      el("span", { class: "num" }, g.num ?? ""), el("span", {}, g.name, g.mode ? el("span", { class: "gmode" }, ` · ${modeWords(g.mode)}`) : ""),
+      el("span", { class: "num" }, g.num ?? ""), el("span", {}, g.name),
       el("span", { class: "n" }, `(${g.n})`)))]).filter(Boolean));
 
   const lines = group ? (group.spec ? specialLines(group.spec) : linesOf(group)) : [];
@@ -938,9 +979,7 @@ function detail(it, tab, group) {
   const body = $("dbody");
   if (!it) { body.replaceChildren(el("p", { class: "empty" }, "Choose a row.")); return; }
   if (it.special) { body.replaceChildren(...specialDetail(it, tab, group).flat().filter(Boolean)); return; }
-  const md = (it.node || it.under || {}).mode;          // a row only another shooting mode's menu has
-  const out = [el("div", { class: "crumb", style: `color:${color(tab)}` }, [tab, group && group.name, it.under && it.under.l].filter(Boolean).join(" > ")
-    + (md ? ` · ${modeWords(md)}` : ""))];
+  const out = [el("div", { class: "crumb", style: `color:${color(tab)}` }, [tab, group && group.name, it.under && it.under.l].filter(Boolean).join(" > "))];
   if (it.sub || (it.node && !it.rec)) {
     const node = it.node;
     out.push(el("div", { class: "title" }, it.sub ? `${drawnLabel(node)}: ${it.sub.name}` : drawnLabel(node)));
@@ -948,7 +987,12 @@ function detail(it, tab, group) {
     if (!it.sub && node.help) out.push(helpBlock(node.help, node.hg, node.hs));
     if (!it.sub && node.opts.length) out.push(walkBlock(node));
     const rs = it.sub ? it.rs : node.recs.map((k) => R[k]).filter((r) => r && keepRec(r));
-    if (rs.length) {
+    // a row that is one setting: that setting's own detail at once, which is where the screen that confirms its value
+    // is (docs/decisions/0028); a row of several: the list that picks one of them
+    if (!it.sub && rs.length === 1) {
+      out.push(record(rs[0], false));
+      if (DATA.public && rs[0].proved) out.push(el("p", { class: "note" }, NO_PICTURES));
+    } else if (rs.length) {
       out.push(el("div", { class: "meta" }, `${rs.length} setting${rs.length === 1 ? "" : "s"} here; choose one:`));
       out.push(el("ul", { class: "reclist" }, rowsOf(rs).map((row) => el("li", {}, el("button", {
         onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = row[0].k; draw(); } },
@@ -1035,12 +1079,15 @@ function record(r, several) {
       }
       return li;
     })) : null,
-    el("div", { class: "tools" }, r.pics ? [el("button", { onclick: () => choose("all", null) }, `All pictures (${r.pics})`), `or click a value marked ▣${oh.size ? " (? for its help)" : ""}`]
+    el("div", { class: "tools" }, r.pics ? [el("button", { onclick: () => choose("all", null) }, `All pictures (${r.pics})`), `the screen that confirms this value is shown, its other pictures folded; click a value marked ▣ for another's${oh.size ? " (? for its help)" : ""}`]
       : oh.size ? "Click an option marked ? for its help." : (r.proved && !back && !DATA.public ? "Proved without menu frames (a camera-written file, a registration or a fixed cell)." : "")),
     back,
     g,
     r.note ? el("div", { class: "note" }, r.note) : null,
     el("div", { class: "meta" }, `Record ${r.k}${r.run ? ` · ${r.run}` : ""}${r.date ? ` · ${r.date}` : ""}`));
+  // one click on the row opens on the screen that confirms its value, never on an empty panel (docs/decisions/0028)
+  const start = r.pics ? confirmValue(r) : undefined;
+  if (start !== undefined) choose(start, null);
   return box;
 }
 
@@ -1079,9 +1126,11 @@ function listSeen(e) {
 }
 // a record's evidence for one value (or for all of them) in the gallery's four groups: proofs whose value was read,
 // a drive's screens, the owner's screens, and changes whose value was not read from the screen (folded, never first).
-// It touches no page, so a check runs it on its own (node).
+// A change whose value no screen was read from is of no one value, so it is in every value's gallery too: it may be of
+// that one, and leaving it out would say the value never changed. It touches no page, so a check runs it on its own
+// (node).
 function galleryParts(r, value) {
-  const evs = value === undefined ? r.ev : r.ev.filter((e) => e.v === value);
+  const evs = value === undefined ? r.ev : r.ev.filter((e) => e.v === value || !known(e.v));
   const parts = { proofs: [], drive: [], hand: [], changed: [] };
   for (const e of evs) parts[!known(e.v) ? "changed" : e.how === "proof" ? "proofs" : e.how === "hand" ? "hand" : "drive"].push(e);
   console.assert(parts.proofs.length + parts.drive.length + parts.hand.length + parts.changed.length === evs.length,
@@ -1125,42 +1174,67 @@ function stepWords(how, step, n, of) {
 const PICS = (n) => `${n} picture${n === 1 ? "" : "s"}`;
 const HOW = { proof: "proof", drive: "on the way", hand: "by hand" };
 
+// the value a record opens on (docs/decisions/0028): the one its confirmation screen shows — the value the file holds
+// where a picture proves it, else the first value the definition's proof names that one does, else the first with a
+// picture; "all" where no picture is of one value (a change whose value no screen was read from), and undefined where
+// the record has no picture at all (the definition viewer's, which carries none)
+function confirmValue(r) {
+  const has = (v) => r.ev.some((e) => e.v === v && e.frames.length);
+  const named = [shownVal(r), ...(r.pv || [])].find((v) => known(v) && has(v));
+  if (named !== undefined) return named;
+  const any = r.ev.map((e) => e.v).filter(known).find(has);
+  return any !== undefined ? any : (r.pics ? "all" : undefined);
+}
+
 function gallery(r, value) {
   const parts = galleryParts(r, value), all = value === undefined, seq = [];
   const name = (v) => `${v} = ${label(r, v)}`;
-  // the thumbnails: a caption in words, the file name on hover and in the lightbox, which walks every thumbnail of
-  // the gallery in the order drawn (the folded ones too)
-  const thumbs = (e, words) => el("div", { class: "thumbs" }, (e.how === "proof" ? proofShots(e.frames, proofName(e)) : e.frames).map(([src, step, said], n) => {
-    const i = seq.length, file = src.split("/").pop(), cap = said || words(step, n, e.frames.length);
+  const proofName = (e) => (known(e.v) ? label(r, e.v) : e.label || "");
+  // an entry's frames, each with its caption in words: a proof's in the order a person reads them (proofShots), the
+  // others numbered by the step they are of
+  const shotsOf = (e) => (e.how === "proof" ? proofShots(e.frames, proofName(e))
+    : e.frames.map(([src, step], n) => [src, step, stepWords(e.how, step, n, e.frames.length)]));
+  // some of an entry's frames as thumbnails: a caption in words, the file name on hover and in the lightbox, which
+  // walks every thumbnail of the gallery in the order drawn (the folded ones too)
+  const thumbs = (e, shots) => el("div", { class: "thumbs" }, shots.map(([src, step, cap]) => {
+    const i = seq.length, file = src.split("/").pop();
     seq.push({ src, cap: `${e.run} · ${file} · ${cap}${known(e.v) ? " · value " + e.v : ""}` });
     return el("figure", { title: file }, el("img", { src, loading: "lazy", alt: cap, onclick: () => big(seq, i) }), el("figcaption", {}, cap));
   }));
-  const proofName = (e) => (known(e.v) ? label(r, e.v) : e.label || "");
-  const otherWords = (e) => (step, n, of) => stepWords(e.how, step, n, of);          // a proof's own come from proofShots
-  // one proof: the run, the option chosen, the row it went through, its two frames
-  const proof = (e, cls, head) => {
-    const lost = proofLost(e.frames), seen = listSeen(e);
+  // what the disclosure under a proof holds: the frames before its confirmation, the option lit among them
+  const beforeWords = (rest) => `before OK (${PICS(rest.length)}): `
+    + (rest.length === 1 ? "the option lit, where the round dot still marks the value before"
+      : "the option lit, and the other steps this proof kept");
+  // one proof: the run, the option chosen, the row it went through, and the ONE screen that confirms the value, the
+  // one after OK, every other frame of it behind a disclosure that says what it holds (docs/decisions/0028).
+  // `folded` says the proof is itself behind one (another run's), where its frames are out of the way already.
+  const proof = (e, cls, head, folded) => {
+    const lost = proofLost(e.frames), seen = listSeen(e), shots = shotsOf(e);
+    const at = folded ? 0 : Math.max(0, shots.findIndex(([, step]) => step === "after OK"));
+    const shown = folded ? shots : shots.slice(at, at + 1), rest = folded ? [] : shots.filter((_, i) => i !== at);
     return el("div", { class: cls },
       el("div", { class: "what" }, head ? [head, " · "] : null, el("b", {}, "Proof"), ` · ${e.run}`, e.label ? ` · option "${e.label}"` : ""),
       e.row ? el("div", { class: "where" }, e.row) : null,
-      thumbs(e, otherWords(e)),
+      thumbs(e, shown),
       seen ? el("div", { class: "where" }, seen) : null,
-      lost.length ? el("div", { class: "where" }, lost.length === 2 ? "No pictures kept for this proof." : `No picture ${lost[0]} kept for this proof.`) : null);
+      lost.length ? el("div", { class: "where" }, lost.length === 2 ? "No pictures kept for this proof." : `No picture ${lost[0]} kept for this proof.`) : null,
+      rest.length ? el("details", { class: "more" }, el("summary", {}, beforeWords(rest)), thumbs(e, rest)) : null);
   };
-  const out = [el("p", { class: "gnote" }, "A value is proved by two pictures: first the screen after OK, showing the value set; then the option list before OK. "
-    + BAR_DOT + " The other pictures show the way there or screens captured by hand; they are extra evidence, not contradictions.")];
+  const out = [el("p", { class: "gnote" }, "A value is proved by two pictures: the screen after OK, showing the value set, and the option list before OK. "
+    + "The one after OK is shown; every other picture of the value is behind a disclosure that says what it holds. "
+    + BAR_DOT + " The screens on the way and the ones captured by hand are extra evidence, not contradictions.")];
   const sets = proofSets(r, parts.proofs);
   if (!sets.length) out.push(el("p", { class: "gnote" }, all ? "No proof pictures here: the pictures below are the way there or by hand."
     : "No proof pictures for this value: its pictures below are the way there or by hand."));
   for (const s of sets) {
     const head = all ? el("b", {}, name(s.v)) : null;
-    if (!s.others.length) { out.push(proof(s.lead, "ev proof", head)); continue; }
+    if (!s.others.length) { out.push(proof(s.lead, "ev proof", head, false)); continue; }
     const n = s.others.length + 1, sameRun = s.others.some((e) => e.run === s.lead.run);
     out.push(el("div", { class: "ev proof" },
       el("div", { class: "what" }, head ? [head, " · "] : null, el("b", {}, `Proved ${n} times`)),
-      proof(s.lead, "sub"),
+      proof(s.lead, "sub", null, false),
       el("details", { class: "more" }, el("summary", {}, `${sameRun ? "other proofs" : "other runs"} (${n - 1})`),
-        s.others.map((e) => proof(e, "sub")))));
+        s.others.map((e) => proof(e, "sub", null, true)))));
   }
   // the rest, folded: each entry headed by its value ("Changed …" where the value was not read), the run, the row
   const order = byValue(r);
@@ -1172,7 +1246,7 @@ function gallery(r, value) {
         known(e.v) ? "" : ` · ${HOW[e.how] || e.how}`, ` · ${e.run}`, e.how === "proof" && e.label ? ` · option "${e.label}"` : ""),
       e.row && e.row !== "by hand" ? el("div", { class: "where" }, e.row) : null,
       e.how !== "proof" && e.label ? el("div", { class: "where" }, e.label) : null,
-      thumbs(e, otherWords(e)))));
+      thumbs(e, shotsOf(e)))));
   };
   out.push(fold(parts.drive, (n) => `On the way (${PICS(n)}): the screens the kit went through to set ${all ? "these values" : "this value"}`),
     fold(parts.hand, (n) => `By hand (${PICS(n)}): screens captured by the owner`),
@@ -2599,14 +2673,22 @@ function showInLayout(key, push = true) {
 }
 function openInMenu(key) {
   let spot = locate(key);
-  if (!spot && MENUS && DATA.menu !== MENUS.on) { setExpert(true); spot = locate(key); }          // only the Expert menu lists it
+  // another of the camera's menus lists it: go to that menu (docs/decisions/0028); the Expert set alone lists every one
+  if (!spot) for (const name of MENU_NAMES) {
+    if (name === MENU_NOW) continue;
+    const there = locateIn(SETS[name], key);
+    if (there) { setMenu(name); spot = there; break; }
+  }
+  if (!spot && EXPERT_SET && !expertOn) { setExpert(true); spot = locate(key); }          // only the Expert set lists it
   setMode("menu");
   if (spot) { Object.assign(state, spot.state); if (spot.open) state.open.add(spot.open); }
   first = true; draw();
 }
 // where a record sits in the menu view: its tab, group and line
-function locate(key) {
-  for (const t of DATA.menu) {
+function locate(key) { return locateIn(DATA.menu, key); }
+// where a record sits in one row set: its tab, group and line
+function locateIn(tabs, key) {
+  for (const t of tabs) {
     const hit = (g, gid) => {
       const seek = (nodes) => {
         for (const n of nodes) {
@@ -2774,8 +2856,13 @@ function becomeForeign(got, name) {
   for (const k of Object.keys(R)) delete R[k];
   KEYS.clear(); MMI = null;
   Object.assign(DATA, foreignData(got));
-  delete DATA.menu_expert;
-  if (MENUS) MENUS.off = MENUS.on = DATA.menu;
+  // the camera's row sets, the names of its menus and the Expert set are this definition's, which the file has none of
+  delete DATA.menu_expert; delete DATA.menus; delete DATA.menu_name; delete DATA.menu_names;
+  EXPERT_SET = null; expertOn = false;
+  for (const k of Object.keys(SETS)) delete SETS[k];
+  SETS[""] = DATA.menu;
+  MENU_NAMES = []; MENU_NOW = "";
+  menuTitle(false); drawMenuPicker();
   history.replaceState(null, "", location.pathname + location.search);          // no #layout|<key> of the camera before
   $("expert").hidden = true;
   const find = document.querySelector(".find");

@@ -5,6 +5,10 @@ modes' rows, from made-up runs, made-up menus and made-up text. And --public, th
 listed, each camera's data apart, nothing but public files in it, the same bytes without private/ and runs/, and a file
 finding its definition as the editor picks it, from a second camera and files made up from the sample in tmp_path.
 
+The last section is decision 28's (docs/decisions/0028): a made-up camera of three menus, whose page must be laid out
+as camkit.menu_rows lays the editor's out, in each menu a person switches between, with the camera's own labels, and
+where one click on a proved row opens on the one screen that confirms its value, its other pictures folded.
+
 Run: .venv/bin/python -m pytest kit/tests/test_proof_viewer.py -q
 A tmp_path runs/ILCE-1M2_fw4.00/ with two tiny PNGs stands in for the real runs, and a tmp clone holds only the
 repository's a1 II definition and data/; nothing talks to a camera.
@@ -422,68 +426,47 @@ def test_linked_frames_read_the_guides_my_menu_and_the_main_page():
     assert pv.relink(data, {"g.png": "frames/g.jpg"}) == 1 and data["guides"][0]["frames"] == [["frames/g.jpg", "guide"]]
 
 
-# ---------------------------------------------------------------- the other shooting modes' rows
+# ------------------------------------------------- the other shooting modes: their own menus (decision 28, a switcher)
+# Both cases below read the shared fixture of a camera of three menus (three_menus_doc, three_menu_page, per_menu,
+# menu_sets_of, at the end of this file): decision 28 replaces the one merged list, whose other modes' rows came after
+# the Stills rows each marked with its mode for an "In Movie mode" heading, with a row set per camera menu that the
+# page switches between as the editor does. Neither asks the page for a mode mark on a row, so neither needs the old
+# heading's code (modeWords, linesOf's splice) to be kept.
 
-def mrow(label, *kids):
-    return {"label": label, "state": "walked", "options": [], "children": list(kids)}
-
-
-def mpage(n, group, *rows):
-    return {"page": n, "group": group, "rows": list(rows)}
-
-
-MODE_TREE = {"model": "TEST", "firmware": "1.00", "tabs": [{"tab": "Shooting", "pages": [
-    mpage("1/2", "G1", mrow("A"), mrow("B")), mpage("2/2", "G2", mrow("C"))]}],
-    "modes": [{"mode": "Movie", "tabs": [{"tab": "Shooting", "pages": [
-        mpage("1/3", "G1", mrow("A"), mrow("X", mrow("X1"))), mpage("2/3", "Audio", mrow("Z")), mpage("3/3", "G2", mrow("C"))]}]},
-        {"mode": "S&Q", "tabs": [{"tab": "Shooting", "pages": [
-            mpage("1/2", "G1", mrow("A"), mrow("X"), mrow("Q")), mpage("2/2", "G2", mrow("C"))]}]}]}
-
-
-def mode_doc():
-    def setting(key, name, group, *menus):
-        return {"key": key, "area": "global", "name": name, "tab": "Shooting", "group": group, "order": 1, "values": [],
-                **({"proved": {"run": "kit2_pass2", "menu": list(menus)}} if menus else {})}
-    return {"model": "TEST", "tabs": ["Shooting"], "layouts": [{"model": "TEST", "firmware": "1.00"}],
-            "menu": [{"tab": "Shooting", "group": g, "label": x, "order": n} for n, (g, x) in enumerate([("G1", "A"), ("G1", "B"), ("G2", "C")])],
-            "settings": [setting("global:0x0001", "B", "G1", "B"), setting("global:0x0002", "X1", "G1", "X > X1 [Movie mode]"),
-                         setting("global:0x0003", "Z", "Audio", "Z [Movie mode]"), setting("global:0x0004", "Q", "G1", "Q [S&Q mode]"),
-                         setting("global:0x0005", "Elsewhere", "Other (from SDK)")]}
-
-
-def test_the_other_modes_rows_come_after_the_stills_rows(tmp_path, monkeypatch):
-    """As the editor draws a setting's row_mode: a group's rows only Movie (or S&Q) has after its Stills rows, each
-    mode's in its own order and marked with it, a row S&Q shares with Movie only once, a group only Movie has where
-    its menu has it, and the records the shared placement hangs there with them; what no menu lists stays apart."""
-    (tmp_path / "TEST_fw1.00").mkdir()
-    (tmp_path / "TEST_fw1.00" / "menu_tree_TEST_fw1.00.json").write_text(json.dumps(MODE_TREE), encoding="utf-8")
-    monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path)          # the tree is the mapper's own, there
-    monkeypatch.setattr(pv, "RUN_ROOT", None)
-    d = mode_doc()
-    tabs = pv.menu(d, pv.records(d, {}), tmp_path)
-    t = tabs[0]
-    assert [(g["name"], g["num"], g.get("mode")) for g in t["groups"]] == [("G1", 1, None), ("Audio", "", "Movie"), ("G2", 2, None)]
-    g1 = t["groups"][0]
-    assert [(x["l"], x.get("mode")) for x in g1["rows"]] == [("A", None), ("B", None), ("X", "Movie"), ("Q", "S&Q")]
-    x = g1["rows"][2]
-    assert x["kids"][0]["l"] == "X1" and x["kids"][0]["mode"] == "Movie" and x["kids"][0]["recs"] == ["global:0x0002"]
-    assert g1["rows"][1]["recs"] == ["global:0x0001"] and g1["rows"][3]["recs"] == ["global:0x0004"]
-    assert t["groups"][1]["rows"][0]["recs"] == ["global:0x0003"]
-    assert [o["keys"] for o in t["others"]] == [["global:0x0005"]]
-    # the definition places each where the page hangs it
-    got = placement.settings(d, MODE_TREE)
-    assert {k: v.get("row_mode") for k, v in got.items()} == {"global:0x0001": None, "global:0x0002": "Movie",
-                                                               "global:0x0003": "Movie", "global:0x0004": "S&Q"}
+def test_the_other_modes_rows_are_their_own_menus_rows(three_menu_page):
+    """A row two of the camera's menus share is once in each of them and in no third, a group only one menu has is in
+    that menu's row set alone, and a row only one mode's menu has is in no other's: each menu's rows are its own, so
+    nothing is left to be drawn inline under a heading naming another mode."""
+    sets = per_menu(page_data_of(three_menu_page))
+    assert sets is not None, "one row set per camera menu, not one merged set with the other modes' rows inline"
+    listed = {n: [k for x, _ in pv.menu_nodes(tabs) for k in x.get("recs") or []] for n, tabs in sets.items()}
+    assert listed["Movie"].count("global:0x0003") == listed["S&Q"].count("global:0x0003") == 1, \
+        "a row two menus share is once in each"
+    assert "global:0x0003" not in listed["Still"], "a row only Movie's and S&Q's menus have"
+    assert "global:0x0004" not in listed["Still"] + listed["Movie"], "a row only S&Q's menu has"
+    groups = {n: [g["name"] for t in tabs for g in t["groups"]] for n, tabs in sets.items()}
+    assert "S&Q Set" in groups["S&Q"] and "S&Q Set" not in groups["Still"] + groups["Movie"], \
+        "a group one menu has alone is in its row set alone"
 
 
 @needs_evidence
-def test_the_a1s_movie_rows_hold_what_its_definition_places_there():
-    """Every setting the a1 II's definition places on a Movie (or S&Q) row hangs on a row of that mode in the page."""
+def test_the_a1s_movie_rows_hold_what_its_definition_places_there(tmp_path, monkeypatch):
+    """Every setting the a1 II's definition places on a Movie (or S&Q) row is in that menu's own row set of the page,
+    and in no other's: each of the camera's menus holds the rows the definition places in it (menu_rows.menus_of, the
+    editor's own rule), read per menu instead of from a mode marked on a row of one merged list."""
+    monkeypatch.setattr(pv, "RUN_ROOT", None)          # the definition with the mapper's evidence, no runs' frames
     d = definitions.load(A1)
-    tabs = pv.menu(d, pv.records(d, {}), Path("."))
-    where = {k: x.get("mode") for x, _ in pv.menu_nodes(tabs) for k in x["recs"]}
-    moded = {s["key"]: s["row_mode"] for s in d["settings"] if s.get("row_mode")}
-    assert moded and {k: where.get(k) for k in moded} == moded
+    menus = menu_rows.menu_list(d)
+    assert menus, "the a1 II's definition lists the camera's menus"
+    sets = menu_sets_of(pv.menu(d, pv.records(d, {}), tmp_path), menus)
+    by = {s["key"]: s for s in d["settings"]}
+    moded = {k: s["row_mode"] for k, s in by.items() if s.get("row_mode")}
+    assert moded, "the definition places rows of its own modes"
+    for m in menus:
+        held = {k for x, _ in pv.menu_nodes(sets[m["name"]]) for k in x.get("recs") or []}
+        assert {k: v for k, v in moded.items() if k in held} == \
+            {k: v for k, v in moded.items() if m["name"] in menu_rows.menus_of(d, by[k])}, \
+            f"{m['name']}: not the mode's own rows the definition places in that menu"
 
 
 # ---------------------------------------------------------------- the command line
@@ -990,28 +973,23 @@ def test_every_kind_of_selection_has_its_bytes():
     assert "const range = selRange(L.sel)" in PAGE
 
 
-LINES = """
-const state = { filter: "all", q: "" }, R = { "k:1": { n: "B", k: "k:1" }, "k:2": { n: "X1", k: "k:2" } };
-const keepRec = () => true;
-const node = (id, l, mode, recs = [], kids = []) => ({ id, l, mode, recs, kids, subs: [], opts: [] });
-const group = { rows: [node("n1", "A"), node("n2", "B", undefined, ["k:1"]), node("Movie:n1", "X", "Movie", [], [node("Movie:n2", "X1", "Movie", ["k:2"])]),
-  node("S&Q:n1", "Q", "S&Q")], extra: [] };
+SHOTS = """
 const shots = proofShots([["a.png", "option lit"], ["b.png", "after OK"], ["c.png", "a step"]], "HEIF(4:2:0)");
-console.log(JSON.stringify({ lines: linesOf(group).map((x) => x.head ? "# " + x.head : x.id),
-  shots, none: proofShots([["a.png", "option lit"]], "") }));
+console.log(JSON.stringify({ shots, none: proofShots([["a.png", "option lit"]], "") }));
 """
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_page_heads_each_modes_rows_and_reads_a_proof_after_ok_first():
-    """The page's own functions: a group's lines with "In Movie mode" (and "In S&Q mode") over that mode's rows after
-    the Stills rows; a proof's two pictures with the one after OK first, each caption saying in a plain sentence what
-    the orange bar and the round dot show."""
-    code = page_line("modeWords") + "".join(page_function(n) for n in ("recsOf", "keepNode", "rowsOf", "linesOf", "proofShots")) + LINES
+def test_the_page_reads_a_proof_after_ok_first():
+    """The page's own proofShots: a proof's two pictures with the one after OK first, each caption saying in a plain
+    sentence what the orange bar and the round dot show, and a step that is neither of the two keeping its own word.
+    The captions and their order stay as they are under decision 28, which folds the second of the two behind the
+    first; the group's lines, once headed "In Movie mode" over another mode's rows, are that decision's switcher now
+    (see the cases at the end of this file), so nothing here asks the page for a mode heading."""
+    code = page_function("proofShots") + SHOTS
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
-    assert got["lines"] == ["n1", "n2", "# In Movie mode", "Movie:n1", "Movie:n2", "# In S&Q mode", "S&Q:n1"]
     assert got["shots"] == [["b.png", "after OK", "1 of 2 · after OK: HEIF(4:2:0) is set, so the row shows it or the round dot is on it"],
                             ["a.png", "option lit", "2 of 2 · before OK: the orange bar is on HEIF(4:2:0), and the round dot still marks the value before"],
                             ["c.png", "a step", "a step"]]
@@ -1065,9 +1043,15 @@ BLOCK = camset.Block.parse(definitions.load_public(A1)["camera"]["file"])
 TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors", "format", "memory_names", "memory_modes",
             "menu", "menu_expert", "records", "my_menu", "main", "guides", "help_source",
             "menu_name", "menu_names"}          # the camera menu the default Menu is, and the camera's menus (public)
+# and the one key that may be there: one row set per camera menu for the switcher (decision 28), the editor's own key
+# for it (editor/src/web/mod.rs's out["menus"]). A may, not an always: a definition listing fewer than two menus has
+# no switcher, so nothing to send. Either way nothing outside these reaches the public page (decision 16).
+TOP_MAY = TOP_KEYS | {"menus"}
 RECORD_KEYS = {"k", "n", "g", "vals", "pv", "menu", "sampled", "proved", "why", "us", "is", "note", "ev", "help"}
 RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x"}
-NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode"}
+# a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
+# which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one
+NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode", "icon"}
 CAMERA_KEYS = {"key", "model", "firmware", "name", "file", "sample"}
 
 
@@ -1258,7 +1242,7 @@ def test_every_cameras_data_holds_nothing_but_its_public_definition_and_sample(v
         assert "kit2_" not in said and "runs/" not in said and not re.search(r"\b20\d\d-\d\d-\d\d\b", said), key
         doc = definitions.load_public(viewer / "definitions" / f"{key}.json")
         by = {s["key"]: s for s in doc["settings"]}
-        assert set(data) == TOP_KEYS and data["pictures"] == 0 and data["guides"] == []
+        assert TOP_KEYS <= set(data) <= TOP_MAY and data["pictures"] == 0 and data["guides"] == []
         assert data["file"] == {"name": f"{key}.DAT", "b64": base64.b64encode((viewer / "definitions" / f"{key}.DAT").read_bytes()).decode()}
         assert set(data["colors"]) <= set(doc["tabs"]) and data["format"] == doc["camera"]["file"]
         assert data["memory_names"] == doc["camera"]["memory_sets"]["names"] and data["memory_modes"] == doc["camera"]["memory_sets"]["modes"]
@@ -1296,6 +1280,16 @@ def test_every_cameras_data_holds_nothing_but_its_public_definition_and_sample(v
             nodes = [x for x, _ in pv.menu_nodes(menu)]
             held = {k for x in nodes for k in x.get("recs", []) + [k for s in x.get("subs", []) for k in s["keys"]]} | {k for t in menu for g in t["groups"] for k in g["extra"]}
             assert held == listed, "every record the menu lists on a row, and no other"
+        # the per-menu row sets the switcher offers: the same bounds, block and node, as the default menu above
+        for b in data.get("menus", []):
+            assert set(b) == {"name", "title", "tabs"}
+            listed_b = ({s["key"] for s in menu_rows.Menu(doc).listed(b["name"], first["modes"][0])
+                         if s.get("area") == "global" and not s.get("expert")} if first else set(recs))
+            for t in b["tabs"]:
+                assert set(t) == {"tab", "groups", "others"} and t["others"] == []
+                for g in t["groups"]:
+                    assert set(g) == {"name", "num", "rows", "extra"} and g["num"] == "" and set(g["extra"]) <= listed_b
+                    check_nodes(g["rows"], listed_b)
 
 
 def private_canaries(tmp_path, monkeypatch, defs: Path) -> list:
@@ -1561,54 +1555,55 @@ def test_the_public_viewer_refuses_what_does_not_go_with_it(args, tmp_path):
     assert r.returncode == 2 and not any(tmp_path.iterdir()), r.stderr
 
 
+def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=None) -> list:
+    """A group's nodes as the editor's golden file's lines: a row by its keys (in one of the camera's menus, with its
+    title last where that menu titles it otherwise than its setting), a heading by its label. The choices shown beside
+    a row's options (its first kids, an option's heading each) are left out, as the golden file leaves them out; so is
+    a mode line, which the golden file has none of, a menu's rows being that menu's alone (decision 28)."""
+    out = [] if out is None else out
+    for x in rows:
+        recs = x.get("recs") or []
+        titled = [x["l"]] if in_menu and recs and x["l"] != names[recs[0]] else []
+        out.append(["row", recs, depth] + titled if recs else ["heading", x["l"], depth])
+        golden_flat((x.get("kids") or [])[beside.get(recs[0], 0) if recs else 0:], beside, names, in_menu, depth + 1, out)
+    return out
+
+
 def test_the_menus_are_the_editors_and_the_expert_one(viewer):
-    """The viewer's menu is the editor's default one (camkit.menu_rows, the live settings without the Expert ones, the
-    same entries and groups the editor's test writes): where the definition lists the camera's menus, the first of
-    them as the editor lays it out for the live settings saved in the golden's mode, named so on the page
-    (menu_name); its Expert menu every setting; a definition that places none has no entry for what the menus do not
-    hold, as in the editor."""
+    """The viewer's menus are the editor's (camkit.menu_rows, the live settings without the Expert ones, the same
+    entries, groups and lines the editor's test writes): where the definition lists the camera's menus, EVERY one of
+    them, each as the editor lays it out for the live settings saved in the golden's mode and each its own row set the
+    page switches between (decision 28), the one the page starts on named so on it (menu_name); its Expert menu every
+    setting; a definition that places none has no entry for what the menus do not hold, as in the editor."""
     data = data_scripts((viewer / "camset-viewer.html").read_text(encoding="utf-8"))[A1]
     doc = definitions.load_public(A1)
     golden = json.loads((ROOT / "editor" / "tests" / "data" / f"menu_{A1}.json").read_text(encoding="utf-8"))
-    first = golden["menus"][0] if "menus" in golden else None          # one block per camera menu, or the one Menu
-    entries = first["entries"] if first else golden["entries"]
-    assert data["menu_name"] == (first["menu"] if first else None)
-    assert data["menu_names"] == [m["menu"] for m in golden.get("menus") or []]
-    tabs = [t["tab"] for t in data["menu"]]
-    assert tabs[:len(entries)] == [e["entry"] for e in entries]
-    for t, e in zip(data["menu"], entries, strict=False):
-        assert [g["name"] for g in t["groups"]] == [g["group"] for g in e["groups"]], t["tab"]
-    assert {x["tab"] for x in data["menu_expert"]} >= set(tabs)
-    menu = menu_rows.Menu(doc)
-    listed = ([s for s in menu.listed(first["menu"], first["mode"]) if s.get("area") == "global" and not s.get("expert")]
-              if first else menu_rows.shown(doc))
-    beside = {s["key"]: len(dict.fromkeys(o for _, o in menu.beside(s, listed))) for s in listed}
+    blocks = golden["menus"] if "menus" in golden else [{"menu": None, "mode": None, "entries": golden["entries"]}]
+    assert data["menu_name"] == blocks[0]["menu"]
+    assert data["menu_names"] == [b["menu"] for b in golden.get("menus") or []]
+    menus = menu_rows.menu_list(doc)
+    sets = menu_sets_of(data.get("menus", data["menu"]), menus) if menus else {None: data["menu"]}
     names = {s["key"]: s["name"] for s in doc["settings"]}
-
-    def flat(rows, depth=0, out=None, mode=None):
-        """A group's nodes as the golden file's lines: a row by its keys (in one of the camera's menus, with its title
-        last where the menu titles it otherwise than its setting), a heading by its label, "mode" where the mode
-        changes; the choices shown beside a row's options (its first kids, an option's heading each) left out."""
-        out = [] if out is None else out
-        for x in rows:
-            if depth == 0 and x.get("mode") != mode:
-                mode = x.get("mode")
-                out.append(["mode", mode])
-            recs = x.get("recs") or []
-            titled = [x["l"]] if first and recs and x["l"] != names[recs[0]] else []
-            out.append(["row", recs, depth] + titled if recs else ["heading", x["l"], depth])
-            flat((x.get("kids") or [])[beside.get(recs[0], 0) if recs else 0:], depth + 1, out, mode)
-        return out
-    for t, e in zip(data["menu"], entries, strict=False):
-        for g, want in zip(t["groups"], e["groups"], strict=True):
-            if want["family"]:
-                assert {k for x in g["rows"] for sub in x["subs"] for k in sub["keys"]} == set(want["keys"]), g["name"]
-                continue
-            lines = flat(g["rows"])
-            if g["extra"]:
-                lines.append(["more"])
-            more = [k for ln in want["lines"][want["lines"].index(["more"]) + 1:] for k in ln[1]] if ["more"] in want["lines"] else []
-            assert lines == [ln for ln in want["lines"] if not (ln[0] == "row" and ln[1] and ln[1][0] in more)], f"{t['tab']} > {g['name']}"
+    menu, expert_tabs = menu_rows.Menu(doc), {x["tab"] for x in data["menu_expert"]}
+    for blk in blocks:
+        tabs, entries, where = sets[blk["menu"]], blk["entries"], blk["menu"] or "the one Menu"
+        listed = ([s for s in menu.listed(blk["menu"], blk["mode"]) if s.get("area") == "global" and not s.get("expert")]
+                  if blk["menu"] else menu_rows.shown(doc))
+        beside = {s["key"]: len(dict.fromkeys(o for _, o in menu.beside(s, listed))) for s in listed}
+        assert [t["tab"] for t in tabs][:len(entries)] == [e["entry"] for e in entries], where
+        assert expert_tabs >= {t["tab"] for t in tabs}, where
+        for t, e in zip(tabs, entries, strict=False):
+            assert [g["name"] for g in t["groups"]] == [g["group"] for g in e["groups"]], f"{where} > {t['tab']}"
+            for g, want in zip(t["groups"], e["groups"], strict=True):
+                if want["family"]:
+                    assert {k for x in g["rows"] for sub in x["subs"] for k in sub["keys"]} == set(want["keys"]), g["name"]
+                    continue
+                lines = golden_flat(g["rows"], beside, names, blk["menu"])
+                if g["extra"]:
+                    lines.append(["more"])
+                more = [k for ln in want["lines"][want["lines"].index(["more"]) + 1:] for k in ln[1]] if ["more"] in want["lines"] else []
+                assert lines == [ln for ln in want["lines"] if not (ln[0] == "row" and ln[1] and ln[1][0] in more)], \
+                    f"{where} > {t['tab']} > {g['name']}"
             assert g["extra"] == more, f"{t['tab']} > {g['name']}"
     bare = json.loads(json.dumps(doc))
     for s in bare["settings"]:
@@ -1962,3 +1957,410 @@ def test_the_pages_html_says_what_it_needs_before_its_script_runs():
     assert 'id="loading"' in head and "Chrome, Edge, Firefox or Safari (15 or newer)" in head and "<noscript>" in head
     assert 'id="mainfile" accept=".dat,.DAT" hidden disabled' in head
     assert '$("loading").remove();\n$("mainfile").disabled = false;' in PAGE
+
+
+# ---------------------------------------------------------------- decision 28: one menu layout, one confirmation screen
+# The four cases below are decision 28's (docs/decisions/0028): the viewer lays a definition out as the editor does,
+# in every one of the camera's menus a person switches between (1), with the camera's own labels (2); and one click on
+# a proved row opens on the single screen that confirms the value, the rest of its pictures folded (3). The layout the
+# viewer draws is camkit.menu_rows' for the same definition, the editor being the reference (4). They read a made-up
+# camera of three menus, built in tmp: no camera, no runs/ of the owner's and no private/evidence/ is touched.
+
+THREE_CAM = "TEST_fw1.00"          # the fixture camera: a definition made up here, never a camera's own
+# the a1 II's three menus as its definition lists them (camera.menus): the editor shows one of them at a time
+# (App::set_menu, its web page's menuSelector) and so must the viewer
+CAMERA_MENUS = [{"name": "Still", "modes": ["Stills"], "hover": "The menu the camera shows with its switch on Still."},
+                {"name": "Movie", "modes": ["Movie"], "hover": "The menu the camera shows with its switch on Movie."},
+                {"name": "S&Q", "modes": ["S&Q", "Time-lapse"], "hover": "The menu the camera shows with its switch on S&Q."}]
+MENU_NAMES = [m["name"] for m in CAMERA_MENUS]
+
+
+def fsetting(key, name, row, at, under=None, values=(), **more):
+    """A setting of the fixture definition, shaped as test_menu_rows.py's own s() makes one (the editor's tests')."""
+    return {"key": key, "area": "global", "id": int(key.split(":")[1], 16), "name": name, "tab": "Shooting",
+            "group": "Drive Mode", "order": 46, "row": list(row), "row_at": list(at), "under_option": under,
+            "in_sets": False, "values": [[i, lab] for i, lab in enumerate(values)], **more}
+
+
+def three_menus_doc() -> dict:
+    """A made-up camera of three menus, holding what decision 28 asks the viewer to lay out as the editor does: a row
+    all three menus list whose setting is named otherwise than the camera draws it ("Drive Mode (internal)"), a row
+    told from a row of its label beside it by its icon's words (row_icons: "Recording Media (Still)") under a label the
+    camera draws without the "#1" that tells two rows apart for the definition, two settings on one row (Drive Mode
+    Limit's), a row only Movie's and S&Q's menus have (row_mode: Log Shooting), one only S&Q's has (Frame Rate), and a
+    row another menu places and labels otherwise (row_places: Var. Shutter, "Shutter Speed Range" in Movie and S&Q).
+    Drive Mode's setting is proved, and the runs below hold its value."""
+    return {"model": "TEST", "firmware": "1.00", "tabs": ["Shooting"], "layouts": [{"model": "TEST", "firmware": "1.00"}],
+            "camera": {"menus": CAMERA_MENUS, "tab_colors": {"Shooting": "#f80"}, "text": {}},
+            "settings": [
+                fsetting("global:0x0001", "Drive Mode (internal)", ["Drive Mode"], [26], None,
+                         ["Single Shooting", "Continuous Shooting"], row_menus=["Still", "Movie", "S&Q"],
+                         proved={"run": "kit2_pass2", "values": [1], "menu": ["Drive Mode"]}),
+                fsetting("global:0x0002", "Rec Media", ["Rec. Media Settings#1", "Recording Media"], [16, 0],
+                         row_menus=["Still", "Movie"], row_icons=[None, "Still"], group="Media"),
+                fsetting("global:0x0003", "Log Shooting", ["Log Shooting Setting", "Log Shooting"], [7, 0],
+                         row_mode="Movie", row_menus=["Movie", "S&Q"], group="Movie/Irrec"),
+                fsetting("global:0x0004", "Frame Rate", ["S&Q Settings", "Frame Rate"], [5, 0],
+                         row_mode="S&Q", row_menus=["S&Q"], group="S&Q Set"),
+                fsetting("global:0x0005", "Var. Shutter", ["Anti-flicker Set.", "Var. Shutter"], [48, 1],
+                         row_menus=["Still", "Movie", "S&Q"], group="Shutter/Silent",
+                         row_places={"Movie": {"row": ["Anti-flicker Set.", "Shutter Speed Range"], "row_at": [48, 0]},
+                                     "S&Q": {"row": ["Anti-flicker Set.", "Shutter Speed Range"], "row_at": [48, 0]}}),
+                fsetting("global:0x0006", "Limit: Lo", ["Drive Mode Limit"], [27]),
+                fsetting("global:0x0007", "Limit: Hi", ["Drive Mode Limit"], [27], order=47)]}
+
+
+@pytest.fixture
+def three_menu_page(tmp_path, monkeypatch, capsys):
+    """The page of that camera, built in tmp from the fixture definition and runs of its own: one proof with both its
+    frames, the same value proved again in a second run, a drive's screens on the way and a screen the owner took by
+    hand. Its evidence folder, its data/ and its runs are pointed away from the clone's, so the page is the fixture's
+    alone and is the same on every computer (no private/evidence/, no runs/ of the owner's is read)."""
+    doc = three_menus_doc()
+    defs = tmp_path / "definitions"
+    defs.mkdir()
+    (defs / f"{THREE_CAM}.json").write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(pv, "SCHEMA", defs / f"{THREE_CAM}.json")
+    monkeypatch.setattr(pv, "RUN_ROOT", None)
+    monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path / "evidence")
+    monkeypatch.setattr(definitions, "DATA", tmp_path / "data")
+    monkeypatch.setattr(pv.help_files, "OWN", tmp_path / "data")
+    monkeypatch.setattr(pv.help_files, "PRIVATE", tmp_path / "private" / "help")
+    monkeypatch.setenv("CAMSET_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("CAMSET_CAMERA", THREE_CAM)
+    root = tmp_path / "runs" / THREE_CAM
+    (root / "_viewer").mkdir(parents=True)
+    for run, n in (("kit2_pass2", "0001"), ("kit2_pass2b", "0011")):          # one value proved twice, in two runs
+        png(root / run / "shots" / f"{n}_chosen.png")
+        png(root / run / "shots" / f"{n}_menu.png")
+        lines(root / run / "proofs.jsonl", [{"path": ["Drive Mode"], "label": "Continuous Shooting",
+                                             "chosen_frame": f"{n}_chosen.png", "row_frame": f"{n}_menu.png",
+                                             "changes": [{"key": "global:0x0001", "before": 0, "after": 1}]}])
+    for f in ("d1.png", "d2.png"):
+        png(root / "kit2_drive" / "shots" / f)
+    lines(root / "kit2_drive" / "drive.jsonl", [{"path": ["Shooting", "Drive Mode"], "screens": [
+        {"frame": "d1.png", "after": "menu"}, {"frame": "d2.png", "after": "enter:continuous"}],
+        "changes": [{"key": "global:0x0001", "before": 0, "after": 1}]}])
+    png(root / "kit2_hand" / "shots" / "h1.png")
+    lines(root / "kit2_hand" / "hand.jsonl", [{"note": "the owner's screen", "frames": [{"frame": "h1.png", "kind": "menu"}],
+                                               "changes": [{"key": "global:0x0001", "before": 0, "after": 1}]}])
+    monkeypatch.setattr(sys, "argv", ["proof_viewer.py"])
+    pv.main()
+    capsys.readouterr()
+    return root / "_viewer" / "index.html"
+
+
+def tabs_of(x):
+    """`x` when it is a row set of the page's shape (a list of tabs, each with its groups), else None."""
+    return x if isinstance(x, list) and x and all(isinstance(t, dict) and "tab" in t and "groups" in t for t in x) else None
+
+
+def per_menu(data):
+    """{camera menu name: the tabs the page draws for it} in the built data, whatever the build calls its row sets or
+    keys them by (a menu's name, "Still", or a mode it serves, "Stills"): a dict of them, or a list of blocks each
+    naming its menu and holding its tabs. None where the data holds one row set for every menu, as today's page does,
+    the other modes' rows drawn inline under an "In Movie mode" heading instead of a person switching (decision 28)."""
+    def name_of(word):
+        return next((m["name"] for m in CAMERA_MENUS if word in [m["name"], *m["modes"]]), None) if isinstance(word, str) else None
+
+    def held(x):
+        return tabs_of(x) or (tabs_of(next((x[k] for k in ("tabs", "groups", "menu") if k in x), None)) if isinstance(x, dict) else None)
+
+    def kept(got):
+        return {k: x for k, x in got.items() if x} if set(MENU_NAMES) <= {k for k, x in got.items() if x} else None
+    for v in data.values():
+        if isinstance(v, dict):
+            got = kept({n: held(x) for n, x in ((name_of(k), x) for k, x in v.items()) if n})
+            if got:
+                return got
+        if isinstance(v, list) and all(isinstance(x, dict) for x in v):
+            got = kept({n: held(x) for n, x in ((name_of(next((x[k] for k in ("menu", "name", "mode")
+                                                              if isinstance(x.get(k), str)), None)), x) for x in v) if n})
+            if got:
+                return got
+    return None
+
+
+def menu_sets_of(got, menus):
+    """One build's answer for the camera's menus as {menu name: its tabs}, `menus` being camkit.menu_rows.menu_list's:
+    a dict of row sets keyed by a menu's name or a mode it serves, or a list of blocks each naming its menu and
+    holding its tabs. Where the build gives one tabs list for every menu, as today's page does with the other modes'
+    rows inline under a heading, that one list stands for each of them, so a test of one menu's rows reads the same
+    whichever way the build answers. (per_menu above asks the same of a whole built data; this asks it of one value,
+    and says so by giving every menu the merged list rather than nothing.)"""
+    names = [m["name"] for m in menus]
+    words = {w: m["name"] for m in menus for w in [m["name"], *(m.get("modes") or [])]}
+    one = tabs_of(got)
+    if one is not None:
+        return {n: one for n in names}
+    found = {}
+    for k, v in (got.items() if isinstance(got, dict) else []):
+        if words.get(k) and tabs_of(v):
+            found[words[k]] = tabs_of(v)
+    for x in got if isinstance(got, list) else []:
+        if not isinstance(x, dict):
+            continue
+        w = next((x[f] for f in ("menu", "name", "mode") if isinstance(x.get(f), str)), None)
+        t = tabs_of(next((x[f] for f in ("tabs", "groups", "menu") if f in x), None))
+        if words.get(w) and t:
+            found[words[w]] = t
+    return {n: found.get(n, []) for n in names}
+
+
+def menu_sets(data) -> dict:
+    """A row set per camera menu: the build's own where it has one per menu, else the one row set it has for all of
+    them (so a test of one menu's rows reads the same whichever it is)."""
+    return per_menu(data) or {n: first_tabs(data) for n in MENU_NAMES}
+
+
+def first_tabs(data):
+    """The tabs the page starts on: the first camera menu's row set where the data has one per menu, else the one row
+    set it has (DATA.menu)."""
+    got = per_menu(data)
+    return got[MENU_NAMES[0]] if got else data["menu"]
+
+
+def drawn(x) -> str:
+    """A node's label as a person reads it on the page: the camera's, without the "#n" that tells two rows of one label
+    apart for the definition, and with the words of the icon that tells it from a row of its label beside it. The
+    editor's own rule for both (menu_rows.with_words, which the page's drawnLabel draws)."""
+    return menu_rows.with_words(x["l"], x.get("icon"))
+
+
+def viewer_lines(rows, depth: int, lines: list) -> None:
+    """A row set's nodes as lines, deepest last: a node with records a row of them, one without a heading, each at its
+    depth. A family's subsections and the choices the editor shows beside a row's options (menu_rows.Menu.beside) are
+    left out, as test_the_menus_are_the_editors_and_the_expert_one leaves them out; the fixture has neither."""
+    for x in rows:
+        lines.append(["row", x["recs"], depth] if x.get("recs") else ["heading", drawn(x), depth])
+        viewer_lines(x.get("kids") or [], depth + 1, lines)
+
+
+def viewer_layout(tabs) -> list:
+    """The viewer's tabs as the editor's layout reads them: [(tab, group, its lines)]."""
+    out = []
+    for t in tabs:
+        for g in t["groups"]:
+            lines = []
+            viewer_lines(g["rows"], 0, lines)
+            out.append((t["tab"], g["name"], lines))
+    return out
+
+
+def editor_layout(doc, name: str) -> list:
+    """The editor's own layout of one of the camera's menus, as camkit.menu_rows gives it (the twin of
+    editor/src/menu_rows.rs, which test_menu_rows.py holds to the editor's golden file): [(entry, group, its lines)], a
+    line ["heading", the camera's label, depth] or ["row", its records' keys, depth]. The fixture keeps no copy of a
+    setting per mode, so the mode the live settings were saved in cannot change what a menu lists
+    (menu_rows.Menu.row_record)."""
+    menu = menu_rows.Menu(doc)
+    mode = next((m["modes"][0] for m in CAMERA_MENUS if m["name"] == name), None)
+    listed = [s for s in menu.listed(name, mode) if s.get("area") == "global" and not s.get("expert")]
+    out = []
+    for entry, settings in menu.entries(listed, in_menu=True):
+        for group, _, rows in menu.groups(entry, settings):
+            out.append((entry, group, [["heading", x[1], x[2]] if x[0] == "heading"
+                                       else ["row", [s["key"] for s in rows[x[1]]], x[2]]
+                                       for x in menu_rows.lay_out(rows) if x[0] in ("heading", "row")]))
+    return out
+
+
+def page_run(page: Path, look: str) -> dict:
+    """A page of the camera's own runs run whole under node in the made-up DOM of kit/tests/page_harness.js, as
+    viewer_look runs the definition viewer's: its data is in it (BUILT), so no data script is loaded and no file is
+    opened. What `look` finds, or {"failed", "body"} when the page stopped."""
+    html = page.read_text(encoding="utf-8")
+    start = html.index('<script type="module">') + len('<script type="module">')
+    run = Path(tempfile.mkdtemp(prefix="node_", dir=page.parent))
+    inline = "".join(m.group(1) for m in re.finditer(r"<script>\n(.*?)</script>", html, re.S))
+    (run / "index.html").write_text(html, encoding="utf-8")          # the harness gives each element its tag from it
+    (run / "app.js").write_text("const STORAGE = true, DATA_SCRIPTS = {}, OPEN = [];\n" + VIEWER_PREFIX + inline
+                                + "globalThis.__run = (async () => { try {\n" + html[start:html.rindex("</script>")]
+                                + "\n" + look + "\n} catch (e) { console.log(JSON.stringify({ failed: String(e && e.message),"
+                                  " body: document.body.textContent })); } })();\n", encoding="utf-8")
+    (run / "test.js").write_text("__run", encoding="utf-8")
+    r = subprocess.run(["node", str(ROOT / "kit" / "tests" / "page_harness.js"), str(run / "app.js"), str(run / "test.js")],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_the_page_carries_a_row_set_per_camera_menu(three_menu_page):
+    """Decision 28: the viewer switches between the camera's menus as the editor does, instead of listing the other
+    shooting modes' rows inline under an "In Movie mode" heading. So the built page carries one row set per camera menu
+    the definition lists, and each menu's rows are its own: what only Movie's or S&Q's menu has is in no other's, and
+    what all three list is in all three."""
+    sets = per_menu(page_data_of(three_menu_page))
+    assert sets is not None, "the page carries one row set per camera menu, so a person can switch between them"
+    assert set(sets) == set(MENU_NAMES)
+    assert {name: {k for x, _ in pv.menu_nodes(tabs) for k in x.get("recs") or []} for name, tabs in sets.items()} == {
+        "Still": {"global:0x0001", "global:0x0002", "global:0x0005", "global:0x0006", "global:0x0007"},
+        "Movie": {"global:0x0001", "global:0x0002", "global:0x0003", "global:0x0005"},
+        "S&Q": {"global:0x0001", "global:0x0003", "global:0x0004", "global:0x0005"}}
+
+
+MENU_SWITCH = """
+const WANT = %s;
+const cols = () => { const rows = []; for (const b of $("glist").querySelectorAll("button")) { b.click(); rows.push($("ilist").textContent); }
+  return { title: $("mtitle").textContent, tabs: $("tabs").textContent, groups: $("glist").textContent, rows: rows.join(" | ") }; };
+// the switcher's own controls, wherever the page draws them: the editor's menuSelector names each button with the
+// menu (data-menu) and marks the one shown pressed; the tab, group and row columns' buttons are none of it
+const pickers = () => [...document.body.querySelectorAll("button,option")]
+  .filter((e) => !e.closest("#glist") && !e.closest("#tabs") && !e.closest("#ilist") && !e.closest("#tabstrip"))
+  .map((e) => ({ e, name: e.getAttribute("data-menu") || e.textContent.trim() })).filter((x) => WANT.includes(x.name));
+const pick = (name) => { const x = pickers().find((y) => y.name === name); if (!x) return null;
+  if (x.e.tagName === "OPTION") { const sel = x.e.parentElement; sel.value = x.e.getAttribute("value") || name; sel.dispatchEvent({ type: "change" }); }
+  else x.e.click();
+  return cols(); };
+const out = { offered: pickers().map((x) => x.name), on: pickers().filter((x) => x.e.getAttribute("aria-pressed") === "true").map((x) => x.name),
+  still: cols() };
+out.movie = pick("Movie"); out.sq = pick("S&Q"); out.back = pick("Still");
+console.log(JSON.stringify(out));
+"""
+
+
+@needs_node
+def test_the_page_switches_menus_as_the_editor_does(three_menu_page):
+    """The page whole (node): its Menu column offers each of the camera's menus, in the definition's order, the one
+    shown marked as the editor's menuSelector marks it, and picking one draws that menu's rows: Movie's and S&Q's own
+    rows come and go with it, and no row is drawn under an "In Movie mode" (or "In S&Q mode") heading, nor a group
+    under one mode's name baked into the page's words ("Not in the Stills menu")."""
+    got = page_run(three_menu_page, MENU_SWITCH % json.dumps(MENU_NAMES))
+    assert not got.get("failed"), got.get("failed")
+    assert got["offered"] == MENU_NAMES, "the camera's menus to pick one of, in the definition's order"
+    assert got["on"] == ["Still"], "the one shown is marked, as the editor marks it (aria-pressed)"
+    for name, seen in (("Still", got["still"]), ("Movie", got["movie"]), ("S&Q", got["sq"])):
+        assert seen, f"no way to pick the {name} menu"
+        words = seen["title"] + seen["tabs"] + seen["groups"] + seen["rows"]
+        assert "In Movie mode" not in words and "In S&Q mode" not in words, f"{name}: a mode's rows inline, not a menu"
+        assert "Not in the Stills menu" not in words, f"{name}: one mode's name baked into the page's words"
+    assert "Log Shooting" not in got["still"]["rows"] and "Frame Rate" not in got["still"]["rows"]
+    assert "Log Shooting Setting" in got["movie"]["groups"] + got["movie"]["rows"]
+    assert "Frame Rate" not in got["movie"]["rows"] and "Frame Rate" in got["sq"]["rows"]
+    assert got["back"]["rows"] == got["still"]["rows"], "and back to the menu it started on"
+
+
+def test_menu_rows_are_the_cameras_labels_not_the_settings_names(three_menu_page):
+    """Decision 28: user-visible menu navigation follows the camera's menu labels, a setting's own row and the place
+    another of its menus gives it (row, row_places, row_icons), the internal Setting.name staying an identifier. So a
+    row the camera draws otherwise than its setting is named is drawn as the camera draws it, its icon's words with it
+    where the camera tells two rows of one label apart by an icon alone, the "#1" that tells two rows apart for the
+    definition left out of what a person reads, and a row another menu places otherwise carries that menu's label."""
+    data = page_data_of(three_menu_page)
+    sets = menu_sets(data)
+    labels = {n: {k: drawn(x) for x, _ in pv.menu_nodes(tabs) for k in x.get("recs") or []} for n, tabs in sets.items()}
+    heads = {n: {drawn(x) for x, _ in pv.menu_nodes(tabs) if not x.get("recs")} for n, tabs in sets.items()}
+    still = labels["Still"]
+    assert still, "the Still menu's rows are there, labelled"
+    assert still.get("global:0x0001") == "Drive Mode", "the camera's row label, not the name the definition gives it"
+    assert still.get("global:0x0002") == "Recording Media (Still)", "its icon's words, as the editor draws them"
+    assert "Rec. Media Settings" in heads["Still"], "the heading as the camera draws it"
+    assert not [h for h in heads["Still"] if "#1" in h], "the '#1' that tells two rows apart for the definition"
+    assert still.get("global:0x0005") == "Var. Shutter"
+    assert labels["Movie"].get("global:0x0005") == labels["S&Q"].get("global:0x0005") == "Shutter Speed Range", \
+        "the label another of the camera's menus gives that row (row_places)"
+    assert not [x["l"] for tabs in sets.values() for x, _ in pv.menu_nodes(tabs) if x["l"] == "Drive Mode (internal)"]
+
+
+def test_the_viewers_menu_is_the_editors_for_every_camera_menu(three_menu_page):
+    """Decision 28, the editor being the reference: for one definition the viewer's tabs, groups, rows, their nesting,
+    their order and the records on each are what camkit.menu_rows lays out for the same definition, in every one of the
+    camera's menus, and every record the definition places is on a row of its own, none left in a group of records no
+    row names. test_menu_rows.py holds menu_rows to the editor's own golden file."""
+    doc = three_menus_doc()
+    sets = menu_sets(page_data_of(three_menu_page))
+    for name in MENU_NAMES:
+        assert viewer_layout(sets[name]) == editor_layout(doc, name), f"the {name} menu is not the editor's layout"
+        assert not [o["name"] for t in sets[name] for o in t.get("others") or []], f"{name}: a record off its own row"
+
+
+GALLERY = """
+const r = { k: "global:0x01d8", n: "JPEG/HEIF Switch", run: "kit2_pass2", pics: 9, vals: [[0, "JPEG"], [1, "HEIF(4:2:0)"]], pv: [1],
+  ev: [{ v: 1, how: "proof", run: "kit2_pass2", label: "HEIF(4:2:0)", row: "JPEG/HEIF Switch",
+         frames: [["lead_menu.png", "after OK"], ["lead_chosen.png", "option lit"]] },
+       { v: 1, how: "proof", run: "kit2_earlier", label: "HEIF(4:2:0)", row: "JPEG/HEIF Switch",
+         frames: [["old_menu.png", "after OK"], ["old_chosen.png", "option lit"]] },
+       { v: 1, how: "drive", run: "kit2_drive", label: "", row: "Shooting > JPEG/HEIF Switch",
+         frames: [["w1.png", "menu"], ["w2.png", "enter:heif"]] },
+       { v: 1, how: "hand", run: "kit2_hand", label: "the owner's screen", row: "by hand", frames: [["h1.png", "menu"]] },
+       { v: null, how: "changed", run: "kit2_x", label: "", row: "JPEG/HEIF Switch", frames: [["c1.png", ""]] }] };
+const text = (x) => (x !== null && typeof x === "object" ? (x.kids || []).map(text).join("") : String(x));
+const summary = (x) => { const s = (x.kids || []).find((k) => k !== null && typeof k === "object" && k.tag === "summary");
+  return s ? text(s) : ""; };
+const walk = (x, folded, out) => {
+  if (x === null || typeof x !== "object") return out;
+  const here = folded || (x.tag === "details" && !x.attrs.open);
+  if (x.tag === "img") out.shots.push({ src: x.attrs.src, alt: x.attrs.alt, folded: here });
+  if (x.tag === "details") out.folds.push({ open: !!x.attrs.open, sum: summary(x).slice(0, 90) });
+  for (const k of x.kids || []) walk(k, here, out);
+  return out;
+};
+const out = { shots: [], folds: [] };
+for (const x of gallery(r, 1)) walk(x, false, out);
+console.log(JSON.stringify(out));
+"""
+
+
+@needs_node
+def test_a_value_opens_on_its_one_confirmation_screen():
+    """Decision 28's third rule, on the page's own gallery() (node): of a value's pictures the one screen that confirms
+    it, the one after OK, is there to see, and every other frame of it stays behind a disclosure that says what it is
+    and is closed: the option lit before OK, the other runs' proofs, the screens on the way, the owner's, and the
+    changes whose value no screen was read from. Today both of a proof's two frames are drawn side by side."""
+    code = ('const el = (tag, attrs = {}, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat()'
+            ".filter((k) => k !== null && k !== undefined && k !== false) });\n"
+            + 'const label = (r, v) => { if (v === null || v === undefined) return ""; const x = r.vals.find((p) => p[0] === v); return x ? x[1] : String(v); };\n'
+            + "".join(page_line(n) for n in ("known", "BAR_DOT", "PICS", "HOW"))
+            + "".join(page_function(n) for n in ("proofShots", "proofLost", "listSeen", "galleryParts", "byValue",
+                                                 "proofSets", "stepWords", "gallery")) + GALLERY)
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    shown = [s for s in got["shots"] if not s["folded"]]
+    assert len(shown) == 1 and shown[0]["src"] == "lead_menu.png" and "after OK" in shown[0]["alt"], \
+        f"one click, one screen: the confirmation after OK, not {[s['src'] for s in shown]}"
+    assert {s["src"] for s in got["shots"] if s["folded"]} == {"lead_chosen.png", "old_menu.png", "old_chosen.png",
+                                                               "w1.png", "w2.png", "h1.png", "c1.png"}
+    assert got["folds"] and all(not f["open"] for f in got["folds"]), "each disclosure closed, not open"
+    sums = [f["sum"] for f in got["folds"]]
+    assert any("before OK" in s or "option lit" in s for s in sums), "the fold holding the option lit says so"
+    for words in ("other", "On the way", "By hand", "Changed"):
+        assert any(words in s for s in sums), f"no fold says it holds {words}: {sums}"
+
+
+ONE_SHOT = """
+const folded = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (p.matches("details") && !p.hasAttribute("open")) return true; return false; };
+const shots = () => [...$("dbody").querySelectorAll("img")].map((e) => ({ src: (e.getAttribute("src") || "").split("/").pop(),
+  alt: e.getAttribute("alt") || "", folded: folded(e) }));
+const sums = () => [...$("dbody").querySelectorAll("details")].map((e) => { const s = e.querySelector("summary");
+  return { open: e.hasAttribute("open"), sum: s ? s.textContent.slice(0, 90) : "" }; });
+const group = [...$("glist").querySelectorAll("button")].find((b) => b.textContent.includes("Drive Mode"));
+if (group) group.click();
+const row = [...$("ilist").querySelectorAll(".item")].find((e) => e.textContent.includes("Drive Mode") && !e.textContent.includes("Limit"));
+const out = { row: row ? row.textContent : null };
+if (row) row.click();
+out.opened = $("dbody").textContent.slice(0, 120);
+out.shots = shots(); out.folds = sums();
+console.log(JSON.stringify(out));
+"""
+
+
+@needs_node
+def test_one_click_on_a_proved_row_opens_its_confirmation_screen(three_menu_page):
+    """The same rule on the page whole (node, the made-up DOM): one click on a proved row opens on the single screen
+    that confirms its value, the one after OK, and every other frame of that value stays behind a closed disclosure
+    that says what it is. Today a click on the row draws no picture at all, and the option's two frames are both drawn
+    once a value is clicked."""
+    got = page_run(three_menu_page, ONE_SHOT)
+    assert not got.get("failed"), got.get("failed")
+    assert got["row"] and "Drive Mode" in got["row"], "the proved row is there to click"
+    assert "Proved on the camera" in got["opened"], f"the click opened the row: {got['opened']}"
+    shown = [s for s in got["shots"] if not s["folded"]]
+    assert len(shown) == 1 and shown[0]["src"] == "0001_menu.png" and "after OK" in shown[0]["alt"], \
+        f"one click, one screen: the confirmation after OK, not {[s['src'] for s in shown]}"
+    assert {s["src"] for s in got["shots"] if s["folded"]} >= {"0001_chosen.png", "0011_menu.png", "0011_chosen.png",
+                                                               "d1.png", "d2.png", "h1.png"}
+    assert got["folds"] and all(not f["open"] for f in got["folds"]), "each disclosure closed, not open"
+    assert any("before OK" in f["sum"] or "option lit" in f["sum"] for f in got["folds"])
+    assert any("other" in f["sum"] for f in got["folds"]) and any("On the way" in f["sum"] for f in got["folds"])
+    assert any("By hand" in f["sum"] for f in got["folds"])

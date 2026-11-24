@@ -24,7 +24,9 @@ no definition covers shows its structure only, named by nothing); the page says 
 sent anywhere. The menu is the editor's default one (the live settings without the Expert ones), laid out from each
 setting's place in the definition as the editor lays it out (camkit.menu_rows: the same entries, groups and rows,
 which kit/tests/test_menu_rows.py checks against the editor's own; a setting's choices for an option, which the editor
-shows beside the option, under its row), and with the page's Expert switch every setting; the values are the sample's
+shows beside the option, under its row), and with the page's Expert switch every setting; where the definition lists
+the camera's menus (camera.menus), one row set per menu and a switcher over them, one menu at a time as the editor
+shows them, the one shown by default the first (docs/decisions/0028); the values are the sample's
 until a file is opened (a sample, not the visitor's camera), each value says whether a proof checked it as the lean
 definition says, and there are no pictures: they exist only for whoever mapped the camera. The docs site's build
 writes it into site/viewer/ (.github/workflows/docs.yml). A definition need not be a tracked file: a mapper's own,
@@ -48,14 +50,16 @@ per-camera folders (runs/kit2_*, runs/_viewer at the top of runs/) stop it with 
 
 Rows are the camera's own (the menu tree, the mapper's own in private/evidence/<model>_fw<firmware>/, kept private
 whole, camkit.datafiles: every row pass 1 walked, greyed and action rows too, Playback's from the page scan; with no
-tree the page has no rows of the camera's), each record hung on the row its proof went through (camkit.placement,
-which kit/schema_update.py places a definition's settings with, so the editor's rows hang where the page's do). The
-other shooting modes' menus (the tree's "modes": Movie, S&Q) are drawn as the editor draws a setting's row_mode: a
-group's rows only that mode has after its Stills rows, under "In Movie mode", in the mode's order, with the records
-placement hangs there and their walk's frames from that mode's crawls; a group only a mode has where its menu has it
-(mode_rows). Values
-are a camera download's (by default the newest session start file in the camera's runs), as the editor shows a
-file's.
+tree on this computer, the definition's own places lay the rows out as the editor lays them out, camkit.menu_rows),
+each record hung on the row its proof went through (camkit.placement,
+which kit/schema_update.py places a definition's settings with, so the editor's rows hang where the page's do). Where
+the definition lists the camera's menus (camera.menus), the page carries one row set per menu and switches between
+them as the editor does, instead of drawing another shooting mode's rows inline under an "In Movie mode" heading
+(docs/decisions/0028): a row is in the menus its own tree is (the tree's "modes": Movie, S&Q, the main tree being the
+Stills Menu Map) and in every menu that lists a record hung on it (menu_rows.menus_of, the editor's own rule), and the
+rows themselves are shared between the menus that list them, never copied, so the help text and the frames the page
+ties to a row are tied to it once. Values are a camera download's (by default the newest session start file in the
+camera's runs), as the editor shows a file's.
 
 Evidence comes from three logs (2026-11-03, the owner: "visual verification from the schema to actual
 pictures used"):
@@ -66,7 +70,10 @@ pictures used"):
   <run>/hand.jsonl     hdmi_watch.py --each: the screens the owner went through by hand
 (each <run> a kit2_* folder in runs/<model>_fw<fw>/). The page names frames by path relative to itself, so it stays
 in the camera's folder beside them; nothing is copied, and a missing frame is left out; its _viewer/ is made as
-needed.
+needed. One click on a proved row or value opens on the single screen that confirms it, the one after OK: every other
+picture of that value (the option lit before OK, the other runs' proofs, the screens on the way, the owner's, and the
+changes whose value no screen was read from) stays behind a disclosure that says what it holds and is closed
+(docs/decisions/0028). The two captions stay the steps' own words ("1 of 2 · after OK", "2 of 2 · before OK").
 
 Help text (2026-11-06, the owner: "when an item is selected or hovered, can we get the help text"): each setting's
 and each option's, on hover and in the chosen row (an option's under it once chosen), and in the file layout's
@@ -485,9 +492,10 @@ def newest_start() -> Path | None:
 
 
 def mode_rows(stills, modes, tabs: list) -> None:
-    """Each other shooting mode's rows (`modes`: [(name, placement.Tree)], the menu tree's "modes"), in place, as the
-    editor lays out a setting's row_mode: a group's rows only that mode's menu has after the group's Stills rows, in
-    the mode's own order, each top row marked with its mode ("mode", the page's "In Movie mode" heading over them), and
+    """Each other shooting mode's rows (`modes`: [(name, placement.Tree)], the menu tree's "modes"), in place: a
+    group's rows only that mode's menu has after the group's Stills rows, in the mode's own order, each top row marked
+    with its mode ("mode": the tree the row is of, which says the camera menus the row is in, split_menus, and the mode
+    a row's own guide was read in, attach_row_help), and
     a group only a mode has where that mode's menu has it, its rows marked the same (the group too). A row both menus
     have is the Stills one, and a row S&Q shares with Movie is Movie's, unless records hang on it (placement.reach
     found it only there): placement.merge_tops numbers every top row of a tab, the rows the menus share alike, so a
@@ -553,8 +561,34 @@ def page_place(r: dict, pages: dict) -> int:
     return rows.index(mine) if mine in rows else len(rows)
 
 
+FIRST_TREE_MODE = "Stills"          # the mode the menu tree's own tabs were walked in (pass 1's Stills Menu Map)
+
+
 @as_its_camera
-def menu(doc, recs, here: Path) -> list:
+def menu(doc, recs, here: Path):
+    """The page's row sets: one per camera menu where the definition lists them (camera.menus, as a list of
+    {"name", "title" (the hover the definition gives it), "tabs"} in the definition's order, decision 28), else the one
+    row set of tabs it always was. With the camera's menu tree on this computer each row set is that tree's rows split
+    per menu (split_menus); without one, and where the definition places its settings, the definition's own places lay
+    the rows out as the editor does (definition_menus)."""
+    cam = definition_key(doc)
+    menus = menu_rows.menu_list(doc)
+    try:
+        tree = datafiles.load_menu_tree(cam)          # the mapper's own, private whole (private/evidence/)
+    except datafiles.NoMenuTree:
+        datafiles.say_no_menu_tree(datafiles.menu_tree_file(cam),
+                                   "the viewer lays the rows out as the definition places them, not as the camera's "
+                                   "own menu tree walks them" if menus else
+                                   "the viewer lists every record under its tab and group, not on the camera's own "
+                                   "menu rows")
+        tree = {"tabs": []}
+    if menus and not tree.get("tabs"):
+        return definition_menus(doc, recs, menus)
+    tabs = tree_menu(doc, recs, here, tree)
+    return split_menus(doc, tabs, menus) if menus else tabs
+
+
+def tree_menu(doc, recs, here: Path, tree: dict) -> list:
     """The camera's tabs, groups and rows (the menu tree), every record hung on the row its proof went through
     (placement.grown, as the definition places it: a row in another tab where its own tab has none, the sub-rows its
     paths name under a row the tree knows none under; else by its name, else at the end of its group), Picture
@@ -563,12 +597,6 @@ def menu(doc, recs, here: Path) -> list:
     rows (mode_rows), and the records placement hangs there with them; records no menu lists in groups of their own
     after the camera's."""
     cam = definition_key(doc)
-    try:
-        tree = datafiles.load_menu_tree(cam)          # the mapper's own, private whole (private/evidence/)
-    except datafiles.NoMenuTree:
-        datafiles.say_no_menu_tree(datafiles.menu_tree_file(cam), "the viewer lists every record under its tab and "
-                                   "group, not on the camera's own menu rows")
-        tree = {"tabs": []}
     # each record hangs by the paths the writer places it by (placement.placing_paths): its row given by hand
     # (HAND_PLACES) in place of its proof paths, a silent proof's path in the mode the camera's own files give it
     from writer import hand_tables          # here: the definition viewer (--public) runs from kit/camkit alone
@@ -635,6 +663,108 @@ def menu(doc, recs, here: Path) -> list:
             groups.setdefault(r["g"] or "(no group)", []).append(r["k"])
         tabs.append({"tab": tab, "groups": [], "others": [{"name": k, "keys": v} for k, v in groups.items()]})
     return tabs
+
+
+def menu_block(cam_menu: dict, tabs: list) -> dict:
+    """One of the camera's menus as the page takes it: its name, the hover the definition gives it (camera.menus[].hover,
+    which says the switch's position it is) and its rows."""
+    return {"name": cam_menu["name"], "title": cam_menu.get("hover") or "", "tabs": tabs}
+
+
+def menu_blocks(got):
+    """The per-menu row sets of a menu() answer, None where the answer is the one row set of tabs it always was."""
+    return got if isinstance(got, list) and got and all(isinstance(b, dict) and "tabs" in b for b in got) else None
+
+
+def node_keys(tabs: list) -> set:
+    """Every record key a row set holds: on a row, in a row's subsections, or in a group's extra (no row names it)."""
+    return ({k for x, _ in menu_nodes(tabs)
+             for k in (x.get("recs") or []) + [k for s in x.get("subs") or [] for k in s.get("keys") or []]}
+            | {k for t in tabs for g in t.get("groups") or [] for k in g.get("extra") or []})
+
+
+def split_menus(doc, tabs: list, menus: list) -> list:
+    """One row set per camera menu, from the one row set the camera's menu tree gave (decision 28): a row is in the
+    menus its own tree is (its mode, the main tree being the Stills Menu Map) and in every menu that lists a record
+    hung on it (menu_rows.menus_of, the editor's own rule), so a row two of the camera's menus share is in each of them
+    and in no third, and a row of the camera's no setting is placed on stays in its own menu's set alone. The rows are
+    shared between the sets, never copied: a row two menus list is the same object in both, so the help text and the
+    frames the page ties to a row are tied to it once."""
+    by_key = {s["key"]: s for s in doc["settings"]}
+    names = [m["name"] for m in menus]
+
+    def tree_menus(mode):
+        """The menus a tree's rows are the rows of: the ones whose modes (camera.menus[].modes) the tree's mode is, else
+        the one whose name it is, else the first, so no row of the camera's is left out of every menu."""
+        word = mode or FIRST_TREE_MODE
+        got = [m["name"] for m in menus if word in (m.get("modes") or [])]
+        return set(got or [m["name"] for m in menus if norm(m["name"]) == norm(word)] or names[:1])
+
+    def listed_menus(key):
+        """The menus the definition lists a record in, by the record's own place; none where no setting of the
+        definition is that record (a record of the file the definition has no setting for)."""
+        s = by_key.get(key)
+        return set(menu_rows.menus_of(doc, s)) if s is not None else set()
+
+    def node_menus(x):
+        """The menus a row is in: its own tree's, and every menu that lists a record hung on it or on a row under it
+        (a submenu's rows come with their row, so a menu that lists one of them lists the row that holds it)."""
+        got = tree_menus(x.get("mode"))
+        for k in (x.get("recs") or []) + [k for s in x.get("subs") or [] for k in s.get("keys") or []]:
+            got |= listed_menus(k)
+        for kid in x.get("kids") or []:
+            got |= node_menus(kid)
+        return got
+
+    def keeps(key, name):
+        """A record no row of the camera's menu holds (a group's extra, a group of records the menus list nowhere):
+        the menus the definition lists it in, else every menu, as menu_rows.Menu.menus_listing gives an unplaced one."""
+        return name in (listed_menus(key) or set(names))
+
+    def without(g, keys):
+        """A group's or a tab's own fields but `keys`, which the row set gets of its own (the group's mode mark goes:
+        the row set is one menu's, so no row of it is another mode's)."""
+        return {k: v for k, v in g.items() if k not in keys}
+
+    out = []
+    for m in menus:
+        name, mine = m["name"], []
+        for t in tabs:
+            groups = []
+            for g in t["groups"]:
+                rows = [x for x in g["rows"] if name in node_menus(x)]
+                extra = [k for k in g.get("extra") or [] if keeps(k, name)]
+                if rows or extra:
+                    groups.append({**without(g, ("rows", "extra", "mode")), "rows": rows, "extra": extra})
+            others = [{**o, "keys": [k for k in o["keys"] if keeps(k, name)]} for o in t.get("others") or []]
+            others = [o for o in others if o["keys"]]
+            if groups or others:
+                mine.append({**without(t, ("groups", "others")), "groups": groups, "others": others})
+        out.append(menu_block(m, mine))
+    return out
+
+
+def definition_menus(doc, recs, menus: list) -> list:
+    """One row set per camera menu from the definition's own places alone, laid out as the definition viewer lays them
+    out (public_menu, camkit.menu_rows: the editor's entries, groups and rows), with every record no menu of the camera
+    lists (an Expert one, a memory set's, a record of the file the definition has no setting for) in groups of its own
+    after the camera's, in every menu: the private page has no Expert switch to list them under."""
+    blocks = [menu_block(m, public_menu(doc, cam_menu=m)) for m in menus]
+    anywhere = {k for b in blocks for k in node_keys(b["tabs"])}
+    rest = [r for r in recs if r["k"] not in anywhere]
+    if rest:
+        for b in blocks:
+            tabs, have = b["tabs"], {t["tab"]: t for t in b["tabs"]}
+            groups = collections.defaultdict(list)
+            for r in sorted(rest, key=lambda r: (r["t"], r["g"], r["o"])):
+                groups[(r["t"], r["g"] or "(no group)")].append(r["k"])
+            for (tab, group), keys in groups.items():
+                t = have.get(tab)
+                if t is None:
+                    have[tab] = t = {"tab": tab, "groups": [], "others": []}
+                    tabs.append(t)
+                t["others"].append({"name": group, "keys": keys})
+    return blocks
 
 
 def unmapped(doc, path) -> list:
@@ -767,7 +897,7 @@ def used_guides(data, guides: list) -> list:
     the page shows of it: its frames, where and in which mode, and both readings where they differed."""
     lists = ([r["hg"] for r in data["records"].values() if r.get("hg")]
              + [o[2] for r in data["records"].values() for o in r.get("oh") or []]
-             + [x["hg"] for x, _ in menu_nodes(data["menu"]) if x.get("hg")])
+             + [x["hg"] for x, _ in every_node(data) if x.get("hg")])
     lists = list({id(ids): ids for ids in lists}.values())          # a list two texts share is renumbered once
     used = sorted({i for ids in lists for i in ids})
     new = {old: n for n, old in enumerate(used)}
@@ -848,10 +978,11 @@ def attach_help(recs: list, doc: dict, guides: list) -> collections.Counter:
 def attach_row_help(data, guides: list, told: collections.Counter) -> None:
     """A row no setting of the file belongs to (an action, a submenu), or whose settings have none of the camera's
     help, gets its own guide, in place, matched by its path in the menu and the mode as kit/schema_update.py's
-    attach_help matches a setting's row: the last reading, as attach_help keeps it; counted in told as the camera's."""
+    attach_help matches a setting's row: the last reading, as attach_help keeps it; counted in told as the camera's.
+    Every menu's row set is walked, each row once (every_node): a row two of the camera's menus share is one row."""
     rows, by_rec = row_guides(guides), data["records"]
-    for node, path in menu_nodes(data["menu"]):
-        if any(by_rec.get(k, {}).get("hs") == "camera" for k in node["recs"]):
+    for node, path in every_node(data):
+        if any(by_rec.get(k, {}).get("hs") == "camera" for k in node.get("recs") or []):
             continue
         hit = row_help(path, rows, node.get("mode"))
         if hit:
@@ -870,6 +1001,24 @@ def menu_nodes(tabs: list):
     for t in tabs:
         for g in t.get("groups") or []:
             yield from walk(g.get("rows") or [], [])
+
+
+def data_menus(data) -> list:
+    """Every row set the page holds: one per camera menu where the build has them (decision 28), else the one it has."""
+    blocks = menu_blocks(data.get("menus"))
+    return [b["tabs"] for b in blocks] if blocks else [data.get("menu") or []]
+
+
+def every_node(data):
+    """Each row of each of the page's row sets, once: a row two of the camera's menus list is the same object in both,
+    so what the page ties to a row (its help text, its walk's frames) is tied to it once, not once per menu."""
+    seen = set()
+    for tabs in data_menus(data):
+        for x, path in menu_nodes(tabs):
+            if id(x) in seen:
+                continue
+            seen.add(id(x))
+            yield x, path
 
 
 # ---------------------------------------------------------------- My Menu and the Main page
@@ -971,9 +1120,9 @@ def extras_line(data) -> str:
     opts = [o for r in recs for o in r.get("oh") or []]
     # only the camera's words can be tied to a guide frame: the project's own are counted apart, never as unlinked
     texts = [r.get("hg") for r in helps if r.get("hs") == "camera"] + [o[2] for o in opts if o[3] == "camera"]
-    nodes = [x for x, _ in menu_nodes(data.get("menu") or [])]
-    bare = [x for x in nodes if not x["recs"] and not x["subs"]]          # no setting of the file belongs to the row
-    leaves = [x for x in bare if not x["kids"]]
+    nodes = [x for x, _ in every_node(data)]
+    bare = [x for x in nodes if not x.get("recs") and not x.get("subs")]   # no setting of the file belongs to the row
+    leaves = [x for x in bare if not x.get("kids")]
     src, osrc = collections.Counter(r.get("hs") for r in helps), collections.Counter(o[3] for o in opts)
     line = (f"help: {len(helps)} settings ({src.get('camera', 0)} the camera's guide, {src.get('own', 0)} the project's own words), "
             f"{len(opts)} option texts ({osrc.get('camera', 0)} the camera's guide, {osrc.get('own', 0)} the project's own words); "
@@ -981,7 +1130,7 @@ def extras_line(data) -> str:
             f"{sum(1 for g in texts if any('ocr' in gs[i] for i in g or []))} whose two readings differed; "
             f"{sum(1 for x in bare if x.get('help'))} of {len(bare)} rows with no setting of "
             f"their own given their guide ({sum(1 for x in leaves if x.get('help'))} of {len(leaves)} with no rows under "
-            f"them), {sum(1 for x in nodes if x.get('help') and x['recs'])} rows whose settings have none of the camera's "
+            f"them), {sum(1 for x in nodes if x.get('help') and x.get('recs'))} rows whose settings have none of the camera's "
             f"help given theirs")
     mm = data.get("my_menu")
     if mm:
@@ -997,8 +1146,9 @@ def extras_line(data) -> str:
 # ---------------------------------------------------------------- --pack: the page and its frames in one folder
 
 def frame_lists(data):
-    """Every [[frame, caption]] list the page shows: each record's evidence, each menu row's pass 1 walk, each guide
-    a help text was read from, My Menu's pages read back and each mode's Main page."""
+    """Every [[frame, caption]] list the page shows: each record's evidence, each menu row's pass 1 walk (a row two of
+    the camera's menus share once), each guide a help text was read from, My Menu's pages read back and each mode's
+    Main page."""
     for r in (data.get("records") or {}).values():
         for e in r.get("ev") or []:
             yield e["frames"]
@@ -1008,7 +1158,7 @@ def frame_lists(data):
         yield p["frames"]
     for m in (data.get("main") or {}).get("modes") or []:
         yield m["frames"]
-    for x, _ in menu_nodes(data.get("menu") or []):
+    for x, _ in every_node(data):
         yield x.get("walk") or []
 
 
@@ -1183,14 +1333,15 @@ def public_records(doc) -> list:
     return out
 
 
-def public_menu(doc, expert: bool = False) -> list:
+def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
     """The page's menu from the definition alone, as the editor lays it out "As on the camera" (camkit.menu_rows: its
     entries, a tab's groups in the camera's order, a group's rows from each setting's place, the same entries, groups
     and rows, which kit/tests/test_menu_rows.py checks against the editor's own), for the settings its Menu lists by
     default (the live settings without the Expert ones), or with `expert` for every setting (the page's Expert switch).
     In the page's shape: each camera row a node with the records on it, a submenu's rows its kids, a setting alone on
-    its row that row under its own name, the rows only another shooting mode's menu has after the group's Stills rows
-    marked with the mode (the page's "In Movie mode"), and the settings the definition does not place in the group's
+    its row that row under its own name, a row only another shooting mode's menu has marked with that mode (the Expert
+    set alone holds every menu's rows at once: decision 28 gives each menu a set of its own, which carries no such
+    mark), and the settings the definition does not place in the group's
     "extra" (the page's "More settings in this group"). Where the editor shows a setting's sub-choices beside its
     options in its detail panel (Drive Mode's continuous speed, a Creative Look's parameters: menu_rows.Menu.beside),
     the page has them under that setting's own row, a heading per option over its choices. A family's settings (Picture Profiles, Creative Looks) are one
@@ -1198,15 +1349,16 @@ def public_menu(doc, expert: bool = False) -> list:
     opens is its own group too, as in the editor. No numbers (the editor shows none), no walk frames and no row states
     (the camera's runs have them, not the definition); a node carries only what it has (the page gives the rest its
     empty value). Every setting listed is on at least one row. Where the definition lists the camera's menus
-    (camera.menus, menu_rows.menu_list), the default one is the first of them (the a1 II's Still menu, first_menu) as
-    the editor lays it out for the live settings saved in its first mode (menu_rows.Menu.listed, a row titled as the
-    camera draws it); the Expert one stays every setting, so a row only another menu has is there."""
+    (camera.menus, menu_rows.menu_list), `cam_menu` names the one to lay out and the default is the first of them (the
+    a1 II's Still menu, first_menu), as the editor lays it out for the live settings saved in its first mode
+    (menu_rows.Menu.listed, a row titled as the camera draws it); the Expert one stays every setting, so a row only
+    another menu has is there."""
     menu, n = menu_rows.Menu(doc), [0]
-    first = None if expert else first_menu(doc)
+    first = None if expert else (cam_menu or first_menu(doc))
     if first is None:
         listed, in_menu = menu_rows.shown(doc, expert), False
     else:
-        listed = [s for s in menu.listed(first["name"], (first.get("modes") or [None])[0]) if s.get("area") == "global"
+        listed = [s for s in menu.listed(first["name"], live_mode(doc)) if s.get("area") == "global"
                   and not s.get("expert")]
         in_menu = True
     near = collections.defaultdict(list)          # (tab as shown, camera group) -> the settings listed there: beside()'s
@@ -1275,12 +1427,24 @@ def first_menu(doc) -> dict | None:
     return menus[0] if menus else None
 
 
+def live_mode(doc) -> str | None:
+    """The shooting mode the live settings the page shows were saved in, as the editor's bind_for takes it from the
+    file it holds (pages/menu.rs): a menu whose modes do not hold it shows each setting's copy for that menu
+    (menu_rows.Menu.row_record), as the editor does. The page's row sets are built once, from the definition alone, so
+    it takes the first mode the camera's first menu serves ("Stills" on the a1 II), the mode a sample is saved in
+    (make_sample.py) and the mode the editor's own menu was written for."""
+    first = first_menu(doc)
+    return (first.get("modes") or [None])[0] if first else None
+
+
 def public_data(doc, where: Path) -> dict:
     """One camera's data for the definition viewer, from its public definition (`doc`, read from `where` with
     definitions.load_public) and its sample, when the definition names one beside it (a file the camera wrote after
     Initialize, its personal text removed: make_sample.py; the only settings file check_public.py lets be published):
-    the page shows the sample's values until a file is opened. Nothing of a camera's runs, the mapper's evidence, the
-    help read off the camera or private/ (docs/decisions/0013, 0016, 0018)."""
+    the page shows the sample's values until a file is opened, one row set per camera menu where the definition lists
+    them ("menus", the page's switcher, decision 28) and the first of them as the set it starts on ("menu"). Nothing of
+    a camera's runs, the mapper's evidence, the help read off the camera or private/ (docs/decisions/0013, 0016,
+    0018)."""
     global RUN_ROOT
     RUN_ROOT = None          # no camera's runs: My Menu and the Main page from the definition alone
     recs = public_records(doc)
@@ -1290,16 +1454,22 @@ def public_data(doc, where: Path) -> dict:
     for m in (main or {}).get("modes") or []:
         m.pop("run", None)          # no page scan's run: a mode's frames stay empty
     helps = sum(1 for r in recs if r["help"])
-    return {"public": True, "model": doc.get("model"), "camera": public_key(doc, where), "pictures": 0,
+    # one row set per camera menu where the definition lists them, the first of them the set the page starts on
+    menus = [menu_block(m, public_menu(doc, cam_menu=m)) for m in menu_rows.menu_list(doc)]
+    data = {"public": True, "model": doc.get("model"), "camera": public_key(doc, where), "pictures": 0,
             "file": {"name": sample.name, "b64": base64.b64encode(sample.read_bytes()).decode()} if sample else None,
             "values": sample.name if sample else "",
             "colors": cam.get("tab_colors") or {}, "format": cam.get("file"),
             "memory_names": (cam.get("memory_sets") or {}).get("names") or {},
             "memory_modes": (cam.get("memory_sets") or {}).get("modes") or {},
-            "menu": public_menu(doc), "menu_expert": public_menu(doc, expert=True), "records": {r["k"]: r for r in recs},
+            "menu": menus[0]["tabs"] if menus else public_menu(doc),
+            "menu_expert": public_menu(doc, expert=True), "records": {r["k"]: r for r in recs},
             # the camera menu the default Menu is (the first), and every menu's name, which the page says
             "menu_name": (first_menu(doc) or {}).get("name"), "menu_names": [m["name"] for m in menu_rows.menu_list(doc)],
             "my_menu": my_menu(doc, where.parent), "main": main, "guides": [], "help_source": {"own": helps} if helps else {}}
+    if menus:
+        data["menus"] = menus          # the page's switcher over the camera's menus (decision 28)
+    return data
 
 
 def public_sample(doc, where: Path) -> Path | None:
@@ -1536,6 +1706,8 @@ def main():
         if (by_key.get(r["k"]) or {}).get("range"):
             r["rg"], r["u"] = True, by_key[r["k"]].get("unit") or ""          # a number's unit, as the editor writes one (the Main tiles)
     links = sum(len(e["frames"]) for r in recs for e in r["ev"])
+    sets = menu(full, recs, out.parent)          # one row set per camera menu where the definition lists them, else one
+    blocks = menu_blocks(sets)
     data = {"model": doc.get("model"), "camera": definition_key(doc), "made": datetime.date.today().isoformat(),
             "pictures": links,              # 0: the title line says there are none on this computer
             # the download itself, for the file layout view (the page reads it through the block, as camkit/camset.py does)
@@ -1546,7 +1718,9 @@ def main():
             "format": (doc.get("camera") or {}).get("file"),
             "memory_names": ((doc.get("camera") or {}).get("memory_sets") or {}).get("names") or {},
             "memory_modes": ((doc.get("camera") or {}).get("memory_sets") or {}).get("modes") or {},
-            "menu": menu(full, recs, out.parent), "records": {r["k"]: r for r in recs}}
+            "menu": blocks[0]["tabs"] if blocks else sets, "records": {r["k"]: r for r in recs}}
+    if blocks:
+        data["menus"] = blocks          # the page's switcher over the camera's menus (decision 28)
     # My Menu and the Main page from the definition's camera section, with the frames of the camera's own screens
     data.update(my_menu=my_menu(doc, out.parent), main=main_page(doc, out.parent))
     attach_row_help(data, guides, told)

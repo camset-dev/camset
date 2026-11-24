@@ -460,7 +460,8 @@ def test_the_viewer_hangs_a_record_where_the_definition_places_it():
     as its group (Drive Mode / Continuous Shooting) hangs on that row in the viewer too."""
     d = definitions.load(A1)
     recs = pv.records(d, {})
-    tabs = pv.menu(d, recs, Path("."))
+    answer = pv.menu(d, recs, Path("."))
+    tabs = [t for b in answer for t in b["tabs"]] if answer and "tabs" in answer[0] else answer
     drive = next(g for t in tabs if t["tab"] == "Shooting" for g in t["groups"] if g["name"] == "Drive Mode")
     top = next(x for x in drive["rows"] if x["l"] == "Drive Mode")
     speed = next(s["key"] for s in d["settings"] if s["name"] == "Drive memory - continuous shooting speed")
@@ -506,7 +507,8 @@ def test_the_viewer_and_the_definition_hang_every_record_on_the_same_row():
     Profile's in the Picture Profile row's subsections (one per profile, the page under its option); a grown row is a
     heading of its own, with no walk frames."""
     d = definitions.load(A1)
-    tabs = pv.menu(d, pv.records(d, {}), Path("."))
+    answer = pv.menu(d, pv.records(d, {}), Path("."))
+    tabs = [t for b in answer for t in b["tabs"]] if answer and "tabs" in answer[0] else answer
     where, made = {}, []
 
     def walk(nodes, path, tab):
