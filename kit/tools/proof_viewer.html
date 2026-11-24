@@ -242,9 +242,12 @@ body.layout .laytools { display: inline-flex; }
 .tt .head { position: sticky; top: -10px; z-index: 1; background: var(--bg); color: var(--muted); font-size: .76rem;
   cursor: default; border-bottom: 1px solid var(--rule); border-radius: 0; }
 .tt .head:hover { background: var(--bg); }
-.tt .head > span { position: relative; overflow: visible; }
-.tt .colgrip { position: absolute; top: -2px; right: -7px; width: 9px; height: calc(100% + 4px); cursor: col-resize; z-index: 2; }
-.tt .colgrip:hover, .tt .colgrip.drag { background: linear-gradient(var(--sel), var(--sel)) center / 2px 100% no-repeat; }
+/* a column's grip, on the right edge of its heading: the tree's head row's spans and every table's th cells host one
+   (a grip sits half over the boundary it drags, so its host cell shows past itself and is never the table's last) */
+.colh, .tt .head > span { position: relative; overflow: visible; }
+.colgrip { position: absolute; top: -2px; right: -7px; width: 9px; height: calc(100% + 4px); cursor: col-resize; z-index: 2; touch-action: none; }
+.colgrip:hover, .colgrip.drag, .colgrip:focus-visible { background: linear-gradient(var(--sel), var(--sel)) center / 2px 100% no-repeat; }
+.colgrip:focus-visible { outline: 0; }
 .tt .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tt .m { font: .78rem var(--mono); }
 .tt .n { text-align: right; }
@@ -294,6 +297,17 @@ body.layout .laytools { display: inline-flex; }
 .items-t tr.pick { cursor: pointer; }
 .items-t tr.pick:hover td { background: var(--hover); }
 .items-t .go { padding: 0 4px; }
+/* the four tables below resize the structure tree's way too: fixed layout, so a width the owner dragged is kept
+   rather than won back by the text, and each column's width is the --tc variable its heading's grip drags (a column
+   with no variable of its own takes what the others leave it). The items list keeps the em widths it had; the other
+   three are set so their last column still has room in a narrow inspector, and a cut cell says its whole on hover. */
+.items-t, .head-t, .elem-t, .fmt-t { table-layout: fixed; }
+.items-t { --tc1: 7.5em; --tc2: 6.5em; --tc3: 4.5em; --tc4: 6em; }
+.head-t { --tc1: 8em; --tc2: 7em; --tc3: 4.5em; }
+.elem-t { --tc1: 4.5em; --tc2: 7em; --tc3: 4em; --tc4: 4em; }
+.fmt-t { width: 100%; --tc1: 10em; }
+.insp th.colh, .explain th.colh { position: relative; overflow: visible; }
+.head-t td.m, .elem-t td.m, .fmt-t td:first-child { overflow: hidden; text-overflow: ellipsis; }
 /* the item lit in a list, and a record's elements chosen: the hex's selection colour */
 .insp tr.on td, .insp tr.on:hover td { background: var(--hexsel); color: var(--hexsel-ink); }
 .insp tr.on td .dif, .insp tr.on td .linkish, .insp tr.on td .key { color: var(--hexsel-ink); }
@@ -2056,41 +2070,86 @@ $("tree").addEventListener("keydown", (e) => {
   }
 });
 
-// the structure's column widths: a heading's grip drags one, a double-click fits the column to its longest text
-const TCOLS = "camset-viewer-tree-columns";
-for (const [k, v] of Object.entries(storedJson(TCOLS))) if (/^[1-6]$/.test(k) && typeof v === "string") $("tree").style.setProperty(`--tc${k}`, v);
-function keepCols() {
-  const w = {};
-  for (let i = 1; i <= 6; i++) { const v = $("tree").style.getPropertyValue(`--tc${i}`); if (v) w[i] = v; }
-  store.set(TCOLS, JSON.stringify(w));
+// ---- the column widths an owner can drag: one mechanism for the structure tree and for every table with column
+// headings. The host element (the tree, a table) carries --tc1..--tcN, which its own CSS gives defaults for; a grip
+// drags one or ← → nudges it, a double-click fits the column to the widest text it holds, and what was set is kept
+// under the table's own key as { column: "width" }. A grip never goes on a table's last column: it sits half over
+// the boundary to its right, and the last one's boundary is the table's own edge.
+const COLMIN = 36, COLMAX = 900, COLSTEP = 16;
+const TCOLS = "camset-viewer-tree-columns";       // the structure
+const ICOLS = "camset-viewer-items-columns";      // the inspector's list of a file's or a section's items
+const HCOLS = "camset-viewer-head-columns";       // a record's own header fields
+const ECOLS = "camset-viewer-element-columns";    // a record's elements
+const FCOLS = "camset-viewer-format-columns";     // the bytes the format table places
+// a heading's grip for column `i`'s width, drawn at the `nth` cell of its row (the two differ when a table leaves a
+// column out, as the items list does with its Type column)
+function colGrip(i, name, nth) {
+  return el("span", { class: "colgrip", "data-col": String(i), "data-nth": String(nth === undefined ? i : nth), tabindex: "0",
+    role: "separator", "aria-orientation": "vertical", "aria-label": `Resize the ${name} column`,
+    "aria-valuemin": String(COLMIN), "aria-valuemax": String(COLMAX),
+    title: "Drag to resize the column, or press ← →; a double-click fits it to its longest text" });
 }
-$("tree").addEventListener("pointerdown", (e) => {
-  const g = e.target.closest(".colgrip");
-  if (!g) return;
-  e.preventDefault(); e.stopPropagation();
-  const i = +g.dataset.col, cell = g.parentElement, x0 = e.clientX, w0 = cell.getBoundingClientRect().width;
-  g.classList.add("drag"); g.setPointerCapture(e.pointerId);
-  const move = (ev) => $("tree").style.setProperty(`--tc${i}`, `${Math.max(36, Math.round(w0 + ev.clientX - x0))}px`);
-  const up = () => { g.removeEventListener("pointermove", move); g.classList.remove("drag"); keepCols(); };
-  g.addEventListener("pointermove", move);
-  g.addEventListener("pointerup", up, { once: true }); g.addEventListener("pointercancel", up, { once: true });
-});
-$("tree").addEventListener("dblclick", (e) => {
-  const g = e.target.closest(".colgrip");
-  if (!g) return;
-  const i = +g.dataset.col;
-  // the widest cell of the column as drawn (its text is cut with an ellipsis, so its scroll width is the whole)
-  const cells = [...$("tree").querySelectorAll(`.row:not(.head) > span:nth-child(${i})`)];
-  const w = Math.max(40, ...cells.map((c) => c.scrollWidth + 4));
-  $("tree").style.setProperty(`--tc${i}`, `${Math.min(900, w)}px`);
-  keepCols();
-});
-$("tree").addEventListener("click", (e) => { if (e.target.closest(".colgrip")) e.stopPropagation(); }, true);
+function resizableColumns(host, key, n, cellSel) {
+  const kept = {};
+  const set = (i, px) => {
+    const w = Math.max(COLMIN, Math.min(COLMAX, Math.round(px)));
+    host.style.setProperty(`--tc${i}`, `${w}px`);
+    kept[i] = `${w}px`;
+    host.querySelector(`.colgrip[data-col="${i}"]`)?.setAttribute("aria-valuenow", String(w));
+  };
+  const keep = () => store.set(key, JSON.stringify(kept));
+  for (const [k, v] of Object.entries(storedJson(key))) {
+    if (/^[1-9]\d?$/.test(k) && +k <= n && typeof v === "string" && /^\d+(\.\d+)?(px|em|rem|%)$/.test(v)) { host.style.setProperty(`--tc${k}`, v); kept[k] = v; }
+  }
+  host.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(".colgrip");
+    if (!g) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = +g.dataset.col, cell = g.parentElement, x0 = e.clientX, w0 = cell.getBoundingClientRect().width;
+    g.classList.add("drag"); g.setPointerCapture(e.pointerId); g.focus({ preventScroll: true });
+    const move = (ev) => set(i, w0 + ev.clientX - x0);
+    const up = () => { g.removeEventListener("pointermove", move); g.classList.remove("drag"); keep(); };
+    g.addEventListener("pointermove", move);
+    g.addEventListener("pointerup", up, { once: true }); g.addEventListener("pointercancel", up, { once: true });
+  });
+  host.addEventListener("keydown", (e) => {
+    const g = e.target.closest(".colgrip");
+    if (!g || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault(); e.stopPropagation();
+    set(+g.dataset.col, g.parentElement.getBoundingClientRect().width + (e.key === "ArrowRight" ? COLSTEP : -COLSTEP));
+    keep();
+  });
+  host.addEventListener("dblclick", (e) => {
+    const g = e.target.closest(".colgrip");
+    if (!g) return;
+    // the widest cell of the column as drawn (its text is cut with an ellipsis, so its scroll width is the whole)
+    const cells = [...host.querySelectorAll(`${cellSel}:nth-child(${g.dataset.nth || g.dataset.col})`)];
+    set(+g.dataset.col, Math.max(40, ...cells.map((c) => c.scrollWidth + 4)));
+    keep();
+  });
+  // the width a focused grip reports is the one the page drew, which is the CSS's until the owner drags
+  host.addEventListener("focusin", (e) => {
+    const g = e.target;
+    if (g && g.classList && g.classList.contains("colgrip")) g.setAttribute("aria-valuenow", String(Math.round(g.parentElement.getBoundingClientRect().width)));
+  });
+  host.addEventListener("click", (e) => { if (e.target.closest(".colgrip")) e.stopPropagation(); }, true);
+}
+resizableColumns($("tree"), TCOLS, 6, ".row:not(.head) > span");
+// a table whose columns resize from their headings: `cols` is every column as [its heading, the --tc variable it
+// drags, a fixed width for a column that drags nothing], `rows` its rows
+function colTable(cls, key, cols, rows) {
+  const t = el("table", { class: cls },
+    el("colgroup", {}, ...cols.map((c) => el("col", { style: c[1] ? `width:var(--tc${c[1]})` : c[2] ? `width:${c[2]}` : undefined }))),
+    el("tr", {}, ...cols.map(([lab, i], j) => el("th", i ? { class: "colh" } : {}, lab, i ? colGrip(i, lab, j + 1) : null))),
+    ...rows);
+  resizableColumns(t, key, cols.reduce((m, c) => Math.max(m, c[1] || 0), 0), "td");
+  return t;
+}
 
 function drawTree() {
   const f = L.f, out = [];
   const head = el("div", { class: "row head", role: "presentation" }, ...["Name", "Offset", "Size", "Type", "Value", "Setting"].map((t, i) =>
-    el("span", { class: i === 2 ? "n" : "" }, t, el("span", { class: "colgrip", "data-col": String(i + 1), title: "Drag to resize the column; double-click to fit its longest text" }))));
+    el("span", { class: i === 2 ? "n" : "" }, t, colGrip(i + 1, t))));
   // one row: name (indented, with its fold), offset, size, type, value, setting
   const row = (depth, o) => {
     const isOpen = o.fold && L.open.has(o.fold);
@@ -2303,9 +2362,9 @@ function itemsPanel(a, b, items) {
       if (it.sel.rec) reveal(it.sel.rec, null); else if (it.sel.kind === "section") L.open.add(`s${it.sel.sec}`);
       drawLayout(); intoView("tree");
     } }, "open ›") : null)));
-  const cols = el("colgroup", {}, ...["7.5em", "6.5em", "4.5em", typed ? "6em" : null, "", "", "4.2em"].filter((w) => w !== null).map((w) => el("col", w ? { style: `width:${w}` } : {})));
+  const heads = [["Name", 1], ["Offset", 2], ["Size", 3], typed && ["Type", 4], ["Value", 5], ["Setting", 6], ["", null, "4.2em"]].filter((c) => c);
   return [el("div", { class: "meta" }, `${items.length.toLocaleString()} items: click one to light its bytes, or a byte for its item`),
-    el("table", { class: "insp items-t" }, cols, el("tr", {}, ...["Name", "Offset", "Size", typed ? "Type" : null, "Value", "Setting", ""].filter((t) => t !== null).map((t) => el("th", {}, t))), trs)];
+    colTable("insp items-t", ICOLS, heads, trs)];
 }
 // a record's value as the structure shows it: the value (and its label) of a one-element record, else its shape
 function recValue(f, r) {
@@ -2339,7 +2398,7 @@ function drawHex() {
       // a file no definition describes: what follows is the file layout it was read with, another camera's
       DATA.foreign ? el("p", {}, `${f.model} has no definition here: the parts below are placed as the ${DATA.foreign.via ? `${DATA.foreign.via.model} firmware ${DATA.foreign.via.firmware}` : "known"} file layout places them, which fits this file, and where they speak of live settings and memory sets they speak of that camera's; what each section of this file holds is its own camera's, which nothing here knows.`) : null,
       el("p", {}, `${DATA.file.name}: ${f.model}, saved ${f.saved}, ${f.size.toLocaleString()} bytes, ${f.sections.length} sections. Little-endian throughout.`),
-      el("table", {}, el("tr", {}, el("th", {}, "Bytes"), el("th", {}, "Holds")),
+      colTable("fmt-t", FCOLS, [["Bytes", 1], ["Holds", null]],
         [...headerParts(f).map((p) => [p.b - p.a > 1 ? `0x${hex2(p.a)}-0x${hex2(p.b - 1)}` : `0x${hex2(p.a)}`, `${p.id}: ${p.doc}${p.value ? ` (${p.value})` : ""}`]),
           [`0x${hex2(f.start)}…`, "sections: a u32 record count, then the records"], ["section 0", `the live settings, ${f.sections[0].recs.length} records`],
           ...(last ? [[last > 1 ? `sections 1-${last}` : "section 1", `the memory sets, ${f.sections[1].recs.length} records each, one layout`]] : []),
@@ -2351,7 +2410,7 @@ function drawHex() {
       el("p", {}, `The structure is the file's parse tree, every part placed and named as the definition's container block says (its camera section's "file", which the editor and the kit read the file with; the page takes it from the definition when it is built), in file order, as 010 Editor's template results and ImHex's pattern data show a file: the header's fields, sections[0] (the live settings) and sections[1]-[${last}] (the memory sets), each section's records by id block of 256, and each record's header fields and elements. Every part's row chooses its bytes, outlined on the map and lit in the hex (the whole file's and a section's are listed in the inspector instead); a click on a row that folds also opens or closes it. For the ILCE-1M2, docs/formats/sony_camset.ksy describes the same container for Kaitai's tools and ImHex.`),
       el("p", {}, "The view is laid out as 010 Editor and ImHex lay out a file: the structure, the whole file's bytes in the middle (the byte map as a strip beside them: click or drag it to go somewhere), and this inspector, with the bytes at the cursor read every way a value is stored. A byte clicked chooses its item; choosing the file or a section lists its items here, each tied to its bytes. Side by side shows the two sections or files compared at the top, scrolling together, the differences in magenta in both (the live settings and a memory set matched record by record); Map is the byte map at full size."),
       el("p", {}, "In the bytes, the chosen ones are lit (cyan in the dark theme, blue in the light), as is the item picked in a list here and its row, with the record or block around them faintly; yellow is the setting you came from in the menu view or a match found, and the cursor's byte is ringed. Each text character shares its byte's highlights; a byte and its character outline each other under the pointer, a click on either is the same, and a drag over either selects a range in both (⌘C or Ctrl+C copies it as hex)."),
-      el("p", {}, "Go to takes an offset (0x1a33) or a record (id 0334); Find takes bytes (34 03 cf 02) or a setting's name, Enter for the next match. In the structure, ↑ ↓ move, → opens, ← closes, Enter chooses. Its columns resize from their headings' edges (a double-click fits the longest text), every cut cell shows its whole text on hover, and its divider can widen it until the bytes and the inspector are at their narrowest.")));
+      el("p", {}, "Go to takes an offset (0x1a33) or a record (id 0334); Find takes bytes (34 03 cf 02) or a setting's name, Enter for the next match. In the structure, ↑ ↓ move, → opens, ← closes, Enter chooses. Its columns resize from their headings' edges (a double-click fits the longest text; Tab to an edge and ← → nudge it), every cut cell shows its whole text on hover, and its divider can widen it until the bytes and the inspector are at their narrowest. The items list and, under a record, its header and elements resize the same way, as does the table above.")));
     return;
   }
   if (sel.kind === "section") {
@@ -2402,10 +2461,13 @@ function drawHex() {
   for (let i = 0; i < n; i++) {
     const at = r.off + 8 + i * r.size, v = elem(f, at, r.size), k = keyOf(i), rec = k ? R[k] : null;
     const ov = other ? elem(other.f, other.rec.off + 8 + i * r.size, r.size) : null;
-    // a blob's one element: its first bytes (the dump above has them all)
+    const bx = [...f.u8.slice(at, at + Math.min(r.size, 8))].map(hex2).join(" ") + (r.size > 8 ? " …" : "");
+    const vx = v === null ? "" : String(v) + (other && ov !== v ? ` → ${ov}` : "");
+    // a blob's one element: its first bytes (the dump above has them all). The columns are cut to their widths, which
+    // the owner drags, so each of these two says its whole on hover
     rows.push(el("tr", { class: part && at < pb && at + r.size > pa ? "on" : undefined }, el("td", { class: "m" }, `[${i}]`), el("td", { class: "m" }, `0x${hexOff(at)}`),
-      el("td", { class: "m" }, [...f.u8.slice(at, at + Math.min(r.size, 8))].map(hex2).join(" ") + (r.size > 8 ? " …" : "")),
-      el("td", { class: "m" + (other && ov !== v ? " dif" : "") }, v === null ? "" : String(v) + (other && ov !== v ? ` → ${ov}` : "")),
+      el("td", { class: "m", title: bx || undefined }, bx),
+      el("td", { class: "m" + (other && ov !== v ? " dif" : ""), title: vx || undefined }, vx),
       el("td", {}, rec && rec.raw === undefined ? [rec.n, rec.vals.length ? ` = ${label(rec, v)}` : "", " ", el("button", { class: "linkish", onclick: () => openInMenu(k) }, "open")] : el("span", { class: "key" }, "not in the schema"))));
   }
   const from = part && R[sel.key] ? R[sel.key] : null;
@@ -2422,9 +2484,9 @@ function drawHex() {
       cantIn(sel.key, r.sec) ? [el("span", { class: "na", title: from.us.why }, `${own(WHY, from.us.kind) || from.us.kind} in this memory set`), " · "] : "",
       el("button", { class: "linkish", onclick: () => openInMenu(sel.key) }, "← back to the menu")) : null,
     hk && R[hk] && R[hk].help ? helpBlock(`${R[hk].n}: ${R[hk].help}`, R[hk].hg, R[hk].hs, "help lhelp") : null,
-    el("table", { class: "insp" }, el("tr", {}, el("th", {}, "Header"), el("th", {}, "Offset"), el("th", {}, "Bytes"), el("th", {}, "Value")),
+    colTable("insp head-t", HCOLS, [["Header", 1], ["Offset", 2], ["Bytes", 3], ["Value", null]],
       head.map(([lab, a, b, v]) => el("tr", {}, el("td", {}, lab), el("td", { class: "m" }, `0x${hexOff(r.off + a)}`), el("td", { class: "m" }, [...f.u8.slice(r.off + a, r.off + b)].map(hex2).join(" ")), el("td", { class: "m" }, v)))),
-    el("table", { class: "insp" }, el("tr", {}, el("th", {}, "Element"), el("th", {}, "Offset"), el("th", {}, "Bytes"), el("th", {}, other ? `Value → ${partnerLabel(r.sec)}` : "Value"), el("th", {}, "Setting")), rows),
+    colTable("insp elem-t", ECOLS, [["Element", 1], ["Offset", 2], ["Bytes", 3], [other ? `Value → ${partnerLabel(r.sec)}` : "Value", 4], ["Setting", null]], rows),
     r.count > n ? el("div", { class: "meta" }, `${r.count - n} more elements`) : null,
     ...ks.filter((k) => R[k].raw !== undefined).map((k) => el("div", { class: "note" }, R[k].note))].filter(Boolean));
 }
