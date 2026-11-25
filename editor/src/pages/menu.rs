@@ -622,8 +622,9 @@ impl App {
 
     /// A group's rows as the Menu view and the web page draw them: `group_lines` plus, as on the camera, the camera's
     /// menu rows no setting's row claims (`Line::NoRecord`, Settings' "Show rows the file does not hold"); the flat
-    /// list has none of them. The golden Menu and the orders worked out from it stay `group_lines`: a no-record line
-    /// holds no setting, and the kit's twin layout is compared with the file's rows alone.
+    /// list has none of them. The golden Menu lays out with the definition's menu rows and the lines on, the
+    /// preference's default (`golden_entries`), so the kit's twin and the proof viewer's default tree hold them too;
+    /// the orders worked out from the file's rows stay `group_lines`: a no-record line holds no setting.
     pub(crate) fn view_lines(&self, rows: &[Vec<Setting>]) -> Vec<Line> {
         if self.camera_layout() {
             menu_rows::lay_out(rows, &self.group_menu(rows), self.prefs.show_no_record)
@@ -3507,11 +3508,12 @@ mod tests {
     }
 
     /// The shipped ILCE-1M2 definition's default Menu (the live settings, Expert mode's left out, the rows as on the
-    /// camera), as the kit's definition viewer must lay it out too: each entry the side bar lists, its groups as
-    /// `tab_groups` orders them, a family's table by its records' keys, and every other group's lines as `group_lines`
-    /// lays them out (a row by the keys of its linked records). kit/camkit/menu_rows.py, the kit's copy of this layout,
-    /// is compared with the same file by kit/tests/test_menu_rows.py, so either side changed alone fails a test. After
-    /// a change to the definition or to the layout, write the file again with
+    /// camera, the camera's menu rows no setting's row claims among them as no-record lines, as the default view
+    /// draws them), as the kit's definition viewer must lay it out too: each entry the side bar lists, its groups as
+    /// `tab_groups` orders them, a family's table by its records' keys, and every other group's lines as the camera
+    /// layout draws them (a row by the keys of its linked records). kit/camkit/menu_rows.py, the kit's copy of this
+    /// layout, is compared with the same file by kit/tests/test_menu_rows.py, so either side changed alone fails a
+    /// test. After a change to the definition or to the layout, write the file again with
     /// `CAMSET_BLESS=1 cargo test the_default_menu_is_the_golden_one`, and look at its diff.
     #[test]
     fn the_default_menu_is_the_golden_one() {
@@ -3565,7 +3567,9 @@ mod tests {
 
     /// The golden Menu's entries in menu `menu` (None: without menus), each with its groups as JSON text: each entry the
     /// side bar lists, its groups, a family's table by its records' keys, every other group's lines (a row by the keys
-    /// of its linked records, and in a menu its title where it is not its setting's name).
+    /// of its linked records, and in a menu its title where it is not its setting's name), and the camera's menu rows
+    /// no placed setting of the group claims as `no_record` lines, in the camera's order (`view_lines` with the
+    /// no-record preference's default on).
     fn golden_entries(app: &App, menu: Option<&str>) -> Vec<(String, Vec<String>)> {
         let mut out = Vec::new();
         for tab in app.menu_tabs() {
@@ -3578,16 +3582,26 @@ mod tests {
                 let group = if family {
                     serde_json::json!({ "group": name, "family": true, "keys": keys(0) })
                 } else {
-                    let lines: Vec<serde_json::Value> = app.group_lines(&rows).into_iter().map(|l| match l {
+                    // the golden captures the default Menu: the camera layout with the definition's menu rows and
+                    // the no-record lines on (the default of "Show rows the file does not hold"), as `view_lines`
+                    // draws them, so the kit's twin (kit/tests/test_menu_rows.py's golden_shape) and the proof
+                    // viewer's default tree regenerate the same lines (decision 28)
+                    let laid = if app.camera_layout() {
+                        menu_rows::lay_out(&rows, &app.group_menu(&rows), true)
+                    } else {
+                        app.group_lines(&rows)
+                    };
+                    let lines: Vec<serde_json::Value> = laid.into_iter().map(|l| match l {
                         Line::Heading { label, depth, .. } => serde_json::json!(["heading", label, depth]),
                         Line::Row { index, depth } if menu.is_some() && rows[index][0].name != app.full_name(&rows[index][0]) => serde_json::json!(["row", keys(index), depth, rows[index][0].name]),
                         Line::Row { index, depth } => serde_json::json!(["row", keys(index), depth]),
                         Line::Mode(m) => serde_json::json!(["mode", m]),
                         Line::Screen { index, depth } => serde_json::json!(["screen", index, depth]),
                         Line::More => serde_json::json!(["more"]),
-                        // the golden holds the file's rows alone: `group_lines` lays out without the definition's
-                        // menu rows, so a no-record line never reaches here (the views' `view_lines` draws them)
-                        Line::NoRecord { .. } => unreachable!("group_lines lays out no Line::NoRecord"),
+                        // a camera row a settings file does not hold: the golden holds its label and depth, not its
+                        // `at` (the menu row's order lives in the definition's array; the viewer's node carries
+                        // neither, kit/tests/test_proof_viewer.py's NODE_MAY)
+                        Line::NoRecord { label, depth, .. } => serde_json::json!(["no_record", label, depth]),
                     }).collect();
                     serde_json::json!({ "group": name, "family": false, "lines": lines })
                 };

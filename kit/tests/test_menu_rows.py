@@ -264,8 +264,10 @@ GOLDEN = definitions.ROOT / "editor" / "tests" / "data" / "menu_ILCE-1M2_fw4.00.
 def golden_shape(doc, expert: bool = False, in_menu: str | None = None, mode: str | None = None) -> list:
     """The Menu as editor/src/pages/menu.rs's the_default_menu_is_the_golden_one writes it (golden_entries): each entry
     the side bar lists (My Menu's tab has the My Menu page there), its groups, a family's table by its keys, every other
-    group's lines (a row by its records' keys); in one of the camera's menus (`in_menu`, the live settings saved in
-    `mode`), as that menu lists them, a row titled otherwise than its setting with that title last."""
+    group's lines (a row by its records' keys, and the camera's menu rows no placed setting of the group claims as
+    ["no_record", label, depth] lines, in the camera's order - the golden writer lays out with the definition's "menu"
+    rows and the no-record lines on, its preference's default); in one of the camera's menus (`in_menu`, the live
+    settings saved in `mode`), as that menu lists them, a row titled otherwise than its setting with that title last."""
     menu = mr.Menu(doc)
     if in_menu is None:
         entries = menu.entries(mr.shown(doc, expert))
@@ -286,8 +288,16 @@ def golden_shape(doc, expert: bool = False, in_menu: str | None = None, mode: st
             if fam:
                 groups.append({"group": name, "family": True, "keys": [x["key"] for x in rows[0]]})
                 continue
+            # the group's camera menu rows as the editor's golden writer takes them (App::group_menu): the
+            # definition's "menu" by the first placed row's camera tab and group; a group with no placed row has none
+            first = next((r[0] for r in rows if mr.placed(r[0])), None)
+            gm = [m for m in doc.get("menu") or []
+                  if first is not None and m.get("tab") == mr.camera_tab(first) and m.get("group") == mr.camera_group(first)]
+            # the no_record line keeps its label and depth, not the twin's `at` (the menu row's order lives in the
+            # definition's array; the editor's golden holds no more, editor/src/pages/menu.rs golden_entries)
             lines = [["heading", x[1], x[2]] if x[0] == "heading" else row_line(x, rows) if x[0] == "row"
-                     else list(x) for x in mr.lay_out(rows)]
+                     else ["no_record", x[1], x[2]] if x[0] == "no_record"
+                     else list(x) for x in mr.lay_out(rows, menu=gm)]
             groups.append({"group": name, "family": False, "lines": lines})
         out.append({"entry": entry, "groups": groups})
     return out

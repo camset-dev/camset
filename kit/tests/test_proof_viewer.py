@@ -1560,7 +1560,9 @@ def test_the_public_viewer_refuses_what_does_not_go_with_it(args, tmp_path):
 def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=None) -> list:
     """A group's nodes as the editor's golden file's lines: a row by its keys (in one of the camera's menus, with its
     title last where that menu titles it otherwise than its setting), a heading by its label, a two-pane screen's row by
-    the index the editor's own layout gave it. The choices shown beside
+    the index the editor's own layout gave it, and a camera menu row a settings file does not hold (a record-less node
+    badged "Camera only") by its no_record line, its label and depth (no `at`: the golden holds no more, its counter
+    living in the definition's menu array). The choices shown beside
     a row's options (its first kids, an option's heading each) are left out, as the golden file leaves them out; so are
     a screen's rail panes and also-kept records, which its one line stands for and the page draws from it
     (menu_rows.lay_out's ("screen", index, depth), its members no lines of their own); so is
@@ -1571,6 +1573,9 @@ def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=No
             out.append(["screen", x["screen"], depth])
             continue
         recs = x.get("recs") or []
+        if not recs and x.get("icon") == menu_rows.CAMERA_ONLY:
+            out.append(["no_record", x["l"], depth])
+            continue
         titled = [x["l"]] if in_menu and recs and x["l"] != names[recs[0]] else []
         out.append(["row", recs, depth] + titled if recs else ["heading", x["l"], depth])
         golden_flat((x.get("kids") or [])[beside.get(recs[0], 0) if recs else 0:], beside, names, in_menu, depth + 1, out)
