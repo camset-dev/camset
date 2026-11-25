@@ -4968,7 +4968,10 @@
     "global:0x12e7[8]": {"row": "Setup > Operation Customize > Fn Menu Settings#1"},
     "global:0x12e7[9]": {"row": "Setup > Operation Customize > Fn Menu Settings#1"},
     "global:0x12e7[10]": {"row": "Setup > Operation Customize > Fn Menu Settings#1"},
-    "global:0x12e7[11]": {"row": "Setup > Operation Customize > Fn Menu Settings#1"}
+    "global:0x12e7[11]": {"row": "Setup > Operation Customize > Fn Menu Settings#1"},
+    "global:0x03f0": {"row": "Network > Cnct./Remote Sht. > Remote Shoot Function > Remote Shooting"},
+    "global:0x10fd": {"row": "Shooting > Shooting Option > Self-timer > Rec Start delay"},
+    "global:0x10ff": {"row": "Shooting > Shooting Option > Self-timer > Repetition"}
   },
   "ROW_ICONS": {
     "Setup > Operation Customize > Custom Key/Dial Set.": "Still",
