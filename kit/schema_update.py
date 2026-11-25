@@ -1534,7 +1534,8 @@ def main():
         rec = latest.get(sec, rid)
         s = {f: base[f] for f in ("area", "tab", "group", "order", "scalar", "modes") if f in base}
         s.update(key=k, id=rid, name=info["name"], source="Derived", values=info["values"], note=info["note"],
-                 in_sets=hand_facts.new_in_sets(info, latest, rid), size=rec.size, count=rec.count, scalar=rec.count == 1)
+                 in_sets=hand_facts.new_in_sets(info, latest, rid), size=rec.size, count=rec.count,
+                 scalar="@" in k or "[" in k or rec.count == 1)
         doc["settings"].append(s)
         by_key[k] = s
         changed.append((k, s["name"], "new", None, info["values"]))

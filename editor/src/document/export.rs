@@ -23,8 +23,8 @@ impl App {
     /// Edit mode: the set being edited, one row per setting (with file B's value when loaded).
     /// Compare mode: the rows and columns currently shown.
     pub(crate) fn export_csv(&mut self, ctx: &egui::Context) {
-        let Some(doc) = &self.doc else { return };
-        let stem = doc.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "CAMSET".into());
+        let Some(doc) = self.primary_doc() else { return };
+        let stem = doc.path.file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "CAMSET".into());
         let suggested = if self.mode == Mode::Compare { format!("{stem}_compare.csv") } else { format!("{stem}_{}.csv", self.schema.camera.target_name(self.target).replace(' ', "_").to_lowercase()) };
         self.ask(ctx, DialogKind::ExportCsv, Some(suggested));
     }
@@ -32,13 +32,81 @@ impl App {
     /// Write the CSV export as `p`, the name the Export CSV dialog gave: Compare mode's columns as shown, or Edit
     /// mode's set with the search and Only edited.
     pub(crate) fn export_csv_to(&mut self, p: PathBuf) {
-        if self.doc.is_none() { return; }
-        let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.matrix_only_diff, self.show_raw));
-        let (text, n) = self.csv_text(compare, self.target, &self.search, &self.compare_key(), self.only_changed);
+        if self.primary_doc().is_none() { return; }
+        let (text, n) = if self.mode == Mode::Compare && self.effective_compare_session() == CompareSession::LiveModes {
+            let src = self.effective_live_mode_src();
+            let modes = self.active_live_modes();
+            self.live_modes_csv_text(src, &modes, self.live_mode_slot, &self.compare_key(), &self.search, self.matrix_only_diff, self.live_mode_include_only, self.show_raw)
+        } else {
+            let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.matrix_only_diff, self.show_raw));
+            self.csv_text(compare, self.target, &self.search, &self.compare_key(), self.only_changed)
+        };
         match std::fs::write(&p, text) {
             Ok(_) => self.status = format!("Exported {n} rows to {}", p.display()),
-            Err(e) => self.status = format!("Not exported: {}{}", io_words(&e, true), details(self.prefs.expert, format_args!("{}: {e}", p.display()))),
+            Err(e) => self.status = format!("Not exported: {}{}", io_words(&e, true), details(self.expert_tech_details(), format_args!("{}: {e}", p.display()))),
         }
+    }
+
+    /// CSV export for the side-by-side Shooting Modes Compare session across `mode_cols`.
+    pub(crate) fn live_modes_csv_text(
+        &self,
+        src: Src,
+        mode_cols: &[String],
+        slot: Option<usize>,
+        entry: &BarKey,
+        q: &str,
+        only_diff: bool,
+        include_mode_only: bool,
+        raw: bool,
+    ) -> (String, usize) {
+        if self.set_for(src).is_none() || mode_cols.len() < 2 {
+            return (String::new(), 0);
+        }
+        let quote = csv_cell;
+        let expert = self.expert_tech_details();
+        let mut head = vec!["Tab".to_string(), "Group".into(), "Setting".into()];
+        if expert {
+            head.push("Record".into());
+        }
+        head.extend(mode_cols.iter().map(|m| {
+            let title = match (slot, self.mode_section_for(src, m, slot)) {
+                (Some(_), Some(sec)) => format!("{m} ({})", self.schema.camera.target_name(sec)),
+                _ => m.clone(),
+            };
+            quote(&title)
+        }));
+        let mut lines = vec![head.join(",")];
+        let mut n = 0;
+        let rows = self.live_mode_union_rows(entry, q, mode_cols, slot);
+        for row in &rows {
+            let ev = self.eval_live_mode_row(src, mode_cols, row, slot, false);
+            if only_diff && !(ev.differs || (include_mode_only && ev.mode_only)) {
+                continue;
+            }
+            let frac = self.combined_fraction(&row.2[0]);
+            let name = frac.as_ref().map_or_else(|| self.full_name(&row.2[0]), |(_, _, cap)| cap.clone());
+            let mut csv_row = vec![quote(&ev.tab), quote(&ev.group), quote(&name)];
+            if expert {
+                csv_row.push(format!("0x{:04x}", row.2[0].id));
+            }
+            for cell in &ev.cells {
+                let t = if !cell.present {
+                    String::new()
+                } else if raw && cell.record.text.is_none() && frac.is_none() {
+                    if let Some(v) = cell.val {
+                        format!("{} [{}]", cell.text, v)
+                    } else {
+                        cell.text.clone()
+                    }
+                } else {
+                    cell.text.clone()
+                };
+                csv_row.push(quote(&t));
+            }
+            lines.push(csv_row.join(","));
+            n += 1;
+        }
+        (format!("\u{feff}{}\n", lines.join("\n")), n)
     }
 
     /// The CSV export and its number of rows, Compare's in the camera's menu the window shows (`csv_text_in`).
@@ -52,13 +120,13 @@ impl App {
     /// the row's title, each value the record the row shows in that menu. Else the settings of set `target` (`entry`
     /// unused). `q` is a search as the search box takes it, `only_changed` Edit mode's Only edited.
     pub(crate) fn csv_text_in(&self, menu: Option<&str>, compare: Option<(&[Col], bool, bool)>, target: usize, q: &str, entry: &BarKey, only_changed: bool) -> (String, usize) {
-        let Some(doc) = &self.doc else { return (String::new(), 0) };
+        if self.primary_doc().is_none() { return (String::new(), 0); }
         let quote = csv_cell;
         let mut lines: Vec<String> = Vec::new();
         let mut n = 0;
         if let Some((cols, only_diff, raw)) = compare.filter(|(cols, _, _)| cols.len() >= 2) {
             // the record number is Expert mode's, as in the set's export
-            let expert = self.prefs.expert;
+            let expert = self.expert_tech_details();
             let mut head = vec!["Tab".to_string(), "Group".into(), "Setting".into()];
             if expert {
                 head.push("Record".into());
@@ -74,22 +142,33 @@ impl App {
                     continue;
                 }
                 // the definition's full name of the record the row shows, whatever the menu titles it
-                let mut row = vec![quote(tab), quote(group), quote(&self.full_name(s))];
+                let frac = self.combined_fraction(s);
+                let name = frac.as_ref().map_or_else(|| self.full_name(s), |(_, _, cap)| cap.clone());
+                let mut row = vec![quote(tab), quote(group), quote(&name)];
                 if expert {
                     row.push(format!("0x{:04x}", s.id));
                 }
                 for (i, c) in cols.iter().enumerate() {
                     let stored = info.stored[i];
                     let v = self.col_value(*c, s);
-                    let text = if !stored { String::new() } else if s.text.is_some() { self.col_text(*c, s).unwrap_or_default() } else { Self::describe(s, v) };
-                    row.push(quote(&if raw && stored { format!("{text} [{}]", v.map(|v| v.to_string()).unwrap_or_default()) } else { text }));
+                    let text = if !stored {
+                        String::new()
+                    } else if let Some((n, d, _)) = &frac {
+                        Self::format_fraction(self.col_value(*c, n), self.col_value(*c, d))
+                    } else if s.text.is_some() {
+                        self.col_text(*c, s).unwrap_or_default()
+                    } else {
+                        Self::describe(s, v)
+                    };
+                    row.push(quote(&if raw && stored && s.text.is_none() && frac.is_none() { format!("{text} [{}]", v.map(|v| v.to_string()).unwrap_or_default()) } else { text }));
                 }
                 lines.push(row.join(","));
                 n += 1;
             }
         } else {
+            let Some(doc) = &self.doc else { return (String::new(), 0) };
             // the record number, the stored number and the mapping team's note are Expert mode's
-            let expert = self.prefs.expert;
+            let expert = self.expert_tech_details();
             let head: &[&str] = if expert { &["Tab", "Group", "Setting", "Record", "Value", "Raw", "Original", "Note"] } else { &["Tab", "Group", "Setting", "Value", "Original"] };
             lines.push(head.join(","));
             let tab_idx = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(99);
@@ -115,7 +194,14 @@ impl App {
                     Some(_) => doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
                     None => Self::describe(s, cur),
                 };
-                let was = quote(&if cur != orig { Self::describe(s, orig) } else { String::new() });
+                let was = quote(&if let Some(orig_rec) = s.text.as_ref().and_then(|_| doc.original.sections.get(target)?.get(s.id)) {
+                    let orig_text = orig_rec.text().unwrap_or_default();
+                    if orig_text != value { orig_text } else { String::new() }
+                } else if cur != orig {
+                    Self::describe(s, orig)
+                } else {
+                    String::new()
+                });
                 let row = if expert {
                     vec![quote(&s.tab), quote(&s.group), quote(&s.name), format!("0x{:04x}", s.id), quote(&value), cur.map(|v| v.to_string()).unwrap_or_default(), was, quote(&s.note)]
                 } else {

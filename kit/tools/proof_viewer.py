@@ -423,6 +423,7 @@ def records(doc, ev) -> list:
                     "run": p.get("run"), "date": p.get("date"), "sampled": bool(p.get("sampled")),
                     "proved": bool(p), "why": s.get("unproved_reason"), "us": s.get("unproved_sets"), "is": bool(s.get("in_sets")),
                     "note": s.get("note") or "", "rp": s.get("row") or [], "uo": s.get("under_option"),
+                    **({"txt": True} if s.get("text") else {}),
                     "ev": ev.get(s["key"], []), **place.of(s)})
     place.families(out, [f for f in (doc.get("camera") or {}).get("families", []) if f.get("prefix")])
     for r in out:
@@ -469,17 +470,29 @@ def walk_frames(here: Path, mode: str = None) -> dict:
     return out
 
 
-def current_values(path) -> dict:
-    """Each global record's value in a camera download: {key: int} (array elements by "[i]")."""
+def decode_ascii(raw: bytes) -> str:
+    """Printable ASCII bytes up to the first NUL byte."""
+    end = raw.find(0)
+    chunk = raw if end < 0 else raw[:end]
+    return "".join(chr(b) for b in chunk if 32 <= b < 127)
+
+
+def current_values(path, text_keys=()) -> dict:
+    """Each global record's value in a camera download: {key: int|str} (array elements by "[i]")."""
     cs = camset.read(path)
+    text_keys = set(text_keys)
     out = {}
     for rid, rec in cs.sections[0].items():
+        key = f"global:0x{rid:04x}"
+        if key in text_keys:
+            out[key] = decode_ascii(rec.raw)
+            continue
         v = rec.value()
         if isinstance(v, int):
-            out[f"global:0x{rid:04x}"] = v
+            out[key] = v
         elif isinstance(v, list) and rec.size in (1, 2, 4, 8):
             for i, x in enumerate(v):
-                out[f"global:0x{rid:04x}[{i}]"] = x
+                out[f"{key}[{i}]"] = x
     return out
 
 
@@ -1112,9 +1125,28 @@ def main_page(doc, here: Path):
                       for s in sets]}
 
 
-def extras_line(data) -> str:
-    """One line on the help text, My Menu and the Main page: how much of each the runs tie to a frame."""
-    gs, recs = data.get("guides") or [], (data.get("records") or {}).values()
+def format_table(headers: tuple, rows: list[tuple]) -> str:
+    """Format rows as aligned fixed-width columns (last column left-aligned, earlier columns right-aligned)."""
+    if not headers:
+        return ""
+    n = len(headers)
+    widths = [len(str(h)) for h in headers]
+    text_rows = [tuple(str(c) for c in row) for row in rows]
+    for row in text_rows:
+        for i in range(n - 1):
+            widths[i] = max(widths[i], len(row[i]))
+
+    def fmt_row(row):
+        cells = [row[i].rjust(widths[i]) for i in range(n - 1)] + [row[-1]]
+        return " | ".join(cells)
+
+    sep = "-+-".join("-" * w for w in widths)
+    return "\n".join([fmt_row(tuple(str(h) for h in headers)), sep, *(fmt_row(r) for r in text_rows)])
+
+
+def extras_rows(data) -> list[tuple[str, str, str]]:
+    """Structured (count, total, description) rows for help texts, My Menu and the Main page."""
+    gs, recs = data.get("guides") or [], list((data.get("records") or {}).values())
     shown = lambda ids: any(gs[i]["frames"] for i in ids or [])          # noqa: E731
     helps = [r for r in recs if r.get("help")]
     opts = [o for r in recs for o in r.get("oh") or []]
@@ -1124,23 +1156,35 @@ def extras_line(data) -> str:
     bare = [x for x in nodes if not x.get("recs") and not x.get("subs")]   # no setting of the file belongs to the row
     leaves = [x for x in bare if not x.get("kids")]
     src, osrc = collections.Counter(r.get("hs") for r in helps), collections.Counter(o[3] for o in opts)
-    line = (f"help: {len(helps)} settings ({src.get('camera', 0)} the camera's guide, {src.get('own', 0)} the project's own words), "
-            f"{len(opts)} option texts ({osrc.get('camera', 0)} the camera's guide, {osrc.get('own', 0)} the project's own words); "
-            f"{sum(1 for g in texts if shown(g))} of {len(texts)} texts from the camera's guide linked to a guide frame, "
-            f"{sum(1 for g in texts if any('ocr' in gs[i] for i in g or []))} whose two readings differed; "
-            f"{sum(1 for x in bare if x.get('help'))} of {len(bare)} rows with no setting of "
-            f"their own given their guide ({sum(1 for x in leaves if x.get('help'))} of {len(leaves)} with no rows under "
-            f"them), {sum(1 for x in nodes if x.get('help') and x.get('recs'))} rows whose settings have none of the camera's "
-            f"help given theirs")
+    num = lambda n: f"{n:,}"          # noqa: E731
+    rows = [
+        (num(len(helps)), num(len(recs)),
+         f"Settings with help ({src.get('camera', 0):,} camera guide, {src.get('own', 0):,} project)"),
+        (num(len(opts)), "-",
+         f"Option help texts ({osrc.get('camera', 0):,} camera guide, {osrc.get('own', 0):,} project)"),
+        (num(sum(1 for g in texts if shown(g))), num(len(texts)), "Camera guide texts linked to a guide frame"),
+        (num(sum(1 for g in texts if any("ocr" in gs[i] for i in g or []))), num(len(texts)),
+         "Camera guide texts with differing OCR/VLM readings"),
+        (num(sum(1 for x in bare if x.get("help"))), num(len(bare)),
+         f"Setting-less rows with guide ({sum(1 for x in leaves if x.get('help')):,}/{len(leaves):,} leaf rows)"),
+        (num(sum(1 for x in nodes if x.get("help") and x.get("recs"))), "-",
+         "Rows using row guide where settings lack camera help"),
+    ]
     mm = data.get("my_menu")
     if mm:
         seen = {c for p in mm["read"] if p["in_order"] and p["frames"] for c, _ in p["slots"]}
         names = [c for c, _ in mm["names"] if c != mm["empty"]]
-        line += f"; My Menu: {sum(c in seen for c in names)} of {len(names)} item names with a picture"
+        rows.append((num(sum(c in seen for c in names)), num(len(names)), "My Menu item names with a picture"))
     main = data.get("main")
     if main:
-        line += f"; Main: {sum(1 for m in main['modes'] if m['frames'])} of {len(main['modes'])} modes with a frame"
-    return line
+        rows.append((num(sum(1 for m in main["modes"] if m["frames"])), num(len(main["modes"])),
+                     "Main page modes with a frame"))
+    return rows
+
+
+def extras_line(data) -> str:
+    """Aligned tabular summary on the help text, My Menu and the Main page."""
+    return format_table(("Count", "Total", "Description"), extras_rows(data))
 
 
 # ---------------------------------------------------------------- --pack: the page and its frames in one folder
@@ -1327,6 +1371,8 @@ def public_records(doc) -> list:
             r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
         if s.get("range"):
             r["rg"], r["u"] = True, s.get("unit") or ""          # a number's unit, as the editor writes one (the Main tiles)
+        if s.get("text"):
+            r["txt"] = True
         if s.get("expert"):
             r["x"] = True          # the definition's own mark: Expert mode's in the editor (a working copy, a flag, ...)
         out.append(r)
@@ -1676,13 +1722,13 @@ def public_main(out: str, single: bool) -> None:
                 f.unlink()
         page = out / "index.html"
         write_new(page, viewer_page(cams))
-    said = []
+    table_rows = []
     for c in cams:
-        recs = datas[c["key"]]["records"].values()
-        said.append(f"{c['key']} ({sum(1 for r in recs if r['proved'])} of {len(recs)} settings proved, "
-                    + ("its sample" if c["sample"] else "no sample")
-                    + (f", data {size_text(sizes[c['key']])}" if c["key"] in sizes else "") + ")")
-    print(f"wrote the definition viewer: {len(cams)} camera(s), {', '.join(said)}; the page {size_text(page.stat().st_size)}")
+        recs = list(datas[c["key"]]["records"].values())
+        extra = ("sample" if c["sample"] else "no sample") + (f", data {size_text(sizes[c['key']])}" if c["key"] in sizes else "")
+        table_rows.append((f"{sum(1 for r in recs if r['proved']):,}", f"{len(recs):,}", f"{c['key']} ({extra})"))
+    print(f"Definition viewer: {len(cams)} camera(s), page {size_text(page.stat().st_size)}")
+    print(format_table(("Proved", "Total", "Camera"), table_rows))
     print(page.resolve())          # always the last line, as the proof viewer's
 
 
@@ -1736,7 +1782,7 @@ def main():
     full = dict(doc, settings=doc["settings"] + raw)       # the unmapped records get their frames too
     ev = collect(full["settings"], out.parent)
     recs = records(full, ev)
-    cur = current_values(values) if values else {}
+    cur = current_values(values, {s["key"] for s in doc["settings"] if s.get("text")}) if values else {}
     guides = guide_reads(out.parent)
     told = attach_help(recs, doc, guides)
     raw_of, by_key = {s["key"]: s["raw"] for s in raw}, {s["key"]: s for s in doc["settings"]}
@@ -1773,10 +1819,16 @@ def main():
             .replace("/*DATA*/null", page_json(data), 1))
     out.write_text(page, encoding="utf-8", newline="\n")
     shown = sum(1 for r in recs if any(e["frames"] for e in r["ev"]))
-    print(extras_line(data))
-    print(f"wrote the proof viewer: {len(recs)} records, {sum(r['proved'] for r in recs)} proved, {shown} with "
-          f"pictures, {links} frame links, from {paths.shown(RUN_ROOT)}/"
-          + (f"; values from {paths.shown(values)}" if values else "; no camera download (--values FILE.DAT shows a file's values)"))
+    rows = [
+        (f"{sum(r['proved'] for r in recs):,}", f"{len(recs):,}", "Records proved on the camera"),
+        (f"{shown:,}", f"{len(recs):,}", "Records with pictures"),
+        (f"{links:,}", "-", "Frame links"),
+        *extras_rows(data),
+    ]
+    print(f"Proof viewer: {data['camera']}")
+    print(f"  Source: {paths.shown(RUN_ROOT)}/")
+    print("  Values: " + (paths.shown(values) if values else "none (--values FILE.DAT shows a file's values)"))
+    print(format_table(("Count", "Total", "Description"), rows))
     if DAMAGED:
         print(f"left out {sum(DAMAGED.values())} damaged log line(s): "
               + ", ".join(f"{n} in {f}" for f, n in sorted(DAMAGED.items())))

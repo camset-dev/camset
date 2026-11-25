@@ -35,7 +35,20 @@ use server::*;
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
 /// and Edit anyway open what can harm the camera, so they are set in the desktop app only; theme, text size and row
 /// spacing are the page's own, kept in its browser.
-const WEB_DISPLAY_PREFS: [&str; 8] = ["show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff", "all_memory_cols", "search_all_tabs"];
+const WEB_DISPLAY_PREFS: [&str; 12] = [
+    "show_record_ids",
+    "show_proof",
+    "show_raw",
+    "flat_list",
+    "show_no_record",
+    "matrix_only_diff",
+    "all_memory_cols",
+    "search_all_tabs",
+    "expert_all_memories",
+    "expert_hidden_settings",
+    "expert_record_pages",
+    "expert_tech_details",
+];
 /// Files sent up from the page kept in the editor's camera/web folder (the latest; one open now is never removed).
 const WEB_UPLOADS_KEPT: usize = 20;
 /// Search results shown at most.
@@ -84,7 +97,7 @@ impl App {
                 self.web_error.clear();
             }
             Err(e) => {
-                let details = e.system_words().map(|w| details(self.prefs.expert, w)).unwrap_or_default();
+                let details = e.system_words().map(|w| details(self.expert_tech_details(), w)).unwrap_or_default();
                 self.web_error = format!("The web page could not start: {}{details}", e.words());
                 self.status = self.web_error.clone();
             }
@@ -178,19 +191,122 @@ impl App {
         changed
     }
 
+    /// The true `(A, B)` documents even while `with_active_src` temporarily swaps `doc` and `compare`.
+    fn true_docs(&self) -> (Option<&Doc>, Option<&Doc>) {
+        if self.undo_src == Src::B {
+            (self.compare.as_ref(), self.doc.as_ref())
+        } else {
+            (self.doc.as_ref(), self.compare.as_ref())
+        }
+    }
+
+    fn parse_src_str(s: Option<&str>) -> Result<Src, WebReply> {
+        match s {
+            None | Some("a") => Ok(Src::A),
+            Some("b") => Ok(Src::B),
+            Some("base") => Ok(Src::Base),
+            Some(_) => Err(WebReply::error(400, "Name file a, b or base.")),
+        }
+    }
+
+    fn web_write_src(body: &Value) -> Result<Src, WebReply> {
+        let s = body["src"].as_str().or_else(|| body["col"].get(0).and_then(Value::as_str));
+        match Self::parse_src_str(s)? {
+            Src::Base => Err(WebReply::error(409, "The base file is read-only and cannot be changed.")),
+            other => Ok(other),
+        }
+    }
+
+    fn shown_sections_for(&self, src: Src) -> Vec<usize> {
+        let Some(c) = self.set_for(src) else { return Vec::new() };
+        let n = c.sections.len().max(1);
+        if self.expert_all_memories() {
+            return (0..n).collect();
+        }
+        let mut v: Vec<usize> = std::iter::once(0)
+            .chain(self.schema.camera.dial().iter().copied().filter(|s| *s >= 1 && *s < n))
+            .chain(self.menus().iter().flat_map(|m| self.menu_sets(Some(&m.name))).filter(|s| *s < n))
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    fn web_untick_apply_for_copy(&mut self, actions: Vec<Action>, body: &Value) -> Result<(), Result<Value, String>> {
+        if !actions.iter().any(|a| matches!(a, Action::For(Src::B, _))) {
+            let plain: Vec<Action> = actions.into_iter().map(|a| match a { Action::For(_, x) => *x, o => o }).collect();
+            return self.web_untick_apply(plain, body);
+        }
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for act in actions {
+            match act {
+                Action::For(Src::B, inner) => b.push(*inner),
+                Action::For(Src::A, inner) => a.push(*inner),
+                Action::For(Src::Base, _) => {}
+                other => a.push(other),
+            }
+        }
+        if !a.is_empty() && !b.is_empty() {
+            if let Err(e) = self.web_untick(&a, body) {
+                self.rows_copied.take();
+                self.rows_set.take();
+                self.copy_skipped.take();
+                return Err(e);
+            }
+            if let Err(e) = self.with_active_src(Src::B, |app| app.web_untick(&b, body)) {
+                self.rows_copied.take();
+                self.rows_set.take();
+                self.copy_skipped.take();
+                return Err(e);
+            }
+        }
+        if !a.is_empty() {
+            self.web_untick_apply(a, body)?;
+        }
+        if !b.is_empty() {
+            self.with_active_src(Src::B, |app| app.web_untick_apply(b, body))?;
+        }
+        Ok(())
+    }
+
     fn web_answer(&mut self, r: &WebRequest) -> WebReply {
+        self.poll_net_check();
         let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
         let action = body["action"].as_str().unwrap_or(r.name.as_str());
         let target = body["target"].as_u64().unwrap_or(0) as usize;
-        let needs_target = matches!(action, "tab" | "main" | "set" | "revert" | "restore" | "activate" | "unmapped" | "records" | "raw_set" | "csv");
-        if needs_target && !self.shown_sections().contains(&target) {
-            return WebReply::error(400, "This file has no such set.");
+        let edit_only = matches!(action,
+            "tab" | "main" | "activate" | "unmapped" | "records" | "raw_set"
+            | "memories" | "recall" | "register" | "memory_copy"
+            | "mymenu_page" | "mymenu" | "mymenu_slot" | "exposure" | "changes"
+        );
+        let needs_any = !edit_only && !matches!(action,
+            "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
+            | "prefs" | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
+            | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" | "switch_usb"
+            | "camera_cards" | "camera_net_check" | "camera_report" | "send_cancel"
+        );
+        if edit_only && self.doc.is_none() {
+            return WebReply::error(409, "No file A is open in the editor. Read the camera or open a file first.");
         }
-        let needs_file = !matches!(action, "state" | "read" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup" | "prefs" | "changelog"
-            | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search" | "camera_use" | "camera_name" | "camera_forget"
-            | "camera_check" | "camera_steps" | "switch_usb" | "camera_cards" | "camera_report" | "send_cancel");
-        if needs_file && self.doc.is_none() {
+        if needs_any && self.primary_doc().is_none() {
             return WebReply::error(409, "No file is open in the editor. Read the camera or open a file first.");
+        }
+        let target_src = if matches!(action, "set" | "revert" | "restore") {
+            match Self::web_write_src(&body) {
+                Ok(s) => s,
+                Err(e) => return e,
+            }
+        } else if action == "csv" && self.doc.is_none() {
+            Src::B
+        } else {
+            Src::A
+        };
+        if matches!(action, "set" | "revert" | "restore") && self.doc_for(target_src).is_none() {
+            return WebReply::error(409, if target_src == Src::B { "No file B is open." } else { "No file A is open." });
+        }
+        let needs_target = matches!(action, "tab" | "main" | "set" | "revert" | "restore" | "activate" | "unmapped" | "records" | "raw_set" | "csv");
+        if needs_target && !self.shown_sections_for(target_src).contains(&target) {
+            return WebReply::error(400, "This file has no such set.");
         }
         let idle = self.camera_job.is_none();
         // the status line every page reads names no address: who sent it shows in the desktop app's Settings only
@@ -206,7 +322,7 @@ impl App {
         }
         let by_filter = match action {
             "recall" | "register" => body["shown"].as_bool() == Some(true),
-            "csv" => body["compare"].as_bool() == Some(true),
+            "csv" => body["compare"].as_bool() == Some(true) && body["live_modes"].as_bool() != Some(true),
             "copy" | "copy_rows" | "merge" => true,
             _ => false,
         };
@@ -223,57 +339,65 @@ impl App {
                 WebReply::json(self.web_state_in(t, self.web_menu(&body, t).as_deref()))
             }
             "tab" => WebReply::json(self.web_tab(target, menu, body["tab"].as_str(), body["q"].as_str().unwrap_or(""))),
+            "option_page" => WebReply::json(self.web_option_page(target, menu, &body)),
+            "family_table" => WebReply::json(self.web_family_table(target, menu, &body)),
             "main" => WebReply::json(self.web_main(target, body["set"].as_u64().unwrap_or(0) as usize, menu)),
-            "set" => self.web_set(target, &body, &from),
+            "set" => self.with_active_src(target_src, |app| app.web_set(target, &body, &from)),
             // All edits' line of My Menu (`MYMENU_LINE`): all of My Menu back as the file was opened, as the window's
-            "revert" if body["key"].as_str() == Some(MYMENU_LINE) && !self.prefs.expert => {
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
-                }
-                let (words, acts) = self.mymenu_revert_all();
-                if let Some(why) = self.apply(acts) {
-                    return WebReply::error(409, &why);
-                }
-                self.status = self.with_moved(format!("{words} {from}"));
-                WebReply::json(json!({ "ok": true }))
+            "revert" if body["key"].as_str() == Some(MYMENU_LINE) && !self.expert_unlock_edits() => {
+                self.with_active_src(target_src, |app| {
+                    if !app.editable() {
+                        return WebReply::error(409, &app.view_only_why(true));
+                    }
+                    let (words, acts) = app.mymenu_revert_all();
+                    if let Some(why) = app.apply(acts) {
+                        return WebReply::error(409, &why);
+                    }
+                    app.status = app.with_moved(format!("{words} {from}"));
+                    WebReply::json(json!({ "ok": true }))
+                })
             }
             "revert" => {
-                let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
-                }
-                // as the window's Revert: a copy in step with its setting takes the setting and its other copies back
-                // along (`apply`); a step that would leave a setting held by none of its copies is refused, with why; a
-                // fraction tile's part goes back with its other part (`revert_actions`)
-                if let Some(why) = self.apply(self.revert_actions(&linked, target)) {
-                    return WebReply::error(409, &why);
-                }
-                self.status = self.with_moved(format!("{} reverted {from}", linked[0].name));
-                WebReply::json(json!({ "ok": true }))
+                self.with_active_src(target_src, |app| {
+                    let Some(linked) = app.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
+                    if !app.editable() {
+                        return WebReply::error(409, &app.view_only_why(true));
+                    }
+                    // as the window's Revert: a copy in step with its setting takes the setting and its other copies back
+                    // along (`apply`); a step that would leave a setting held by none of its copies is refused, with why; a
+                    // fraction tile's part goes back with its other part (`revert_actions`)
+                    if let Some(why) = app.apply(app.revert_actions(&linked, target)) {
+                        return WebReply::error(409, &why);
+                    }
+                    app.status = app.with_moved(format!("{} reverted {from}", linked[0].name));
+                    WebReply::json(json!({ "ok": true }))
+                })
             }
             // what the camera keeps, put back where the plain Revert changes nothing (`put_back_choice`): a value a Save
             // As kept, a copy back in step with its setting. A copy whose record has another shape than mapped is left,
             // and the status says so, as `apply` says it
             "restore" => {
-                let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
-                }
-                let odd = linked.iter().filter(|l| l.copy_of.is_some() && !self.shape_ok_in(l, target) && self.put_back_value(l, target).is_some()).count();
-                let Some((words, acts)) = self.put_back_choice(&linked, target) else {
-                    if odd > 0 {
-                        return WebReply::error(409, &self.left_alone(Left { copies_shape: odd, ..Default::default() }));
+                self.with_active_src(target_src, |app| {
+                    let Some(linked) = app.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
+                    if !app.editable() {
+                        return WebReply::error(409, &app.view_only_why(true));
                     }
-                    return WebReply::error(409, "Nothing to put back: this setting holds what the camera keeps here.");
-                };
-                // a switch that keeps copies apart, put back to a value that does not: the window's question first
-                match self.web_untick_apply(acts, &body) {
-                    Ok(()) => {}
-                    Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
-                    Err(Err(why)) => return WebReply::error(409, &why),
-                }
-                self.status = self.with_moved(self.with_left(&format!("{}: {} {from}", linked[0].name, words.to_lowercase()), Left { copies_shape: odd, ..Default::default() }));
-                WebReply::json(json!({ "ok": true }))
+                    let odd = linked.iter().filter(|l| l.copy_of.is_some() && !app.shape_ok_in(l, target) && app.put_back_value(l, target).is_some()).count();
+                    let Some((words, acts)) = app.put_back_choice(&linked, target) else {
+                        if odd > 0 {
+                            return WebReply::error(409, &app.left_alone(Left { copies_shape: odd, ..Default::default() }));
+                        }
+                        return WebReply::error(409, "Nothing to put back: this setting holds what the camera keeps here.");
+                    };
+                    // a switch that keeps copies apart, put back to a value that does not: the window's question first
+                    match app.web_untick_apply(acts, &body) {
+                        Ok(()) => {}
+                        Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
+                        Err(Err(why)) => return WebReply::error(409, &why),
+                    }
+                    app.status = app.with_moved(app.with_left(&format!("{}: {} {from}", linked[0].name, words.to_lowercase()), Left { copies_shape: odd, ..Default::default() }));
+                    WebReply::json(json!({ "ok": true }))
+                })
             }
             "revert_record" => {
                 if !self.editable() {
@@ -293,17 +417,23 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "revert_flagged" => {
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
+                let src = match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
                 }
-                // what the window's Revert all flagged puts back: each listed value's own fix (`issue_fix`)
-                let fixes: Vec<Vec<Action>> = self.write_issues().iter().filter_map(|is| self.issue_fix(is).map(|(_, a)| a)).collect();
-                let n = fixes.len();
-                if let Some(why) = self.apply(fixes.into_iter().flatten().collect()) {
-                    return WebReply::error(409, &why);
-                }
-                self.status = self.with_moved(format!("{n} flagged value(s) reverted {from}"));
-                WebReply::json(json!({ "ok": true }))
+                self.with_active_src(src, |app| {
+                    if !app.editable() {
+                        return WebReply::error(409, &app.view_only_why(true));
+                    }
+                    // what the window's Revert all flagged puts back: each listed value's own fix (`issue_fix`)
+                    let fixes: Vec<Vec<Action>> = app.write_issues().iter().filter_map(|is| app.issue_fix(is).map(|(_, a)| a)).collect();
+                    let n = fixes.len();
+                    if let Some(why) = app.apply(fixes.into_iter().flatten().collect()) {
+                        return WebReply::error(409, &why);
+                    }
+                    app.status = app.with_moved(format!("{n} flagged value(s) reverted {from}"));
+                    WebReply::json(json!({ "ok": true }))
+                })
             }
             "activate" => {
                 let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
@@ -325,23 +455,39 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "undo" => {
-                if !self.editable() {
+                if let Some(src) = self.undo.last().map(|e| e.src) {
+                    if !self.editable_src(src) {
+                        return WebReply::error(409, &self.with_active_src(src, |a| a.view_only_why(true)));
+                    }
+                    self.undo();
+                } else if !self.editable() && !self.editable_src(Src::B) {
                     return WebReply::error(409, &self.view_only_why(true));
                 }
-                self.undo();
                 WebReply::json(json!({ "ok": true }))
             }
             "redo" => {
-                if !self.editable() {
+                if let Some(src) = self.redo.last().map(|e| e.src) {
+                    if !self.editable_src(src) {
+                        return WebReply::error(409, &self.with_active_src(src, |a| a.view_only_why(true)));
+                    }
+                    self.redo();
+                } else if !self.editable() && !self.editable_src(Src::B) {
                     return WebReply::error(409, &self.view_only_why(true));
                 }
-                self.redo();
                 WebReply::json(json!({ "ok": true }))
             }
             "memories" | "recall" | "register" | "memory_copy" if self.dial_sets().is_empty() => {
                 WebReply::error(409, "This camera's definition names no mode-dial memories.")
             }
-            "memories" => WebReply::json(self.web_memories(body["q"].as_str().unwrap_or(""), body["all"].as_bool(), body["only_diff"].as_bool())),
+            "memories" => WebReply::json(self.web_memories(
+                body["q"].as_str().unwrap_or(""),
+                body["all"].as_bool(),
+                body["only_diff"].as_bool(),
+                body["bank"].as_str(),
+                body["slot"].as_u64().map(|v| v as usize),
+                body["tab"].as_str(),
+                body["keep"].as_str(),
+            )),
             "mymenu_page" if !self.has_mymenu_page() => WebReply::error(409, &format!("This camera's definition has no {}.", self.schema.camera.text.my_menu_name())),
             // the live settings whatever set the page edits, which only its note names
             "mymenu_page" => WebReply::json(self.web_mymenu(if self.shown_sections().contains(&target) { target } else { 0 }, menu)),
@@ -359,7 +505,21 @@ impl App {
                 }
                 // agreed by the person on the page: the read replaces these edits, and only these
                 let agreed = self.edits_hash();
+                self.read_as_b = false;
                 self.run_job(JobKind::Read, None, agreed, None);
+                WebReply::json(json!({ "ok": true }))
+            }
+            "read_b" if !idle => WebReply::error(409, "The editor is busy with the camera; wait for it to finish."),
+            "read_b" => {
+                if let Some(no) = self.web_unsaved_for(Src::B, discard) {
+                    return no;
+                }
+                let agreed = self.edits_hash_for(Src::B);
+                self.read_as_b = true;
+                self.run_job(JobKind::Read, None, agreed, None);
+                if self.camera_job.is_none() {
+                    self.read_as_b = false;
+                }
                 WebReply::json(json!({ "ok": true }))
             }
             // the Write window's contents, and the file they are for (`rev`): `send` writes only that file
@@ -369,17 +529,26 @@ impl App {
             // that file, with that read as the copy from just before
             "send_check" => {
                 let read = body["read"].as_bool() == Some(true);
+                let src = if read {
+                    match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e }
+                } else {
+                    match body["src"].as_str() {
+                        Some(_) => match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e },
+                        None => self.review_src,
+                    }
+                };
                 // the read Write started is still running: the page waits (the state names the job)
                 if !read && self.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite) {
-                    return WebReply::json(json!({ "reading": true }));
+                    return WebReply::json(json!({ "reading": true, "src": Self::web_src(self.review_src) }));
                 }
                 // (busy with another camera job too)
-                if let Some(why) = self.send_blocked() {
+                if let Some(why) = self.send_blocked_for(src) {
                     self.web_write = None;
                     return WebReply::error(409, &why);
                 }
                 if read {
                     self.before_write = None;
+                    self.review_src = src;
                     self.web_write = Some(WebWrite::Reading);
                     self.run_job(JobKind::BeforeWrite, None, None, None);
                     if self.camera_job.is_none() {
@@ -387,33 +556,37 @@ impl App {
                         self.web_write = None;
                         return WebReply::error(409, &self.camera_report.as_ref().map_or_else(|| self.page_status(), |r| r.lines.first().map_or(r.title.clone(), |l| l.0.clone())));
                     }
-                    return WebReply::json(json!({ "reading": true }));
+                    return WebReply::json(json!({ "reading": true, "src": Self::web_src(src) }));
                 }
                 if let Some(WebWrite::Failed(why)) = &self.web_write {
                     let why = why.clone();
                     self.web_write = None;
                     return WebReply::error(409, &why);
                 }
-                if !self.before_write.as_ref().is_some_and(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH) {
+                if !self.before_write.as_ref().is_some_and(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH) || src != self.review_src {
                     return WebReply::error(409, "Press Write again: it reads the camera first, so the window can list what this write changes on the camera now.");
                 }
-                // the values the window lists, under what each is (`IssueKind::heading`), and its words over and under them
-                let listed = self.write_issues();
-                let issues: Vec<Value> = listed.iter().map(|is| {
-                    let (head, line) = is.kind.heading();
-                    let fix = self.issue_fix(is).map(|(w, _)| w);
-                    json!({ "name": is.name, "value": is.value, "reason": is.reason, "kind": head, "kind_line": line, "edited": fix.is_some(), "fix": fix,
-                        "camera_only": is.kind == IssueKind::CameraOnly })
-                }).collect();
-                // what only the camera's copy shows is no flagged value, though it keeps the all-clear away
-                let theirs = listed.iter().filter(|is| is.kind == IssueKind::CameraOnly).count();
-                let flagged = listed.len() - theirs;
-                let words = json!({ "issues": (flagged > 0).then(|| Self::issues_words(flagged)), "todo": ISSUES_TODO, "all_clear": self.all_clear(),
-                    "camera_only": (theirs > 0).then(|| camera_only_words(theirs)) });
-                let summary: Vec<Value> = self.send_summary().into_iter().map(|(t, warn)| json!([t, warn])).collect();
-                // the Write window's line on how long to leave the camera on (`write_warning_ui`)
-                let leave_on = format!("{}.", check_words(&self.job_timing()));
-                WebReply::json(json!({ "summary": summary, "warnings": self.link_warnings(), "issues": issues, "words": words, "rev": self.write_rev(), "leave_on": leave_on }))
+                let rev = self.revision_for(src).map(|r| format!("{r:016x}")).unwrap_or_default();
+                let (issues, words, summary, warnings, leave_on) = self.with_active_src(src, |app| {
+                    // the values the window lists, under what each is (`IssueKind::heading`), and its words over and under them
+                    let listed = app.write_issues();
+                    let issues: Vec<Value> = listed.iter().map(|is| {
+                        let (head, line) = is.kind.heading();
+                        let fix = app.issue_fix(is).map(|(w, _)| w);
+                        json!({ "name": is.name, "value": is.value, "reason": is.reason, "kind": head, "kind_line": line, "edited": fix.is_some(), "fix": fix,
+                            "camera_only": is.kind == IssueKind::CameraOnly })
+                    }).collect();
+                    // what only the camera's copy shows is no flagged value, though it keeps the all-clear away
+                    let theirs = listed.iter().filter(|is| is.kind == IssueKind::CameraOnly).count();
+                    let flagged = listed.len() - theirs;
+                    let words = json!({ "issues": (flagged > 0).then(|| Self::issues_words(flagged)), "todo": ISSUES_TODO, "all_clear": app.all_clear(),
+                        "camera_only": (theirs > 0).then(|| camera_only_words(theirs)) });
+                    let summary: Vec<Value> = app.send_summary().into_iter().map(|(t, warn)| json!([t, warn])).collect();
+                    // the Write window's line on how long to leave the camera on (`write_warning_ui`)
+                    let leave_on = format!("{}.", check_words(&app.job_timing()));
+                    (issues, words, summary, app.link_warnings(), leave_on)
+                });
+                WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on }))
             }
             // Cancel in the page's Write window while the camera is read: the read goes on, but no one waits for it
             "send_cancel" => {
@@ -422,11 +595,16 @@ impl App {
             }
             "send" if !idle => WebReply::error(409, "The editor is busy with the camera; wait for it to finish."),
             "send" => {
+                let src = match body["src"].as_str() {
+                    Some(_) => match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e },
+                    None => self.review_src,
+                };
                 // the same rule as the window's Write button: a file the editor may edit, of the definition's model, not the sample
-                if let Some(why) = self.send_blocked() {
+                if let Some(why) = self.send_blocked_for(src) {
                     return WebReply::error(409, &why);
                 }
-                if body["rev"].as_str() != Some(self.write_rev().as_str()) {
+                let want_rev = self.revision_for(src).map(|r| format!("{r:016x}")).unwrap_or_default();
+                if body["rev"].as_str() != Some(want_rev.as_str()) {
                     return WebReply::error(409, "Nothing written: the file changed since the Write window was opened (it was opened or edited elsewhere). Open Write again to check what will be written.");
                 }
                 // the read Write made a moment ago is the copy from just before; one grown old is made again first
@@ -435,7 +613,7 @@ impl App {
                     return WebReply::error(409, "Nothing written: the camera was read more than five minutes ago. Press Write again: it reads the camera first and lists what it holds now.");
                 };
                 self.web_write = None;
-                match self.send_with(Some(before.path)) {
+                match self.send_with_for(src, Some(before.path)) {
                     Ok(()) => WebReply::json(json!({ "ok": true })),
                     Err(why) => WebReply::error(409, &why),
                 }
@@ -469,14 +647,17 @@ impl App {
             },
             // file B and the base, sent up from the page and opened as the window's B: Open… and Base: Open… open them
             "open_b" => {
+                if let Some(no) = self.web_unsaved_for(Src::B, discard) {
+                    return no;
+                }
                 let path = match self.web_upload_path(r, "B_") { Ok(p) => p, Err(e) => return e };
-                // another model than file A: not compared, and why (`compare_refusal`); another firmware is compared,
-                // with the line the state carries (`firmware_note`)
                 if let Some(why) = self.load(&path).ok().and_then(|c| self.compare_refusal(&c, "file B")) {
                     return WebReply::error(409, &why);
                 }
-                self.open_compare(path.clone());
-                if !self.compare.as_ref().is_some_and(|(p, _)| *p == path) {
+                if let Err(why) = self.open_compare_now(path.clone()) {
+                    return WebReply::error(409, &why);
+                }
+                if !self.compare.as_ref().is_some_and(|d| d.path == path) {
                     return WebReply::error(500, &self.page_status());
                 }
                 self.status = format!("{} {from}", self.status);
@@ -501,12 +682,39 @@ impl App {
                 self.status = format!("Base file closed (back to a two-way compare) {from}");
                 WebReply::json(json!({ "ok": true }))
             }
-            // as the Compare bar's Swap A/B: open B as A, then A as B, both from the editor's computer
-            "swap_ab" => {
-                // the page's own words for edits left: it downloads where the window saves
-                if self.doc.as_ref().is_some_and(|d| d.unsaved() > 0) {
-                    return WebReply::error(409, "Download or revert the edits first: swapping opens both files again from the editor's computer.");
+            "close_a" => {
+                if self.doc.is_none() { return WebReply::error(409, "No file A is open."); }
+                if let Some(no) = self.web_unsaved_for(Src::A, discard) { return no; }
+                self.close_a_now();
+                self.status = format!("File A closed {from}");
+                WebReply::json(json!({ "ok": true }))
+            }
+            "close_b" => {
+                if self.compare.is_none() { return WebReply::error(409, "No file B is open."); }
+                if let Some(no) = self.web_unsaved_for(Src::B, discard) { return no; }
+                self.close_b_now();
+                self.status = format!("File B closed {from}");
+                WebReply::json(json!({ "ok": true }))
+            }
+            "close_all" => {
+                if let Some(no) = self.web_unsaved_all(discard) { return no; }
+                self.close_file_now();
+                self.status = format!("All files closed {from}");
+                WebReply::json(json!({ "ok": true }))
+            }
+            "revert_all" => {
+                let src = match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
                 }
+                if !self.editable_src(src) {
+                    return WebReply::error(409, &self.with_active_src(src, |a| a.view_only_why(true)));
+                }
+                self.revert_all_for(src);
+                self.status = format!("{} {from}", self.status);
+                WebReply::json(json!({ "ok": true }))
+            }
+            "swap_ab" => {
                 match self.swap_ab() {
                     Ok(()) => {
                         self.status = format!("A and B swapped {from}");
@@ -537,24 +745,137 @@ impl App {
                 let keep = body["keep"].as_str().filter(|k| !k.is_empty());
                 WebReply::json(self.web_compare(&cols, q, (menu, &entry), (only_diff, keep), raw, three))
             }
-            // a value of file A changed from the compare: the setting as the page's rows draw it, in the cell's set, for
+            "compare_live_modes" => {
+                if !self.has_live_modes() {
+                    return WebReply::error(409, "This camera definition does not define multiple shooting-mode menus.");
+                }
+                let src = match body["src"].as_str() {
+                    Some("b") => Src::B,
+                    Some("a") => Src::A,
+                    _ => self.effective_live_mode_src(),
+                };
+                if self.set_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
+                }
+                let modes: Vec<String> = match body["modes"].as_array() {
+                    Some(arr) => arr.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|m| self.menu_named(m).is_some())
+                        .map(str::to_string)
+                        .collect(),
+                    None => self.menus().iter().map(|m| m.name.clone()).collect(),
+                };
+                let set_options = self.mode_set_options(src);
+                let slot = body["slot"].as_u64()
+                    .map(|n| n as usize)
+                    .filter(|s| set_options.iter().any(|(o, _)| *o == Some(*s)));
+                let q = body["q"].as_str().unwrap_or("").trim();
+                let entry = Self::web_entry(&body);
+                let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
+                let include_only = body["include_mode_only"].as_bool().unwrap_or(self.live_mode_include_only);
+                let raw = self.prefs.expert && body["raw"].as_bool().unwrap_or(self.show_raw);
+                let keep = body["keep"].as_str().filter(|k| !k.is_empty());
+                WebReply::json(self.web_compare_live_modes(src, &modes, slot, q, &entry, (only_diff, include_only, keep), raw))
+            }
+            "copy_live_mode" => {
+                if !self.has_live_modes() {
+                    return WebReply::error(409, "This camera definition does not define multiple shooting-mode menus.");
+                }
+                let src = match body["src"].as_str() {
+                    Some("b") => Src::B,
+                    Some("a") => Src::A,
+                    _ => self.effective_live_mode_src(),
+                };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
+                }
+                if !self.editable_src(src) {
+                    return WebReply::error(409, &self.with_active_src(src, |app| app.view_only_why(true)));
+                }
+                let (Some(from_mode), Some(to_mode)) = (body["from_mode"].as_str(), body["to_mode"].as_str()) else {
+                    return WebReply::error(400, "Name the source and destination modes.");
+                };
+                if self.menu_named(from_mode).is_none() || self.menu_named(to_mode).is_none() || from_mode == to_mode {
+                    return WebReply::error(400, "Choose two distinct camera modes.");
+                }
+                let set_options = self.mode_set_options(src);
+                let slot = match &body["slot"] {
+                    Value::Null => None,
+                    v => match v.as_u64() {
+                        Some(n) if set_options.iter().any(|(o, _)| *o == Some(n as usize)) => Some(n as usize),
+                        _ => return WebReply::error(400, "No such saved Memory slot here."),
+                    },
+                };
+                let modes: Vec<String> = body["modes"].as_array()
+                    .map(|a| a.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()).map(str::to_string).collect())
+                    .filter(|v: &Vec<String>| !v.is_empty())
+                    .unwrap_or_else(|| self.menus().iter().map(|m| m.name.clone()).collect());
+                let all_union = self.live_mode_union_rows(&BarKey::All, "", &modes, slot);
+                let chosen: Vec<&Row> = if body["all"].as_bool() == Some(true) {
+                    all_union.iter().collect()
+                } else if let Some(keys) = body["keys"].as_array() {
+                    let mut out = Vec::new();
+                    for k in keys.iter().filter_map(Value::as_str) {
+                        match all_union.iter().find(|(_, _, l)| l.iter().any(|s| s.key == k)) {
+                            Some(r) => out.push(r),
+                            None => return WebReply::error(404, "No such setting here."),
+                        }
+                    }
+                    out
+                } else if let Some(key) = body["key"].as_str() {
+                    match all_union.iter().find(|(_, _, l)| l.iter().any(|s| s.key == key)) {
+                        Some(r) => vec![r],
+                        None => return WebReply::error(404, "No such setting here."),
+                    }
+                } else {
+                    return WebReply::error(400, "Name a setting or rows to copy.");
+                };
+                let bulk = body["all"].as_bool() == Some(true) || body["keys"].is_array();
+                self.rows_set.take();
+                if bulk {
+                    self.copying_over(chosen.iter().copied());
+                }
+                let (mut actions, mut n, mut name) = (Vec::new(), 0, String::new());
+                for (_, _, linked) in &chosen {
+                    let row_acts = self.copy_live_mode_row(src, linked, from_mode, to_mode, slot);
+                    if !row_acts.is_empty() { n += 1; }
+                    actions.extend(row_acts);
+                    if name.is_empty() { name.clone_from(&linked[0].name); }
+                }
+                let left = self.copy_skipped.get();
+                match self.web_untick_apply_for_copy(actions, &body) {
+                    Ok(()) => {}
+                    Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
+                    Err(Err(why)) => return WebReply::error(409, &why),
+                }
+                let said = if bulk {
+                    format!("{n} setting(s) copied from {from_mode} into {to_mode} {from}")
+                } else {
+                    format!("{name} copied from {from_mode} into {to_mode} {from}")
+                };
+                self.status = self.with_moved(self.with_left(&said, left));
+                WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
+            }
+            // a value of file A or file B changed from the compare: the setting as the page's rows draw it, in the cell's set, for
             // the same picker (then "set", with the cell's column as `col`)
             "compare_cell" => {
+                let src = match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
+                }
                 let target = body["target"].as_u64().unwrap_or(0) as usize;
-                if !self.shown_sections().contains(&target) {
+                if !self.shown_sections_for(src).contains(&target) {
                     return WebReply::error(400, "This file has no such set.");
                 }
-                // the cell's own records (a row of a menu shows the record for that menu: `entry_rows`), links in the menu
-                let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
-                WebReply::json(json!({ "row": self.web_row_in(target, menu, &linked) }))
+                self.with_active_src(src, |app| {
+                    let Some(linked) = app.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
+                    WebReply::json(json!({ "row": app.web_row_in(target, menu, &linked) }))
+                })
             }
-            // a value put into a column of file A (`to`: one column, or several for a cell's "All of A"):
+            // a value put into a column of file A or file B (`to`: one column, or several):
             // one row (a cell's menu, an arrow) or every row shown (a column header's "Copy all shown
             // rows to …"), every record of each row, as one edit
             "copy" | "copy_rows" => {
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
-                }
                 let to = &body["to"];
                 let dsts: Option<Vec<Col>> = if to.get(0).is_some_and(Value::is_array) {
                     to.as_array().and_then(|l| l.iter().map(|v| self.col_from_json(v)).collect())
@@ -565,33 +886,41 @@ impl App {
                     return WebReply::error(400, "A column names a file that is not open, or a set this file does not show.");
                 };
                 if dsts.iter().any(|d| !d.editable() || *d == src) {
-                    return WebReply::error(400, "Values only go into another column of file A: files B and Base are never changed.");
+                    return WebReply::error(400, "Values only go into another column of file A or file B: the base file is read-only.");
                 }
+                for d in &dsts {
+                    if !self.editable_src(d.src) {
+                        return WebReply::error(409, &self.with_active_src(d.src, |app| app.view_only_why(true)));
+                    }
+                }
+                let copy_all = action == "copy_rows" && body["all"].as_bool() == Some(true);
                 let keys: Vec<&str> = if action == "copy" {
                     vec![body["key"].as_str().unwrap_or("")]
+                } else if copy_all {
+                    Vec::new()
                 } else {
                     body["keys"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
                 };
-                // a row of the page's Compare in a camera's menu holds the records for that menu (`compare_rows`):
-                // those its entry shows first, then any setting's own row
-                // (for the copy's own columns, whose memories list the settings only the memories keep: `compare_rows_in`)
                 let copy_cols: Vec<Col> = std::iter::once(src).chain(dsts.iter().copied()).collect();
+                let all_in_menu = (*self.compare_rows_in(menu, &BarKey::All, "", &copy_cols)).clone();
                 let shown = match menu {
                     Some(_) => (*self.compare_rows_in(menu, &Self::web_entry(&body), "", &copy_cols)).clone(),
                     None => Vec::new(),
                 };
-                // every row Compare lists without a menu, a Main tile's memory records too (`tile_records`)
                 let rows = (*self.compare_rows_in(None, &BarKey::All, "", &copy_cols)).clone();
-                self.rows_set.take();               // what this copy's rows cover, and nothing left from another
+                self.rows_set.take();
                 let (mut actions, mut n, mut name) = (Vec::new(), 0, String::new());
                 let mut chosen: Vec<&Row> = Vec::new();
-                for key in &keys {
-                    match shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.key == *key)) {
-                        Some(row) => chosen.push(row),
-                        None => return WebReply::error(404, "No such setting here."),
+                if copy_all {
+                    chosen.extend(all_in_menu.iter());
+                } else {
+                    for key in &keys {
+                        match shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.key == *key)) {
+                            Some(row) => chosen.push(row),
+                            None => return WebReply::error(404, "No such setting here."),
+                        }
                     }
                 }
-                // a copy of the rows shown: a fraction's part goes with its other part only where both are shown
                 if action == "copy_rows" {
                     self.copying_over(chosen.iter().copied());
                 }
@@ -603,16 +932,13 @@ impl App {
                     }
                     name.clone_from(&linked[0].name);
                 }
-                // every row shown: each takes its own value, a copy too (`pin_families`); one row is an edit of it. A
-                // switch that keeps copies apart, unticked by the copy, asks first as the window does (`web_untick`),
-                // unless the rows copied set its whole family
                 if action == "copy_rows" {
                     for d in &dsts {
-                        self.pin_families((src.src == Src::A).then_some(src.section), d.section, &mut actions);
+                        self.pin_families_for((src.src == d.src).then_some(src.section), *d, &mut actions);
                     }
                 }
                 let left = self.copy_skipped.get();
-                match self.web_untick_apply(actions, &body) {
+                match self.web_untick_apply_for_copy(actions, &body) {
                     Ok(()) => {}
                     Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
                     Err(Err(why)) => return WebReply::error(409, &why),
@@ -622,12 +948,8 @@ impl App {
                 self.status = self.with_moved(self.with_left(&said, left));
                 WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
             }
-            // the three-way buttons: Merge B into A, Conflicts: take B, Conflicts: take Base, over the
-            // rows the page's search and entry of the Menu give, as the window's buttons work over its own
+            // the three-way buttons: merge changes or settle conflicts into A or B, over the rows shown
             "merge" => {
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
-                }
                 let col = |k: &str| self.col_from_json(&body[k]);
                 let (Some(tb), Some(ta), Some(tbb)) = (col("base"), col("a"), col("b")) else {
                     return WebReply::error(400, "A merge takes a Base, an A and a B column that are open.");
@@ -635,21 +957,24 @@ impl App {
                 if (tb.src, ta.src, tbb.src) != (Src::Base, Src::A, Src::B) {
                     return WebReply::error(400, "A merge takes a Base, an A and a B column, in that order.");
                 }
-                let (want, take, said) = match body["kind"].as_str().unwrap_or("") {
-                    "b_into_a" => (Three::BOnly, tbb, "of B's changes merged into A"),
-                    "conflicts_b" => (Three::Conflict, tbb, "conflicts resolved with B's values"),
-                    "conflicts_base" => (Three::Conflict, tb, "conflicts reset to the base values"),
+                let (want, take, dest, said) = match body["kind"].as_str().unwrap_or("") {
+                    "b_into_a" => (Three::BOnly, tbb, ta, "of B's changes merged into A"),
+                    "a_into_b" => (Three::AOnly, ta, tbb, "of A's changes merged into B"),
+                    "conflicts_b" => (Three::Conflict, tbb, ta, "conflicts resolved with B's values"),
+                    "conflicts_base" => (Three::Conflict, tb, ta, "conflicts reset to the base values"),
+                    "conflicts_a_to_b" => (Three::Conflict, ta, tbb, "conflicts resolved with A's values"),
+                    "conflicts_base_to_b" => (Three::Conflict, tb, tbb, "conflicts reset to the base values"),
                     _ => return WebReply::error(400, "No such merge."),
                 };
-                // the rows the page's Compare shows, as the window's merge goes over its own (`compare_rows`): its entry
-                // of the Menu in its camera's menu, with its search
+                if !self.editable_src(dest.src) {
+                    return WebReply::error(409, &self.with_active_src(dest.src, |app| app.view_only_why(true)));
+                }
                 let entry = Self::web_entry(&body);
                 self.rows_set.take();
                 let rows = self.compare_rows_in(menu, &entry, body["q"].as_str().unwrap_or("").trim(), &[tb, ta, tbb]);
-                let (actions, n) = self.merge_rows(&rows, (tb, ta, tbb), want, take);
+                let (actions, n) = self.merge_rows_into(&rows, (tb, ta, tbb), want, take, dest);
                 let left = self.copy_skipped.get();
-                // a switch that keeps copies apart, unticked by the merge, asks first unless its family comes too
-                match self.web_untick_apply(actions, &body) {
+                match self.web_untick_apply_for_copy(actions, &body) {
                     Ok(()) => {}
                     Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
                     Err(Err(why)) => return WebReply::error(409, &why),
@@ -658,14 +983,18 @@ impl App {
                 WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
             }
             "file" => {
-                let Some(doc) = &self.doc else { return WebReply::error(409, "No file is open.") };
+                let src = match Self::web_write_src(&body) { Ok(s) => s, Err(e) => return e };
+                let Some(doc) = self.doc_for(src) else {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file is open." });
+                };
                 let (bytes, name) = (doc.edited.to_bytes(), safe_name(&self.suggested_name(doc)));
+                let sample = doc.source == Source::Sample || self.defs.is_sample(&doc.edited);
                 if let Err(e) = CamSet::parse(&bytes, doc.edited.format()) {
                     // as the window's Save As says it (`save_to`)
-                    return WebReply::error(500, &format!("Not downloaded: the edited file did not read back as a settings file. Undo the last edit, then download again.{}", details(self.prefs.expert, &e)));
+                    return WebReply::error(500, &format!("Not downloaded: the edited file did not read back as a settings file. Undo the last edit, then download again.{}", details(self.expert_tech_details(), &e)));
                 }
                 self.status = format!("File downloaded {from}");
-                if self.is_sample_doc() { self.status += &format!(". {SAMPLE_NOT_FOR_A_CAMERA}"); }
+                if sample { self.status += &format!(". {SAMPLE_NOT_FOR_A_CAMERA}"); }
                 WebReply { status: 200, content_type: "application/octet-stream", body: bytes, download: Some(name), keep: false }
             }
             "open" => {
@@ -681,7 +1010,7 @@ impl App {
             "unmapped" | "records" | "raw_set" | "prefs" | "backups" | "open_backup" | "history" | "revert_history" | "sample"
             | "open_recent" | "clear_recent" | "csv" | "layout" | "mymenu" | "mymenu_slot" | "switch_usb" | "reload_schemas"
             | "camera_link" | "camera_search" | "camera_use" | "camera_name" | "camera_forget" | "camera_check"
-            | "camera_steps" | "camera_cards" | "camera_report" => self.web_answer_more(action, target, &body, &from),
+            | "camera_steps" | "camera_cards" | "camera_net_check" | "camera_report" => self.web_answer_more(action, target, &body, &from),
             _ => WebReply::error(404, "The editor has no such request."),
         }
     }
@@ -693,16 +1022,36 @@ impl App {
     pub(super) fn web_rev(&self) -> String {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.prefs.expert, self.allow_unobserved, self.prefs.show_proof, self.show_raw, self.prefs.show_record_ids, self.allow_raw_edits, &self.schema.origin, self.schema_gen).hash(&mut h);
+        (
+            self.prefs.expert,
+            self.expert_mode_copies(),
+            self.expert_all_memories(),
+            self.expert_hidden_settings(),
+            self.expert_record_pages(),
+            self.expert_tech_details(),
+            self.expert_unlock_edits(),
+        ).hash(&mut h);
+        (
+            self.allow_unobserved,
+            self.prefs.show_proof,
+            self.show_raw,
+            self.prefs.show_record_ids,
+            self.allow_raw_edits,
+            &self.schema.origin,
+            self.schema_gen,
+        ).hash(&mut h);
         self.prefs.flat_list.hash(&mut h);          // the rows' layout: as on the camera, or the flat list
         self.prefs.show_no_record.hash(&mut h);     // and whether it draws the camera's rows the file does not hold
         self.prefs.search_all_tabs.hash(&mut h);    // and the search's scope: every tab, or the one shown
-        if let Some(d) = &self.doc {
+        let (a, b) = self.true_docs();
+        for d in [a, b].into_iter().flatten() {
             d.path.hash(&mut h);
             d.rev.hash(&mut h);
             d.unchecked_ok.hash(&mut h);
         }
-        for (p, c) in self.compare.iter().chain(self.base.iter()) {
+        a.is_some().hash(&mut h);
+        b.is_some().hash(&mut h);
+        if let Some((p, c)) = &self.base {
             p.hash(&mut h);
             c.header.hash(&mut h);
             c.sections.iter().map(|s| s.records.len()).collect::<Vec<_>>().hash(&mut h);
@@ -711,18 +1060,21 @@ impl App {
         format!("{:x}", h.finish())
     }
 
-    /// The state of what a page question (`web_untick`) is about, as a hash: the open file and its state (`Doc::rev`, new
-    /// at every change), whether it is edited unchecked, the definition, Expert mode (which changes what is blocked)
-    /// and files B and the base. Unlike `web_rev` it leaves out how the page shows things (record ids, the proof line,
+    /// The state of what a page question (`web_untick`) is about, as a hash: the open files and their state (`Doc::rev`, new
+    /// at every change), whether edited unchecked, the definition, Expert mode (which changes what is blocked)
+    /// and the base. Unlike `web_rev` it leaves out how the page shows things (record ids, the proof line,
     /// raw values, the rows' layout), so a display preference changed meanwhile never refuses an answer.
     pub(super) fn ask_rev(&self) -> String {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.prefs.expert, &self.schema.origin, self.schema_gen).hash(&mut h);
-        if let Some(d) = &self.doc {
+        (self.prefs.expert, self.expert_mode_copies(), self.expert_unlock_edits(), &self.schema.origin, self.schema_gen).hash(&mut h);
+        let (a, b) = self.true_docs();
+        for d in [a, b].into_iter().flatten() {
             (&d.path, d.rev, d.unchecked_ok).hash(&mut h);
         }
-        for (p, c) in self.compare.iter().chain(self.base.iter()) {
+        a.is_some().hash(&mut h);
+        b.is_some().hash(&mut h);
+        if let Some((p, c)) = &self.base {
             p.hash(&mut h);
             c.header.hash(&mut h);
             c.sections.iter().map(|s| s.records.len()).collect::<Vec<_>>().hash(&mut h);
@@ -784,7 +1136,7 @@ impl App {
         // [section, name, a button of its own]: the live settings and the dial memories get one, the
         // other sets (expert mode) share a list, as in the window's Editing row; in a camera's menu, outside Expert mode,
         // the live settings and the sets of that menu's shooting modes, each with a button of its own
-        let in_menu = menu.is_some() && !self.prefs.expert;
+        let in_menu = menu.is_some() && !self.expert_all_memories();
         let offered = match menu { Some(m) if in_menu => self.editing_sets_in(target, Some(m)), _ => self.shown_sections() };
         let targets: Vec<Value> = offered.into_iter()
             .map(|s| json!([s, self.schema.camera.target_name(s), s == 0 || self.schema.camera.is_dial(s) || in_menu])).collect();
@@ -837,7 +1189,7 @@ impl App {
         // back. The link's own words (they name the camera's address, serial number and MAC address) are not in it:
         // in Expert mode `camera_report` gives them, else a line says where they are. What only the desktop app does
         // (enter the login, forget a camera so it is trusted again) is said in a line of its own, with no button.
-        let expert = self.prefs.expert;
+        let expert = self.expert_tech_details();
         let report = self.camera_report.as_ref().map(|r| {
             let cause = probe_cause(&r.probe);
             let mut lines = r.lines.clone();
@@ -892,9 +1244,13 @@ impl App {
             "web_url": self.web.as_ref().map(|w| w.url.clone()),
             "can_undo": !self.undo.is_empty(),
             "can_redo": !self.redo.is_empty(),
-            "edits": self.doc.as_ref().map_or(0, |d| d.changes().len()),
+            "edits": self.unsaved_for(Src::A),
             // the status bar's counter, in the window's words (`unsaved_words`)
-            "edits_text": self.unsaved_words(self.unsaved()),
+            "edits_text": match (self.unsaved_for(Src::A), self.unsaved_for(Src::B)) {
+                (a, 0) => self.unsaved_words(a),
+                (0, b) => format!("B: {}", self.unsaved_words_for(Src::B, b)),
+                (a, b) => format!("A: {} · B: {}", self.unsaved_words_for(Src::A, a), self.unsaved_words_for(Src::B, b)),
+            },
             "target": target,
             "tab_info": tab_info,
             "routes": routes,
@@ -917,7 +1273,10 @@ impl App {
             "works_with": self.defs.works_with(),
             "compare": self.web_compare_state(),
         });
+        out["places"] = json!(self.places());
         // the lines All edits lists (`edit_lines`), which its entry counts, as the window's
+        out["edits_b"] = json!(self.unsaved_for(Src::B));
+        out["total_edits"] = json!(self.total_unsaved());
         out["edit_lines"] = json!(self.doc.as_ref().map_or(0, |d| self.edit_lines(&d.original, &d.edited).len()));
         // help files of the open definition's name not used (another camera's), by file name and in Settings' words;
         // set apart, as the object above is as large as the json! macro takes
@@ -928,13 +1287,18 @@ impl App {
         out["version_short"] = json!(version_short());
         out["build"] = json!(build_hash());
         out["about"] = self.web_about();
+        out["proof_viewer"] = match self.proof_viewer() {
+            Some(ProofViewer::Ready { camera, .. }) => json!({ "ready": true, "camera": camera }),
+            Some(ProofViewer::RunsOnly { camera }) => json!({ "ready": false, "camera": camera }),
+            None => Value::Null,
+        };
         // the camera's menus to pick one of, where the definition lists two or more and the rows are laid out as on the
         // camera (`menus`): each by its name with its hover (`menu_hover`: the file's own says it was saved in it), the
         // one the answer is for and the selector's words
         // the opening of the file (`opened`: this run of the editor's and its counter's, so another run's openings are
         // other ones too), whether menus are shown or not: the page keeps a choice of menu for this opening only (a file
         // opened since, while the flat list is on too, opens on its own menu, as in the window)
-        out["opened"] = json!(self.doc.as_ref().map(|d| format!("{}:{}", std::process::id(), d.opened)));
+        out["opened"] = json!(self.primary_doc().map(|d| format!("{}:{}", std::process::id(), d.opened)));
         if let Some(m) = menu {
             out["menus"] = json!(self.menus().iter().map(|x| json!({ "name": x.name, "title": self.menu_hover(&x.name) })).collect::<Vec<_>>());
             out["menu"] = json!(m);
@@ -942,7 +1306,8 @@ impl App {
             out["menus_hover"] = json!(self.schema.camera.text.menus_hover());
             // the sets a column of Compare may show (`shown_sections`): every menu's; the picker offers this menu's
             // (`sections` in Compare's answer, `column_sets_in`, as the window's)
-            out["column_sets"] = json!(self.shown_sections());
+            let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
+            out["column_sets"] = json!(self.shown_sections_for(shown_src));
         }
         out
     }
@@ -969,7 +1334,7 @@ impl App {
             _ if !c.checksums_ok() => json!({ "kind": "bad", "text": "⚠ file looks damaged: view only",
                 "tip": format!("{} · saved {saved}\nThe file's checksum does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model()) }),
             Some(l) => json!({ "kind": "ok", "text": format!("✔ firmware {}{video}", l.firmware),
-                "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known (layout {signature}).\n{}", c.model(), l.note_shown(self.prefs.expert)).trim_end().to_string() }),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known (layout {signature}).\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             None if unchecked_ok => json!({ "kind": "warn", "text": format!("⚠ firmware {} not checked: editing on{video}", c.firmware()),
                 "tip": format!("{} · saved {saved}{video_tip}\nSettings are matched by record number. The ones this file does not hold in the shape they were mapped in stay view-only. Checked firmware: {}.", c.model(), self.schema.firmwares()) }),
             None => json!({ "kind": "bad", "text": format!("⚠ firmware not checked yet: view only{video}"),
@@ -1016,6 +1381,25 @@ impl App {
                 }
             }
             tiles.push(t);
+            if !self.expert_hidden_settings() && tile.kind == TileKind::Fraction && !settings.is_empty() {
+                let mut row = match linked(settings[0]) {
+                    Some(l) => self.web_row_in(target, menu, &l),
+                    None => self.web_row_in(target, menu, std::slice::from_ref(settings[0])),
+                };
+                row["name"] = json!(caption);
+                row["caption"] = json!(caption);
+                row["kind"] = json!("fixed");
+                row["editable"] = json!(false);
+                row["changed"] = json!(changed);
+                row["label"] = json!(self.web_tile_text(doc, target, tile, &settings));
+                if changed {
+                    let orig_num = doc.original_value(target, settings[0].slot());
+                    let orig_den = settings.get(1).and_then(|d| doc.original_value(target, d.slot()));
+                    row["original"] = json!(Self::format_fraction(orig_num, orig_den));
+                }
+                rows.push(row);
+                continue;
+            }
             for s in &settings {
                 // several settings under one tile: each one's own name, without repeating the tile's
                 let label = if settings.len() > 1 {
@@ -1047,11 +1431,7 @@ impl App {
                 return Self::live_text(tile).into();
             }
             let f = |k: &Option<String>| k.as_ref().and_then(|k| self.schema.settings.iter().find(|s| s.key == *k)).and_then(|s| doc.value(target, s.slot()));
-            return match (f(&tile.numerator_key), f(&tile.denominator_key)) {
-                (Some(n), Some(d)) if d > 1 => format!("{n}/{d}"),
-                (Some(n), Some(1)) => format!("{n}\""),
-                _ => "—".into(),
-            };
+            return Self::format_fraction(f(&tile.numerator_key), f(&tile.denominator_key));
         }
         if settings.is_empty() {
             return Self::live_text(tile).into();
@@ -1137,51 +1517,189 @@ impl App {
     /// tab's colour, as on the camera its rows in the camera's order with the lines the window draws (`layout`), the
     /// page an option opens marked with its option (`page`), the sub-choices beside their options (`beside`); in a menu,
     /// each row titled as the camera draws it there, showing the record for that menu (`listed`).
+    fn web_layout_json(&self, target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
+        lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })).then(|| {
+            lines.iter().map(|l| match l {
+                Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
+                Line::Row { index, depth } => {
+                    let s = &rows[*index][0];
+                    if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) && super::pages::menu_view::is_shooting_mode_internal(s, target) {
+                        json!({
+                            "key": s.key, "depth": depth,
+                            "open_memories": true,
+                            "menu_label": s.row[0],
+                            "open_label": format!("Open {} ›", self.memories_title()),
+                        })
+                    } else {
+                        json!({ "key": s.key, "depth": depth })
+                    }
+                }
+                Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
+                Line::Screen { index, depth } => Self::web_screen_line(rows, *index, *depth),
+                Line::More => json!({ "more": menu_rows::MORE }),
+                // a camera menu row the file does not hold: static text on the page, nothing to open, unless it opens dial memories directly
+                Line::NoRecord { label, depth, at } => if self.is_memory_register_label(label) {
+                    json!({ "no_record": label, "depth": depth, "at": at, "open_memories": true, "open_label": format!("Open {} ›", self.memories_title()) })
+                } else {
+                    json!({ "no_record": label, "depth": depth, "at": at })
+                },
+            }).collect()
+        })
+    }
+
+    fn web_normal_group(&self, target: usize, menu: Option<&str>, name: &str, mut rows: Vec<Vec<Setting>>, tab: &str, camera: bool, with_layout: bool) -> Value {
+        let group_fams = if camera && with_layout { self.group_families(&rows) } else { Vec::new() };
+        let fam_summaries: Vec<Value> = group_fams.iter().map(|(title, pp)| {
+            let edited = pp.iter().filter(|s| self.changed_in(target, s)).count();
+            json!({ "title": title, "count": pp.len(), "edited": edited })
+        }).collect();
+        let mut drill_count = 0usize;
+        let mut drill_edited = 0usize;
+        let mut layout = None;
+        if camera && with_layout {
+            let lines = self.view_lines(&rows);
+            layout = self.web_layout_json(target, &rows, &lines);
+            let order = Self::web_row_order(&rows, &lines);
+            let shown_set: std::collections::HashSet<usize> = order.iter().copied().collect();
+            for (idx, r) in rows.iter().enumerate() {
+                if !shown_set.contains(&idx) && r[0].placed() && self.is_family(&r[0]) {
+                    drill_count += 1;
+                    if r.iter().any(|s| self.changed_in(target, s)) {
+                        drill_edited += 1;
+                    }
+                }
+            }
+            rows = order.into_iter().map(|i| rows[i].clone()).collect();
+        } else if camera {
+            let at = self.menu_at();
+            rows.sort_by_key(|r| at(&r[0]));
+        }
+        let mut g = json!({
+            "name": name,
+            "color": css_color(tab_color(&self.schema.camera, tab)),
+            "tab": tab,
+            "rows": rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
+        });
+        if let Some(layout) = layout {
+            g["layout"] = json!(layout);
+        }
+        if camera && with_layout {
+            // a group that is only the page an option opens, marked with that option, as the window's group
+            // column marks it (`page_group_option`)
+            if let Some(o) = Self::page_group_option(&rows) {
+                g["page"] = json!(o);
+            }
+            // the sub-choices are no rows here, only beside their owner's options: the page counts them in the
+            // group's number, as the window counts its settings
+            g["beside"] = json!(true);
+        }
+        if !fam_summaries.is_empty() {
+            g["group_families"] = json!(fam_summaries);
+            g["drill_count"] = json!(drill_count);
+            g["drill_edited"] = json!(drill_edited);
+        }
+        g
+    }
+
     fn web_entry_groups(&self, target: usize, menu: Option<&str>, tab: &str) -> Value {
         let camera = self.camera_layout();
-        let groups: Vec<Value> = self.tab_groups_in(target, menu, tab, "", false).into_iter().map(|(name, family, mut rows)| {
+        let groups: Vec<Value> = self.tab_groups_in(target, menu, tab, "", false).into_iter().map(|(name, family, rows)| {
             if family {
                 let pp: Vec<Setting> = rows.into_iter().flatten().collect();
                 return self.web_family(target, menu, &name, &pp);
             }
             let tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_default();
-            // as on the camera: the rows in the camera's order, laid out as the window lays them out (`group_lines`: the
-            // camera's rows that are headings, each setting's depth, the settings it does not place last)
-            let mut layout = None;
-            if camera {
-                let lines = self.view_lines(&rows);
-                if lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })) {
-                    layout = Some(lines.iter().map(|l| match l {
-                        Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
-                        Line::Row { index, depth } => json!({ "key": rows[*index][0].key, "depth": depth }),
-                        Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
-                        Line::Screen { index, depth } => Self::web_screen_line(&rows, *index, *depth),
-                        Line::More => json!({ "more": menu_rows::MORE }),
-                        // a camera menu row the file does not hold: static text on the page, nothing to open
-                        Line::NoRecord { label, depth, at } => json!({ "no_record": label, "depth": depth, "at": at }),
-                    }).collect::<Vec<_>>());
-                }
-                rows = Self::web_row_order(&rows, &lines).into_iter().map(|i| rows[i].clone()).collect();
-            }
-            let mut g = json!({ "name": name, "color": css_color(tab_color(&self.schema.camera, &tab)), "tab": tab,
-                "rows": rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>() });
-            if let Some(layout) = layout {
-                g["layout"] = json!(layout);
-            }
-            if camera {
-                // a group that is only the page an option opens, marked with that option, as the window's group
-                // column marks it (`page_group_option`)
-                if let Some(o) = Self::page_group_option(&rows) {
-                    g["page"] = json!(o);
-                }
-                // the sub-choices are no rows here, only beside their owner's options: the page counts them in the
-                // group's number, as the window counts its settings
-                g["beside"] = json!(true);
-            }
-            g
+            self.web_normal_group(target, menu, &name, rows, &tab, camera, true)
         }).collect();
         // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
         json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
+    }
+
+    /// Drill-down view for one option's parameter page inside a camera group (e.g., Picture Profile -> PP1
+    /// or Creative Look -> ST(Standard)). Falls back to the resting group list if the owner/option is absent.
+    fn web_option_page(&self, target: usize, menu: Option<&str>, body: &Value) -> Value {
+        let Some(tab) = body["tab"].as_str() else { return json!({ "groups": [] }) };
+        let group = body["group"].as_str().unwrap_or("");
+        let owner_key = body["owner_key"].as_str().unwrap_or("");
+        let owner_name = body["owner_name"].as_str().unwrap_or("");
+        let want_opt = body["option"].as_str().unwrap_or("");
+        let groups = self.tab_groups_in(target, menu, tab, "", false);
+        let Some((gname, false, rows)) = groups.into_iter().find(|(n, f, _)| !*f && n == group) else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let Some(own) = self.find_owner_in(&rows, owner_key, owner_name).cloned() else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let drill = self.drill_pages_in(target, menu, &own);
+        if drill.is_empty() {
+            return self.web_entry_groups(target, menu, tab);
+        }
+        let dp = drill.iter().find(|d| d.option == want_opt).unwrap_or(&drill[0]).clone();
+        let mut sub_rows = self.option_page_rows(&rows, &own, &dp.option);
+        let lines = self.option_page_lines(&sub_rows);
+        let layout = self.web_layout_json(target, &sub_rows, &lines);
+        let order = Self::web_row_order(&sub_rows, &lines);
+        sub_rows = order.into_iter().map(|i| sub_rows[i].clone()).collect();
+        let options: Vec<Value> = drill.iter().map(|d| json!({
+            "option": d.option,
+            "count": d.count,
+            "edited": d.edited,
+            "family_title": d.family_title,
+        })).collect();
+        let fams: Vec<Value> = self.group_families(&rows).into_iter().map(|(title, pp)| json!({
+            "title": title,
+            "count": pp.len(),
+            "edited": pp.iter().filter(|s| self.changed_in(target, s)).count(),
+        })).collect();
+        json!({
+            "sub_kind": "option",
+            "tab": tab,
+            "group": gname,
+            "color": css_color(tab_color(&self.schema.camera, tab)),
+            "owner_key": own.key,
+            "owner_name": own.name,
+            "option": dp.option,
+            "options": options,
+            "family_title": dp.family_title,
+            "families": fams,
+            "rows": sub_rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
+            "layout": layout,
+            "editable": self.editable(),
+            "places": self.places(),
+            "flat": self.prefs.flat_list,
+        })
+    }
+
+    /// Drill-down view for a side-by-side family comparison table launched from inside its hosting group.
+    fn web_family_table(&self, target: usize, menu: Option<&str>, body: &Value) -> Value {
+        let Some(tab) = body["tab"].as_str() else { return json!({ "groups": [] }) };
+        let group = body["group"].as_str().unwrap_or("");
+        let want_title = body["title"].as_str().unwrap_or("");
+        let groups = self.tab_groups_in(target, menu, tab, "", false);
+        let Some((gname, false, rows)) = groups.into_iter().find(|(n, f, _)| !*f && n == group) else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let fams = self.group_families(&rows);
+        let Some((title, pp)) = fams.iter().find(|(t, _)| t == want_title).or_else(|| fams.first()).cloned() else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let fams_meta: Vec<Value> = fams.iter().map(|(t, items)| json!({
+            "title": t,
+            "count": items.len(),
+            "edited": items.iter().filter(|s| self.changed_in(target, s)).count(),
+        })).collect();
+        json!({
+            "sub_kind": "table",
+            "tab": tab,
+            "group": gname,
+            "color": css_color(tab_color(&self.schema.camera, tab)),
+            "title": title,
+            "families": fams_meta,
+            "family": self.web_family(target, menu, &title, &pp),
+            "editable": self.editable(),
+            "places": self.places(),
+            "flat": self.prefs.flat_list,
+        })
     }
 
     /// The page's search where the definition lists the camera's menus: the live settings that match `q` (lower case)
@@ -1268,54 +1786,14 @@ impl App {
             }
         }
         let camera = self.camera_layout();
-        let at = self.menu_at();
         // as on the camera, a tab's groups in the camera's order, as the window's (`menu_rows::group_key`)
         let mut groups: Vec<_> = groups.into_iter().collect();
         if camera {
             groups.sort_by_cached_key(|((t, order, name), rows)| (*t, menu_rows::group_key(*order, name, rows.iter().map(|r| &r[0]))));
         }
-        let groups: Vec<Value> = groups.into_iter().map(|((_, _, name), mut rows)| {
+        let groups: Vec<Value> = groups.into_iter().map(|((_, _, name), rows)| {
             let tab = tab_of.get(&name).cloned().unwrap_or_default();
-            // as on the camera: a tab's rows in the camera's order, laid out as the window lays them out (`layout`:
-            // the camera's rows that are headings, each setting's depth, the settings it does not place last); a
-            // search's in the camera's order, as the window's search lists them
-            let mut layout = None;
-            if camera && q.is_empty() {
-                let lines = self.view_lines(&rows);
-                if lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })) {
-                    layout = Some(lines.iter().map(|l| match l {
-                        Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
-                        Line::Row { index, depth } => json!({ "key": rows[*index][0].key, "depth": depth }),
-                        Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
-                        Line::Screen { index, depth } => Self::web_screen_line(&rows, *index, *depth),
-                        Line::More => json!({ "more": menu_rows::MORE }),
-                        // a camera menu row the file does not hold: static text on the page, nothing to open
-                        Line::NoRecord { label, depth, at } => json!({ "no_record": label, "depth": depth, "at": at }),
-                    }).collect::<Vec<_>>());
-                }
-                let order = Self::web_row_order(&rows, &lines);
-                rows = order.into_iter().map(|i| rows[i].clone()).collect();
-            } else if camera {
-                rows.sort_by_key(|r| at(&r[0]));
-            }
-            let mut g = json!({ "name": name, "color": css_color(tab_color(&self.schema.camera, &tab)), "tab": tab,
-                "rows": rows.iter().map(|r| self.web_row(target, r)).collect::<Vec<_>>() });
-            if let Some(layout) = layout {
-                g["layout"] = json!(layout);
-            }
-            // a group that is only the page an option opens, marked with that option, as the window's group column
-            // marks it (`page_group_option`)
-            if camera && q.is_empty() {
-                if let Some(o) = Self::page_group_option(&rows) {
-                    g["page"] = json!(o);
-                }
-            }
-            // the sub-choices are no rows here, only beside their owner's options: the page counts them in the group's
-            // number, as the window counts its settings
-            if camera && q.is_empty() {
-                g["beside"] = json!(true);
-            }
-            g
+            self.web_normal_group(target, None, &name, rows, &tab, camera, q.is_empty())
         }).collect();
         let groups: Vec<Value> = families.into_iter().chain(groups).collect();
         // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
@@ -1365,12 +1843,34 @@ impl App {
         let mut out = serde_json::Map::new();
         out.insert("open_tab".into(), json!(tab));
         out.insert("open_group".into(), json!(group));
-        if let Some(m) = menu {
-            let shown = self.listed_record(s, target, &m).key;
-            if shown != s.key {
-                out.insert("open_key".into(), json!(shown));
+        let mut shown = s.clone();
+        if let Some(m) = &menu {
+            shown = self.listed_record(s, target, m);
+            if shown.key != s.key {
+                out.insert("open_key".into(), json!(shown.key));
             }
             out.insert("open_menu".into(), json!(m));
+        }
+        if self.camera_layout() && self.is_family(&shown) {
+            if let (true, Some(opt), Some(own)) = (
+                shown.placed(),
+                shown.under_option.as_deref(),
+                self.owner_of_family_setting(target, menu.as_deref(), &shown),
+            ) {
+                out.insert("open_sub".into(), json!({
+                    "kind": "option",
+                    "group": group,
+                    "owner_key": own.key,
+                    "owner_name": own.name,
+                    "option": opt,
+                }));
+            } else if let Some(title) = self.family_title_of(&shown) {
+                out.insert("open_sub".into(), json!({
+                    "kind": "table",
+                    "group": group,
+                    "family_title": title,
+                }));
+            }
         }
         out
     }
@@ -1402,7 +1902,7 @@ impl App {
     /// Whether set `target` holds `s` as `settings_in` lists it (the memory sets their settings, the live settings the
     /// global ones; Expert mode's own settings in Expert mode only).
     fn web_kept(&self, target: usize, s: &Setting) -> bool {
-        (if target != 0 { s.in_sets } else { s.area == "global" }) && (self.prefs.expert || !Self::expert_only(s))
+        (if target != 0 { s.in_sets } else { s.area == "global" }) && (self.expert_hidden_settings() || !Self::expert_only(s))
     }
 
     /// `web_linked` in the camera's menu `menu` (None: as before menus): the records of the row that menu shows for
@@ -1441,11 +1941,12 @@ impl App {
             _ => return None,
         };
         let section = usize::try_from(v.get(1)?.as_u64()?).ok()?;
-        (self.set_for(src).is_some() && self.shown_sections().contains(&section)).then_some(Col { src, section })
+        (self.set_for(src).is_some() && self.shown_sections_for(src).contains(&section)).then_some(Col { src, section })
     }
 
     /// One setting as the page draws it: its value, how it may be changed, and what stands in the way (`web_row_in`, its
     /// links in the menu set `target` opens on).
+    #[cfg(test)]
     pub(crate) fn web_row(&self, target: usize, linked: &[Setting]) -> Value {
         self.web_row_in(target, None, linked)
     }
@@ -1482,22 +1983,34 @@ impl App {
             row["put_back_why"] = json!(Self::put_back_hover(&words));
             row["put_back"] = json!(words);
         }
-        // a value the camera keeps in more than one record: what changing it changes, or that the file is out of step
-        // there, in the window's words (`copy_note`), with its hover
-        if let Some((note, hover)) = linked.iter().find_map(|l| self.copy_note(l, target)) {
-            row["copy_note"] = json!(note);
-            row["copy_note_why"] = json!(hover);
+        // a value the camera keeps in more than one record: compact summary badge + full note + optional share toggle
+        if let Some(badge) = linked.iter().find_map(|l| self.copy_badge(l, target)) {
+            row["copy_note"] = json!(badge.full);
+            row["copy_note_why"] = json!(badge.hover);
+            row["copy_badge"] = json!({ "kind": badge.kind.as_str(), "short": badge.short });
+        }
+        if let Some(sw) = linked.iter().find_map(|l| self.share_switch_of(l, target)) {
+            row["share_switch"] = json!({
+                "key": sw.key,
+                "name": sw.name,
+                "separate": sw.separate,
+                "separate_val": sw.separate_val,
+                "shared_val": sw.shared_val,
+                "now_label": sw.now_label,
+                "next_label": sw.next_label,
+                "editable": sw.editable,
+            });
         }
         // a number with no name yet: why, for the value's hover and the row's details (`unnamed_why`)
         if let Some(why) = self.unnamed_why(s, cur) {
             row["unnamed"] = json!(why);
         }
         // the note is the mapping team's words, sent in Expert mode only
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             row["note"] = json!(s.note);
         }
         // a setting whose proofs disagree, in Expert mode, in place of the proof line
-        if self.prefs.expert && s.disputed {
+        if self.expert_tech_details() && s.disputed {
             row["disputed"] = json!(DISPUTED);
         }
         // the line saying whether it was proved on the camera, unless Settings turns it off
@@ -1534,7 +2047,7 @@ impl App {
             let can_edit = editable && s.scalar && cur.is_some() && shapes;
             row["editable"] = json!(can_edit);
             row["value"] = json!(cur);
-            if let (Some((lo, hi)), Some(_)) = (s.range, cur) {
+            if let (Some((lo, hi)), Some(_)) = (self.edit_range(s), cur) {
                 row["kind"] = json!("range");
                 row["lo"] = json!(lo);
                 row["hi"] = json!(hi);
@@ -1628,10 +2141,13 @@ impl App {
         // its camera group, in the menu that laid it out (`web_camera_group`)
         let in_menu = s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some());
         if menu_rows::is_own(s) {
-            // every choice beside its options (`menu_rows::sub_choices`), each a row of its own to change it with; the
-            // page shows the chosen option's ("now"), and any other edited or opened from elsewhere, as the window
+            // every choice beside its options (`menu_rows::sub_choices`), each a row of its own to change it with; in
+            // the camera layout, family choices drill down cleanly via `pages` instead of stacked inline boxes
             let group = self.web_camera_group(target, s);
-            let subs = menu_rows::sub_choices(s, group.iter());
+            let subs: Vec<_> = menu_rows::sub_choices(s, group.iter())
+                .into_iter()
+                .filter(|(sub, _)| !self.camera_layout() || !self.is_family(sub))
+                .collect();
             if !subs.is_empty() {
                 let mut options: Vec<&str> = subs.iter().map(|(_, o)| o.as_str()).collect();
                 options.dedup();
@@ -1639,9 +2155,7 @@ impl App {
                     let mut r = self.web_row_in(target, now, &self.web_linked_in(target, in_menu, &sub.key)?);
                     r["option"] = json!(o);
                     // a family's setting (a look's parameter) is counted in its family's table, not again beside
-                    // its row, in the flat list alone: as on the camera its parameters are rows of the group of the
-                    // row that offers them, so that group counts them - twice over with Expert mode's table, as the
-                    // window's rail counts them twice over too
+                    // its row, in the flat list alone
                     if !self.camera_layout() && self.is_family(sub) {
                         r["family"] = json!(true);
                     }
@@ -1653,21 +2167,42 @@ impl App {
                 let edited = rows.iter().filter(|r| r["changed"] == json!(true)).count();
                 row["subs"] = json!({ "options": options, "now": cur.and_then(|v| s.label_for(v)), "rows": rows, "edited": edited });
             }
-            // the options that open a whole page of rows (`menu_rows::pages`), each with where its page is shown and
-            // the link's words, as the window's option list has them
-            // the link's words, as the window's option list has them; in a menu, the pages that menu lists
-            let page = |p: menu_rows::Page, on: &Setting| self.with_place(json!({ "option": p.option, "count": p.count, "key": p.key,
-                "words": App::page_link_words(&p.option, self.camera_layout()) }), on, target, now);
-            let pages: Vec<Value> = match in_menu {
-                Some(m) => {
-                    let listed = self.listed(m, &self.bind_for(target));
-                    let among = || listed.rows.iter().filter(|o| self.web_kept(target, o));
-                    menu_rows::pages(s, among()).into_iter().filter_map(|p| { let on = among().find(|o| o.key == p.key)?; Some(page(p, on)) }).collect()
+            // In camera layout, family options (both `on_page` profiles and `beside` looks) drill down uniformly.
+            let drill = if self.camera_layout() { self.drill_pages_in(target, in_menu, s) } else { Vec::new() };
+            let pages: Vec<Value> = if !drill.is_empty() {
+                let all_in: Vec<Setting> = match in_menu {
+                    Some(m) => self.settings_in_menu(target, m, None),
+                    None => self.settings_in(target, None).cloned().collect(),
+                };
+                drill.into_iter().map(|dp| {
+                    let on = all_in.iter().find(|o| o.key == dp.first_key).unwrap_or(s);
+                    self.with_place(json!({
+                        "option": dp.option,
+                        "count": dp.count,
+                        "edited": dp.edited,
+                        "key": dp.first_key,
+                        "owner_key": s.key,
+                        "owner_name": s.name,
+                        "group": menu_rows::camera_group(s),
+                        "family_title": dp.family_title,
+                        "drill": true,
+                        "words": format!("Edit {} parameters ›", dp.option),
+                    }), on, target, now)
+                }).collect()
+            } else {
+                let page = |p: menu_rows::Page, on: &Setting| self.with_place(json!({ "option": p.option, "count": p.count, "key": p.key,
+                    "words": App::page_link_words(&p.option, self.camera_layout()) }), on, target, now);
+                match in_menu {
+                    Some(m) => {
+                        let listed = self.listed(m, &self.bind_for(target));
+                        let among = || listed.rows.iter().filter(|o| self.web_kept(target, o));
+                        menu_rows::pages(s, among()).into_iter().filter_map(|p| { let on = among().find(|o| o.key == p.key)?; Some(page(p, on)) }).collect()
+                    }
+                    None => menu_rows::pages(s, self.settings_in(target, None)).into_iter().filter_map(|p| {
+                        let on = self.settings_in(target, None).find(|o| o.key == p.key)?;
+                        Some(page(p, on))
+                    }).collect(),
                 }
-                None => menu_rows::pages(s, self.settings_in(target, None)).into_iter().filter_map(|p| {
-                    let on = self.settings_in(target, None).find(|o| o.key == p.key)?;
-                    Some(page(p, on))
-                }).collect(),
             };
             if !pages.is_empty() {
                 row["pages"] = json!(pages);
@@ -1677,11 +2212,24 @@ impl App {
             // shows it (a search lists it as a row, with a link there)
             let group = self.web_camera_group(target, s);
             if let Some(own) = menu_rows::beside_owner(group.iter(), s) {
-                // where its owner's row is (a family's setting is listed in its table, not there)
-                row["beside"] = self.with_place(json!({ "owner": own.key, "name": own.name, "option": s.under_option, "tab": s.tab, "group": s.group }), own, target, now);
+                let mut beside = self.with_place(json!({ "owner": own.key, "name": own.name, "option": s.under_option, "tab": s.tab, "group": s.group }), own, target, now);
+                if self.is_family(s) {
+                    if let Some(opt) = &s.under_option {
+                        if let Some(o) = beside.as_object_mut() {
+                            o.insert("open_sub".into(), json!({
+                                "kind": "option",
+                                "group": menu_rows::camera_group(s),
+                                "owner_key": own.key,
+                                "owner_name": own.name,
+                                "option": opt,
+                            }));
+                        }
+                    }
+                }
+                row["beside"] = beside;
             }
         }
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             row["record"] = json!(format!("record 0x{:04x}", s.id));
         }
         if self.shows_record_ids() {
@@ -1690,14 +2238,19 @@ impl App {
         // the values its menus never offer, and a factory value the camera writes itself, in the window's words and hovers
         row["not_offered"] = json!(self.not_offered_lines(s).into_iter().map(|(text, title)| json!({ "text": text, "title": title })).collect::<Vec<_>>());
         row["display_rule"] = json!(s.display_rule);
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
             row["records"] = json!(format!("{} {} ({}){}", if linked.len() > 1 { "Records" } else { "Record" }, ids.join(", "), s.area,
                 if linked.len() > 1 { " · changing this updates all linked records together" } else { "" }));
         }
         row["record_hex"] = json!(format!("0x{:04x}", s.id));
-        if self.show_raw && s.text.is_none() {
-            if let Some(v) = cur {
+        if self.show_raw {
+            if s.text.is_some() {
+                if let Some(rec) = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)) {
+                    let bytes: Vec<String> = rec.value.iter().map(|b| format!("{b:02x}")).collect();
+                    row["raw"] = json!(bytes.join(" "));
+                }
+            } else if let Some(v) = cur {
                 row["raw"] = json!(v);
             }
         }
@@ -1716,8 +2269,11 @@ impl App {
                 }
             }
         }
-        if let Some(t) = s.text.as_ref().and(self.compare.as_ref()).and_then(|(_, c)| c.sections.get(target)?.get(s.id)?.text()) {
+        if let Some(t) = s.text.as_ref().and(self.compare.as_ref()).and_then(|d| d.edited.sections.get(target)?.get(s.id)?.text()) {
             row["compare_text"] = json!(t);
+        }
+        if s.group == "Shooting Mode" && crate::pages::menu_view::is_shooting_mode_internal(s, target) {
+            row["internal"] = json!(true);
         }
         row
     }
@@ -1744,10 +2300,10 @@ impl App {
         if !self.editable() {
             return refuse(self, 409, &self.view_only_why(true));
         }
-        // from the compare: the cell's column, which must be the set changed in file A; file B and the base only compare
+        // from the compare: the cell's column, which must match the target set of file A or file B; Base is read-only
         if let Some(c) = body.get("col").filter(|c| !c.is_null()) {
             match self.col_from_json(c) {
-                Some(col) if !col.editable() => return refuse(self, 409, "Only the open file, A, takes values: file B and the base file are compared, never changed."),
+                Some(col) if !col.editable() => return refuse(self, 409, "The base file is read-only and never changed."),
                 Some(col) if col.section == target => {}
                 _ => return refuse(self, 400, "This file has no such column."),
             }
@@ -1791,7 +2347,7 @@ impl App {
                     return refuse(self, 400, &format!("Not changed: {why} Choose one of the values offered."));
                 }
             }
-            let ok = match s.range {
+            let ok = match self.edit_range(s) {
                 Some((lo, hi)) => (lo..=hi).contains(&v) && (v - lo) % s.step.unwrap_or(1).max(1) == 0,
                 None => self.offered_values(s, target).iter().any(|(o, _)| *o == v) || Some(v) == cur,
             };
@@ -1887,8 +2443,10 @@ impl App {
                 !once || (!drawn.contains(&first) && { drawn.push(first); true })
             }).map(|l| self.web_row_in(target, menu, &l)))
             .collect();
-        let edits = self.doc.as_ref().map_or(0, |d| d.changes().len());
-        WebReply::json(json!({ "row": row, "rows": rows, "rev": self.web_rev(), "edits": edits,
+        let (na, nb) = self.true_docs();
+        let edits = na.map_or(0, |d| d.changes().len());
+        let edits_b = nb.map_or(0, |d| d.changes().len());
+        WebReply::json(json!({ "row": row, "rows": rows, "rev": self.web_rev(), "edits": edits, "edits_b": edits_b, "total_edits": edits + edits_b,
             "can_undo": !self.undo.is_empty(), "can_redo": !self.redo.is_empty(), "message": message }))
     }
 
@@ -1973,7 +2531,7 @@ impl App {
         });
         let path = claimed.as_ref().map(|f| f.join(&name)).unwrap_or_default();
         claimed.and_then(|_| write_atomic(&path, &r.body)).map_err(|e| {
-            let details = details(self.prefs.expert, &e);
+            let details = details(self.expert_tech_details(), &e);
             WebReply::error(500, &format!("The file could not be kept on the editor's computer: {}{details}", io_words(&e, true)))
         })?;
         self.prune_uploads(&dir, &path);
@@ -1986,7 +2544,9 @@ impl App {
     fn prune_uploads(&self, dir: &Path, new: &Path) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let open: Vec<&Path> = self.doc.iter().map(|d| d.path.as_path())
-            .chain(self.compare.iter().chain(self.base.iter()).map(|(p, _)| p.as_path())).chain(std::iter::once(new)).collect();
+            .chain(self.compare.iter().map(|d| d.path.as_path()))
+            .chain(self.base.iter().map(|(p, _)| p.as_path()))
+            .chain(std::iter::once(new)).collect();
         let mut kept: Vec<(std::time::SystemTime, PathBuf)> = rd.flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_file() || t.is_dir()))
             .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
@@ -2017,8 +2577,7 @@ impl App {
     fn web_cols(&self, body: &Value) -> Result<Vec<Col>, WebReply> {
         match body.get("cols") {
             None | Some(Value::Null) => {
-                let shown = self.shown_sections();
-                Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && shown.contains(&c.section)).collect())
+                Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && self.shown_sections_for(c.src).contains(&c.section)).collect())
             }
             Some(Value::Array(list)) => list.iter()
                 .map(|v| self.col_from_json(v).ok_or_else(|| WebReply::error(400, "A column names a file that is not open, or a set this file does not show.")))
@@ -2028,20 +2587,46 @@ impl App {
     }
 
     /// The files of the compare as its bar shows them: A, B and the base, each with its name and
-    /// firmware badge (B and the base also with their model and save date); null when not open.
+    /// firmware badge (plus model, save date, editability, change count and write status for A and B); null when not open.
     fn web_compare_files(&self) -> Value {
-        let other = |f: &Option<(PathBuf, CamSet)>| f.as_ref().map(|(p, c)| json!({
+        let side = |src: Src, doc: Option<&Doc>| doc.map(|d| {
+            let editable = self.doc_editable(d);
+            let changes = d.changes().len();
+            let view_only = (!editable).then(|| {
+                if src == Src::A {
+                    self.view_only_why(true)
+                } else if !d.edited.checksums_ok() {
+                    "View only: this file's header checksum does not match, so the editor never changes it.".to_string()
+                } else if self.offers_edit_anyway(d) {
+                    format!("View only: firmware {} has not been checked yet. \"Edit anyway…\" next to the file name in the desktop app turns editing on.", d.edited.firmware())
+                } else {
+                    format!("View only: firmware {} cannot be edited with this definition.", d.edited.firmware())
+                }
+            });
+            json!({
+                "name": d.path.file_name().unwrap_or_default().to_string_lossy(),
+                "saved": self.stamp_words(&d.edited.timestamp()),
+                "model": d.edited.model(),
+                "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
+                "badge": self.web_badge(&d.edited, &d.signature, d.unchecked_ok),
+                "editable": editable,
+                "view_only": view_only,
+                "changes": changes,
+                "on_camera": self.edits_on_camera_for(src).then(|| Self::on_camera_words(changes)),
+                "send_blocked": self.send_blocked_for(src),
+                "edit_anyway_in_desktop": self.offers_edit_anyway(d),
+                "sample_words": (d.source == Source::Sample).then_some(SAMPLE_NOT_FOR_A_CAMERA),
+            })
+        });
+        let base = self.base.as_ref().map(|(p, c)| json!({
             "name": p.file_name().unwrap_or_default().to_string_lossy(),
             "saved": self.stamp_words(&c.timestamp()), "model": c.model(),
             "badge": self.web_badge(c, &c.layout_signature(), false),
         }));
         json!({
-            "a": self.doc.as_ref().map(|d| json!({
-                "name": d.path.file_name().unwrap_or_default().to_string_lossy(),
-                "badge": self.web_badge(&d.edited, &d.signature, d.unchecked_ok),
-            })),
-            "b": other(&self.compare),
-            "base": other(&self.base),
+            "a": side(Src::A, self.doc.as_ref()),
+            "b": side(Src::B, self.compare.as_ref()),
+            "base": base,
         })
     }
 
@@ -2070,13 +2655,14 @@ impl App {
         let sets = self.picker_sets(menu, cols);
         let cols: Vec<Value> = cols.iter().map(|c| json!({
             "src": Self::web_src(c.src), "section": c.section, "name": self.col_name(*c), "letter": c.src.letter(),
-            "short": self.schema.camera.short_name(c.section), "editable": c.editable(),
+            "short": self.schema.camera.short_name(c.section), "editable": c.editable() && self.editable_src(c.src),
         })).collect();
         let sections: Vec<Value> = sets.into_iter()
             .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
         let dial: Vec<Value> = self.dial_sets().into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
-        json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "dial": dial, "editable": self.editable(),
+        json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "dial": dial,
+            "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
             "whole_sets": self.web_whole_sets(false) })
     }
 
@@ -2108,7 +2694,7 @@ impl App {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
         let entry = if self.bar_keys(true, 0, menu, q, false).contains(entry) { entry.clone() } else { BarKey::All };
         out["entry"] = json!(Self::web_entry_key(&entry));
-        let Some(doc) = &self.doc else { return out };
+        let Some(_doc) = self.primary_doc() else { return out };
         let differs = |s: &Setting| self.row_differs(cols, s);
         // the bar of Compare and each menu's differences, the window's own functions (`compare_bar`, `menu_differences`),
         // for the page's columns
@@ -2168,11 +2754,20 @@ impl App {
             let cells: Vec<Value> = cols.iter().enumerate().map(|(i, c)| {
                 let v = self.col_value(*c, s);
                 let st = info.stored[i];
-                let mut text = if !st { "—".to_string() } else if s.text.is_some() { self.col_text(*c, s).unwrap_or_default() } else { Self::describe(s, v) };
-                if let Some(v) = v.filter(|_| raw) {
+                let frac = self.combined_fraction(s);
+                let mut text = if !st {
+                    "—".to_string()
+                } else if let Some((n, d, _)) = &frac {
+                    Self::format_fraction(self.col_value(*c, n), self.col_value(*c, d))
+                } else if s.text.is_some() {
+                    self.col_text(*c, s).unwrap_or_default()
+                } else {
+                    Self::describe(s, v)
+                };
+                if let Some(v) = v.filter(|_| raw && s.text.is_none() && frac.is_none()) {
                     text = format!("{}  [{v}]", Self::describe(s, Some(v)));
                 }
-                let edited = c.editable() && st && doc.original_value(c.section, s.slot()) != v;
+                let edited = info.edited[i];
                 let differs_here = info.differs_at(i);
                 if edited {
                     mark = "edited";
@@ -2187,9 +2782,9 @@ impl App {
                 if edited {
                     cell["was"] = json!(self.col_was(*c, s));
                 }
-                // what puts it back where the camera keeps it, where the plain Revert does not serve (`put_back_choice`)
-                if c.editable() && st {
-                    if let Some((words, _)) = self.put_back_choice(linked, c.section) {
+                // what puts it back where the camera keeps it, where the plain Revert does not serve (`put_back_choice_for`)
+                if c.editable() && self.editable_src(c.src) && st {
+                    if let Some((words, _)) = self.put_back_choice_for(linked, *c) {
                         cell["put_back"] = json!(words);
                     }
                 }
@@ -2197,15 +2792,15 @@ impl App {
                 if text.chars().count() > 30 {
                     cell["text_full"] = json!(text);
                 }
-                // a number with no name yet says why on hover (`unnamed_why`), a value of file A that is view only
+                // a number with no name yet says why on hover (`unnamed_why`), a value of file A or B that is view only
                 // outside Expert mode why it takes none (`locked_why`), and one the camera keeps in more than one record
                 // what changing it changes (`copy_note`), as the window's cell
-                let file_a = st && c.editable();
+                let editable_side = st && c.editable();
                 let why: Vec<String> = self.unnamed_why(s, v).filter(|_| st).into_iter()
-                    .chain(self.locked_why(s, c.section).filter(|_| file_a).map(|(w, _)| w))
-                    .chain(self.compare_why(s).filter(|_| file_a))
-                    .chain(self.fraction_words(s).filter(|_| file_a))
-                    .chain(self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| file_a).map(|(w, _)| w)).collect();
+                    .chain(self.locked_why(s, c.section).filter(|_| editable_side).map(|(w, _)| w))
+                    .chain(self.compare_why(s).filter(|_| editable_side))
+                    .chain(self.fraction_words(s).filter(|_| editable_side))
+                    .chain(self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| st && c.src == Src::A).map(|(w, _)| w)).collect();
                 if !why.is_empty() {
                     cell["why"] = json!(why.join("\n\n"));
                 }
@@ -2220,12 +2815,13 @@ impl App {
             }).collect();
             let d = differs(s);
             diffs += usize::from(d);
-            // the sets of file A where the setting is view only outside Expert mode (`locked_why`): no copy goes there,
+            // the sets where the setting is view only outside Expert mode (`locked_why`): no copy goes there,
             // as the window's right-click menu offers none (`copy_targets`)
-            let locked: Vec<usize> = (0..self.n_sections()).filter(|&si| self.locked(s, si) || self.compare_why(s).is_some()).collect();
+            let max_sec = self.primary_doc().map_or(1, |doc| doc.edited.sections.len().max(1));
+            let locked: Vec<usize> = (0..max_sec).filter(|&si| self.locked(s, si) || self.compare_why(s).is_some()).collect();
             // its name opens it in Edit in the first column of file A that keeps it (the page's `cmpOpenInEdit`), where
             // the window's Open in Edit lands from this menu (`compare_place`)
-            let into = cols.iter().find(|c| c.editable() && kept_in(s, c.section)).map_or(0, |c| c.section);
+            let into = cols.iter().find(|c| c.src == Src::A && kept_in(s, c.section)).map_or(0, |c| c.section);
             let mut row = json!({
                 "tab": t, "group": g, "color": css_color(tab_color(&self.schema.camera, t)),
                 "key": s.key, "name": self.compare_title(&(t.clone(), g.clone(), linked.clone())), "record": format!("0x{:04x}", s.id), "in_sets": s.in_sets, "live": kept_in(s, 0), "locked": locked,
@@ -2247,6 +2843,159 @@ impl App {
         out["diffs"] = json!(diffs);
         out["counts"] = json!(counts);
         out["rows"] = json!(list);
+        out
+    }
+
+    /// JSON payload for the side-by-side Live Modes compare session (`session: "live_modes"`).
+    fn web_compare_live_modes(
+        &self,
+        src: Src,
+        mode_cols: &[String],
+        slot: Option<usize>,
+        q: &str,
+        entry: &BarKey,
+        (only_diff, include_only, keep): (bool, bool, Option<&str>),
+        raw: bool,
+    ) -> Value {
+        let all_modes: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
+        let set_options = self.mode_set_options(src);
+        let editable = src != Src::Base && self.editable_src(src);
+        let mode_secs: Vec<Option<usize>> = mode_cols.iter().map(|m| self.mode_section_for(src, m, slot)).collect();
+        let col_name = |m: &str, sec_opt: Option<usize>| match sec_opt {
+            Some(sec) if slot.is_some() => format!("{m} · {}", self.schema.camera.short_name(sec)),
+            _ => m.to_string(),
+        };
+        let entries: Vec<Value> = self.live_mode_bar(src, mode_cols, q, slot).into_iter().map(|e| json!({
+            "key": Self::web_entry_key(&e.key),
+            "name": e.label,
+            "color": e.color.map(css_color),
+            "count": e.count,
+            "differ": e.badge,
+            "title": e.hover,
+        })).collect();
+        let mut out = json!({
+            "session": "live_modes",
+            "src": Self::web_src(src),
+            "slot": slot,
+            "set_options": set_options.iter().map(|(o, l)| json!([o, l])).collect::<Vec<_>>(),
+            "editable": editable,
+            "files": self.web_compare_files(),
+            "all_modes": all_modes,
+            "cols": [],
+            "entries": entries,
+            "entry": Self::web_entry_key(entry),
+            "total": 0,
+            "shown": 0,
+            "diffs": 0,
+            "mode_only_count": 0,
+            "counts": [],
+            "rows": [],
+        });
+        if mode_cols.len() < 2 || self.set_for(src).is_none() {
+            out["cols"] = json!(mode_cols.iter().enumerate().map(|(ci, m)| json!({
+                "mode": m, "name": col_name(m, mode_secs[ci]), "section": mode_secs[ci], "editable": editable,
+            })).collect::<Vec<_>>());
+            return out;
+        }
+        let rows = self.live_mode_union_rows(entry, q, mode_cols, slot);
+        let evals: Vec<LiveModeRow> = rows.iter().map(|r| self.eval_live_mode_row(src, mode_cols, r, slot, raw)).collect();
+        let mode_only_count = evals.iter().filter(|e| e.mode_only && !e.differs).count();
+        let counts: Vec<usize> = (0..mode_cols.len()).map(|ci| evals.iter().filter(|e| e.cells[ci].differs).count()).collect();
+        let kept = |ev: &LiveModeRow| keep == Some(ev.linked[0].key.as_str());
+        let shown: Vec<(&Row, &LiveModeRow)> = rows.iter().zip(&evals)
+            .filter(|(_, ev)| !only_diff || ev.differs || (include_only && ev.mode_only) || kept(ev))
+            .collect();
+        let mut diffs = 0;
+        let json_rows: Vec<Value> = shown.iter().map(|(_, ev)| {
+            if ev.differs {
+                diffs += 1;
+            }
+            let first_cell = ev.cells.iter().find(|c| c.present);
+            let first_rec = first_cell.map(|c| &c.record).unwrap_or(&ev.linked[0]);
+            let first_sec = first_cell.map(|c| c.section).unwrap_or(0);
+            let first_mode = ev.cells.iter().zip(mode_cols).find(|(c, _)| c.present).map(|(_, m)| m.as_str());
+            let mark = match ev.mark {
+                RowMark::Edited => "edited",
+                RowMark::Conflict => "conflict",
+                RowMark::Differs => "differs",
+                RowMark::Same => "same",
+            };
+            let cells: Vec<Value> = ev.cells.iter().enumerate().map(|(ci, cell)| {
+                let cell_col = Col { src, section: cell.section };
+                let mut cjson = json!({
+                    "present": cell.present,
+                    "section": cell.section,
+                    "key": cell.record.key,
+                    "text": cell.text,
+                    "differs": ci > 0 && cell.differs,
+                    "edited": cell.edited,
+                    "editable": cell.editable,
+                    "shared_with": cell.shared_with,
+                    "lock": cell.present && (self.locked(&cell.record, cell.section) || self.compare_why(&cell.record).is_some()),
+                });
+                if cell.edited {
+                    cjson["was"] = json!(cell.was);
+                }
+                if cell.text.chars().count() > 30 {
+                    cjson["text_full"] = json!(cell.text);
+                }
+                if cell.present {
+                    let why: Vec<String> = self.unnamed_why(&cell.record, cell.val).into_iter()
+                        .chain(self.locked_why(&cell.record, cell.section).map(|(w, _)| w))
+                        .chain(self.compare_why(&cell.record))
+                        .chain(self.fraction_words(&cell.record))
+                        .collect();
+                    if !why.is_empty() {
+                        cjson["why"] = json!(why.join("\n\n"));
+                    }
+                    if editable {
+                        if let Some((words, _)) = self.put_back_choice_for(&cell.linked, cell_col) {
+                            cjson["put_back"] = json!(words);
+                        }
+                    }
+                }
+                cjson
+            }).collect();
+            let arrows: Vec<Value> = ev.arrows.iter().map(|&(l, r)| json!([l, r])).collect();
+            let share_switch = (src == Src::A).then(|| self.share_switch_of(first_rec, first_sec)).flatten().map(|sw| json!({
+                "key": sw.key,
+                "name": sw.name,
+                "separate": sw.separate,
+                "now_label": sw.now_label,
+                "next_label": sw.next_label,
+                "next_value": if sw.separate { sw.shared_val } else { sw.separate_val },
+                "editable": sw.editable,
+            }));
+            let mut row = json!({
+                "tab": ev.tab,
+                "group": ev.group,
+                "color": css_color(tab_color(&self.schema.camera, &ev.tab)),
+                "key": ev.linked[0].key,
+                "section": first_sec,
+                "name": ev.title,
+                "where": self.where_kept(self.def_of(first_rec)),
+                "differs": ev.differs,
+                "mode_only": ev.mode_only,
+                "mark": mark,
+                "arrows": arrows,
+                "cells": cells,
+                "first_mode": first_mode,
+                "share_switch": share_switch,
+            });
+            if let Some(o) = row.as_object_mut() {
+                o.extend(self.compare_place(first_rec, first_sec, first_mode));
+            }
+            row
+        }).collect();
+        out["cols"] = json!(mode_cols.iter().enumerate().map(|(ci, m)| json!({
+            "mode": m, "name": col_name(m, mode_secs[ci]), "section": mode_secs[ci], "editable": editable, "count": counts[ci],
+        })).collect::<Vec<_>>());
+        out["total"] = json!(evals.len());
+        out["shown"] = json!(shown.len());
+        out["diffs"] = json!(diffs);
+        out["mode_only_count"] = json!(mode_only_count);
+        out["counts"] = json!(counts);
+        out["rows"] = json!(json_rows);
         out
     }
 
@@ -2274,7 +3023,7 @@ impl App {
                     None => "—".into(),
                     Some(rec) => match setting {
                         Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
-                        Some(s) if s.scalar => if raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
+                        Some(s) if s.scalar && s.index.is_none() => if raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
                         _ => rec.display_value(),
                     },
                 }
@@ -2294,7 +3043,7 @@ impl App {
             }
             rows.push(json!({
                 "offset": format!("{off:06x}"), "id": id, "shape": format!("{}×{}", r.elem_size, r.count),
-                "setting": setting.map(|s| self.with_place(json!({ "key": s.key, "name": s.name, "tab": s.tab, "group": s.group, "note": s.note_shown(self.prefs.expert) }), s, base.section, menu)),
+                "setting": setting.map(|s| self.with_place(json!({ "key": s.key, "name": s.name, "tab": s.tab, "group": s.group, "note": s.note_shown(self.expert_tech_details()) }), s, base.section, menu)),
                 "cells": values.iter().map(|(v, d)| json!({ "text": v, "differs": d })).collect::<Vec<_>>(),
             }));
         }
@@ -2310,76 +3059,234 @@ impl App {
         self.matrix_rows_for(q.trim(), None).into_iter().filter(|r| r.2[0].in_sets).collect()
     }
 
-    /// The Memories page as the window's (`memories_view`): the mode-dial memories beside the live
-    /// settings, with the buttons that recall or register a whole memory and their hover texts in
-    /// the camera's words. With `all` (the editor's "all memory columns" preference when the page
-    /// does not say) the file's other memory sets (Movie, S&Q, …) are columns too; recall and
-    /// register stay with the dial's memories, as in the window. With `only_diff` (the window's "Only rows that differ
-    /// from Live" when the page does not say) only the rows where a shown memory differs from the live settings.
-    fn web_memories(&self, q: &str, all: Option<bool>, only_diff: Option<bool>) -> Value {
+    /// The Memories page as the window's (`memories_view`): mode-dial memories, other shooting-mode memory banks,
+    /// side-by-side mode comparison, slot summary strip, category filter tabs, and click-to-edit per cell.
+    /// When optional parameters (`bank`, `slot`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
+    fn web_memories(&self, q: &str, all: Option<bool>, only_diff: Option<bool>, bank: Option<&str>, slot: Option<usize>, tab_filter: Option<&str>, keep: Option<&str>) -> Value {
         let cam = &self.schema.camera;
         let dial = self.dial_sets();
         let others: Vec<usize> = (1..self.n_sections()).filter(|s| !dial.contains(s)).collect();
-        let all = all.unwrap_or(self.prefs.all_memory_cols) && !others.is_empty();
-        let shown: Vec<usize> = dial.iter().chain(others.iter().filter(|_| all)).copied().collect();
-        let named = |list: &[usize]| list.iter().map(|&m| json!([m, cam.target_name(m)])).collect::<Vec<_>>();
+        let banks_list = self.memory_bank_list();
         let dial_hint = cam.text.memory_dial_hint.clone().filter(|t| !t.is_empty());
         let register_menu = cam.text.memory_register_menu.clone().filter(|t| !t.is_empty());
         let only_diff = only_diff.unwrap_or(self.prefs.memories_only_diff);
-        // the window's buttons and hover texts (`recall_words`, `register_words`), word for word: they copy every
-        // setting the memories keep, whatever the search shows
+        let editable = self.editable();
+        let named = |list: &[usize]| list.iter().map(|&m| json!([m, cam.target_name(m)])).collect::<Vec<_>>();
+
+        let mut is_compare = false;
+        let mut active_bank = "dial".to_string();
+        let mut all_flag = false;
+        let mut shown: Vec<usize> = Vec::new();
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut summary_baselines: Vec<usize> = Vec::new();
+        let mut mode_hint: Option<&str> = None;
+        let mut cmp_meta: Option<Value> = None;
+
+        if let Some(rest) = bank.and_then(|b| b.strip_prefix("compare:")).filter(|_| banks_list.len() >= 2) {
+            let mut it = rest.splitn(2, ':');
+            let l_want = it.next().unwrap_or("");
+            let r_want = it.next().unwrap_or("");
+            let left_b = banks_list.iter().find(|b| b.0 == l_want).unwrap_or(&banks_list[0]);
+            let right_b = banks_list.iter().find(|b| b.0 == r_want).unwrap_or(&banks_list[1]);
+            let n_pairs = left_b.1.len().min(right_b.1.len());
+            let slot_idx = slot.filter(|&i| i < n_pairs);
+            let idxs: Vec<usize> = match slot_idx { Some(i) => vec![i], None => (0..n_pairs).collect() };
+            for i in idxs {
+                let (lm, rm) = (left_b.1[i], right_b.1[i]);
+                shown.push(lm);
+                shown.push(rm);
+                summary_baselines.push(rm);
+                summary_baselines.push(lm);
+                pairs.push((lm, rm));
+            }
+            is_compare = true;
+            active_bank = format!("compare:{}:{}", left_b.0, right_b.0);
+            let slots: Vec<Value> = (0..n_pairs).map(|i| json!([i, format!("Slot {}", i + 1)])).collect();
+            let mode_names: Vec<&str> = banks_list.iter().map(|b| b.0.as_str()).collect();
+            cmp_meta = Some(json!({ "left": left_b.0, "right": right_b.0, "modes": mode_names, "slot": slot_idx, "slots": slots }));
+        } else if let Some(m_name) = bank.and_then(|b| b.strip_prefix("mode:")) {
+            if let Some(b) = banks_list.iter().find(|b| b.0 == m_name) {
+                active_bank = format!("mode:{}", b.0);
+                shown = b.1.clone();
+                summary_baselines = vec![0; shown.len()];
+                pairs = shown.iter().map(|&m| (0, m)).collect();
+                mode_hint = Some(b.0.as_str());
+            }
+        }
+        if !is_compare && shown.is_empty() {
+            all_flag = all.unwrap_or(self.prefs.all_memory_cols) && !others.is_empty();
+            shown = dial.iter().chain(others.iter().filter(|_| all_flag)).copied().collect();
+            summary_baselines = vec![0; shown.len()];
+            pairs = shown.iter().map(|&m| (0, m)).collect();
+            mode_hint = shown.first().and_then(|&s| cam.memory_mode(s));
+        }
+
+        let bank_choices: Vec<Value> = banks_list.iter().map(|(m, secs, is_dial)| {
+            let id = if *is_dial { "dial".to_string() } else { format!("mode:{m}") };
+            let lbl = if secs.len() > 1 { format!("{m} (M1–M{})", secs.len()) } else { m.clone() };
+            json!({ "id": id, "mode": m, "label": lbl, "active": !is_compare && active_bank == id, "is_dial": is_dial, "sections": secs })
+        }).collect();
+
+        let kept = self.web_memory_rows(q);
+        let mut tabs: Vec<(String, usize)> = Vec::new();
+        for (tab, _, _) in &kept {
+            match tabs.iter_mut().find(|(t, _)| t == tab) {
+                Some((_, c)) => *c += 1,
+                None => tabs.push((tab.clone(), 1)),
+            }
+        }
+        let active_tab = tab_filter.filter(|t| tabs.iter().any(|(x, _)| x == t));
+        let tab_json: Vec<Value> = tabs.iter().map(|(t, c)| json!({ "name": t, "count": c, "color": css_color(tab_color(cam, t)) })).collect();
+
+        let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, mode_hint, &kept).into_iter().map(|card| {
+            json!({
+                "section": card.section,
+                "name": card.name,
+                "short": card.short,
+                "edited_count": card.edited_count,
+                "items": card.items.into_iter().map(|it| json!({
+                    "caption": it.caption, "text": it.text, "differs": it.differs, "edited": it.edited
+                })).collect::<Vec<_>>(),
+            })
+        }).collect();
+
         let buttons = self.web_whole_sets(!q.trim().is_empty());
         let live = Col::a(0);
-        let text = |c: Col, s: &Setting| if s.text.is_some() { self.col_text(c, s).unwrap_or_default() } else { Self::describe(s, self.col_value(c, s)) };
+        let cols_differ = |left_sec: usize, right_sec: usize, s: &Setting| -> bool {
+            let (l, r) = (Col::a(left_sec), Col::a(right_sec));
+            if let Some((n, d, _)) = self.combined_fraction(s) {
+                return (self.col_value(l, &n), self.col_value(l, &d)) != (self.col_value(r, &n), self.col_value(r, &d));
+            }
+            if s.text.is_some() { self.col_text(l, s) != self.col_text(r, s) } else { self.col_value(l, s) != self.col_value(r, s) }
+        };
+        let cell_stored = |c: Col, s: &Setting| -> bool {
+            if let Some((n, dn, _)) = self.combined_fraction(s) {
+                self.col_value(c, &n).is_some() && self.col_value(c, &dn).is_some()
+            } else if s.text.is_some() {
+                self.col_text(c, s).is_some()
+            } else {
+                self.col_value(c, s).is_some()
+            }
+        };
+        let edited_in = |c: Col, s: &Setting| -> bool {
+            self.doc.as_ref().is_some_and(|d| {
+                if let Some((n, dn, _)) = self.combined_fraction(s) {
+                    d.original_value(c.section, n.slot()) != self.col_value(c, &n)
+                        || d.original_value(c.section, dn.slot()) != self.col_value(c, &dn)
+                } else if s.text.is_some() {
+                    d.original.sections.get(c.section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()) != self.col_text(c, s)
+                } else {
+                    d.original_value(c.section, s.slot()) != self.col_value(c, s)
+                }
+            })
+        };
+
         let mut groups: Vec<Value> = Vec::new();
-        for (tab, group, linked) in self.web_memory_rows(q) {
-            let s = &linked[0];
-            let lv = self.col_value(live, s);
-            if only_diff && !shown.iter().any(|&m| self.memory_differs(Col::a(m), s)) {
+        for (tab, group, linked) in &kept {
+            if active_tab.is_some_and(|f| f != tab.as_str()) {
                 continue;
             }
-            // an edit is orange with a pencil, a difference from the live settings a pale fill, as in the window
-            let edited = |c: Col| self.doc.as_ref().is_some_and(|d| d.original_value(c.section, s.slot()) != self.col_value(c, s));
+            let s = &linked[0];
+            let kept_row = keep == Some(s.key.as_str());
+            if only_diff && !kept_row && !pairs.iter().any(|&(l, r_sec)| cols_differ(l, r_sec, s)) {
+                continue;
+            }
+            let lv = self.col_value(live, s);
+            let live_edited = edited_in(live, s);
+            let live_text = if cell_stored(live, s) { self.memory_cell_text(live, s) } else { "—".to_string() };
+            let mut live_obj = json!({
+                "section": 0,
+                "text": live_text,
+                "value": lv,
+                "stored": cell_stored(live, s),
+                "edited": live_edited,
+                "editable": editable && self.cell_editable(live, linked),
+                "why": self.unnamed_why(s, lv),
+                "copies": self.copy_note(s, 0).map(|(w, _)| w),
+            });
+            if live_edited { live_obj["was"] = json!(self.col_was(live, s)); }
+            if live_text.chars().count() > 30 { live_obj["text_full"] = json!(live_text); }
+
             let cells: Vec<Value> = shown.iter().map(|&m| {
-                let v = self.col_value(Col::a(m), s);
-                json!({ "section": m, "text": text(Col::a(m), s), "value": v, "differs": self.memory_differs(Col::a(m), s), "edited": edited(Col::a(m)),
+                let c = Col::a(m);
+                let v = self.col_value(c, s);
+                let stored = cell_stored(c, s);
+                let is_ed = edited_in(c, s);
+                let txt = if stored { self.memory_cell_text(c, s) } else { "—".to_string() };
+                let differs = if is_compare {
+                    pairs.iter().any(|&(l, r_sec)| (m == l || m == r_sec) && cols_differ(l, r_sec, s))
+                } else {
+                    self.memory_differs(c, s)
+                };
+                let mut cell = json!({
+                    "section": m, "text": txt, "value": v, "stored": stored, "differs": differs, "edited": is_ed,
+                    "editable": editable && self.cell_editable(c, linked),
                     "why": self.unnamed_why(s, v),
-                    // a value the camera keeps in more than one record: what a copy into this memory changes (`copy_note`)
                     "copies": self.copy_note(s, m).map(|(w, _)| w),
-                    // whether the live settings, and this memory, take a value of it: not where it is view only outside
-                    // Expert mode (`locked_why`), as the window's arrows
                     "takes": [!self.locked(s, 0), !self.locked(s, m)],
                     "into_live": Self::arrow_words(&cam.target_name(m), &cam.target_name(0)),
-                    "from_live": Self::arrow_words(&cam.target_name(0), &cam.target_name(m)) })
+                    "from_live": Self::arrow_words(&cam.target_name(0), &cam.target_name(m)),
+                });
+                if is_ed { cell["was"] = json!(self.col_was(c, s)); }
+                if txt.chars().count() > 30 { cell["text_full"] = json!(txt); }
+                cell
             }).collect();
-            let row = json!({
-                "key": s.key, "name": self.setting_title(s),
+
+            let mut row = json!({
+                "key": s.key,
+                "name": self.setting_title(s),
+                "in_sets": s.in_sets,
                 "record_id": self.shows_record_ids().then(|| s.record_id_hex()),
-                "live": { "text": text(live, s), "value": lv, "edited": edited(live), "why": self.unnamed_why(s, lv), "copies": self.copy_note(s, 0).map(|(w, _)| w) },
+                "live": live_obj,
                 "cells": cells,
             });
-            // a new heading whenever the tab and group change, as the window's grid has it
+            if is_compare {
+                let pair_objs: Vec<Value> = pairs.iter().enumerate().map(|(pi, &(lm, rm))| {
+                    let (lc, rc) = (Col::a(lm), Col::a(rm));
+                    let (into_l, into_r) = self.arrows_between(lc, rc, s);
+                    json!({
+                        "li": 2 * pi,
+                        "ri": 2 * pi + 1,
+                        "left_sec": lm,
+                        "right_sec": rm,
+                        "differs": cols_differ(lm, rm, s),
+                        "takes": [into_l, into_r],
+                        "into_left": Self::arrow_words(&cam.target_name(rm), &cam.target_name(lm)),
+                        "into_right": Self::arrow_words(&cam.target_name(lm), &cam.target_name(rm)),
+                    })
+                }).collect();
+                row["pairs"] = json!(pair_objs);
+            }
             let same = groups.last().is_some_and(|g| g["tab"] == tab.as_str() && g["group"] == group.as_str());
             if !same {
-                groups.push(json!({ "tab": tab, "group": group, "color": css_color(tab_color(cam, &tab)), "rows": [] }));
+                groups.push(json!({ "tab": tab, "group": group, "color": css_color(tab_color(cam, tab)), "rows": [] }));
             }
             if let Some(rows) = groups.last_mut().and_then(|g| g["rows"].as_array_mut()) {
                 rows.push(row);
             }
         }
-        json!({
+        let mut out = json!({
             "title": self.memories_title(),
             "intro": self.memories_lead(),
             "dial": named(&dial),
             "others": named(&others),
-            "all": all,
+            "all": all_flag,
             "cols": named(&shown),
-            "editable": self.editable(),
+            "editable": editable,
             "only_diff": only_diff,
             "hints": { "recall": dial_hint, "register": register_menu },
             "buttons": buttons,
             "groups": groups,
-        })
+        });
+        out["mode"] = json!(if is_compare { "compare" } else { "bank" });
+        out["bank"] = json!(active_bank);
+        out["banks"] = json!(bank_choices);
+        out["compare_modes"] = cmp_meta.unwrap_or(Value::Null);
+        out["tabs"] = json!(tab_json);
+        out["total_rows"] = json!(kept.len());
+        out["tab"] = json!(active_tab);
+        out["summary"] = json!(summary_cards);
+        out
     }
 
     /// The Whole sets buttons of Compare and the Memories page, in the window's words (`recall_words`,
@@ -2442,7 +3349,8 @@ impl App {
         let section = |k: &str| body[k].as_u64().map_or(usize::MAX, |v| v as usize);
         let (a, b) = (section("from"), section("to"));
         let memory = |s: usize| s >= 1 && s < self.n_sections();
-        if !(a == 0 && memory(b) || b == 0 && memory(a)) {
+        let pair_allowed = body["pair"].as_bool() == Some(true) && a != b && memory(a) && memory(b);
+        if !(pair_allowed || a == 0 && memory(b) || b == 0 && memory(a)) {
             return WebReply::error(400, "A value goes between the live settings and one memory.");
         }
         let key = body["key"].as_str().unwrap_or("");
@@ -2552,7 +3460,7 @@ impl App {
         let q = body["q"].as_str().unwrap_or("").trim().to_lowercase();
         let index = |k: &str| body[k].as_u64().and_then(|i| usize::try_from(i).ok());
         match action {
-            "unmapped" | "records" if !self.prefs.expert => {
+            "unmapped" | "records" if !self.expert_record_pages() => {
                 WebReply::error(409, "Unmapped records and the record map are shown in Expert mode (⚙ Settings, Editing & Compare).")
             }
             "unmapped" => WebReply::json(self.web_unmapped(target, &q, body["only"].as_bool().unwrap_or(false))),
@@ -2595,7 +3503,10 @@ impl App {
             },
             "backups" => WebReply::json(self.web_backups()),
             "open_backup" => match Self::listed_backup(Self::list_backups(), body["folder"].as_str(), body["name"].as_str()) {
-                Ok(b) => self.web_open(b.path, discard),
+                Ok(b) => match Self::parse_src_str(body["src"].as_str()) {
+                    Ok(src) => self.web_open_for(src, b.path, discard, from),
+                    Err(no) => no,
+                },
                 Err(no) => no,
             },
             "history" => WebReply::json(self.web_history()),
@@ -2606,30 +3517,39 @@ impl App {
                 // the line of the History window asked for (`edit_lines`): a setting by its key, that setting alone put
                 // back; with no key (bytes no setting covers), its record as it was before the step
                 let key = body["key"].as_str();
-                let Some((name, acts)) = self.doc.as_ref().zip(self.undo.get(step)).and_then(|(d, before)| {
+                let Some((src, name, acts)) = self.undo.get(step).and_then(|entry| {
+                    let d = self.doc_for(entry.src)?;
+                    let before = &entry.snapshot;
                     let rec = before.sections.get(si)?.get(id)?;
-                    let after = self.undo.get(step + 1).unwrap_or(&d.edited);
-                    // a page of My Menu goes back with the whole list, as History's My Menu line puts it back
-                    // (`mymenu_record`); none where this edit left My Menu as it was
+                    let (_, after) = self.history_after(step, &d.edited);
                     let key = if key.is_none() && self.mymenu_record(si, id) { Some(MYMENU_LINE) } else { key };
-                    let Some(key) = key else { return Some((format!("Record 0x{id:04x}"), vec![Action::SetRecord(si, rec.clone())])) };
-                    let line = self.edit_lines(before, after).into_iter().find(|l| l.si == si && l.id == id && l.key.as_deref() == Some(key))?;
-                    Some((self.placed_name(si, &line.name), line.put_back(before, &d.edited)))
+                    let (name, acts) = match key {
+                        None => (format!("Record 0x{id:04x}"), vec![Action::SetRecord(si, rec.clone())]),
+                        Some(k) => {
+                            let line = self.edit_lines(before, after).into_iter().find(|l| l.si == si && l.id == id && l.key.as_deref() == Some(k))?;
+                            (self.placed_name(si, &line.name), line.put_back(before, &d.edited))
+                        }
+                    };
+                    Some((entry.src, name, acts))
                 }) else {
                     return WebReply::error(400, "The history has no such edit.");
                 };
                 // the rule every edit keeps, checked here rather than left to whoever asks
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
+                if !self.editable_src(src) {
+                    return WebReply::error(409, &self.with_active_src(src, |app| app.view_only_why(true)));
                 }
                 // a switch that keeps copies apart, put back to a value that does not: the window's question first
-                if let Err(e) = self.web_untick_apply(acts, body) {
+                let res = self.with_active_src(src, |app| {
+                    app.web_untick_apply(acts, body)?;
+                    app.status = app.with_moved(format!("{name} put back as it was before edit {} {from}", step + 1));
+                    Ok(())
+                });
+                if let Err(e) = res {
                     return match e {
                         Ok(ask) => WebReply::json(json!({ "ask": ask })),
                         Err(why) => WebReply::error(409, &why),
                     };
                 }
-                self.status = self.with_moved(format!("{name} put back as it was before edit {} {from}", step + 1));
                 ok()
             }
             "sample" => {
@@ -2643,7 +3563,10 @@ impl App {
                 ok()
             }
             "open_recent" => match index("index").and_then(|i| self.prefs.recent.get(i)).cloned() {
-                Some(p) => self.web_open(PathBuf::from(p), discard),
+                Some(p) => match Self::parse_src_str(body["src"].as_str()) {
+                    Ok(src) => self.web_open_for(src, PathBuf::from(p), discard, from),
+                    Err(no) => no,
+                },
                 None => WebReply::error(400, "No such recent file."),
             },
             "clear_recent" => {
@@ -2749,13 +3672,23 @@ impl App {
                 self.start_job(JobKind::Discover, None);
                 cards(self)
             }
+            "camera_net_check" => {
+                if self.prefs.link != "network" {
+                    return WebReply::error(400, "Switch connection method to Network first.");
+                }
+                if self.prefs.camera_ip.trim().is_empty() {
+                    return WebReply::error(400, "No camera IP address is set yet.");
+                }
+                self.start_net_check(self.prefs.camera_ip.clone());
+                cards(self)
+            }
             // the camera cards (Connect to the camera), with what the state leaves out: the address, the cameras found
             // and known with their serial numbers and MAC addresses, the setup steps, the login note
             "camera_cards" => cards(self),
             // the camera link's own words in the report, in Expert mode only (they name the camera's address, serial
             // number and MAC address)
             "camera_report" => match &self.camera_report {
-                _ if !self.prefs.expert => WebReply::error(409, "The camera link's own messages are shown in Expert mode, set in the desktop app."),
+                _ if !self.expert_tech_details() => WebReply::error(409, "The camera link's own messages are shown in Expert mode, set in the desktop app."),
                 Some(r) => WebReply::json(json!({ "probe": if r.probe.trim().is_empty() { "(nothing)" } else { r.probe.trim() } })),
                 None => WebReply::error(409, "No camera report is open."),
             },
@@ -2781,9 +3714,13 @@ impl App {
                 }
                 if link != self.prefs.link {
                     self.connect_checks.clear();
+                    self.net_health = None;
                 }
                 self.prefs.link = link.into();
                 if let Some(ip) = ip {
+                    if ip != self.prefs.camera_ip.trim() {
+                        self.net_health = None;
+                    }
                     self.prefs.camera_ip = ip.to_string();
                     self.prefs.address_typed();
                 }
@@ -2864,6 +3801,54 @@ impl App {
         }
     }
 
+    fn web_open_for(&mut self, src: Src, path: PathBuf, discard: bool, from: &str) -> WebReply {
+        match src {
+            Src::A => self.web_open(path, discard),
+            Src::B => {
+                if self.primary_doc().is_none() {
+                    return WebReply::error(409, "No file is open in the editor. Read the camera or open a file first.");
+                }
+                if let Some(no) = self.web_unsaved_for(Src::B, discard) {
+                    return no;
+                }
+                match self.load(&path) {
+                    Ok(c) => {
+                        if let Some(why) = self.compare_refusal(&c, "file B") {
+                            return WebReply::error(409, &why);
+                        }
+                    }
+                    Err(e) => return WebReply::error(400, &e),
+                }
+                match self.open_compare_now(path) {
+                    Ok(()) => {
+                        self.status = format!("{} {from}", self.status);
+                        WebReply::json(json!({ "ok": true }))
+                    }
+                    Err(why) => WebReply::error(409, &why),
+                }
+            }
+            Src::Base => {
+                if self.compare.is_none() {
+                    return WebReply::error(409, "Open file B first: the base is the file A and B both started from.");
+                }
+                match self.load(&path) {
+                    Ok(c) => {
+                        if let Some(why) = self.compare_refusal(&c, "the base file") {
+                            return WebReply::error(409, &why);
+                        }
+                    }
+                    Err(e) => return WebReply::error(400, &e),
+                }
+                self.open_base(path.clone());
+                if !self.base.as_ref().is_some_and(|(p, _)| *p == path) {
+                    return WebReply::error(500, &self.page_status());
+                }
+                self.status = format!("{} {from}", self.status);
+                WebReply::json(json!({ "ok": true }))
+            }
+        }
+    }
+
     /// The status line as the page gets it: the window's may name a file's folder and the camera's address or MAC
     /// address; the page's names the open files by name, any other folder of this user's from "~", and no address.
     fn page_status(&self) -> String {
@@ -2873,7 +3858,8 @@ impl App {
         }
         let mut s = self.status.clone();
         let mut known: Vec<&Path> = self.doc.iter().map(|d| d.path.as_path())
-            .chain(self.compare.iter().chain(self.base.iter()).map(|(p, _)| p.as_path())).collect();
+            .chain(self.compare.iter().map(|d| d.path.as_path()))
+            .chain(self.base.iter().map(|(p, _)| p.as_path())).collect();
         known.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
         for p in known {
             if let Some(name) = p.file_name().filter(|_| p.is_absolute()) {
@@ -2893,17 +3879,34 @@ impl App {
     /// A request that replaces file A while an unsaved-edits confirmation is open in the window or while A has unsaved
     /// edits: refused (409) unless the prompt is cleared and the page says to discard them (`ask`).
     fn web_unsaved(&self, discard: bool) -> Option<WebReply> {
+        self.web_unsaved_for(Src::A, discard)
+    }
+
+    fn web_unsaved_for(&self, src: Src, discard: bool) -> Option<WebReply> {
         if self.unsaved_ask.is_some() {
             return Some(WebReply::error(409, "Finish answering the unsaved-edits prompt in the editor window first."));
         }
-        let n = self.unsaved();
-        let camera = if self.edits_on_camera() { ", written to the camera but not saved to a file," } else { "," };
+        let n = self.unsaved_for(src);
+        let camera = if self.edits_on_camera_for(src) { ", written to the camera but not saved to a file," } else { "," };
+        (n > 0 && !discard).then(|| WebReply::error(409, &match src {
+            Src::B => format!("File B has unsaved edits ({n}){camera} and this would replace them. Download file B to keep them, or try again and choose to discard them."),
+            _ => format!("The editor has unsaved edits ({n}){camera} and this would replace them. Download the file to keep them, or try again and choose to discard them."),
+        }))
+    }
+
+    fn web_unsaved_all(&self, discard: bool) -> Option<WebReply> {
+        if self.unsaved_ask.is_some() {
+            return Some(WebReply::error(409, "Finish answering the unsaved-edits prompt in the editor window first."));
+        }
+        let (na, nb) = (self.unsaved_for(Src::A), self.unsaved_for(Src::B));
+        let n = na + nb;
         (n > 0 && !discard).then(|| WebReply::error(409, &format!(
-            "The editor has unsaved edits ({n}){camera} and this would replace them. Download the file to keep them, or try again and choose to discard them.")))
+            "The editor has unsaved edits ({n}) and closing would lose them. Download the files to keep them, or try again and choose to discard them.")))
     }
 
     /// `revision` as the page carries it (a JSON number would lose digits): the file the Write window checked. Not the
     /// state's "rev" (`web_rev`), which changes with whatever the page shows.
+    #[cfg(test)]
     fn write_rev(&self) -> String {
         self.revision().map(|r| format!("{r:016x}")).unwrap_or_default()
     }
@@ -2912,6 +3915,40 @@ impl App {
     /// Compare shows, its search and its entry of the Menu in its camera's menu, only the rows that differ and the raw
     /// values as asked; named as the window names it.
     fn web_csv(&mut self, target: usize, q: &str, body: &Value, from: &str) -> WebReply {
+        if body["live_modes"].as_bool() == Some(true) {
+            let src = match body["src"].as_str() {
+                Some("b") => Src::B,
+                Some("a") => Src::A,
+                _ => self.effective_live_mode_src(),
+            };
+            if self.set_for(src).is_none() {
+                return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
+            }
+            let modes: Vec<String> = match body["modes"].as_array() {
+                Some(a) => a.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()).map(str::to_string).collect(),
+                None => self.menus().iter().map(|m| m.name.clone()).collect(),
+            };
+            if modes.len() < 2 {
+                return WebReply::error(400, "Show at least two modes to export a Shooting Modes comparison.");
+            }
+            let set_options = self.mode_set_options(src);
+            let slot = match &body["slot"] {
+                Value::Null => None,
+                v => match v.as_u64() {
+                    Some(n) if set_options.iter().any(|(o, _)| *o == Some(n as usize)) => Some(n as usize),
+                    _ => return WebReply::error(400, "No such saved Memory slot here."),
+                },
+            };
+            let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
+            let include_only = body["include_mode_only"].as_bool().unwrap_or(self.live_mode_include_only);
+            let raw = self.prefs.expert && body["raw"].as_bool().unwrap_or(self.show_raw);
+            let entry = Self::web_entry(body);
+            let (text, n) = self.live_modes_csv_text(src, &modes, slot, &entry, q, only_diff, include_only, raw);
+            let stem = self.doc_for(src).and_then(|d| d.path.file_stem()).map_or_else(|| "CAMSET".into(), |s| s.to_string_lossy().to_string());
+            let name = format!("{stem}_live_modes.csv");
+            self.status = format!("Exported {n} rows as {name} {from}");
+            return WebReply { status: 200, content_type: "text/csv", body: text.into_bytes(), download: Some(safe_name(&name)), keep: false };
+        }
         let compare = body["compare"].as_bool().unwrap_or(false);
         let cols: Vec<Col> = match body["cols"].as_array() {
             Some(a) if compare => match a.iter().map(|v| self.col_from_json(v)).collect::<Option<Vec<Col>>>() {
@@ -2931,7 +3968,7 @@ impl App {
         let menu = self.web_menu(body, target);
         let only = !compare && body["only"].as_bool().unwrap_or(false);
         let (text, n) = self.csv_text_in(menu.as_deref(), compare.then_some((cols.as_slice(), only_diff, raw)), target, q, &entry, only);
-        let stem = self.doc.as_ref().and_then(|d| d.path.file_stem()).map_or_else(|| "CAMSET".into(), |s| s.to_string_lossy().to_string());
+        let stem = self.primary_doc().and_then(|d| d.path.file_stem()).map_or_else(|| "CAMSET".into(), |s| s.to_string_lossy().to_string());
         let name = if compare { format!("{stem}_compare.csv") } else { format!("{stem}_{}.csv", self.schema.camera.target_name(target).replace(' ', "_").to_lowercase()) };
         self.status = format!("Exported {n} rows as {name} {from}");
         WebReply { status: 200, content_type: "text/csv", body: text.into_bytes(), download: Some(safe_name(&name)), keep: false }
@@ -2942,7 +3979,7 @@ impl App {
     /// two options, which open what can harm the camera, the backup before a save, the window's own and the web page's.
     fn web_prefs(&self) -> Value {
         let p = &self.prefs;
-        json!({
+        let mut out = json!({
             "expert": p.expert, "show_raw": p.show_raw, "show_record_ids": p.show_record_ids, "show_proof": p.show_proof,
             "flat_list": p.flat_list, "show_no_record": p.show_no_record, "search_all_tabs": p.search_all_tabs,
             "allow_unobserved": p.allow_unobserved, "allow_raw_edits": p.allow_raw_edits,
@@ -2952,9 +3989,16 @@ impl App {
             "theme": p.theme(), "light": p.light, "zoom": p.clean_zoom(), "density": p.density,
             "web_at_start": p.web_at_start, "web_local_only": p.web_local_only, "web_port": p.web_port.unwrap_or(DEFAULT_PORT),
             "page_sets": WEB_DISPLAY_PREFS,
-            "desktop": ["expert", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
+            "desktop": ["expert", "expert_mode_copies", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
                         "theme", "light", "zoom", "density", "web_at_start", "web_local_only", "web_port"],
-        })
+        });
+        out["expert_mode_copies"] = json!(p.expert_mode_copies);
+        out["expert_all_memories"] = json!(p.expert_all_memories);
+        out["expert_hidden_settings"] = json!(p.expert_hidden_settings);
+        out["expert_record_pages"] = json!(p.expert_record_pages);
+        out["expert_tech_details"] = json!(p.expert_tech_details);
+        out["expert_unlock_edits"] = json!(p.expert_unlock_edits);
+        out
     }
 
     /// Change one of the switches of how values are shown (`WEB_DISPLAY_PREFS`) from the page's Settings, as the
@@ -3003,8 +4047,25 @@ impl App {
                 }
                 "A second shooting mode's memories in the default columns"
             }
+            "expert_all_memories" => {
+                self.prefs.expert_all_memories = v;
+                "Every memory set in Editing and Compare"
+            }
+            "expert_hidden_settings" => {
+                self.prefs.expert_hidden_settings = v;
+                "Internal, derived, and split settings"
+            }
+            "expert_record_pages" => {
+                self.prefs.expert_record_pages = v;
+                "Unmapped records and Record map pages"
+            }
+            "expert_tech_details" => {
+                self.prefs.expert_tech_details = v;
+                "Mapping notes, record addresses, and diagnostic logs"
+            }
             _ => return Err((400, "That is set in the desktop app.".into())),
         };
+        self.sync_expert_state();
         self.prefs.save();
         Ok(format!("{said}: {}", if v { "on" } else { "off" }))
     }
@@ -3174,7 +4235,7 @@ impl App {
             let edited = orig.get(r.id).is_some_and(|o| o.value != r.value);
             let value = match setting {
                 Some(s) if s.text.is_some() => r.text().unwrap_or_default(),
-                Some(s) if s.scalar => Self::describe(s, r.as_int()),
+                Some(s) if s.scalar && s.index.is_none() => Self::describe(s, r.as_int()),
                 Some(_) => r.display_value(),
                 None => String::new(),
             };
@@ -3208,7 +4269,7 @@ impl App {
             });
             let raw = r.display_value();
             let short = if raw.chars().count() > 24 { format!("{}…", raw.chars().take(24).collect::<String>()) } else { raw.clone() };
-            let setting = setting.map(|s| self.with_place(json!({ "key": s.key, "name": s.name, "tab": s.tab, "group": s.group, "note": s.note_shown(self.prefs.expert),
+            let setting = setting.map(|s| self.with_place(json!({ "key": s.key, "name": s.name, "tab": s.tab, "group": s.group, "note": s.note_shown(self.expert_tech_details()),
                 "title": match fields.get(&r.id) { Some(fs) if fs.len() > 1 => format!("{} known fields ({}, …)", fs.len(), s.name), _ => s.name.clone() } }), s, target, menu));
             rows.push(json!({ "offset": format!("{off:06x}"), "id": r.id, "hex": hex, "shape": format!("{}×{}", r.elem_size, r.count), "big": big,
                 "setting": setting, "value": value, "raw": short, "raw_full": raw, "edited": edited, "bytes": bytes }));
@@ -3247,16 +4308,21 @@ impl App {
     }
 
     /// The Edit history window: every record each edit of the session changed, with its value before and after
-    /// (snapshot i is the file before edit i; the file after it is snapshot i+1, or the file as it is now).
+    /// (snapshot i is the file before edit i; the next snapshot for the same file, or that file as it is now, is after).
     fn web_history(&self) -> Value {
-        let Some(doc) = &self.doc else { return json!({ "steps": [] }) };
+        if self.primary_doc().is_none() { return json!({ "steps": [] }); }
         let mut steps = Vec::new();
-        for (i, before) in self.undo.iter().enumerate() {
-            let after: &CamSet = self.undo.get(i + 1).unwrap_or(&doc.edited);
+        for (i, entry) in self.undo.iter().enumerate() {
+            let Some(doc) = self.doc_for(entry.src) else { continue };
+            let (_, after) = self.history_after(i, &doc.edited);
             // setting by setting, as the window's History lists them (`edit_lines`), a Revert putting back that setting alone
-            for l in self.edit_lines(before, after) {
-                steps.push(json!({ "step": i, "section": l.si, "id": l.id, "key": l.key, "name": self.placed_name(l.si, &l.name), "before": l.before, "after": l.after,
-                    "revert": self.editable(), "revert_words": self.history_revert_words(i, &l, &doc.edited) }));
+            for l in self.edit_lines(&entry.snapshot, after) {
+                steps.push(json!({
+                    "step": i, "src": Self::web_src(entry.src), "file": entry.src.letter(),
+                    "section": l.si, "id": l.id, "key": l.key, "name": self.placed_name(l.si, &l.name),
+                    "before": l.before, "after": l.after,
+                    "revert": self.editable_src(entry.src), "revert_words": self.history_revert_words(i, &l, &doc.edited)
+                }));
             }
         }
         json!({ "steps": steps })
@@ -3286,7 +4352,7 @@ impl App {
     /// cameras, the address and whether a login is saved for the camera, the helper's file name; and the top bar's
     /// 📷 button.
     fn web_camera(&self) -> Value {
-        let (p, expert) = (&self.prefs, self.prefs.expert);
+        let (p, expert) = (&self.prefs, self.expert_tech_details());
         let cams = &p.cameras;
         let found: Vec<Value> = self.discovered.iter().enumerate().map(|(i, d)| {
             let k = known_index(cams, d);
@@ -3326,7 +4392,7 @@ impl App {
         };
         let text = self.camera_button_text(true);
         let which = p.current_camera().and_then(|i| camera_words(&cams[i].name, Some(&self.defs.model_words(&cams[i].model)))).map(|w| format!("{w}\n")).unwrap_or_default();
-        json!({
+        let mut out = json!({
             "link": p.link, "ip": p.camera_ip, "address_hint": self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()),
             "busy": self.camera_job.is_some(), "msg": self.discover_msg, "search_tip": search_tip(),
             "detail": if expert && self.discover_detail != self.discover_text { self.discover_detail.as_str() } else { "" },
@@ -3340,7 +4406,24 @@ impl App {
             "credentials_note": (p.link == "network").then_some(login_note),
             "login_saved": own || default,
             "button": { "text": text, "up": up, "tip": format!("{which}{text} · {state}\n{said}\nClick to open Connect to the camera") },
-        })
+        });
+        let ip = p.camera_ip.trim();
+        out["net_checking"] = json!(self.net_check.is_some());
+        if p.link == "network" {
+            if let Some(h) = self.net_health.as_ref().filter(|h| h.ip == ip) {
+                out["net_health"] = json!({
+                    "ip": h.ip,
+                    "grade": h.grade.as_str(),
+                    "sent": h.sent,
+                    "received": h.received,
+                    "avg_ms": h.avg_ms,
+                    "ptp_open": h.ptp_open,
+                    "summary": h.summary,
+                    "detail": h.detail,
+                });
+            }
+        }
+        out
     }
 }
 
@@ -3415,7 +4498,7 @@ pub(crate) mod tests {
             assert_eq!(app.col_from_json(&bad), None, "{bad}");
         }
         let sample = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), sample));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), sample));
         assert_eq!(app.col_from_json(&json!(["b", 0])), Some(Col::b(0)));
         if let Some(&m) = app.dial_sets().first() {
             assert_eq!(app.col_from_json(&json!(["b", m])), Some(Col::b(m)));
@@ -3495,7 +4578,7 @@ pub(crate) mod tests {
         assert!(app.mode == Mode::Compare, "the window compares too, as when it opens file B");
         let t = ask(&mut app, "state", json!({}));
         assert_ne!(t["rev"], s["rev"], "the page would not notice file B");
-        let path = app.compare.as_ref().map(|(p, _)| p.clone()).unwrap();
+        let path = app.compare.as_ref().map(|d| d.path.clone()).unwrap();
         assert!(path.starts_with(App::camera_dir().join("web")), "kept at {}", path.display());
         assert_eq!(t["compare"]["b"]["name"], "wsa_first_B.DAT");
         assert!(path.parent().unwrap().file_name().unwrap().to_string_lossy().contains("_B"), "{}", path.display());
@@ -3528,7 +4611,7 @@ pub(crate) mod tests {
         let cols = json!([["a", 0], ["b", 0]]);
         let j = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }));
         assert_eq!((j["cols"][0]["name"].as_str(), j["cols"][1]["name"].as_str()), (Some("A · Live"), Some("B · Live")));
-        assert_eq!((&j["cols"][0]["editable"], &j["cols"][1]["editable"]), (&json!(true), &json!(false)));
+        assert_eq!((&j["cols"][0]["editable"], &j["cols"][1]["editable"]), (&json!(true), &json!(true)));
         assert!(j["three"].is_null(), "no base, no three-way");
         let rows = j["rows"].as_array().unwrap();
         let record = format!("0x{:04x}", s.id);
@@ -3540,7 +4623,7 @@ pub(crate) mod tests {
         let row = rows.iter().find(|r| r["key"] == s.key.as_str()).unwrap();
         assert_eq!(row["cells"][1]["value"], other);
         assert_eq!(row["cells"][1]["text"], App::describe(&s, Some(other)).as_str());
-        assert_eq!(row["arrows"], json!([[true, false]]), "the arrow points into A only");
+        assert_eq!(row["arrows"], json!([[true, true]]), "arrows point into both A and B");
         assert_eq!(row["mark"], "differs");
         assert_eq!((j["counts"][1].as_u64(), j["diffs"].as_u64()), (Some(rows.len() as u64), Some(rows.len() as u64)));
         let raw = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true, "raw": true }));
@@ -3594,10 +4677,9 @@ pub(crate) mod tests {
         assert!(ask(&mut app, "compare", json!({ "cols": [["a", 0]] }))["rows"].as_array().unwrap().is_empty());
     }
 
-    /// The page's compare changes a value of file A in place, as the window's does: the cells of file A that can
-    /// change say so (`editable`), never file B's; the picker's row is the page's row in the cell's set
-    /// (`compare_cell`); "set" from the compare (with the cell's column) marks the edit, sets the linked records, is
-    /// undone and reverted, and is refused for a column of file B. The row changed stays shown while asked (`keep`).
+    /// The page's compare changes values of BOTH file A and file B in place (while Base stays read-only):
+    /// editable cells of A and B say so (`editable`), `compare_cell` serves A or B (`src`), and `"set"` /
+    /// `"revert"` / `"undo"` / `"redo"` work on either side; Base rejects edits.
     #[test]
     fn the_page_changes_a_value_of_file_a_in_compare() {
         let mut app = App::new(vec![], Prefs::default());
@@ -3608,22 +4690,31 @@ pub(crate) mod tests {
         let row_of = |j: &Value, key: &str| j["rows"].as_array().unwrap().iter().find(|r| r["key"] == key).cloned();
         let j = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }));
         let r = row_of(&j, &s.key).unwrap();
-        assert_eq!((&r["cells"][0]["editable"], &r["cells"][1]["editable"]), (&json!(true), &Value::Null), "A takes a value, B never");
-        assert!(j["rows"].as_array().unwrap().iter().all(|r| r["cells"][1]["editable"].is_null()));
-        // the picker: the setting as the page's rows draw it, in the cell's set
+        assert_eq!((&r["cells"][0]["editable"], &r["cells"][1]["editable"]), (&json!(true), &json!(true)), "both A and B take values");
+        // the picker: the setting as the page's rows draw it, in the cell's set (for A and for B)
         let pick = ask(&mut app, "compare_cell", json!({ "target": 0, "key": s.key }));
         let linked = app.web_linked(0, &s.key).unwrap();
         assert_eq!(pick["row"], app.web_row(0, &linked));
         assert_eq!((pick["row"]["kind"].as_str(), &pick["row"]["editable"]), (Some("choice"), &json!(true)));
+        let pick_b = ask(&mut app, "compare_cell", json!({ "target": 0, "key": s.key, "src": "b" }));
+        assert_eq!((pick_b["row"]["kind"].as_str(), &pick_b["row"]["editable"]), (Some("choice"), &json!(true)));
+        assert_eq!(answer(&mut app, "compare_cell", json!({ "target": 0, "key": s.key, "src": "base" })).status, 409);
         assert_eq!(answer(&mut app, "compare_cell", json!({ "target": 99, "key": s.key })).status, 400);
         assert_eq!(answer(&mut app, "compare_cell", json!({ "target": 0, "key": "no such key" })).status, 404);
-        // a column of file B never takes the value, nor a column that is not the set named
         let was = app.doc.as_ref().unwrap().value(0, s.slot());
-        for (col, status) in [(json!(["b", 0]), 409), (json!(["a", 99]), 400)] {
-            let no = answer(&mut app, "set", json!({ "target": 0, "key": s.key, "value": other, "col": col }));
-            assert_eq!(no.status, status, "{col}");
-            assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), was, "{col}");
-        }
+        assert_eq!(answer(&mut app, "set", json!({ "target": 0, "key": s.key, "value": other, "col": ["a", 99] })).status, 400);
+        assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), was);
+        // Edit B directly via col: ["b", 0], verify linked records in B, undo, redo, then revert
+        let set_b = ask(&mut app, "set", json!({ "target": 0, "key": s.key, "value": was.unwrap(), "col": ["b", 0] }));
+        assert_eq!(set_b["row"]["changed"], true);
+        assert_eq!(app.col_value(Col::b(0), &s), was);
+        assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), was, "file A untouched");
+        ask(&mut app, "undo", json!({}));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(other));
+        ask(&mut app, "redo", json!({}));
+        assert_eq!(app.col_value(Col::b(0), &s), was);
+        ask(&mut app, "revert", json!({ "target": 0, "key": s.key, "src": "b" }));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(other));
         // B's value into A, from the compare: an edit of every linked record, as from Edit
         let set = ask(&mut app, "set", json!({ "target": 0, "key": s.key, "value": other, "col": ["a", 0] }));
         assert_eq!(set["row"]["changed"], true);
@@ -3643,7 +4734,7 @@ pub(crate) mod tests {
         assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(other));
         ask(&mut app, "revert", json!({ "target": 0, "key": s.key }));
         assert!(linked.iter().all(|l| { let d = app.doc.as_ref().unwrap(); d.value(0, l.slot()) == d.original_value(0, l.slot()) }));
-        // the script: a cell of A that can change opens the picker, and its change carries the cell's column
+        // the script: a cell of A or B that can change opens the picker, and its change carries the cell's column
         assert!(SCRIPT.contains("c.editable ? \" take\"") && SCRIPT.contains("api(\"compare_cell\"") && SCRIPT.contains("col: r.col"));
     }
 
@@ -3680,8 +4771,8 @@ pub(crate) mod tests {
         assert!(row["where"].as_str().unwrap().contains(&format!("record 0x{:04x}", s.id)));
     }
 
-    /// A copy and a merge from the page are edits of file A as the window's are (one undo step
-    /// each), never of B; swapping A and B waits until A's edits are undone.
+    /// Bidirectional copy and merge from the page work on both file A and file B (never Base), as one undo step
+    /// each; in-memory `swap_ab` preserves unsaved edits on both sides and works even with the built-in sample.
     #[test]
     fn copy_and_merge() {
         let mut app = App::new(vec![], Prefs::default());
@@ -3693,31 +4784,46 @@ pub(crate) mod tests {
         let was = app.col_value(Col::a(0), &s);
         ask_upload(&mut app, "open_b", &b, "wsa_copy_B.DAT");
         let cols = json!([["a", 0], ["b", 0]]);
-        assert_eq!(answer(&mut app, "copy", json!({ "from": ["a", 0], "to": ["b", 0], "key": s.key })).status, 400, "B is never changed");
+        // Bidirectional copy: A -> B works as one edit on B, undo reverts it cleanly
+        assert_eq!(ask(&mut app, "copy", json!({ "from": ["a", 0], "to": ["b", 0], "key": s.key }))["n"], 1);
+        assert_eq!(app.col_value(Col::b(0), &s), was);
+        assert_eq!(app.undo.len(), 1);
+        ask(&mut app, "undo", json!({}));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(other));
         assert_eq!(answer(&mut app, "copy", json!({ "from": ["b", 0], "to": ["a", 0], "key": "no_such_setting" })).status, 404);
         assert_eq!(ask(&mut app, "copy", json!({ "from": ["b", 0], "to": ["a", 0], "key": s.key }))["n"], 1);
         assert_eq!(app.col_value(Col::a(0), &s), Some(other));
         assert_eq!(app.undo.len(), 1);
         assert!(ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }))["rows"].as_array().unwrap().is_empty());
-        assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 409, "A has an edit");
+        // swap_ab preserves unsaved edits in memory (A's edit becomes B's edit)
+        let st_before = ask(&mut app, "state", json!({}));
+        ask(&mut app, "swap_ab", json!({}));
+        let st_after = ask(&mut app, "state", json!({}));
+        assert_eq!((&st_after["file"]["name"], &st_after["compare"]["b"]["name"]), (&st_before["compare"]["b"]["name"], &st_before["file"]["name"]));
+        assert_eq!(st_after["edits_b"], 1);
+        ask(&mut app, "swap_ab", json!({}));
+        assert_eq!(ask(&mut app, "state", json!({}))["edits"], 1);
         ask(&mut app, "undo", json!({}));
         assert_eq!(app.col_value(Col::a(0), &s), was);
-        // a cell's "All of A": into every column of file A shown, as one edit
+        // a cell's "All of A" and "All of B": into every column of A or B shown, as one edit
         if let Some(&m) = app.dial_sets().first() {
             let j = ask(&mut app, "copy", json!({ "from": ["b", 0], "to": [["a", 0], ["a", m]], "key": s.key }));
             assert!(j["n"].as_u64().unwrap() >= 1);
             assert_eq!((app.col_value(Col::a(0), &s), app.col_value(Col::a(m), &s)), (Some(other), Some(other)));
             assert_eq!(app.undo.len(), 1, "All of A is one edit");
             ask(&mut app, "undo", json!({}));
-            assert_eq!(answer(&mut app, "copy", json!({ "from": ["b", 0], "to": [["a", 0], ["b", 0]], "key": s.key })).status, 400);
+            // Mixed copy into both A and B also works when valid
+            assert_eq!(answer(&mut app, "copy", json!({ "from": ["b", 0], "to": [["a", 0], ["b", m]], "key": s.key })).status, 200);
+            ask(&mut app, "undo", json!({}));
         }
         // "Copy all shown rows" from B into A: the rows that differ
         let keys: Vec<Value> = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }))["rows"].as_array().unwrap().iter().map(|r| r["key"].clone()).collect();
         assert_eq!(ask(&mut app, "copy_rows", json!({ "from": ["b", 0], "to": ["a", 0], "keys": keys }))["n"], keys.len());
         assert_eq!(app.col_value(Col::a(0), &s), Some(other));
         ask(&mut app, "undo", json!({}));
-        // three-way: base and A are the sample, B changed one setting; merged into A as one edit
+        // three-way: base and A are the sample, B changed one setting; Base is strictly read-only
         ask_upload(&mut app, "open_base", sample, "wsa_copy_Base.DAT");
+        assert_eq!(answer(&mut app, "copy", json!({ "from": ["a", 0], "to": ["base", 0], "key": s.key })).status, 400, "Base is read-only");
         let three = json!([["base", 0], ["a", 0], ["b", 0]]);
         let j = ask(&mut app, "compare", json!({ "cols": three, "only_diff": false }));
         let n = j["three"]["b"].as_u64().unwrap();
@@ -3735,13 +4841,16 @@ pub(crate) mod tests {
         let j = ask(&mut app, "compare", json!({ "cols": three }));
         assert_eq!((&j["three"]["b"], j["three"]["both"].as_u64()), (&json!(0), Some(n)), "A and B now made the same change");
         ask(&mut app, "undo", json!({}));
-        // a conflict: A takes a third value; then B's value, or the base's
+        // a conflict: A takes a third value; settle conflicts into A OR into B
         let third = s.offered(false).into_iter().map(|(v, _)| v).find(|v| Some(*v) != was && *v != other).unwrap();
         ask(&mut app, "set", json!({ "target": 0, "key": s.key, "value": third }));
         let j = ask(&mut app, "compare", json!({ "cols": three, "three": "conflicts" }));
         assert!(j["three"]["conflict"].as_u64().unwrap() >= 1);
         let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap();
         assert_eq!((&row["three"], &row["mark"], &row["cells"][1]["edited"]), (&json!("conflict"), &json!("edited"), &json!(true)));
+        ask(&mut app, "merge", merge("conflicts_a_to_b"));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(third), "conflict resolved in B with A's value");
+        ask(&mut app, "undo", json!({}));
         ask(&mut app, "merge", merge("conflicts_b"));
         assert_eq!(app.col_value(Col::a(0), &s), Some(other));
         ask(&mut app, "merge", merge("conflicts_base"));
@@ -3751,17 +4860,23 @@ pub(crate) mod tests {
         assert_eq!(app.col_value(Col::a(0), &s), was);
         ask(&mut app, "undo", json!({}));
         ask(&mut app, "undo", json!({}));
-        // swap: A and B change places, both opened again from the editor's folder
-        assert!(app.doc.as_ref().unwrap().changes().is_empty());
+        // swap: A and B change places in memory; download B and close A while keeping B open in Compare
+        let file_b = answer(&mut app, "file", json!({ "src": "b" }));
+        assert_eq!(file_b.status, 200);
         let st = ask(&mut app, "state", json!({}));
         let (a_name, b_name) = (st["file"]["name"].clone(), st["compare"]["b"]["name"].clone());
         ask(&mut app, "swap_ab", json!({}));
         let st = ask(&mut app, "state", json!({}));
         assert_eq!((&st["file"]["name"], &st["compare"]["b"]["name"]), (&b_name, &a_name));
         assert_eq!(app.col_value(Col::a(0), &s), Some(other), "A is the changed copy now");
-        // the built-in sample is no file on disk, so it cannot become B
+        // built-in sample works with in-memory swap_ab
         app.open_sample();
-        assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 409);
+        assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 200);
+        assert_eq!(answer(&mut app, "close_a", json!({})).status, 200);
+        let st = ask(&mut app, "state", json!({}));
+        assert!(st["file"].is_null() && st["compare"]["b"].is_object(), "Compare stays alive with B open when A closes");
+        assert_eq!(answer(&mut app, "close_all", json!({})).status, 200);
+        assert!(app.primary_doc().is_none());
     }
 
     /// The compare's record map: each record at its offset in the file (the live settings' first
@@ -4482,8 +5597,8 @@ pub(crate) mod tests {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
         let doc = app.doc.as_ref().unwrap();
-        let ranged = app.schema.settings.iter().position(|s| s.range.is_some() && s.text.is_none() && s.area == "global" && s.scalar && doc.value(0, s.slot()).is_some()).unwrap();
-        let choice = app.schema.settings.iter().position(|s| s.values.len() >= 3 && s.range.is_none() && s.text.is_none() && s.area == "global" && doc.value(0, s.slot()).is_some()).unwrap();
+        let ranged = app.schema.settings.iter().position(|s| s.range.is_some() && s.text.is_none() && s.area == "global" && s.scalar && !App::expert_only(s) && doc.value(0, s.slot()).is_some()).unwrap();
+        let choice = app.schema.settings.iter().position(|s| s.values.len() >= 3 && s.range.is_none() && s.text.is_none() && s.area == "global" && !App::expert_only(s) && doc.value(0, s.slot()).is_some()).unwrap();
         {
             let s = &mut app.schema.settings[ranged];
             s.shown_as = Some(camset_editor::schema::ShownAs { divide: 100, decimals: 0 });
@@ -5082,53 +6197,75 @@ pub(crate) mod tests {
         assert!(SCRIPT.contains("menuPlace(s.open_tab || s.tab)") && SCRIPT.contains("t.title || undefined"));
     }
 
-    /// The page an option opens (Picture Profile's PP1), as the window's: the owner's row carries `pages` (where each
-    /// page is shown, the link's words), and the page's rows are laid out under that row, in its group, with the
-    /// option as their heading. Skipped while the definition puts no setting on a page.
+    /// Unified camera-style drill-down for family options (Picture Profiles & Creative Looks): resting Color/Tone
+    /// shows only the camera's top rows (with `group_families` for the "Compare in table" bar, no inline PP1 tree,
+    /// no empty `More`), zero standalone family tables in the sidebar even in Expert mode, `pages` with `drill: true`
+    /// on both Picture Profile and Creative Look, `option_page` / `family_table` endpoints, and `open_sub` on `web_place`.
     #[test]
     fn an_option_opens_its_page_on_the_page() {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
-        let Some(own) = app.settings_in(0, None).find(|s| !app.option_pages(s).is_empty()).cloned() else { return };
-        let p = app.option_pages(&own)[0].clone();
-        let row = app.web_row(0, std::slice::from_ref(&own));
+        let Some(pp_own) = app.settings_in(0, None).find(|s| !app.drill_pages(s).is_empty() && app.settings_in(0, None).any(|x| x.page_of(s))).cloned() else { return };
+        let look_own = app.settings_in(0, None).find(|s| !app.drill_pages(s).is_empty() && s.key != pp_own.key).cloned().expect("Creative Look picker also uses drill_pages");
+        let dp = app.drill_pages(&pp_own)[0].clone();
+        let row = app.web_row(0, std::slice::from_ref(&pp_own));
         let first = &row["pages"][0];
-        assert_eq!((&first["option"], &first["open_group"], &first["key"]), (&json!(p.option), &json!(p.group), &json!(p.key)));
-        assert_eq!(first["words"], json!(format!("Open the {} page", p.option)));
-        assert!(row["subs"]["rows"].as_array().into_iter().flatten().all(|r| r["key"] != json!(p.key)), "no box for a page's setting");
-        let on = app.schema.settings.iter().find(|s| s.key == p.key).cloned().unwrap();
+        assert_eq!((&first["option"], &first["owner_key"], &first["drill"]), (&json!(dp.option), &json!(pp_own.key), &json!(true)));
+        assert_eq!(first["words"], json!(format!("Edit {} parameters ›", dp.option)));
+        let look_row = app.web_row(0, std::slice::from_ref(&look_own));
+        assert!(look_row["subs"].is_null(), "no duplicate stacked subs on family look row in camera layout");
+        assert!(look_row["pages"].as_array().is_some_and(|p| p.iter().all(|x| x["drill"] == true)), "Creative Look shares the exact same drill structure");
+        let on = app.schema.settings.iter().find(|s| s.key == dp.first_key).cloned().unwrap();
         let tab = app.layout_tab(&on).to_string();
-        let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
-        let groups = j["groups"].as_array().unwrap();
-        // as on the camera the page is no group of its own, and no group of the tab is marked as one: its rows are
-        // in the group of the row that opens it, under that row, with the option as their heading
-        let g = groups.iter().find(|g| g["name"] == p.group.as_str()).expect("the group of the row that opens the page");
-        assert!(groups.iter().all(|g| g["page"].is_null()), "no group of the camera's own is a page group");
-        assert!(groups.iter().all(|g| g["family"] != true), "and no family's table beside them");
-        let layout = g["layout"].as_array().expect("laid out as on the camera");
-        let own_at = layout.iter().position(|l| l["key"] == json!(own.key)).expect("the row that opens the page");
-        assert_eq!((&layout[own_at + 1]["head"], &layout[own_at + 1]["depth"]), (&json!(p.option), &json!(1)), "the option's heading under its row: {layout:?}");
-        assert!(layout.iter().any(|l| l["head"].is_string() && l["depth"] == 2), "the page's own headings under the option's");
-        assert!(layout.iter().any(|l| l["key"] == json!(p.key)), "the page's first row is one of the group's");
-        // Expert mode lists everything the file holds, so its family's table is there and keeps the page's settings
-        app.prefs.expert = true;
-        let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
-        assert!(j["groups"].as_array().unwrap().iter().any(|g| g["family"] == true && g["rows"].as_array().unwrap().iter().any(|r| r["key"] == json!(p.key))), "Expert mode's table keeps it");
-        assert!(SCRIPT.contains("function pageLinks(r)") && SCRIPT.contains("r.pages"));
+        let home = menu_rows::camera_group(&pp_own).to_string();
+        for expert in [false, true] {
+            app.prefs.expert = expert;
+            let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
+            let groups = j["groups"].as_array().unwrap();
+            assert!(groups.iter().all(|g| g["page"].is_null()), "no group of the camera's own is a page group");
+            assert!(groups.iter().all(|g| g["family"] != true), "no duplicate family table beside Color/Tone (Expert {expert})");
+            let g = groups.iter().find(|g| g["name"] == home.as_str()).expect("hosting group");
+            assert!(!g["rows"].as_array().unwrap().iter().any(|r| r["key"] == json!(dp.first_key)), "no inline PP parameters in resting group");
+            assert!(g["layout"].as_array().into_iter().flatten().all(|l| l["more"].is_null() && l["head"] != json!(dp.option)), "no empty more or PP1 heading in resting layout");
+            assert!(g["group_families"].as_array().is_some_and(|fs| fs.len() == 2), "Compare in table metadata present (Expert {expert})");
+        }
+        app.prefs.expert = false;
+        let sub = ask(&mut app, "option_page", json!({ "target": 0, "tab": tab, "group": home, "owner_key": pp_own.key, "owner_name": pp_own.name, "option": dp.option }));
+        assert_eq!((&sub["sub_kind"], &sub["option"], &sub["owner_key"]), (&json!("option"), &json!(dp.option), &json!(pp_own.key)));
+        let layout = sub["layout"].as_array().expect("option_page layout");
+        assert!(layout.iter().all(|l| l["head"] != json!(dp.option)), "no redundant option heading inside option_page");
+        assert!(layout.iter().any(|l| l["head"].is_string() && l["depth"] == 0), "PP sub-headings at depth 0 inside option_page");
+        assert!(sub["rows"].as_array().unwrap().iter().any(|r| r["key"] == json!(dp.first_key)), "option_page rows hold PP parameters");
+        let look_dp = app.drill_pages(&look_own)[0].clone();
+        let look_sub = ask(&mut app, "option_page", json!({ "target": 0, "tab": tab, "group": home, "owner_key": look_own.key, "owner_name": look_own.name, "option": look_dp.option }));
+        assert_eq!((&look_sub["sub_kind"], &look_sub["option"]), (&json!("option"), &json!(look_dp.option)));
+        assert!(look_sub["rows"].as_array().unwrap().len() >= 7);
+        let tbl = ask(&mut app, "family_table", json!({ "target": 0, "tab": tab, "group": home, "title": dp.family_title }));
+        assert_eq!((&tbl["sub_kind"], &tbl["title"], &tbl["family"]["family"]), (&json!("table"), &json!(dp.family_title), &json!(true)));
+        let place = app.web_place(&on, 0, Some("Still"));
+        assert_eq!(place["open_sub"]["kind"], json!("option"));
+        assert_eq!(place["open_sub"]["option"], json!(dp.option));
+        if let Some(unplaced) = app.settings_in(0, None).find(|s| !s.placed() && app.is_family(s) && s.tab == tab).cloned() {
+            let unplaced_place = app.web_place(&unplaced, 0, Some("Still"));
+            assert_eq!(unplaced_place["open_sub"]["kind"], json!("table"));
+        }
+        assert!(SCRIPT.contains("function pageLinks(r)") && SCRIPT.contains("function drawSubOption(j)") && SCRIPT.contains("function drawSubTable(j)"));
     }
 
-    /// Picture Profiles and Creative Looks as the window's tables: each family one group, first in its tab, a row
-    /// per parameter and a column per profile; a change in a cell marks that cell. The table is the flat list's and
-    /// Expert mode's (`family_table`): as on the camera a family's settings are the rows of the group whose row
-    /// opens them, so a table beside them would list every one of them twice.
+    /// Picture Profiles and Creative Looks as tables: standalone `family: true` sidebar groups appear in Flat list
+    /// only (`family_table`); in camera layout, every family hosted by a group is opened via `"family_table"` from inside it.
     #[test]
     fn families_as_tables() {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
         let Some(f) = app.schema.camera.families.iter().find(|f| !f.prefix.is_empty()).cloned() else { return };
         let Some(tab) = app.settings_in(0, None).find(|s| s.group.starts_with(&f.prefix)).map(|s| s.tab.clone()) else { return };
-        let groups = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }))["groups"].as_array().unwrap().clone();
-        assert!(app.camera_layout() && groups.iter().all(|g| g["family"] != true), "no table as on the camera");
+        for expert in [false, true] {
+            app.prefs.expert = expert;
+            let groups = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }))["groups"].as_array().unwrap().clone();
+            assert!(app.camera_layout() && groups.iter().all(|g| g["family"] != true), "no standalone table in camera layout (Expert {expert})");
+        }
+        app.prefs.expert = false;
         app.prefs.flat_list = true;
         let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
         let groups = j["groups"].as_array().unwrap();
@@ -5690,7 +6827,7 @@ pub(crate) mod tests {
                         assert_eq!(g["family"], true, "{name}");
                         continue;
                     }
-                    let lines = app.group_lines(rows);
+                    let lines = app.view_lines(rows);
                     // the rows the window walks: the laid-out order, and a screen's pane and also-kept rows with it
                     // (no lines of their own, `web_row_order`), which the page lists under the screen's split view
                     let order: Vec<&Setting> = App::web_row_order(rows, &lines).into_iter().map(|i| &rows[i][0]).collect();
@@ -6168,9 +7305,10 @@ pub(crate) mod tests {
         done(&dir, &user);
     }
 
-    /// The page counts a group as the window's rail does: its drawn rows, plus the sub-choices beside their options -
-    /// a family's among them, now that as on the camera no table counts them (`family_table`). And the tab's groups
-    /// are the camera's own, a family's table among them in Expert mode alone.
+    /// The page counts Color/Tone identically to Desktop's sidebar (`rows.iter().filter(|r| r[0].placed()).count()`):
+    /// the 4 resting camera rows + all placed drilled family rows (`drill_count`), with zero standalone family
+    /// table groups prepended in Exposure/Color (both normal and Expert mode), and `group_families` exposes 2 tables
+    /// in normal mode and 3 in Expert mode (+ factory defaults).
     #[test]
     fn the_page_counts_a_familys_group_as_the_window_does() {
         let mut app = App::new(vec![], Prefs::default());
@@ -6180,20 +7318,194 @@ pub(crate) mod tests {
         for expert in [false, true] {
             app.prefs.expert = expert;
             let groups = app.tab_groups_in(0, Some("Still"), tab, "", false);
+            assert!(!groups.iter().any(|(_, fam, _)| *fam), "no standalone family table group in camera layout (Expert {expert})");
             let (_, _, rows) = groups.iter().find(|(n, _, _)| n == "Color/Tone").expect("Color/Tone");
             let j = ask(&mut app, "tab", json!({ "target": 0, "menu": "Still", "tab": tab }));
             let gs = j["groups"].as_array().unwrap();
-            let names: Vec<&str> = gs.iter().filter(|g| g["family"] != true).map(|g| g["name"].as_str().unwrap()).collect();
-            assert_eq!(names, want, "the camera's own groups (Expert {expert})");
-            // a table per family the definition's settings fill: the profiles' and the looks', in Expert mode alone
-            assert_eq!(gs.iter().filter(|g| g["family"] == true).count(), 2 * usize::from(expert), "a table in Expert mode alone");
+            let names: Vec<&str> = gs.iter().map(|g| g["name"].as_str().unwrap()).collect();
+            assert_eq!(names, want, "the camera's exact 7 groups alone (Expert {expert})");
+            assert_eq!(gs.iter().filter(|g| g["family"] == true).count(), 0, "zero family tables in sidebar even in Expert mode");
             let g = gs.iter().find(|g| g["name"] == "Color/Tone").unwrap();
+            assert_eq!(g["group_families"].as_array().unwrap().len(), 2, "Compare in table offers the 2 populated families (Expert {expert})");
             let drawn = g["rows"].as_array().unwrap();
+            let want_drawn = if expert { 6 } else { 4 };
+            assert_eq!(drawn.len(), want_drawn, "Color/Tone resting rows in Stills (Expert {expert}): 4 camera rows + 2 Expert-only copy_of rows");
             let subs: usize = drawn.iter()
                 .map(|r| r["subs"]["rows"].as_array().map(|v| v.iter().filter(|x| x["family"].is_null()).count()).unwrap_or(0)).sum();
-            assert!(subs > 100, "{subs} of a family's settings beside their row's options");
-            assert_eq!(drawn.len() + subs, rows.len(), "the page counts the group as the window's rail does (Expert {expert})");
+            let drill_count = g["drill_count"].as_u64().unwrap() as usize;
+            assert!(drill_count > 100, "{drill_count} drilled family parameters in Color/Tone");
+            let placed_count = rows.iter().filter(|r| r[0].placed()).count();
+            assert_eq!(drawn.len() + subs + drill_count, placed_count, "page count matches Desktop sidebar count (Expert {expert})");
         }
+    }
+
+    /// Upgraded Memories panel API: mode banks, Stills vs Movie comparison with paired transfer,
+    /// summary cards, category tabs, cell editability flags, `memory_register_menu` opener in menu
+    /// layout, and Wi-Fi / LAN network health checks.
+    #[test]
+    fn upgraded_memories_opener_and_net_check_api() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample();
+
+        // 1. memory_register_menu opens Memories directly from Shooting Mode layout
+        let reg_lbl = app.schema.camera.text.memory_register_menu.clone().unwrap();
+        assert!(app.is_memory_register_label(&reg_lbl));
+        let shoot = ask(&mut app, "tab", json!({ "target": 0, "tab": "Shooting" }));
+        let has_open_memories = shoot["groups"].as_array().unwrap().iter()
+            .filter_map(|g| g["layout"].as_array())
+            .flatten()
+            .any(|l| l["open_memories"] == true);
+        assert!(has_open_memories, "Shooting layout marks memory_register_menu as open_memories");
+
+        // 2. Upgraded web_memories: mode bank + compare mode + slot filter + summary + tabs + cell editable + keep
+        let movie = ask(&mut app, "memories", json!({ "bank": "mode:Movie", "only_diff": false }));
+        assert_eq!(movie["mode"], "bank");
+        assert_eq!(movie["bank"], "mode:Movie");
+        assert!(movie["banks"].as_array().unwrap().len() >= 2);
+        assert!(!movie["summary"].as_array().unwrap().is_empty());
+        assert!(!movie["tabs"].as_array().unwrap().is_empty());
+        let first_tab = movie["tabs"][0]["name"].as_str().unwrap().to_string();
+        let tab_only = ask(&mut app, "memories", json!({ "bank": "dial", "tab": first_tab, "only_diff": false }));
+        assert!(tab_only["groups"].as_array().unwrap().iter().all(|g| g["tab"] == first_tab));
+
+        let cmp = ask(&mut app, "memories", json!({ "bank": "compare:Stills:Movie", "slot": 0, "only_diff": false }));
+        assert_eq!(cmp["mode"], "compare");
+        assert_eq!(cmp["cols"].as_array().unwrap().len(), 2);
+        let first_pair_row = cmp["groups"].as_array().unwrap()[0]["rows"].as_array().unwrap()[0].clone();
+        assert!(first_pair_row["pairs"].is_array());
+        assert!(first_pair_row["live"]["editable"].is_boolean());
+
+        // Pair copy transfers Stills slot 1 -> Movie slot 1 while keeping non-pair 1->2 rejected (400)
+        let copyable = app.web_memory_rows("").into_iter().map(|r| r.2[0].clone())
+            .find(|s| s.scalar && s.range.is_none() && s.text.is_none() && s.offered(false).len() >= 2 && app.shape_ok_in(s, 1) && app.shape_ok_in(s, 4) && !app.locked(s, 4))
+            .unwrap();
+        let v1 = app.col_value(Col::a(1), &copyable).unwrap();
+        let other = copyable.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v1).unwrap();
+        ask(&mut app, "set", json!({ "target": 1, "key": copyable.key, "value": other }));
+        assert_eq!(answer(&mut app, "memory_copy", json!({ "key": copyable.key, "from": 1, "to": 2 })).status, 400);
+        assert_eq!(ask(&mut app, "memory_copy", json!({ "key": copyable.key, "from": 1, "to": 4, "pair": true }))["ok"], true);
+        assert_eq!(app.col_value(Col::a(4), &copyable), Some(other));
+
+        // 3. camera_net_check validation & net_health serialization in web_camera
+        app.prefs.link = "usb".into();
+        assert_eq!(answer(&mut app, "camera_net_check", json!({})).status, 400);
+        app.prefs.link = "network".into();
+        app.prefs.camera_ip = "192.168.1.50".into();
+        app.net_health = Some(crate::camera::grade_net_health("192.168.1.50", 3, 2, Some(140.0), false));
+        let cards = ask(&mut app, "camera_cards", json!({}));
+        assert_eq!(cards["camera"]["net_health"]["grade"], "weak");
+    }
+
+    #[test]
+    fn granular_expert_web_prefs_and_guards() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample();
+        let st = ask(&mut app, "state", json!({}));
+        for k in ["expert_mode_copies", "expert_all_memories", "expert_hidden_settings", "expert_record_pages", "expert_tech_details", "expert_unlock_edits"] {
+            assert_eq!(st["prefs"][k], json!(true), "{k}");
+        }
+        let desk = st["prefs"]["desktop"].as_array().unwrap();
+        assert!(desk.contains(&json!("expert_mode_copies")) && desk.contains(&json!("expert_unlock_edits")));
+        for name in ["expert_mode_copies", "expert_unlock_edits"] {
+            assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": false })).status, 400, "{name} is desktop-only");
+        }
+
+        app.prefs.expert = true;
+        app.prefs.show_proof = true;
+        app.prefs.show_record_ids = true;
+        assert_eq!(answer(&mut app, "unmapped", json!({ "target": 0 })).status, 200);
+        assert_eq!(answer(&mut app, "records", json!({ "target": 0 })).status, 200);
+
+        // Turn off record pages from web: master expert stays on, unmapped & records become 409
+        assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_record_pages", "value": false })).status, 200);
+        assert!(app.prefs.expert && !app.expert_record_pages());
+        for page in ["unmapped", "records"] {
+            assert_eq!(answer(&mut app, page, json!({ "target": 0 })).status, 409, "{page} blocked when expert_record_pages is false");
+        }
+
+        // Turn off tech details from web: note & records drop from row JSON while proof & record_id stay active
+        let rev_before = ask(&mut app, "state", json!({}))["rev"].clone();
+        assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_tech_details", "value": false })).status, 200);
+        let rev_after = ask(&mut app, "state", json!({}))["rev"].clone();
+        assert_ne!(rev_before, rev_after);
+
+        let s = app.schema.settings.iter().find(|s| !s.note.is_empty() && !s.expert && s.area == "global").cloned().unwrap();
+        let row = app.web_row(0, std::slice::from_ref(&s));
+        assert!(row.get("note").is_none() && row.get("records").is_none() && row.get("record").is_none());
+        assert!(row.get("proof").is_some() && row.get("record_id").is_some());
+
+        // Display switches expert_all_memories and expert_hidden_settings work and update rev
+        for name in ["expert_all_memories", "expert_hidden_settings"] {
+            let prev = ask(&mut app, "state", json!({}))["rev"].clone();
+            assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": false })).status, 200);
+            assert_ne!(ask(&mut app, "state", json!({}))["rev"], prev, "{name}");
+        }
+    }
+
+    #[test]
+    fn compare_copy_rows_all_and_live_modes_api() {
+        use crate::test_support::{done, sample_app, stub_menus};
+        let (mut app, dir, user) = sample_app("web_live_modes", Some(stub_menus));
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+
+        // 1. copy_rows with all: true succeeds across files even without explicit keys array
+        let s = app.schema.settings.iter()
+            .find(|s| s.area == "global" && s.scalar && s.range.is_none() && s.text.is_none() && s.copies.is_empty() && s.copy_of.is_none() && !s.expert && s.offered(false).len() >= 2 && !app.locked(s, 0) && app.shape_ok_in(s, 0))
+            .cloned().unwrap();
+        let va = app.col_value(Col::a(0), &s).unwrap();
+        let vb = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va).unwrap();
+        app.compare.as_mut().unwrap().edited.sections[0].get_mut(s.id).unwrap().put(s.index, vb).unwrap();
+        let menu = app.opening_menu(0).unwrap();
+        let r = answer(&mut app, "copy_rows", json!({ "from": ["b", 0], "to": ["a", 0], "all": true, "menu": menu }));
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(app.col_value(Col::a(0), &s), Some(vb));
+        app.undo();
+        assert_eq!(app.col_value(Col::a(0), &s), Some(va));
+
+        // 2. compare_live_modes returns session, slot, set_options, cols, entries, and evaluated rows
+        let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+        let lm = ask(&mut app, "compare_live_modes", json!({ "src": "a", "modes": modes, "only_diff": false }));
+        assert_eq!(lm["session"], "live_modes");
+        assert!(lm["slot"].is_null());
+        let set_opts = lm["set_options"].as_array().unwrap();
+        assert!(set_opts.len() >= 2 && set_opts[0] == json!([null, "Live"]));
+        assert_eq!(lm["cols"].as_array().unwrap().len(), modes.len());
+        assert!(lm["total"].as_u64().unwrap() > 100);
+        assert!(!lm["entries"].as_array().unwrap().is_empty());
+
+        // 3. bulk copy_live_mode with all: true succeeds without false in-step copy pinning errors
+        let bulk = answer(&mut app, "copy_live_mode", json!({
+            "src": "a", "from_mode": modes[1], "to_mode": modes[0], "all": true, "modes": modes,
+        }));
+        assert_eq!(bulk.status, 200, "{}", String::from_utf8_lossy(&bulk.body));
+        app.undo();
+
+        // 4. compare_live_modes & copy_live_mode & csv work for Memory 1 (slot: 0) and reject invalid slot
+        let lm_m1 = ask(&mut app, "compare_live_modes", json!({ "src": "a", "slot": 0, "modes": modes, "only_diff": false }));
+        assert_eq!(lm_m1["slot"], 0);
+        assert!(lm_m1["cols"][0]["section"].as_u64().unwrap() > 0);
+        assert!(lm_m1["total"].as_u64().unwrap() > 0);
+        let bulk_m1 = answer(&mut app, "copy_live_mode", json!({
+            "src": "a", "slot": 0, "from_mode": modes[0], "to_mode": modes[1], "all": true, "modes": modes,
+        }));
+        assert_eq!(bulk_m1.status, 200, "{}", String::from_utf8_lossy(&bulk_m1.body));
+        app.undo();
+        let bad_slot = answer(&mut app, "copy_live_mode", json!({
+            "src": "a", "slot": 999, "from_mode": modes[0], "to_mode": modes[1], "all": true, "modes": modes,
+        }));
+        assert_eq!(bad_slot.status, 400);
+
+        // 5. csv export with live_modes: true produces CSV header naming all modes (Live and Memory 1)
+        let csv_rep = answer(&mut app, "csv", json!({ "live_modes": true, "src": "a", "modes": modes }));
+        assert_eq!(csv_rep.status, 200);
+        let first_line = String::from_utf8(csv_rep.body).unwrap().lines().next().unwrap().to_string();
+        for m in &modes {
+            assert!(first_line.contains(m), "{first_line} missing {m}");
+        }
+        let csv_m1 = answer(&mut app, "csv", json!({ "live_modes": true, "src": "a", "slot": 0, "modes": modes }));
+        assert_eq!(csv_m1.status, 200);
+        done(&dir, &user);
     }
 }
 
@@ -6721,6 +8033,4 @@ mod odd_file_tests {
             })),
         ]);
     }
-
-
 }

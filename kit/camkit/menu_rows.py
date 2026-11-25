@@ -364,6 +364,39 @@ def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
     return lines
 
 
+def page_lines(lines, rows, page=()):
+    """One flush level of a group's laid-out tree (`lay_out` builds the whole): the lines sitting at the level of the
+    path `page` (empty: the group's top rows), rebased to depth 0 (menu_rows::page_lines). The golden Menu captures the
+    group's resting level this way - every opener folded, the camera's flush rows; the window draws the whole tree and
+    folds it inline instead. A setting the definition places on no row has no camera row - it is the off-menu entry's
+    (drawn flat by the caller), not a line of a camera group's resting level. Mode/More headings and the no-record rows
+    belong to the group's top level only."""
+    level = len(page)
+    out = []
+    for x in lines:
+        kind = x[0]
+        if kind in ("mode", "more"):
+            if level == 0:
+                out.append(x)
+            continue
+        if kind == "no_record":
+            if level == 0 and x[2] == 0:
+                out.append(x)
+            continue
+        if kind == "heading":
+            depth, path = x[2], x[3]
+        elif kind in ("row", "screen"):
+            depth, path = x[2], (rows[x[1]][0].get("row") or [])
+        else:
+            continue
+        if depth != level or not path or len(path) != level + 1:
+            continue
+        if any(a != b for a, b in zip(page, path, strict=False)):
+            continue
+        out.append(("heading", x[1], 0, x[3]) if kind == "heading" else (kind, x[1], 0))
+    return out
+
+
 def _with_no_record(rows, placed_rows, menu, lines):
     """The camera's menu rows `menu` no row of the group claims interleaved among `lines` as ("no_record", label,
     depth, at) (menu_rows::with_no_record): the stills part of `lines` cut into its top-level blocks (a depth-0 line
@@ -543,9 +576,9 @@ class Menu:
         # no flat list to ask for); a definition that places none keeps every setting in its own tab and group, and the
         # entry for what the menus do not hold is not there
         self.camera = any(placed(s) for s in doc["settings"])
-        # a family's table is the flat list's and Expert mode's (App::family_table): as on the camera a family's
-        # settings are rows of the group whose row opens them, so a table beside them would list them all twice
-        self.expert, self.family_table = expert, expert or not self.camera
+        # a family's table is the flat list's alone (`App::family_table`): as on the camera a family's settings
+        # live under their picker row inside their hosting group, even in Expert mode (without duplicating groups in the sidebar)
+        self.expert, self.family_table = expert, not self.camera
         self.placed_groups = collections.defaultdict(set)
         for s in doc["settings"]:
             # its own place, and each one menu gives it (row_places)

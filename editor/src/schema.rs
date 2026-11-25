@@ -600,6 +600,23 @@ impl Setting {
         note_words(&self.note, expert)
     }
 
+    /// Inclusive integer bounds supported by this setting's underlying record layout when no camera range is defined.
+    pub fn raw_bounds(&self) -> Option<(i64, i64)> {
+        if !self.scalar || self.text.is_some() {
+            return None;
+        }
+        if self.index.is_some_and(|ix| ix & crate::camset::FIELD != 0) {
+            return Some((i16::MIN as i64, u16::MAX as i64));
+        }
+        match self.size {
+            1 => Some((i8::MIN as i64, u8::MAX as i64)),
+            2 => Some((i16::MIN as i64, u16::MAX as i64)),
+            4 => Some((i32::MIN as i64, u32::MAX as i64)),
+            8 => Some((i32::MIN as i64, i32::MAX as i64)),
+            _ => None,
+        }
+    }
+
     /// Whether the camera's menu has no row for it (`unproved_reason.kind` "not_on_camera").
     pub fn not_on_camera(&self) -> bool {
         self.unproved_reason.as_ref().is_some_and(|u| u.kind == "not_on_camera")

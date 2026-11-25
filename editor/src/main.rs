@@ -75,6 +75,31 @@ fn place_on_screen(pos: [f32; 2], size: [f32; 2], screen: [f32; 2]) -> bool {
         && pos[0] + size[0] >= 100.0 && pos[0] <= screen[0] - 100.0
 }
 
+/// One undo/redo step across file A or file B, in chronological order.
+#[derive(Clone)]
+pub(crate) struct UndoEntry {
+    pub(crate) src: Src,
+    pub(crate) snapshot: CamSet,
+}
+
+/// A camera-exact drill-down sub-view opened inside a group column ("Color/Tone" -> PP1/ST parameters
+/// or side-by-side comparison table) in the "As on the camera" layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GroupSubView {
+    OptionPage {
+        tab: String,
+        group: String,
+        owner_key: String,
+        owner_name: String,
+        option: String,
+    },
+    FamilyTable {
+        tab: String,
+        group: String,
+        family_title: String,
+    },
+}
+
 struct App {
     /// The camera definition the open file is read with (`Schema::default()`, no definition, before one is picked).
     schema: Schema,
@@ -88,15 +113,26 @@ struct App {
     settings_tab: SettingsTab,
     /// Settings comes over the other windows, unfolded, at its next frame (`open_about`, the status bar's version).
     raise_settings: bool,
-    /// Snapshots of the edited file before each edit (undo) and after each undo (redo).
-    undo: Vec<CamSet>,
-    redo: Vec<CamSet>,
+    /// Snapshots of file A or file B before each edit (undo) and after each undo (redo), in chronological order.
+    undo: Vec<UndoEntry>,
+    redo: Vec<UndoEntry>,
+    /// Which file (A or B) plain `Action`s, `save_file_dialog`, `apply_one` and `confirmed_write` apply to right now.
+    undo_src: Src,
+    /// Which file (A or B) the Save/Write review window is inspecting.
+    review_src: Src,
+    /// Which file (A or B) `self.sent` was sent from, for `Verify` read-back and `retry_job`.
+    sent_src: Src,
+    /// Which file (A or B) `show_unchecked` ("Edit anyway…") applies to.
+    unchecked_src: Src,
     focus: Focus,
     /// The window before a save or a write (`Review`), with the edited values the camera may refuse.
     pending: Option<(Review, Vec<Issue>)>,
     camera_job: Option<CameraJob>,
     /// Outcome of the last camera action, shown until dismissed.
     camera_report: Option<CameraReport>,
+    /// Observational Wi-Fi / LAN link health check for the configured camera IP.
+    net_health: Option<NetHealth>,
+    net_check: Option<NetCheckJob>,
     show_connect: bool,
     /// The setup steps ticked off (all set once a search finds a camera).
     connect_checks: Vec<bool>,
@@ -165,14 +201,14 @@ struct App {
     /// The window's changes held back by the question before a switch that keeps copies apart is unticked
     /// (`hold_untick`), until it is answered (`untick_window`).
     untick_pending: Option<UntickPending>,
-    /// The last edit that the next may join (a value being dragged): its slots and when, so a drag is one undo step.
-    last_edit: Option<(Vec<(usize, Slot)>, std::time::Instant)>,
+    /// The last edit that the next may join (a value being dragged): its file, its slots and when, so a drag is one undo step.
+    last_edit: Option<(Src, Vec<(usize, Slot)>, std::time::Instant)>,
     /// When the window's size last changed, while that size is not saved yet (it is once it stays put a second).
     window_changed: Option<std::time::Instant>,
     /// The window's place from the last session, put back on one of the first frames (`restore_place`).
     place_to_restore: Option<([f32; 2], u32)>,
     doc: Option<Doc>,
-    compare: Option<(PathBuf, CamSet)>,
+    compare: Option<Doc>,
     /// Three-way compare: the file both A and B started from.
     base: Option<(PathBuf, CamSet)>,
     three_filter: ThreeFilter,
@@ -194,6 +230,10 @@ struct App {
     mm_visible: Option<(usize, usize)>,
     /// Compare view: the tabs (tab, "") and groups (tab, group) folded shut.
     matrix_closed: std::collections::HashSet<(String, String)>,
+    /// The Memories page's active bank/comparison mode, tab filter, and last edited row key.
+    mem_bank: memories::MemBank,
+    mem_tab_filter: Option<String>,
+    mem_kept: Option<String>,
     /// The Memories page's groups folded, by "tab > group" (all open to start with, as the page has always been drawn).
     mem_closed: std::collections::HashSet<String>,
     /// The search the Memories page last opened its hits' groups for (`memories_view`): a new one opens them again.
@@ -234,7 +274,9 @@ struct App {
     /// `fold_key` takes them): Up and Down stop on it, Enter or Space folds or shows what it holds, Left folds it and
     /// Right shows it. Any setting chosen clears it (`select`).
     item_head: Option<Vec<String>>,
-    /// The camera's rows folded in the "As on the camera" layout, by tab, group and labels (`fold_key`).
+    /// The camera's rows folded in the "As on the camera" layout, by tab, group and labels (`fold_key`). A definition
+    /// starts with every opener folded (`all_fold_keys`), so each group opens as the camera's flush top rows; opening
+    /// one shows its rows indented under it, in place, and takes its key out.
     folded: std::collections::HashSet<String>,
     /// The sub-choice opened from a search, F3, All edits, Compare or the history while the rows are laid out as on
     /// the camera (`menu_rows::beside_owner`): its owner's row is chosen and the detail panel marks its box, by key.
@@ -244,6 +286,14 @@ struct App {
     /// The page an option's link asked to open ("Open the PP1 page", `option_choice_ui`), by a setting on it: opened
     /// by `apply`, after the frame that drew the link (`open_page_of`).
     open_page: std::cell::RefCell<Option<String>>,
+    /// Active drill-down sub-view inside the current tab & group (`GroupSubView`), in the camera layout.
+    sub_view: Option<GroupSubView>,
+    /// An option's parameter page queued by clicking `›` in the detail panel: `(owner_key, owner_name, option)`.
+    open_drill: std::cell::RefCell<Option<(String, String, String)>>,
+    /// Which drillable option's parameters are currently shown in the bottom half of the right inspector, keyed by owner setting key.
+    inspect_opt: std::cell::RefCell<std::collections::HashMap<String, String>>,
+    /// A family comparison table queued by clicking "Compare all in table" in the detail panel.
+    open_table: std::cell::RefCell<Option<String>>,
     search: String,
     only_changed: bool,
     show_raw: bool,
@@ -254,6 +304,16 @@ struct App {
     /// Compare view: columns (the first is the baseline) and whether to hide identical rows.
     cols: Vec<Col>,
     matrix_only_diff: bool,
+    /// Compare view: active compare session (`FilesAndMemories` vs side-by-side `LiveModes`).
+    compare_session: CompareSession,
+    /// Live Modes session: which open file (`Src::A` or `Src::B`) is inspected.
+    live_mode_src: Src,
+    /// Live Modes session: visible camera menu columns (in order, baseline first; empty = all menus).
+    live_mode_cols: Vec<String>,
+    /// Shooting Modes session: which set to compare across modes (None = Live settings; Some(k) = k-th memory set per mode).
+    live_mode_slot: Option<usize>,
+    /// Shooting Modes session: include settings exclusive to a subset of modes when `Only rows that differ` is active.
+    live_mode_include_only: bool,
     /// Compare view: show every record in file order (mapped or not) instead of the settings list.
     compare_records: bool,
     /// Test hook: CAMSET_SCREENSHOT=out.png saves a screenshot of the window and quits.
@@ -337,10 +397,16 @@ impl App {
             raise_settings: false,
             undo: Vec::new(),
             redo: Vec::new(),
+            undo_src: Src::A,
+            review_src: Src::A,
+            sent_src: Src::A,
+            unchecked_src: Src::A,
             focus: Focus::Items,
             pending: None,
             camera_job: None,
             camera_report: None,
+            net_health: None,
+            net_check: None,
             show_connect: false,
             connect_checks: Vec::new(),
             steps_shown: steps,
@@ -390,6 +456,9 @@ impl App {
             mm_rows: Vec::new(),
             mm_visible: None,
             matrix_closed: Default::default(),
+            mem_bank: Default::default(),
+            mem_tab_filter: None,
+            mem_kept: None,
             mem_closed: Default::default(),
             mem_search_seen: String::new(),
             mem_focus_group: None,
@@ -411,6 +480,10 @@ impl App {
             sub_focus: None,
             sub_scroll: Default::default(),
             open_page: Default::default(),
+            sub_view: None,
+            open_drill: Default::default(),
+            inspect_opt: Default::default(),
+            open_table: Default::default(),
             search: String::new(),
             only_changed: false,
             show_raw,
@@ -419,6 +492,11 @@ impl App {
             status: String::new(),
             cols,
             matrix_only_diff,
+            compare_session: CompareSession::default(),
+            live_mode_src: Src::A,
+            live_mode_cols: Vec::new(),
+            live_mode_slot: None,
+            live_mode_include_only: false,
             compare_records: std::env::var("CAMSET_VIEW").is_ok_and(|v| v == "compare_records"),
             screenshot: std::env::var("CAMSET_SCREENSHOT").ok().map(|p| (p, 0)),
             web: None,
@@ -593,6 +671,17 @@ impl eframe::App for App {
         if let Some(key) = page {
             self.open_page_of(&key);
         }
+        if let Some((owner_key, owner_name, option)) = self.open_drill.take() {
+            if let (View::Tab(tab), Some(group)) = (self.view.clone(), self.group.clone()) {
+                self.sub_view = Some(GroupSubView::OptionPage { tab, group, owner_key, owner_name, option });
+                self.select(None, self.group.clone(), None);
+            }
+        }
+        if let Some(family_title) = self.open_table.take() {
+            if let (View::Tab(tab), Some(group)) = (self.view.clone(), self.group.clone()) {
+                self.sub_view = Some(GroupSubView::FamilyTable { tab, group, family_title });
+            }
+        }
 
         ctx.style_mut(|style| {
             match self.prefs.density {
@@ -710,7 +799,7 @@ impl eframe::App for App {
         }
         // closing: unsaved edits, or a camera write and its check, are not given up without a question (`guard`)
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing && !self.close_ok && self.screenshot.is_none() && (self.unsaved() > 0 || self.writing()) {
+        if closing && !self.close_ok && self.screenshot.is_none() && (self.total_unsaved() > 0 || self.writing()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.guard(Replace::Quit);
         }
@@ -746,9 +835,10 @@ impl eframe::App for App {
         self.unsaved_window(ctx);
         self.shortcuts(ctx);
         self.poll_camera_job();
+        self.poll_net_check();
         self.note_foreign();
         self.web_poll(ctx);
-        if self.camera_job.is_some() {
+        if self.camera_job.is_some() || self.net_check.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
 
@@ -762,8 +852,18 @@ impl eframe::App for App {
         self.toast_ui(ctx);
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                let n = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
-                ui.label(if n > 0 { RichText::new(format!("{EDIT_MARK} {}", self.unsaved_words(n))).color(tone::edit(ui.visuals())) } else { RichText::new("No edits") });
+                let na = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+                let nb = self.compare.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+                let status_edits = match (na, nb) {
+                    (0, 0) => None,
+                    (a, 0) => Some(self.unsaved_words(a)),
+                    (0, b) => Some(self.unsaved_words_for(Src::B, b)),
+                    (a, b) => Some(format!("A: {a}, B: {b} unsaved edits")),
+                };
+                ui.label(match status_edits {
+                    Some(words) => RichText::new(format!("{EDIT_MARK} {words}")).color(tone::edit(ui.visuals())),
+                    None => RichText::new("No edits"),
+                });
                 ui.separator();
                 // the room the right end keeps: the editor's version always, the web page's address while it is on
                 let room = ui.available_width() - Self::version_label_width(ui) - if self.web.is_some() { 280.0 } else { 0.0 };
@@ -780,13 +880,21 @@ impl eframe::App for App {
             });
         });
         // the Menu on the left, Edit's and Compare's (not beside Compare's record map)
-        if self.doc.is_some() && (self.mode == Mode::Edit || !self.compare_records) {
+        let has_compare_any = self.doc.is_some() || self.compare.is_some();
+        if (self.mode == Mode::Edit && self.doc.is_some()) || (self.mode == Mode::Compare && !self.compare_records && has_compare_any) {
             egui::SidePanel::left("tabs").resizable(true).default_width(190.0).show(ctx, |ui| match self.mode {
                 Mode::Edit => self.side_bar(ui),
                 Mode::Compare => self.compare_side_bar(ui),
             });
         }
-        if self.mode == Mode::Compare && !self.compare_records && self.doc.is_some() && self.cols.len() >= 2 {
+        let show_compare_minimap = self.mode == Mode::Compare
+            && !self.compare_records
+            && has_compare_any
+            && match self.effective_compare_session() {
+                CompareSession::FilesAndMemories => self.cols.len() >= 2,
+                CompareSession::LiveModes => self.active_live_modes().len() >= 2,
+            };
+        if show_compare_minimap {
             egui::SidePanel::right("minimap").resizable(false).exact_width(20.0).show_separator_line(false)
                 .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(3, 4)).fill(ctx.style().visuals.panel_fill))
                 .show(ctx, |ui| self.minimap(ui));
@@ -809,7 +917,7 @@ impl eframe::App for App {
                     });
                     ui.add_space(6.0);
                 }
-                if self.doc.is_none() {
+                if (self.mode == Mode::Edit && self.doc.is_none()) || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none()) {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.welcome_view(ui));
                     return Vec::new();
                 }

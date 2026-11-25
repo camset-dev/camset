@@ -33,8 +33,8 @@ pub(crate) struct Listed {
 }
 
 /// What a menu's listing and order were worked out for: the definition (its generation), the menu, how rows pick their
-/// record (`Bind`) and Expert mode.
-type MenuKey = (u64, String, Bind, bool);
+/// record (`Bind`) and Expert mode flags (`expert_mode_copies`, `expert_hidden_settings`).
+type MenuKey = (u64, String, Bind, (bool, bool));
 
 /// What is worked out per menu (`App::listed`, `App::rank_in`), kept until what it was worked out for changes.
 #[derive(Default)]
@@ -158,6 +158,17 @@ impl View {
     }
 }
 
+/// A family option's drill-down summary (`drill_pages_in`), unifying both page-based (`on_page`) and
+/// sub-choice-based (`beside_owner`) families.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DrillPage {
+    pub(crate) option: String,
+    pub(crate) count: usize,
+    pub(crate) edited: usize,
+    pub(crate) first_key: String,
+    pub(crate) family_title: String,
+}
+
 /// Each setting's position in the camera's order, by key (`menu_rank`).
 pub(crate) type MenuRank = std::rc::Rc<std::collections::HashMap<String, i64>>;
 
@@ -203,7 +214,7 @@ impl App {
     /// Sections offered as columns and as sets to edit: the live settings and the dial memories, and where the Menu
     /// shows the camera's menus the memory sets of each menu's modes (`menu_sets`); every set in expert mode.
     pub(crate) fn shown_sections(&self) -> Vec<usize> {
-        if self.prefs.expert {
+        if self.expert_all_memories() {
             return (0..self.n_sections()).collect();
         }
         let mut v: Vec<usize> = std::iter::once(0).chain(self.dial_sets()).collect();
@@ -305,7 +316,7 @@ impl App {
         let keys: std::collections::HashSet<&String> = sets.0.iter().flat_map(|set| &set.tiles)
             .flat_map(|t| t.keys.iter().chain(&t.memory_keys).chain(&t.numerator_key).chain(&t.denominator_key)).collect();
         self.schema.settings.iter()
-            .filter(|s| keys.contains(&s.key) && !(s.area == "global" && (self.prefs.expert || !Self::expert_only(s))))
+            .filter(|s| keys.contains(&s.key) && !(s.area == "global" && (self.expert_hidden_settings() || !Self::expert_only(s))))
             .filter(|s| q.is_empty() || Self::matches_query(s, q))
             .cloned().collect()
     }
@@ -384,7 +395,7 @@ impl App {
             .iter()
             .filter(move |s| in_entry(s))
             .filter(move |s| if in_set { s.in_sets } else { s.area == "global" })
-            .filter(|s| self.prefs.expert || !Self::expert_only(s))
+            .filter(|s| self.expert_hidden_settings() || !Self::expert_only(s))
     }
 
     /// How many settings `visible_settings` lists, in the set and menu the window shows (`visible_count_in`, which the
@@ -447,11 +458,11 @@ impl App {
     }
 
     /// `shown_group_of` for a setting as the menu it is listed in lays it out.
-    fn group_here(&self, s: &Setting) -> String {
+    pub(crate) fn group_here(&self, s: &Setting) -> String {
         if self.off_menu(s) { return Self::off_group(s); }
-        // a setting on the page an option opens (a profile's parameter), as on the camera: the group holding that
-        // page, which is the group of the row whose option opens it (`layout_group`), never the family's title
-        if self.camera_layout() && s.on_page() { return self.layout_group(s).to_string(); }
+        // In the camera layout every setting sits in the group the camera reaches it from (`layout_group`, never a
+        // standalone family table group); only the flat list groups families by `shown_group`.
+        if self.camera_layout() { return self.layout_group(s).to_string(); }
         self.shown_group(self.layout_group(s))
     }
 
@@ -462,17 +473,15 @@ impl App {
     }
 
     /// Whether `s` is one of a family's settings (`camera.families`: the parameters of a profile or of a look,
-    /// which the flat list and Expert mode show as one side-by-side table, `pp_table`).
+    /// which in the flat list live in a standalone table and in the camera layout drill down from their hosting row).
     pub(crate) fn is_family(&self, s: &Setting) -> bool {
         self.schema.camera.families.iter().any(|f| !f.prefix.is_empty() && s.group.starts_with(&f.prefix))
     }
 
-    /// Whether a family's side-by-side table is shown: in the flat list, where it is the only place its settings
-    /// are, and in Expert mode, which lists everything the file holds. As on the camera it is not shown: there a
-    /// family's settings are the rows under the row whose option opens them (`layout_group`), so the table would
-    /// list every one of them a second time.
+    /// Whether a family's standalone side-by-side table is listed as its own sidebar group: in the flat list only.
+    /// In the camera layout every family hosted by a group stays inside that group via drill-down and a "Compare in table" action.
     pub(crate) fn family_table(&self) -> bool {
-        !self.camera_layout() || self.prefs.expert
+        !self.camera_layout()
     }
 
     /// `camera_group_shown` with an owned `memo` for the loops that lay a whole entry out (`groups_of`, `rank_over`):
@@ -504,7 +513,7 @@ impl App {
     /// The group the camera reaches a family's settings from, by the family's `prefix`: the group of the row that
     /// opens the pages of the family's settings the definition places (`family_group`), which the ones it places on
     /// no row join. None where the definition places none of them, and so names no row that opens them.
-    fn family_home<'a>(&'a self, prefix: &str, all: impl Iterator<Item = &'a Setting> + Clone) -> Option<&'a str> {
+    pub(crate) fn family_home<'a>(&'a self, prefix: &str, all: impl Iterator<Item = &'a Setting> + Clone) -> Option<&'a str> {
         let s = all.clone().find(|s| s.placed() && s.group.starts_with(prefix))?;
         Some(menu_rows::opener_group(s, all).unwrap_or_else(|| menu_rows::camera_group(s)))
     }
@@ -526,6 +535,147 @@ impl App {
             buckets.entry(first.unwrap_or((s.order, s.group.clone()))).or_default().push(s.clone());
         }
         (!buckets.is_empty()).then(|| buckets.into_values().flatten().collect())
+    }
+
+    /// A family option's drill-down summary (`drill_pages_in`), unifying both page-based (`on_page`) and
+    /// sub-choice-based (`beside_owner`) families.
+    pub(crate) fn family_title_of(&self, s: &Setting) -> Option<&str> {
+        self.schema.camera.families.iter()
+            .find(|f| !f.prefix.is_empty() && s.group.starts_with(&f.prefix))
+            .map(|f| f.title.as_str())
+    }
+
+    /// Whether `s` differs from the opened file's original value in section `target`.
+    pub(crate) fn changed_in(&self, target: usize, s: &Setting) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.value(target, s.slot()) != d.original_value(target, s.slot()))
+    }
+
+    /// Every family (`camera.families`) whose settings live in `rows`, in definition order: `(title, settings)`.
+    pub(crate) fn group_families(&self, rows: &[Vec<Setting>]) -> Vec<(String, Vec<Setting>)> {
+        self.schema.camera.families.iter()
+            .filter(|f| !f.prefix.is_empty())
+            .filter_map(|f| Self::family_settings(rows.iter().flatten(), &f.prefix).map(|pp| (f.title.clone(), pp)))
+            .collect()
+    }
+
+    /// The options of `own` that drill down into family parameter sub-pages in set `target` and camera menu `menu`,
+    /// in the order `own` lists its values. Unifies `on_page` families (e.g., profiles) and `sub_choices` families
+    /// (e.g., looks). Non-family rows return empty so their existing UI is untouched.
+    pub(crate) fn drill_pages_in(&self, target: usize, menu: Option<&str>, own: &Setting) -> Vec<DrillPage> {
+        if !menu_rows::is_own(own) {
+            return Vec::new();
+        }
+        let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => self.settings_in_menu(target, m, None),
+            None => self.settings_in(target, None).cloned().collect(),
+        };
+        let own_ref = among.iter().find(|s| s.key == own.key).unwrap_or(own);
+        // Track distinct setting rows per option (by `links_with`) so `count` and `edited` match what the sub-page lists.
+        struct Bucket<'a> {
+            at: usize,
+            page: DrillPage,
+            rows: Vec<Vec<&'a Setting>>,
+        }
+        let mut buckets: Vec<Bucket<'_>> = Vec::new();
+        for s in &among {
+            let Some(opt) = s.under_option.as_deref() else { continue };
+            if !self.is_family(s) || !s.placed() || s.key == own_ref.key {
+                continue;
+            }
+            let belongs = s.page_of(own_ref) || (!s.on_page() && s.same_row(own_ref) && !own_ref.nests_option(opt));
+            if !belongs {
+                continue;
+            }
+            let Some(at) = own_ref.values.iter().position(|(_, l)| l == opt) else { continue };
+            let Some(fam_title) = self.family_title_of(s) else { continue };
+            let bucket = match buckets.iter_mut().find(|b| b.page.option == opt) {
+                Some(b) => b,
+                None => {
+                    buckets.push(Bucket {
+                        at,
+                        page: DrillPage {
+                            option: opt.to_string(),
+                            count: 0,
+                            edited: 0,
+                            first_key: s.key.clone(),
+                            family_title: fam_title.to_string(),
+                        },
+                        rows: Vec::new(),
+                    });
+                    buckets.last_mut().unwrap()
+                }
+            };
+            match bucket.rows.iter_mut().find(|r| r[0].links_with(s)) {
+                Some(r) => r.push(s),
+                None => bucket.rows.push(vec![s]),
+            }
+        }
+        buckets.sort_by_key(|b| b.at);
+        buckets.into_iter().map(|mut b| {
+            b.page.count = b.rows.len();
+            b.page.edited = b.rows.iter().filter(|r| r.iter().any(|s| self.changed_in(target, s))).count();
+            b.page
+        }).collect()
+    }
+
+    /// `drill_pages_in` for the active set edited (`self.target`) and `own`'s menu (`shown_in`).
+    pub(crate) fn drill_pages(&self, own: &Setting) -> Vec<DrillPage> {
+        self.drill_pages_in(self.target, own.shown_in.as_deref(), own)
+    }
+
+    /// Resolve a drill-down owner row in `rows` by key, falling back to `owner_name` across camera menus
+    /// (e.g. switching between Still and Movie menus where a copy record represents the same picker row).
+    pub(crate) fn find_owner_in<'a>(&self, rows: &'a [Vec<Setting>], owner_key: &str, owner_name: &str) -> Option<&'a Setting> {
+        rows.iter().find_map(|r| r.iter().find(|s| s.key == owner_key && menu_rows::is_own(s)))
+            .or_else(|| rows.iter().map(|r| &r[0]).find(|s| {
+                menu_rows::is_own(s) && (s.name == owner_name || self.def_of(s).name == owner_name)
+            }))
+    }
+
+    /// The parameter rows inside `group_rows` belonging to `own`'s `option` sub-page.
+    pub(crate) fn option_page_rows(&self, group_rows: &[Vec<Setting>], own: &Setting, option: &str) -> Vec<Vec<Setting>> {
+        let mut out: Vec<Vec<Setting>> = group_rows.iter().filter(|r| {
+            let s = &r[0];
+            self.is_family(s) && s.placed() && s.key != own.key
+                && s.under_option.as_deref() == Some(option)
+                && (s.page_of(own) || (!s.on_page() && s.same_row(own)))
+        }).cloned().collect();
+        if !out.iter().any(|r| r[0].on_page()) {
+            out.sort_by(|a, b| (a[0].order, &a[0].name).cmp(&(b[0].order, &b[0].name)));
+        }
+        out
+    }
+
+    /// Lay out an option sub-page's own rows: `on_page` rows lay out with their own camera sub-headings
+    /// (with no redundant option wrapper heading because the owner row is absent); non-`on_page` family rows
+    /// lay out flat at depth 0 without wrapping them under the picker row's name.
+    pub(crate) fn option_page_lines(&self, sub_rows: &[Vec<Setting>]) -> Vec<Line> {
+        if sub_rows.is_empty() {
+            return Vec::new();
+        }
+        if sub_rows.iter().any(|r| r[0].on_page()) {
+            menu_rows::lay_out(sub_rows, &[], false)
+        } else {
+            (0..sub_rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
+        }
+    }
+
+    /// The owner picker row (`menu_rows::is_own`) that opens the placed family setting `s`, in set `target` and menu `menu`.
+    pub(crate) fn owner_of_family_setting(&self, target: usize, menu: Option<&str>, s: &Setting) -> Option<Setting> {
+        if !self.is_family(s) || !s.placed() || s.under_option.is_none() {
+            return None;
+        }
+        let tab = self.layout_tab(s);
+        let group = self.layout_group(s);
+        let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => self.settings_in_menu(target, m, Some(tab)),
+            None => self.settings_in(target, Some(tab)).cloned().collect(),
+        };
+        among.into_iter().find(|o| {
+            !self.is_family(o) && menu_rows::is_own(o)
+                && menu_rows::camera_group(o) == group
+                && (s.page_of(o) || (!s.on_page() && s.same_row(o)))
+        })
     }
 
     /// The group `s` is listed in, in the layout in use (`shown_group_of` before a family's title). As on the
@@ -718,10 +868,85 @@ impl App {
     /// the orders worked out from the file's rows stay `group_lines`: a no-record line holds no setting.
     pub(crate) fn view_lines(&self, rows: &[Vec<Setting>]) -> Vec<Line> {
         if self.camera_layout() {
-            menu_rows::lay_out(rows, &self.group_menu(rows), self.prefs.show_no_record)
+            // the off-menu entry holds only settings the definition places on no row: drawn flat
+            if rows.iter().all(|r| !r[0].placed()) {
+                return (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect();
+            }
+            let full = menu_rows::lay_out(rows, &self.group_menu(rows), self.prefs.show_no_record);
+            // Family parameters (`on_page` or `sub_choices`) whose owner row is present in `rows` drill down
+            // from that owner row instead of flooding the resting group list. Unplaced rows (under `Line::More`)
+            // also stay out of the resting camera view, and any now-empty headings/`Mode`/`More` stubs are pruned.
+            let drill_hidden = |index: usize| -> bool {
+                let s = &rows[index][0];
+                self.is_family(s) && s.placed() && rows.iter().any(|o| {
+                    let own = &o[0];
+                    !self.is_family(own) && menu_rows::is_own(own) && (s.page_of(own) || s.same_row(own))
+                })
+            };
+            let kept: Vec<Line> = full.into_iter()
+                .filter(|l| match l {
+                    Line::Row { index, .. } => rows[*index][0].placed() && !drill_hidden(*index),
+                    _ => true,
+                })
+                .collect();
+            Self::prune_empty_lines(kept)
         } else {
             (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
         }
+    }
+
+    /// Drop headings, `Mode` dividers, and `More` dividers left without any concrete leaf (`Row`, `Screen`, or
+    /// `NoRecord`) beneath them after `view_lines` filters out unplaced or drilled-in family rows.
+    fn prune_empty_lines(lines: Vec<Line>) -> Vec<Line> {
+        let is_leaf = |l: &Line| matches!(l, Line::Row { .. } | Line::Screen { .. } | Line::NoRecord { .. });
+        let mut out = Vec::with_capacity(lines.len());
+        for (i, l) in lines.iter().enumerate() {
+            let keep = match l {
+                Line::Heading { depth, .. } => lines[i + 1..].iter().take_while(|m| match m {
+                    Line::Mode(_) | Line::More => false,
+                    Line::Heading { depth: d, .. }
+                    | Line::Row { depth: d, .. }
+                    | Line::Screen { depth: d, .. }
+                    | Line::NoRecord { depth: d, .. } => *d > *depth,
+                }).any(is_leaf),
+                Line::Mode(_) => lines[i + 1..].iter().take_while(|m| !matches!(m, Line::Mode(_) | Line::More)).any(is_leaf),
+                Line::More => lines[i + 1..].iter().any(|m| matches!(m, Line::Row { .. } | Line::Screen { .. })),
+                _ => true,
+            };
+            if keep {
+                out.push(l.clone());
+            }
+        }
+        out
+    }
+
+    /// Every fold key of the camera layout (`fold_key`): each heading's and each own row's that holds records under it,
+    /// over every tab's groups. The fold state a definition starts with when none was kept for it — every opener folded,
+    /// so each group opens as the camera's flush top rows (`use_definition`); opening one takes its key out.
+    pub(crate) fn all_fold_keys(&self) -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        if !self.camera_layout() {
+            return out;
+        }
+        for tab in self.menu_tabs() {
+            for (gname, family, rows) in self.tab_groups(&tab) {
+                if family {
+                    continue;
+                }
+                let lines = self.view_lines(&rows);
+                for (li, l) in lines.iter().enumerate() {
+                    let ids: Vec<Vec<String>> = match l {
+                        Line::Heading { path, at, .. } => vec![menu_rows::fold_id(path, at)],
+                        Line::Row { .. } => menu_rows::own_row_fold_id(&lines, &rows, li).into_iter().collect(),
+                        _ => Vec::new(),
+                    };
+                    for id in ids {
+                        out.insert(Self::fold_key(&tab, &gname, &id));
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The row the selection names: the one called `item`, and of two so called, the one holding `item_key`.
@@ -831,7 +1056,7 @@ impl App {
     /// definition's settings it shows: a setting whose row shows a copy, and a copy shown in its setting's row, at
     /// that row's place. A setting the menu does not list has none.
     pub(crate) fn rank_in(&self, menu: &str, bind: &Bind) -> MenuRank {
-        let key: MenuKey = (self.schema_gen, menu.to_string(), bind.clone(), self.prefs.expert);
+        let key: MenuKey = (self.schema_gen, menu.to_string(), bind.clone(), (self.expert_mode_copies(), self.expert_hidden_settings()));
         if let Some((_, r)) = self.menus_cache.borrow().ranks.iter().find(|(k, _)| *k == key) {
             return r.clone();
         }
@@ -855,7 +1080,21 @@ impl App {
         if self.prefs.flat_list != flat {
             self.prefs.flat_list = flat;
             self.prefs.save();
+            self.sub_view = None;
             self.rows_cache.borrow_mut().clear();
+            // When switching back from a standalone Flat-list family table to camera layout, land in that
+            // family's home group rather than jumping to a stale `item_key` from another tab.
+            if !flat && matches!(self.view, View::Tab(_)) {
+                if let Some(home) = self.group.as_deref().and_then(|g| {
+                    self.schema.camera.families.iter()
+                        .find(|f| !f.prefix.is_empty() && f.title == g)
+                        .and_then(|f| self.family_home(&f.prefix, self.schema.settings.iter()))
+                        .map(str::to_string)
+                }) {
+                    self.select(None, Some(home), None);
+                    return;
+                }
+            }
             // the setting chosen stays chosen, in the group that shows it in this layout
             let chosen = self.item_key.as_ref().and_then(|k| self.schema.settings.iter().find(|s| &s.key == k));
             if let Some((g, v, s)) = chosen.filter(|s| self.item.as_ref() == Some(&s.name)).map(|s| (self.shown_group_of(s), self.view_of(s), s.clone())) {
@@ -916,7 +1155,7 @@ impl App {
         let in_entry = self.in_entry(tab);
         let tab_idx = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(99);
         let list: Vec<Setting> = self.schema.settings.iter()
-            .filter(|s| (if target != 0 { s.in_sets } else { s.area == "global" }) && Self::matches_query(s, &q) && (self.prefs.expert || !Self::expert_only(s)))
+            .filter(|s| (if target != 0 { s.in_sets } else { s.area == "global" }) && Self::matches_query(s, &q) && (self.expert_hidden_settings() || !Self::expert_only(s)))
             .filter(|s| in_entry(s))
             .filter(|s| seen.insert((s.tab.clone(), s.name.clone())))
             .cloned().collect();
@@ -970,7 +1209,7 @@ impl App {
         }
         let mut seen = std::collections::HashSet::new();
         let n = self.schema.settings.iter()
-            .filter(|s| s.area == "set" && s.in_sets && (self.prefs.expert || !Self::expert_only(s)) && Self::matches_query(s, &q))
+            .filter(|s| s.area == "set" && s.in_sets && (self.expert_hidden_settings() || !Self::expert_only(s)) && Self::matches_query(s, &q))
             .filter(|s| seen.insert((s.tab.as_str(), s.name.as_str())))
             .count();
         (n > 0).then(|| format!("{n} setting(s) that match are kept only in the memories: pick a memory in Editing to see them."))
@@ -1005,7 +1244,7 @@ impl App {
     /// set edited or Compare's Open in Edit keeps the row chosen.
     pub(crate) fn row_in_menu(&self, s: &Setting, target: usize, menu: &str) -> Option<Setting> {
         let d = self.def_of(s);
-        let row = if self.prefs.expert { d } else { self.main_of(d).unwrap_or(d) };
+        let row = if self.expert_mode_copies() { d } else { self.main_of(d).unwrap_or(d) };
         self.menus_of(d).iter().any(|m| m == menu).then(|| self.listed_record(row, target, menu))
     }
 
@@ -1033,8 +1272,33 @@ impl App {
     pub(crate) fn go_to(&mut self, s: &Setting) {
         self.switch_menu_for(s);
         let shown = match self.menu_shown() { Some(m) => self.listed_record(s, self.target, &m), None => s.clone() };
+        let entry = self.entry_here(&shown);
+        let group = self.group_here(&shown);
+        self.sub_view = if self.camera_layout() && self.is_family(&shown) {
+            if let (true, Some(opt), Some(own)) = (
+                shown.placed(),
+                shown.under_option.as_deref(),
+                self.owner_of_family_setting(self.target, self.menu_shown().as_deref(), &shown),
+            ) {
+                Some(GroupSubView::OptionPage {
+                    tab: entry.clone(),
+                    group: group.clone(),
+                    owner_key: own.key.clone(),
+                    owner_name: own.name.clone(),
+                    option: opt.to_string(),
+                })
+            } else {
+                self.family_title_of(&shown).map(|family_title| GroupSubView::FamilyTable {
+                    tab: entry.clone(),
+                    group: group.clone(),
+                    family_title: family_title.to_string(),
+                })
+            }
+        } else {
+            None
+        };
         // of two rows of one name, this one (`pick_row`)
-        self.select(Some(self.shown_view(View::Tab(self.entry_here(&shown)))), Some(self.group_here(&shown)), Some((&shown.name, &shown.key)));
+        self.select(Some(self.shown_view(View::Tab(entry))), Some(group), Some((&shown.name, &shown.key)));
         self.focus = Focus::Items;
     }
 
@@ -1183,7 +1447,7 @@ impl App {
     /// whose shooting mode is one of the menu's (`memory_sets.modes`); every set in Expert mode; without a menu (None,
     /// or a name `menus` does not hold) the live settings and the dial's memories, as before menus.
     pub(crate) fn menu_sets(&self, menu: Option<&str>) -> Vec<usize> {
-        if self.prefs.expert {
+        if self.expert_all_memories() {
             return (0..self.n_sections()).collect();
         }
         match menu.and_then(|m| self.menu_named(m)) {
@@ -1331,7 +1595,7 @@ impl App {
         self.listed(menu, bind).rows.iter()
             .filter(|s| in_entry(s))
             .filter(|s| if in_set { s.in_sets } else { s.area == "global" })
-            .filter(|s| self.prefs.expert || !Self::expert_only(s))
+            .filter(|s| self.expert_hidden_settings() || !Self::expert_only(s))
             .cloned().collect()
     }
 
@@ -1344,11 +1608,12 @@ impl App {
     /// the camera draws it; the setting's full name is `full_name`. The definition's order. Worked out once per
     /// definition, menu, `bind` and Expert mode.
     pub(crate) fn listed(&self, menu: &str, bind: &Bind) -> std::rc::Rc<Listed> {
-        let key: MenuKey = (self.schema_gen, menu.to_string(), bind.clone(), self.prefs.expert);
+        let mode_copies = self.expert_mode_copies();
+        let hidden_settings = self.expert_hidden_settings();
+        let key: MenuKey = (self.schema_gen, menu.to_string(), bind.clone(), (mode_copies, hidden_settings));
         if let Some((_, l)) = self.menus_cache.borrow().listed.iter().find(|(k, _)| *k == key) {
             return l.clone();
         }
-        let expert = self.prefs.expert;
         let mut rows: Vec<Setting> = Vec::new();
         let mut by_key: std::collections::HashMap<String, usize> = Default::default();
         let mut row_of: std::collections::HashMap<String, usize> = Default::default();          // a setting's row, by its key
@@ -1359,13 +1624,13 @@ impl App {
                 continue;
             }
             if let Some(main) = self.main_of(s) {
-                if !expert && self.copy_for_menu(main, menu).is_some() {
+                if !mode_copies && self.copy_for_menu(main, menu).is_some() {
                     hidden.push((s.key.clone(), main.key.clone()));
                     continue;
                 }
             }
             let p = s.place_in(menu);
-            let rec = if expert { s } else { self.row_record(s, menu, bind) };
+            let rec = if mode_copies { s } else { self.row_record(s, menu, bind) };
             let row = if rec.key == s.key {
                 p
             } else {
@@ -1384,7 +1649,7 @@ impl App {
                 by_key.entry(copy).or_insert(i);
             }
         }
-        if !expert {
+        if !mode_copies && !hidden_settings {
             // a row alone on its place in the camera's menu (among the live settings', or one memory set's, that are
             // not Expert mode's), titled as the camera draws it (`menu_rows::leaf_label`), unless another row under the
             // same heading would then be titled alike
@@ -1478,7 +1743,7 @@ impl App {
     /// modes (`menu_sets`), and `target` should it be another, so the row always shows the set edited; else the live
     /// settings and the dial's memories (in Expert mode the other memories are in a list of their own beside them).
     pub(crate) fn editing_sets_in(&self, target: usize, menu: Option<&str>) -> Vec<usize> {
-        match menu.filter(|m| !self.prefs.expert && self.menu_named(m).is_some()) {
+        match menu.filter(|m| !self.expert_all_memories() && self.menu_named(m).is_some()) {
             Some(m) => {
                 let mut v = self.menu_sets(Some(m));
                 if !v.contains(&target) && target < self.n_sections() {
@@ -1495,7 +1760,7 @@ impl App {
     /// menus outside Expert mode, that menu's (`menu_sets`), so the picker holds as many as before menus; else every set
     /// a column may show (`shown_sections`). A column chosen already stays whatever the menu.
     pub(crate) fn column_sets_in(&self, menu: Option<&str>) -> Vec<usize> {
-        match menu.filter(|m| !self.prefs.expert && self.menu_named(m).is_some()) {
+        match menu.filter(|m| !self.expert_all_memories() && self.menu_named(m).is_some()) {
             Some(m) => self.menu_sets(Some(m)),
             None => self.shown_sections(),
         }
@@ -2130,7 +2395,7 @@ pub(crate) mod facts_tests {
                 let i = App::pick_row(&rows, app.item.as_ref(), app.item_key.as_ref()).unwrap();
                 assert!(rows[i].iter().any(|o| o.key == s.key), "{} (flat {flat}): another row of that name is chosen", s.name);
                 if s.key == hi.key && !flat {
-                    assert!(!app.folded.contains(&speeds), "the folded row of the camera above it opens");
+                    assert!(!app.folded.contains(&speeds), "the jump unfolds the heading holding the setting's row");
                 }
                 assert_eq!(app.from_compare.is_some(), from_compare, "{}: ← Back to Compare", s.name);
             }
@@ -2843,12 +3108,14 @@ pub(crate) mod facts_tests {
         w.ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
         // Compare: its tabs, by the keys as by the button
         let b = app.doc.as_ref().unwrap().original.clone();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let _ = w.run(&mut app, vec![]);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
         let closed = app.matrix_closed.clone();
         assert!(!closed.is_empty(), "Compare: every tab folded");
+        assert!(closed.iter().any(|(t, g)| !t.is_empty() && g.is_empty()), "Compare: tabs folded");
+        assert!(closed.iter().any(|(t, g)| !t.is_empty() && !g.is_empty()), "Compare: sub-groups folded too");
         w.key_with(&mut app, egui::Key::ArrowDown, cs);
         assert!(app.matrix_closed.is_empty());
         w.click(&mut app, Role::Button, "Collapse all");
@@ -2918,6 +3185,8 @@ pub(crate) mod facts_tests {
         // a click on the first Custom Key heading, in the window
         let mut w = Win::new();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), None);
+        // open the group's headings (a definition opens folded, `all_fold_keys`): the click below folds one alone
+        app.fold_all(false);
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
         let first = said.iter().find(|(_, r, l)| *r == Role::Label && l == "⏷ Custom Key/Dial Set. (Still)").map(|(id, ..)| *id).expect("the heading");
@@ -2968,6 +3237,8 @@ pub(crate) mod facts_tests {
         }
         // the window draws them, and a screen reader names them so
         app.select(Some(View::Tab("Setup".into())), Some("Operation Customize".into()), None);
+        // open the group's headings (a definition opens folded, `all_fold_keys`): the window names them with the open caret
+        app.fold_all(false);
         let mut w = Win::new();
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
@@ -3219,7 +3490,7 @@ pub(crate) mod facts_tests {
         w.ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
         // Compare: from its Menu and from a control with the focus
         let b = app.doc.as_ref().unwrap().original.clone();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let _ = w.run(&mut app, vec![]);
         for pane in [Focus::Tabs, Focus::Items] {
@@ -3249,6 +3520,8 @@ pub(crate) mod facts_tests {
         let first = lines.iter().find_map(|l| match l { Line::Row { index, .. } => Some(rows[*index][0].clone()), _ => None }).unwrap();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&first.name, &first.key)));
         let _ = w.run(&mut app, vec![]);
+        // start open (a definition opens folded, `all_fold_keys`): the keys below must leave the folds as they are
+        app.fold_all(false);
         w.key_with(&mut app, egui::Key::ArrowUp, cs | egui::Modifiers::ALT);
         assert!(heads.iter().all(|k| !app.folded.contains(k)), "Alt held too: nothing folds");
         // a popup open
@@ -3793,7 +4066,15 @@ mod tests {
                     // draws them, so the kit's twin (kit/tests/test_menu_rows.py's golden_shape) and the proof
                     // viewer's default tree regenerate the same lines (decision 28)
                     let laid = if app.camera_layout() {
-                        menu_rows::lay_out(&rows, &app.group_menu(&rows), true)
+                        if rows.iter().all(|r| !r[0].placed()) {
+                            // the off-menu entry: its unplaced settings flat
+                            (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
+                        } else {
+                            let full = menu_rows::lay_out(&rows, &app.group_menu(&rows), true);
+                            // the golden captures the group's resting flush level (every opener folded), as the window
+                            // opens it; the window draws the whole tree and folds it inline (`view_lines`)
+                            menu_rows::page_lines(&full, &rows, &[])
+                        }
                     } else {
                         app.group_lines(&rows)
                     };

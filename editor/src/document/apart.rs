@@ -55,12 +55,27 @@ impl UntickAsk {
 /// (`Doc::rev`), so an answer to a question about a file since changed changes nothing, and what a copy of several rows
 /// at once had told `apply` (`rows_copied`, `rows_set`, `copy_skipped`), given back to it with the answer.
 pub(crate) struct UntickPending {
+    pub(crate) src: Src,
     pub(crate) ask: UntickAsk,
     pub(crate) actions: Vec<Action>,
     pub(crate) rev: u64,
     pub(crate) copied: Option<Option<usize>>,
     pub(crate) rows_set: Vec<(usize, Slot)>,
     pub(crate) skipped: Left,
+}
+
+/// Compact metadata for an inline toggle controlling a `keeps_apart` switch from any setting in its family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ShareSwitch {
+    pub(crate) key: String,
+    pub(crate) slot: Slot,
+    pub(crate) name: String,
+    pub(crate) separate: bool,
+    pub(crate) separate_val: i64,
+    pub(crate) shared_val: i64,
+    pub(crate) now_label: String,
+    pub(crate) next_label: String,
+    pub(crate) editable: bool,
 }
 
 /// Names in a sentence, the last after "or": "A", "A or B", "A, B or C".
@@ -81,6 +96,38 @@ impl App {
             return None;
         }
         Some(std::iter::once(fam).chain(fam.copies.iter().filter_map(|c| self.index_of_key(c).map(|i| &self.schema.settings[i]))).collect())
+    }
+
+    /// Compact metadata for the inline shared/separate toggle beside a setting controlled by a camera
+    /// "Different Set for Still/Mv" (`keeps_apart`) switch, derived purely from the definition.
+    pub(crate) fn share_switch_of(&self, s: &Setting, section: usize) -> Option<ShareSwitch> {
+        let d = self.doc.as_ref()?;
+        let def = self.def_of(s);
+        let (sw, k, fam, copies) = self.switch_of(def)?;
+        if !kept_in(sw, section) || !kept_in(fam, section) {
+            return None;
+        }
+        if !copies.iter().any(|c| kept_in(c, section)) {
+            return None;
+        }
+        let now = d.value(section, sw.slot())?;
+        let separate = k.apart.contains(&now);
+        let separate_val = *k.apart.first()?;
+        let shared_val = sw.offered(self.allow_unobserved).into_iter().map(|(v, _)| v).find(|v| !k.apart.contains(v))
+            .or_else(|| sw.values.iter().map(|(v, _)| *v).find(|v| !k.apart.contains(v)))?;
+        let next_val = if separate { shared_val } else { separate_val };
+        let editable = self.editable() && self.shape_ok_in(sw, section) && self.locked_why(sw, section).is_none();
+        Some(ShareSwitch {
+            key: sw.key.clone(),
+            slot: sw.slot(),
+            name: sw.name.clone(),
+            separate,
+            separate_val,
+            shared_val,
+            now_label: Self::label(sw, now),
+            next_label: Self::label(sw, next_val),
+            editable,
+        })
     }
 
     /// The switch that keeps setting `s`'s family apart (`keeps_apart`; `s` the family's setting or one of its copies),
@@ -260,16 +307,17 @@ impl App {
         let rev = self.doc.as_ref().map_or(0, |d| d.rev);
         let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
         self.copy_shown.take();
-        self.untick_pending = Some(UntickPending { ask, actions, rev, copied, rows_set, skipped });
+        self.untick_pending = Some(UntickPending { src: self.undo_src, ask, actions, rev, copied, rows_set, skipped });
         Vec::new()
     }
 
-    /// The answer to the window's question: as the camera did (`Some(true)`: the switch and its families, one undo
-    /// step), this setting only (`Some(false)`), or Cancel (`None`: nothing changed). A choice that cannot be made here
-    /// (`UntickAsk::blocked`) leaves the question open and says why. Nothing is changed where the file changed since the
-    /// question was asked, nor where the step could not be made whole (`apply_untick`); the status line says why.
     pub(crate) fn answer_untick(&mut self, camera: Option<bool>) {
         let Some(p) = self.untick_pending.take() else { return };
+        let src = p.src;
+        self.with_active_src(src, |app| app.answer_untick_inner(p, camera));
+    }
+
+    fn answer_untick_inner(&mut self, p: UntickPending, camera: Option<bool>) {
         if self.doc.as_ref().map(|d| d.rev) != Some(p.rev) {
             self.status = format!("Not changed: the file changed while the question about {} was open. Change it again.", p.ask.switch);
             return;
@@ -543,7 +591,7 @@ mod apart_tests {
         // a copy of the switch's row from file B, where it is at the other value
         let mut b = app.doc.as_ref().unwrap().original.clone();
         b.sections[0].get_mut(sw.id).unwrap().put(sw.index, off).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let copy = json!({ "from": ["b", 0], "to": ["a", 0], "key": sw.key });
         let r = answer(&mut app, "copy", copy.clone());
         assert_eq!((body(&r.body)["ask"]["text"].clone(), switch_now(&app, &sw)), (json!(words(&sw, &three, off)), Some(on)));
@@ -595,7 +643,7 @@ mod apart_tests {
         for (s, v) in three.iter().zip([7, 7, 7]) {
             b.sections[0].get_mut(s.id).unwrap().put(s.index, v).unwrap();
         }
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let rows = |keys: &[&str]| json!({ "from": ["b", 0], "to": ["a", 0], "keys": keys });
         let r = answer(&mut app, "copy_rows", rows(&[&sw.key]));
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
@@ -622,9 +670,9 @@ mod apart_tests {
         app.undo();
         // the switch's row and the stills copy's, B's stills value apart from the setting: the copies rule refuses the
         // answer, in a copy's words, which needs the copy's state given back with it
-        let mut b = app.compare.as_ref().unwrap().1.clone();
+        let mut b = app.compare.as_ref().unwrap().edited.clone();
         b.sections[0].get_mut(three[1].id).unwrap().put(three[1].index, 2).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let mut acts: Vec<Action> = [&sw, &three[1]].iter().flat_map(|s| app.copy_row(std::slice::from_ref(*s), Col::b(0), Col::a(0))).collect();
         app.pin_families(None, 0, &mut acts);
         assert!(app.hold_untick(acts).is_empty());
@@ -685,7 +733,7 @@ mod apart_tests {
             for (s, v) in three.iter().zip([7, 7, 7]) {
                 b.sections[0].get_mut(s.id).unwrap().put(s.index, v).unwrap();
             }
-            app.compare = Some((PathBuf::from("B.DAT"), b));
+            app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
             if locked {
                 for s in app.schema.settings.iter_mut().filter(|s| s.key == MOVIE) {
                     s.proved = None;
@@ -726,7 +774,7 @@ mod apart_tests {
         let base = app.doc.as_ref().unwrap().original.clone();
         let mut b = base.clone();
         b.sections[0].get_mut(sw.id).unwrap().put(sw.index, off).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         app.base = Some((PathBuf::from("Base.DAT"), base));
         let merge = json!({ "base": ["base", 0], "a": ["a", 0], "b": ["b", 0], "kind": "b_into_a" });
         let r = answer(&mut app, "merge", merge.clone());
@@ -761,7 +809,7 @@ mod apart_tests {
     fn a_history_put_back_of_the_switch_asks() {
         let (mut app, three, sw, (off, on)) = with_switch(3, 3, 5, false);
         app.apply(vec![Action::Set(0, sw.slot(), on)]);
-        let before = app.undo[0].sections[0].get(sw.id).unwrap().clone();
+        let before = app.undo[0].snapshot.sections[0].get(sw.id).unwrap().clone();
         let ask = app.untick_ask(&[Action::SetRecord(0, before.clone())]).expect("the window asks");
         assert_eq!(ask.to, (0, sw.slot(), off));
         app.history_revert(vec![Action::SetRecord(0, before.clone())]);
@@ -843,16 +891,16 @@ mod apart_tests {
         assert_eq!(held(&app, &three, 0), [Some(3), Some(3), Some(6)], "the redo is the person's");
         // at the undo history's limit
         let (mut app, three, sw, (off, on2)) = with_switch(3, 3, 5, true);
-        let marks: Vec<CamSet> = (0..UNDO_LIMIT).map(|i| {
+        let marks: Vec<UndoEntry> = (0..UNDO_LIMIT).map(|i| {
             let mut c = app.doc.as_ref().unwrap().edited.clone();
             c.sections[0].get_mut(three[2].id).unwrap().put(three[2].index, (i % 15) as i64).unwrap();
-            c
+            UndoEntry { src: Src::A, snapshot: c }
         }).collect();
         app.undo = marks;
-        let first = app.undo[0].to_bytes();
+        let first = app.undo[0].snapshot.to_bytes();
         assert!(shortfall(&mut app, &sw, off).is_some());
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0), app.undo.len()), (Some(on2), [Some(3), Some(3), Some(5)], UNDO_LIMIT));
-        assert_eq!(app.undo[0].to_bytes(), first, "the oldest step is back");
+        assert_eq!(app.undo[0].snapshot.to_bytes(), first, "the oldest step is back");
         let _ = on;
     }
 
@@ -930,5 +978,31 @@ mod apart_tests {
         // the switch at its other value: nothing said
         let (app, three, _, _) = with_switch(3, 3, 3, false);
         assert!(app.apart_note(&three[0], 0).is_none() && app.copy_note(&three[0], 0).is_none());
+    }
+
+    /// `copy_badge` summarizes shared/separate/split status into a concise badge while preserving the
+    /// exact full text in `full` / `copy_note`, and `share_switch_of` exposes the live `keeps_apart`
+    /// switch toggle whose untick triggers `untick_ask`.
+    #[test]
+    fn copy_badge_is_concise_and_share_switch_toggles_via_untick_ask() {
+        let (mut app, three, sw, (off, on)) = with_switch(3, 3, 3, true);
+        let badge = app.copy_badge(&three[1], 0).expect("split badge");
+        assert_eq!(badge.kind, CopyBadgeKind::SplitOnCamera);
+        assert!(badge.short.len() < badge.full.len());
+        assert_eq!(Some(badge.full.as_str()), app.copy_note(&three[1], 0).as_ref().map(|(w, _)| w.as_str()));
+
+        let ss = app.share_switch_of(&three[0], 0).expect("inline share switch");
+        assert_eq!((ss.key.as_str(), ss.separate, ss.separate_val, ss.shared_val, ss.editable), (sw.key.as_str(), true, on, off, true));
+
+        // Toggling from separate -> shared on a diverging value still flows through `untick_ask`.
+        app.apply(vec![Action::Set(0, three[1].slot(), 9)]);
+        assert!(app.untick_ask(&[Action::Set(0, ss.slot, ss.shared_val)]).is_some());
+
+        // Switching switch to off produces Shared badge (when copies held same value) on copy rows.
+        app.apply(vec![Action::Set(0, ss.slot, ss.shared_val)]);
+        let (shared_app, sh_three, _, _) = with_switch(3, 3, 3, false);
+        let b2 = shared_app.copy_badge(&sh_three[1], 0).expect("shared badge");
+        assert_eq!(b2.kind, CopyBadgeKind::Shared);
+        assert!(b2.short.contains("Shared"));
     }
 }

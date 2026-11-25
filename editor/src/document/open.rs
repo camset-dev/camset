@@ -63,25 +63,66 @@ impl std::fmt::Display for LoadError {
     }
 }
 
-/// What replaces file A, or closes the window, once unsaved edits are dealt with (`guard`).
+/// What replaces file A, file B, or closes files/window, once unsaved edits are dealt with (`guard`).
 pub(crate) enum Replace {
     /// Open a file as file A.
     Open(PathBuf),
-    /// Open the built-in sample.
+    /// Open a file as file B in Compare.
+    OpenB(PathBuf),
+    /// Open the built-in sample as file A.
     Sample,
     /// Read the camera; the download then opens as file A.
     Read,
+    /// Read the camera; the download then opens as file B in Compare.
+    ReadB,
     /// A read is done: open its download as file A (edits were made while it ran).
     ReadDone { path: PathBuf, text: String, name: String, at: String },
-    /// Close the open files (File > Close file).
+    /// A read is done: open its download as file B (edits were made in B while it ran).
+    ReadDoneB { path: PathBuf, text: String, name: String, at: String },
+    /// Close all open files (File > Close file / Compare > Close all files).
     Close,
+    /// Close file A alone.
+    CloseA,
+    /// Close file B alone.
+    CloseB,
     /// Close the window.
     Quit,
     /// Open the edits an earlier session left unsaved (its journal, by name: `recovery`).
     Recover(String),
 }
 
+impl Replace {
+    pub(crate) fn closes_all(&self) -> bool {
+        matches!(self, Replace::Close | Replace::Quit)
+    }
+    pub(crate) fn target_src(&self) -> Src {
+        match self {
+            Replace::OpenB(_) | Replace::ReadB | Replace::ReadDoneB { .. } | Replace::CloseB => Src::B,
+            _ => Src::A,
+        }
+    }
+}
+
 impl Doc {
+    /// Wrap a `CamSet` loaded for Compare (file B) into a full `Doc`.
+    pub(crate) fn for_compare(path: PathBuf, c: CamSet) -> Self {
+        let signature = c.layout_signature();
+        Self {
+            path,
+            original: c.clone(),
+            baseline: c.clone(),
+            edited: c,
+            signature,
+            source: Source::Disk,
+            unchecked_ok: false,
+            how: Match::None,
+            override_def: None,
+            opened: next_open(),
+            rev: next_open(),
+            saved: false,
+            recovered: 0,
+        }
+    }
     pub(crate) fn value(&self, section: usize, slot: Slot) -> Option<i64> {
         self.edited.sections.get(section)?.get(slot.0)?.get(slot.1)
     }
@@ -113,7 +154,7 @@ impl Doc {
 impl App {
     pub(crate) fn remember_session(&mut self) {
         self.prefs.last_a = self.doc.as_ref().filter(|d| d.source != Source::Sample).map(|d| d.path.display().to_string());
-        self.prefs.last_b = self.compare.as_ref().map(|(p, _)| p.display().to_string());
+        self.prefs.last_b = self.compare.as_ref().filter(|d| d.source != Source::Sample).map(|d| d.path.display().to_string());
         self.prefs.last_base = self.base.as_ref().map(|(p, _)| p.display().to_string());
         self.prefs.compare_mode = self.mode == Mode::Compare;
         self.prefs.target = self.target;
@@ -127,7 +168,7 @@ impl App {
         self.read_file(path).map_err(|e| {
             let said = match &e { LoadError::Io(io) => read_problem(io), LoadError::Parse(p) => file_problem(p) };
             let none = if matches!(e, LoadError::Parse(camset::CamSetError::NotCamSet)) { self.no_definitions_note() } else { String::new() };
-            let detail = details(self.prefs.expert, format_args!("{}: {e}", path.display()));
+            let detail = details(self.expert_tech_details(), format_args!("{}: {e}", path.display()));
             format!("{name}: {said}{none}{detail}")
         })
     }
@@ -145,7 +186,7 @@ impl App {
             return String::new();
         }
         // the folders looked in are for Expert mode (Settings > Camera support lists them on hover too)
-        let expert = self.prefs.expert;
+        let expert = self.expert_tech_details();
         let looked: Vec<String> = self.defs.looked_in.iter().chain(std::iter::once(&self.defs.user_dir)).map(|d| d.display().to_string()).collect();
         let details = if expert { format!(" (Looked in {}.)", looked.join(", ")) } else { String::new() };
         format!(" No camera definition was found to read it with: reinstall the editor, or add a definition in ⚙ Settings > Camera support & web page.{details}")
@@ -158,7 +199,7 @@ impl App {
             LoadError::Parse(camset::CamSetError::NotCamSet) => format!("no camera definition describes this file.{}", self.no_definitions_note()),
             LoadError::Parse(_) => "the file is damaged, or it was not saved by a camera.".to_string(),
         };
-        if self.prefs.expert { format!("{said} (Details: {}: {e})", path.display()) } else { said }
+        if self.expert_tech_details() { format!("{said} (Details: {}: {e})", path.display()) } else { said }
     }
 
     /// Open a file as file A, after asking when that would throw away unsaved edits (`guard`).
@@ -176,8 +217,7 @@ impl App {
                 let c = o.set;
                 let signature = c.layout_signature();
                 self.adopt(o.def);
-                self.undo.clear();
-                self.redo.clear();
+                self.drop_history_for(Src::A);
                 self.prefs.remember(&path);
                 self.status = self.opened_words(&path.display().to_string(), &c, &signature, &o.how);
                 let note = self.mirror_note(&c);
@@ -185,7 +225,6 @@ impl App {
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
                 self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
-                self.last_edit = None;
                 self.close_unlike_compare();
                 self.remember_session();
                 Ok(())
@@ -219,13 +258,11 @@ impl App {
                 let c = o.set;
                 let signature = c.layout_signature();
                 self.adopt(o.def);
-                self.undo.clear();
-                self.redo.clear();
+                self.drop_history_for(Src::A);
                 self.status = "Sample camera opened: explore and edit freely; it is not your camera, so it cannot be written to one.".into();
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
                 self.doc = Some(Doc { path: PathBuf::from("Sample camera (built in)"), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
-                self.last_edit = None;
                 self.close_unlike_compare();
                 self.remember_session();
             }
@@ -236,29 +273,41 @@ impl App {
     /// Edits not saved: the records of file A that differ from the file as opened (or as last saved), and recovered
     /// edits whose file as opened was not kept (`Doc::recovered`). What every question before they would be lost reads.
     pub(crate) fn unsaved(&self) -> usize {
-        self.doc.as_ref().map_or(0, Doc::unsaved)
+        self.unsaved_for(Src::A)
     }
 
     /// The unsaved edits as they stand now (a hash of the edited file); None when there are none.
     pub(crate) fn edits_hash(&self) -> Option<u64> {
-        let d = self.doc.as_ref()?;
+        self.edits_hash_for(Src::A)
+    }
+
+    pub(crate) fn edits_hash_for(&self, src: Src) -> Option<u64> {
+        let d = self.doc_for(src)?;
         (d.unsaved() > 0).then(|| fnv1a(&d.edited.to_bytes()))
     }
 
-    /// File A's edits are the ones the camera confirmed holding (`on_camera`): not saved to the file, but not lost
+    /// This file's edits are the ones the camera confirmed holding (`on_camera`): not saved to the file, but not lost
     /// from the camera either. A further edit, an undo, a save or another write ends it.
     pub(crate) fn edits_on_camera(&self) -> bool {
-        match (&self.on_camera, &self.doc, &self.sent) {
+        self.edits_on_camera_for(Src::A)
+    }
+
+    pub(crate) fn edits_on_camera_for(&self, src: Src) -> bool {
+        match (&self.on_camera, self.doc_for(src), &self.sent) {
             (Some((opened, rev, sent)), Some(d), Some((p, _))) => d.opened == *opened && d.rev == *rev && p == sent && !d.changes().is_empty(),
             _ => false,
         }
     }
 
-    /// The edit counter's words for `n` edits: "N unsaved edit(s)", or, while they are the ones on the camera
-    /// (`edits_on_camera`), "N edit(s) on the camera, not saved to CAMSET01.DAT".
+    /// The edit counter's words for `n` edits in file A.
     pub(crate) fn unsaved_words(&self, n: usize) -> String {
-        match self.doc.as_ref().filter(|_| self.edits_on_camera()) {
+        self.unsaved_words_for(Src::A, n)
+    }
+
+    pub(crate) fn unsaved_words_for(&self, src: Src, n: usize) -> String {
+        match self.doc_for(src).filter(|_| self.edits_on_camera_for(src)) {
             Some(d) => format!("{n} edit(s) on the camera, not saved to {}", d.path.file_name().unwrap_or_default().to_string_lossy()),
+            None if src == Src::B => format!("B: {n} unsaved edit(s)"),
             None => format!("{n} unsaved edit(s)"),
         }
     }
@@ -274,10 +323,11 @@ impl App {
         self.camera_job.as_ref().is_some_and(|j| matches!(j.kind, JobKind::Send | JobKind::Verify))
     }
 
-    /// The one guard before file A is replaced (a file, the sample or a camera read opened over it) or the window
-    /// closes: go ahead when nothing would be lost, else ask first (`unsaved_window`).
+    /// The one guard before file A or file B is replaced, closed, or the window closes: go ahead when nothing would
+    /// be lost, else ask first (`unsaved_window`).
     pub(crate) fn guard(&mut self, then: Replace) {
-        if self.unsaved() == 0 && !(matches!(then, Replace::Quit) && self.writing()) {
+        let unsaved = if then.closes_all() { self.total_unsaved() } else { self.unsaved_for(then.target_src()) };
+        if unsaved == 0 && !(matches!(then, Replace::Quit) && self.writing()) {
             self.go(then);
         } else {
             self.unsaved_ask = Some(then);
@@ -288,14 +338,24 @@ impl App {
     pub(crate) fn go(&mut self, then: Replace) {
         match then {
             Replace::Open(p) => { let _ = self.open_now(p); }
+            Replace::OpenB(p) => { let _ = self.open_compare_now(p); }
             Replace::Sample => self.open_sample_now(),
             Replace::Read => {
                 // the edits stay until the read is done; it replaces them only if they are still these
                 let agreed = self.edits_hash();
+                self.read_as_b = false;
+                self.run_job(JobKind::Read, None, agreed, None);
+            }
+            Replace::ReadB => {
+                let agreed = self.edits_hash_for(Src::B);
+                self.read_as_b = true;
                 self.run_job(JobKind::Read, None, agreed, None);
             }
             Replace::ReadDone { path, text, name, at } => self.finish_read(path, text, name, at),
+            Replace::ReadDoneB { path, text, name, at } => self.finish_read_b(path, text, name, at),
             Replace::Close => self.close_file_now(),
+            Replace::CloseA => self.close_a_now(),
+            Replace::CloseB => self.close_b_now(),
             Replace::Quit => self.close_ok = true,
             Replace::Recover(base) => { let _ = self.open_recovered(&base); }
         }
@@ -304,9 +364,15 @@ impl App {
     /// A camera read opened beside the edits: file A keeps them, the read is file B in Compare (and what the camera
     /// holds now, for the Write window).
     pub(crate) fn compare_with_read(&mut self, path: PathBuf, at: String) {
-        if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
-        self.open_compare(path);
-        if self.compare.is_some() {
+        if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at.clone(), c)); }
+        let link = self.prefs.link.clone();
+        let src = Source::Camera { link, read_at: at };
+        if self.unsaved_for(Src::B) == 0 {
+            let _ = self.open_compare_with_source(path, src);
+        } else {
+            self.open_compare(path);
+        }
+        if self.compare.is_some() && self.unsaved_ask.is_none() {
             self.status = "Your edits stay open as file A; file B is what the camera holds.".into();
         }
     }
@@ -319,9 +385,14 @@ impl App {
                 if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
                 self.status = "Your edits stay open. The camera's settings just read are kept under 🗂 Backups.".into();
             }
+            Replace::ReadDoneB { path, at, .. } => {
+                if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
+                self.status = "Your edits to file B stay open. The camera's settings just read are kept under 🗂 Backups.".into();
+            }
             Replace::Quit => self.status = "The editor stays open.".into(),
-            Replace::Close => self.status = "The file stays open with your edits.".into(),
-            _ => self.status = "Nothing was opened: your edits stay open.".into(),
+            Replace::Close => self.status = "The files stay open with your edits.".into(),
+            Replace::CloseA | Replace::Open(_) | Replace::Sample | Replace::Read | Replace::Recover(_) => self.status = "Nothing was opened: your edits to file A stay open.".into(),
+            Replace::CloseB | Replace::OpenB(_) | Replace::ReadB => self.status = "File B stays open with your edits.".into(),
         }
     }
 
@@ -331,7 +402,10 @@ impl App {
     pub(crate) fn unsaved_window(&mut self, ctx: &egui::Context) {
         let Some(then) = &self.unsaved_ask else { return };
         let quit = matches!(then, Replace::Quit);
-        let n = self.unsaved();
+        let closes_all = then.closes_all();
+        let target = then.target_src();
+        let (na, nb) = (self.unsaved_for(Src::A), self.unsaved_for(Src::B));
+        let n = if closes_all { na + nb } else { self.unsaved_for(target) };
         let writing = quit && self.writing();
         if n == 0 && !quit {
             // saved or undone meanwhile: nothing would be lost any more
@@ -339,20 +413,36 @@ impl App {
             return;
         }
         let what = match then {
-            Replace::Open(p) => format!("Opening {} replaces them.", p.file_name().unwrap_or_default().to_string_lossy()),
+            Replace::Open(p) => format!("Opening {} as file A replaces them.", p.file_name().unwrap_or_default().to_string_lossy()),
+            Replace::OpenB(p) => format!("Opening {} as file B replaces them.", p.file_name().unwrap_or_default().to_string_lossy()),
             Replace::Sample => "Opening the sample replaces them.".into(),
             Replace::Read => "Reading the camera replaces them with the camera's settings.".into(),
-            Replace::ReadDone { .. } => "The camera's settings have been read: opening them replaces your edits.".into(),
-            Replace::Close => "Closing the file throws them away.".into(),
+            Replace::ReadB => "Reading the camera into file B replaces them with the camera's settings.".into(),
+            Replace::ReadDone { .. } | Replace::ReadDoneB { .. } => "The camera's settings have been read: opening them replaces your edits.".into(),
+            Replace::Close => "Closing the files throws them away.".into(),
+            Replace::CloseA => "Closing file A throws them away.".into(),
+            Replace::CloseB => "Closing file B throws them away.".into(),
             Replace::Quit => "Closing the editor throws them away.".into(),
             Replace::Recover(_) => "Opening the recovered edits replaces them.".into(),
         };
-        // edits the camera holds but the file does not are said to be so
-        let have = if self.edits_on_camera() { Self::on_camera_words(n) } else { format!("You have {n} {} not saved.", if n == 1 { "edit that is" } else { "edits that are" }) };
-        // a camera read can sit beside the edits instead: as file B in Compare
-        let read = matches!(then, Replace::Read | Replace::ReadDone { .. }) && n > 0;
-        // Esc is Cancel here, and taken, so the shortcuts do not also close a window or clear the search with it
-        let (mut save, mut discard, mut cancel) = (false, false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+        let have = if closes_all {
+            match (na, nb) {
+                (a, 0) if self.edits_on_camera_for(Src::A) => Self::on_camera_words(a),
+                (a, 0) => format!("You have {a} {} not saved.", if a == 1 { "edit that is" } else { "edits that are" }),
+                (0, b) if self.edits_on_camera_for(Src::B) => Self::on_camera_words(b),
+                (0, b) => format!("You have {b} {} in file B that {} not saved.", if b == 1 { "edit" } else { "edits" }, if b == 1 { "is" } else { "are" }),
+                (a, b) => format!("You have {a} unsaved edit(s) in file A and {b} in file B."),
+            }
+        } else if self.edits_on_camera_for(target) {
+            Self::on_camera_words(n)
+        } else if target == Src::B {
+            format!("You have {n} {} in file B that {} not saved.", if n == 1 { "edit" } else { "edits" }, if n == 1 { "is" } else { "are" })
+        } else {
+            format!("You have {n} {} not saved.", if n == 1 { "edit that is" } else { "edits that are" })
+        };
+        // a camera read replacing A can sit beside the edits instead: as file B in Compare
+        let read = matches!(then, Replace::Read | Replace::ReadDone { .. }) && na > 0;
+        let (mut save_src, mut discard, mut cancel) = (None, false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
         let mut compare = false;
         egui::Window::new(if quit { "Close the editor?" } else { "Unsaved edits" })
             .collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
@@ -362,12 +452,17 @@ impl App {
                 if n > 0 {
                     ui.label(format!("{have} {what}"));
                 } else if !writing {
-                    // a close asked about while the camera was written, which is done now: its report is worth a look
                     ui.label("The camera write is done and nothing is left unsaved: see its report, or close the editor.");
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if n > 0 && ui.button("Save As…").on_hover_text("Save the edits as a new file first, then carry on").clicked() { save = true; }
+                    if closes_all {
+                        if na > 0 && ui.button(if nb > 0 { "Save A As…" } else { "Save As…" }).on_hover_text("Save file A's edits as a new file first").clicked() { save_src = Some(Src::A); }
+                        if nb > 0 && ui.button("Save B As…").on_hover_text("Save file B's edits as a new file first").clicked() { save_src = Some(Src::B); }
+                    } else if n > 0 {
+                        let label = if target == Src::B { "Save B As…" } else { "Save As…" };
+                        if ui.button(label).on_hover_text("Save the edits as a new file first, then carry on").clicked() { save_src = Some(target); }
+                    }
                     if read && ui.button("Compare with what the camera holds").on_hover_text("Keep your edits open as file A and open the camera's settings as file B beside them, in Compare").clicked() { compare = true; }
                     let label = match (n > 0, quit, writing) { (true, true, _) => "Discard edits and close", (true, false, _) => "Discard edits", (false, _, true) => "Close anyway", _ => "Close" };
                     if ui.button(label).clicked() { discard = true; }
@@ -384,12 +479,12 @@ impl App {
                 }
                 None => {}
             }
-        } else if save {
+        } else if let Some(src) = save_src {
             if self.dialog_open {
                 self.status = "A file dialog is already open".into();
             } else {
                 self.after_save = self.unsaved_ask.take();
-                self.save_as(ctx);
+                self.save_as_for(src, ctx);
             }
         } else if discard {
             if let Some(then) = self.unsaved_ask.take() { self.go(then); }
@@ -398,21 +493,41 @@ impl App {
         }
     }
 
-    /// Whether Save As is offered (the top bar's button, the File menu, Cmd/Ctrl+S): editing is on and something is
-    /// unsaved, recovered edits no record shows included (`Doc::unsaved`).
+    /// Whether Save As is offered for file A (the top bar's button, the File menu, Cmd/Ctrl+S).
     pub(crate) fn can_save_as(&self) -> bool {
-        self.editable() && self.doc.as_ref().is_some_and(|d| d.unsaved() > 0)
+        self.can_save_as_for(Src::A)
     }
 
-    /// Save As, after the acceptance check: issues go to a window first.
+    pub(crate) fn can_save_as_for(&self, src: Src) -> bool {
+        self.doc_for(src).is_some_and(|d| {
+            (self.doc_editable(d) && d.unsaved() > 0)
+                || (matches!(d.source, Source::Camera { .. }) && d.edited.checksums_ok())
+        })
+    }
+
+    /// Save As for file A, after the acceptance check: issues go to a window first.
     pub(crate) fn save_as(&mut self, ctx: &egui::Context) {
-        let issues = self.acceptance_issues();
-        // a file read with a definition chosen by hand, and the sample or a file made from it: the window says so first
-        if !issues.is_empty() || self.override_line().is_some() || self.is_sample_doc() {
-            self.pending = Some((Review::Save, issues));
-            return;
-        }
-        self.save_file_dialog(ctx);
+        self.save_as_for(Src::A, ctx);
+    }
+
+    pub(crate) fn save_as_for(&mut self, src: Src, ctx: &egui::Context) {
+        if src == Src::Base || self.doc_for(src).is_none() { return; }
+        self.review_src = src;
+        let show_review = self.with_active_src(src, |app| {
+            let Some(doc) = &app.doc else { return false };
+            if matches!(doc.source, Source::Camera { .. }) && doc.unsaved() == 0 && app.override_line().is_none() && !app.is_sample_doc() {
+                app.save_file_dialog(ctx);
+                return false;
+            }
+            let issues = app.acceptance_issues();
+            if !issues.is_empty() || app.override_line().is_some() || app.is_sample_doc() {
+                app.pending = Some((Review::Save, issues));
+                return true;
+            }
+            app.save_file_dialog(ctx);
+            false
+        });
+        let _ = show_review;
     }
 
     /// The name offered when saving the edited file.
@@ -426,27 +541,26 @@ impl App {
         }
     }
 
-    /// Ask where to save the edited file; `save_to` writes it.
-    /// It starts in the opened file's folder and offers the next name the camera lists that is free there, and the
-    /// status line says how many settings files the camera lists and how many that folder holds.
+    /// Ask where to save the active file (`self.undo_src`: A or B); `save_to_for` writes it.
     pub(crate) fn save_file_dialog(&mut self, ctx: &egui::Context) {
         let Some(doc) = &self.doc else { return };
         let from = doc.path.clone();
-        let kind = DialogKind::SaveAs(from);
+        let kind = DialogKind::SaveAs(self.undo_src, from);
         let dir = self.start_dir(&kind);
         let suggested = dir.as_deref().and_then(|d| self.free_card_name(d)).unwrap_or_else(|| self.suggested_name(doc));
         let held = dir.as_deref().map_or(0, |d| settings_files_in(d, &self.defs));
         let folder = self.card_folder();
+        let prefix = if self.undo_src == Src::B { "Save B As" } else { "Save As" };
         let (note, title) = match self.schema.camera.text.max_settings_files_on_card {
             Some(limit) if held >= limit => (
                 format!("⚠ The camera lists at most {limit} settings files in {folder}, and the folder offered holds {held} already: a new one there would not show in the camera's list. Remove one from the card first, or save it elsewhere."),
-                format!("Save As: that folder holds {held} settings files; the camera lists {limit}"),
+                format!("{prefix}: that folder holds {held} settings files; the camera lists {limit}"),
             ),
             Some(limit) => (
-                format!("Save As: the camera lists up to {limit} settings files in {folder}; the folder offered holds {held}."),
-                format!("Save As (the camera lists up to {limit} settings files; this folder holds {held})"),
+                format!("{prefix}: the camera lists up to {limit} settings files in {folder}; the folder offered holds {held}."),
+                format!("{prefix} (the camera lists up to {limit} settings files; this folder holds {held})"),
             ),
-            None => ("Save As: choose where to save the edited file.".to_string(), "Save As".to_string()),
+            None => (format!("{prefix}: choose where to save the edited file."), prefix.to_string()),
         };
         self.status = note;
         self.ask_titled(ctx, kind, Some(suggested), Some(title));
@@ -459,24 +573,40 @@ impl App {
         (1..=99).map(|n| self.card_file_name(n)).find(|name| !taken.contains(&name.to_uppercase()))
     }
 
-    /// Save the edited file as `p`, the name the Save As dialog gave.
+    /// Save file A as `p`, the name the Save As dialog gave.
+    #[cfg(test)]
     pub(crate) fn save_to(&mut self, p: PathBuf) {
+        self.save_to_for(Src::A, p);
+    }
+
+    pub(crate) fn save_to_for(&mut self, src: Src, p: PathBuf) {
+        let (saved_ok, then) = self.with_active_src(src, |app| app.save_to_inner(p));
+        if saved_ok {
+            self.remember_session();
+        }
+        if let Some(then) = then {
+            if then.closes_all() { self.guard(then); } else { self.go(then); }
+        }
+    }
+
+    fn save_to_inner(&mut self, p: PathBuf) -> (bool, Option<Replace>) {
         // what was to follow a save (the guard's Save As…) follows only this one, and only if it succeeds
         let then = self.after_save.take();
-        let Some(doc) = &self.doc else { return };
+        let Some(doc) = &self.doc else { return (false, None) };
         // the rule Save As is offered by (`can_save_as`), checked here rather than left to whoever asks for the save
-        if !self.editable() {
+        let camera_copy = matches!(doc.source, Source::Camera { .. }) && doc.unsaved() == 0 && doc.edited.checksums_ok();
+        if !self.editable() && !camera_copy {
             self.status = format!("Not saved: this file is view only, as {}", self.view_only_cause(false));
-            return;
+            return (false, None);
         }
         // the file the edits came from, however the dialog names it, is never written over (a file Save As made is)
         if same_file(&p, &doc.path) && !doc.saved {
             self.status = "Refusing to overwrite the opened file; choose a new name".into();
-            return;
+            return (false, None);
         }
         if p.parent().is_some_and(Self::is_own_folder) {
             self.status = "Those folders hold the editor's backups; save to another folder".into();
-            return;
+            return (false, None);
         }
         // a file this save replaces is kept first, as every opened file is
         if self.prefs.backup_on_save && doc.path.is_file() {
@@ -506,9 +636,9 @@ impl App {
                         if d.source != Source::Sample { d.source = Source::Disk; }   // the sample stays one: never written to a camera
                     }
                     self.prefs.remember(&p);
-                    self.remember_session();
                     let folder = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
-                    self.status = format!("Saved as {} in {folder}", p.file_name().unwrap_or_default().to_string_lossy());
+                    let label = if self.undo_src == Src::B { "Saved B as" } else { "Saved as" };
+                    self.status = format!("{label} {} in {folder}", p.file_name().unwrap_or_default().to_string_lossy());
                     if self.is_sample_doc() { self.status += &format!(". {SAMPLE_NOT_FOR_A_CAMERA}"); }
                     // The camera's Load list shows a limited number of settings files; extra ones are silently hidden.
                     let limit = self.schema.camera.text.max_settings_files_on_card;
@@ -516,16 +646,18 @@ impl App {
                     if let Some(limit) = limit.filter(|l| n > *l) {
                         self.status += &format!(" (warning: {n} settings files in that folder; the camera lists only {limit})");
                     }
-                    if let Some(then) = then { self.go(then); }
+                    (true, then)
                 }
                 Err(e) => {
-                    let details = details(self.prefs.expert, format_args!("{}: {e}", p.display()));
+                    let details = details(self.expert_tech_details(), format_args!("{}: {e}", p.display()));
                     self.status = format!("Not saved: {}{details}", io_words(&e, true));
+                    (false, None)
                 }
             },
             Err(e) => {
-                let details = details(self.prefs.expert, &e);
+                let details = details(self.expert_tech_details(), &e);
                 self.status = format!("Not saved: the edited file did not read back as a settings file. Undo the last edit, then save again.{details}");
+                (false, None)
             }
         }
     }
@@ -565,16 +697,14 @@ impl App {
 
     /// Keep a copy of a settings file as opened, once per content. Files in the editor's own
     /// folders are copies already.
-    fn keep_original(path: &Path, bytes: &[u8]) {
+    pub(crate) fn keep_original(path: &Path, bytes: &[u8]) {
         if path.parent().is_some_and(Self::is_own_folder) { return; }
         let _ = keep_copy(&Self::originals_dir(), path, bytes);
     }
 
-    /// Close the open files (File > Close file, Cmd/Ctrl+W). It never throws edits away: with edits not saved yet it
-    /// asks first, as opening another file does (`guard`: Save As…, Discard edits or Cancel); while the camera is
-    /// being read or written it does not close and says why.
+    /// Close all open files (File > Close file / Compare > Close all files, Cmd/Ctrl+W). Never throws edits away.
     pub(crate) fn close_file(&mut self) {
-        if self.doc.is_none() { return; }
+        if self.doc.is_none() && self.compare.is_none() && self.base.is_none() { return; }
         if self.camera_job.is_some() {
             self.status = "Not closed while the camera is being read or written.".into();
             return;
@@ -582,21 +712,67 @@ impl App {
         self.guard(Replace::Close);
     }
 
-    /// Close the open files now (the guard asked first).
+    pub(crate) fn close_a(&mut self) {
+        if self.doc.is_none() { return; }
+        if self.camera_job.is_some() {
+            self.status = "Not closed while the camera is being read or written.".into();
+            return;
+        }
+        self.guard(Replace::CloseA);
+    }
+
+    pub(crate) fn close_b(&mut self) {
+        if self.compare.is_none() { return; }
+        if self.camera_job.is_some() {
+            self.status = "Not closed while the camera is being read or written.".into();
+            return;
+        }
+        self.guard(Replace::CloseB);
+    }
+
+    /// Close all open files now (the guard asked first).
     pub(crate) fn close_file_now(&mut self) {
-        let Some(d) = &self.doc else { return };
-        let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let names: Vec<String> = [Src::A, Src::B].into_iter().filter(|s| self.doc_for(*s).is_some()).map(|s| self.file_name_of(s)).collect();
         self.doc = None;
         self.compare = None;
         self.base = None;
         self.prune_cols();
         self.undo.clear();
         self.redo.clear();
+        self.last_edit = None;
         self.pending = None;
+        self.on_camera = None;
         self.show_history = false;
         self.show_unchecked = false;
         self.remember_session();
-        self.status = format!("Closed {name}");
+        self.status = if names.is_empty() { "Closed".into() } else { format!("Closed {}", names.join(" and ")) };
+    }
+
+    pub(crate) fn close_a_now(&mut self) {
+        let Some(d) = &self.doc else { return };
+        let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        self.doc = None;
+        self.drop_history_for(Src::A);
+        self.on_camera = None;
+        if self.review_src == Src::A { self.pending = None; }
+        if self.unchecked_src == Src::A { self.show_unchecked = false; }
+        self.prune_cols();
+        if self.compare.is_none() { self.show_history = false; }
+        self.remember_session();
+        self.status = format!("Closed file A ({name})");
+    }
+
+    pub(crate) fn close_b_now(&mut self) {
+        let Some(d) = &self.compare else { return };
+        let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        self.compare = None;
+        self.drop_history_for(Src::B);
+        if self.review_src == Src::B { self.pending = None; }
+        if self.unchecked_src == Src::B { self.show_unchecked = false; }
+        self.prune_cols();
+        if self.doc.is_none() { self.show_history = false; }
+        self.remember_session();
+        self.status = format!("Closed file B ({name})");
     }
 }
 
@@ -609,6 +785,29 @@ pub(crate) mod file_menu_tests {
         std::fs::write(&p, include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
         app.open(p.clone());
         p
+    }
+
+    /// A file read directly from the camera can be saved as a .DAT file right away without editing anything first, and
+    /// saving refuses to overwrite the kept camera file itself.
+    #[test]
+    fn save_as_after_camera_read() {
+        let mut app = App::new(vec![], Prefs::default());
+        let cam_copy = std::env::temp_dir().join(format!("cam_read_orig_{}.DAT", std::process::id()));
+        std::fs::write(&cam_copy, include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+        app.open(cam_copy.clone());
+        let doc = app.doc.as_mut().unwrap();
+        doc.source = Source::Camera { link: "USB".into(), read_at: "20260101_000000".into() };
+        assert_eq!(app.unsaved(), 0);
+        assert!(app.can_save_as(), "camera read should be savable without edits");
+        app.save_to(cam_copy.clone());
+        assert!(app.status.starts_with("Refusing to overwrite the opened file"), "{}", app.status);
+        let out = std::env::temp_dir().join(format!("cam_read_saved_{}.DAT", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        app.save_to(out.clone());
+        assert!(out.is_file(), "saved new .DAT: {}", app.status);
+        assert!(!app.can_save_as(), "once saved as a disk file with no edits, nothing left to Save As");
+        let _ = std::fs::remove_file(&cam_copy);
+        let _ = std::fs::remove_file(&out);
     }
 
     /// Save As never writes over the file the edits came from, also when the dialog names it another way: through a

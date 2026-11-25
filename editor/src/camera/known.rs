@@ -358,7 +358,7 @@ impl App {
     /// folder; the system's own words and the file in Expert mode.
     pub(crate) fn own_file_problem(&self, path: &Path, e: &std::io::Error, writing: bool) -> String {
         let folder = path.parent().map(shown_path).unwrap_or_default();
-        format!("{}{}", own_file_words(e, writing, &folder), details(self.prefs.expert, format_args!("{}: {e}", shown_path(path))))
+        format!("{}{}", own_file_words(e, writing, &folder), details(self.expert_tech_details(), format_args!("{}: {e}", shown_path(path))))
     }
 
     /// Save the user name and password typed: under the chosen camera's MAC address when the editor knows it, and as
@@ -1078,5 +1078,71 @@ pub(crate) mod camera_link_tests {
         assert_eq!(probe_candidates(Path::new("/home/user/.local/bin/camset_editor")).len(), 1);
         // a "target" folder not inside editor/ is not a checkout
         assert_eq!(probe_candidates(Path::new("/tmp/target/release/camset_editor")).len(), 1);
+    }
+
+    /// Every column of the found-cameras table ("Use this one" and "Your name" included) resizes smoothly when
+    /// dragged wider or narrower via its header separator.
+    #[test]
+    fn discovered_grid_columns_are_drag_resizable() {
+        use eframe::App as _;
+        use egui::accesskit::{Node, NodeId, Role};
+        use std::collections::HashMap;
+        let mut app = App::new(vec![], Prefs::default());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut screen = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(screen.clone(), |ctx| app.update(ctx, &mut frame));
+        let rows = [found(r#"{"model":"","connection":"IP","ip":"192.168.1.50","mac":"","ssh":true,"id_type":2,"found":"address"}"#)];
+        let mut cams = Vec::new();
+        let mut nodes: HashMap<NodeId, Node> = HashMap::new();
+        let mut draw = |events: Vec<egui::Event>, map: &mut HashMap<NodeId, Node>| {
+            screen.events = events;
+            let out = ctx.run(screen.clone(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.allocate_ui(egui::vec2(900.0, 400.0), |ui| {
+                        ui.set_width(900.0);
+                        discovered_grid(ui, "found_drag", &rows, &mut cams, false);
+                    });
+                });
+            });
+            if let Some(u) = &out.platform_output.accesskit_update {
+                for (id, n) in &u.nodes { map.insert(*id, n.clone()); }
+            }
+        };
+        for _ in 0..3 { draw(vec![], &mut nodes); }
+        let name_rect = |m: &HashMap<NodeId, Node>| {
+            m.values().find(|n| n.role() == Role::TextInput).and_then(|n| n.bounds()).expect("name TextInput")
+        };
+        let btn_rect = |m: &HashMap<NodeId, Node>| {
+            m.values().find(|n| n.role() == Role::Button && n.label() == Some("Use this one")).and_then(|n| n.bounds()).expect("Use this one button")
+        };
+        let r0 = name_rect(&nodes);
+        let b0 = btn_rect(&nodes);
+        let drag_link_x = r0.x0 as f32 - 6.0;
+        let drag_y = (r0.y0 + r0.y1) as f32 * 0.5;
+        let mut drag = |x0: f32, x1: f32, map: &mut HashMap<NodeId, Node>| {
+            draw(vec![egui::Event::PointerMoved(egui::pos2(x0, drag_y))], map);
+            draw(vec![egui::Event::PointerButton { pos: egui::pos2(x0, drag_y), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }], map);
+            draw(vec![egui::Event::PointerMoved(egui::pos2(x1, drag_y))], map);
+            draw(vec![egui::Event::PointerButton { pos: egui::pos2(x1, drag_y), button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }], map);
+            draw(vec![], map);
+        };
+        // Widen Link column by +50 px -> Your name shifts right.
+        drag(drag_link_x, drag_link_x + 50.0, &mut nodes);
+        let x_wider = name_rect(&nodes).x0 as f32;
+        assert!(x_wider > r0.x0 as f32 + 30.0, "widening Link shifts Your name right: {} -> {x_wider}", r0.x0);
+        // Narrow Link column back past its initial width -> Your name shifts left.
+        drag(x_wider - 6.0, drag_link_x - 40.0, &mut nodes);
+        let x_narrower = name_rect(&nodes).x0 as f32;
+        assert!(x_narrower < r0.x0 as f32 - 20.0, "narrowing Link shifts Your name left: {} -> {x_narrower}", r0.x0);
+        // Widen Use this one column separator right by 40 px -> subsequent columns shift right.
+        let use_div_x = b0.x0 as f32 + 104.0 + 6.0;
+        drag(use_div_x, use_div_x + 40.0, &mut nodes);
+        let x_after_use = name_rect(&nodes).x0 as f32;
+        assert!(x_after_use > x_narrower + 20.0, "widening Use this one shifts subsequent columns right: {x_narrower} -> {x_after_use}");
     }
 }

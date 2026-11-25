@@ -386,7 +386,8 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
         base = by_key[info["like"]]
         s = {f: base[f] for f in ("area", "tab", "group", "order", "scalar", "modes") if f in base}
         s.update(key=k, id=rid, name=info["name"], source="Derived", values=_copy(info["values"]), note=info["note"],
-                 in_sets=new_in_sets(info, cs, rid), size=rec.size, count=rec.count, scalar=rec.count == 1)
+                 in_sets=new_in_sets(info, cs, rid), size=rec.size, count=rec.count,
+                 scalar="@" in k or "[" in k or rec.count == 1)
         if words and k not in tables.FRAME_PROOFS:
             s["note_evidence"] = "; ".join(words)
         doc["settings"].append(s)

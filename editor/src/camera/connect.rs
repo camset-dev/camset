@@ -4,6 +4,8 @@
 use crate::*;
 use egui_extras::{Column, TableBuilder};
 
+const TEXT_MIN: f32 = 24.0;
+
 /// What the found-cameras table did this frame.
 #[derive(Default)]
 pub(crate) struct GridOutcome {
@@ -22,28 +24,25 @@ pub(crate) struct GridOutcome {
 /// `expert`: Expert mode is on (an empty Serial cell's hover then names the raw id the search sent).
 pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered], cams: &mut Vec<KnownCamera>, expert: bool) -> GridOutcome {
     let mut out = GridOutcome::default();
-    // a table with drag-resizable columns: each starts at its content's own width, as the grid's did, and the widths
-    // the person drags them to are kept for the session (egui_extras' own ui.data temp storage)
+    // a table with drag-resizable columns: each starts at its initial width, clips its cell with ellipsis when
+    // narrowed, and keeps its dragged widths for the session (egui_extras' own ui.data temp storage)
     let row_h = ui.spacing().interact_size.y;
     let body_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
     let small_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Small.resolve(ui.style())));
-    egui::ScrollArea::horizontal().id_salt((id, "scroll")).auto_shrink([true, true]).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt((id, "scroll")).auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
         ui.scope(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(14.0, 4.0);
+            ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);
             TableBuilder::new(ui)
                 .id_salt(id)
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                // a text column clips and its cell truncates, so it can be dragged narrower than its text and
-                // ellipsizes (the auto column still sizes to the full text); the button and name-field columns
-                // stay unclipped, so a drag never clips a control away
-                .column(Column::auto().resizable(true))                  // "Use this one" (a button)
-                .column(Column::auto().resizable(true).clip(true))       // Model
-                .column(Column::auto().resizable(true).clip(true))       // Link
-                .column(Column::auto().resizable(true))                  // Your name (a text field)
-                .column(Column::auto().resizable(true).clip(true))       // Serial
-                .column(Column::auto().resizable(true).clip(true))       // MAC address
+                .column(Column::initial(104.0).clip(true).at_least(88.0))     // "Use this one" (a button)
+                .column(Column::initial(84.0).clip(true).at_least(TEXT_MIN))  // Model
+                .column(Column::initial(210.0).clip(true).at_least(TEXT_MIN)) // Link
+                .column(Column::initial(144.0).clip(true).at_least(80.0))     // Your name (a text field)
+                .column(Column::initial(86.0).clip(true).at_least(TEXT_MIN))  // Serial
+                .column(Column::initial(134.0).clip(true).at_least(TEXT_MIN)) // MAC address
                 .header(row_h, |mut h| {
                     h.col(|ui| { ui.strong(""); });
                     h.col(|ui| { ui.strong("Model"); });
@@ -114,6 +113,8 @@ pub(crate) struct CameraCardsOutcome {
     pub(crate) changed: bool,
     /// "Search for cameras" was pressed.
     pub(crate) search: bool,
+    /// "Check Wi-Fi / LAN" was pressed.
+    pub(crate) check_net: bool,
     /// The found camera picked with "Use this one".
     pub(crate) picked: Option<Discovered>,
     /// A name field was left: the time to copy names into the credentials file.
@@ -146,7 +147,7 @@ impl App {
     /// (`discover_text_ui`), and not twice.
     fn discover_detail_ui(&self, ui: &mut egui::Ui) {
         if self.discover_detail.is_empty() { return; }
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             if self.discover_detail != self.discover_text {
                 ui.add(egui::Label::new(RichText::new(&self.discover_detail).monospace().small().color(tone::weak(ui.visuals()))).wrap());
             }
@@ -158,7 +159,7 @@ impl App {
     /// The helper's whole output from the last search, every row it sent included (the raw `id_hex` the serial
     /// number is read from): in Expert mode only, folded under the found table.
     fn discover_text_ui(&self, ui: &mut egui::Ui) {
-        if !self.prefs.expert || self.discover_text.is_empty() { return; }
+        if !self.expert_tech_details() || self.discover_text.is_empty() { return; }
         egui::CollapsingHeader::new("Details from the camera link").id_salt("discover_text").show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("discover_text_scroll").max_height(240.0).show(ui, |ui| {
                 ui.add(egui::Label::new(RichText::new(&self.discover_text).monospace().small().color(tone::weak(ui.visuals()))).wrap());
@@ -227,7 +228,10 @@ impl App {
                 let was = net;
                 if ui.radio_value(&mut net, false, "USB cable").clicked() { out.changed = true; }
                 if ui.radio_value(&mut net, true, "Network (wired LAN or Wi-Fi)").clicked() { out.changed = true; }
-                if net != was { self.connect_checks.clear(); }
+                if net != was {
+                    self.connect_checks.clear();
+                    self.net_health = None;
+                }
                 self.prefs.link = if net { "network".into() } else { "usb".into() };
             });
             ui.add_space(4.0);
@@ -235,15 +239,47 @@ impl App {
                 if ui.add_enabled(!busy && self.have_helper(), egui::Button::new("🔍 Search for cameras")).on_disabled_hover_text("Needs the camera link program: see the first card").on_hover_text(search_tip()).clicked() {
                     out.search = true;
                 }
+                if self.prefs.link == "network" {
+                    let ip = self.prefs.camera_ip.trim();
+                    let checking = self.net_check.is_some();
+                    if ui.add_enabled(!checking && !ip.is_empty(), egui::Button::new("Check Wi-Fi / LAN"))
+                        .on_disabled_hover_text(if ip.is_empty() { "Enter the camera IP address below first" } else { "Checking the camera's Wi-Fi / LAN link…" })
+                        .on_hover_text("Check Wi-Fi/LAN latency, packet loss, and whether the camera remote control port answers (without changing any setting)").clicked()
+                    {
+                        out.check_net = true;
+                    }
+                    if checking { ui.spinner(); }
+                }
                 if busy { ui.spinner(); }
             });
+            if self.prefs.link == "network" {
+                let ip = self.prefs.camera_ip.trim();
+                if let Some(h) = self.net_health.as_ref().filter(|h| h.ip == ip) {
+                    let c = match h.grade {
+                        NetGrade::Good => tone::ok(ui.visuals()),
+                        NetGrade::Weak | NetGrade::ServiceDown => tone::caution(ui.visuals()),
+                        NetGrade::Unreachable => tone::bad(ui.visuals()),
+                    };
+                    ui.add_space(4.0);
+                    egui::Frame::new()
+                        .corner_radius(4.0)
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .fill(tone::raised(ui.visuals()))
+                        .stroke(egui::Stroke::new(1.0_f32, c.gamma_multiply(0.45)))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(&h.summary).color(c).strong());
+                            ui.add(egui::Label::new(RichText::new(&h.detail).small().color(tone::weak(ui.visuals()))).wrap());
+                        });
+                }
+            }
             if !self.discover_msg.is_empty() {
                 ui.add(egui::Label::new(RichText::new(&self.discover_msg).small().color(tone::weak(ui.visuals()))).wrap());
             }
             self.discover_detail_ui(ui);
             if !self.discovered.is_empty() {
                 ui.add_space(4.0);
-                let g = discovered_grid(ui, "discovered", &self.discovered, &mut self.prefs.cameras, self.prefs.expert);
+                let expert_tech = self.expert_tech_details();
+                let g = discovered_grid(ui, "discovered", &self.discovered, &mut self.prefs.cameras, expert_tech);
                 out.changed |= g.renamed;
                 out.names_done |= g.name_done;
                 out.picked = g.pick;
@@ -268,7 +304,7 @@ impl App {
             ui.add_space(4.0);
             // a table with drag-resizable columns, as the found cameras' (which says how the widths are kept)
             let row_h = ui.spacing().interact_size.y;
-            egui::ScrollArea::horizontal().id_salt("known_cameras_scroll").auto_shrink([true, true]).show(ui, |ui| {
+            egui::ScrollArea::horizontal().id_salt("known_cameras_scroll").auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);
                     TableBuilder::new(ui)
@@ -276,15 +312,13 @@ impl App {
                         .striped(true)
                         .resizable(true)
                         .vscroll(false)
-                        // as the found cameras' table: text columns clip so they can be dragged narrower than their
-                        // text; the name-field and "Forget" button columns stay unclipped, so a drag never clips a control
-                        .column(Column::auto().resizable(true))                  // Your name (a text field)
-                        .column(Column::auto().resizable(true).clip(true))       // Model
-                        .column(Column::auto().resizable(true).clip(true))       // Serial
-                        .column(Column::auto().resizable(true).clip(true))       // MAC address
-                        .column(Column::auto().resizable(true).clip(true))       // Last link
-                        .column(Column::auto().resizable(true).clip(true))       // Last seen
-                        .column(Column::auto().resizable(true))                  // "Forget" (a button)
+                        .column(Column::initial(150.0).clip(true).at_least(80.0))     // Your name (a text field)
+                        .column(Column::initial(84.0).clip(true).at_least(TEXT_MIN))  // Model
+                        .column(Column::initial(86.0).clip(true).at_least(TEXT_MIN))  // Serial
+                        .column(Column::initial(124.0).clip(true).at_least(TEXT_MIN)) // MAC address
+                        .column(Column::initial(150.0).clip(true).at_least(TEXT_MIN)) // Last link
+                        .column(Column::initial(100.0).clip(true).at_least(TEXT_MIN)) // Last seen
+                        .column(Column::initial(56.0).clip(true).at_least(52.0))      // "Forget" (a button)
                         .header(row_h, |mut h| {
                             for name in ["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""] {
                                 h.col(|ui| { ui.strong(name); });
@@ -321,6 +355,7 @@ impl App {
                     ui.label("Camera IP address:");
                     if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip).hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals()))).desired_width(160.0)), "Camera IP address").changed() {
                         self.prefs.address_typed();
+                        self.net_health = None;
                         out.changed = true;
                     }
                     if let Some(h) = self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()) {
@@ -341,7 +376,7 @@ impl App {
             });
         }
 
-        if self.prefs.expert || self.prefs.probe_path.is_some() {
+        if self.expert_tech_details() || self.prefs.probe_path.is_some() {
             Self::settings_card(ui, "Camera link program", |ui| {
                 ui.label(RichText::new("Reading and writing go through the camera link program (camset_probe).").small().color(tone::weak(ui.visuals())));
                 ui.horizontal(|ui| {
@@ -371,6 +406,7 @@ impl App {
         if out.changed { self.prefs.save(); }
         if out.names_done { self.copy_names_to_credentials(); }
         if out.search { self.start_job(JobKind::Discover, None); }
+        if out.check_net { self.start_net_check(self.prefs.camera_ip.clone()); }
     }
 
     /// Connect to the camera: the camera cards, the same as in Settings > Camera, and a button that connects and

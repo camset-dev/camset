@@ -273,7 +273,11 @@ impl App {
         for l in &def.limits { keys.extend([l.min_key.as_str(), l.max_key.as_str(), l.key.as_str()]); }
         if side != Side::Iso { keys.push(&ex.mode_key); keys.push(&ex.memory_mode_key); }
         let mut seen = std::collections::BTreeSet::new();
-        keys.into_iter().filter(|k| !k.is_empty() && seen.insert(k.to_string())).filter_map(|k| self.ex_setting(k).cloned()).collect()
+        keys.into_iter()
+            .filter(|k| !k.is_empty() && seen.insert(k.to_string()))
+            .filter_map(|k| self.ex_setting(k).cloned())
+            .filter(|s| self.expert_hidden_settings() || !Self::expert_only(s))
+            .collect()
     }
 
     /// One side on its stop scale: a tick per stop, the band the limits leave the camera, a bar

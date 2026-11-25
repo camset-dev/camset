@@ -15,6 +15,136 @@ enum Item {
     Also(usize, usize, Vec<String>),
 }
 
+pub(crate) struct CustomHoldCell {
+    pub(crate) reg_idx: usize,
+    pub(crate) val_idx: Option<usize>,
+}
+
+pub(crate) struct CustomHoldRow {
+    pub(crate) name: String,
+    pub(crate) cells: Vec<Option<CustomHoldCell>>,
+}
+
+pub(crate) struct CustomHoldMatrix {
+    pub(crate) holds: Vec<String>,
+    pub(crate) rows: Vec<CustomHoldRow>,
+}
+
+/// Dynamically resolve `(registered_value, not_registered_value)` from a toggle's value labels so
+/// inverted encodings like `0 = Registered, 1 = Not registered` are handled without hard-coding raw numbers.
+pub(crate) fn registered_pair(s: &Setting) -> (i64, i64) {
+    let reg = s.values.iter().find(|(_, l)| {
+        let low = l.trim().to_ascii_lowercase();
+        low == "registered" || low == "on"
+    }).map(|(v, _)| *v);
+    let unreg = s.values.iter().find(|(_, l)| {
+        let low = l.trim().to_ascii_lowercase();
+        low == "not registered" || low == "off"
+    }).map(|(v, _)| *v);
+    match (reg, unreg) {
+        (Some(r), Some(u)) => (r, u),
+        _ => (0, 1),
+    }
+}
+
+/// Identify redundant internal bookkeeping rows in `Shooting > Shooting Mode` purely from schema metadata
+/// (so no record IDs are hard-coded in editor source).
+pub(crate) fn is_shooting_mode_internal(s: &Setting, target: usize) -> bool {
+    if s.expert {
+        return true;
+    }
+    s.row.len() == 1
+        && ((s.row[0] == "Shoot Mode" && s.in_sets)
+            || (s.row[0] == "Camera Set. Memory" && !s.in_sets && target == 0))
+}
+
+/// Collect the 3-hold `Reg. Custom Shoot Set` matrix from `lines[start_li..]`, pairing each
+/// `<Param>: registered` toggle with its registered `<Param>` value row per hold. Stops before
+/// non-hold child sections (such as bracket sub-settings) so they still render beneath the matrix.
+pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_names: &[String], start_li: usize) -> Option<(usize, CustomHoldMatrix)> {
+    let Line::Heading { label, depth: head_depth, .. } = &lines.get(start_li)? else { return None };
+    if label != "Reg. Custom Shoot Set" {
+        return None;
+    }
+    let mut end_li = start_li + 1;
+    while end_li < lines.len() {
+        match &lines[end_li] {
+            Line::More | Line::Mode(_) => break,
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. }
+                if *depth <= *head_depth => break,
+            _ => end_li += 1,
+        }
+    }
+    // Check each child sub-heading (depth == head_depth + 1) and stop before the first one
+    // that has no `: registered` toggles (e.g. Drive Mode Cont./Single Bracket settings).
+    let mut trimmed_end = end_li;
+    let mut i = start_li + 1;
+    while i < end_li {
+        if let Line::Heading { depth, .. } = &lines[i] {
+            if *depth == head_depth + 1 {
+                let mut sub_end = i + 1;
+                while sub_end < end_li {
+                    match &lines[sub_end] {
+                        Line::Heading { depth: d, .. } if *d <= head_depth + 1 => break,
+                        _ => sub_end += 1,
+                    }
+                }
+                let has_reg = lines[(i + 1)..sub_end].iter().any(|l| {
+                    matches!(l, Line::Row { index, .. } if rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.name.ends_with(": registered")))
+                });
+                if !has_reg {
+                    trimmed_end = i;
+                    break;
+                }
+                i = sub_end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    end_li = trimmed_end;
+
+    let mut holds: Vec<String> = Vec::new();
+    let mut param_names: Vec<String> = Vec::new();
+    let mut by_hold_param: std::collections::HashMap<(usize, String), CustomHoldCell> = Default::default();
+    let hold_index = |holds: &mut Vec<String>, name: String| -> usize {
+        if let Some(p) = holds.iter().position(|h| h == &name) { p } else { holds.push(name); holds.len() - 1 }
+    };
+    for l in &lines[(start_li + 1)..end_li] {
+        let Line::Row { index, .. } = l else { continue };
+        let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
+        let Some(hold) = s.row.get(1).cloned() else { continue };
+        if let Some(param) = s.name.strip_suffix(": registered") {
+            let hi = hold_index(&mut holds, hold);
+            if !param_names.iter().any(|n| n == param) {
+                param_names.push(param.to_string());
+            }
+            by_hold_param.entry((hi, param.to_string()))
+                .and_modify(|c| c.reg_idx = *index)
+                .or_insert(CustomHoldCell { reg_idx: *index, val_idx: None });
+        }
+    }
+    for l in &lines[(start_li + 1)..end_li] {
+        let Line::Row { index, .. } = l else { continue };
+        let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
+        let canon = def_names.get(*index).map(String::as_str).unwrap_or(s.name.as_str());
+        if canon.ends_with(": registered") { continue; }
+        let Some(hold) = s.row.get(1) else { continue };
+        let Some(hi) = holds.iter().position(|h| h == hold) else { continue };
+        if let Some(cell) = by_hold_param.get_mut(&(hi, canon.to_string())) {
+            cell.val_idx = Some(*index);
+        }
+    }
+    if holds.len() < 2 || param_names.len() < 2 {
+        return None;
+    }
+    let rows_out = param_names.into_iter().map(|name| {
+        let cells = (0..holds.len()).map(|hi| by_hold_param.remove(&(hi, name.clone()))).collect();
+        CustomHoldRow { name, cells }
+    }).collect();
+    Some((end_li, CustomHoldMatrix { holds, rows: rows_out }))
+}
+
 impl App {
     /// A small count of edits in a pill, like the badges on the camera's menu tabs: the edit's orange.
     pub(crate) fn badge(ui: &mut egui::Ui, text: String, hover: &str) {
@@ -135,9 +265,16 @@ impl App {
             }
         }
         match go {
-            Some(BarKey::Main) => self.view = View::Main,
-            Some(BarKey::MyMenu) => self.view = View::MyMenu,
+            Some(BarKey::Main) => {
+                self.sub_view = None;
+                self.view = View::Main;
+            }
+            Some(BarKey::MyMenu) => {
+                self.sub_view = None;
+                self.view = View::MyMenu;
+            }
             Some(BarKey::Tab(t)) => {
+                self.sub_view = None;
                 self.view = View::Tab(t);
                 self.focus = Focus::Groups;
             }
@@ -164,7 +301,7 @@ impl App {
         if ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})")).clicked() {
             self.view = View::Changes;
         }
-        if self.prefs.expert {
+        if self.expert_record_pages() {
             if ui.selectable_label(self.view == View::Unmapped, "Unmapped records").clicked() {
                 self.view = View::Unmapped;
             }
@@ -172,7 +309,7 @@ impl App {
                 self.view = View::Records;
             }
         }
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             ui.separator();
             ui.label(RichText::new(format!("{} known settings", self.schema.settings.len())).small().color(tone::weak(ui.visuals())))
                 .on_hover_text("The settings the editor can name for this camera. Where they come from: ⚙ Settings > Camera support & web page");
@@ -184,7 +321,13 @@ impl App {
     /// of them differ between the columns. A click shows that entry's rows (`compare_entry`); an entry the menu no longer
     /// lists gives way to All settings.
     pub(crate) fn compare_side_bar(&mut self, ui: &mut egui::Ui) {
-        let (differences, entries) = {
+        let live_modes = self.effective_compare_session() == CompareSession::LiveModes;
+        let (differences, entries) = if live_modes {
+            let src = self.effective_live_mode_src();
+            let modes = self.active_live_modes();
+            let slot = self.live_mode_slot.filter(|s| self.mode_set_options(src).iter().any(|(o, _)| *o == Some(*s)));
+            (None, self.live_mode_bar(src, &modes, &self.search, slot))
+        } else {
             let cols = self.cols.clone();
             // a row's standing worked out once a frame, whichever entries and menus list it
             let seen: std::cell::RefCell<std::collections::HashMap<String, bool>> = Default::default();
@@ -199,7 +342,9 @@ impl App {
             let differences = (cols.len() >= 2 && !self.menus().is_empty()).then(|| self.menu_differences(&self.search, &differs));
             (differences, self.compare_bar(self.compare_menu().as_deref(), &self.search, &differs))
         };
-        self.menu_selector(ui, differences);
+        if !live_modes {
+            self.menu_selector(ui, differences);
+        }
         ui.heading("Menu");
         ui.add_space(4.0);
         if !entries.iter().any(|e| e.key == self.compare_key()) {
@@ -240,7 +385,17 @@ impl App {
                 };
                 (self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed), now)
             }
-            Mode::Compare if !self.compare_records => (self.bar_keys(true, 0, menu.as_deref(), &self.search, false), self.compare_key()),
+            Mode::Compare if !self.compare_records => {
+                let ks = if self.effective_compare_session() == CompareSession::LiveModes {
+                    let src = self.effective_live_mode_src();
+                    let modes = self.active_live_modes();
+                    let slot = self.live_mode_slot.filter(|s| self.mode_set_options(src).iter().any(|(o, _)| *o == Some(*s)));
+                    self.live_mode_bar(src, &modes, &self.search, slot).into_iter().map(|e| e.key).collect()
+                } else {
+                    self.bar_keys(true, 0, menu.as_deref(), &self.search, false)
+                };
+                (ks, self.compare_key())
+            }
             Mode::Compare => return,
         };
         // a page the bar does not list (Only edited, a search): the keys start from its first entry
@@ -265,6 +420,7 @@ impl App {
                     BarKey::Tab(t) => View::Tab(t),
                     BarKey::All => return,
                 };
+                self.sub_view = None;
                 // the row chosen stays chosen, as after a click on the entry
                 let (item, key) = (self.item.clone(), self.item_key.clone());
                 self.select(Some(view), None, item.as_deref().zip(key.as_deref()));
@@ -302,7 +458,7 @@ impl App {
 
     /// Setting name, optionally badged with its record ID (e.g. "0x01d8" or "0x05db[0]") when show_record_ids is on.
     pub(crate) fn setting_title(&self, s: &Setting) -> String {
-        if self.prefs.expert && self.prefs.show_record_ids {
+        if self.shows_record_ids() {
             format!("{}  {}", s.name, s.record_id_hex())
         } else {
             s.name.clone()
@@ -355,12 +511,73 @@ impl App {
         out
     }
 
+    fn layout_switch_ltr(&self, ui: &mut egui::Ui, set_flat: &mut Option<bool>) {
+        let flat = self.prefs.flat_list;
+        if ui.selectable_label(!flat, "As on the camera")
+            .on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them")
+            .clicked()
+        {
+            *set_flat = Some(false);
+        }
+        if ui.selectable_label(flat, "Flat list")
+            .on_hover_text("Every setting of the group in one list")
+            .clicked()
+        {
+            *set_flat = Some(true);
+        }
+    }
+
+    fn layout_switch_rtl(&self, ui: &mut egui::Ui, set_flat: &mut Option<bool>) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let flat = self.prefs.flat_list;
+            if ui.selectable_label(flat, "Flat list")
+                .on_hover_text("Every setting of the group in one list")
+                .clicked()
+            {
+                *set_flat = Some(true);
+            }
+            if ui.selectable_label(!flat, "As on the camera")
+                .on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them")
+                .clicked()
+            {
+                *set_flat = Some(false);
+            }
+        });
+    }
+
+    /// Place the layout switch right-aligned when enough horizontal space remains, falling back to a wrapped row
+    /// underneath when the container is narrow or the header title/controls use the width.
+    fn layout_switch_in_header(&self, ui: &mut egui::Ui, set_flat: &mut Option<bool>) -> bool {
+        if !self.places() {
+            return true;
+        }
+        if ui.available_width() >= 220.0 {
+            self.layout_switch_rtl(ui, set_flat);
+            true
+        } else {
+            false
+        }
+    }
+
     /// The camera-menu layout: groups of the tab | items of the group | the selected item.
     pub(crate) fn menu_view(&mut self, ui: &mut egui::Ui, tab: &str) -> Vec<Action> {
         let mut actions = Vec::new();
         let groups = self.tab_groups(tab);
         if groups.is_empty() {
+            let mut set_flat = None;
+            let mut drew_switch = false;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
+                drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
+            });
+            if !drew_switch {
+                ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
+            }
+            ui.separator();
             ui.label("No settings match.");
+            if let Some(flat) = set_flat {
+                self.set_flat_list(flat);
+            }
             return actions;
         }
         // keep the selection valid after a tab switch, a search or a filter
@@ -369,27 +586,91 @@ impl App {
         }
         let gi = groups.iter().position(|(n, _, _)| Some(n) == self.group.as_ref()).unwrap_or(0);
         let (gname, family, rows) = &groups[gi];
-        // the group's rows as drawn (as on the camera, with the camera's rows the file does not hold, or the flat
-        // list), and the rows a folded row of the camera hides
-        let lines = if *family { Vec::new() } else { self.view_lines(rows) };
-        let fold_key = |path: &[String]| Self::fold_key(tab, gname, path);
-        if !*family {
-            // a sub-choice shown beside its owner's option, opened from elsewhere, opens its owner's row, its box marked
-            if let Some(i) = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref()).filter(|i| !menu_rows::order(&lines).contains(i)) {
-                if let Some(o) = menu_rows::beside_owner(rows.iter().map(|r| &r[0]), &rows[i][0]) {
-                    self.select(None, self.group.clone(), Some((&o.name, &o.key)));
-                    self.sub_focus = Some(rows[i][0].key.clone());
-                    self.sub_scroll.set(true);
+        // Clear any sub-view that no longer matches the active camera layout or (tab, group).
+        let sub_matches = matches!(&self.sub_view,
+            Some(GroupSubView::OptionPage { tab: t, group: g, .. })
+            | Some(GroupSubView::FamilyTable { tab: t, group: g, .. }) if t == tab && g == gname);
+        if !self.camera_layout() || *family || !sub_matches {
+            self.sub_view = None;
+        }
+        let no_modal = !self.show_history && !self.show_backups && !self.show_unchecked
+            && !self.show_settings && !self.show_connect && self.pending.is_none()
+            && !self.show_log && !self.show_changes;
+        if self.sub_view.is_some()
+            && no_modal
+            && !typing(ui.ctx())
+            && !ui.ctx().memory(|m| m.any_popup_open())
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            if let Some(GroupSubView::OptionPage { owner_key, owner_name, .. }) = self.sub_view.take() {
+                if let Some(own) = self.find_owner_in(rows, &owner_key, &owner_name) {
+                    self.select(None, Some(gname.clone()), Some((&own.name, &own.key)));
                 }
             }
-            match Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref()) {
+        }
+        let group_fams = if !*family && self.camera_layout() { self.group_families(rows) } else { Vec::new() };
+        let fold_key = |path: &[String]| Self::fold_key(tab, gname, path);
+
+        // Determine whether we are in a drilled-in FamilyTable, a drilled-in OptionPage, or the resting group view.
+        let mut active_sub_opt: Option<(String, String, String, Vec<DrillPage>, usize)> = None;
+        let mut active_sub_rows: Option<Vec<Vec<Setting>>> = None;
+        let mut active_fam_table: Option<String> = None;
+        match self.sub_view.clone() {
+            Some(GroupSubView::FamilyTable { family_title, .. }) if !group_fams.is_empty() => {
+                active_fam_table = Some(family_title);
+            }
+            Some(GroupSubView::OptionPage { owner_key, owner_name, option, .. }) => {
+                if let Some(own) = self.find_owner_in(rows, &owner_key, &owner_name).cloned() {
+                    let drill_opts = self.drill_pages(&own);
+                    if let Some(dp_idx) = drill_opts.iter().position(|d| d.option == option).or_else(|| (!drill_opts.is_empty()).then_some(0)) {
+                        let chosen_opt = drill_opts[dp_idx].option.clone();
+                        let sub = self.option_page_rows(rows, &own, &chosen_opt);
+                        active_sub_opt = Some((own.key.clone(), own.name.clone(), chosen_opt, drill_opts, dp_idx));
+                        active_sub_rows = Some(sub);
+                    } else {
+                        self.sub_view = None;
+                    }
+                } else {
+                    self.sub_view = None;
+                }
+            }
+            _ => {
+                if self.sub_view.is_some() {
+                    self.sub_view = None;
+                }
+            }
+        }
+
+        let in_table = *family || active_fam_table.is_some();
+        let active_rows: &[Vec<Setting>] = active_sub_rows.as_deref().unwrap_or(rows.as_slice());
+        // the group's rows as drawn (as on the camera, with the camera's rows the file does not hold, or the flat
+        // list), and the rows a folded row of the camera hides
+        let lines = if in_table {
+            Vec::new()
+        } else if active_sub_rows.is_some() {
+            self.option_page_lines(active_rows)
+        } else {
+            self.view_lines(active_rows)
+        };
+        if !in_table {
+            // a sub-choice shown beside its owner's option, opened from elsewhere, opens its owner's row, its box marked
+            if active_sub_rows.is_none() {
+                if let Some(i) = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()).filter(|i| !menu_rows::order(&lines).contains(i)) {
+                    if let Some(o) = menu_rows::beside_owner(active_rows.iter().map(|r| &r[0]), &active_rows[i][0]) {
+                        self.select(None, self.group.clone(), Some((&o.name, &o.key)));
+                        self.sub_focus = Some(active_rows[i][0].key.clone());
+                        self.sub_scroll.set(true);
+                    }
+                }
+            }
+            match Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()) {
                 None => {
-                    let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&fold_key(p)));
+                    let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&fold_key(p)));
                     // a row of the camera's menu chosen by the keys stays the choice while it is shown
                     let head_shown = self.item_head.as_ref().is_some_and(|p| lines.iter().zip(&hidden).any(|(l, h)| !h && matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *p)));
                     if !head_shown {
                         // the first row a fold leaves shown (a screen's line is its master's row), or where every row is under a folded one, the first heading
-                        let first = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some(&rows[*index][0]), _ => None });
+                        let first = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some(&active_rows[*index][0]), _ => None });
                         self.select(None, self.group.clone(), first.map(|s| (s.name.as_str(), s.key.as_str())));
                         if first.is_none() {
                             self.item_head = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Heading { path, at, .. } if !h => Some(menu_rows::fold_id(path, at)), _ => None });
@@ -401,15 +682,15 @@ impl App {
                 Some(i) => {
                     let mut unfolded = false;
                     if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == i)) {
-                        for p in menu_rows::headings_above(&lines, rows, at) {
+                        for p in menu_rows::headings_above(&lines, active_rows, at) {
                             unfolded |= self.folded.remove(&fold_key(&p));
                         }
-                    } else if let Some(at) = lines.iter().position(|l| matches!(l, Line::Screen { index, .. } if menu_rows::also_kept(&rows[*index][0], rows).contains(&i))) {
-                        for p in menu_rows::headings_above(&lines, rows, at) {
+                    } else if let Some(at) = lines.iter().position(|l| matches!(l, Line::Screen { index, .. } if menu_rows::also_kept(&active_rows[*index][0], active_rows).contains(&i))) {
+                        for p in menu_rows::headings_above(&lines, active_rows, at) {
                             unfolded |= self.folded.remove(&fold_key(&p));
                         }
                         if let Line::Screen { index, .. } = &lines[at] {
-                            unfolded |= self.folded.insert(fold_key(&Self::also_id(&rows[*index][0])));
+                            unfolded |= self.folded.insert(fold_key(&Self::also_id(&active_rows[*index][0])));
                         }
                     }
                     // a jump unfolds on the person's behalf: kept as a fold of their own would be, and only when
@@ -420,18 +701,18 @@ impl App {
                 }
             }
         }
-        let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&fold_key(p)));
-        let items = if *family { Vec::new() } else { self.screen_items(&lines, &hidden, rows, tab, gname) };
+        let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&fold_key(p)));
+        let items = if in_table { Vec::new() } else { self.screen_items(&lines, &hidden, active_rows, tab, gname) };
         // Up/Down move through the items as drawn, like the camera's menu, stopping on its rows that hold others too
         // (Left/Right pick the column, or fold a row that holds others: see keyboard_nav), and on a screen's pane rows
         let mut moved = false;
-        if !*family && self.focus == Focus::Items && !typing(ui.ctx()) {
+        if !in_table && self.focus == Focus::Items && !typing(ui.ctx()) {
             let stops: Vec<usize> = (0..items.len()).filter(|&a| match &items[a] {
                 Item::Line(li) => matches!(lines[*li], Line::Row { .. } | Line::Heading { .. } | Line::Screen { .. }),
                 Item::Member(..) => true,
                 _ => false,
             }).collect();
-            let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
+            let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
             let at = items.iter().position(|it| match it {
                 Item::Line(li) => match &lines[*li] {
                     Line::Heading { path, at, .. } => self.item_head.as_ref() == Some(&menu_rows::fold_id(path, at)),
@@ -447,7 +728,7 @@ impl App {
             match to.map(|a| &items[a]) {
                 Some(Item::Line(li)) => match &lines[*li] {
                     Line::Row { index, .. } | Line::Screen { index, .. } => {
-                        self.select(None, self.group.clone(), Some((&rows[*index][0].name, &rows[*index][0].key)));
+                        self.select(None, self.group.clone(), Some((&active_rows[*index][0].name, &active_rows[*index][0].key)));
                         moved = true;
                     }
                     Line::Heading { path, at, .. } => {
@@ -458,13 +739,13 @@ impl App {
                     _ => {}
                 },
                 Some(Item::Member(i, _)) => {
-                    self.select(None, self.group.clone(), Some((&rows[*i][0].name, &rows[*i][0].key)));
+                    self.select(None, self.group.clone(), Some((&active_rows[*i][0].name, &active_rows[*i][0].key)));
                     moved = true;
                 }
                 _ => {}
             }
         }
-        let current = if *family { None } else { Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref()) };
+        let current = if in_table { None } else { Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()) };
         let editable = self.editable();
         let foreign = self.foreign_a().is_some();
 
@@ -477,7 +758,13 @@ impl App {
             egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
                 for (name, family, rows) in &groups {
                     let all: Vec<&Setting> = if *family { rows[0].iter().collect() } else { rows.iter().flatten().collect() };
-                    let n = if *family { rows[0].len() } else { rows.len() };
+                    let n = if *family {
+                        rows[0].len()
+                    } else if self.camera_layout() && !rows.iter().all(|r| !r[0].placed()) {
+                        rows.iter().filter(|r| r[0].placed()).count()
+                    } else {
+                        rows.len()
+                    };
                     let edited = if *family { all.iter().filter(|s| self.changed(s)).count() } else { rows.iter().filter(|r| r.iter().any(|s| self.changed(s))).count() };
                     let selected = Some(name) == self.group.as_ref();
                     // a group that is only the page an option opens, under the group of its owner's row, as Right
@@ -508,14 +795,22 @@ impl App {
 
         if *family {
             let mut fold_every = None;
+            let mut set_flat = None;
             egui::CentralPanel::default().show_inside(ui, |ui| {
                 // the family's table folded or open (`fold_all`), with its keys, as on the page
+                let mut drew_switch = false;
                 ui.horizontal(|ui| {
+                    ui.label(RichText::new(gname).strong());
                     let ctx = ui.ctx().clone();
                     let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
                     if ui.small_button("Collapse all").on_hover_text(format!("Fold the table ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
                     if ui.small_button("Expand all").on_hover_text(format!("Open the table ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
+                    drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                 });
+                if !drew_switch {
+                    ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
+                }
+                ui.separator();
                 // a button's request acts in this same drawing, the table being drawn below it
                 if let Some(collapse) = fold_every.take() {
                     self.fold_all(collapse);
@@ -524,17 +819,77 @@ impl App {
                     self.pp_table(ui, gname, &rows[0], editable, &mut actions);
                 });
             });
+            if let Some(flat) = set_flat {
+                self.set_flat_list(flat);
+            }
+        } else if let Some(fam_title) = active_fam_table {
+            let fam_idx = group_fams.iter().position(|(t, _)| *t == fam_title).unwrap_or(0);
+            let (active_title, active_settings) = &group_fams[fam_idx];
+            let mut fold_every = None;
+            let mut set_flat = None;
+            let mut next_sub: Option<Option<GroupSubView>> = None;
+            egui::CentralPanel::default().show_inside(ui, |ui| {
+                let mut drew_switch = false;
+                ui.horizontal(|ui| {
+                    if ui.small_button(format!("← {gname}")).on_hover_text(format!("Back to {gname} (Esc)")).clicked() {
+                        next_sub = Some(None);
+                    }
+                    ui.label(RichText::new(active_title).strong());
+                    drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
+                });
+                if !drew_switch {
+                    ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if group_fams.len() > 1 {
+                        for (title, _) in &group_fams {
+                            let on = title == active_title;
+                            if ui.selectable_label(on, title).clicked() && !on {
+                                next_sub = Some(Some(GroupSubView::FamilyTable {
+                                    tab: tab.to_string(),
+                                    group: gname.clone(),
+                                    family_title: title.clone(),
+                                }));
+                            }
+                        }
+                    }
+                    let ctx = ui.ctx().clone();
+                    let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+                    if ui.small_button("Collapse all").on_hover_text(format!("Fold the table ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
+                    if ui.small_button("Expand all").on_hover_text(format!("Open the table ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
+                });
+                ui.separator();
+                if let Some(collapse) = fold_every.take() {
+                    self.fold_all(collapse);
+                }
+                egui::ScrollArea::both().id_salt(("group_family_scroll", tab, gname, active_title)).auto_shrink([false, false]).show(ui, |ui| {
+                    self.pp_table(ui, active_title, active_settings, editable, &mut actions);
+                });
+            });
+            if let Some(sv) = next_sub {
+                self.sub_view = sv;
+            }
+            if let Some(flat) = set_flat {
+                self.set_flat_list(flat);
+            }
         } else {
             // column 4: the selected item
             egui::SidePanel::right("detail").resizable(true).default_width(330.0).show_inside(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(row) = current.map(|i| &rows[i]) {
-                        self.detail_panel(ui, tab, gname, row, editable, &mut actions);
-                    } else if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
-                        ui.heading(label);
-                        ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
-                    }
-                });
+                let drill_owner = active_sub_opt.is_none()
+                    && self.camera_layout()
+                    && current.is_some_and(|i| !self.drill_pages(&active_rows[i][0]).is_empty());
+                if drill_owner {
+                    self.hybrid_detail_panel(ui, tab, gname, &active_rows[current.unwrap()], active_rows, editable, &mut actions);
+                } else {
+                    egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                        if let Some(row) = current.map(|i| &active_rows[i]) {
+                            self.detail_panel(ui, tab, gname, row, editable, &mut actions);
+                        } else if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
+                            ui.heading(label);
+                            ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
+                        }
+                    });
+                }
             });
             // column 3: items and their values
             let mut pick_item = None;
@@ -542,33 +897,255 @@ impl App {
             let mut also_toggle = None;
             let mut set_flat = None;
             let mut fold_every = None;
+            let mut next_sub: Option<Option<GroupSubView>> = None;
+            let mut back_owner: Option<(String, String)> = None;
             egui::CentralPanel::default().show_inside(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(gname).strong());
-                    // the camera's rows that hold others, all folded or all shown (`fold_all`), with their keys
-                    if lines.iter().any(|l| matches!(l, Line::Heading { .. })) {
-                        let ctx = ui.ctx().clone();
-                        let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
-                        if ui.small_button("Collapse all").on_hover_text(format!("Fold every row of the camera's menu here that holds others ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
-                        if ui.small_button("Expand all").on_hover_text(format!("Show every row of the camera's menu here ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
-                    }
-                    // the layout switch, when the definition says where its settings sit on the camera
-                    if self.places() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let flat = self.prefs.flat_list;
-                            if ui.selectable_label(flat, "Flat list").on_hover_text("Every setting of the group in one list").clicked() {
-                                set_flat = Some(true);
-                            }
-                            if ui.selectable_label(!flat, "As on the camera").on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them").clicked() {
-                                set_flat = Some(false);
-                            }
-                        });
-                    }
+                let has_folds = lines.iter().enumerate().any(|(li, l)| {
+                    matches!(l, Line::Heading { .. })
+                        || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
+                        || matches!(l, Line::Screen { index, .. } if !menu_rows::also_kept(&active_rows[*index][0], active_rows).is_empty())
                 });
+                let mut drew_switch = false;
+                if let Some((own_key, own_name, chosen_opt, drill_opts, dp_idx)) = &active_sub_opt {
+                    ui.horizontal(|ui| {
+                        if ui.small_button(format!("← {gname}")).on_hover_text(format!("Back to {gname} (Esc)")).clicked() {
+                            next_sub = Some(None);
+                            back_owner = Some((own_name.clone(), own_key.clone()));
+                        }
+                        ui.label(RichText::new(format!("{own_name}  ›")).strong());
+                        let mut next_opt = chosen_opt.clone();
+                        egui::ComboBox::from_id_salt(("sub_opt_pick", tab, gname, own_key.as_str()))
+                            .selected_text(chosen_opt.as_str())
+                            .show_ui(ui, |ui| {
+                                for dp in drill_opts {
+                                    let lbl = if dp.edited > 0 {
+                                        format!("{}  ({} edited)", dp.option, dp.edited)
+                                    } else {
+                                        dp.option.clone()
+                                    };
+                                    ui.selectable_value(&mut next_opt, dp.option.clone(), lbl);
+                                }
+                            });
+                        if &next_opt != chosen_opt {
+                            next_sub = Some(Some(GroupSubView::OptionPage {
+                                tab: tab.to_string(),
+                                group: gname.clone(),
+                                owner_key: own_key.clone(),
+                                owner_name: own_name.clone(),
+                                option: next_opt.clone(),
+                            }));
+                            // Clear stale `item_key` from previous option so `pick_row` picks the matching parameter in `next_opt`.
+                            self.item_key = None;
+                        }
+                        drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
+                    });
+                    if !drew_switch {
+                        ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
+                    }
+                    let active_fam = &drill_opts[*dp_idx].family_title;
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button("Compare all in table")
+                            .on_hover_text(format!("Compare all columns side by side in {active_fam}"))
+                            .clicked()
+                        {
+                            next_sub = Some(Some(GroupSubView::FamilyTable {
+                                tab: tab.to_string(),
+                                group: gname.clone(),
+                                family_title: active_fam.clone(),
+                            }));
+                        }
+                        if has_folds {
+                            let ctx = ui.ctx().clone();
+                            let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+                            if ui.small_button("Collapse all").on_hover_text(format!("Fold every row of the camera's menu here that holds others ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
+                            if ui.small_button("Expand all").on_hover_text(format!("Show every row of the camera's menu here ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(gname).strong());
+                        if has_folds {
+                            let ctx = ui.ctx().clone();
+                            let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+                            if ui.small_button("Collapse all").on_hover_text(format!("Fold every row of the camera's menu here that holds others ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
+                            if ui.small_button("Expand all").on_hover_text(format!("Show every row of the camera's menu here ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
+                        }
+                        drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
+                    });
+                    if !drew_switch {
+                        ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
+                    }
+                }
                 ui.separator();
-                egui::ScrollArea::vertical().id_salt("items_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    egui::Grid::new(("items", tab, gname, self.target)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                        for item in &items {
+                if active_sub_opt.is_none() && !group_fams.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Compare in table:").small().color(tone::weak(ui.visuals())));
+                        for (title, fam_rows) in &group_fams {
+                            let ed = fam_rows.iter().filter(|s| self.changed(s)).count();
+                            let lbl = if ed > 0 { format!("{title}  ({ed})") } else { title.clone() };
+                            if ui.small_button(lbl).on_hover_text(format!("View and edit all columns of {title} side by side")).clicked() {
+                                next_sub = Some(Some(GroupSubView::FamilyTable {
+                                    tab: tab.to_string(),
+                                    group: gname.clone(),
+                                    family_title: title.clone(),
+                                }));
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
+                let clean_shooting = active_sub_opt.is_none() && tab == "Shooting" && gname == "Shooting Mode" && !self.expert_hidden_settings() && !self.prefs.flat_list;
+                if clean_shooting {
+                    let mut open_memories = false;
+                    egui::Frame::new()
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::symmetric(10, 6))
+                        .fill(ui.visuals().faint_bg_color)
+                        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Camera Set. Memory (1, 2, 3) holds 200+ settings per slot.").small().color(tone::weak(ui.visuals())));
+                                if !self.dial_sets().is_empty()
+                                    && ui.small_button(format!("Open {}", self.memories_title()))
+                                        .on_hover_text("View, edit and compare all settings stored per Memory slot (1, 2, 3)")
+                                        .clicked()
+                                {
+                                    open_memories = true;
+                                }
+                            });
+                        });
+                    ui.add_space(4.0);
+                    if open_memories {
+                        self.mem_bank = memories::MemBank::Dial;
+                        self.view = View::Memories;
+                        self.mode = Mode::Edit;
+                    }
+                }
+                let only_changed = self.only_changed;
+                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
+                let hidden_clean: Vec<bool> = (0..active_rows.len()).map(|index| {
+                    clean_shooting
+                        && is_shooting_mode_internal(&active_rows[index][0], self.target)
+                        && Some(index) != current
+                        && !active_rows[index].iter().any(|l| self.changed(l))
+                }).collect();
+                let heading_all_hidden = |start_li: usize, depth: usize| -> bool {
+                    if !clean_shooting {
+                        return false;
+                    }
+                    let mut any_visible = false;
+                    for l in &lines[(start_li + 1)..] {
+                        match l {
+                            Line::More | Line::Mode(_) => break,
+                            Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } if *d <= depth => break,
+                            Line::Row { index, depth: d } | Line::Screen { index, depth: d } if *d <= depth => break,
+                            Line::Row { index, .. } => if !hidden_clean[*index] { any_visible = true; break; },
+                            Line::Screen { .. } => { any_visible = true; break; }
+                            _ => {}
+                        }
+                    }
+                    !any_visible
+                };
+                egui::ScrollArea::vertical().id_salt(("items_scroll", active_sub_opt.as_ref().map(|x| x.2.as_str()).unwrap_or(""))).auto_shrink([false, false]).show(ui, |ui| {
+                    let matrix_at = |pos: usize| -> Option<(usize, CustomHoldMatrix)> {
+                        if !clean_shooting || only_changed {
+                            return None;
+                        }
+                        let Item::Line(li) = items.get(pos)? else { return None };
+                        custom_hold_matrix(&lines, active_rows, &def_names, *li)
+                    };
+                    let mut pos = 0;
+                    while pos < items.len() {
+                        if let Some((end_li, matrix)) = matrix_at(pos) {
+                            let Item::Line(li) = items[pos] else { unreachable!() };
+                            let Line::Heading { label, depth, path, at } = &lines[li] else { unreachable!() };
+                            let id = menu_rows::fold_id(path, at);
+                            let closed = self.folded.contains(&fold_key(&id));
+                            ui.horizontal(|ui| {
+                                ui.add_space(ROW_INDENT * *depth as f32);
+                                let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
+                                let chosen = self.item_head.as_ref() == Some(&id);
+                                let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
+                                let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                                    .on_hover_text(if closed { "A row of the camera's menu that holds the settings under it: click to show them" } else { "A row of the camera's menu that holds the settings under it: click to fold them" });
+                                if r.clicked() {
+                                    fold = Some(id.clone());
+                                }
+                                if chosen && moved {
+                                    r.scroll_to_me(None);
+                                }
+                            });
+                            if !closed {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(ROW_INDENT * (*depth + 1) as f32);
+                                    egui::Grid::new(("custom_hold_matrix", self.target)).num_columns(1 + matrix.holds.len()).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+                                        ui.label(RichText::new("Setting").strong());
+                                        for h in &matrix.holds {
+                                            let title = h.strip_prefix("Recall Custom ")
+                                                .map(|s| s.strip_prefix("hold ").map_or_else(|| s.to_string(), |n| format!("Hold {n}")))
+                                                .unwrap_or_else(|| h.clone());
+                                            ui.label(RichText::new(title).strong()).on_hover_text(h);
+                                        }
+                                        ui.end_row();
+                                        for mr in &matrix.rows {
+                                            ui.label(&mr.name);
+                                            for cell in &mr.cells {
+                                                let Some(cell) = cell else {
+                                                    ui.label(RichText::new("—").color(tone::weak(ui.visuals())));
+                                                    continue;
+                                                };
+                                                let reg = &active_rows[cell.reg_idx][0];
+                                                let (reg_v, unreg_v) = registered_pair(reg);
+                                                let cur_reg = self.doc.as_ref().and_then(|d| d.value(self.target, reg.slot()));
+                                                let mut checked = cur_reg == Some(reg_v);
+                                                let reg_ok = editable && self.shape_ok(reg) && self.locked_why(reg, self.target).is_none();
+                                                ui.horizontal(|ui| {
+                                                    if ui.add_enabled(reg_ok, egui::Checkbox::without_text(&mut checked))
+                                                        .on_hover_text("Include this setting when recalling this Custom Hold")
+                                                        .changed()
+                                                    {
+                                                        let next = if checked { reg_v } else { unreg_v };
+                                                        actions.push(Action::Set(self.target, reg.slot(), next));
+                                                        pick_item = Some((reg.name.clone(), reg.key.clone()));
+                                                    }
+                                                    if let Some(vi) = cell.val_idx {
+                                                        let v_row = &active_rows[vi];
+                                                        let v_s = &v_row[0];
+                                                        let edited = v_row.iter().any(|l| self.changed(l)) || active_rows[cell.reg_idx].iter().any(|l| self.changed(l));
+                                                        let selected = Some(vi) == current;
+                                                        let mut txt = RichText::new(if edited { format!("{EDIT_MARK} {}", self.row_value(v_s)) } else { self.row_value(v_s) });
+                                                        if foreign && !selected {
+                                                            txt = txt.weak();
+                                                        } else if edited {
+                                                            txt = txt.color(tone::edit(ui.visuals())).strong();
+                                                        } else if !checked {
+                                                            txt = txt.weak();
+                                                        }
+                                                        if ui.selectable_label(selected, txt).on_hover_text("Click to edit this hold's registered value").clicked() {
+                                                            pick_item = Some((v_s.name.clone(), v_s.key.clone()));
+                                                            self.focus = Focus::Items;
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                            ui.end_row();
+                                        }
+                                    });
+                                });
+                                ui.add_space(4.0);
+                            }
+                            pos += 1;
+                            while let Some(Item::Line(next_li)) = items.get(pos) {
+                                if *next_li < end_li { pos += 1; } else { break; }
+                            }
+                            continue;
+                        }
+                        let mut end_pos = pos + 1;
+                        while end_pos < items.len() && matrix_at(end_pos).is_none() {
+                            end_pos += 1;
+                        }
+                        egui::Grid::new(("items", tab, gname, self.target, pos)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                            for item in &items[pos..end_pos] {
                             // a screen's line draws its master's row (the rail's selection edits that record: its
                             // detail panel is the master's own edit path), and a screen's members draw as rows under it;
                             // an own row of the camera's menu with records under it draws its folding caret (`caret`)
@@ -591,6 +1168,23 @@ impl App {
                                             continue;
                                         }
                                         Line::NoRecord { label, depth, .. } => {
+                                            if self.is_memory_register_label(label) {
+                                                ui.horizontal(|ui| {
+                                                    ui.add_space(ROW_INDENT * *depth as f32);
+                                                    ui.label(RichText::new(label).strong())
+                                                        .on_hover_text("Opens Memories 1, 2, 3 side by side so you can adjust every slot item directly.");
+                                                });
+                                                if ui.button(format!("Open {} ›", self.memories_title()))
+                                                    .on_hover_text("Pull up Memories 1, 2, 3 and adjust every item per slot")
+                                                    .clicked()
+                                                {
+                                                    self.mem_bank = memories::MemBank::Dial;
+                                                    self.view = View::Memories;
+                                                    self.mode = Mode::Edit;
+                                                }
+                                                ui.end_row();
+                                                continue;
+                                            }
                                             // a row of the camera's menu a settings file does not hold: dimmed static
                                             // text with its chip — no value cell, nothing to choose, fold or compare
                                             ui.horizontal(|ui| {
@@ -608,13 +1202,13 @@ impl App {
                                             continue;
                                         }
                                         Line::Heading { label, depth, path, at } => {
-                                            // named for folding by its labels and their places (`fold_id`): two rows of one
-                                            // label fold apart
+                                            if heading_all_hidden(*li, *depth) {
+                                                continue;
+                                            }
+                                            // a row of the camera's menu that holds the settings under it: its caret
+                                            // folds or shows them inline, the parent rows still around them
                                             let id = menu_rows::fold_id(path, at);
                                             let closed = self.folded.contains(&fold_key(&id));
-                                            // the edited settings under it, shown while it is folded
-                                            let under = lines[li + 1..].iter().take_while(|l| matches!(l, Line::Row { depth: d, .. } | Line::Heading { depth: d, .. } | Line::Screen { depth: d, .. } if d > depth));
-                                            let edited = under.filter(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if rows[*index].iter().any(|s| self.changed(s)))).count();
                                             ui.horizontal(|ui| {
                                                 ui.add_space(ROW_INDENT * *depth as f32);
                                                 let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
@@ -622,22 +1216,19 @@ impl App {
                                                 let chosen = self.item_head.as_ref() == Some(&id);
                                                 let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
                                                 let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                                                    .on_hover_text(if closed { "A row of the camera's menu: click to show the settings under it" } else { "A row of the camera's menu: click to fold the settings under it" });
+                                                    .on_hover_text(if closed { "A row of the camera's menu that holds the settings under it: click to show them" } else { "A row of the camera's menu that holds the settings under it: click to fold them" });
                                                 if r.clicked() {
                                                     fold = Some(id.clone());
                                                 }
                                                 if chosen && moved {
                                                     r.scroll_to_me(None);
                                                 }
-                                                if closed && edited > 0 {
-                                                    Self::badge(ui, edited.to_string(), "settings edited under this row");
-                                                }
                                             });
                                             ui.label("");
                                             ui.end_row();
                                             continue;
                                         }
-                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, rows, *li)),
+                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, active_rows, *li)),
                                         Line::Screen { index, depth } => (*index, *depth, true, None),
                                     }
                                 }
@@ -670,7 +1261,27 @@ impl App {
                                 }
                                 Item::Member(index, depth) => (*index, *depth, false, None),
                             };
-                            let row = &rows[index];
+                            if hidden_clean[index] {
+                                let s = &active_rows[index][0];
+                                if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(ROW_INDENT * depth as f32);
+                                        ui.label(RichText::new(&s.row[0]).strong())
+                                            .on_hover_text("Opens Memories 1, 2, 3 side by side so you can adjust every slot item directly.");
+                                    });
+                                    if ui.button(format!("Open {} ›", self.memories_title()))
+                                        .on_hover_text("Pull up Memories 1, 2, 3 and adjust every item per slot")
+                                        .clicked()
+                                    {
+                                        self.mem_bank = memories::MemBank::Dial;
+                                        self.view = View::Memories;
+                                        self.mode = Mode::Edit;
+                                    }
+                                    ui.end_row();
+                                }
+                                continue;
+                            }
+                            let row = &active_rows[index];
                             let s = &row[0];
                             let selected = Some(index) == current;
                             let edited = row.iter().any(|l| self.changed(l));
@@ -713,7 +1324,8 @@ impl App {
                                     ui.add_space(ROW_INDENT * depth as f32);
                                     if let Some(id) = &caret {
                                         // an own row of the camera's menu holding the records it stores under it
-                                        // (AF Area Registration): its caret folds them, as a heading's does
+                                        // (AF Area Registration, Picture Profile): its caret folds them inline, as a
+                                        // heading's does, the parent rows still around them
                                         let closed = self.folded.contains(&fold_key(id));
                                         let c = ui.add(egui::Label::new(RichText::new(if closed { "⏵" } else { "⏷" })).sense(egui::Sense::click()))
                                             .on_hover_text(if closed { "A row of the camera's menu with the records it stores under it: click to show them" } else { "A row of the camera's menu with the records it stores under it: click to fold them" });
@@ -737,10 +1349,41 @@ impl App {
                             let full = value.text().to_string();
                             let room = ui.available_width() - 2.0 * ui.spacing().button_padding.x;
                             let wide = ui.fonts(|f| f.layout_no_wrap(full.clone(), egui::TextStyle::Button.resolve(ui.style()), Color32::WHITE).size().x) > room + 0.5;
+                            let drill = if active_sub_opt.is_none() && self.camera_layout() { self.drill_pages(s) } else { Vec::new() };
+                            let mut drill_clicked = false;
                             let r2 = ui.scope(|ui| {
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                                ui.selectable_label(selected, value)
+                                if drill.is_empty() {
+                                    ui.selectable_label(selected, value)
+                                } else {
+                                    ui.horizontal(|ui| {
+                                        let r = ui.selectable_label(selected, value);
+                                        let active_opt = self.row_value(s);
+                                        let target_dp = drill.iter().find(|d| d.option == active_opt).unwrap_or(&drill[0]);
+                                        let edited_sum: usize = drill.iter().map(|d| d.edited).sum();
+                                        let btn_lbl = if edited_sum > 0 { format!("› ({edited_sum})") } else { "›".to_string() };
+                                        if ui.small_button(btn_lbl)
+                                            .on_hover_text(format!("Edit {} parameters ({} settings)", target_dp.option, target_dp.count))
+                                            .clicked()
+                                        {
+                                            drill_clicked = true;
+                                        }
+                                        r
+                                    }).inner
+                                }
                             }).inner;
+                            if drill_clicked {
+                                let active_opt = self.row_value(s);
+                                let target_opt = drill.iter().find(|d| d.option == active_opt).unwrap_or(&drill[0]).option.clone();
+                                next_sub = Some(Some(GroupSubView::OptionPage {
+                                    tab: tab.to_string(),
+                                    group: gname.clone(),
+                                    owner_key: s.key.clone(),
+                                    owner_name: s.name.clone(),
+                                    option: target_opt,
+                                }));
+                                self.item_key = None;
+                            }
                             // a number with no name yet says why on hover, after the full text when that is cut short
                             let why = self.doc.as_ref().and_then(|d| self.unnamed_why(s, d.value(self.target, s.slot())));
                             let r2 = match (wide, why) {
@@ -759,8 +1402,11 @@ impl App {
                                 r1.scroll_to_me(None);
                             }
                             ui.end_row();
-                        }
-                    });
+                            }
+                        });
+                        pos = end_pos;
+                    }
+                    // dead code clean: zero extra borrow issues!
                 });
             });
             if let Some((name, key)) = pick_item {
@@ -771,13 +1417,13 @@ impl App {
                 if !self.folded.remove(&key) {
                     self.folded.insert(key);
                     // the row chosen goes out of sight with it: the nearest row still shown is chosen instead
-                    let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&fold_key(p)));
+                    let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&fold_key(p)));
                     let shown: Vec<(usize, usize)> = lines.iter().enumerate().zip(&hidden).filter_map(|((at, l), h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some((at, *index)), _ => None }).collect();
                     let at = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == current));
                     if let Some(at) = at.filter(|&a| hidden[a]) {
                         let near = shown.iter().find(|(a, _)| *a > at).or(shown.iter().rev().find(|(a, _)| *a < at));
                         match near {
-                            Some(&(_, i)) => self.select(None, self.group.clone(), Some((&rows[i][0].name, &rows[i][0].key))),
+                            Some(&(_, i)) => self.select(None, self.group.clone(), Some((&active_rows[i][0].name, &active_rows[i][0].key))),
                             // none left shown: the row of the camera's menu just folded
                             None => {
                                 self.select(None, self.group.clone(), None);
@@ -803,8 +1449,15 @@ impl App {
             if let Some(collapse) = fold_every {
                 self.fold_all(collapse);
             }
+            if let Some(sv) = next_sub {
+                self.sub_view = sv;
+                if let Some((own_name, own_key)) = back_owner {
+                    self.select(None, Some(gname.clone()), Some((&own_name, &own_key)));
+                }
+            }
         }
         if let Some(g) = pick_group {
+            self.sub_view = None;
             self.select(None, Some(g), None);
             self.focus = Focus::Groups;
         }
@@ -823,8 +1476,11 @@ impl App {
             (Mode::Compare, _) if !self.compare_records => {
                 if collapse {
                     let rows = self.compare_rows(self.compare_menu().as_deref(), &self.compare_key(), &self.search);
-                    for (t, _, _) in rows.iter() {
+                    for (t, g, _) in rows.iter() {
                         self.matrix_closed.insert((t.clone(), String::new()));
+                        if !g.is_empty() {
+                            self.matrix_closed.insert((t.clone(), g.clone()));
+                        }
                     }
                 } else {
                     self.matrix_closed.clear();
@@ -833,12 +1489,23 @@ impl App {
             (Mode::Edit, View::Tab(tab)) => {
                 let groups = self.tab_groups(&tab);
                 let Some((gname, family, rows)) = groups.iter().find(|(n, _, _)| Some(n) == self.group.as_ref()).or(groups.first()) else { return };
-                // a family's table (Picture Profiles, Creative Looks): its one collapsing header
-                if *family {
+                // a family's table (standalone in flat list, or drilled in via "Compare all in table"): its one collapsing header
+                if *family || matches!(&self.sub_view, Some(GroupSubView::FamilyTable { tab: t, group: g, .. }) if t == &tab && g == gname) {
                     self.head_fold = Some(collapse);
                     return;
                 }
-                let lines = self.view_lines(rows);
+                let sub_rows_opt = if let Some(GroupSubView::OptionPage { tab: t, group: g, owner_key, owner_name, option }) = &self.sub_view {
+                    if t == &tab && g == gname {
+                        self.find_owner_in(rows, owner_key, owner_name)
+                            .map(|own| self.option_page_rows(rows, own, option))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let active_rows: &[Vec<Setting>] = sub_rows_opt.as_deref().unwrap_or(rows.as_slice());
+                let lines = if sub_rows_opt.is_some() { self.option_page_lines(active_rows) } else { self.view_lines(active_rows) };
                 for (li, l) in lines.iter().enumerate() {
                     // a camera row that holds others: a heading over its rows, or an own row over the records it
                     // stores under it (`own_row_fold_id`). A screen's also-kept section folds the other way round
@@ -849,11 +1516,11 @@ impl App {
                             if collapse { (vec![id], Vec::new()) } else { (Vec::new(), vec![id]) }
                         }
                         Line::Row { .. } => {
-                            let ids = menu_rows::own_row_fold_id(&lines, rows, li).into_iter().collect::<Vec<_>>();
+                            let ids = menu_rows::own_row_fold_id(&lines, active_rows, li).into_iter().collect::<Vec<_>>();
                             if collapse { (ids, Vec::new()) } else { (Vec::new(), ids) }
                         }
                         Line::Screen { index, .. } => {
-                            let ids = vec![Self::also_id(&rows[*index][0])];
+                            let ids = vec![Self::also_id(&active_rows[*index][0])];
                             if collapse { (Vec::new(), ids) } else { (ids, Vec::new()) }
                         }
                         _ => (Vec::new(), Vec::new()),
@@ -867,12 +1534,12 @@ impl App {
                 }
                 // the whole group's folds changed at once: kept for the next start, as one by a click is
                 self.remember_folds();
-                let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
-                let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
+                let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
+                let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
                 if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == cur)).filter(|&a| hidden[a]) {
                     let shown = |a: &usize| !hidden[*a] && matches!(lines[*a], Line::Row { .. } | Line::Screen { .. });
                     let near = (0..at).rev().find(shown).or_else(|| (at..lines.len()).find(shown));
-                    let row = near.and_then(|a| match lines[a] { Line::Row { index, .. } | Line::Screen { index, .. } => Some(rows[index][0].clone()), _ => None });
+                    let row = near.and_then(|a| match lines[a] { Line::Row { index, .. } | Line::Screen { index, .. } => Some(active_rows[index][0].clone()), _ => None });
                     self.select(None, Some(gname.clone()), row.as_ref().map(|s| (s.name.as_str(), s.key.as_str())));
                     // none left shown: the row of the camera's menu, still shown, that holds it, so the keys have somewhere to be
                     if row.is_none() {
@@ -1136,7 +1803,7 @@ mod menus_window_tests {
         let changed = rows.iter().map(|r| r.2[0].clone()).find(|s| s.scalar && s.values.len() >= 2 && app.col_value(Col::a(0), s).is_some()).unwrap();
         let mut b = app.doc.as_ref().unwrap().original.clone();
         other_value(&app, &mut b, &changed);
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let (drawn, said) = w.settle(&mut app);
         assert!(!drawn.contains(&label), "no selector");
@@ -1291,7 +1958,7 @@ mod menus_window_tests {
         let first = app.compare_rows(Some(&menu), &tab, "").iter().map(|r| r.2[0].clone()).find(|s| s.scalar && s.values.len() >= 2 && app.col_value(Col::a(0), s).is_some()).unwrap();
         let mut b = app.doc.as_ref().unwrap().original.clone();
         other_value(&app, &mut b, &first);
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let mut w = Window::new();
         let (drawn, said) = w.settle(&mut app);
@@ -1341,7 +2008,7 @@ mod menus_window_tests {
         let mut b = app.doc.as_ref().unwrap().original.clone();
         b.sections[0].get_mut(rec.id).unwrap().put(rec.index, code).unwrap();
         other_value(&app, &mut b, &iso);
-        app.compare = Some((PathBuf::from("B.DAT"), b.clone()));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b.clone()));
         let cols = vec![Col::a(0), Col::b(0)];
         // the copy of the mode file A was saved in (Stills, whose menu it opens on is `own`)
         let saved_copy = app.copy_for_menu(&iso, &own).cloned().unwrap();
@@ -1361,7 +2028,7 @@ mod menus_window_tests {
         assert!(!app.compare_rows(Some(&other), &BarKey::All, "").iter().any(|r| r.2[0].key == iso.key || r.2[0].key == copy.key), "the setting itself and the other mode's copy are no rows there");
         // the copy the columns read changed in file B: they differ now, in every menu
         other_value(&app, &mut b, &saved_copy);
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         for m in [&own, &other] {
             assert!(app.row_differs(&cols, &row_of(&app, m).2[0]), "{m}: the columns differ on it now");
         }
@@ -1603,5 +2270,192 @@ mod menus_window_tests {
             assert_eq!(app.compare_key(), BarKey::All, "{tag}");
             done(&dir, &user);
         }
+    }
+
+    #[test]
+    fn shooting_mode_custom_hold_matrix_and_polarity() {
+        let (app, dir, user) = sample_app("mv_custom_hold", None);
+        let groups = app.tab_groups("Shooting");
+        let (_, family, rows) = groups.iter().find(|(n, _, _)| n == "Shooting Mode").expect("Shooting Mode group");
+        assert!(!family);
+        let lines = app.view_lines(rows);
+        let start = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Reg. Custom Shoot Set"))
+            .expect("Reg. Custom Shoot Set heading");
+        let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+        let (_, matrix) = custom_hold_matrix(&lines, rows, &def_names, start).expect("3-hold custom matrix");
+        assert_eq!(matrix.holds, vec!["Recall Custom hold 1", "Recall Custom hold 2", "Recall Custom hold 3"]);
+        assert_eq!(matrix.rows.len(), 13, "all 13 custom hold parameters paired across 3 holds");
+        assert!(matrix.rows.iter().all(|r| r.name != "Continuous speed (remembered)"),
+            "auxiliary Continuous speed (remembered) is omitted from clean matrix");
+        for mr in &matrix.rows {
+            for cell in &mr.cells {
+                let c = cell.as_ref().expect("every hold has every param");
+                let reg = &rows[c.reg_idx][0];
+                assert_eq!(registered_pair(reg), (0, 1), "inverted polarity (0 = Registered, 1 = Not registered) for {}", reg.key);
+                assert!(c.val_idx.is_some(), "paired value row present for {}", mr.name);
+            }
+        }
+        let mem_s = app.schema.settings.iter().find(|s| s.group == "Shooting Mode" && s.row == ["Camera Set. Memory"] && !s.in_sets).unwrap();
+        assert!(is_shooting_mode_internal(mem_s, 0));
+        assert!(!is_shooting_mode_internal(mem_s, 1));
+        for s in app.schema.settings.iter().filter(|s| s.group == "Shooting Mode" && s.row == ["Shoot Mode"] && s.in_sets) {
+            assert!(is_shooting_mode_internal(s, 0));
+            assert!(is_shooting_mode_internal(s, 1));
+        }
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn flat_list_can_always_switch_back_to_as_on_the_camera() {
+        let (mut app, dir, user) = sample_app("mv_flat_back", None);
+        // Select a setting in the first tab so `item_key` points outside the family tab.
+        let first_tab = app.menu_tabs()[0].clone();
+        let (g0, _, rows0) = app.tab_groups(&first_tab).into_iter().find(|(_, fam, _)| !*fam).unwrap();
+        let s0 = rows0[0][0].clone();
+        app.select(Some(View::Tab(first_tab)), Some(g0), Some((&s0.name, &s0.key)));
+
+        // Locate a tab with a standalone family table in Flat list mode.
+        app.prefs.flat_list = true;
+        let (fam_tab, fam_title, expected_home) = app.menu_tabs().into_iter().find_map(|t| {
+            let (title, _, _) = app.tab_groups(&t).into_iter().find(|(_, fam, _)| *fam)?;
+            let f = app.schema.camera.families.iter().find(|f| !f.prefix.is_empty() && f.title == title)?;
+            let home = app.family_home(&f.prefix, app.schema.settings.iter())?.to_string();
+            Some((t, title, home))
+        }).expect("standalone family table in flat list");
+
+        // 1. Standalone family table screen in Flat list offers "As on the camera" and lands on its home group.
+        app.view = View::Tab(fam_tab.clone());
+        app.group = Some(fam_title.clone());
+        let mut w = Window::new();
+        let (_, said) = w.settle(&mut app);
+        assert_eq!(buttons(&said, "As on the camera").len(), 1, "family table offers layout switch: {said:?}");
+        assert_eq!(buttons(&said, "Flat list").len(), 1);
+        let _ = w.click(&mut app, &said, Role::Button, "As on the camera");
+        assert!(!app.prefs.flat_list, "clicked back to As on the camera from standalone family table");
+        assert_eq!(app.view, View::Tab(fam_tab.clone()));
+        assert_eq!(app.group.as_deref(), Some(expected_home.as_str()));
+
+        // 2. Empty tab (`groups.is_empty()`) still renders the layout switch so user can exit Flat list.
+        app.prefs.flat_list = true;
+        app.only_changed = true;
+        let (_, said) = w.settle(&mut app);
+        assert_eq!(buttons(&said, "As on the camera").len(), 1, "empty tab offers layout switch: {said:?}");
+        let _ = w.click(&mut app, &said, Role::Button, "As on the camera");
+        assert!(!app.prefs.flat_list, "clicked back to As on the camera from empty tab");
+        app.only_changed = false;
+
+        // 3. Drilled-in FamilyTable sub-view exposes the layout switch and can toggle back to Flat list.
+        app.group = Some(expected_home.clone());
+        app.sub_view = Some(GroupSubView::FamilyTable {
+            tab: fam_tab.clone(),
+            group: expected_home.clone(),
+            family_title: fam_title,
+        });
+        let (_, said) = w.settle(&mut app);
+        assert_eq!(buttons(&said, "As on the camera").len(), 1);
+        assert_eq!(buttons(&said, "Flat list").len(), 1);
+        let _ = w.click(&mut app, &said, Role::Button, "Flat list");
+        assert!(app.prefs.flat_list, "drilled-in family table can switch to Flat list");
+
+        // 4. Narrow viewport wraps the switch below the header cleanly so "As on the camera" never clips.
+        app.group = Some(expected_home);
+        let run_narrow = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Said {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            out.platform_output.accesskit_update
+                .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
+                .unwrap_or_default()
+        };
+        let _ = run_narrow(&mut w, &mut app, vec![]);
+        let said_narrow = run_narrow(&mut w, &mut app, vec![]);
+        let hits: Vec<NodeId> = said_narrow.iter()
+            .filter(|(_, r, l, _)| *r == Role::Button && l == "As on the camera")
+            .map(|(id, ..)| *id)
+            .collect();
+        assert_eq!(hits.len(), 1, "narrow viewport still exposes As on the camera: {said_narrow:?}");
+        let _ = run_narrow(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: hits[0], data: None })]);
+        let _ = run_narrow(&mut w, &mut app, vec![]);
+        assert!(!app.prefs.flat_list, "narrow viewport button switches back to As on the camera");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn hybrid_right_pane_edits_profile_and_look_parameters_inline() {
+        let (mut app, dir, user) = sample_app("mv_hybrid", None);
+        let tab = "Exposure/Color";
+        let group = "Color/Tone";
+        let rows = app.tab_groups(tab).into_iter().find(|(n, _, _)| n == group).unwrap().2;
+        let pp = rows.iter().find(|r| r[0].key == "global:0x0053").unwrap()[0].clone();
+        app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&pp.name, &pp.key)));
+
+        let mut w = Window::new();
+        let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> (Vec<String>, Said, Option<egui::Rect>) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+                events,
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let mut expand_rect = None;
+            let said: Said = out.platform_output.accesskit_update
+                .map(|t| t.nodes.iter().filter_map(|(id, n)| {
+                    let lbl = n.label().or(n.value())?;
+                    if n.role() == Role::Button && lbl == "Expand ⤢" {
+                        expand_rect = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
+                    }
+                    Some((*id, n.role(), lbl.to_string(), n.toggled()))
+                }).collect())
+                .unwrap_or_default();
+            (texts(&out.shapes), said, expand_rect)
+        };
+        let _ = run_sized(&mut w, &mut app, vec![]);
+        let (drawn, said, expand_before) = run_sized(&mut w, &mut app, vec![]);
+        assert!(drawn.iter().any(|t| t == "Parameters:"), "hybrid inspector shows Parameters bar: {drawn:?}");
+        assert!(drawn.iter().any(|t| t == "Black Level"), "hybrid inspector renders PP parameters inline at rest: {drawn:?}");
+        assert_eq!(buttons(&said, "Expand ⤢").len(), 1);
+        assert_eq!(buttons(&said, "Compare all").len(), 1);
+
+        // Dragging the resizable divider bar between the top and bottom inspector sections moves the split cleanly.
+        let r0 = expand_before.expect("Expand button bounds");
+        let bar_pos = egui::pos2(r0.center().x, r0.top() - 6.0);
+        let drag_to = egui::pos2(bar_pos.x, bar_pos.y + 60.0);
+        let _ = run_sized(&mut w, &mut app, vec![
+            egui::Event::PointerMoved(bar_pos),
+            egui::Event::PointerButton { pos: bar_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+        ]);
+        let _ = run_sized(&mut w, &mut app, vec![egui::Event::PointerMoved(drag_to)]);
+        let _ = run_sized(&mut w, &mut app, vec![
+            egui::Event::PointerButton { pos: drag_to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+        ]);
+        let (_, _, expand_after) = run_sized(&mut w, &mut app, vec![]);
+        let r1 = expand_after.expect("Expand button bounds after resize");
+        assert!(r1.top() > r0.top() + 20.0, "dragging split bar downward increases top pane height: before={}, after={}", r0.top(), r1.top());
+
+        // Clicking Expand opens the center OptionPage sub-view.
+        let (_, said) = w.settle(&mut app);
+        let _ = w.click(&mut app, &said, Role::Button, "Expand ⤢");
+        assert!(matches!(app.sub_view, Some(GroupSubView::OptionPage { ref owner_key, .. }) if owner_key == "global:0x0053"));
+
+        // Selecting Creative Look shows all 8 parameter labels in full without truncation.
+        app.sub_view = None;
+        let cl = rows.iter().find(|r| r[0].key == "global:0x0371").unwrap()[0].clone();
+        app.select(None, Some(group.into()), Some((&cl.name, &cl.key)));
+        let _ = run_sized(&mut w, &mut app, vec![]);
+        let (drawn_cl, said_cl, _) = run_sized(&mut w, &mut app, vec![]);
+        for full_label in ["Clarity", "Contrast", "Fade", "Highlights", "Saturation", "Shadows", "Sharpness", "Sharpness Range"] {
+            assert!(drawn_cl.iter().any(|t| t == full_label), "Creative Look label '{full_label}' must appear in full without truncation: {drawn_cl:?}");
+        }
+        assert!(!drawn_cl.iter().any(|t| (t.contains('…') || t.ends_with("...")) && t != "Open…" && t != "Save As…"), "no truncated inline labels at 1200x800: {drawn_cl:?}");
+        assert_eq!(buttons(&said_cl, "Expand ⤢").len(), 1);
+        assert_eq!(buttons(&said_cl, "Compare all").len(), 1);
+
+        done(&dir, &user);
     }
 }

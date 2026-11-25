@@ -15,6 +15,37 @@ pub(crate) fn kept_in(s: &Setting, section: usize) -> bool {
     if section == 0 { s.area == "global" } else { s.in_sets }
 }
 
+/// Category of a compact copy/share status badge shown in the UI (`copy_badge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CopyBadgeKind {
+    Shared,
+    Separate,
+    SplitOnCamera,
+    OutOfStep,
+    Limit,
+}
+
+impl CopyBadgeKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Shared => "shared",
+            Self::Separate => "separate",
+            Self::SplitOnCamera => "split_on_camera",
+            Self::OutOfStep => "out_of_step",
+            Self::Limit => "limit",
+        }
+    }
+}
+
+/// Compact pill summary + full expandable/hover explanation for `copy_note`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CopyBadge {
+    pub(crate) kind: CopyBadgeKind,
+    pub(crate) short: String,
+    pub(crate) full: String,
+    pub(crate) hover: String,
+}
+
 /// A setting the camera keeps in other records too (`Setting::copies`), as `apply` keeps them in step: the setting (its
 /// index among the definition's settings) and its place, the sets it lives in (global, kept in the memories) and its
 /// record's shape, and each copy's.
@@ -124,14 +155,14 @@ pub(crate) struct OutOfStep {
 /// What tells each set's shooting mode (`App::section_mode`), taken from the definition: the live record that says the
 /// mode the file was saved in and the mode each of its values means (`camera.live_mode`), and each memory set's mode
 /// (`camera.memory_sets.modes`).
-struct Modes {
+pub(crate) struct Modes {
     live: Option<(Slot, std::collections::BTreeMap<String, String>)>,
     sets: std::collections::BTreeMap<usize, String>,
 }
 
 impl Modes {
     /// The mode set `section` of file `c` is in, where the definition says it.
-    fn of(&self, c: &CamSet, section: usize) -> Option<String> {
+    pub(crate) fn of(&self, c: &CamSet, section: usize) -> Option<String> {
         if section != 0 {
             return self.sets.get(&section).cloned();
         }
@@ -151,38 +182,86 @@ pub(crate) enum Action {
     ShowInMap(u16),
     /// Replace a whole record (undo history: put back the record as it was before one edit).
     SetRecord(usize, camset_editor::camset::Record),
+    /// Target file A or file B explicitly (used by Compare and Edit history).
+    For(Src, Box<Action>),
 }
 
 impl App {
     pub(crate) fn undo(&mut self) {
-        if !self.editable() {
-            self.status = self.view_only_why(false);
+        let Some(src) = self.undo.last().map(|e| e.src) else { return };
+        if !self.editable_src(src) {
+            self.status = self.with_active_src(src, |app| app.view_only_why(false));
             return;
         }
-        if let (Some(prev), Some(doc)) = (self.undo.pop(), self.doc.as_mut()) {
-            self.redo.push(std::mem::replace(&mut doc.edited, prev));
-            doc.rev = next_open();
-            self.status = format!("Undo ({} left)", self.undo.len());
+        if let Some(entry) = self.undo.pop() {
+            if let Some(doc) = self.doc_for_mut(entry.src) {
+                let prev = std::mem::replace(&mut doc.edited, entry.snapshot);
+                doc.rev = next_open();
+                self.redo.push(UndoEntry { src: entry.src, snapshot: prev });
+                self.status = if entry.src == Src::B {
+                    format!("Undo in file B ({} left)", self.undo.len())
+                } else {
+                    format!("Undo ({} left)", self.undo.len())
+                };
+            } else {
+                self.undo.push(entry);
+            }
         }
     }
 
     pub(crate) fn redo(&mut self) {
-        if !self.editable() {
-            self.status = self.view_only_why(false);
+        let Some(src) = self.redo.last().map(|e| e.src) else { return };
+        if !self.editable_src(src) {
+            self.status = self.with_active_src(src, |app| app.view_only_why(false));
             return;
         }
-        if let (Some(next), Some(doc)) = (self.redo.pop(), self.doc.as_mut()) {
-            self.undo.push(std::mem::replace(&mut doc.edited, next));
-            doc.rev = next_open();
-            self.status = format!("Redo ({} left)", self.redo.len());
+        if let Some(entry) = self.redo.pop() {
+            if let Some(doc) = self.doc_for_mut(entry.src) {
+                let cur = std::mem::replace(&mut doc.edited, entry.snapshot);
+                doc.rev = next_open();
+                self.undo.push(UndoEntry { src: entry.src, snapshot: cur });
+                self.status = if entry.src == Src::B {
+                    format!("Redo in file B ({} left)", self.redo.len())
+                } else {
+                    format!("Redo ({} left)", self.redo.len())
+                };
+            } else {
+                self.redo.push(entry);
+            }
         }
+    }
+
+    /// Put all records in `src` back to `original`, recording the step in `undo` so it can be undone.
+    pub(crate) fn revert_all_for(&mut self, src: Src) -> bool {
+        if src == Src::Base || self.doc_for(src).is_none() { return false; }
+        if !self.editable_src(src) {
+            self.status = self.with_active_src(src, |app| app.view_only_why(false));
+            return false;
+        }
+        let changed = self.doc_for(src).is_some_and(|d| {
+            d.edited.sections.iter().zip(&d.original.sections).any(|(a, b)| a.records != b.records)
+        });
+        if let Some(d) = self.doc_for_mut(src) {
+            if changed {
+                let before = std::mem::replace(&mut d.edited, d.original.clone());
+                d.rev = next_open();
+                if self.undo.len() >= UNDO_LIMIT { self.undo.remove(0); }
+                self.undo.push(UndoEntry { src, snapshot: before });
+                self.redo.clear();
+                self.last_edit = None;
+                self.history_cache.borrow_mut().clear();
+                self.status = format!("Reverted all edits in {}", src.label());
+                return true;
+            }
+        }
+        false
     }
 
     /// Editing is allowed only for files whose record layout matches a firmware the
     /// mapping was verified on; any other layout could put values in the wrong place.
     /// A file whose checksums do not both hold under its definition's block is never edited (docs/decisions/0020).
     pub(crate) fn editable(&self) -> bool {
-        self.doc.as_ref().is_some_and(|d| d.edited.checksums_ok() && (d.unchecked_ok || self.layout_checked(d)))
+        self.doc.as_ref().is_some_and(|d| self.doc_editable(d))
     }
 
     /// The open file's record layout is one the schema was checked on, and both its checksums held under the block.
@@ -237,7 +316,7 @@ impl App {
     /// step with it (`copy_note`, `apply`); only a copy of a setting the definition does not name is view only, as the
     /// editor cannot keep the two in step.
     pub(crate) fn locked_why(&self, s: &Setting, section: usize) -> Option<(String, String)> {
-        if self.prefs.expert {
+        if self.expert_unlock_edits() {
             return None;
         }
         // a copy whose setting the definition does not name says so in words, never by the key it names
@@ -267,7 +346,7 @@ impl App {
     /// Whether `s` is view only in set `section` outside Expert mode (`locked_why`), without its words: for the lists
     /// that ask it of every row.
     pub(crate) fn locked(&self, s: &Setting, section: usize) -> bool {
-        !self.prefs.expert && (s.proved.is_none() || s.disputed || s.unproved_in(section).is_some() || (s.copy_of.is_some() && self.main_of(s).is_none()))
+        !self.expert_unlock_edits() && (s.proved.is_none() || s.disputed || s.unproved_in(section).is_some() || (s.copy_of.is_some() && self.main_of(s).is_none()))
     }
 
     /// The setting copy `s` copies (`copy_of`), when the definition names it.
@@ -302,7 +381,7 @@ impl App {
     }
 
     /// What tells each set's shooting mode (`Modes`), from the definition.
-    fn modes(&self) -> Modes {
+    pub(crate) fn modes(&self) -> Modes {
         let cam = &self.schema.camera;
         let live = cam.live_mode.as_ref().and_then(|lm| self.index_of_key(&lm.key).map(|i| (self.schema.settings[i].slot(), lm.modes.clone())));
         let sets = cam.memory_sets.as_ref().map(|m| m.modes.iter().flat_map(|(mode, sets)| sets.iter().map(move |&s| (s, mode.clone()))).collect()).unwrap_or_default();
@@ -343,6 +422,88 @@ impl App {
     /// the other does, or that the file holds them out of order (`limit_note`). None for any other setting. A row of a
     /// camera's menu (`Setting::shown_in`) is told of by the definition's own setting (`def_of`), and outside Expert
     /// mode the copies rule's part is said in that menu's terms (`menu_copies_note`).
+    /// Compact pill summary for `copy_note(s, section)`, replacing the inline 150-word paragraph
+    /// while preserving `copy_note`'s full wording for `ⓘ` tooltip/expand and all safety warnings.
+    pub(crate) fn copy_badge(&self, s: &Setting, section: usize) -> Option<CopyBadge> {
+        let (full, hover) = self.copy_note(s, section)?;
+        if full.starts_with("Out of step:") {
+            return Some(CopyBadge {
+                kind: CopyBadgeKind::OutOfStep,
+                short: "⚠ Out of step".into(),
+                full,
+                hover,
+            });
+        }
+        let d = self.doc.as_ref()?;
+        let menu = s.shown_in.clone().filter(|_| !self.expert_mode_copies());
+        let def = self.def_of(s);
+        let apart_active = self.apart_note(def, section).is_some();
+
+        if let Some(rule) = self.rule_of(def).filter(|r| r.main.kept_in(section)) {
+            let main = &self.schema.settings[rule.setting];
+            let linked_names: Vec<String> = if let Some(ref m_now) = menu {
+                let bind = self.bind_for(section);
+                let changes: Vec<&str> = if def.copy_of.is_some() && !self.follows(def, main, section) {
+                    vec![def.key.as_str()]
+                } else {
+                    std::iter::once(main.key.as_str())
+                        .chain(rule.in_step(&d.baseline, section).filter(|p| p.value(&d.edited, section).is_some()).map(|p| self.schema.settings[p.setting].key.as_str()))
+                        .collect()
+                };
+                self.menus().iter().filter(|m| m.name != *m_now).filter_map(|m| {
+                    let listed = self.listed(&m.name, &bind);
+                    listed.by_key.get(&main.key).map(|&i| &listed.rows[i])
+                        .filter(|r| kept_in(r, section) && changes.contains(&r.key.as_str()))
+                        .map(|_| m.name.clone())
+                }).collect()
+            } else if def.copy_of.is_some() && !self.expert_mode_copies() && self.follows(def, main, section) {
+                std::iter::once(main.name.clone())
+                    .chain(rule.in_step(&d.baseline, section)
+                        .filter(|p| self.schema.settings[p.setting].key != def.key && p.value(&d.edited, section).is_some())
+                        .map(|p| self.schema.settings[p.setting].name.clone()))
+                    .collect()
+            } else if apart_active && def.copy_of.is_none() {
+                rule.in_step(&d.baseline, section)
+                    .filter(|p| p.value(&d.edited, section).is_some())
+                    .map(|p| self.schema.settings[p.setting].name.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+
+            let (kind, short) = if apart_active {
+                if !linked_names.is_empty() {
+                    let list = match &menu {
+                        Some(m_now) => std::iter::once(m_now.clone()).chain(linked_names).collect::<Vec<_>>().join(" · "),
+                        None => linked_names.join(", "),
+                    };
+                    (CopyBadgeKind::SplitOnCamera, format!("🔗 Linked here ({list}) · Split on camera"))
+                } else {
+                    (CopyBadgeKind::Separate, "⫶ Changes alone · Split on camera".into())
+                }
+            } else if !linked_names.is_empty() {
+                let list = match &menu {
+                    Some(m_now) => std::iter::once(m_now.clone()).chain(linked_names).collect::<Vec<_>>().join(" · "),
+                    None => linked_names.join(", "),
+                };
+                (CopyBadgeKind::Shared, format!("🔗 Shared across {list}"))
+            } else if menu.is_some() {
+                (CopyBadgeKind::Separate, "⫶ Changes in this menu alone".into())
+            } else {
+                (CopyBadgeKind::Separate, "⫶ Changes alone".into())
+            };
+
+            return Some(CopyBadge { kind, short, full, hover });
+        }
+
+        Some(CopyBadge {
+            kind: CopyBadgeKind::Limit,
+            short: full.clone(),
+            full,
+            hover,
+        })
+    }
+
     pub(crate) fn copy_note(&self, s: &Setting, section: usize) -> Option<(String, String)> {
         self.copy_note_bound(s, section, &self.bind_for(section))
     }
@@ -350,7 +511,7 @@ impl App {
     /// `copy_note` for a row shown where rows pick their records as `bind` says: Edit's (`bind_for`), or Compare's
     /// (`Bind::Menu`, each menu its own mode's copy), so a menu row's note names the other menus whose rows there change.
     pub(crate) fn copy_note_bound(&self, s: &Setting, section: usize, bind: &Bind) -> Option<(String, String)> {
-        let menu = s.shown_in.clone().filter(|_| !self.prefs.expert);
+        let menu = s.shown_in.clone().filter(|_| !self.expert_mode_copies());
         let s = self.def_of(s);
         let copies = match menu {
             Some(menu) => self.menu_copies_note(s, &menu, section, bind),
@@ -415,7 +576,7 @@ impl App {
         if !self.follows(s, main, section) {
             return Some((format!("A copy the camera keeps of {m}, which held another value than {m} when this file was opened or read: it changes alone, and stays as it is when {m} changes."), hover));
         }
-        if self.prefs.expert {
+        if self.expert_mode_copies() {
             return Some((format!("A copy the camera keeps of {m}, in step with it when this file was opened or read: in Expert mode changing it changes it alone, and it still changes when {m} does."), hover));
         }
         let along: Vec<String> = std::iter::once(m).chain(rule.in_step(&d.baseline, section)
@@ -531,12 +692,24 @@ impl App {
     /// the step refuses a copy that would leave a setting other than the camera keeps it, and says what to do. A copy of
     /// one row is an edit of it, and takes its setting along where it is in step (`copy_note`).
     pub(crate) fn pin_families(&self, from: Option<usize>, to: usize, actions: &mut Vec<Action>) {
+        self.pin_families_for(from, Col::a(to), actions);
+    }
+
+    pub(crate) fn pin_families_for(&self, from: Option<usize>, dst: Col, actions: &mut Vec<Action>) {
         self.rows_copied.set(Some(from));
-        let Some(d) = &self.doc else { return };
-        let set: std::collections::HashSet<Slot> = actions.iter().filter_map(|a| match a {
-            Action::Set(si, slot, _) if *si == to => Some(*slot),
-            _ => None,
-        }).collect();
+        let Some(d) = self.doc_for(dst.src) else { return };
+        let to = dst.section;
+        let unwrap_set = |a: &Action| -> Option<Slot> {
+            match a {
+                Action::Set(si, slot, _) if dst.src == Src::A && *si == to => Some(*slot),
+                Action::For(s, inner) if *s == dst.src => match inner.as_ref() {
+                    Action::Set(si, slot, _) if *si == to => Some(*slot),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        let set: std::collections::HashSet<Slot> = actions.iter().filter_map(unwrap_set).collect();
         let mut pins = Vec::new();
         for r in self.copy_rules().iter().filter(|r| r.main.kept_in(to)) {
             let places: Vec<&CopyPlace> = std::iter::once(&r.main).chain(&r.copies).filter(|p| p.kept_in(to)).collect();
@@ -545,7 +718,8 @@ impl App {
             }
             for p in places.into_iter().filter(|p| !set.contains(&p.slot)) {
                 if let Some(v) = p.value(&d.edited, to) {
-                    pins.push(Action::Set(to, p.slot, v));
+                    let act = Action::Set(to, p.slot, v);
+                    pins.push(if dst.src == Src::B { Action::For(Src::B, Box::new(act)) } else { act });
                 }
             }
         }
@@ -558,7 +732,11 @@ impl App {
     /// None when it holds that already. Outside Expert mode this is the one change a view-only setting takes (`apply`),
     /// as it only ever restores what the camera keeps, and a copy so put back changes alone.
     pub(crate) fn put_back_value(&self, s: &Setting, section: usize) -> Option<i64> {
-        let d = self.doc.as_ref()?;
+        self.put_back_value_for(Src::A, s, section)
+    }
+
+    pub(crate) fn put_back_value_for(&self, src: Src, s: &Setting, section: usize) -> Option<i64> {
+        let d = self.doc_for(src)?;
         let target = match self.main_of(s) {
             Some(m) if self.follows(s, m, section) => d.value(section, m.slot())?,
             _ => d.baseline_value(section, s.slot())?,
@@ -567,17 +745,18 @@ impl App {
     }
 
     /// What puts a row of linked records (`linked`) back where the camera keeps them in set `section`, where the plain
-    /// Revert (back to the file as last opened or saved) changes nothing, and its words: what the camera wrote, when a
-    /// Save As kept another value (`REVERT_TO_CAMERA`); a copy in step with its setting, back at that setting's value
-    /// ("Back in step with …"). A record the file holds in another shape than mapped is left out, and `apply` says so;
-    /// None when the plain Revert serves or nothing is to be put back. The detail panel, Compare's menu and the page
-    /// offer it, with `put_back_hover` saying what it does.
+    /// Revert (back to the file as last opened or saved) changes nothing, and its words.
     pub(crate) fn put_back_choice(&self, linked: &[Setting], section: usize) -> Option<(String, Vec<Action>)> {
-        let d = self.doc.as_ref()?;
+        self.put_back_choice_for(linked, Col::a(section))
+    }
+
+    pub(crate) fn put_back_choice_for(&self, linked: &[Setting], col: Col) -> Option<(String, Vec<Action>)> {
+        let d = self.doc_for(col.src)?;
+        let section = col.section;
         if linked.iter().any(|l| d.value(section, l.slot()) != d.original_value(section, l.slot())) {
             return None;
         }
-        let acts: Vec<(Slot, i64, bool)> = linked.iter().filter_map(|l| self.put_back_value(l, section).map(|v| (l.slot(), v, self.shape_ok_in(l, section)))).collect();
+        let acts: Vec<(Slot, i64, bool)> = linked.iter().filter_map(|l| self.put_back_value_for(col.src, l, section).map(|v| (l.slot(), v, shape_ok_for(&d.edited, section, l)))).collect();
         let &(slot, v, _) = acts.iter().find(|a| a.2)?;
         let words = if Some(v) == d.baseline_value(section, slot) {
             REVERT_TO_CAMERA.to_string()
@@ -585,7 +764,10 @@ impl App {
             let main = linked.iter().find_map(|l| self.main_of(l));
             format!("Back in step with {}", main.map_or("its setting", |m| m.name.as_str()))
         };
-        Some((words, acts.into_iter().map(|(slot, v, _)| Action::Set(section, slot, v)).collect()))
+        Some((words, acts.into_iter().map(|(slot, v, _)| {
+            let a = Action::Set(section, slot, v);
+            if col.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a }
+        }).collect()))
     }
 
     /// What a put-back (`put_back_choice`, `issue_fix`) does, by its words: the hover the detail panel and the page give
@@ -783,6 +965,58 @@ impl App {
     /// value none of its copies holds (`CopyRule::holds`); a step that would move a limit that cannot be changed.
     pub(crate) fn apply(&mut self, mut actions: Vec<Action>) -> Option<String> {
         self.limits_moved = Default::default();
+        if let Some(pos) = actions.iter().position(|a| matches!(a, Action::ShowInMap(_))) {
+            if let Action::ShowInMap(id) = actions.remove(pos) {
+                self.view = View::Records;
+                self.search = format!("0x{id:04x}");
+                self.mode = Mode::Edit;
+            }
+        }
+        if !actions.iter().any(|a| matches!(a, Action::For(_, _))) {
+            return self.apply_one(actions);
+        }
+        let skipped = self.copy_skipped.replace(Left::default());
+        let shown = self.copy_shown.take();
+        let copied = self.rows_copied.replace(None);
+        let rows_set = self.rows_set.take();
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for act in actions {
+            match act {
+                Action::For(Src::A, inner) => a.push(*inner),
+                Action::For(Src::B, inner) => b.push(*inner),
+                Action::For(Src::Base, _) => {}
+                other => match self.undo_src {
+                    Src::B => b.push(other),
+                    _ => a.push(other),
+                },
+            }
+        }
+        let restore_batch = |app: &mut App, s: Left, cp: Option<Option<usize>>, rs: &[(usize, Slot)]| {
+            app.copy_skipped.set(s);
+            *app.copy_shown.borrow_mut() = shown.clone();
+            app.rows_copied.set(cp);
+            *app.rows_set.borrow_mut() = rs.to_vec();
+        };
+        let mut err = None;
+        let a_empty = a.is_empty();
+        if !a_empty {
+            restore_batch(self, skipped, copied, &rows_set);
+            err = self.apply_one(a);
+        }
+        if !b.is_empty() {
+            let skipped_b = if a_empty { skipped } else { Left::default() };
+            restore_batch(self, skipped_b, copied, &rows_set);
+            let err_b = self.with_active_src(Src::B, |app| app.apply_one(b));
+            if err.is_none() { err = err_b; }
+        }
+        if err.is_none() && self.status.is_empty() && skipped.total() > 0 {
+            self.status = self.with_left(&self.status, skipped);
+        }
+        err
+    }
+
+    fn apply_one(&mut self, mut actions: Vec<Action>) -> Option<String> {
+        self.limits_moved = Default::default();
         // rows a copy left alone (`copy_row`): said once, after what the copy itself said
         let skipped = self.copy_skipped.replace(Left::default());
         self.copy_shown.take();
@@ -795,22 +1029,14 @@ impl App {
         if actions.is_empty() {
             return None;
         }
-        if let Some(pos) = actions.iter().position(|a| matches!(a, Action::ShowInMap(_))) {
-            if let Action::ShowInMap(id) = actions.remove(pos) {
-                self.view = View::Records;
-                self.search = format!("0x{id:04x}");
-                self.mode = Mode::Edit;
-            }
-        }
-        if actions.is_empty() {
-            return None;
-        }
         if !self.editable() {
             let why = self.view_only_why(false);
             self.status = why.clone();
             return Some(why);
         }
-        let expert = self.prefs.expert;
+        let unlock_edits = self.expert_unlock_edits();
+        let mode_copies = self.expert_mode_copies();
+        let tech_details = self.expert_tech_details();
         let rules = self.copy_rules();
         let mut at: std::collections::HashMap<Slot, Vec<usize>> = Default::default();
         for (i, s) in self.schema.settings.iter().enumerate() {
@@ -833,13 +1059,13 @@ impl App {
                 !odd
             });
         }
-        if !expert {
+        let mut why: Option<String> = None;
+        if !unlock_edits {
             // outside Expert mode a setting that is view only (one no proof stands for: `locked_why`) takes no value but
             // to be put back where the camera keeps it (or, in a copy of several rows, the value it holds, which changes
             // nothing: the copy pins it so, `pin_families`), whichever view asked: the last guard behind the views' own. Said
             // when nothing else is left to do (a row of linked records some of which are view only changes the others,
             // as the views show)
-            let mut why: Option<String> = None;
             actions.retain(|a| {
                 let refused = match a {
                     Action::Set(si, slot, v) => self.lock_at(*si, *slot, &at)
@@ -864,6 +1090,8 @@ impl App {
                 }
                 return why;
             }
+        }
+        if !mode_copies {
             // a copy in step with its setting (`follows`), changed or reverted by itself, takes the setting and the
             // copies in step with it along (a copy in step is never reverted alone: its Revert is its setting's), and
             // the setting's Revert reverts those copies too: the same change made to each, in this step, as the row says
@@ -921,6 +1149,9 @@ impl App {
                 actions = grown;
             }
             if actions.is_empty() {
+                if !odd_copies.is_empty() {
+                    self.status = self.with_left("", Left { copies_shape: odd_copies.len(), ..Default::default() });
+                }
                 if let Some(w) = &why {
                     self.status = w.clone();
                 }
@@ -945,7 +1176,7 @@ impl App {
                 let s = at.get(slot)?.iter().map(|&i| &self.schema.settings[i]).find(|s| kept_in(s, *si))?;
                 let why = if !shape_ok_for(&d.edited, *si, s) {
                     Some("Its record in this file does not have the shape it was mapped with, so the editor cannot change it.".to_string())
-                } else if !expert {
+                } else if !unlock_edits {
                     self.lock_at(*si, *slot, &at)
                 } else {
                     None
@@ -970,7 +1201,13 @@ impl App {
         // join the undo step the drag began with (no new snapshot, no copy of the file per frame)
         let slots: Option<Vec<(usize, Slot)>> = actions.iter().map(|a| if let Action::Set(si, slot, _) = a { Some((*si, *slot)) } else { None }).collect();
         let joins = match (&slots, &self.last_edit) {
-            (Some(s), Some((last, at))) => s == last && at.elapsed() < std::time::Duration::from_millis(800) && !self.undo.is_empty() && self.redo.is_empty(),
+            (Some(s), Some((last_src, last, at))) => {
+                *last_src == self.undo_src
+                    && s == last
+                    && at.elapsed() < std::time::Duration::from_millis(800)
+                    && self.undo.last().is_some_and(|e| e.src == self.undo_src)
+                    && self.redo.is_empty()
+            }
             _ => false,
         };
         // the places this step changes directly: a copy among them takes its own value, never its setting's (below)
@@ -981,12 +1218,12 @@ impl App {
         // outside Expert mode, the settings with copies whose places this step touches, set by set, and whether the file
         // kept what the camera keeps there before it (`CopyRule::keeps`): a step that takes that away is refused (below)
         let mut watched: Vec<(usize, usize, Option<bool>)> = Vec::new();
-        if !expert {
+        if !mode_copies {
             for a in &actions {
                 let (si, id) = match a {
                     Action::Set(si, (id, _), _) | Action::Revert(si, (id, _)) | Action::SetText(si, id, _) => (*si, *id),
                     Action::SetRecord(si, rec) => (*si, rec.id),
-                    Action::ShowInMap(_) => continue,
+                    Action::ShowInMap(_) | Action::For(_, _) => continue,
                 };
                 // the record that says the live settings' shooting mode changes which copy every setting there is checked
                 // against (`camera.live_mode`)
@@ -1005,7 +1242,7 @@ impl App {
             let touched = match &a {
                 Action::Set(si, (id, _), _) | Action::Revert(si, (id, _)) | Action::SetText(si, id, _) => Some((*si, *id)),
                 Action::SetRecord(si, rec) => Some((*si, rec.id)),
-                Action::ShowInMap(_) => None,
+                Action::ShowInMap(_) | Action::For(_, _) => None,
             };
             let mains: Vec<(usize, usize, Option<i64>)> = touched.map(|(si, id)| {
                 rules.iter().enumerate().filter(|(_, r)| r.main.slot.0 == id && r.main.kept_in(si))
@@ -1015,7 +1252,7 @@ impl App {
                 Action::Set(si, (id, index), v) => {
                     if let Some(r) = doc.edited.sections.get_mut(si).and_then(|s| s.get_mut(id)) {
                         if let Err(e) = r.put(index, v) {
-                            let details = details(expert, &e);
+                            let details = details(tech_details, &e);
                             self.status = format!("That value does not fit this setting. Pick one of the offered values instead.{details}");
                         } else {
                             Self::sync_mirror(&mirrors, &mut doc.edited, si, id, index);
@@ -1025,7 +1262,7 @@ impl App {
                 Action::SetText(si, id, t) => {
                     if let Some(r) = doc.edited.sections.get_mut(si).and_then(|s| s.get_mut(id)) {
                         if let Err(e) = r.set_text(&t) {
-                            let details = details(expert, &e);
+                            let details = details(tech_details, &e);
                             self.status = format!("That text does not fit. Use only the characters and length the camera allows for this text.{details}");
                         }
                     }
@@ -1045,7 +1282,7 @@ impl App {
                         }
                     }
                 }
-                Action::ShowInMap(_) => {}
+                Action::ShowInMap(_) | Action::For(_, _) => {}
                 Action::SetRecord(si, rec) => {
                     let id = rec.id;
                     if let Some(r) = doc.edited.sections.get_mut(si).and_then(|s| s.get_mut(id)) {
@@ -1154,6 +1391,7 @@ impl App {
             self.status = with_left_in(&self.status, Left { copies_shape: odd_copies.len(), ..Default::default() }, self.schema.camera.text.my_menu_name());
         }
         doc.rev = next_open();
+        let src = self.undo_src;
         match start.filter(|_| !joins) {
             // a new step, when the file changed (records compared directly: no copy of the whole file as bytes)
             Some(before) => {
@@ -1162,13 +1400,13 @@ impl App {
                     if self.undo.len() >= UNDO_LIMIT {
                         self.undo.remove(0);
                     }
-                    self.undo.push(before);
+                    self.undo.push(UndoEntry { src, snapshot: before });
                     self.redo.clear();
                 }
-                self.last_edit = slots.filter(|_| changed).map(|s| (s, std::time::Instant::now()));
+                self.last_edit = slots.filter(|_| changed).map(|s| (src, s, std::time::Instant::now()));
             }
             // joined to the step the drag began with, which holds the file as it was before it
-            None => self.last_edit = slots.map(|s| (s, std::time::Instant::now())),
+            None => self.last_edit = slots.map(|s| (src, s, std::time::Instant::now())),
         }
         None
     }
@@ -1291,7 +1529,7 @@ pub(crate) mod copies_tests {
         assert_eq!(held(&app, &three, 0), [Some(0); 3], "Revert takes the copies back with it");
         // the history's revert puts the record back whole; the copies follow it too
         app.apply(vec![Action::Set(0, three[0].slot(), 5)]);
-        let before = app.undo.last().unwrap().sections[0].get(three[0].id).unwrap().clone();
+        let before = app.undo.last().unwrap().snapshot.sections[0].get(three[0].id).unwrap().clone();
         app.apply(vec![Action::SetRecord(0, before)]);
         assert_eq!(held(&app, &three, 0), [Some(0); 3]);
         // in a memory set, the same in that set alone
@@ -1368,8 +1606,8 @@ pub(crate) mod copies_tests {
         assert!(app.cell_editable(Col::a(0), std::slice::from_ref(&three[1])));
         let mut b = app.doc.as_ref().unwrap().original.clone();
         b.sections[0].get_mut(three[1].id).unwrap().put(three[1].index, 5).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
-        assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &three[1]), (false, true));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &three[1]), (true, true));
         let acts = app.copy_row(std::slice::from_ref(&three[1]), Col::b(0), Col::a(0));
         app.apply(acts);
         assert_eq!(held(&app, &three, 0), [Some(5); 3], "one row copied is an edit of the copy");
@@ -1651,7 +1889,7 @@ pub(crate) mod copies_tests {
         let put = |c: &mut CamSet, si: usize, vals: [i64; 3]| for (s, x) in three.iter().zip(vals) { c.sections[si].get_mut(s.id).unwrap().put(s.index, x).unwrap(); };
         let mut b = app.doc.as_ref().unwrap().original.clone();
         put(&mut b, 0, [3, 3, 0]);
-        app.compare = Some((PathBuf::from("B.DAT"), b.clone()));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b.clone()));
         // the window's Copy all shown rows
         let mut acts: Vec<Action> = three.iter().flat_map(|s| app.copy_row(std::slice::from_ref(s), Col::b(0), Col::a(0))).collect();
         app.pin_families(None, 0, &mut acts);
@@ -1682,7 +1920,7 @@ pub(crate) mod copies_tests {
         let movie = lm.modes.iter().find(|(_, x)| **x == second).map(|(v, _)| v.parse::<i64>().unwrap()).unwrap();
         put(&mut b, 0, [3, 0, 3]);
         b.sections[0].get_mut(mode.id).unwrap().put(mode.index, movie).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let mut acts: Vec<Action> = three.iter().flat_map(|s| app.copy_row(std::slice::from_ref(s), Col::b(0), Col::a(0))).collect();
         app.pin_families(None, 0, &mut acts);
         let why = app.apply(acts).expect("refused");
@@ -1967,7 +2205,7 @@ pub(crate) mod copies_tests {
         assert!(!app.cell_editable(Col::a(0), std::slice::from_ref(&s)));
         let mut b = app.doc.as_ref().unwrap().original.clone();
         b.sections[0].get_mut(s.id).unwrap().put(s.index, v).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         assert!(app.copy_row(std::slice::from_ref(&s), Col::b(0), Col::a(0)).is_empty());
         assert_eq!(app.copy_skipped.get().locked, 1, "counted, and said");
         app.apply(Vec::new());
@@ -2071,7 +2309,7 @@ pub(crate) mod copies_tests {
         // Compare: file B holds the other system's value in its live settings; it is not copied, and the status says why
         let mut b = app.doc.as_ref().unwrap().original.clone();
         b.sections[0].get_mut(s.id).unwrap().put(s.index, theirs).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         assert!(app.copy_row(std::slice::from_ref(&s), Col::b(0), Col::a(0)).is_empty());
         assert_eq!(app.copy_skipped.get().other_system, 1);
         app.apply(Vec::new());

@@ -63,11 +63,10 @@ impl EditLine {
     }
 }
 
-/// Which snapshots a History step's lines were worked out from: the step's own snapshot and the one after it
-/// (the current file for the last step), by where their records are kept, the number of steps, for the last step the
-/// current file's state (`Doc::rev`), and whether the raw numbers are shown. A snapshot is never changed once kept;
-/// the current file is, by every edit, a drag joined to its step included, so lines with the same key are still right.
-pub(crate) type HistKey = (usize, usize, usize, u64, bool, bool);
+/// Which snapshots a History step's lines were worked out from: the step's file and snapshot and the one after it
+/// (the current file for the last step of that file), by where their records are kept, the number of steps, for the
+/// last step of that file its state (`Doc::rev`), and whether the raw numbers are shown.
+pub(crate) type HistKey = (Src, usize, usize, usize, u64, bool, (bool, bool));
 
 impl App {
     /// Every kept copy, newest first: originals, and the camera's settings at each read and around each write.
@@ -130,22 +129,20 @@ impl App {
         if let Some(p) = compare { self.open_compare(p); self.show_backups = false; }
     }
 
-    /// The undo history: every edit of the session with its before and after, each revertable.
+    /// The undo history: every edit of the session (across file A and file B, oldest first), each revertable.
     pub(crate) fn history_window(&mut self, ctx: &egui::Context) {
         if !self.show_history { return; }
         let mut open = true;
         let mut actions = Vec::new();
-        egui::Window::new("Edit history").open(&mut open).resizable(true).default_width(640.0).show(ctx, |ui| {
-            let Some(doc) = &self.doc else { ui.label("No file open."); return; };
+        let any_doc = self.doc.is_some() || self.compare.is_some();
+        egui::Window::new("Edit history").open(&mut open).resizable(true).default_width(680.0).show(ctx, |ui| {
+            if !any_doc { ui.label("No file open."); return; }
             if self.undo.is_empty() {
                 ui.label("No edits yet in this session.");
                 return;
             }
             ui.label(RichText::new("Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
-            // snapshot i is the file before edit i; the file after edit i is snapshot i+1 (or the current file)
-            // a table with drag-resizable columns: the widths the person drags them to are kept for the session
-            // (egui_extras' own ui.data temp storage); the window's scroll area scrolls it, as it did the grid
             let row_h = ui.spacing().interact_size.y;
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 ui.scope(|ui| {
@@ -156,12 +153,14 @@ impl App {
                         .resizable(true)
                         .vscroll(false)
                         .column(Column::initial(28.0).clip(true).at_least(TEXT_MIN))   // #
-                        .column(Column::initial(200.0).clip(true).at_least(TEXT_MIN))  // Setting
+                        .column(Column::initial(36.0).clip(true).at_least(TEXT_MIN))   // File
+                        .column(Column::initial(190.0).clip(true).at_least(TEXT_MIN))  // Setting
                         .column(Column::initial(130.0).clip(true).at_least(TEXT_MIN))  // Before
                         .column(Column::initial(130.0).clip(true).at_least(TEXT_MIN))  // After
-                        .column(Column::initial(64.0).clip(true).at_least(64.0))       // Revert (a button: never clips away)
+                        .column(Column::initial(64.0).clip(true).at_least(64.0))       // Revert
                         .header(row_h, |mut h| {
                             h.col(|ui| { ui.strong("#"); });
+                            h.col(|ui| { ui.strong("File"); });
                             h.col(|ui| { ui.strong("Setting"); });
                             h.col(|ui| { ui.strong("Before"); });
                             h.col(|ui| { ui.strong("After"); });
@@ -169,18 +168,23 @@ impl App {
                         })
                         .body(|mut body| {
                             for i in 0..self.undo.len() {
-                                let before = &self.undo[i];
+                                let entry = &self.undo[i];
+                                let Some(doc) = self.doc_for(entry.src) else { continue };
+                                let can_edit = self.doc_editable(doc);
                                 for line in self.history_lines(i, &doc.edited).iter() {
                                     body.row(row_h, |mut row| {
                                         // the texts stay on one line, cut short with an ellipsis when the column is dragged narrow
                                         row.col(|ui| { ui.label((i + 1).to_string()); });
+                                        row.col(|ui| { ui.label(RichText::new(entry.src.letter()).strong().color(entry.src.tone(ui.visuals()))); });
                                         row.col(|ui| { ui.add(egui::Label::new(&line.name).truncate()); });
                                         row.col(|ui| { ui.add(egui::Label::new(&line.before).truncate()); });
                                         row.col(|ui| { ui.add(egui::Label::new(RichText::new(&line.after).color(tone::edit(ui.visuals()))).truncate()); });
                                         row.col(|ui| {
                                             let words = self.history_revert_words(i, line, &doc.edited).unwrap_or_else(|| "Put this setting back to its value before this edit; later edits stay".to_string());
-                                            if ui.add_enabled(self.editable(), egui::Button::new("Revert").small()).on_hover_text(words).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
-                                                actions.extend(line.put_back(before, &doc.edited));
+                                            if ui.add_enabled(can_edit, egui::Button::new("Revert").small()).on_hover_text(words).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
+                                                for a in line.put_back(&entry.snapshot, &doc.edited) {
+                                                    actions.push(Action::For(entry.src, Box::new(a)));
+                                                }
                                             }
                                         });
                                     });
@@ -197,21 +201,39 @@ impl App {
     /// The History window's Reverts (each a record put back as it was before its edit), made as any edit is; one that
     /// changes a switch keeping copies apart waits for the question's answer first (`hold_untick`, `untick_window`).
     pub(crate) fn history_revert(&mut self, actions: Vec<Action>) {
-        let actions = self.hold_untick(actions);
-        self.apply(actions);
+        if actions.is_empty() { return; }
+        let target = match &actions[0] {
+            Action::For(src, _) => *src,
+            _ => self.undo_src,
+        };
+        let unwrapped: Vec<Action> = actions.into_iter().map(|a| match a {
+            Action::For(_, inner) => *inner,
+            other => other,
+        }).collect();
+        self.with_active_src(target, |app| {
+            let held = app.hold_untick(unwrapped);
+            app.apply(held);
+        });
     }
 
-    /// The History window's lines for undo step `i` (`current`: the file as edited now): every setting the step
+    /// Next `undo` state for the same file after step `i`, or `current` when `i` is that file's latest edit.
+    pub(crate) fn history_after<'a>(&'a self, i: usize, current: &'a CamSet) -> (Option<&'a UndoEntry>, &'a CamSet) {
+        let src = self.undo[i].src;
+        match self.undo[i + 1..].iter().find(|e| e.src == src) {
+            Some(next) => (Some(next), &next.snapshot),
+            None => (None, current),
+        }
+    }
+
+    /// The History window's lines for undo step `i` (`current`: the step's file as edited now): every setting the step
     /// changed (`edit_lines`), with its value before and after, a memory set's named before it. Worked out once per step
     /// and kept (`HistKey`).
     pub(crate) fn history_lines(&self, i: usize, current: &CamSet) -> std::rc::Rc<Vec<EditLine>> {
-        let before = &self.undo[i];
-        let after: &CamSet = if i + 1 < self.undo.len() { &self.undo[i + 1] } else { current };
-        // the last step's "after" is the file as edited now, which a drag joined to that step changes in place (the same
-        // records, the same number of steps): its state (`Doc::rev`) tells one value from the next
-        let now = if i + 1 < self.undo.len() { 0 } else { self.doc.as_ref().map_or(0, |d| d.rev) };
-        // the raw numbers beside the names (`show_raw`) change the lines too
-        let key: HistKey = (before.sections.as_ptr() as usize, after.sections.as_ptr() as usize, self.undo.len(), now, self.show_raw, self.prefs.expert);
+        let entry = &self.undo[i];
+        let before = &entry.snapshot;
+        let (next, after) = self.history_after(i, current);
+        let now = if next.is_some() { 0 } else { self.doc_for(entry.src).map_or(0, |d| d.rev) };
+        let key: HistKey = (entry.src, before.sections.as_ptr() as usize, after.sections.as_ptr() as usize, self.undo.len(), now, self.show_raw, (self.expert_unlock_edits(), self.expert_tech_details()));
         let mut cache = self.history_cache.borrow_mut();
         cache.truncate(self.undo.len());
         if let Some((k, lines)) = cache.get(i) {
@@ -222,7 +244,7 @@ impl App {
             l
         }).collect();
         let lines = std::rc::Rc::new(lines);
-        if cache.len() <= i { cache.resize_with(i + 1, || ((0, 0, 0, 0, false, false), Default::default())); }
+        if cache.len() <= i { cache.resize_with(i + 1, || ((Src::A, 0, 0, 0, 0, false, (false, false)), Default::default())); }
         cache[i] = (key, lines.clone());
         lines
     }
@@ -358,7 +380,7 @@ impl App {
         // outside Expert mode the places of My Menu an edit changed are one line, listing them, whose Revert puts back
         // every place (`MYMENU_LINE`): a whole My Menu the file or the editor held, never one place alone, which could
         // leave an item twice or a place empty before a filled one, a list no camera writes
-        if !self.prefs.expert && self.has_mymenu_page() {
+        if !self.expert_unlock_edits() && self.has_mymenu_page() {
             let place = |l: &EditLine| l.si == 0 && l.key.as_deref().and_then(|k| self.index_of_key(k)).is_some_and(|at| self.is_mymenu_place(&self.schema.settings[at]));
             if let Some(first) = out.iter().position(place) {
                 let changed: Vec<EditLine> = out.iter().filter(|l| place(l)).cloned().collect();
@@ -406,7 +428,7 @@ impl App {
     pub(crate) fn history_revert_words(&self, step: usize, l: &EditLine, current: &CamSet) -> Option<String> {
         let words = self.edit_line_revert_words(l, true)?;
         let Some((n, d, _)) = l.key.as_deref().and_then(|k| self.index_of_key(k)).and_then(|at| self.fraction_of(&self.schema.settings[at])) else { return Some(words) };
-        let after = self.undo.get(step + 1).unwrap_or(current);
+        let (_, after) = self.history_after(step, current);
         let value = |cs: &CamSet, s: &Setting| cs.sections.get(l.si).and_then(|x| x.get(s.id)).and_then(|r| r.get(s.slot().1));
         let later: Vec<String> = [n, d].into_iter().filter(|s| value(after, s) != value(current, s)).map(|s| s.name.clone()).collect();
         if later.is_empty() {
@@ -462,7 +484,7 @@ mod tests {
         let doc = app.doc.as_ref().unwrap();
         let line = places(&app.history_lines(0, &doc.edited))[0].clone();
         assert!(line.name.starts_with("My Menu: 1 item changed") && app.edit_line_revert_words(&line, true).is_some_and(|w| w.contains("later changes")), "{}", line.name);
-        let acts = line.put_back(&app.undo[0], &doc.edited);
+        let acts = line.put_back(&app.undo[0].snapshot, &doc.edited);
         app.history_revert(acts);
         assert!(app.mymenu_pages().unwrap() == opened && !gap(&app.mymenu_pages().unwrap()));
         app.undo();
@@ -566,7 +588,7 @@ mod tests {
         assert_eq!(c["changes"][1]["key"], pp3.key.as_str());
         // History's Revert of step 1, PP1's line: PP1 and its copies back, PP3's edit stays
         let doc = app.doc.as_ref().unwrap();
-        let acts = one[0].put_back(&app.undo[0], &doc.edited);
+        let acts = one[0].put_back(&app.undo[0].snapshot, &doc.edited);
         app.history_revert(acts);
         assert_eq!((v(&app, &pp1), v(&app, &pp3)), (a0, c1), "PP3's edit stays");
         let doc = app.doc.as_ref().unwrap();

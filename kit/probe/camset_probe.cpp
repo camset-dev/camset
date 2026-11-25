@@ -735,7 +735,11 @@ static int cmdDiscover() {
         for (CrInt32u k = 0; k < en->GetCount(); ++k) {
             const auto* o = en->GetCameraObjectInfo(k);
             if (!o) continue;
-            const std::string ip = fromCr(o->GetIPAddressChar()), mac = sdkMacText(o), conn = fromCr(o->GetConnectionTypeName());
+            const std::string ip = fromCr(o->GetIPAddressChar()), conn = fromCr(o->GetConnectionTypeName());
+            std::string mac = sdkMacText(o);
+            if (macKey(mac).empty() && !ip.empty()) {
+                if (std::string nm = neighbourMac(ip); !nm.empty()) mac = nm;
+            }
             if (!envIp.empty() && ip == envIp) sawEnvIp = true;
             // A USB camera's id is the body's serial number as text, kept whatever the id type says; an id that
             // is not text (the network id is a binary record Sony's samples never display) is left out of "id",
@@ -770,8 +774,10 @@ static int cmdDiscover() {
             sdk_session::Fingerprint fp;
             if (const SCRSDK::CrError fpErr = sdk_session::readFingerprint(netInfo, &fp); fpErr == SCRSDK::CrError_None) {
                 // it has just answered: this computer's neighbour table holds the card it answered on
+                std::string mac = macKey(sdkMacText(netInfo));
+                if (mac.empty()) mac = neighbourMac(envIp);
                 std::cout << "{\"model\":" << jsonText(known ? modelName : "") << ",\"name\":\"\",\"connection\":\"IP\",\"ip\":" << jsonText(envIp)
-                          << ",\"mac\":" << jsonText(neighbourMac(envIp)) << ",\"ssh\":true,\"pairing\":\"\",\"id\":\"\",\"id_hex\":\"\",\"id_type\":"
+                          << ",\"mac\":" << jsonText(mac) << ",\"ssh\":true,\"pairing\":\"\",\"id\":\"\",\"id_hex\":\"\",\"id_type\":"
                           << static_cast<int>(SCRSDK::CAMERAOBJECTID_TYPE_IP) << ",\"usb_pid\":0,\"found\":\"address\"}\n";
                 ++n;
             } else {

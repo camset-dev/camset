@@ -108,14 +108,12 @@ impl App {
         let path = if meta.source.is_empty() { dat.clone() } else { PathBuf::from(&meta.source) };
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
         self.adopt(o.def);
-        self.undo.clear();
-        self.redo.clear();
+        self.drop_history_for(Src::A);
         self.target = self.target.min(o.set.sections.len().saturating_sub(1));
         self.fit_cols(o.set.sections.len());
         let opened = next_open();
         let recovered = if kept_original { 0 } else { meta.edits.max(1) };
         self.doc = Some(Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered });
-        self.last_edit = None;
         // file B and the base, where they are not like this file (said by the status below only when one closes)
         let was = std::mem::take(&mut self.status);
         self.close_unlike_compare();
@@ -157,7 +155,7 @@ impl App {
         let n = f.meta.edits;
         let when = when_words(&f.meta.time);
         let when = if when.contains(" at ") { format!("on {when}") } else { format!("at {when}") };
-        let detail = self.prefs.expert.then(|| {
+        let detail = self.expert_tech_details().then(|| {
             let def = if f.meta.definition.is_empty() { "no definition".to_string() } else { format!("the {} definition", f.meta.definition) };
             format!("Made to {}, read with {def}. Kept in {}.", f.meta.source, recovery::paths(&self.journal.dir, &f.base)[0].display())
         });
@@ -321,10 +319,11 @@ pub(crate) mod recovery_tests {
         assert!(!app.close_ok && matches!(app.unsaved_ask, Some(Replace::Quit)), "closing the editor asks");
         app.unsaved_ask = None;
         app.open_compare(src.clone());
-        assert!(app.swap_ab().is_err_and(|e| e.starts_with("Save or revert the edits first")), "Swap A/B would drop them");
+        assert_eq!(app.swap_ab(), Ok(()), "in-memory swap preserves recovered edits");
+        assert_eq!(app.unsaved_for(Src::B), n);
         let page = crate::web::tests::answer(&mut app, "swap_ab", serde_json::json!({}));
-        let words = String::from_utf8_lossy(&page.body).to_string();
-        assert!(page.status == 409 && words.contains("Download or revert the edits first"), "the page's own words: {words}");
+        assert_eq!(page.status, 200);
+        assert_eq!(app.unsaved(), n, "swapped back with recovered edits intact");
         // the journal stays, the count in it, and still no copy of the file as opened
         journal_written(&mut app);
         assert_eq!(app.journal.base(), Some(base.as_str()), "kept");
@@ -423,7 +422,7 @@ pub(crate) mod recovery_tests {
         assert_eq!(app.camera_report.as_ref().map(|r| r.title.as_str()), Some("✔ Camera confirmed"));
         let d = app.doc.as_ref().unwrap();
         assert_eq!((d.path.as_path(), d.recovered, app.unsaved()), (back.as_path(), 0, 0), "file A is what the camera holds");
-        assert!(!app.can_save_as());
+        assert!(app.can_save_as(), "camera read can be saved to a .DAT file");
         app.close_file();
         assert!(app.doc.is_none() && app.unsaved_ask.is_none(), "closed without asking");
         app.journal_at(std::time::Instant::now());

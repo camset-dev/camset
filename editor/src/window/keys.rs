@@ -97,6 +97,7 @@ impl App {
         let groups: Vec<String> = self.tab_groups(&tab).into_iter().map(|(n, _, _)| n).collect();
         let pos = groups.iter().position(|g| Some(g) == self.group.as_ref()).unwrap_or(0);
         if let Some(g) = step_in(groups.len(), pos, step).and_then(|i| groups.get(i)).cloned() {
+            self.sub_view = None;
             self.select(None, Some(g), None);
         }
     }
@@ -194,7 +195,7 @@ impl App {
         let mut edits: Vec<Edit> = doc.changes().into_iter()
             .filter(|(si, _)| *si == self.target)
             .filter_map(|(_, id)| self.schema.find(in_set, id))
-            .filter(|s| self.prefs.expert || !Self::expert_only(s) || self.is_mymenu_place(s))
+            .filter(|s| self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s))
             .map(|s| {
                 let (menu, entry, group) = self.jump_place(s, self.target, None);
                 let menu_at = menu.as_ref().and_then(|m| menus.iter().position(|x| x == m)).unwrap_or(0);

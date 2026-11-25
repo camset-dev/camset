@@ -599,7 +599,9 @@ def test_the_cameras_page_shows_a_given_file_and_opens(clone, monkeypatch, capsy
     out = build(monkeypatch, capsys, "--values", str(SAMPLE), "--open")
     page = (clone / "runs" / A1 / "_viewer" / "index.html").resolve()
     assert opened == [page.as_uri()] and out[-1] == str(page)
-    assert f"values from {paths.shown(SAMPLE)}" in out[-2]
+    table = "\n".join(out)
+    assert f"Values: {paths.shown(SAMPLE)}" in table
+    assert "Count" in table and "Total" in table and "Description" in table
     data = page_data_of(page)
     assert data["file"]["name"] == SAMPLE.name and data["values"].endswith(SAMPLE.name)
     assert data["format"] == definitions.load(A1)["camera"]["file"]          # the block the page reads it through
@@ -632,7 +634,8 @@ def test_the_page_shows_the_active_cameras_frames(clone, monkeypatch, capsys):
     monkeypatch.setenv("CAMSET_CAMERA", A1)
     out = build(monkeypatch, capsys)
     page = (clone / "runs" / A1 / "_viewer" / "index.html").resolve()
-    assert out[-1] == str(page) and "with pictures" in out[-2] and f"runs/{A1}/" in out[-2]
+    table = "\n".join(out)
+    assert out[-1] == str(page) and "Records with pictures" in table and "Source:" in table and f"runs/{A1}/" in table
     data = page_data_of(page)
     assert data["camera"] == A1 and data["pictures"] >= 1
     assert data["values"] == "kit2_pass2/reference_session_start.DAT"
@@ -751,10 +754,13 @@ def test_the_page_carries_help_my_menu_and_main_with_their_frames(clone, monkeyp
     monkeypatch.setenv("CAMSET_CAMERA", A1)
     out = build(monkeypatch, capsys)
     # only the camera's texts are offered a guide, and only they count as linked or not
-    assert out[-3].startswith("help: 2 settings (1 the camera's guide, 1 the project's own words), 3 option texts (2 the "
-                              "camera's guide, 1 the project's own words); 2 of 3 texts from the camera's guide linked to a "
-                              "guide frame, 1 whose two readings differed; 1 of ")
-    assert "My Menu: 1 of " in out[-3] and "Main: 1 of 3 modes with a frame" in out[-3]
+    table = "\n".join(out)
+    assert re.search(r"\b2\s*\|\s*[\d,]+\s*\|\s*Settings with help \(1 camera guide, 1 project\)", table), table
+    assert re.search(r"\b3\s*\|\s*-\s*\|\s*Option help texts \(2 camera guide, 1 project\)", table), table
+    assert re.search(r"\b2\s*\|\s*3\s*\|\s*Camera guide texts linked to a guide frame", table), table
+    assert re.search(r"\b1\s*\|\s*3\s*\|\s*Camera guide texts with differing OCR/VLM readings", table), table
+    assert re.search(r"\b1\s*\|\s*[\d,]+\s*\|\s*Setting-less rows with guide", table), table
+    assert "My Menu item names with a picture" in table and re.search(r"\b1\s*\|\s*3\s*\|\s*Main page modes with a frame", table), table
     data = page_data_of(Path(out[-1]))
     r, gs = data["records"][key], data["guides"]
     assert r["help"] == "Made-up setting help." and r["hs"] == "camera"
@@ -1048,7 +1054,7 @@ TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors",
 # no switcher, so nothing to send. Either way nothing outside these reaches the public page (decision 16).
 TOP_MAY = TOP_KEYS | {"menus"}
 RECORD_KEYS = {"k", "n", "g", "vals", "pv", "menu", "sampled", "proved", "why", "us", "is", "note", "ev", "help"}
-RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x"}
+RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x", "txt"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
 # which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
 # is the index the editor's own layout gave a two-pane screen's row (menu_rows.lay_out), which only a definition that
@@ -1182,6 +1188,8 @@ def projection(s: dict) -> dict:
         r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
     if s.get("range"):
         r.update(rg=True, u=s.get("unit") or "")
+    if s.get("text"):
+        r["txt"] = True
     if s.get("expert"):
         r["x"] = True
     return r
@@ -1557,16 +1565,16 @@ def test_the_public_viewer_refuses_what_does_not_go_with_it(args, tmp_path):
     assert r.returncode == 2 and not any(tmp_path.iterdir()), r.stderr
 
 
-def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=None) -> list:
+def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=None, recurse: bool = True) -> list:
     """A group's nodes as the editor's golden file's lines: a row by its keys (in one of the camera's menus, with its
     title last where that menu titles it otherwise than its setting), a heading by its label, a two-pane screen's row by
     the index the editor's own layout gave it, and a camera menu row a settings file does not hold (a record-less node
     badged "Camera only") by its no_record line, its label and depth (no `at`: the golden holds no more, its counter
-    living in the definition's menu array). The choices shown beside
-    a row's options (its first kids, an option's heading each) are left out, as the golden file leaves them out; so are
-    a screen's rail panes and also-kept records, which its one line stands for and the page draws from it
-    (menu_rows.lay_out's ("screen", index, depth), its members no lines of their own); so is
-    a mode line, which the golden file has none of, a menu's rows being that menu's alone (decision 28)."""
+    living in the definition's menu array). Pass `recurse=False` for the group's resting top level (`page_lines`). The
+    choices shown beside a row's options (its first kids, an option's heading each) are left out, as the golden file
+    leaves them out; so are a screen's rail panes and also-kept records, which its one line stands for and the page
+    draws from it (menu_rows.lay_out's ("screen", index, depth), its members no lines of their own); so is a mode line,
+    which the golden file has none of, a menu's rows being that menu's alone (decision 28)."""
     out = [] if out is None else out
     for x in rows:
         if x.get("screen") is not None:
@@ -1578,7 +1586,8 @@ def golden_flat(rows, beside: dict, names: dict, in_menu, depth: int = 0, out=No
             continue
         titled = [x["l"]] if in_menu and recs and x["l"] != names[recs[0]] else []
         out.append(["row", recs, depth] + titled if recs else ["heading", x["l"], depth])
-        golden_flat((x.get("kids") or [])[beside.get(recs[0], 0) if recs else 0:], beside, names, in_menu, depth + 1, out)
+        if recurse:
+            golden_flat((x.get("kids") or [])[beside.get(recs[0], 0) if recs else 0:], beside, names, in_menu, depth + 1, out, recurse=True)
     return out
 
 
@@ -1603,6 +1612,12 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
         listed = ([s for s in menu.listed(blk["menu"], blk["mode"]) if s.get("area") == "global" and not s.get("expert")]
                   if blk["menu"] else menu_rows.shown(doc))
         beside = {s["key"]: len(dict.fromkeys(o for _, o in menu.beside(s, listed))) for s in listed}
+        group_rows = {
+            (entry, name): rows
+            for entry, settings in menu.entries(listed, in_menu=bool(blk["menu"]))
+            for name, fam, rows in menu.groups(entry, settings)
+            if not fam
+        }
         assert [t["tab"] for t in tabs][:len(entries)] == [e["entry"] for e in entries], where
         assert expert_tabs >= {t["tab"] for t in tabs}, where
         for t, e in zip(tabs, entries, strict=False):
@@ -1611,13 +1626,35 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
                 if want["family"]:
                     assert {k for x in g["rows"] for sub in x["subs"] for k in sub["keys"]} == set(want["keys"]), g["name"]
                     continue
-                lines = golden_flat(g["rows"], beside, names, blk["menu"])
+                top_lines = golden_flat(g["rows"], beside, names, blk["menu"], recurse=False)
                 if g["extra"]:
-                    lines.append(["more"])
+                    top_lines.append(["more"])
                 more = [k for ln in want["lines"][want["lines"].index(["more"]) + 1:] for k in ln[1]] if ["more"] in want["lines"] else []
-                assert lines == [ln for ln in want["lines"] if not (ln[0] == "row" and ln[1] and ln[1][0] in more)], \
+                assert top_lines == [ln for ln in want["lines"] if not (ln[0] == "row" and ln[1] and ln[1][0] in more)], \
                     f"{where} > {t['tab']} > {g['name']}"
-            assert g["extra"] == more, f"{t['tab']} > {g['name']}"
+                rows = group_rows[(t["tab"], g["name"])]
+                lead = next((r[0] for r in rows if menu_rows.placed(r[0])), None)
+                gm = [m for m in doc.get("menu") or []
+                      if lead is not None and m.get("tab") == menu_rows.camera_tab(lead) and m.get("group") == menu_rows.camera_group(lead)]
+                full_want, extra_want, in_more = [], [], False
+                for ln in menu_rows.lay_out(rows, menu=gm):
+                    if ln[0] == "mode":
+                        continue
+                    if ln[0] == "more" or in_more:
+                        in_more = True
+                        if ln[0] == "row":
+                            extra_want.extend(y["key"] for y in rows[ln[1]])
+                        continue
+                    if ln[0] in ("heading", "screen", "no_record"):
+                        full_want.append([ln[0], ln[1], ln[2]])
+                    elif ln[0] == "row":
+                        row_keys = [y["key"] for y in rows[ln[1]]]
+                        titled = [rows[ln[1]][0]["name"]] if blk["menu"] and rows[ln[1]][0]["name"] != names[row_keys[0]] else []
+                        full_want.append(["row", row_keys, ln[2]] + titled)
+                assert golden_flat(g["rows"], beside, names, blk["menu"], recurse=True) == full_want, f"{where} > {t['tab']} > {g['name']} (full)"
+                assert g["extra"] == extra_want, f"{where} > {t['tab']} > {g['name']} (extra)"
+                if more:
+                    assert g["extra"] == more, f"{t['tab']} > {g['name']}"
     bare = json.loads(json.dumps(doc))
     for s in bare["settings"]:
         for f in ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode"):
@@ -2385,3 +2422,47 @@ def test_one_click_on_a_proved_row_opens_its_confirmation_screen(three_menu_page
     assert any("before OK" in f["sum"] or "option lit" in f["sum"] for f in got["folds"])
     assert any("other" in f["sum"] for f in got["folds"]) and any("On the way" in f["sum"] for f in got["folds"])
     assert any("By hand" in f["sum"] for f in got["folds"])
+
+
+@needs_node
+def test_menu_picker_sits_over_the_menu_items(three_menu_page):
+    """The Still/Movie/S&Q menu switcher sits inside #menu directly above the tabs (and mirrored inside #tabstrip
+    for narrow viewports)."""
+    html_text = three_menu_page.read_text(encoding="utf-8")
+    menu_sec = html_text[html_text.index('<section class="col" id="menu"'):html_text.index("</section>", html_text.index('<section class="col" id="menu"'))]
+    assert menu_sec.index('id="menus"') < menu_sec.index('id="tabs"')
+    nav_sec = html_text[html_text.index('<nav class="tabstrip" id="tabstrip"'):html_text.index("</nav>", html_text.index('<nav class="tabstrip" id="tabstrip"'))]
+    assert 'class="modes strip-menus"' in nav_sec
+    got = page_run(three_menu_page, """
+const menus = [...$("menus").querySelectorAll("button")].map((b) => b.textContent.trim());
+const strip = [...$("tabstrip").querySelectorAll(".strip-menus button")].map((b) => b.textContent.trim());
+console.log(JSON.stringify({ menus, strip }));
+""")
+    assert not got.get("failed"), got.get("failed")
+    assert got["menus"] == MENU_NAMES and got["strip"] == MENU_NAMES
+
+
+@needs_node
+def test_text_shows_ascii(clone, monkeypatch, capsys):
+    """Text settings like File Name (prefix) decode as ASCII in Menu, Detail and File Layout."""
+    monkeypatch.setattr(pv, "SCHEMA", None)
+    key = "global:0x0b5b"
+    mapped_camera(clone / "runs" / A1, key)
+    monkeypatch.setenv("CAMSET_CAMERA", A1)
+    dat = clone / "TAL.DAT"
+    raw = bytearray(SAMPLE.read_bytes())
+    rec = next(r for r in BLOCK.frame(bytes(raw))[0] if r[0] == 0x0b5b)
+    raw[rec[3] + 8:rec[3] + 12] = b"TAL\x00"
+    dat.write_bytes(BLOCK.sealed(bytes(raw)))
+    out = build(monkeypatch, capsys, "--values", str(dat))
+    assert out[-1].endswith("_viewer/index.html")
+    data = page_data_of(Path(out[-1]))
+    assert data["records"][key]["cur"] == "TAL" and data["records"][key].get("txt") is True
+    view = page_run(Path(out[-1]), """
+const f = L.f, rec = byId(f, 0).get(0x0b5b);
+setMode("layout"); reveal(rec, null); drawLayout(false);
+const treeText = $("tree").textContent;
+console.log(JSON.stringify({ val: valueIn(f, 0, "global:0x0b5b"), recVal: recValue(f, rec), hasDec: treeText.includes("4997460"), hasTal: treeText.includes('"TAL"') }));
+""")
+    assert not view.get("failed"), view.get("failed")
+    assert view["val"] == "TAL" and view["recVal"] == '"TAL"' and view["hasTal"] and not view["hasDec"]

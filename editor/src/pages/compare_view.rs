@@ -14,9 +14,10 @@ impl App {
     fn column_picker(&mut self, ui: &mut egui::Ui) {
         self.prune_cols();
         let sections = self.picker_sets(self.compare_menu().as_deref(), &self.cols);
-        let mut sources = vec![Src::A];
-        if self.compare.is_some() { sources.push(Src::B); }
+        let mut sources = Vec::new();
         if self.base.is_some() { sources.push(Src::Base); }
+        if self.doc.is_some() { sources.push(Src::A); }
+        if self.compare.is_some() { sources.push(Src::B); }
         for src in sources {
             ui.horizontal_wrapped(|ui| {
                 let file = self.file_name_of(src);
@@ -38,7 +39,7 @@ impl App {
     /// column per selected file/section, mapped or not, differences from the baseline highlighted.
     pub(crate) fn records_matrix(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let actions = Vec::new();
-        if self.doc.is_none() {
+        if self.primary_doc().is_none() {
             ui.label("No file open.");
             return actions;
         }
@@ -97,7 +98,7 @@ impl App {
                                 None => "—".into(),
                                 Some(rec) => match &setting {
                                     Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
-                                    Some(s) if s.scalar => if self.show_raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
+                                    Some(s) if s.scalar && s.index.is_none() => if self.show_raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
                                     _ => rec.display_value(),
                                 },
                             }
@@ -120,7 +121,7 @@ impl App {
                             tr.col(|ui| {
                                 match setting {
                                     Some(s) => {
-                                        if ui.add(egui::Label::new(&s.name).sense(egui::Sense::click()).truncate()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
+                                        if ui.add(egui::Label::new(&s.name).sense(egui::Sense::click()).truncate()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.expert_tech_details())).trim_end().to_string()).clicked() {
                                             jump = Some(s.clone());
                                         }
                                     }
@@ -153,54 +154,102 @@ impl App {
         actions
     }
 
-    /// A compare column's name as a header, in its file's colour; files B and Base carry a lock.
+    /// A compare column's name as a header, in its file's colour; Base and view-only files carry a lock.
     pub(crate) fn col_title(&self, ui: &mut egui::Ui, c: Col) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.col_name(c)).strong().color(c.src.tone(ui.visuals())));
-            if !c.editable() {
-                ui.label(RichText::new("🔒").small().color(tone::weak(ui.visuals()))).on_hover_text("This file is never changed; values only go into A");
+            if c.src == Src::Base {
+                ui.label(RichText::new("🔒").small().color(tone::weak(ui.visuals()))).on_hover_text("Base file is read-only");
+            } else if !self.editable_src(c.src) {
+                ui.label(RichText::new("🔒").small().color(tone::weak(ui.visuals()))).on_hover_text("View-only file");
             }
         });
     }
 
-    /// The narrow cell between two compare columns: an arrow into each column of file A that can take
-    /// the other column's value in this row. A column of file A keeps its slot when it gets no arrow,
-    /// so the arrows stay in line down the table.
+    /// Width of a dedicated transfer gutter (`⇄`) between two columns, based on which adjacent columns can take values.
+    pub(crate) fn transfer_gutter_w(left_edit: bool, right_edit: bool) -> f32 {
+        match (left_edit, right_edit) {
+            (true, true) => 2.0 * Self::ARROW.x + Self::ARROW_GAP + 6.0,
+            (true, false) | (false, true) => Self::ARROW.x + 6.0,
+            (false, false) => 0.0,
+        }
+    }
+
+    /// Header label of a dedicated transfer gutter (`⇄` or `L⇄1`) with hover explanation.
+    pub(crate) fn transfer_gutter_header(ui: &mut egui::Ui, label: &str, hover: &str) {
+        ui.vertical_centered(|ui| {
+            ui.add_space(2.0);
+            ui.label(RichText::new(label).small().color(tone::weak(ui.visuals()))).on_hover_text(hover);
+        });
+    }
+
+    /// Subtle lane fill behind a transfer gutter column so its buttons read as a dedicated transfer lane.
+    pub(crate) fn transfer_gutter_bg(ui: &mut egui::Ui) {
+        let v = ui.visuals();
+        let lane = tone::mix(v.panel_fill, v.text_color(), if v.dark_mode { 0.045 } else { 0.035 });
+        ui.painter().rect_filled(ui.max_rect(), 0.0, lane);
+    }
+
+    /// A styled 20×20 transfer arrow button (`←` or `→`), colored on hover by its destination column.
+    pub(crate) fn transfer_arrow_button(ui: &mut egui::Ui, glyph: &str, hover: &str, dest_color: Color32) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(Self::ARROW, egui::Sense::click());
+        let resp = as_button(resp, hover);
+        let v = ui.visuals();
+        let active = resp.hovered() || resp.has_focus();
+        if active {
+            let fill = dest_color.gamma_multiply(if v.dark_mode { 0.22 } else { 0.16 });
+            let stroke = egui::Stroke::new(1.0_f32, dest_color.gamma_multiply(0.75));
+            ui.painter().rect(rect, 4.0, fill, stroke, egui::StrokeKind::Inside);
+        } else {
+            let border = v.widgets.noninteractive.bg_stroke.color.gamma_multiply(0.45);
+            ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+        }
+        let color = if active { dest_color } else { tone::weak(v) };
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(13.0), color);
+        resp.on_hover_text(hover).on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+
+    /// The narrow cell between two compare columns: arrows into whichever adjacent column (A or B) can take
+    /// the other column's value in this row. Each side keeps its slot so arrows align down the table.
     fn gap_cell(&self, ui: &mut egui::Ui, linked: &[Setting], left: Col, right: Col) -> Vec<Action> {
         let mut out = Vec::new();
+        Self::transfer_gutter_bg(ui);
         let (into_l, into_r) = self.arrows_between(left, right, &linked[0]);
-        let editable = self.editable();
+        let l_edit = left.editable() && self.editable_src(left.src);
+        let r_edit = right.editable() && self.editable_src(right.src);
+        let slots = usize::from(l_edit) + usize::from(r_edit);
+        if slots == 0 {
+            return out;
+        }
+        let need_w = slots as f32 * Self::ARROW.x + (slots.saturating_sub(1)) as f32 * Self::ARROW_GAP;
+        let pad_x = ((ui.available_width() - need_w) * 0.5).max(0.0);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for (slot, on, glyph, from, to) in [(left.editable(), into_l, "◀", right, left), (right.editable(), into_r, "▶", left, right)] {
-                if !(editable && slot) {
+            ui.spacing_mut().item_spacing.x = Self::ARROW_GAP;
+            if pad_x > 0.0 {
+                ui.add_space(pad_x - Self::ARROW_GAP.min(pad_x));
+            }
+            for (slot, on, glyph, from, to) in [(l_edit, into_l, "←", right, left), (r_edit, into_r, "→", left, right)] {
+                if !slot {
                     continue;
                 }
                 if !on {
                     ui.allocate_exact_size(Self::ARROW, egui::Sense::hover());
-                } else if Self::arrow_button(ui, glyph, &[Some(Self::arrow_words(&self.col_name(from), &self.col_name(to))), self.fraction_words(&linked[0])].into_iter().flatten().collect::<Vec<_>>().join("\n\n")).clicked() {
-                    out.extend(self.copy_row(linked, from, to));
+                } else {
+                    let hover = [Some(Self::arrow_words(&self.col_name(from), &self.col_name(to))), self.fraction_words(&linked[0])]
+                        .into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+                    let dest_color = to.src.tone(ui.visuals());
+                    if Self::transfer_arrow_button(ui, glyph, &hover, dest_color).clicked() {
+                        out.extend(self.copy_row(linked, from, to));
+                    }
                 }
             }
         });
         out
     }
 
-    /// Size of a copy arrow between two compare columns.
-    const ARROW: egui::Vec2 = egui::Vec2::new(14.0, 16.0);
-
-    /// A small arrow that copies a value, in a weak colour until the pointer is on it.
-    fn arrow_button(ui: &mut egui::Ui, glyph: &str, hover: &str) -> egui::Response {
-        let (rect, resp) = ui.allocate_exact_size(Self::ARROW, egui::Sense::click());
-        let resp = as_button(resp, hover);
-        let v = ui.visuals();
-        let color = if resp.hovered() { v.strong_text_color() } else { tone::weak(v) };
-        if resp.hovered() {
-            ui.painter().rect_filled(rect, 3.0, v.widgets.hovered.weak_bg_fill);
-        }
-        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(11.0), color);
-        resp.on_hover_text(hover).on_hover_cursor(egui::CursorIcon::PointingHand)
-    }
+    /// Size of a copy arrow button inside a dedicated transfer gutter (`20×20` px with `4` px gap).
+    pub(crate) const ARROW: egui::Vec2 = egui::Vec2::new(20.0, 20.0);
+    pub(crate) const ARROW_GAP: f32 = 4.0;
 
     /// The change minimap beside the compare matrix: one tick per row shown, differences and edits
     /// coloured, the rows on screen framed, the difference cursor marked. Click to jump.
@@ -258,44 +307,658 @@ impl App {
         ui.separator();
     }
 
-    pub(crate) fn matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
-        let mut actions = Vec::new();
-        // Compare is shown: an "Open in Edit" from before is over, whether ← Back to Compare or the Compare button came here
-        self.from_compare = None;
-        if self.doc.is_none() {
-            ui.label("No file open.");
-            self.mm_rows.clear();
-            return actions;
+    fn col_header_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        c: Col,
+        i: usize,
+        cols: &[Col],
+        editable_cols: &[bool],
+        shown: &[&Row],
+        is_filtered: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        if i > 0 && ui.button("Make baseline").on_hover_text("Compare the other columns with this column").clicked() {
+            self.cols.swap(0, i);
+            self.diff_cursor = None;
+            ui.close_menu();
         }
-        self.column_picker(ui);
-        ui.label(RichText::new("The other columns are compared with the first: values that differ from it are shaded, your edits are orange with a pencil. The small arrows between columns put a value into the column they point at (only the open file, A, takes values); a click on a value of A changes it; right-click a value or a column heading for more.").small().color(tone::weak(ui.visuals())));
-        // one click to recall a memory into the live settings of file A, or to register the live settings into a memory
-        if self.editable() && !self.dial_sets().is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Whole sets:").strong());
-                // narrowed by the search, an entry of the Menu, or one of the camera's menus
-                let every = self.whole_set_note(!self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.compare_menu().is_some());
-                for section in self.dial_sets() {
-                    let m = Col::a(section);
-                    let live = Col::a(0);
-                    // the whole set, whatever the search and the tab filter show
-                    let (label, hover, said) = self.recall_words(section, &every, "");
-                    if ui.button(label).on_hover_text(hover).clicked() {
-                        for (_, _, linked) in self.memory_rows() {
-                            actions.extend(self.copy_row(&linked, m, live));
-                        }
-                        self.status = said;
+        if ui.button("Remove column").clicked() {
+            self.cols.retain(|x| x != &c);
+            self.diff_cursor = None;
+            ui.close_menu();
+        }
+        for (ti, tc2) in cols.iter().enumerate().filter(|(ti, tc2)| editable_cols[*ti] && **tc2 != c) {
+            let _ = ti;
+            let dst_name = self.col_name(*tc2);
+            if ui.button(format!("Copy all shown rows to {dst_name}")).clicked() {
+                self.copying_over(shown.iter().copied());
+                for (_, _, linked) in shown {
+                    actions.extend(self.copy_row(linked, c, *tc2));
+                }
+                self.pin_families_for((c.src == tc2.src).then_some(c.section), *tc2, actions);
+                ui.close_menu();
+            }
+            if is_filtered && ui.button(format!("Copy ALL settings to {dst_name}")).clicked() {
+                let all_rows = self.compare_rows_in(self.compare_menu().as_deref(), &BarKey::All, "", cols);
+                self.copying_over(all_rows.iter());
+                for (_, _, linked) in all_rows.iter() {
+                    actions.extend(self.copy_row(linked, c, *tc2));
+                }
+                self.pin_families_for((c.src == tc2.src).then_some(c.section), *tc2, actions);
+                ui.close_menu();
+            }
+        }
+    }
+
+    /// Beyond Compare–style session switcher between Files & Memories compare and side-by-side Live Modes.
+    fn compare_session_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.has_live_modes() {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Compare:").strong());
+            if ui.selectable_label(self.compare_session == CompareSession::FilesAndMemories, "Side by Side")
+                .on_hover_text("Compare any open files or saved Memories side by side in any columns")
+                .clicked()
+            {
+                self.compare_session = CompareSession::FilesAndMemories;
+                self.diff_cursor = None;
+            }
+            if ui.selectable_label(self.compare_session == CompareSession::LiveModes, self.live_modes_tab_label())
+                .on_hover_text("Compare shooting-mode menus side by side within one file (Live current settings, or a saved Memory slot)")
+                .clicked()
+            {
+                self.compare_session = CompareSession::LiveModes;
+                self.diff_cursor = None;
+            }
+        });
+        ui.add_space(2.0);
+    }
+
+    fn live_mode_col_header_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        src: Src,
+        slot: Option<usize>,
+        mode_name: &str,
+        ci: usize,
+        mode_cols: &[String],
+        shown_rows: &[&Row],
+        editable: bool,
+        is_filtered: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        if ci > 0 && ui.button("Make baseline").on_hover_text("Compare the other modes with this mode").clicked() {
+            if self.live_mode_cols.is_empty() {
+                self.live_mode_cols = mode_cols.to_vec();
+            }
+            if ci < self.live_mode_cols.len() {
+                self.live_mode_cols.swap(0, ci);
+            }
+            self.diff_cursor = None;
+            ui.close_menu();
+        }
+        if ui.button("Remove column").clicked() {
+            if self.live_mode_cols.is_empty() {
+                self.live_mode_cols = mode_cols.to_vec();
+            }
+            self.live_mode_cols.retain(|m| m != mode_name);
+            self.diff_cursor = None;
+            ui.close_menu();
+        }
+        if editable {
+            let entry = self.compare_key();
+            let q = self.search.clone();
+            for other in mode_cols.iter().filter(|m| m.as_str() != mode_name) {
+                if ui.button(format!("Copy all shown rows to {other}")).clicked() {
+                    self.copying_over(shown_rows.iter().copied());
+                    let mut n = 0;
+                    for r in shown_rows {
+                        let acts = self.copy_live_mode_row(src, &r.2, mode_name, other, slot);
+                        if !acts.is_empty() { n += 1; }
+                        actions.extend(acts);
                     }
-                    let (label, hover, said) = self.register_words(section, &every, "");
-                    if ui.button(label).on_hover_text(hover).clicked() {
-                        for (_, _, linked) in self.memory_rows() {
-                            actions.extend(self.copy_row(&linked, live, m));
-                        }
-                        self.status = said;
+                    self.status = format!("{n} setting(s) copied from {mode_name} into {other}");
+                    ui.close_menu();
+                }
+                if is_filtered && ui.button(format!("Copy ALL settings to {other}")).clicked() {
+                    let all_rows = self.live_mode_union_rows(&BarKey::All, &q, mode_cols, slot);
+                    let _ = &entry;
+                    let full_rows = if q.is_empty() {
+                        all_rows
+                    } else {
+                        self.live_mode_union_rows(&BarKey::All, "", mode_cols, slot)
+                    };
+                    self.copying_over(full_rows.iter());
+                    let mut n = 0;
+                    for r in &full_rows {
+                        let acts = self.copy_live_mode_row(src, &r.2, mode_name, other, slot);
+                        if !acts.is_empty() { n += 1; }
+                        actions.extend(acts);
+                    }
+                    self.status = format!("{n} setting(s) copied from {mode_name} into {other}");
+                    ui.close_menu();
+                }
+            }
+        }
+    }
+
+    fn live_modes_matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let src = self.effective_live_mode_src();
+        let all_menus: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
+        if self.live_mode_cols.is_empty() {
+            self.live_mode_cols = all_menus.clone();
+        }
+        let set_options = self.mode_set_options(src);
+        if !set_options.iter().any(|(o, _)| *o == self.live_mode_slot) {
+            self.live_mode_slot = None;
+        }
+        let slot = self.live_mode_slot;
+        if self.doc.is_some() && self.compare.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("File:").strong());
+                for s in [Src::A, Src::B] {
+                    let name = self.file_name_of(s);
+                    if ui.selectable_label(src == s, format!("{} · {name}", s.letter())).clicked() {
+                        self.live_mode_src = s;
+                        self.diff_cursor = None;
                     }
                 }
             });
         }
+        if set_options.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Set:").strong());
+                for (opt, lbl) in &set_options {
+                    let tip = if opt.is_none() {
+                        "Current camera settings saved in this file outside the numbered Memory slots (one set per shooting mode, not a live camera connection)".to_string()
+                    } else {
+                        format!("Settings saved in {lbl} for each shooting mode in this file")
+                    };
+                    if ui.selectable_label(slot == *opt, lbl).on_hover_text(tip).clicked() {
+                        self.live_mode_slot = *opt;
+                        self.diff_cursor = None;
+                    }
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Modes:").strong());
+            for m in &all_menus {
+                let mut on = self.live_mode_cols.contains(m);
+                if ui.toggle_value(&mut on, m).changed() {
+                    if on {
+                        if !self.live_mode_cols.contains(m) {
+                            self.live_mode_cols.push(m.clone());
+                        }
+                    } else {
+                        self.live_mode_cols.retain(|x| x != m);
+                    }
+                    self.diff_cursor = None;
+                }
+            }
+        });
+        ui.label(RichText::new("The first mode is the baseline; cells that differ from it are shaded, edits are orange with a pencil, and — means that setting is not in that mode's menu. Click any editable cell to change it, use ← / → to copy values between modes, or click a column header ▾ for column actions.").small().color(tone::weak(ui.visuals())));
+        ui.separator();
+
+        let mode_cols = self.active_live_modes();
+        if mode_cols.len() < 2 {
+            ui.label("Pick at least two modes.");
+            self.mm_rows.clear();
+            return actions;
+        }
+        let editable = src != Src::Base && self.editable_src(src);
+        let rows = self.live_mode_union_rows(&self.compare_key(), &self.search, &mode_cols, slot);
+        let evals: Vec<LiveModeRow> = rows.iter().map(|r| self.eval_live_mode_row(src, &mode_cols, r, slot, self.show_raw)).collect();
+        let mode_only_count = evals.iter().filter(|e| e.mode_only && !e.differs).count();
+        let counts: Vec<usize> = (0..mode_cols.len()).map(|ci| evals.iter().filter(|e| e.cells[ci].differs).count()).collect();
+        let kept = |k: usize| self.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
+        let picked: Vec<usize> = (0..rows.len())
+            .filter(|&k| !self.matrix_only_diff || evals[k].differs || (self.live_mode_include_only && evals[k].mode_only) || kept(k))
+            .collect();
+        let shown_rows: Vec<&Row> = picked.iter().map(|&k| &rows[k]).collect();
+        let shown: Vec<&LiveModeRow> = picked.iter().map(|&k| &evals[k]).collect();
+
+        if let Some((tab, key)) = self.compare_row_to.take() {
+            if let Some(i) = shown.iter().position(|e| e.tab == tab && e.linked[0].key == key) {
+                self.diff_cursor = Some(i);
+                self.scroll_to_row = Some(i);
+            }
+        }
+        let diff_rows: Vec<usize> = shown.iter().enumerate().filter(|(_, e)| e.differs).map(|(i, _)| i).collect();
+        if self.diff_step != 0 && !diff_rows.is_empty() {
+            let pos = match (self.diff_cursor, self.diff_step) {
+                (Some(c), 1) => diff_rows.iter().position(|i| *i > c).unwrap_or(0),
+                (Some(c), _) => diff_rows.iter().rposition(|i| *i < c).unwrap_or(diff_rows.len() - 1),
+                (None, 1) => 0,
+                (None, _) => diff_rows.len() - 1,
+            };
+            self.diff_cursor = Some(diff_rows[pos]);
+            self.scroll_to_row = self.diff_cursor;
+        }
+        self.diff_step = 0;
+        if self.diff_cursor.is_some_and(|c| c >= shown.len()) {
+            self.diff_cursor = None;
+        }
+
+        let is_filtered = self.matrix_only_diff || !self.search.trim().is_empty() || self.compare_key() != BarKey::All;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{} of {} settings shown", shown.len(), evals.len()));
+            if self.matrix_only_diff && mode_only_count > 0 {
+                if ui.checkbox(&mut self.live_mode_include_only, format!("Include mode-only settings ({mode_only_count})"))
+                    .on_hover_text("Also show settings that appear in only some mode menus (shown as — elsewhere)").changed()
+                {
+                    self.diff_cursor = None;
+                }
+            }
+            let ctx = ui.ctx().clone();
+            let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+            if ui.button("Collapse all").on_hover_text(format!("Fold every tab and group; click a tab or group heading to open it ({})", keys(&KEY_COLLAPSE_ALL))).clicked() {
+                self.fold_all(true);
+            }
+            if ui.button("Expand all").on_hover_text(format!("Open every tab and group ({})", keys(&KEY_EXPAND_ALL))).clicked() {
+                self.fold_all(false);
+            }
+            if editable {
+                ui.menu_button("Copy all ▾", |ui| {
+                    ui.set_min_width(240.0);
+                    let set_lbl = set_options.iter().find(|(o, _)| *o == slot).map(|(_, l)| l.as_str()).unwrap_or("Live");
+                    ui.label(RichText::new(format!("Shooting modes · {set_lbl}")).small().strong().color(tone::weak(ui.visuals())));
+                    for from_m in &mode_cols {
+                        for to_m in &mode_cols {
+                            if from_m == to_m {
+                                continue;
+                            }
+                            let lbl = if is_filtered {
+                                format!("Copy shown rows ({}): {from_m} → {to_m}", shown_rows.len())
+                            } else {
+                                format!("Copy all settings ({}): {from_m} → {to_m}", shown_rows.len())
+                            };
+                            if ui.button(lbl).clicked() {
+                                self.copying_over(shown_rows.iter().copied());
+                                let mut n = 0;
+                                for r in &shown_rows {
+                                    let acts = self.copy_live_mode_row(src, &r.2, from_m, to_m, slot);
+                                    if !acts.is_empty() { n += 1; }
+                                    actions.extend(acts);
+                                }
+                                self.status = format!("{n} setting(s) copied from {from_m} into {to_m}");
+                                ui.close_menu();
+                            }
+                            if is_filtered && ui.button(format!("Copy ALL settings: {from_m} → {to_m}")).clicked() {
+                                let all_rows = self.live_mode_union_rows(&BarKey::All, "", &mode_cols, slot);
+                                self.copying_over(all_rows.iter());
+                                let mut n = 0;
+                                for r in &all_rows {
+                                    let acts = self.copy_live_mode_row(src, &r.2, from_m, to_m, slot);
+                                    if !acts.is_empty() { n += 1; }
+                                    actions.extend(acts);
+                                }
+                                self.status = format!("{n} setting(s) copied from {from_m} into {to_m}");
+                                ui.close_menu();
+                            }
+                        }
+                    }
+                }).response.on_hover_text("Copy shown differences or entire mode settings between visible shooting modes");
+            }
+            ui.separator();
+            let at = self.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
+            if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() { self.diff_step = -1; }
+            if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text("Next difference (F3 or Alt+Down)").clicked() { self.diff_step = 1; }
+            ui.label(match at {
+                Some(k) => format!("difference {} of {}", k + 1, diff_rows.len()),
+                None => format!("{} differences", diff_rows.len()),
+            });
+        });
+
+        let cursor_color = ui.visuals().strong_text_color();
+        if let Some(ev) = self.scroll_to_row.and_then(|i| shown.get(i)) {
+            self.matrix_closed.remove(&(ev.tab.clone(), String::new()));
+            self.matrix_closed.remove(&(ev.tab.clone(), ev.group.clone()));
+        }
+        let scroll_to = self.scroll_to_row.take();
+        let cursor = self.diff_cursor;
+        let mut tally: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
+        for ev in &shown {
+            let d = usize::from(ev.differs);
+            for k in [(ev.tab.clone(), String::new()), (ev.tab.clone(), ev.group.clone())] {
+                let e = tally.entry(k).or_default();
+                e.0 += 1;
+                e.1 += d;
+            }
+        }
+        let marks: Vec<RowMark> = shown.iter().map(|e| e.mark).collect();
+        let mut visible: Option<(usize, usize)> = None;
+        let clip = ui.clip_rect();
+        let ncols = 2 * mode_cols.len();
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let name_w = ui.fonts(|f| shown.iter().map(|e| f.layout_no_wrap(e.title.clone(), body.clone(), Color32::WHITE).size().x)
+            .fold(130.0_f32, f32::max)).min(460.0) + 2.0;
+        let cell_w = 180.0;
+        let row_h = self.matrix_row_h.get();
+        let mut drawn_h = 0.0_f32;
+        let mut open_edit: Option<(Setting, Option<String>, usize, String)> = None;
+        let head_h = ui.fonts(|f| {
+            f.row_height(&egui::TextStyle::Body.resolve(ui.style())) + f.row_height(&egui::TextStyle::Small.resolve(ui.style()))
+        }) + 6.0;
+        let full_h = ui.spacing().interact_size.y;
+        let gap_w = Self::transfer_gutter_w(editable, editable);
+        let dest_color = src.tone(ui.visuals());
+        let mode_secs: Vec<Option<usize>> = mode_cols.iter().map(|m| self.mode_section_for(src, m, slot)).collect();
+
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+            let mut t = TableBuilder::new(ui)
+                .id_salt("live_modes_matrix")
+                .striped(true)
+                .resizable(true)
+                .vscroll(false)
+                .column(Column::initial(name_w).clip(true).at_least(80.0));
+            for i in 0..mode_cols.len() {
+                if i > 0 {
+                    t = t.column(Column::exact(gap_w).resizable(false));
+                }
+                t = t.column(Column::initial(cell_w + 8.0).clip(true).at_least(40.0));
+            }
+            t.header(head_h, |mut h| {
+                h.col(|ui| { ui.horizontal(|ui| { ui.set_width(ui.max_rect().width()); ui.strong("Setting"); }); });
+                for (ci, mode_name) in mode_cols.iter().enumerate() {
+                    if ci > 0 {
+                        h.col(|ui| {
+                            if gap_w > 0.0 {
+                                Self::transfer_gutter_bg(ui);
+                                Self::transfer_gutter_header(ui, "⇄", "Transfer column: click ← or → to copy a setting between adjacent modes");
+                            }
+                        });
+                    }
+                    let head_title = match mode_secs[ci] {
+                        Some(sec) if slot.is_some() => format!("{mode_name} · {}", self.schema.camera.short_name(sec)),
+                        _ => mode_name.clone(),
+                    };
+                    h.col(|ui| {
+                        let sub = if ci == 0 { "the others are compared with it".to_string() } else { format!("{} differ", counts[ci]) };
+                        let r = ui.vertical(|ui| {
+                            ui.set_width(ui.max_rect().width());
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&head_title).strong().color(dest_color));
+                                if !editable {
+                                    ui.label(RichText::new("🔒").small().color(tone::weak(ui.visuals()))).on_hover_text("View-only file");
+                                }
+                                ui.menu_button("▾", |ui| self.live_mode_col_header_menu(ui, src, slot, mode_name, ci, &mode_cols, &shown_rows, editable, is_filtered, &mut actions)).response
+                                    .on_hover_text("Mode column actions: make baseline, copy rows, or remove column");
+                            });
+                            ui.label(RichText::new(sub).small().color(tone::weak(ui.visuals())));
+                        }).response;
+                        r.context_menu(|ui| self.live_mode_col_header_menu(ui, src, slot, mode_name, ci, &mode_cols, &shown_rows, editable, is_filtered, &mut actions));
+                    });
+                }
+            })
+            .body(|mut body| {
+                let mut last_group = (String::new(), String::new());
+                for (ri, ev) in shown.iter().enumerate() {
+                    let tab_key = (ev.tab.clone(), String::new());
+                    if ev.tab != last_group.0 {
+                        let closed = self.matrix_closed.contains(&tab_key);
+                        let (n, d) = tally.get(&tab_key).copied().unwrap_or_default();
+                        body.row(full_h, |mut tr| {
+                            tr.col(|ui| {
+                                let head = RichText::new(format!("{} {}", if closed { "⏵" } else { "⏷" }, ev.tab)).strong().size(15.0).color(tab_ink(ui.visuals(), &self.schema.camera, &ev.tab));
+                                if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the tab").clicked() {
+                                    if closed { self.matrix_closed.remove(&tab_key); } else { self.matrix_closed.insert(tab_key.clone()); }
+                                }
+                            });
+                            tr.col(|ui| { ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals()))); });
+                            for _ in 0..ncols - 2 { tr.col(|_| {}); }
+                        });
+                        last_group = (ev.tab.clone(), String::new());
+                    }
+                    let tab_closed = self.matrix_closed.contains(&tab_key);
+                    let group_key = (ev.tab.clone(), ev.group.clone());
+                    if !tab_closed && ev.group != last_group.1 {
+                        let closed = self.matrix_closed.contains(&group_key);
+                        let (n, d) = tally.get(&group_key).copied().unwrap_or_default();
+                        body.row(full_h, |mut tr| {
+                            tr.col(|ui| {
+                                let head = RichText::new(format!("   {} {}", if closed { "⏵" } else { "⏷" }, ev.group)).strong().color(tab_ink(ui.visuals(), &self.schema.camera, &ev.tab));
+                                if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the group").clicked() {
+                                    if closed { self.matrix_closed.remove(&group_key); } else { self.matrix_closed.insert(group_key.clone()); }
+                                }
+                            });
+                            tr.col(|ui| { ui.label(RichText::new(format!("{n} · {d} differ")).small().color(tone::weak(ui.visuals()))); });
+                            for _ in 0..ncols - 2 { tr.col(|_| {}); }
+                        });
+                        last_group.1 = ev.group.clone();
+                    }
+                    if tab_closed || self.matrix_closed.contains(&group_key) {
+                        continue;
+                    }
+                    let top = body.ui_mut().cursor().top();
+                    let on_screen = top <= clip.bottom() + row_h && top + row_h >= clip.top() - row_h;
+                    if !on_screen && scroll_to != Some(ri) {
+                        body.row(row_h, |mut tr| { for _ in 0..ncols { tr.col(|_| {}); } });
+                        continue;
+                    }
+                    let on_cursor = cursor == Some(ri);
+                    let name = if on_cursor { RichText::new(&ev.title).strong().color(cursor_color) } else { RichText::new(&ev.title) };
+                    let first_present = ev.cells.iter().zip(&mode_cols).find(|(c, _)| c.present);
+                    let first_mode = first_present.map(|(_, m)| m.clone());
+                    let first_sec = first_present.map(|(c, _)| c.section).unwrap_or(0);
+                    let first_rec = first_present.map(|(c, _)| c.record.clone()).unwrap_or_else(|| ev.linked[0].clone());
+                    let sw_note = if src == Src::A {
+                        self.share_switch_of(&first_rec, first_sec).map(|sw| {
+                            if sw.separate {
+                                format!("{}: {} (modes stored independently)", sw.name, sw.now_label)
+                            } else {
+                                format!("{}: {} (shared modes follow together)", sw.name, sw.now_label)
+                            }
+                        })
+                    } else {
+                        None
+                    };
+                    let mut name_rect: Option<egui::Rect> = None;
+                    body.row(full_h, |mut tr| {
+                        tr.col(|ui| {
+                            let name_r = ui.horizontal(|ui| {
+                                ui.set_width(ui.max_rect().width());
+                                let r = if src == Src::A {
+                                    ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::click()))
+                                } else {
+                                    ui.add(egui::Label::new(name).truncate().selectable(false))
+                                };
+                                if src == Src::A && r.hovered() {
+                                    ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(1.0_f32, ui.visuals().text_color()));
+                                }
+                                let tip = [
+                                    Some(self.where_kept(&first_rec)),
+                                    sw_note.clone(),
+                                    (src == Src::A).then(|| "Click to open in Edit".to_string()),
+                                ].into_iter().flatten().collect::<Vec<_>>().join("\n");
+                                let r = if src == Src::A {
+                                    as_button(r, &format!("Open {} in Edit", ev.title)).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
+                                } else {
+                                    r.on_hover_text(tip)
+                                };
+                                r
+                            }).inner;
+                            name_rect = Some(name_r.rect);
+                            if src == Src::A && name_r.clicked() {
+                                open_edit = Some((first_rec.clone(), first_mode.clone(), first_sec, ev.tab.clone()));
+                            }
+                            drawn_h = drawn_h.max(name_r.rect.height());
+                            if scroll_to == Some(ri) {
+                                name_r.scroll_to_me(Some(egui::Align::Center));
+                            }
+                            if name_r.rect.intersects(clip) {
+                                visible = Some(match visible { None => (ri, ri), Some((a, _)) => (a, ri) });
+                            }
+                        });
+                        for (ci, mode_name) in mode_cols.iter().enumerate() {
+                            if ci > 0 {
+                                tr.col(|ui| {
+                                    if gap_w <= 0.0 {
+                                        return;
+                                    }
+                                    Self::transfer_gutter_bg(ui);
+                                    let (into_l, into_r) = ev.arrows[ci - 1];
+                                    let need_w = 2.0 * Self::ARROW.x + Self::ARROW_GAP;
+                                    let pad_x = ((ui.available_width() - need_w) * 0.5).max(0.0);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = Self::ARROW_GAP;
+                                        if pad_x > 0.0 {
+                                            ui.add_space(pad_x - Self::ARROW_GAP.min(pad_x));
+                                        }
+                                        for (on, glyph, from_m, to_m) in [(into_l, "←", &mode_cols[ci], &mode_cols[ci - 1]), (into_r, "→", &mode_cols[ci - 1], &mode_cols[ci])] {
+                                            if !on {
+                                                ui.allocate_exact_size(Self::ARROW, egui::Sense::hover());
+                                            } else {
+                                                let hover = [Some(Self::arrow_words(from_m, to_m)), self.fraction_words(&ev.linked[0])]
+                                                    .into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+                                                if Self::transfer_arrow_button(ui, glyph, &hover, dest_color).clicked() {
+                                                    actions.extend(self.copy_live_mode_row(src, &ev.linked, from_m, to_m, slot));
+                                                }
+                                            }
+                                        }
+                                    });
+                                });
+                            }
+                            tr.col(|ui| {
+                                let cell = &ev.cells[ci];
+                                let cell_col = Col { src, section: cell.section };
+                                let w = ui.max_rect().width();
+                                let text = if cell.present {
+                                    RichText::new(&cell.text)
+                                } else {
+                                    RichText::new("—").weak()
+                                };
+                                let r = Self::value_cell_w(ui, text, ci > 0 && cell.differs, cell.edited, Some(w)).interact(egui::Sense::click());
+                                drawn_h = drawn_h.max(r.rect.height());
+                                if !cell.present {
+                                    let tip = if mode_secs[ci].is_none() {
+                                        format!("No saved Memory slot in {mode_name}")
+                                    } else {
+                                        format!("Not in {mode_name} menu")
+                                    };
+                                    r.on_hover_text(tip);
+                                    return;
+                                }
+                                let r = if cell.text.chars().count() > 26 { r.on_hover_text(&cell.text) } else { r };
+                                let r = match self.unnamed_why(&cell.record, cell.val) { Some(why) => r.on_hover_text(why), None => r };
+                                let r = if cell.edited { r.on_hover_text(format!("was {}", cell.was)) } else { r };
+                                let r = if !cell.shared_with.is_empty() {
+                                    r.on_hover_text(format!("Uses the same camera record as {}", cell.shared_with.join(", ")))
+                                } else {
+                                    r
+                                };
+                                let r = match self.locked_why(&cell.record, cell.section) { Some((why, _)) => r.on_hover_text(why), None => r };
+                                let r = match self.compare_why(&cell.record) { Some(why) => r.on_hover_text(why), None => r };
+                                let r = match self.fraction_words(&cell.record) { Some(why) => r.on_hover_text(why), None => r };
+                                let pick_id = egui::Id::new(("cmp_live_pick", mode_name.as_str(), cell.record.key.as_str(), src, cell.section));
+                                let r = if cell.editable { r.on_hover_text("Click to change this value").on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
+                                let pending = cell.editable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
+                                if cell.editable && (r.clicked() || pending) {
+                                    Self::open_compare_picker(ui, pick_id, r.clicked());
+                                }
+                                if cell.editable && self.compare_picker(ui, pick_id, &r, cell_col, &cell.linked, &mut actions) {
+                                    self.cmp_kept = Some((ev.tab.clone(), ev.linked[0].key.clone()));
+                                }
+                                let copy_targets: Vec<(usize, &String)> = mode_cols.iter().enumerate()
+                                    .filter(|&(ti, _)| {
+                                        ti != ci
+                                            && editable
+                                            && ev.cells[ti].present
+                                            && ev.cells[ti].record.key != cell.record.key
+                                            && !self.locked(&ev.cells[ti].record, ev.cells[ti].section)
+                                            && self.compare_why(&ev.cells[ti].record).is_none()
+                                    })
+                                    .collect();
+                                let sw_opt = (src == Src::A).then(|| self.share_switch_of(&cell.record, cell.section)).flatten().filter(|sw| sw.editable);
+                                if !copy_targets.is_empty() || cell.editable || cell.edited || src == Src::A || sw_opt.is_some() {
+                                    r.context_menu(|ui| {
+                                        if !copy_targets.is_empty() {
+                                            ui.label(RichText::new(format!("Copy {} from {mode_name}", ev.title)).color(tone::weak(ui.visuals())).small());
+                                            for (ti, tm) in &copy_targets {
+                                                let arrow = if *ti < ci { "◀" } else { "▶" };
+                                                if ui.button(format!("{arrow} {tm}")).clicked() {
+                                                    actions.extend(self.copy_live_mode_row(src, &ev.linked, mode_name, tm, slot));
+                                                    ui.close_menu();
+                                                }
+                                            }
+                                            ui.separator();
+                                        }
+                                        if cell.editable && ui.button("Change…").clicked() {
+                                            ui.data_mut(|d| d.insert_temp(pick_id.with("pending"), true));
+                                            ui.ctx().request_repaint();
+                                            ui.close_menu();
+                                        }
+                                        if src == Src::A && ui.button(format!("Open in Edit ({mode_name})")).clicked() {
+                                            open_edit = Some((cell.record.clone(), Some(mode_name.clone()), cell.section, ev.tab.clone()));
+                                            ui.close_menu();
+                                        }
+                                        if cell.edited {
+                                            let (words, acts) = self.cell_revert_for(&cell.linked, cell_col);
+                                            if ui.button(words).clicked() {
+                                                actions.extend(acts);
+                                                ui.close_menu();
+                                            }
+                                        }
+                                        if let Some(sw) = &sw_opt {
+                                            ui.separator();
+                                            let next_v = if sw.separate { sw.shared_val } else { sw.separate_val };
+                                            if ui.button(format!("Switch {} to {}", sw.name, sw.next_label)).clicked() {
+                                                actions.push(Action::Set(cell.section, sw.slot, next_v));
+                                                ui.close_menu();
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                    });
+                    if on_cursor {
+                        if let Some(nr) = name_rect {
+                            let ui = body.ui_mut();
+                            let row = egui::Rect::from_min_max(egui::pos2(nr.left() - 4.0, nr.top() - 2.0), egui::pos2(ui.max_rect().right(), nr.bottom() + 2.0));
+                            ui.painter().rect_stroke(row, 3.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Outside);
+                        }
+                    }
+                }
+            });
+        });
+
+        if drawn_h > 0.0 {
+            self.matrix_row_h.set(drawn_h);
+        }
+        self.mm_rows = marks;
+        self.mm_visible = visible;
+        if let Some((s, m_opt, sec, tab_name)) = open_edit {
+            if let Some(m) = m_opt {
+                self.set_menu(&m);
+            }
+            self.open_in_edit_from_compare(&s, sec);
+            if let Some(fc) = &mut self.from_compare {
+                fc.row.0 = tab_name;
+            }
+        }
+        actions
+    }
+
+    pub(crate) fn matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
+        let mut actions = Vec::new();
+        // Compare is shown: an "Open in Edit" from before is over, whether ← Back to Compare or the Compare button came here
+        self.from_compare = None;
+        if self.primary_doc().is_none() {
+            ui.label("No file open.");
+            self.mm_rows.clear();
+            return actions;
+        }
+        self.compare_session_bar(ui);
+        if self.effective_compare_session() == CompareSession::LiveModes {
+            return self.live_modes_matrix_view(ui);
+        }
+        self.column_picker(ui);
+        ui.label(RichText::new("The other columns are compared with the first: values that differ from it are shaded, edits are orange with a pencil. Arrows between columns copy values in the direction they point; click a value of A or B to change it; click a column header ▾ for column actions, or right-click a cell for more.").small().color(tone::weak(ui.visuals())));
         ui.separator();
         if self.cols.len() < 2 {
             ui.label("Pick at least two columns.");
@@ -305,7 +968,8 @@ impl App {
         let cols = self.cols.clone();
         // the rows of the Menu's entry chosen, in the camera's menu shown, each bound to the record for that menu
         let rows = self.compare_rows(self.compare_menu().as_deref(), &self.compare_key(), &self.search);
-        let editable = self.editable();
+        let editable_a = self.editable_src(Src::A);
+        let editable_b = self.editable_src(Src::B);
         let three = self.three_cols();
         // each row's values and standing, worked out once a frame for the counts, the filters, the change map and the cells
         let info: Vec<RowInfo> = rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect();
@@ -342,20 +1006,33 @@ impl App {
                     }
                 });
                 named(r.response, "Rows shown in the three-way compare");
-                if editable {
-                    let mergeable = count(Three::BOnly);
-                    if ui.add_enabled(mergeable > 0, egui::Button::new(format!("Merge B into A ({mergeable})"))).on_hover_text("Take every change B made where A kept the base value. Conflicts are left alone.").clicked() {
-                        actions.extend(self.merge_rows(&rows, tc, Three::BOnly, tbb).0);
-                        self.status = format!("{mergeable} of B's changes merged into A; save the file to keep them");
-                    }
+                if editable_a || editable_b {
+                    let merge_b_to_a = count(Three::BOnly);
+                    let merge_a_to_b = count(Three::AOnly);
                     let conflicts = count(Three::Conflict);
-                    if ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take B")).on_hover_text("Where A and B changed a setting differently, use B's value").clicked() {
-                        actions.extend(self.merge_rows(&rows, tc, Three::Conflict, tbb).0);
-                        self.status = format!("{conflicts} conflicts resolved with B's values; save the file to keep them");
+                    if editable_a && ui.add_enabled(merge_b_to_a > 0, egui::Button::new(format!("Merge B into A ({merge_b_to_a})"))).on_hover_text("Take every change B made where A kept the base value. Conflicts are left alone.").clicked() {
+                        actions.extend(self.merge_rows_into(&rows, tc, Three::BOnly, tbb, ta).0);
+                        self.status = format!("{merge_b_to_a} of B's changes merged into A; save file A to keep them");
                     }
-                    if ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take Base")).on_hover_text("Where A and B changed a setting differently, go back to the base value").clicked() {
-                        actions.extend(self.merge_rows(&rows, tc, Three::Conflict, tb).0);
-                        self.status = format!("{conflicts} conflicts reset to the base values; save the file to keep them");
+                    if editable_b && ui.add_enabled(merge_a_to_b > 0, egui::Button::new(format!("Merge A into B ({merge_a_to_b})"))).on_hover_text("Take every change A made where B kept the base value. Conflicts are left alone.").clicked() {
+                        actions.extend(self.merge_rows_into(&rows, tc, Three::AOnly, ta, tbb).0);
+                        self.status = format!("{merge_a_to_b} of A's changes merged into B; save file B to keep them");
+                    }
+                    if editable_a && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take B")).on_hover_text("Where A and B changed a setting differently, use B's value in A").clicked() {
+                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, tbb, ta).0);
+                        self.status = format!("{conflicts} conflicts resolved in A with B's values");
+                    }
+                    if editable_b && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts → B: take A")).on_hover_text("Where A and B changed a setting differently, use A's value in B").clicked() {
+                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, ta, tbb).0);
+                        self.status = format!("{conflicts} conflicts resolved in B with A's values");
+                    }
+                    if editable_a && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take Base")).on_hover_text("Where A and B changed a setting differently, reset A to the base value").clicked() {
+                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, tb, ta).0);
+                        self.status = format!("{conflicts} conflicts in A reset to the base values");
+                    }
+                    if editable_b && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts → B: take Base")).on_hover_text("Where A and B changed a setting differently, reset B to the base value").clicked() {
+                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, tb, tbb).0);
+                        self.status = format!("{conflicts} conflicts in B reset to the base values");
                     }
                 }
             });
@@ -374,6 +1051,10 @@ impl App {
         }
         self.diff_step = 0;
         if self.diff_cursor.is_some_and(|c| c >= shown.len()) { self.diff_cursor = None; }
+        let editable_cols: Vec<bool> = cols.iter().map(|c| c.editable() && self.editable_src(c.src)).collect();
+        let is_filtered = self.matrix_only_diff || !self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.three_filter != ThreeFilter::All;
+        let dial_sets = if editable_a { self.dial_sets() } else { Vec::new() };
+        let has_copy_all = editable_cols.iter().any(|&e| e) || !dial_sets.is_empty();
         ui.horizontal(|ui| {
             ui.label(format!("{} of {} settings shown", shown.len(), rows.len()));
             // a search that finds settings only the memories keep with no memory of the menu among the columns: why none is shown
@@ -383,10 +1064,88 @@ impl App {
             // the same as Cmd/Ctrl+Shift+↑ / ↓ (`fold_all`)
             let ctx = ui.ctx().clone();
             let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
-            if ui.button("Collapse all").on_hover_text(format!("Fold every tab; click a tab or group heading to open it ({})", keys(&KEY_COLLAPSE_ALL))).clicked() {
+            if ui.button("Collapse all").on_hover_text(format!("Fold every tab and group; click a tab or group heading to open it ({})", keys(&KEY_COLLAPSE_ALL))).clicked() {
                 self.fold_all(true);
             }
             if ui.button("Expand all").on_hover_text(format!("Open every tab and group ({})", keys(&KEY_EXPAND_ALL))).clicked() { self.fold_all(false); }
+            if has_copy_all {
+                ui.menu_button("Copy all ▾", |ui| {
+                    ui.set_min_width(240.0);
+                    let mut any_col = false;
+                    for from in &cols {
+                        for (ti, to) in cols.iter().enumerate() {
+                            if !editable_cols[ti] || from == to {
+                                continue;
+                            }
+                            if !any_col {
+                                ui.label(RichText::new("Compare columns").small().strong().color(tone::weak(ui.visuals())));
+                                any_col = true;
+                            }
+                            let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
+                            let lbl = if is_filtered {
+                                format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len())
+                            } else {
+                                format!("Copy all settings ({}): {fnm} → {tnm}", shown.len())
+                            };
+                            if ui.button(lbl).clicked() {
+                                self.copying_over(shown.iter().copied());
+                                let mut copied_n = 0;
+                                for (_, _, linked) in &shown {
+                                    let r = self.copy_row(linked, *from, *to);
+                                    if !r.is_empty() { copied_n += 1; }
+                                    actions.extend(r);
+                                }
+                                self.pin_families_for((from.src == to.src).then_some(from.section), *to, &mut actions);
+                                self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                                ui.close_menu();
+                            }
+                            if is_filtered && ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).clicked() {
+                                let all_rows = self.compare_rows_in(self.compare_menu().as_deref(), &BarKey::All, "", &cols);
+                                self.copying_over(all_rows.iter());
+                                let mut copied_n = 0;
+                                for (_, _, linked) in all_rows.iter() {
+                                    let r = self.copy_row(linked, *from, *to);
+                                    if !r.is_empty() { copied_n += 1; }
+                                    actions.extend(r);
+                                }
+                                self.pin_families_for((from.src == to.src).then_some(from.section), *to, &mut actions);
+                                self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                                ui.close_menu();
+                            }
+                        }
+                    }
+                    if !dial_sets.is_empty() {
+                        if any_col {
+                            ui.separator();
+                        }
+                        let heading = if self.letters_in_use() { "Dial Memories (File A)" } else { "Dial Memories" };
+                        ui.label(RichText::new(heading).small().strong().color(tone::weak(ui.visuals())));
+                        let every = self.whole_set_note(!self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.compare_menu().is_some());
+                        for &section in &dial_sets {
+                            let m = Col::a(section);
+                            let live = Col::a(0);
+                            let (label, hover, said) = self.recall_words(section, &every, "");
+                            if ui.button(label).on_hover_text(hover).clicked() {
+                                for (_, _, linked) in self.memory_rows() {
+                                    actions.extend(self.copy_row(&linked, m, live));
+                                }
+                                self.pin_families(Some(section), 0, &mut actions);
+                                self.status = said;
+                                ui.close_menu();
+                            }
+                            let (label, hover, said) = self.register_words(section, &every, "");
+                            if ui.button(label).on_hover_text(hover).clicked() {
+                                for (_, _, linked) in self.memory_rows() {
+                                    actions.extend(self.copy_row(&linked, live, m));
+                                }
+                                self.pin_families(Some(0), section, &mut actions);
+                                self.status = said;
+                                ui.close_menu();
+                            }
+                        }
+                    }
+                }).response.on_hover_text("Copy shown rows, entire columns, or recall/register a Dial Memory");
+            }
             ui.separator();
             let at = self.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
             if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() { self.diff_step = -1; }
@@ -442,7 +1201,7 @@ impl App {
         let full_h = ui.spacing().interact_size.y;
         // the narrow column between two values holds their copy arrows: its width is what they allocate, and it is
         // layout, not data, so it never resizes
-        let gap_w = |i: usize| if editable { (usize::from(cols[i - 1].editable()) + usize::from(cols[i].editable())) as f32 * Self::ARROW.x } else { 0.0 };
+        let gap_w = |i: usize| Self::transfer_gutter_w(editable_cols[i - 1], editable_cols[i]);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
             let mut t = TableBuilder::new(ui)
@@ -466,26 +1225,26 @@ impl App {
                     h.col(|ui| { ui.strong("Changes").on_hover_text("Against the base file. A: changed in A only; B: changed in B only; A=B: the same change in both; !: changed differently in each"); });
                 }
                 for (i, c) in cols.iter().enumerate() {
-                    if i > 0 { h.col(|_| {}); }
-                    h.col(|ui| {
-                        let head = if i == 0 { "the others are compared with it".to_string() } else { format!("{} differ", counts[i]) };
-                        let r = ui.vertical(|ui| { ui.set_width(ui.max_rect().width()); self.col_title(ui, *c); ui.label(RichText::new(head).small().color(tone::weak(ui.visuals()))); }).response;
-                        r.context_menu(|ui| {
-                            if i > 0 && ui.button("Compare the others with this column").clicked() {
-                                self.cols.swap(0, i); self.diff_cursor = None; ui.close_menu();
-                            }
-                            if ui.button("Remove column").clicked() {
-                                self.cols.retain(|x| x != c); self.diff_cursor = None; ui.close_menu();
-                            }
-                            for tc2 in cols.iter().filter(|tc2| tc2.editable() && *tc2 != c) {
-                                if editable && ui.button(format!("Copy all shown rows to {}", self.col_name(*tc2))).clicked() {
-                                    self.copying_over(shown.iter().copied());
-                                    for (_, _, linked) in &shown { actions.extend(self.copy_row(linked, *c, *tc2)); }
-                                    self.pin_families((c.src == Src::A).then_some(c.section), tc2.section, &mut actions);
-                                    ui.close_menu();
-                                }
+                    if i > 0 {
+                        h.col(|ui| {
+                            if gap_w(i) > 0.0 {
+                                Self::transfer_gutter_bg(ui);
+                                Self::transfer_gutter_header(ui, "⇄", "Transfer column: click ← or → to copy a setting between the adjacent columns");
                             }
                         });
+                    }
+                    h.col(|ui| {
+                        let head = if i == 0 { "the others are compared with it".to_string() } else { format!("{} differ", counts[i]) };
+                        let r = ui.vertical(|ui| {
+                            ui.set_width(ui.max_rect().width());
+                            ui.horizontal(|ui| {
+                                self.col_title(ui, *c);
+                                ui.menu_button("▾", |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, is_filtered, &mut actions)).response
+                                    .on_hover_text("Column actions: make baseline, copy rows, or remove column");
+                            });
+                            ui.label(RichText::new(head).small().color(tone::weak(ui.visuals())));
+                        }).response;
+                        r.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, is_filtered, &mut actions));
                     });
                 }
             })
@@ -583,9 +1342,16 @@ impl App {
                                 }
                                 tr.col(|ui| {
                                     let (v, stored, edited) = (x.vals[i], x.stored[i], x.edited[i]);
-                                    let shown_text = if s.text.is_some() { self.col_text(*c, s).unwrap_or_default() } else { Self::describe(s, v) };
+                                    let frac = self.combined_fraction(s);
+                                    let shown_text = if let Some((n, d, _)) = &frac {
+                                        Self::format_fraction(self.col_value(*c, n), self.col_value(*c, d))
+                                    } else if s.text.is_some() {
+                                        self.col_text(*c, s).unwrap_or_default()
+                                    } else {
+                                        Self::describe(s, v)
+                                    };
                                     let mut text = if stored { RichText::new(shown_text) } else { RichText::new("—").weak() };
-                                    if self.show_raw { if let Some(v) = v { text = RichText::new(format!("{}  [{v}]", Self::describe(s, Some(v)))); } }
+                                    if self.show_raw && s.text.is_none() && frac.is_none() { if let Some(v) = v { text = RichText::new(format!("{}  [{v}]", Self::describe(s, Some(v)))); } }
                                     let differs_here = x.differs_at(i);
                                     // one line per cell: long values are cut short, the full text is on hover
                                     let w = ui.max_rect().width();
@@ -607,23 +1373,22 @@ impl App {
                                     let r = match self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| c.editable()) { Some((note, _)) => r.on_hover_text(note), None => r };
                                     // a value of file A that can change opens Compare's picker on a click (or the menu's "Change…",
                                     // the frame after its menu closes)
-                                    let changeable = editable && self.cell_editable(*c, linked);
-                                    let pick_id = Self::picker_id(s, c.section);
+                                    let col_editable = c.editable() && self.editable_src(c.src);
+                                    let changeable = self.cell_editable(*c, linked);
+                                    let pick_id = Self::picker_id(s, *c);
                                     let r = if changeable { r.on_hover_text("Click to change this value").on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
                                     let pending = changeable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
                                     if changeable && (r.clicked() || pending) {
                                         Self::open_compare_picker(ui, pick_id, r.clicked());
                                     }
-                                    if changeable && self.compare_picker(ui, pick_id, &r, c.section, linked, &mut actions) {
+                                    if changeable && self.compare_picker(ui, pick_id, &r, *c, linked, &mut actions) {
                                         self.cmp_kept = Some((tab.clone(), s.key.clone()));
                                     }
-                                    // a value copies only into the other columns of file A that the compare shows; a column of file A
-                                    // also opens the setting in Edit, in that column's set
                                     let targets = self.copy_targets(*c, s);
-                                    let can_copy = editable && !targets.is_empty();
-                                    let open_here = c.editable();
-                                    if !can_copy && editable && !edited && !open_here { return; }
-                                    let r = if can_copy { r.on_hover_text_at_pointer("Right-click to put this value into another column of file A") } else { r };
+                                    let can_copy = !targets.is_empty();
+                                    let open_here = c.src == Src::A;
+                                    if !can_copy && !changeable && !edited && !open_here && !c.editable() { return; }
+                                    let r = if can_copy { r.on_hover_text_at_pointer("Right-click to put this value into another column") } else { r };
                                     r.context_menu(|ui| {
                                         if can_copy {
                                             ui.label(RichText::new(format!("Copy {} from {}", s.name, self.col_name(*c))).color(tone::weak(ui.visuals())).small());
@@ -631,7 +1396,6 @@ impl App {
                                                 ui.label(RichText::new(w).color(tone::weak(ui.visuals())).small());
                                             }
                                             for tg in &targets {
-                                                // the arrow points from this cell's column toward the column the value goes into
                                                 let arrow = if cols.iter().position(|px| px == tg).is_some_and(|p| p < i) { "◀" } else { "▶" };
                                                 let name = self.col_name(*tg);
                                                 if ui.button(format!("{arrow} {name}")).on_hover_text(format!("Put this value into {name}")).clicked() {
@@ -640,7 +1404,7 @@ impl App {
                                             }
                                             if targets.len() > 1 {
                                                 let names = targets.iter().map(|tg| self.col_name(*tg)).collect::<Vec<_>>().join(", ");
-                                                if ui.button(format!("All of A ({} columns)", targets.len())).on_hover_text(format!("Put this value into {names}")).clicked() {
+                                                if ui.button(format!("Copy to all ({} columns)", targets.len())).on_hover_text(format!("Put this value into {names}")).clicked() {
                                                     for tg in &targets { actions.extend(self.copy_row(linked, *c, *tg)); }
                                                     ui.close_menu();
                                                 }
@@ -656,22 +1420,21 @@ impl App {
                                             open_edit = Some((s.clone(), c.section));
                                             ui.close_menu();
                                         }
-                                        // one of My Menu's places, outside Expert mode: all of My Menu back as opened, never one place
-                                        // (`cell_revert`)
                                         if edited {
-                                            let (words, acts) = self.cell_revert(linked, c.section);
+                                            let (words, acts) = self.cell_revert_for(linked, *c);
                                             if ui.button(words).clicked() {
                                                 actions.extend(acts);
                                                 ui.close_menu();
                                             }
                                         }
-                                        // where the plain Revert does not serve: back where the camera keeps it (`put_back_choice`)
-                                        if editable && c.editable() {
-                                            if let Some((words, fix)) = self.put_back_choice(linked, c.section) {
+                                        if col_editable {
+                                            if let Some((words, fix)) = self.put_back_choice_for(linked, *c) {
                                                 if ui.button(words).clicked() { actions.extend(fix); ui.close_menu(); }
                                             }
                                         }
-                                        if !editable { ui.label(self.view_only_why(false)); }
+                                        if c.editable() && !col_editable {
+                                            ui.label(self.with_active_ref_why(c.src));
+                                        }
                                     });
                                 });
                             }
@@ -696,15 +1459,21 @@ impl App {
         actions
     }
 
-    /// The popup of Compare's picker for setting `s`'s row in the set `section` of file A: one per cell, the same
-    /// from frame to frame wherever the row is drawn.
-    fn picker_id(s: &Setting, section: usize) -> egui::Id {
-        egui::Id::new(("cmp_pick", s.key.as_str(), section))
+    fn with_active_ref_why(&self, src: Src) -> String {
+        if src == Src::A { return self.view_only_why(false); }
+        let Some(d) = self.doc_for(src) else { return "No file is open.".into() };
+        format!("View only: firmware {} has not been checked yet. \"Edit anyway…\" next to {} turns it on.", d.edited.firmware(), src.letter())
+    }
+
+    /// The popup of Compare's picker for setting `s`'s row in column `c` (`c.src` and `c.section`): one per cell,
+    /// the same from frame to frame wherever the row is drawn.
+    pub(crate) fn picker_id(s: &Setting, c: Col) -> egui::Id {
+        egui::Id::new(("cmp_pick", s.key.as_str(), c.src, c.section))
     }
 
     /// Open Compare's picker `id` (`toggle`: a click on its cell opens or closes it), the number or text typed in it
     /// before forgotten.
-    fn open_compare_picker(ui: &mut egui::Ui, id: egui::Id, toggle: bool) {
+    pub(crate) fn open_compare_picker(ui: &mut egui::Ui, id: egui::Id, toggle: bool) {
         ui.data_mut(|d| {
             d.remove::<(Option<i64>, i64)>(id.with("num"));
             d.remove::<(String, String)>(id.with("text"));
@@ -712,15 +1481,11 @@ impl App {
         ui.memory_mut(|m| if toggle { m.toggle_popup(id) } else { m.open_popup(id) });
     }
 
-    /// Compare's picker for a value of file A, under its cell (`cell` clicked, or its menu's "Change…"): the choice the
-    /// detail panel offers for the setting, in the column's set `section`, applied through the same actions (every
-    /// record of the row together, as `apply` keeps them), so the edit marks, undo, Revert and the write check follow as from
-    /// Edit. Named values as the detail panel lists them (`option_choice_ui`: those no proof established only when
-    /// asked for, the refused ones marked, the option tree's main option and its choice), a number within its range
-    /// and steps, or a text by its rule; then what it was, with Revert, and why the camera may not take it. A final
-    /// choice closes it; a main option with choices of its own keeps it open on them. True when it changed something.
-    pub(crate) fn compare_picker(&self, ui: &mut egui::Ui, id: egui::Id, cell: &egui::Response, section: usize, linked: &[Setting], actions: &mut Vec<Action>) -> bool {
-        let (Some(doc), Some(s)) = (&self.doc, linked.first()) else { return false };
+    /// Compare's picker for a value of file A or file B, under its cell (`cell` clicked, or its menu's "Change…").
+    pub(crate) fn compare_picker(&self, ui: &mut egui::Ui, id: egui::Id, cell: &egui::Response, c: Col, linked: &[Setting], actions: &mut Vec<Action>) -> bool {
+        let (Some(doc), Some(s)) = (self.doc_for(c.src), linked.first()) else { return false };
+        let section = c.section;
+        let wrap = |a: Action| if c.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
         let n = actions.len();
         let (cur, orig) = (doc.value(section, s.slot()), doc.original_value(section, s.slot()));
         let mut close = false;
@@ -728,11 +1493,11 @@ impl App {
             ui.set_min_width(240.0);
             ui.set_max_width(420.0);
             ui.label(RichText::new(&s.name).strong());
-            ui.label(RichText::new(self.schema.camera.target_name(section)).small().color(tone::weak(ui.visuals())));
+            ui.label(RichText::new(format!("{} · {}", c.src.letter(), self.schema.camera.target_name(section))).small().color(tone::weak(ui.visuals())));
             self.unnamed_line(ui, s, cur);
             let changed;
             if let Some(rule) = &s.text {
-                let text_of = |c: &CamSet| c.sections.get(section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                let text_of = |cs: &CamSet| cs.sections.get(section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
                 let (now, was) = (text_of(&doc.edited), text_of(&doc.original));
                 changed = now != was;
                 // what is typed belongs to the text it was typed over: an undo or an edit elsewhere starts it afresh
@@ -751,7 +1516,7 @@ impl App {
                     ui.label(RichText::new(e).small().color(tone::bad(ui.visuals())));
                 }
                 if apply {
-                    actions.push(Action::SetText(section, s.id, buf.clone()));
+                    actions.push(wrap(Action::SetText(section, s.id, buf.clone())));
                     close = true;
                 }
                 ui.data_mut(|d| d.insert_temp(key, (now, buf)));
@@ -759,7 +1524,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(format!("was {was}")).small().color(tone::weak(ui.visuals())));
                         if ui.small_button("Revert").clicked() {
-                            actions.push(Action::Revert(section, (s.id, None)));
+                            actions.push(wrap(Action::Revert(section, (s.id, None))));
                             close = true;
                         }
                     });
@@ -767,19 +1532,18 @@ impl App {
                 return;
             }
             changed = cur != orig;
-            if let (Some((lo, hi)), Some(now)) = (s.range, cur) {
-                // a number within its range, in its steps: applied with OK or Enter, as the Main page's tiles do
+            if let (Some((lo, hi)), Some(now)) = (self.edit_range(s), cur) {
                 let step = s.step.unwrap_or(1).max(1);
                 let key = id.with("num");
                 let mut v = ui.data(|d| d.get_temp::<(Option<i64>, i64)>(key)).filter(|(over, _)| *over == cur).map_or(now, |(_, v)| v);
                 let mut apply = false;
                 ui.horizontal(|ui| {
-                    if named(ui.add_enabled(v - step >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
-                        v -= step;
+                    if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
+                        v = v.saturating_sub(step);
                     }
                     let resp = named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
-                    if named(ui.add_enabled(v + step <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
-                        v += step;
+                    if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
+                        v = v.saturating_add(step);
                     }
                     apply = ui.button("OK").clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 });
@@ -787,22 +1551,21 @@ impl App {
                 let snapped = snap_to_step(v, lo, hi, step);
                 if apply {
                     if snapped != now {
-                        actions.push(Action::Set(section, s.slot(), snapped));
+                        actions.push(wrap(Action::Set(section, s.slot(), snapped)));
                     }
                     close = true;
                 }
                 ui.data_mut(|d| d.insert_temp(key, (cur, v)));
             } else if s.values.len() >= 2 {
                 let hidden = s.hidden_unproved(self.allow_unobserved);
-                if hidden > 0 && self.prefs.expert {
+                if hidden > 0 && self.expert_tech_details() {
                     ui.label(RichText::new(super::detail::hidden_words(hidden)).small().color(tone::weak(ui.visuals())));
                 }
-                // the values its menus never offer are not in the list, Expert mode or not: why, as Edit says it
                 self.not_offered_ui(ui, s);
                 egui::ScrollArea::vertical().id_salt(id.with("list")).max_height(360.0).show(ui, |ui| {
                     if let Some((v, last)) = self.option_choice_ui(ui, section, s, (cur, orig), true, false) {
                         if Some(v) != cur {
-                            actions.push(Action::Set(section, s.slot(), v));
+                            actions.push(wrap(Action::Set(section, s.slot(), v)));
                         }
                         close = last;
                     }
@@ -813,7 +1576,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("was {}", Self::describe(s, orig))).small().color(tone::weak(ui.visuals())));
                     if ui.small_button("Revert").clicked() {
-                        actions.push(Action::Revert(section, s.slot()));
+                        actions.push(wrap(Action::Revert(section, s.slot())));
                         close = true;
                     }
                 });
@@ -821,7 +1584,7 @@ impl App {
                     ui.label(RichText::new(format!("⚠ {reason}")).small().color(tone::caution(ui.visuals())));
                 }
             }
-            if linked.len() > 1 && self.prefs.expert {
+            if linked.len() > 1 && self.expert_tech_details() {
                 ui.label(RichText::new("The camera keeps this setting in more than one place; changing it here changes them all together.").small().color(tone::weak(ui.visuals())));
             }
         });
@@ -1163,7 +1926,7 @@ pub(crate) mod screen_reader_tests {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample_now();
         let b = app.doc.as_ref().unwrap().edited.clone();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         app.mode = Mode::Compare;
         app.cols = vec![Col::a(0), Col::b(0)];
         app.matrix_only_diff = false;
@@ -1176,7 +1939,7 @@ pub(crate) mod screen_reader_tests {
         let row = rows.iter().take(150).filter(fits).find(|r| r.2.len() > 1).or_else(|| rows.iter().find(fits)).cloned().expect("a row of named values");
         let (tab, linked) = (row.0.clone(), row.2.clone());
         let s = linked[0].clone();
-        assert!(!app.cell_editable(Col::b(0), &linked), "file B is read-only");
+        assert!(app.cell_editable(Col::b(0), &linked), "file B is editable too");
         assert!(!app.cell_editable(Col::base(0), &linked), "the base is read-only");
         let was = app.doc.as_ref().unwrap().value(0, s.slot());
         let (other, label) = s.offered(false).into_iter().find(|(v, _)| Some(*v) != was).unwrap();
@@ -1193,7 +1956,7 @@ pub(crate) mod screen_reader_tests {
             assert_eq!(hit.len(), 1, "{name}: {said:?}");
             vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: hit[0].0, data: None })]
         };
-        let id = App::picker_id(&s, 0);
+        let id = App::picker_id(&s, Col::a(0));
         let _ = run(&mut app, vec![]);
         ctx.memory_mut(|m| m.open_popup(id));
         let said = run(&mut app, vec![]);

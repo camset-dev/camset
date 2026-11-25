@@ -13,7 +13,7 @@ impl App {
     /// was mapped in, and not view only outside Expert mode (`locked_why`).
     pub(crate) fn tile_changes_in_place(&self, s: &Setting, target: usize) -> bool {
         s.scalar && self.doc.as_ref().is_some_and(|d| d.value(target, s.slot()).is_some()) && self.shape_ok_in(s, target)
-            && !self.locked(s, target) && (s.range.is_some() || s.values.len() >= 2)
+            && !self.locked(s, target) && (self.edit_range(s).is_some() || s.values.len() >= 2)
     }
 
     /// The camera's Main page: a grid of tiles with the key settings (stills or movie), and the
@@ -202,7 +202,7 @@ impl App {
                     }
                     let mut set_to: Option<i64> = None;
                     // a number box needs clicks inside the popup, so only close it on clicks outside
-                    let close = if s.range.is_some() { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
+                    let close = if self.edit_range(&s).is_some() { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
                     egui::popup_below_widget(ui, id, &resp, close, |ui| {
                         ui.set_min_width(220.0);
                         ui.label(RichText::new(caption).small().color(tone::weak(ui.visuals())));
@@ -211,7 +211,7 @@ impl App {
                             ui.set_max_width(320.0);
                             ui.add(egui::Label::new(RichText::new(note).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
                         }
-                        if let Some((lo, hi)) = s.range {
+                        if let Some((lo, hi)) = self.edit_range(&s) {
                             let step = s.step.unwrap_or(1).max(1);
                             let mut v = ui.data(|d| d.get_temp::<i64>(id.with("num"))).or(cur).unwrap_or(lo);
                             ui.horizontal(|ui| {
@@ -245,7 +245,23 @@ impl App {
         egui::Grid::new(("main_rows", at, target)).striped(true).num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
             for tile in tiles.iter() {
                 let caption = tile.caption.as_str();
-                for s in self.tile_settings(tile) {
+                let ss = self.tile_settings(tile);
+                if !self.expert_hidden_settings() && tile.kind == TileKind::Fraction && !ss.is_empty() {
+                    let edited = ss.iter().any(|s| self.changed(s));
+                    let mut name = RichText::new(if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() });
+                    if edited { name = name.color(tone::edit(ui.visuals())); }
+                    if self.main_focus.as_deref() == Some(caption) { name = name.strong().underline(); }
+                    ui.label(name).on_hover_text(self.where_kept(&ss[0]));
+                    ui.label(self.tile_text(doc, target, tile));
+                    if edited && ui.small_button("Revert").clicked() {
+                        actions.extend(self.revert_actions(&ss[..1], target));
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                    continue;
+                }
+                for s in ss {
                     // several settings under one tile: show each one's own name, without repeating the tile's
                     let label = if self.tile_settings(tile).len() > 1 {
                         let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
@@ -276,7 +292,7 @@ impl App {
     /// Expert mode only.
     pub(crate) fn where_kept(&self, s: &Setting) -> String {
         let kept = if s.in_sets { "Live settings and memories" } else { "Live settings only; memories don't keep it" };
-        if self.prefs.expert { format!("{}\n{kept} · record 0x{:04x}", s.name, s.id) } else { format!("{}\n{kept}", s.name) }
+        if self.expert_tech_details() { format!("{}\n{kept} · record 0x{:04x}", s.name, s.id) } else { format!("{}\n{kept}", s.name) }
     }
 
     /// Settings a tile shows (the memory-only ones only when a memory set is being edited).
@@ -297,11 +313,7 @@ impl App {
                 return Self::live_text(tile).into();
             }
             let f = |k: &Option<String>| k.as_ref().and_then(|k| self.schema.settings.iter().find(|s| s.key == *k)).and_then(|s| doc.value(target, s.slot()));
-            return match (f(&tile.numerator_key), f(&tile.denominator_key)) {
-                (Some(n), Some(d)) if d > 1 => format!("{n}/{d}"),
-                (Some(n), Some(1)) => format!("{n}\""),
-                _ => "—".into(),
-            };
+            return Self::format_fraction(f(&tile.numerator_key), f(&tile.denominator_key));
         }
         let ss = self.tile_settings(tile);
         if ss.is_empty() {

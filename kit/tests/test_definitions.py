@@ -1252,10 +1252,14 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # + 2 the single-slot JPEG/HEIF Quality's and Image Size's copies (0x01e0, 0x01e4), 2026-11-19
     # + 4 Custom 2's and Custom 3's height and width times 1000 (set:0x1490-0x1496), "(3:2 copy)" as Custom 1's two
     #   (set:0x148c, 0x148e), which the 78 held while they were taken for the box in use's, 2026-11-19
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4
+    # + 26 the raw stop value fields (2 of the sets' own and 24 of the live copy), 2026-11-25
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
+    assert {"set:0x0180@260", "set:0x0180@262"} <= set(flagged)
+    assert all(s.get("scalar") is True for s in DOC["settings"]
+               if not s.get("text") and ("@" in s["key"] or ("[" in s["key"] and s.get("size") in (1, 2, 4, 8))))
     assert {s.get("expert") for s in DOC["settings"]} == {True, None}            # true, or no key
     one = next(s for s in DOC["settings"] if s.get("expert"))
     assert list(one)[list(one).index("in_sets") + 1] == "expert"

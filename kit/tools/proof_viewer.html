@@ -62,7 +62,8 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chips button { font-size: .82rem; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 9px; min-height: 30px; color: var(--ink); }
 .chips button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
-.tabstrip { display: none; gap: 2px; overflow-x: auto; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
+.tabstrip { display: none; gap: 6px; align-items: center; overflow-x: auto; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
+.striptabs { display: flex; gap: 2px; min-width: 0; }
 
 .cols { display: grid; grid-template-columns: 200px 270px minmax(340px, 1fr) minmax(380px, 1.15fr); height: calc(100vh - var(--top)); }
 .col { overflow-y: auto; min-width: 0; padding: 10px 10px 40px; border-right: 1px solid var(--rule); }
@@ -203,14 +204,23 @@ details.more > summary:hover { color: var(--strong); }
 .modes button { cursor: pointer; background: var(--field); border: 1px solid var(--rule); padding: 4px 14px; min-height: 32px; font-size: .95rem; }
 .modes button:first-child { border-radius: 3px 0 0 3px; } .modes button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
 .modes button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
-/* the camera's menus to pick one of (docs/decisions/0028), in the top bar, where every width and the tabs' strip show
-   it; its label is a span, so the buttons round and join by themselves, and the file layout has no use for it */
-#menus { align-items: center; }
+/* the camera's menus to pick one of (docs/decisions/0028), over the Menu column's tabs (and beside the strip under
+   1440 px); the file layout has no use for it */
+#menus { display: block; margin: 0 0 10px; padding: 0 0 8px; border-bottom: 1px solid var(--rule); }
 #menus[hidden] { display: none; }
-#menus .key { padding-right: 8px; }
-#menus button:first-of-type { border-radius: 3px 0 0 3px; }
+#menus .mlabel { display: block; font-size: .76rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px 2px; }
+#menus .mbtns { display: flex; width: 100%; }
+#menus button { flex: 1 1 0; padding: 3px 6px; font-size: .86rem; min-height: 28px; text-align: center; }
+#menus button:first-child { border-radius: 3px 0 0 3px; }
+#menus button:not(:first-child):not(:last-child) { border-radius: 0; border-left: 0; }
 #menus button + button { border-left: 0; }
-body.layout #menus { display: none; }
+#menus button:last-child { border-radius: 0 3px 3px 0; }
+.strip-menus { flex: 0 0 auto; align-items: center; padding-right: 6px; border-right: 1px solid var(--rule); }
+.strip-menus[hidden] { display: none; }
+.strip-menus button { padding: 2px 8px; font-size: .84rem; min-height: 28px; }
+.strip-menus button:not(:first-child):not(:last-child) { border-radius: 0; border-left: 0; }
+.strip-menus button + button { border-left: 0; }
+body.layout #menus, body.layout .strip-menus { display: none; }
 body.layout .tabstrip { display: none !important; }
 body.layout .find { display: none; }
 .laytools { display: none; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -381,7 +391,6 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <h1>Proof Viewer</h1>
   <label class="key" id="camlabel" hidden>Camera <select id="camera"></select></label><button class="button" id="camshow" hidden disabled>Show</button>
   <button class="button" id="expert" aria-pressed="false" hidden title="Expert: every setting the definition holds, the memory sets' and the editor's Expert ones too (a derived working copy, a flag, an alternate numbering). Off, the menu is the editor's own.">Expert</button>
-  <span class="modes menus" id="menus" role="group" aria-label="Camera menu" hidden></span>
   <div class="modes" role="group" aria-label="View"><button id="m-menu" aria-pressed="true">Menu</button><button id="m-layout" aria-pressed="false">File layout</button></div>
   <span class="file" id="file"></span>
   <label class="button" id="openfile" aria-disabled="true" title="Show another camera settings file's values here (read in the browser; nothing is sent anywhere)">Open settings file…<input type="file" id="mainfile" accept=".dat,.DAT" hidden disabled></label>
@@ -401,9 +410,9 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <p class="file" id="loading">Loading… This page needs a current Chrome, Edge, Firefox or Safari (15 or newer) with JavaScript on.</p>
   <noscript><p class="file">This page needs JavaScript: turn it on, in a current Chrome, Edge, Firefox or Safari (15 or newer).</p></noscript>
 </header>
-<nav class="tabstrip" id="tabstrip" aria-label="Tabs"></nav>
+<nav class="tabstrip" id="tabstrip" aria-label="Tabs"><span class="modes strip-menus" role="group" aria-label="Camera menu" hidden></span><span class="striptabs"></span></nav>
 <div class="cols" id="cols" data-show="items">
-  <section class="col" id="menu" aria-label="Menu"><h2 id="mtitle">Menu</h2><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
+  <section class="col" id="menu" aria-label="Menu"><div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div><h2 id="mtitle">Menu</h2><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
   <section class="col" id="groups" aria-label="Groups"><h2 id="gtitle"></h2><ul class="list" id="glist"></ul></section>
   <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span id="ititle"></span><span class="key" id="icount"></span></h2><div class="items" id="ilist"></div></section>
   <section class="col" id="detail" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dbody"></div></section>
@@ -663,13 +672,30 @@ function menuTitle(on) {
 // each by its name, the one shown marked pressed, its hover the definition's own words for the switch's position it is
 // (camera.menus[].hover). None where the definition lists fewer than two menus, and none while Expert lists every
 // setting of every menu at once, so nothing to pick.
+function tabstripParts() {
+  const nav = $("tabstrip");
+  let strip = nav.querySelector(".strip-menus"), tabs = nav.querySelector(".striptabs");
+  if (!strip) {
+    strip = el("span", { class: "modes strip-menus", role: "group", "aria-label": "Camera menu", hidden: true });
+    nav.prepend(strip);
+  }
+  if (!tabs) {
+    tabs = el("span", { class: "striptabs" });
+    nav.append(tabs);
+  }
+  return { strip, tabs };
+}
 function drawMenuPicker() {
-  const box = $("menus");
-  box.hidden = MENU_NAMES.length < 2 || expertOn;
-  if (box.hidden) return;
-  box.replaceChildren(el("span", { class: "key", "aria-hidden": "true" }, "Camera menu"),
-    ...MENU_NAMES.map((name) => el("button", { "aria-pressed": String(name === MENU_NOW), "data-menu": name,
-      title: SET_TITLE[name] || undefined, onclick: () => setMenu(name) }, name)));
+  const box = $("menus"), { strip } = tabstripParts();
+  const hide = MENU_NAMES.length < 2 || expertOn;
+  box.hidden = hide;
+  if (strip) strip.hidden = hide;
+  if (hide) return;
+  const mkBtn = (name) => el("button", { "aria-pressed": String(name === MENU_NOW), "data-menu": name,
+    title: SET_TITLE[name] || undefined, onclick: () => setMenu(name) }, name);
+  box.replaceChildren(el("span", { class: "mlabel", "aria-hidden": "true" }, "Camera menu"),
+    el("div", { class: "modes mbtns" }, ...MENU_NAMES.map(mkBtn)));
+  if (strip) strip.replaceChildren(...MENU_NAMES.map(mkBtn));
 }
 function setMenu(name) {
   if (!SETS[name] || name === MENU_NOW) return;
@@ -729,7 +755,14 @@ function byId(f, sec) {
   if (!f.byId[sec]) f.byId[sec] = new Map((f.sections[sec] ? f.sections[sec].recs : []).map((r) => [r.id, r]));
   return f.byId[sec];
 }
-// a setting's value in one section of a file: a number, the bytes of an unmapped record, or undefined where the
+function decodeText(f, a, b) {
+  let end = a;
+  while (end < b && f.u8[end] !== 0) end++;
+  let out = "";
+  for (let p = a; p < end; p++) if (f.u8[p] >= 32 && f.u8[p] < 127) out += String.fromCharCode(f.u8[p]);
+  return out;
+}
+// a setting's value in one section of a file: a number, an ASCII text, the bytes of an unmapped record, or undefined where the
 // section holds no such setting (a live-only one in a memory set, a memory-only one in the live settings)
 function valueIn(f, sec, k) {
   const r = R[k], m = k.match(/^(global|set):0x([0-9a-f]+)(?:\[(\d+)\]|@(\d+))?$/);
@@ -738,6 +771,7 @@ function valueIn(f, sec, k) {
   const rec = byId(f, sec).get(parseInt(m[2], 16));
   if (!rec) return undefined;
   const ints = [1, 2, 4, 8].includes(rec.size), at = rec.off + 8;
+  if (r.txt) return decodeText(f, at, rec.end);
   if (m[4] !== undefined) return +m[4] + 2 <= rec.end - at ? f.dv.getInt16(at + +m[4], true) : undefined;
   if (m[3] !== undefined) return ints && +m[3] < rec.count ? elem(f, at + +m[3] * rec.size, rec.size) : undefined;
   if (rec.count === 1 && ints && r.raw === undefined) return elem(f, at, rec.size);
@@ -978,7 +1012,7 @@ function draw() {
     onclick: () => { state.tab = t.tab; state.group = state.item = null; show("groups"); draw(); } },
     el("span", { class: "bar", style: `background:${color(t.tab)}` }), el("span", {}, t.tab), el("span", { class: "n" }, `(${tabCount(t)})`));
   $("tabs").replaceChildren(...DATA.menu.map((t) => el("li", {}, tabButton(t))));
-  $("tabstrip").replaceChildren(...DATA.menu.map(tabButton));
+  tabstripParts().tabs.replaceChildren(...DATA.menu.map(tabButton));
 
   const groups = groupsOf(tab).filter((g) => g.n > 0 || (!state.q && state.filter === "all" && g.num !== null && g.rows.length));
   if (!groups.some((g) => g.id === state.group)) { state.group = groups[0] ? groups[0].id : null; state.item = null; }
@@ -2284,7 +2318,8 @@ function drawTree() {
       const fields = r.size > 8 ? Object.keys(R).filter((x) => x.startsWith(`${(keysFor(r.sec, r.id)[0] || "").split("@")[0].split("[")[0]}@`)
         && +x.split("@")[1] >= i * r.size && +x.split("@")[1] < (i + 1) * r.size) : [];
       const open = row(d, { name: `elements[${i}]`, off: a, size: r.size, type: etype,
-        value: ev !== null ? `${ev}${k && R[k].vals.length ? ` = ${label(R[k], ev)}` : ""}` : `${r.size} bytes`,
+        value: k && R[k] && R[k].txt ? JSON.stringify(decodeText(f, a, a + r.size))
+          : ev !== null ? `${ev}${k && R[k].vals.length ? ` = ${label(R[k], ev)}` : ""}` : `${r.size} bytes`,
         set: own ? R[k].n : fields.length ? `${fields.length} fields named` : "", fold: fields.length ? `f${r.sec}:${r.id}:${i}` : undefined,
         sel: { kind: "rec", rec: r, part: [i * r.size, (i + 1) * r.size] } });
       // a structured element's fields as the schema names them (a 16-bit field at byte n of the values: "@n")
@@ -2457,11 +2492,13 @@ function itemsPanel(a, b, items) {
   return [el("div", { class: "meta" }, `${items.length.toLocaleString()} items: click one to light its bytes, or a byte for its item`),
     colTable("insp items-t", ICOLS, heads, trs)];
 }
-// a record's value as the structure shows it: the value (and its label) of a one-element record, else its shape
+// a record's value as the structure shows it: an ASCII text, the value (and its label) of a one-element record, else its shape
 function recValue(f, r) {
+  const k0 = elemKey(r, 0);
+  if (k0 && R[k0] && R[k0].txt) return JSON.stringify(decodeText(f, r.off + 8, r.end));
   const one = r.count === 1 && INT[`s${r.size}`];
   if (!one) return `${r.count} × ${INT[`s${r.size}`] ? "s" + r.size * 8 : r.size + " B"}`;
-  const v = elem(f, r.off + 8, r.size), k0 = elemKey(r, 0);
+  const v = elem(f, r.off + 8, r.size);
   return `${v}${k0 && R[k0].vals.length ? ` = ${label(R[k0], v)}` : ""}`;
 }
 
@@ -2551,18 +2588,23 @@ function drawHex() {
   const rows = [];
   for (let i = 0; i < n; i++) {
     const at = r.off + 8 + i * r.size, v = elem(f, at, r.size), k = keyOf(i), rec = k ? R[k] : null;
+    const txt = rec && rec.txt ? decodeText(f, at, at + r.size) : null;
     const ov = other ? elem(other.f, other.rec.off + 8 + i * r.size, r.size) : null;
+    const otxt = other && rec && rec.txt ? decodeText(other.f, other.rec.off + 8 + i * r.size, other.rec.off + 8 + (i + 1) * r.size) : null;
     const bx = [...f.u8.slice(at, at + Math.min(r.size, 8))].map(hex2).join(" ") + (r.size > 8 ? " …" : "");
-    const vx = v === null ? "" : String(v) + (other && ov !== v ? ` → ${ov}` : "");
+    const vx = txt !== null ? JSON.stringify(txt) + (other && otxt !== txt ? ` → ${JSON.stringify(otxt)}` : "")
+      : v === null ? "" : String(v) + (other && ov !== v ? ` → ${ov}` : "");
+    const dif = txt !== null ? (other && otxt !== txt) : (other && ov !== v);
     // a blob's one element: its first bytes (the dump above has them all). The columns are cut to their widths, which
     // the owner drags, so each of these two says its whole on hover
     rows.push(el("tr", { class: part && at < pb && at + r.size > pa ? "on" : undefined }, el("td", { class: "m" }, `[${i}]`), el("td", { class: "m" }, `0x${hexOff(at)}`),
       el("td", { class: "m", title: bx || undefined }, bx),
-      el("td", { class: "m" + (other && ov !== v ? " dif" : ""), title: vx || undefined }, vx),
-      el("td", {}, rec && rec.raw === undefined ? [rec.n, rec.vals.length ? ` = ${label(rec, v)}` : "", " ", el("button", { class: "linkish", onclick: () => openInMenu(k) }, "open")] : el("span", { class: "key" }, "not in the schema"))));
+      el("td", { class: "m" + (dif ? " dif" : ""), title: vx || undefined }, vx),
+      el("td", {}, rec && rec.raw === undefined ? [rec.n, txt === null && rec.vals.length ? ` = ${label(rec, v)}` : "", " ", el("button", { class: "linkish", onclick: () => openInMenu(k) }, "open")] : el("span", { class: "key" }, "not in the schema"))));
   }
   const from = part && R[sel.key] ? R[sel.key] : null;
-  const fv = !from ? null : sel.key.includes("@") ? f.dv.getInt16(pa, true) : pb - pa === r.size ? elem(f, pa, r.size) : null;
+  const fv = !from ? null : from.txt ? JSON.stringify(decodeText(f, pa, pb))
+    : sel.key.includes("@") ? f.dv.getInt16(pa, true) : pb - pa === r.size ? elem(f, pa, r.size) : null;
   const hk = (from && sel.key) || (part && pb - pa <= r.size ? keyAt(r, pa) : null) || (real.length === 1 ? real[0] : null);
   body.replaceChildren(...[
     el("div", { class: "title" }, nameOf(r.sec, r.id) || `Record 0x${hex4(r.id)}`),
@@ -2571,7 +2613,7 @@ function drawHex() {
     sel.kind === "range" ? el("div", { class: "meta" }, `${sel.lab}, ${((pb - pa) / Math.max(1, r.size)).toLocaleString()} elements, ${(pb - pa).toLocaleString()} bytes · 0x${hexOff(pa)}–0x${hexOff(pb - 1)}`) : null,
     from ? el("div", { class: "linked" }, el("b", {}, from.n), ` · ${sel.key} · `,
       pb - pa > 1 ? `0x${hexOff(pa)}–0x${hexOff(pb - 1)}, ${pb - pa} bytes` : `0x${hexOff(pa)}, 1 byte`,
-      fv !== null && fv !== undefined ? ` · ${fv}${from.vals.some((x) => x[0] === fv) ? ` = ${label(from, fv)}` : ""}` : "", " · ",
+      fv !== null && fv !== undefined ? ` · ${fv}${!from.txt && from.vals.some((x) => x[0] === fv) ? ` = ${label(from, fv)}` : ""}` : "", " · ",
       cantIn(sel.key, r.sec) ? [el("span", { class: "na", title: from.us.why }, `${own(WHY, from.us.kind) || from.us.kind} in this memory set`), " · "] : "",
       el("button", { class: "linkish", onclick: () => openInMenu(sel.key) }, "← back to the menu")) : null,
     hk && R[hk] && R[hk].help ? helpBlock(`${R[hk].n}: ${R[hk].help}`, R[hk].hg, R[hk].hs, "help lhelp") : null,
@@ -2879,7 +2921,9 @@ function useFile(f, name) {
       for (let i = 0; i < r.count && ints(r); i++) els.push(elem(f, r.off + 8 + i * r.size, r.size));
       const bytes = ints(r) ? els : [...f.u8.slice(r.off + 8, r.end)];
       raw.set(k, bytes.length === 1 ? String(bytes[0]) : bytes.slice(0, 16).join(" ") + (bytes.length > 16 ? " …" : ""));
-      if (area !== "global" || !ints(r)) continue;
+      if (area !== "global") continue;
+      if (r.count === 1 && R[k] && R[k].txt) { cur.set(k, decodeText(f, r.off + 8, r.end)); continue; }
+      if (!ints(r)) continue;
       if (r.count === 1) cur.set(k, els[0]); else els.forEach((v, i) => cur.set(`${k}[${i}]`, v));
     }
   }

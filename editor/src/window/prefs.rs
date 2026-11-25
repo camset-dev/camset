@@ -99,6 +99,24 @@ pub(crate) struct Prefs {
     /// Show unmapped records, derived copies, the other memory sets and raw values.
     #[serde(default)]
     pub(crate) expert: bool,
+    /// Expert feature: show each shooting-mode copy as its own row and edit copies independently.
+    #[serde(default = "default_true")]
+    pub(crate) expert_mode_copies: bool,
+    /// Expert feature: show every memory set in Editing and Compare's column picker.
+    #[serde(default = "default_true")]
+    pub(crate) expert_all_memories: bool,
+    /// Expert feature: show internal, derived, and split settings.
+    #[serde(default = "default_true")]
+    pub(crate) expert_hidden_settings: bool,
+    /// Expert feature: show Unmapped records and Record map pages.
+    #[serde(default = "default_true")]
+    pub(crate) expert_record_pages: bool,
+    /// Expert feature: show mapping notes, record addresses, Open with…, and diagnostic logs.
+    #[serde(default = "default_true")]
+    pub(crate) expert_tech_details: bool,
+    /// Expert feature: unlock view-only, unproved, disputed, and protected settings for editing.
+    #[serde(default = "default_true")]
+    pub(crate) expert_unlock_edits: bool,
     /// Camera link: "usb" or "network".
     #[serde(default)]
     pub(crate) link: String,
@@ -163,6 +181,12 @@ impl Default for Prefs {
             target: 0,
             view: None,
             expert: false,
+            expert_mode_copies: true,
+            expert_all_memories: true,
+            expert_hidden_settings: true,
+            expert_record_pages: true,
+            expert_tech_details: true,
+            expert_unlock_edits: true,
             link: String::new(),
             probe_path: None,
             camera_ip: String::new(),
@@ -554,6 +578,12 @@ pub(crate) mod prefs_tests {
         // Non-expert disables raw edits and unobserved values
         let prefs_non_expert = Prefs {
             expert: false,
+            expert_mode_copies: true,
+            expert_all_memories: true,
+            expert_hidden_settings: true,
+            expert_record_pages: true,
+            expert_tech_details: true,
+            expert_unlock_edits: true,
             allow_unobserved: true,
             allow_raw_edits: true,
             all_memory_cols: false,
@@ -654,5 +684,63 @@ pub(crate) mod prefs_tests {
 
         let app = App::new(vec![], Prefs::default());
         assert_eq!(app.settings_tab, SettingsTab::Appearance);
+    }
+
+    #[test]
+    fn granular_expert_prefs_default_true_and_round_trip() {
+        let p = Prefs::default();
+        assert!(p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits);
+        let empty: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(empty.expert_mode_copies && empty.expert_all_memories && empty.expert_hidden_settings && empty.expert_record_pages && empty.expert_tech_details && empty.expert_unlock_edits);
+
+        let custom = Prefs {
+            expert: true,
+            expert_mode_copies: false,
+            expert_all_memories: false,
+            expert_hidden_settings: true,
+            expert_record_pages: false,
+            expert_tech_details: false,
+            expert_unlock_edits: false,
+            ..Default::default()
+        };
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&custom).unwrap()).unwrap();
+        assert!((!back.expert_mode_copies, !back.expert_all_memories, back.expert_hidden_settings, !back.expert_record_pages, !back.expert_tech_details, !back.expert_unlock_edits) == (true, true, true, true, true, true));
+
+        let mut app = App::new(vec![], Prefs::default());
+        assert!(!app.expert_mode_copies() && !app.expert_all_memories() && !app.expert_hidden_settings() && !app.expert_record_pages() && !app.expert_tech_details() && !app.expert_unlock_edits());
+        app.prefs = back;
+        assert!(!app.expert_mode_copies() && !app.expert_all_memories() && app.expert_hidden_settings() && !app.expert_record_pages() && !app.expert_tech_details() && !app.expert_unlock_edits());
+    }
+
+    #[test]
+    fn individual_expert_toggles_work_independently() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample();
+        app.prefs.expert = true;
+        app.prefs.expert_mode_copies = true;
+        app.prefs.expert_all_memories = false;
+        app.prefs.expert_hidden_settings = false;
+        app.prefs.expert_record_pages = false;
+        app.prefs.expert_tech_details = false;
+        app.prefs.expert_unlock_edits = false;
+        app.sync_expert_state();
+
+        // Only mode copies is enabled: movie menu still lists copy rows independently
+        let has_copy = app.settings_in_menu(0, "Movie", None).into_iter().any(|s| s.copy_of.is_some());
+        assert!(has_copy, "expert_mode_copies keeps mode copies separate");
+        assert!(app.compare_mode_label(&app.schema.settings[0], Some("Movie")).is_none());
+
+        // Hidden settings, all memories, tech details, and unlock edits stay off
+        assert!(app.settings_in(0, None).all(|s| !App::expert_only(s)));
+        assert!(app.schema.settings.iter().any(|s| app.locked_why(s, 0).is_some()));
+        assert!(app.menu_sets(Some("Still")).len() < app.n_sections());
+        assert!(!app.modes_hover().starts_with("From "));
+
+        // sync_expert_state closes Record map / Unmapped when expert_record_pages is false
+        app.view = View::Unmapped;
+        app.compare_records = true;
+        app.sync_expert_state();
+        assert_eq!(app.view, View::Main);
+        assert!(!app.compare_records);
     }
 }

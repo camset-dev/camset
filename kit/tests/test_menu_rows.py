@@ -307,9 +307,14 @@ def golden_shape(doc, expert: bool = False, in_menu: str | None = None, mode: st
                   if first is not None and m.get("tab") == mr.camera_tab(first) and m.get("group") == mr.camera_group(first)]
             # the no_record line keeps its label and depth, not the twin's `at` (the menu row's order lives in the
             # definition's array; the editor's golden holds no more, editor/src/pages/menu.rs golden_entries)
+            full = mr.lay_out(rows, menu=gm)
+            # the camera shows one flush level per page (the golden captures the group's top page); the off-menu
+            # entry (no placed row) stays flat, as the editor's golden writer draws it
+            if any(mr.placed(r[0]) for r in rows):
+                full = mr.page_lines(full, rows, ())
             lines = [["heading", x[1], x[2]] if x[0] == "heading" else row_line(x, rows) if x[0] == "row"
                      else ["no_record", x[1], x[2]] if x[0] == "no_record"
-                     else list(x) for x in mr.lay_out(rows, menu=gm)]
+                     else list(x) for x in full]
             groups.append({"group": name, "family": False, "lines": lines})
         out.append({"entry": entry, "groups": groups})
     return out
@@ -411,9 +416,17 @@ def test_a_familys_settings_are_rows_of_the_group_the_camera_reaches_them_from()
     more = {mr.row_of(s) for x in lines[lines.index(("more",)) + 1:] if x[0] == "row" for s in color[x[1]]}
     off = {mr.row_of(s) for s in doc["settings"] if s.get("group") in ("Picture Profile PP7", "Creative Look ST") and not mr.placed(s)}
     assert off and off <= more, f"{len(off & more)} of {len(off)} of them are there"
-    # the family's table is Expert mode's, and holds every profile of the definition, placed or not
+    # Camera-layout Expert mode keeps the exact same 7 sidebar groups with no standalone family table prepended;
+    # a non-placed definition (flat list fallback) enables `family_table`.
     expert = mr.Menu(doc, expert=True)
-    assert expert.family_table and not menu.family_table
-    table = expert.groups("Exposure/Color", settings)[0]
+    assert not menu.family_table and not expert.family_table
+    exp_ec = dict(expert.entries(doc["settings"]))["Exposure/Color"]
+    exp_groups = expert.groups("Exposure/Color", exp_ec)
+    assert [name for name, fam, _ in exp_groups] == EXPOSURE_COLOR_GROUPS
+    assert not any(fam for _, fam, _ in exp_groups)
+    bare = {**doc, "settings": [{k: v for k, v in s.items() if k not in ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode")} for s in doc["settings"]]}
+    flat = mr.Menu(bare)
+    assert flat.family_table
+    table = flat.groups("Exposure/Color", mr.shown(bare))[0]
     assert table[1] is not None and table[0] == "Picture Profiles (PP1\u2013PP11)", table[0]
     assert {0, 6, 10} <= {s.get("index") for s in table[2][0]}, "a column per profile, PP1's, PP7's and PP11's"

@@ -171,9 +171,9 @@ fn color_tone_holds_the_rows_that_open_the_parameters() {
     }
 }
 
-/// A profile's parameters stay reachable where the camera puts them: under the Picture Profile row, their
-/// profile's option as the heading over them (`lay_out` nesting the page under the row that opens it). Every
-/// record of PP1 is a row of Color/Tone, and none of them is listed a second time anywhere in the tab.
+/// A profile's parameters are reachable from its Picture Profile picker via drill-down (and laid out with
+/// their own camera sub-headings when opened), while resting Color/Tone in the golden keeps only the camera's
+/// flush top rows and zero duplicate records exist across any menu.
 #[test]
 fn the_parameters_are_reachable_under_the_row_that_opens_them() {
     let sc = definition();
@@ -182,34 +182,34 @@ fn the_parameters_are_reachable_under_the_row_that_opens_them() {
         .expect("the row whose option opens a profile's page");
     let pp1: Vec<&Setting> = sc.settings.iter().filter(|s| s.group == "Picture Profile PP1").collect();
     assert!(pp1.len() >= 25 && pp1.iter().all(|s| s.placed()), "the definition places every parameter of PP1");
-    // the parameters, not the records: one the camera keeps a copy of per shooting mode is one row, whichever
-    // record the menu shows (`menu_rows::row_of`)
     let params: HashSet<String> = pp1.iter().map(|s| row_of(s)).collect();
     assert_eq!(params.len(), 25, "PP1's parameters: {params:?}");
+    let pages = camset_editor::menu_rows::pages(picker, sc.settings.iter().filter(|s| s.area == "global" && !s.expert));
+    let pp1_page = camset_editor::menu_rows::page_for(&pages, "PP1").expect("PP1 page reachable from Picture Profile");
+    assert!(pp1_page.count >= 25, "PP1 page holds all parameters: {pp1_page:?}");
+    // Laying out PP1 alone (as the drill-down sub-page does) reaches all 25 parameters with its sub-headings.
+    let pp1_rows = rows_of(&sc, &["Picture Profile PP1"]);
+    let sub_lines = lay_out(&pp1_rows, &[], false);
+    let drawn: HashSet<String> = sub_lines.iter().filter_map(|l| match l {
+        Line::Row { index, .. } => Some(row_of(&pp1_rows[*index][0])),
+        _ => None,
+    }).collect();
+    assert!(params.is_subset(&drawn), "PP1's drill-down reaches all parameters: {} of {}", drawn.len(), params.len());
+    let heads: Vec<(String, usize)> = sub_lines.iter().filter_map(|l| match l {
+        Line::Heading { label, depth, .. } => Some((label.clone(), *depth)),
+        _ => None,
+    }).collect();
+    for want in ["Black Gamma", "Knee", "Color Depth", "Detail"] {
+        assert!(heads.iter().any(|(h, d)| h == want && *d == 0), "PP1's drill-down keeps its {want} heading at depth 0: {heads:?}");
+    }
+    // Resting golden Color/Tone holds only the camera's flush top rows (including the Picture Profile row),
+    // and nothing in Exposure/Color is listed twice in any menu.
     let groups = golden_groups("Still");
     let (_, _, color) = groups.iter().find(|(n, _, _)| n == PICKER_GROUP).expect("Color/Tone");
     let lines = color["lines"].as_array().unwrap();
-    let at = lines.iter().position(|l| l[0] == "row" && l[2] == 0 && l[1].as_array().unwrap().iter()
-            .any(|k| sc.settings.iter().any(|s| s.key == k.as_str().unwrap() && s.row_at == picker.row_at)))
-        .unwrap_or_else(|| panic!("the Picture Profile row is no top row of Color/Tone: {lines:?}"));
-    // the lines under that row, up to the group's next top row: the profiles' pages
-    let under: Vec<&serde_json::Value> = lines[at + 1..].iter().take_while(|l| !(l[0] == "row" && l[2] == 0)).collect();
-    assert!(under.first().is_some_and(|l| l[0] == "heading" && l[1] == "PP1" && l[2] == 1),
-        "PP1's page is under the row that opens it: {:?}", under.first());
-    // every parameter of PP1 is a row under it, deeper than the group's own rows
-    let drawn: HashSet<String> = under.iter().filter(|l| l[0] == "row" && l[2].as_u64().unwrap_or(0) >= 2)
-        .flat_map(|l| l[1].as_array().unwrap().iter())
-        .filter_map(|k| sc.settings.iter().find(|s| s.key == k.as_str().unwrap()))
-        .map(row_of).collect();
-    assert!(params.is_subset(&drawn), "PP1's parameters are rows under its row: {} of {}", drawn.len(), params.len());
-    // a profile's page keeps its own sub-headings, under the profile's
-    let heads: Vec<(String, u64)> = under.iter().filter(|l| l[0] == "heading")
-        .map(|l| (l[1].as_str().unwrap().to_string(), l[2].as_u64().unwrap())).collect();
-    for want in ["Black Gamma", "Knee", "Color Depth", "Detail"] {
-        assert!(heads.iter().any(|(h, d)| h == want && *d == 2), "PP1's page keeps its {want} heading: {heads:?}");
-    }
-    // nothing in the tab is listed twice, in any menu: the family's table beside a group per profile is what
-    // doubled them
+    assert!(lines.iter().any(|l| l[0] == "row" && l[2] == 0 && l[1].as_array().unwrap().iter()
+            .any(|k| sc.settings.iter().any(|s| s.key == k.as_str().unwrap() && s.row_at == picker.row_at))),
+        "the Picture Profile row is a top row of Color/Tone: {lines:?}");
     for (menu, _) in MODE_WORDS {
         let mut seen: HashSet<String> = HashSet::new();
         for (name, _, g) in golden_groups(menu) {

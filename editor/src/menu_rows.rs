@@ -568,6 +568,45 @@ pub fn order(lines: &[Line]) -> Vec<usize> {
     lines.iter().filter_map(|l| match l { Line::Row { index, .. } | Line::Screen { index, .. } => Some(*index), _ => None }).collect()
 }
 
+/// One flush level of a group laid out as the camera lists it (`lay_out` builds the whole tree): the lines sitting at
+/// the level of the path `page` (empty: the group's top rows), their depth rebased to 0. The golden Menu and the kit's
+/// twin capture the group's resting level this way — every opener folded, the camera's flush rows (`golden_entries`);
+/// the window draws the whole tree and folds it inline instead (`view_lines`, `hidden`). `Mode`/`More` headings and the
+/// no-record rows are kept only at the group's top level (they belong to the group, not a submenu).
+pub fn page_lines(lines: &[Line], rows: &[Vec<Setting>], page: &[String]) -> Vec<Line> {
+    let level = page.len();
+    let path_of = |l: &Line| -> Option<Vec<String>> {
+        match l {
+            Line::Heading { path, .. } => Some(path.clone()),
+            Line::Row { index, .. } | Line::Screen { index, .. } => rows.get(*index).map(|r| r[0].row.clone()),
+            _ => None,
+        }
+    };
+    let mut out = Vec::new();
+    for l in lines {
+        match l {
+            Line::Mode(_) | Line::More => { if level == 0 { out.push(l.clone()); } }
+            Line::NoRecord { depth, .. } => { if level == 0 && *depth == 0 { out.push(l.clone()); } }
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } => {
+                if *depth != level { continue; }
+                let Some(path) = path_of(l) else { continue };
+                // a setting the definition places on no row has no camera row: it is the off-menu entry's (drawn
+                // flat by `view_lines`), not a line of a camera group's resting level
+                if path.is_empty() { continue; }
+                if path.len() != level + 1 { continue; }
+                if !page.iter().zip(path.iter()).all(|(a, b)| a == b) { continue; }
+                let mut l2 = l.clone();
+                match &mut l2 {
+                    Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } => *depth = 0,
+                    _ => {}
+                }
+                out.push(l2);
+            }
+        }
+    }
+    out
+}
+
 /// What an own row of the camera's menu with the records it stores under it (AF Area Registration and the registered
 /// areas) folds by, where line `at` is one: the row's own fold id (`fold_id` of its labels and places, a mode's name
 /// first under `Line::Mode`, so it folds apart from the Stills row of the same labels). None for any other line: a

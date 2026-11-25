@@ -18,7 +18,7 @@ fn is_warning(msg: &str) -> bool {
 impl App {
     /// A time stamp in words (`when_words`), with the stamp itself after it in Expert mode.
     pub(crate) fn stamp_words(&self, stamp: &str) -> String {
-        stamp_in_words(stamp, self.prefs.expert)
+        stamp_in_words(stamp, self.expert_tech_details())
     }
 
     /// How the camera definition names the header checksum, for messages.

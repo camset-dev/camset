@@ -17,12 +17,12 @@ pub(crate) fn id_cell(ui: &mut egui::Ui, value: &str, why: &str) {
 /// (`found_table_fits_its_windows`).
 const NAME_FIELD_W: f32 = 160.0;
 
-/// The person's own name for a camera, as a text field of `NAME_FIELD_W` points that takes up to 60 characters (a
-/// longer name scrolls inside it). It keeps its width whatever else the row holds: in a table, a crowded row widens
-/// the table (which then scrolls sideways) instead of shrinking the box.
+/// The person's own name for a camera, sized to its table column (or `NAME_FIELD_W` when unconstrained) and taking up
+/// to 60 characters (a longer name scrolls inside it). Resizing the column resizes the box smoothly.
 pub(crate) fn name_field(ui: &mut egui::Ui, salt: impl std::hash::Hash, name: &mut String, enabled: bool) -> egui::Response {
-    let field = egui::TextEdit::singleline(name).hint_text(RichText::new("e.g. Studio camera").color(tone::weak(ui.visuals()))).char_limit(60).desired_width(NAME_FIELD_W).id_salt(salt);
-    named(ui.add_sized([NAME_FIELD_W, ui.spacing().interact_size.y], |ui: &mut egui::Ui| ui.add_enabled(enabled, field)), "Your name for this camera")
+    let w = if ui.available_width().is_finite() { ui.available_width().clamp(60.0, 480.0) } else { NAME_FIELD_W };
+    let field = egui::TextEdit::singleline(name).hint_text(RichText::new("e.g. Studio camera").color(tone::weak(ui.visuals()))).char_limit(60).desired_width(w).id_salt(salt);
+    named(ui.add_sized([w, ui.spacing().interact_size.y], |ui: &mut egui::Ui| ui.add_enabled(enabled, field)), "Your name for this camera")
 }
 
 /// Name a control for screen readers (egui's accesskit) where egui gives it no name of its own: a text field, a

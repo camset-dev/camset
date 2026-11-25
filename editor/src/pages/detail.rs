@@ -73,15 +73,23 @@ impl App {
     /// The video system file A was saved under, by the name its container block gives it (`CamSet::video_system`):
     /// what decides which of a setting's `video_system_values` are offered. None when no file is open, the block does
     /// not say where the video system is, or names none for the value the file holds: every value is offered then.
+    #[cfg(test)]
     pub(crate) fn file_system(&self) -> Option<String> {
         self.doc.as_ref()?.edited.video_system()?.1
     }
 
-    /// The video system that decides what `s` offers in set `section` of file A (`file_system`): in the live settings
-    /// only. The camera's own files hold either system's values in their memory sets, so there nothing is held back,
-    /// flagged or warned about on that ground.
+    /// The video system that decides what `s` offers in set `section` of file `src` (`system_in_src`): in the live
+    /// settings only.
+    pub(crate) fn system_in_src(&self, src: Src, section: usize) -> Option<String> {
+        if section == 0 {
+            self.set_for(src)?.video_system()?.1
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn system_in(&self, section: usize) -> Option<String> {
-        if section == 0 { self.file_system() } else { None }
+        self.system_in_src(Src::A, section)
     }
 
     /// Why `v` is not offered for `s` in set `section` of file A because of its video system, in plain words: the value
@@ -102,7 +110,7 @@ impl App {
 
     /// The hover text of a setting's "Applies in": where the shooting modes come from (`text.modes_source`).
     pub(crate) fn modes_hover(&self) -> String {
-        match self.schema.camera.text.modes_source.as_deref().filter(|s| !s.is_empty() && self.prefs.expert) {
+        match self.schema.camera.text.modes_source.as_deref().filter(|s| !s.is_empty() && self.expert_tech_details()) {
             Some(src) => format!("From {src}: the shooting modes in which this menu item appears"),
             None => "The shooting modes in which this item appears in the camera's menu".into(),
         }
@@ -148,7 +156,7 @@ impl App {
     /// own description from the definition.
     pub(crate) fn help_hover(&self, from_file: bool, src: &str) -> String {
         let definition = self.schema.origin.path().and_then(|p| p.file_name()).map(|n| format!(" {}", n.to_string_lossy())).unwrap_or_default();
-        match (from_file, self.prefs.expert) {
+        match (from_file, self.expert_tech_details()) {
             (true, true) => format!("From the camera's own help ({src})"),
             (true, false) => "From the camera's own help".into(),
             (false, true) => format!("Camset's own description, from the definition{definition} (not the camera's own help)"),
@@ -188,7 +196,7 @@ impl App {
         if s.text.is_some() || s.range.is_some() || s.values.is_empty() || s.label_for(v).is_some() {
             return None;
         }
-        if !self.prefs.expert {
+        if !self.expert_tech_details() {
             return Some(format!("The camera holds {v} here, a value Camset has no name for yet."));
         }
         let mut why = format!("The camera stores {v} here. This camera's definition has no name for that value: no choice on the camera wrote it when the setting was mapped (the camera's list may not offer it), so the editor shows the number.");
@@ -204,6 +212,64 @@ impl App {
         }
     }
 
+    /// Compact shared-settings pill (`copy_badge`) + expandable `ⓘ` full explanation + inline
+    /// `Different Set for Still/Mv` toggle (`share_switch_of`) when a camera switch controls this family.
+    pub(crate) fn copy_badge_ui(&self, ui: &mut egui::Ui, linked: &[Setting], editable: bool, actions: &mut Vec<Action>) {
+        let Some(badge) = linked.iter().find_map(|l| self.copy_badge(l, self.target)) else {
+            return;
+        };
+        let sw = linked.iter().find_map(|l| self.share_switch_of(l, self.target));
+        if badge.kind == CopyBadgeKind::OutOfStep {
+            ui.add(egui::Label::new(RichText::new(&badge.full).small().color(tone::bad(ui.visuals()))).wrap())
+                .on_hover_text(&badge.hover);
+            ui.add_space(4.0);
+            return;
+        }
+        let s = &linked[0];
+        let info_id = egui::Id::new(("copy_info", s.key.as_str(), self.target));
+        let mut show_full = ui.data(|d| d.get_temp::<bool>(info_id)).unwrap_or(false);
+        let v = ui.visuals().clone();
+        let chip_color = match badge.kind {
+            CopyBadgeKind::Shared | CopyBadgeKind::SplitOnCamera => tone::note(&v),
+            _ => tone::weak(&v),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            egui::Frame::new()
+                .fill(tone::raised(&v))
+                .stroke(egui::Stroke::new(1.0_f32, chip_color.gamma_multiply(0.4)))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(&badge.short).small().color(chip_color))
+                        .on_hover_text(format!("{}\n\n{}", badge.full, badge.hover));
+                });
+            if ui.small_button(if show_full { "ⓘ Hide" } else { "ⓘ" })
+                .on_hover_text(format!("{}\n\nClick to show/hide full details", badge.full))
+                .clicked()
+            {
+                show_full = !show_full;
+                ui.data_mut(|d| d.insert_temp(info_id, show_full));
+            }
+            if let Some(ref sw) = sw {
+                let mut separate = sw.separate;
+                let tip = format!("{}: {} (click to set {})", sw.name, sw.now_label, sw.next_label);
+                let cb = ui.add_enabled(editable && sw.editable, egui::Checkbox::new(&mut separate, "Separate per mode"))
+                    .on_hover_text(&tip)
+                    .on_disabled_hover_text(format!("{}: view only outside Expert mode", sw.name));
+                if cb.changed() {
+                    let next = if separate { sw.separate_val } else { sw.shared_val };
+                    actions.push(Action::Set(self.target, sw.slot, next));
+                }
+            }
+        });
+        if show_full {
+            ui.add(egui::Label::new(RichText::new(&badge.full).small().color(tone::note(ui.visuals()))).wrap())
+                .on_hover_text(&badge.hover);
+        }
+        ui.add_space(4.0);
+    }
+
     /// A one-line editor for a setting (dropdown, number box or plain value).
     pub(crate) fn compact_editor(&self, ui: &mut egui::Ui, s: &Setting, editable: bool, actions: &mut Vec<Action>) {
         self.compact_editor_in(ui, self.target, s, editable, actions);
@@ -212,6 +278,10 @@ impl App {
     /// A one-line editor for a setting in the set `target` (`compact_editor`), as the My Menu page edits the live
     /// settings whatever set is being edited.
     pub(crate) fn compact_editor_in(&self, ui: &mut egui::Ui, target: usize, s: &Setting, editable: bool, actions: &mut Vec<Action>) {
+        self.compact_editor_width(ui, target, s, editable, 220.0, actions);
+    }
+
+    fn compact_editor_width(&self, ui: &mut egui::Ui, target: usize, s: &Setting, editable: bool, combo_width: f32, actions: &mut Vec<Action>) {
         let Some(doc) = &self.doc else { ui.label(""); return };
         let cur = doc.value(target, s.slot());
         // a setting no menu writes is view only outside Expert mode (`locked_why`): why, on hover; and one the camera
@@ -221,12 +291,25 @@ impl App {
         let can_edit = editable && s.scalar && cur.is_some() && self.shape_ok_in(s, target) && locked.is_none();
         let mut chosen = cur;
         let r = ui.add_enabled_ui(can_edit, |ui| {
-            if let (Some((lo, hi)), Some(mut v)) = (s.range, cur) {
+            if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
                 let step = s.step.unwrap_or(1).max(1);
-                named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                if combo_width < 180.0 {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new("−").small()), &format!("{}: one step down", s.name)).clicked() {
+                            v = v.saturating_sub(step);
+                        }
+                        named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                        if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new("+").small()), &format!("{}: one step up", s.name)).clicked() {
+                            v = v.saturating_add(step);
+                        }
+                    });
+                } else {
+                    named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                }
                 chosen = Some(snap_to_step(v, lo, hi, step));
             } else if s.values.len() >= 2 {
-                let r = egui::ComboBox::from_id_salt(("main", s.key.as_str(), target)).width(220.0)
+                let r = egui::ComboBox::from_id_salt(("main", s.key.as_str(), target, combo_width as u32)).width(combo_width)
                     .selected_text(Self::describe(s, cur))
                     .show_ui(ui, |ui| {
                         for (v, label) in self.offered_values(s, target) {
@@ -332,7 +415,7 @@ impl App {
                                                 let mut chosen = cur;
                                                 let spoken = format!("{} {name}", col_title(i));
                                                 let cell = ui.add_enabled_ui(can_edit, |ui| {
-                                                    if let (Some((lo, hi)), Some(mut v)) = (s.range, cur) {
+                                                    if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
                                                         let step = s.step.unwrap_or(1).max(1);
                                                         named(ui.add(egui::DragValue::new(&mut v).range(lo..=hi).speed(0.2 * step as f64)), &spoken);
                                                         chosen = Some(snap_to_step(v, lo, hi, step));
@@ -352,7 +435,7 @@ impl App {
                                                 if changed {
                                                     ui.painter().rect_stroke(r, radius, egui::Stroke::new(1.5_f32, tone::edit(ui.visuals())), egui::StrokeKind::Outside);
                                                 }
-                                                let hover = if self.prefs.expert { format!("{} {name}: record 0x{:04x}[{i}]", col_title(i), s.id) } else { format!("{} {name}", col_title(i)) };
+                                                let hover = if self.expert_tech_details() { format!("{} {name}: record 0x{:04x}[{i}]", col_title(i), s.id) } else { format!("{} {name}", col_title(i)) };
                                                 let hover = match self.unnamed_why(s, cur) { Some(w) => format!("{hover}\n\n{w}"), None => hover };
                                                 let hover = match &locked { Some((w, _)) => format!("{hover}\n\n{w}"), None => hover };
                                                 let hover = match &note { Some((w, _)) => format!("{hover}\n\n{w}"), None => hover };
@@ -373,6 +456,402 @@ impl App {
             });
     }
 
+    /// Right-pane hybrid inspector for drillable family rows (`Picture Profile`, `Creative Look`, ...):
+    /// top scroll region holds the compact active-value pill grid + status notices; bottom region holds
+    /// a sticky `Parameters: [option] [Expand ⤢] [Compare all]` bar above an independently scrollable inline
+    /// parameter editor so parameters can be adjusted without losing place in the resting group list.
+    pub(crate) fn hybrid_detail_panel(
+        &self,
+        ui: &mut egui::Ui,
+        tab: &str,
+        group: &str,
+        linked: &[Setting],
+        group_rows: &[Vec<Setting>],
+        editable: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let s = &linked[0];
+        let drill = self.drill_pages(s);
+        let Some(doc) = &self.doc else {
+            egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                self.detail_panel(ui, tab, group, linked, editable, actions);
+            });
+            return;
+        };
+        if drill.is_empty() {
+            egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                self.detail_panel(ui, tab, group, linked, editable, actions);
+            });
+            return;
+        }
+        let cur = doc.value(self.target, s.slot());
+        let orig = doc.original_value(self.target, s.slot());
+        let changed = cur != orig;
+        let foreign = self.foreign_model(&doc.edited);
+        let locked = linked.iter().find_map(|l| self.locked_why(l, self.target));
+        let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
+
+        let avail = ui.available_height();
+        let min_h = 80.0_f32.min((avail * 0.35).max(40.0));
+        let max_h = (avail - 100.0).max(min_h);
+        let def_h = (avail * 0.38).clamp(min_h, max_h.min(260.0).max(min_h));
+        let mut chosen = cur;
+        egui::TopBottomPanel::top("detail_split_top")
+            .resizable(true)
+            .default_height(def_h)
+            .min_height(min_h)
+            .max_height(max_h)
+            .frame(egui::Frame::NONE)
+            .show_inside(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(("detail_top", s.key.as_str()))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
+                        ui.heading(self.full_name(s));
+                        if !s.help.is_empty() {
+                            ui.label(RichText::new(&s.help).small()).on_hover_text(self.help_hover(s.help_from_file, &self.schema.help_src));
+                        }
+                        if self.expert_tech_details() && !s.note.is_empty() {
+                            ui.label(RichText::new(&s.note).small().color(tone::weak(ui.visuals())));
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if !s.modes.is_empty() {
+                                ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());
+                            }
+                            if let Some(words) = self.grey_in_words(s) {
+                                ui.label(RichText::new(words).small().color(tone::note(ui.visuals())));
+                            }
+                            if s.in_sets {
+                                ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(self.memories_hover());
+                            }
+                        });
+                        if let Some(model) = &foreign {
+                            ui.label(RichText::new(self.foreign_words(model)).color(tone::bad(ui.visuals())));
+                        } else if !editable {
+                            ui.add(egui::Label::new(RichText::new(self.view_only_why(false)).color(tone::bad(ui.visuals()))).wrap());
+                        }
+                        if let Some((why, hover)) = &locked {
+                            ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
+                        }
+                        self.copy_badge_ui(ui, linked, editable, actions);
+                        if let Some((r, sec, rec, bv)) = self.inactive_when_holds(s, self.target) {
+                            ui.label(RichText::new(format!(
+                                "Greyed out on the camera while {} = {}.",
+                                r.name, Self::describe_record(&self.schema, rec, bv)
+                            )).small().color(tone::note(ui.visuals())));
+                            if editable && ui.small_button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
+                                actions.push(Action::Set(sec, (rec, None), r.unlock));
+                            }
+                        }
+                        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.activate.is_some() || l.muted.is_some()) {
+                            ui.label(RichText::new(&line.text).small().color(tone::note(ui.visuals())));
+                            if let Some((sec, record, unlock, name, label)) = &line.activate {
+                                if editable && ui.small_button(format!("Activate (set {name} to {label})")).clicked() {
+                                    actions.push(Action::Set(*sec, (*record, None), *unlock));
+                                }
+                            }
+                        }
+                        self.not_offered_ui(ui, s);
+                        self.unnamed_line(ui, s, cur);
+                        ui.add_space(4.0);
+                        // Compact active-value pill grid
+                        let sys = self.system_in(self.target);
+                        let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
+                        ui.horizontal_wrapped(|ui| {
+                            for &(v, ref label) in &s.values {
+                                if !shown(v) { continue; }
+                                let never = s.never_offered(v);
+                                let seen = s.established(v) && never.is_none();
+                                let refused = s.refused.contains(&v);
+                                let dp = drill.iter().find(|d| d.option == *label);
+                                let base = match dp {
+                                    Some(d) if d.edited > 0 => format!("{label} ·{}", d.edited),
+                                    _ => label.clone(),
+                                };
+                                let shown_lbl = if self.show_raw { format!("{base} [{v}]") } else { base };
+                                let mut text = RichText::new(shown_lbl);
+                                if Some(v) == cur {
+                                    text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
+                                } else if refused {
+                                    text = text.color(tone::caution(ui.visuals()));
+                                } else if !seen {
+                                    text = text.color(tone::weak(ui.visuals())).italics();
+                                }
+                                if foreign.is_some() { text = text.weak(); }
+                                let mut hover = s.option_help(v)
+                                    .map(|h| format!("{h}\n\n{}", self.help_hover(s.option_help_from_file.contains(&v), &self.schema.help_src)))
+                                    .unwrap_or_default();
+                                if !seen {
+                                    let unseen = match never {
+                                        Some(n) => format!("The camera's menus never offer this value: {}", n.why),
+                                        None => UNPROVED_HOVER.to_string(),
+                                    };
+                                    hover = if hover.is_empty() { unseen } else { format!("{hover}\n\n{unseen}") };
+                                }
+                                if refused {
+                                    hover = if hover.is_empty() { REFUSED_HOVER.to_string() } else { format!("{hover}\n\n{REFUSED_HOVER}") };
+                                }
+                                if let Some(d) = dp {
+                                    let hint = format!("Click to set active to {label}; edit its {} parameters below", d.count);
+                                    hover = if hover.is_empty() { hint } else { format!("{hover}\n\n{hint}") };
+                                }
+                                if ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover).clicked() {
+                                    chosen = Some(v);
+                                    if dp.is_some() {
+                                        self.inspect_opt.borrow_mut().insert(s.key.clone(), label.clone());
+                                    }
+                                }
+                            }
+                        });
+                        if changed {
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(format!("Original: {}", Self::describe(s, orig))).small().color(tone::weak(ui.visuals())));
+                                ui.add_enabled_ui(editable, |ui| {
+                                    if ui.small_button("Revert")
+                                        .on_hover_text(format!("Revert to {}", Self::describe(s, orig)))
+                                        .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
+                                        .clicked()
+                                    {
+                                        actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                                    }
+                                });
+                            });
+                        }
+                        if let Some((words, fix)) = self.put_back_choice(linked, self.target) {
+                            let hover = Self::put_back_hover(&words);
+                            ui.add_enabled_ui(editable, |ui| {
+                                if ui.small_button(words).on_hover_text(hover).clicked() {
+                                    actions.extend(fix);
+                                }
+                            });
+                        }
+                        ui.add_space(4.0);
+                    });
+            });
+        if chosen != cur {
+            if let Some(v) = chosen {
+                actions.push(Action::Set(self.target, s.slot(), v));
+            }
+        }
+
+        let mut inspected_opt = self.inspect_opt.borrow().get(&s.key).cloned()
+            .filter(|opt| drill.iter().any(|d| d.option == *opt))
+            .or_else(|| cur.and_then(|v| s.label_for(v)).filter(|lbl| drill.iter().any(|d| d.option == *lbl)).map(str::to_string))
+            .unwrap_or_else(|| drill[0].option.clone());
+        let fam_title = drill[0].family_title.clone();
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show_inside(ui, |ui| {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Parameters:").strong());
+                    let mut picked_opt = inspected_opt.clone();
+                    egui::ComboBox::from_id_salt(("inline_drill_opt", s.key.as_str(), self.target))
+                        .width(120.0)
+                        .selected_text(inspected_opt.as_str())
+                        .show_ui(ui, |ui| {
+                            for d in &drill {
+                                let lbl = if d.edited > 0 {
+                                    format!("{} ({} edited)", d.option, d.edited)
+                                } else {
+                                    d.option.clone()
+                                };
+                                ui.selectable_value(&mut picked_opt, d.option.clone(), lbl);
+                            }
+                        });
+                    if picked_opt != inspected_opt {
+                        inspected_opt = picked_opt.clone();
+                        self.inspect_opt.borrow_mut().insert(s.key.clone(), picked_opt);
+                    }
+                    if ui.small_button("Expand ⤢").on_hover_text("Open all parameters in the main list with full help text").clicked() {
+                        *self.open_drill.borrow_mut() = Some((s.key.clone(), s.name.clone(), inspected_opt.clone()));
+                    }
+                    if ui.small_button("Compare all").on_hover_text(format!("Compare all columns side by side in {fam_title}")).clicked() {
+                        *self.open_table.borrow_mut() = Some(fam_title);
+                    }
+                });
+                ui.add_space(4.0);
+
+                let sub_rows = self.option_page_rows(group_rows, s, &inspected_opt);
+                let sub_lines = self.option_page_lines(&sub_rows);
+                egui::ScrollArea::vertical()
+                    .id_salt(("detail_params", s.key.as_str(), inspected_opt.as_str()))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if sub_rows.is_empty() {
+                            ui.label(RichText::new("No parameters stored for this option.").small().color(tone::weak(ui.visuals())));
+                        } else {
+                            self.inline_param_lines(ui, doc, &s.key, &inspected_opt, &sub_rows, &sub_lines, editable, actions);
+                        }
+                        if self.expert_tech_details() || self.expert_record_pages() || self.show_raw {
+                            ui.add_space(8.0);
+                            ui.separator();
+                            let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
+                            if self.expert_tech_details() {
+                                ui.label(RichText::new(format!(
+                                    "{} {} ({})",
+                                    if linked.len() > 1 { "Records" } else { "Record" },
+                                    ids.join(", "),
+                                    s.area
+                                )).small().color(tone::weak(ui.visuals())));
+                            }
+                            if self.expert_record_pages() && ui.small_button("Show in record map").on_hover_text("The record and its neighbours in file order").clicked() {
+                                actions.push(Action::ShowInMap(s.id));
+                            }
+                            if self.show_raw {
+                                ui.label(RichText::new(format!("raw value: {}", cur.map(|v| v.to_string()).unwrap_or_default())).small().monospace().color(tone::weak(ui.visuals())));
+                            }
+                        }
+                    });
+            });
+    }
+
+    fn inline_param_row(
+        &self,
+        ui: &mut egui::Ui,
+        doc: &Doc,
+        row: &[Setting],
+        label_w: f32,
+        editable: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let p = &row[0];
+        let edited = row.iter().any(|l| self.changed(l));
+        let cur_val = doc.value(self.target, p.slot());
+        let orig_val = doc.original_value(self.target, p.slot());
+        let mut lbl = RichText::new(self.setting_title(p));
+        if edited {
+            lbl = lbl.strong().color(tone::edit(ui.visuals()));
+        }
+        let mut hover_parts: Vec<String> = vec![p.name.clone()];
+        if !p.help.is_empty() {
+            hover_parts.push(p.help.clone());
+        }
+        if edited {
+            hover_parts.push(format!("Original: {}", Self::describe(p, orig_val)));
+        }
+        if let Some((why, _)) = self.locked_why(p, self.target) {
+            hover_parts.push(why);
+        }
+        ui.allocate_ui_with_layout(
+            egui::vec2(label_w, ui.spacing().interact_size.y),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_width(label_w);
+                ui.add(egui::Label::new(lbl).wrap()).on_hover_text(hover_parts.join("\n\n"));
+            },
+        );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            self.compact_editor_width(ui, self.target, p, editable, 120.0, actions);
+            let _ = cur_val;
+            if edited {
+                ui.add_enabled_ui(editable, |ui| {
+                    if ui.small_button("↺")
+                        .on_hover_text(format!("Revert to {}", Self::describe(p, orig_val)))
+                        .on_disabled_hover_text("View only: this file cannot be edited.")
+                        .clicked()
+                    {
+                        actions.extend(self.revert_actions(row, self.target));
+                    }
+                });
+            }
+        });
+    }
+
+    fn inline_param_lines(
+        &self,
+        ui: &mut egui::Ui,
+        doc: &Doc,
+        owner_key: &str,
+        option: &str,
+        sub_rows: &[Vec<Setting>],
+        sub_lines: &[Line],
+        editable: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let mut grid_seq = 0usize;
+        let flush_grid = |ui: &mut egui::Ui, rows_buf: &mut Vec<usize>, seq: &mut usize, actions: &mut Vec<Action>| {
+            if rows_buf.is_empty() {
+                return;
+            }
+            let has_choice = rows_buf.iter().any(|&idx| {
+                let p = &sub_rows[idx][0];
+                self.edit_range(p).is_none() && p.values.len() >= 2
+            });
+            let has_edited = rows_buf.iter().any(|&idx| sub_rows[idx].iter().any(|l| self.changed(l)));
+            let ctrl_w = (if has_choice { 132.0 } else { 104.0 }) + if has_edited { 28.0 } else { 0.0 };
+            let label_w = (ui.available_width() - ctrl_w - 14.0).max(110.0);
+            let id = ("inline_grid", owner_key, option, *seq);
+            *seq += 1;
+            egui::Grid::new(id).num_columns(2).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
+                for &idx in rows_buf.iter() {
+                    self.inline_param_row(ui, doc, &sub_rows[idx], label_w, editable, actions);
+                    ui.end_row();
+                }
+            });
+            rows_buf.clear();
+        };
+
+        let mut i = 0usize;
+        let mut flat_buf: Vec<usize> = Vec::new();
+        while i < sub_lines.len() {
+            match &sub_lines[i] {
+                Line::Row { index, depth: 0 } => {
+                    flat_buf.push(*index);
+                    i += 1;
+                }
+                Line::Heading { label, depth: 0, .. } => {
+                    flush_grid(ui, &mut flat_buf, &mut grid_seq, actions);
+                    let mut end = i + 1;
+                    while end < sub_lines.len() {
+                        match &sub_lines[end] {
+                            Line::Heading { depth: 0, .. } | Line::Row { depth: 0, .. } | Line::Screen { depth: 0, .. } | Line::More | Line::Mode(_) => break,
+                            _ => end += 1,
+                        }
+                    }
+                    let slice = &sub_lines[(i + 1)..end];
+                    let total = slice.iter().filter(|l| matches!(l, Line::Row { .. })).count();
+                    let edited_cnt = slice.iter().filter(|l| matches!(l, Line::Row { index, .. } if sub_rows[*index].iter().any(|x| self.changed(x)))).count();
+                    if total > 0 {
+                        let head_text = if edited_cnt > 0 {
+                            RichText::new(format!("{label} ({edited_cnt} edited)")).strong().color(tone::edit(ui.visuals()))
+                        } else {
+                            RichText::new(format!("{label} ({total})")).strong()
+                        };
+                        egui::CollapsingHeader::new(head_text)
+                            .id_salt(("inline_head", owner_key, option, label.as_str(), i))
+                            .default_open(edited_cnt > 0)
+                            .show(ui, |ui| {
+                                let mut sub_buf: Vec<usize> = Vec::new();
+                                for l in slice {
+                                    match l {
+                                        Line::Heading { label: sub_lbl, .. } => {
+                                            flush_grid(ui, &mut sub_buf, &mut grid_seq, actions);
+                                            ui.label(RichText::new(sub_lbl).small().strong().color(tone::weak(ui.visuals())));
+                                        }
+                                        Line::Row { index, .. } => sub_buf.push(*index),
+                                        _ => {}
+                                    }
+                                }
+                                flush_grid(ui, &mut sub_buf, &mut grid_seq, actions);
+                            });
+                    }
+                    i = end;
+                }
+                Line::Row { index, .. } => {
+                    flat_buf.push(*index);
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        }
+        flush_grid(ui, &mut flat_buf, &mut grid_seq, actions);
+    }
+
     /// The selected setting: where it is, its options (listed like the camera's picker),
     /// and the original / compare values. `linked` holds every record that stores this
     /// setting; the first one drives the display and the others follow it.
@@ -385,7 +864,7 @@ impl App {
             ui.label(RichText::new(&s.help)).on_hover_text(self.help_hover(s.help_from_file, &self.schema.help_src));
         }
         // the note is the mapping team's words: Expert mode only
-        if self.prefs.expert && !s.note.is_empty() {
+        if self.expert_tech_details() && !s.note.is_empty() {
             ui.label(RichText::new(&s.note).small().color(tone::weak(ui.visuals())));
         }
         ui.horizontal_wrapped(|ui| {
@@ -398,16 +877,16 @@ impl App {
             }
             if s.in_sets {
                 ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(self.memories_hover());
-            } else if self.prefs.expert && s.area == "global" {
+            } else if self.expert_tech_details() && s.area == "global" {
                 ui.label(RichText::new("Live settings only").small().color(tone::weak(ui.visuals()))).on_hover_text("The memories don't keep it");
             }
-            if self.prefs.expert {
+            if self.expert_tech_details() {
                 ui.label(RichText::new(format!("record 0x{:04x}", s.id)).small().color(tone::weak(ui.visuals())));
             }
-            if self.prefs.expert && s.disputed {
+            if self.expert_tech_details() && s.disputed {
                 ui.label(RichText::new(DISPUTED).small().color(tone::caution(ui.visuals())))
                     .on_hover_text("The proofs of this setting disagree: what the editor shows is not counted as proved");
-            } else if self.prefs.expert && self.prefs.show_proof {
+            } else if self.shows_proof() {
                 match (&s.proved, s.unproved_in(self.target)) {
                     (_, Some(u)) => {
                         ui.label(RichText::new(s.proof_badge_in(self.target).0).small().color(tone::note(ui.visuals()))).on_hover_text(&u.why);
@@ -489,12 +968,8 @@ impl App {
             ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
             ui.add_space(4.0);
         }
-        // a value the camera keeps in more than one record: what changing it changes, or that the file is out of step
-        // there (`copy_note`), before anything is changed
-        if let Some((note, hover)) = linked.iter().find_map(|l| self.copy_note(l, self.target)) {
-            ui.add(egui::Label::new(RichText::new(note).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
-            ui.add_space(4.0);
-        }
+        // a value the camera keeps in more than one record: compact badge + inline switch, full note on hover / ⓘ
+        self.copy_badge_ui(ui, linked, editable, actions);
         self.unnamed_line(ui, s, cur);
 
         if let Some(rule) = &s.text {
@@ -531,7 +1006,7 @@ impl App {
                 ui.label(RichText::new("Original").color(tone::weak(ui.visuals())));
                 ui.label(&orig_text);
                 ui.end_row();
-                if let Some(c) = self.compare.as_ref().and_then(|(_, c)| c.sections.get(self.target)?.get(s.id)?.text()) {
+                if let Some(c) = self.compare.as_ref().and_then(|d| d.edited.sections.get(self.target)?.get(s.id)?.text()) {
                     ui.label(RichText::new("Compare file").color(tone::weak(ui.visuals())));
                     ui.label(RichText::new(c).color(Src::B.tone(ui.visuals())));
                     ui.end_row();
@@ -544,17 +1019,17 @@ impl App {
         } else {
             let mut chosen = cur;
             let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
-            if let (Some((lo, hi)), Some(mut v)) = (s.range, cur) {
+            if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
                 // numeric setting with a known range: only values the camera can produce
                 let step = s.step.unwrap_or(1).max(1);
                 ui.add_enabled_ui(can_edit, |ui| {
                     ui.horizontal(|ui| {
-                        if named(ui.add_enabled(v - step >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
-                            v -= step;
+                        if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
+                            v = v.saturating_sub(step);
                         }
                         named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
-                        if named(ui.add_enabled(v + step <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
-                            v += step;
+                        if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
+                            v = v.saturating_add(step);
                         }
                     });
                 });
@@ -562,7 +1037,7 @@ impl App {
                 chosen = Some(snap_to_step(v, lo, hi, step));
             } else if s.values.len() >= 2 {
                 let hidden = s.hidden_unproved(self.allow_unobserved);
-                if hidden > 0 && self.prefs.expert {
+                if hidden > 0 && self.expert_tech_details() {
                     ui.label(RichText::new(hidden_words(hidden)).small().color(tone::weak(ui.visuals())));
                 }
                 if let Some((v, _)) = self.option_choice_ui(ui, self.target, s, (cur, orig), can_edit, foreign.is_some()) {
@@ -602,7 +1077,7 @@ impl App {
         }
 
         ui.add_space(12.0);
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
             ui.label(RichText::new(format!(
                 "{} {} ({}){}",
@@ -611,9 +1086,9 @@ impl App {
                 s.area,
                 if linked.len() > 1 { " · changing this updates all linked records together" } else { "" },
             )).small().color(tone::weak(ui.visuals())));
-            if ui.small_button("Show in record map").on_hover_text("The record and its neighbours in file order").clicked() {
-                actions.push(Action::ShowInMap(s.id));
-            }
+        }
+        if self.expert_record_pages() && ui.small_button("Show in record map").on_hover_text("The record and its neighbours in file order").clicked() {
+            actions.push(Action::ShowInMap(s.id));
         }
         if let Some(v) = cur {
             if let Some(reason) = s.acceptance(v) {
@@ -627,7 +1102,14 @@ impl App {
             }
         }
         if self.show_raw {
-            ui.label(RichText::new(format!("raw value: {}", cur.map(|v| v.to_string()).unwrap_or_default())).small().monospace().color(tone::weak(ui.visuals())));
+            if s.text.is_some() {
+                let bytes = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id))
+                    .map(|r| r.value.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "))
+                    .unwrap_or_default();
+                ui.label(RichText::new(format!("raw bytes: {bytes}")).small().monospace().color(tone::weak(ui.visuals())));
+            } else {
+                ui.label(RichText::new(format!("raw value: {}", cur.map(|v| v.to_string()).unwrap_or_default())).small().monospace().color(tone::weak(ui.visuals())));
+            }
         }
     }
 
@@ -643,11 +1125,17 @@ impl App {
         let changed = cur != orig;
         let mut pick: Option<(i64, bool)> = None;
         // the options that open a choice of their own on the camera (`menu_rows::sub_choices`), marked "›"
-        let beside = self.beside(s);
+        // (when in camera layout, family sub-choices drill down via `drill_pages` just like page-based families)
+        let drill = if self.mode == Mode::Edit && self.camera_layout() { self.drill_pages(s) } else { Vec::new() };
+        let beside: Vec<(Setting, String)> = if self.camera_layout() {
+            self.beside(s).into_iter().filter(|(x, _)| !self.is_family(x)).collect()
+        } else {
+            self.beside(s)
+        };
         let opens = |label: &str| -> Vec<&str> { beside.iter().filter(|(_, o)| o == label).map(|(x, _)| x.name.as_str()).collect() };
         // the options that open a whole page of rows (`menu_rows::pages`), marked "›" too, with a link to the page when
-        // chosen or under the pointer (in Edit: Compare's picker only picks)
-        let pages = if self.mode == Mode::Edit { self.option_pages(s) } else { Vec::new() };
+        // chosen or under the pointer (non-family pages in Edit; family pages use `drill_pages`)
+        let pages = if self.mode == Mode::Edit && drill.is_empty() { self.option_pages(s) } else { Vec::new() };
         // one option: its label (and code), how it was seen, its help on hover, "original" beside it; true on a click
         let option_line = |ui: &mut egui::Ui, v: i64, label: &str| -> bool {
             // a value the menus never offer is listed only while the file holds it, and says why
@@ -655,6 +1143,7 @@ impl App {
             let seen = s.established(v) && never.is_none();
             let refused = s.refused.contains(&v);
             let subs = opens(label);
+            let dp = drill.iter().find(|d| d.option == label);
             let page = menu_rows::page_for(&pages, label);
             let shown = if subs.is_empty() && page.is_none() { label.to_string() } else { format!("{label}  ›") };
             let mut text = RichText::new(if self.show_raw { format!("{shown}  [{v}]") } else { shown });
@@ -685,15 +1174,40 @@ impl App {
                 (false, true) => format!("Has a choice of its own: {}", subs.join(", ")),
                 (false, false) => format!("{hover}\n\nHas a choice of its own: {}", subs.join(", ")),
             };
-            let hover = match page.filter(|_| Some(v) != cur) {
-                Some(p) => format!("{}Opens a page of {} settings on the camera (Right on it).", if hover.is_empty() { String::new() } else { format!("{hover}\n\n") }, p.count),
-                None => hover,
+            let hover = match dp {
+                Some(d) => format!("{}Click option to select it; click › to edit {} parameters ({} settings) without changing the active selection.",
+                    if hover.is_empty() { String::new() } else { format!("{hover}\n\n") }, d.option, d.count),
+                None => match page.filter(|_| Some(v) != cur) {
+                    Some(p) => format!("{}Opens a page of {} settings on the camera (Right on it).", if hover.is_empty() { String::new() } else { format!("{hover}\n\n") }, p.count),
+                    None => hover,
+                },
             };
-            let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover);
-            if changed && Some(v) == orig {
-                ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
+            let (resp, drill_clicked) = if let Some(d) = dp {
+                let mut clicked = false;
+                let r = ui.horizontal(|ui| {
+                    let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(&hover);
+                    if changed && Some(v) == orig {
+                        ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
+                    }
+                    let btn_lbl = if d.edited > 0 { format!("› ({})", d.edited) } else { "›".to_string() };
+                    let tip = format!("Edit {} parameters ({} settings) without changing the active selection", d.option, d.count);
+                    if ui.small_button(btn_lbl).on_hover_text(tip).clicked() {
+                        clicked = true;
+                    }
+                    resp
+                }).inner;
+                (r, clicked)
+            } else {
+                let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover);
+                if changed && Some(v) == orig {
+                    ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
+                }
+                (resp, false)
+            };
+            if drill_clicked {
+                *self.open_drill.borrow_mut() = Some((s.key.clone(), s.name.clone(), label.to_string()));
             }
-            // the link to the page the option opens: under it while it is chosen or under the pointer
+            // the link to the page the option opens: under it while it is chosen or under the pointer (non-family pages)
             if let Some(p) = page {
                 let id = ui.id().with(("page_link", &s.key, v));
                 let was = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
@@ -761,6 +1275,20 @@ impl App {
                 }
             }
         }
+        if !drill.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if let Some(d) = cur.and_then(|v| s.label_for(v)).and_then(|cur_lbl| drill.iter().find(|d| d.option == cur_lbl)) {
+                    let words = format!("Edit {} parameters ›", d.option);
+                    if ui.small_button(words).on_hover_text(format!("Open {} ({} settings)", d.option, d.count)).clicked() {
+                        *self.open_drill.borrow_mut() = Some((s.key.clone(), s.name.clone(), d.option.clone()));
+                    }
+                }
+                if ui.small_button("Compare all in table").on_hover_text(format!("Compare all columns side by side in {}", drill[0].family_title)).clicked() {
+                    *self.open_table.borrow_mut() = Some(drill[0].family_title.clone());
+                }
+            });
+        }
         pick
     }
 
@@ -797,7 +1325,11 @@ impl App {
     /// to. From the definition's `under_option` places; nothing when it has none for this setting, nor for an option
     /// whose choices the option tree shows already.
     fn sub_choice_ui(&self, ui: &mut egui::Ui, s: &Setting, cur: Option<i64>, editable: bool, actions: &mut Vec<Action>) {
-        let subs = self.beside(s);
+        let mut subs = self.beside(s);
+        if self.camera_layout() {
+            // Family sub-choices use the unified drill-down sub-page in camera layout instead of stacked inline boxes.
+            subs.retain(|(x, _)| !self.is_family(x));
+        }
         if subs.is_empty() {
             return;
         }
@@ -806,7 +1338,7 @@ impl App {
         let mut options: Vec<&str> = subs.iter().map(|(_, o)| o.as_str()).collect();
         options.dedup();
         ui.add_space(6.0);
-        if self.prefs.expert {
+        if self.expert_tech_details() {
             ui.label(RichText::new(format!("These options have a choice of their own on the camera: {}", options.join(", "))).small().color(tone::weak(ui.visuals())));
         }
         let now = cur.and_then(|v| s.label_for(v));
@@ -1045,11 +1577,9 @@ mod family_tests {
     use super::*;
     use crate::test_support::sample_app;
 
-    /// A family's settings placed beside an option of a camera row (a Creative Look's parameters, on the Creative
-    /// Look row of Color/Tone) are rows of the group that row is in, as on the camera, and no line of their own
-    /// there: the row offers the chosen look's parameters beside it, in the window and on the page. The family's
-    /// table, which lists them side by side, is the flat list's and Expert mode's (`family_table`): as on the
-    /// camera it would list every one of them a second time.
+    /// A family's settings (both page-based profiles and sub-choice looks) stay inside their hosting group
+    /// in camera layout, drilling down cleanly from their picker row via `drill_pages`, `option_page_rows`,
+    /// and `option_page_lines`; standalone `family: true` sidebar tables appear only in the flat list.
     #[test]
     fn a_family_table_keeps_the_settings_beside_an_option() {
         let (mut app, dir, user) = sample_app("family_beside", None);
@@ -1059,18 +1589,18 @@ mod family_tests {
         assert!(params.len() >= 100, "{} look parameters placed beside a look", params.len());
         let tab = params[0].tab.clone();
         let home = menu_rows::camera_group(&params[0]).to_string();          // the group of the row that offers them
-        for (flat, expert) in [(false, false), (false, true), (true, false)] {
+        for (flat, expert) in [(false, false), (false, true), (true, false), (true, true)] {
             (app.prefs.flat_list, app.prefs.expert) = (flat, expert);
             let groups = app.tab_groups(&tab);
             let table = groups.iter().find(|(n, is_fam, _)| *is_fam && *n == fam.title);
-            assert_eq!(table.is_some(), app.family_table(), "the table is the flat list's and Expert mode's (flat list {flat}, Expert {expert})");
+            assert_eq!(table.is_some(), app.family_table(), "the table is the flat list's alone (flat list {flat}, Expert {expert})");
+            assert_eq!(app.family_table(), flat);
             if let Some(t) = table {
                 let keys: std::collections::HashSet<&str> = t.2[0].iter().map(|s| s.key.as_str()).collect();
                 assert!(params.iter().all(|p| keys.contains(p.key.as_str())), "flat list {flat}: a look parameter left the table");
             }
-            // each setting once across the tab's groups, but a family's where a table is shown twice: in its table
-            // and in the group the camera reaches it from (`shown_group_of`), and nowhere else; the Menu counts each
-            // setting once whatever the layout
+            // each setting once across the tab's groups (both normal and Expert in camera layout), and in flat list
+            // both in the family table and its definition group
             let mut seen: std::collections::HashMap<&str, Vec<(String, bool)>> = Default::default();
             for (name, is_fam, rows) in &groups {
                 for s in rows.iter().flatten() {
@@ -1086,106 +1616,108 @@ mod family_tests {
                 }
             }
             assert_eq!(app.visible_count(Some(&tab)), app.visible_settings(Some(&tab)).len(), "the Menu counts each setting once");
-            // a jump to a look's parameter lands on its family's table in the flat list, where the table is the
-            // only place its settings are, and as on the camera - in Expert mode too, where the table is beside it -
-            // on the group of the row that offers it
             let want = if flat { fam.title.clone() } else { home.clone() };
             assert!(params.iter().all(|p| app.shown_group_of(p) == want), "flat list {flat}, Expert {expert}: not in {want}");
         }
         (app.prefs.flat_list, app.prefs.expert) = (false, false);
-        // the Creative Look row in Color/Tone offers the parameters of the look chosen
         let own = menu_rows::owner(app.settings_in(0, Some(&tab)), &params[0]).cloned().expect("the Creative Look row's own setting");
         let now = app.doc.as_ref().unwrap().value(0, own.slot()).and_then(|v| own.label_for(v)).expect("a named look in the sample").to_string();
-        let beside: Vec<String> = app.beside(&own).into_iter().filter(|(_, o)| *o == now).map(|(s, _)| s.key.clone()).collect();
-        assert!(!beside.is_empty(), "no parameters beside {now}");
-        assert!(beside.iter().all(|k| params.iter().any(|p| &p.key == k)));
-        // as on the camera they are rows of the group their row is in, and no line of their own: the row's option
-        // holds them (`menu_rows::beside_owner`)
         let color = app.tab_groups(&tab).into_iter().find(|(n, _, _)| *n == home).expect("the row's camera group").2;
         assert!(color.iter().any(|r| r.iter().any(|s| s.key == own.key)), "the row that offers them is one of the group's");
-        assert!(params.iter().all(|p| color.iter().any(|r| r.iter().any(|s| s.key == p.key))), "the parameters are rows of that group too");
-        let lines = app.group_lines(&color);
-        let drawn: std::collections::HashSet<usize> = menu_rows::order(&lines).into_iter().collect();
-        assert!(!drawn.iter().any(|&i| color[i].iter().any(|s| params.iter().any(|p| p.key == s.key))), "and no line of their own: {lines:?}");
-        // the page: the row's sub-choices are counted in the group as on the camera - in Expert mode too, where its
-        // table counts them again, as the window's rail counts them twice over - and in the family's table alone in
-        // the flat list, where the group does not hold them
-        let counted = |v: &serde_json::Value| v["subs"]["rows"].as_array().expect("the page's sub-choices").iter()
+        assert!(params.iter().all(|p| color.iter().any(|r| r.iter().any(|s| s.key == p.key))), "the parameters belong to that group");
+        // In camera layout, look parameters do not appear in the resting group lines and drill down uniformly via `drill_pages`.
+        let resting: std::collections::HashSet<usize> = menu_rows::order(&app.view_lines(&color)).into_iter().collect();
+        assert!(!resting.iter().any(|&i| color[i].iter().any(|s| params.iter().any(|p| p.key == s.key))), "no look param in resting lines");
+        let drill = app.drill_pages(&own);
+        assert!(drill.len() >= 10 && drill.iter().any(|d| d.option == now && d.count >= 7), "drill_pages covers every look: {drill:?}");
+        let sub_rows = app.option_page_rows(&color, &own, &now);
+        assert!(sub_rows.len() >= 7 && app.option_page_lines(&sub_rows).iter().all(|l| matches!(l, Line::Row { depth: 0, .. })));
+        // Web row exposes `pages` with `drill: true` in camera layout and no redundant `subs` boxes; flat list keeps `subs` with `family: true`.
+        let row = app.web_row(0, std::slice::from_ref(&own));
+        assert!(row["subs"].is_null(), "no redundant stacked subs box for family look in camera layout");
+        assert!(row["pages"].as_array().is_some_and(|p| p.iter().any(|x| x["drill"] == true && x["option"] == now.as_str())));
+        (app.prefs.expert, app.prefs.flat_list) = (false, true);
+        let in_flat = app.web_row(0, std::slice::from_ref(&own))["subs"]["rows"].as_array().expect("flat list subs").iter()
             .filter(|r| params.iter().any(|p| p.key == r["key"].as_str().unwrap()))
             .map(|r| r["family"].as_bool().unwrap_or(false)).collect::<Vec<_>>();
-        let row = app.web_row(0, std::slice::from_ref(&own));
-        assert!(row["subs"]["rows"].as_array().unwrap().iter().any(|r| r["option"] == now.as_str()));
-        let as_camera = counted(&row);
-        assert!(!as_camera.is_empty() && as_camera.iter().all(|f| !f), "as on the camera the group counts them");
-        app.prefs.expert = true;
-        let in_expert = counted(&app.web_row(0, std::slice::from_ref(&own)));
-        assert!(!in_expert.is_empty() && in_expert.iter().all(|f| !f), "Expert mode's group counts them too");
-        (app.prefs.expert, app.prefs.flat_list) = (false, true);
-        let in_flat = counted(&app.web_row(0, std::slice::from_ref(&own)));
         assert!(!in_flat.is_empty() && in_flat.iter().all(|f| *f), "the flat list's table counts them, not the row");
         let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(user));
     }
 
-    /// The owner's case (2026-11-07): Right on PP1 of Picture Profile opens a whole page of rows. As on the camera
-    /// the page is no group of its own: its rows are in the group of the row that opens it, under that row, laid out
-    /// with their headings (PP1 > Black Gamma > Range, Level), the stills and movie copies side by side; the option
-    /// is marked and its link opens the page's first row, its settings are no boxes beside it, and a jump to one of
-    /// them lands on it. The flat list keeps the family's table. Skipped while no setting is on a page.
+    /// Unified camera-style drill-down for Picture Profiles & Creative Looks:
+    /// resting Color/Tone shows only the camera's flush rows (no inline PP1 tree, no empty More),
+    /// both Expert and normal mode show only the camera's groups in Exposure/Color, and both
+    /// `drill_pages` + `open_drill` + `go_to` land in `GroupSubView::OptionPage` / `FamilyTable`.
     #[test]
     fn an_option_opens_its_page() {
         let (mut app, dir, user) = sample_app("page", Some(crate::test_support::strip_menus));
-        let Some(own) = app.settings_in(0, None).find(|s| !app.option_pages(s).is_empty()).cloned() else {
+        let Some(own) = app.settings_in(0, None).find(|s| !app.drill_pages(s).is_empty() && app.settings_in(0, None).any(|x| x.page_of(s))).cloned() else {
             assert!(!app.schema.settings.iter().any(Setting::on_page), "settings on a page and no option opening it");
             let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(user));
             return;
         };
-        let pages = app.option_pages(&own);
-        let p = pages[0].clone();
-        assert!(p.count > 10 && own.values.iter().any(|(_, l)| *l == p.option), "{p:?}");
-        assert_eq!(p.group, menu_rows::camera_group(&own), "the page is shown where the row that opens it is");
-        assert!(app.beside(&own).iter().all(|(x, _)| !x.on_page()), "no boxes for the page's settings");
-        let on = app.schema.settings.iter().find(|s| s.key == p.key).cloned().unwrap();
+        let drill = app.drill_pages(&own);
+        let d = drill[0].clone();
+        assert!(d.count > 10 && own.values.iter().any(|(_, l)| *l == d.option), "{d:?}");
+        let on = app.schema.settings.iter().find(|s| s.key == d.first_key).cloned().unwrap();
         let tab = app.layout_tab(&on).to_string();
+        let home = menu_rows::camera_group(&own).to_string();
+        for expert in [false, true] {
+            app.prefs.expert = expert;
+            let groups = app.tab_groups(&tab);
+            let names: Vec<&str> = groups.iter().map(|(n, _, _)| n.as_str()).collect();
+            assert!(!groups.iter().any(|(_, is_fam, _)| *is_fam), "no standalone family tables in camera layout (Expert {expert}): {names:?}");
+            assert!(names.iter().all(|n| !n.starts_with(&on.group)), "no group per profile (Expert {expert}): {names:?}");
+        }
+        app.prefs.expert = false;
         let groups = app.tab_groups(&tab);
-        let names: Vec<&str> = groups.iter().map(|(n, _, _)| n.as_str()).collect();
-        // as on the camera the tab holds the camera's groups alone: no group per profile, and no family's table
-        assert!(names.iter().all(|n| !n.starts_with(&on.group) && *n != app.schema.camera.families.iter().find(|f| on.group.starts_with(&f.prefix)).map(|f| f.title.as_str()).unwrap_or("")), "{names:?}");
-        let at = names.iter().position(|n| *n == p.group).unwrap_or_else(|| panic!("no group {} in {names:?}", p.group));
-        assert!(!groups[at].1, "the group that shows the page is the camera's own, not a table");
-        let rows = &groups[at].2;
-        let lines = app.group_lines(rows);
-        // the row that opens the page, its option as the heading under it, and the page's own headings under that
-        let own_at = lines.iter().position(|l| matches!(l, Line::Row { index, depth: 0 } if rows[*index].iter().any(|s| s.key == own.key)))
-            .unwrap_or_else(|| panic!("the row that opens the page: {lines:?}"));
-        let opt_at = lines.iter().position(|l| matches!(l, Line::Heading { label, depth: 1, .. } if *label == p.option))
-            .unwrap_or_else(|| panic!("the option's heading under the row that opens its page: {lines:?}"));
-        assert!(own_at < opt_at, "the page is under the row that opens it");
-        assert!(lines[own_at + 1..opt_at].iter().all(|l| matches!(l, Line::Row { depth: 1, .. })),
-            "between the row and its page only the row's own copies, beside it: {:?}", &lines[own_at..opt_at + 1]);
-        assert!(!lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if *label == own.row[0])), "its owner's row is a row, not a heading");
-        assert!(lines.iter().any(|l| matches!(l, Line::Heading { depth, .. } if *depth >= 2)), "the page's own headings under the option's: {lines:?}");
-        // a parameter's copies side by side, at one depth
-        let drawn: Vec<(String, usize)> = lines.iter().filter_map(|l| match l { Line::Row { index, depth } => Some((rows[*index][0].name.clone(), *depth)), _ => None }).collect();
+        let (_, _, rows) = groups.iter().find(|(n, _, _)| *n == home).unwrap_or_else(|| panic!("no group {home}"));
+        // Resting view_lines excludes inline PP1 tree and empty More stub.
+        let resting_lines = app.view_lines(rows);
+        assert!(!resting_lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if *label == d.option)), "resting Color/Tone must not inline {}", d.option);
+        assert!(!resting_lines.iter().any(|l| matches!(l, Line::More)), "resting Color/Tone must not leave an empty More divider");
+        // Group hosts the family tables via `group_families` ("Compare in table").
+        let fams = app.group_families(rows);
+        assert!(fams.iter().any(|(t, _)| t == &d.family_title), "group_families exposes {}: {fams:?}", d.family_title);
+        // Drilled OptionPage lays out PP1's sub-headings at depth 0 without a redundant PP1 heading.
+        let sub_rows = app.option_page_rows(rows, &own, &d.option);
+        let sub_lines = app.option_page_lines(&sub_rows);
+        assert!(!sub_lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if *label == d.option)), "no redundant option heading inside drill-down");
+        assert!(sub_lines.iter().any(|l| matches!(l, Line::Heading { depth: 0, .. })), "camera sub-headings preserved at depth 0: {sub_lines:?}");
+        let drawn: Vec<(String, usize)> = sub_lines.iter().filter_map(|l| match l { Line::Row { index, depth } => Some((sub_rows[*index][0].name.clone(), *depth)), _ => None }).collect();
         assert!(drawn.windows(2).any(|w| w[1].0 == format!("{} (stills)", w[0].0) && w[0].1 == w[1].1) || drawn.windows(2).any(|w| w[0].0 == format!("{} (stills)", w[1].0) && w[0].1 == w[1].1), "{drawn:?}");
-        // the option's link opens the page, the frame after
+        // Queuing `open_drill` enters `GroupSubView::OptionPage` on the next frame.
         let ctx = egui::Context::default();
         let mut frame = eframe::Frame::_new_kittest();
-        (app.view, app.group, app.item, app.item_key) = (View::Tab(own.tab.clone()), Some(menu_rows::camera_group(&own).to_string()), Some(own.name.clone()), Some(own.key.clone()));
-        *app.open_page.borrow_mut() = Some(p.key.clone());
+        (app.view, app.group, app.item, app.item_key) = (View::Tab(tab.clone()), Some(home.clone()), Some(own.name.clone()), Some(own.key.clone()));
+        *app.open_drill.borrow_mut() = Some((own.key.clone(), own.name.clone(), d.option.clone()));
         let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
-        assert_eq!((&app.view, app.group.as_deref()), (&View::Tab(tab.clone()), Some(p.group.as_str())));
-        assert!(app.item.as_ref().is_some_and(|i| rows.iter().any(|r| &r[0].name == i)), "the page's first row chosen");
-        // a jump to one of its settings lands on the page's row, in the group of the row that opens it
+        assert_eq!(app.sub_view, Some(GroupSubView::OptionPage {
+            tab: tab.clone(),
+            group: home.clone(),
+            owner_key: own.key.clone(),
+            owner_name: own.name.clone(),
+            option: d.option.clone(),
+        }));
+        assert!(app.item.as_ref().is_some_and(|i| sub_rows.iter().any(|r| &r[0].name == i)), "first parameter auto-selected inside drill-down");
+        // Jumping (`open_in_menu` / `go_to`) to a placed PP setting opens OptionPage; jumping to an unplaced PP7 setting opens FamilyTable.
         app.open_in_menu(&on);
-        assert_eq!(app.group.as_deref(), Some(p.group.as_str()));
-        assert_eq!(App::page_link_words(&p.option, true), format!("Open the {} page", p.option));
-        // the flat list: the family's table holds the page's settings, and a jump goes to the table
+        assert!(matches!(&app.sub_view, Some(GroupSubView::OptionPage { option, group, .. }) if option == &d.option && group == &home));
+        let unplaced = app.settings_in(0, None)
+            .find(|s| !s.placed() && app.family_title_of(s) == Some(d.family_title.as_str()) && s.tab == tab)
+            .cloned();
+        if let Some(unplaced) = unplaced {
+            app.open_in_menu(&unplaced);
+            assert!(matches!(&app.sub_view, Some(GroupSubView::FamilyTable { family_title, group, .. }) if family_title == &d.family_title && group == &home));
+        }
+        // Switching to Flat list clears `sub_view` and restores standalone family tables.
         app.set_flat_list(true);
-        let fam = app.schema.camera.families.iter().find(|f| !f.prefix.is_empty() && on.group.starts_with(&f.prefix)).expect("the family's").title.clone();
-        assert!(app.tab_groups(&tab).iter().any(|(n, f, _)| *f && *n == fam), "the flat list keeps the table");
-        assert_eq!(app.shown_group_of(&on), fam, "and shows the page's settings in it");
+        assert!(app.sub_view.is_none());
+        let fam_title = d.family_title.clone();
+        assert!(app.tab_groups(&tab).iter().any(|(n, f, _)| *f && *n == fam_title), "the flat list keeps the table");
+        assert_eq!(app.shown_group_of(&on), fam_title, "and shows the page's settings in it");
         app.set_flat_list(false);
-        assert_eq!(app.shown_group_of(&on), p.group, "as on the camera, in the group of the row that opens it");
+        assert_eq!(app.shown_group_of(&on), home, "as on the camera, in the group of the row that opens it");
         let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(user));
     }
 }

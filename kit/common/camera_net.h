@@ -112,6 +112,44 @@ inline bool macBytes(const std::string& mac, unsigned char out[6]) {
     return true;
 }
 
+// Parse macOS `arp -n <ip>` / `arp -an` output (`? (IP) at MAC on ...`), skipping `(incomplete)`, all-zero,
+// and broadcast addresses and checking every matching line so an earlier interface's `(incomplete)` does not hide a
+// later MAC address.
+inline std::string parseMacArpOutput(const std::string& out, const std::string& ip) {
+    const std::string tag = "(" + ip + ") at ";
+    std::istringstream ss(out);
+    std::string line;
+    while (std::getline(ss, line)) {
+        const size_t pos = line.find(tag);
+        if (pos == std::string::npos) continue;
+        std::istringstream tok(line.substr(pos + tag.size()));
+        std::string mac;
+        if (!(tok >> mac) || mac == "(incomplete)") continue;
+        // macOS prints single-digit octets without leading zeros (`0:11:22:33:44:55`).
+        unsigned v[6] = {};
+        std::istringstream ms(mac);
+        std::string part;
+        int n = 0;
+        bool ok = true;
+        while (n < 6 && std::getline(ms, part, ':')) {
+            if (part.empty() || part.size() > 2) { ok = false; break; }
+            unsigned val = 0;
+            for (unsigned char c : part) {
+                if (!std::isxdigit(c)) { ok = false; break; }
+                val = (val << 4) | (unsigned)(std::isdigit(c) ? c - '0' : std::tolower(c) - 'a' + 10);
+            }
+            if (!ok || val > 0xFF) { ok = false; break; }
+            v[n++] = val;
+        }
+        if (!ok || n != 6 || ms.peek() != std::char_traits<char>::eof() || (!mac.empty() && mac.back() == ':')) continue;
+        char text[18];
+        std::snprintf(text, sizeof text, "%02X:%02X:%02X:%02X:%02X:%02X", v[0], v[1], v[2], v[3], v[4], v[5]);
+        const std::string k = macKey(text);
+        if (!k.empty() && k != "FF:FF:FF:FF:FF:FF") return k;
+    }
+    return "";
+}
+
 // The MAC address this computer's own network neighbour table (ARP) holds for an IPv4 address it has just talked to,
 // as macKey prints it; empty when the table holds none or the text is not a dotted-decimal address. It names the
 // network card that answered at the address, which can be another card than the one the SDK names (sdkMacText).
@@ -126,7 +164,8 @@ inline std::string neighbourMac(const std::string& ip) {
     const unsigned char* m = (const unsigned char*)mac;
     char text[18];
     std::snprintf(text, sizeof text, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
-    return macKey(text);
+    const std::string k = macKey(text);
+    return k == "FF:FF:FF:FF:FF:FF" ? std::string() : k;
 #elif defined(__linux__)
     // /proc/net/arp: a heading line, then one entry per line: IP address, HW type, Flags, HW address, Mask, Device;
     // an entry still being resolved has an all-zero HW address, which macKey turns into ""
@@ -137,26 +176,21 @@ inline std::string neighbourMac(const std::string& ip) {
         std::istringstream ss(line);
         std::string addr, type, flags, hw;
         if (ss >> addr >> type >> flags >> hw && addr == ip)
-            if (std::string k = macKey(hw); !k.empty()) return k;
+            if (std::string k = macKey(hw); !k.empty() && k != "FF:FF:FF:FF:FF:FF") return k;
     }
     return "";
 #elif defined(__APPLE__)
-    // "? (192.168.1.50) at 0:11:22:33:44:55 on en0 ifscope [ethernet]": each byte without its leading zero;
-    // "... -- no entry" or "at (incomplete)" when the table holds none. The address was checked above.
-    std::string out;
-    if (FILE* p = popen(("/usr/sbin/arp -n " + ip + " 2>/dev/null").c_str(), "r")) {
-        char buf[256];
-        while (std::fgets(buf, sizeof buf, p)) out += buf;
-        pclose(p);
-    }
-    const size_t at = out.find(" at ");
-    unsigned v[6];
-    if (at == std::string::npos ||
-        std::sscanf(out.c_str() + at + 4, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) return "";
-    for (unsigned x : v) if (x > 0xFF) return "";
-    char text[18];
-    std::snprintf(text, sizeof text, "%02X:%02X:%02X:%02X:%02X:%02X", v[0], v[1], v[2], v[3], v[4], v[5]);
-    return macKey(text);
+    auto runArp = [](const std::string& cmd) {
+        std::string out;
+        if (FILE* p = popen(cmd.c_str(), "r")) {
+            char buf[256];
+            while (std::fgets(buf, sizeof buf, p)) out += buf;
+            pclose(p);
+        }
+        return out;
+    };
+    if (std::string k = parseMacArpOutput(runArp("/usr/sbin/arp -n " + ip + " 2>/dev/null"), ip); !k.empty()) return k;
+    return parseMacArpOutput(runArp("/usr/sbin/arp -an 2>/dev/null"), ip);
 #else
     return "";
 #endif
@@ -520,21 +554,44 @@ inline std::string cameraChangedText(const std::string& address, const std::file
 }
 
 // ---------- the body a camera reached by its address is ----------
-// When the SDK's search does not list a network camera, the helpers make its camera object from the address
-// (CreateCameraObjectInfoEthernetConnection), which takes the body's model: from CAMSET_MODEL (the editor sets it from
-// the known camera's model; the camera link also takes --model), by the name the camera gives its model. The bodies
-// with Ethernet, as kit/tools/sdk_support.py and kit/tools/body_check.py name them. A template, so this file needs none
-// of the SDK's headers: call lanModel<SCRSDK::CrCameraDeviceModelList>(name, &model) after including them. True for a
-// name in the list; for a missing or unknown one, false and the list's first body, which the caller says in a note
-// (lanModelNote): the SDK's list has no value for an unknown body.
+// When the SDK's search does not list a network camera (Ethernet or Wi-Fi), the helpers make its camera object from
+// the address (CreateCameraObjectInfoEthernetConnection), which takes the body's model: from CAMSET_MODEL (the editor
+// sets it from the known camera's model; the camera link also takes --model), by the name the camera gives its model.
+// Covers all network-capable (Ethernet or Wi-Fi) models supported by Sony SDK 2.02.00 (`CrDefines.h`). A template, so
+// this file needs none of the SDK's headers: call lanModel<SCRSDK::CrCameraDeviceModelList>(name, &model) after
+// including them. True for a name in the list; for a missing or unknown one, false and the list's first body, which
+// the caller says in a note (lanModelNote): the SDK's list has no value for an unknown body.
 template <class Model>
 inline bool lanModel(const std::string& name, Model* model) {
     const std::pair<const char*, Model> bodies[] = {
-        {"ILCE-1M2", Model::CrCameraDeviceModel_ILCE_1M2}, {"ILCE-1", Model::CrCameraDeviceModel_ILCE_1},
-        {"ILCE-9M3", Model::CrCameraDeviceModel_ILCE_9M3}, {"ILCE-9M2", Model::CrCameraDeviceModel_ILCE_9M2},
-        {"ILME-FX3", Model::CrCameraDeviceModel_ILME_FX3}, {"ILME-FX3A", Model::CrCameraDeviceModel_ILME_FX3A},
-        {"ILME-FX30", Model::CrCameraDeviceModel_ILME_FX30}, {"ILME-FX6", Model::CrCameraDeviceModel_ILME_FX6},
-        {"ILX-LR1", Model::CrCameraDeviceModel_ILX_LR1}, {"MPC-2610", Model::CrCameraDeviceModel_MPC_2610},
+        {"ILCE-1M2", Model::CrCameraDeviceModel_ILCE_1M2},
+        {"ILCE-1", Model::CrCameraDeviceModel_ILCE_1},
+        {"ILCE-9M3", Model::CrCameraDeviceModel_ILCE_9M3},
+        {"ILCE-9M2", Model::CrCameraDeviceModel_ILCE_9M2},
+        {"ILCE-7RM6", Model::CrCameraDeviceModel_ILCE_7RM6},
+        {"ILCE-7RM5", Model::CrCameraDeviceModel_ILCE_7RM5},
+        {"ILCE-7CR", Model::CrCameraDeviceModel_ILCE_7CR},
+        {"ILCE-7SM3", Model::CrCameraDeviceModel_ILCE_7SM3},
+        {"ILCE-7M5", Model::CrCameraDeviceModel_ILCE_7M5},
+        {"ILCE-7M4", Model::CrCameraDeviceModel_ILCE_7M4},
+        {"ILCE-7CM2", Model::CrCameraDeviceModel_ILCE_7CM2},
+        {"ILCE-6700", Model::CrCameraDeviceModel_ILCE_6700},
+        {"ILME-FX3", Model::CrCameraDeviceModel_ILME_FX3},
+        {"ILME-FX3A", Model::CrCameraDeviceModel_ILME_FX3A},
+        {"ILME-FX30", Model::CrCameraDeviceModel_ILME_FX30},
+        {"ILME-FX6", Model::CrCameraDeviceModel_ILME_FX6},
+        {"ILME-FX2", Model::CrCameraDeviceModel_ILME_FX2},
+        {"ILME-FR7", Model::CrCameraDeviceModel_ILME_FR7},
+        {"ILX-LR1", Model::CrCameraDeviceModel_ILX_LR1},
+        {"MPC-2610", Model::CrCameraDeviceModel_MPC_2610},
+        {"BRC-AM7", Model::CrCameraDeviceModel_BRC_AM7},
+        {"PXW-Z300", Model::CrCameraDeviceModel_PXW_Z300},
+        {"PXW-Z380", Model::CrCameraDeviceModel_PXW_Z380},
+        {"PXW-Z200", Model::CrCameraDeviceModel_PXW_Z200},
+        {"HXR-NX800", Model::CrCameraDeviceModel_HXR_NX800},
+        {"ZV-E1", Model::CrCameraDeviceModel_ZV_E1},
+        {"ZV-E10M2", Model::CrCameraDeviceModel_ZV_E10M2},
+        {"DSC-RX1RM3", Model::CrCameraDeviceModel_DSC_RX1RM3},
     };
     for (const auto& [n, m] : bodies)
         if (name == n) { *model = m; return true; }

@@ -1,0 +1,328 @@
+//! Observational read-only network / Wi-Fi health check for network-connected cameras.
+//!
+//! Sends a short ICMP ping burst (via `run_helper` / `no_console`) plus a non-destructive TCP connect probe
+//! against the Sony PTP/IP control port (15740) and SSH fallback port (22) without transmitting any bytes or
+//! touching camera settings or credentials.
+
+use crate::*;
+use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Diagnostic grade of a camera's network link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NetGrade {
+    /// Low latency, zero packet loss, and remote control port accepted TCP connect.
+    Good,
+    /// Camera replied with packet loss or high latency (>= 100 ms), or partial degradation.
+    Weak,
+    /// Host replied quickly to ping, but the camera remote control port did not answer.
+    ServiceDown,
+    /// Neither ping nor the remote control port reached the camera IP.
+    Unreachable,
+}
+
+impl NetGrade {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Good => "good",
+            Self::Weak => "weak",
+            Self::ServiceDown => "service_down",
+            Self::Unreachable => "unreachable",
+        }
+    }
+}
+
+/// Completed network / Wi-Fi health snapshot for `ip`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NetHealth {
+    pub(crate) ip: String,
+    pub(crate) grade: NetGrade,
+    pub(crate) sent: u32,
+    pub(crate) received: u32,
+    pub(crate) avg_ms: Option<f32>,
+    pub(crate) ptp_open: bool,
+    pub(crate) summary: String,
+    pub(crate) detail: String,
+}
+
+/// Background network check running on a worker thread.
+pub(crate) struct NetCheckJob {
+    pub(crate) result: Arc<Mutex<Option<NetHealth>>>,
+}
+
+const PING_PROBES: u32 = 3;
+const WEAK_RTT_MS: f32 = 100.0;
+const PTP_PORT: u16 = 15740;
+const SSH_PORT: u16 = 22;
+
+fn fmt_ms(ms: f32) -> String {
+    if ms < 1.0 {
+        format!("{ms:.1} ms")
+    } else {
+        format!("{ms:.0} ms")
+    }
+}
+
+/// Parse ping stdout/stderr across macOS/BSD, Linux iputils, and Windows into `(sent, received, avg_ms)`.
+pub(crate) fn parse_ping_output(out: &str, sent_default: u32) -> (u32, u32, Option<f32>) {
+    let mut sent = None;
+    let mut received = None;
+    let mut avg_ms = None;
+
+    for raw in out.lines() {
+        let line = raw.trim();
+        let lower = line.to_ascii_lowercase();
+
+        // macOS / BSD / Linux: "3 packets transmitted, 3 packets received, 0.0% packet loss"
+        // or "3 packets transmitted, 2 received, 33% packet loss"
+        if lower.contains("transmitted") && lower.contains("received") {
+            let parts: Vec<&str> = line.split(',').collect();
+            if let Some(s) = parts.first().and_then(|p| p.split_whitespace().next()).and_then(|n| n.parse::<u32>().ok()) {
+                sent = Some(s);
+            }
+            if let Some(r) = parts.get(1).and_then(|p| p.split_whitespace().next()).and_then(|n| n.parse::<u32>().ok()) {
+                received = Some(r);
+            }
+        }
+
+        // Windows: "Packets: Sent = 3, Received = 2, Lost = 1 (33% loss),"
+        if lower.contains("sent =") && lower.contains("received =") {
+            if let Some(after) = lower.split("sent =").nth(1) {
+                if let Some(s) = after.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty()).and_then(|n| n.parse::<u32>().ok()) {
+                    sent = Some(s);
+                }
+            }
+            if let Some(after) = lower.split("received =").nth(1) {
+                if let Some(r) = after.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty()).and_then(|n| n.parse::<u32>().ok()) {
+                    received = Some(r);
+                }
+            }
+        }
+
+        // macOS / Linux: "round-trip min/avg/max/stddev = 2.1/4.5/8.9/1.2 ms" or "rtt min/avg/max/mdev = ..."
+        if (lower.contains("min/avg/max") || lower.contains("round-trip") || lower.starts_with("rtt ")) && line.contains('=') {
+            if let Some(rhs) = line.split('=').nth(1) {
+                let vals = rhs.split_whitespace().next().unwrap_or("");
+                let nums: Vec<&str> = vals.split('/').collect();
+                if let Some(avg) = nums.get(1).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0) {
+                    avg_ms = Some(avg);
+                }
+            }
+        }
+
+        // Windows: "Minimum = 2ms, Maximum = 9ms, Average = 4ms"
+        if lower.contains("average =") {
+            if let Some(after) = lower.split("average =").nth(1) {
+                let digits: String = after.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                if let Ok(avg) = digits.parse::<f32>() {
+                    if avg.is_finite() && avg >= 0.0 {
+                        avg_ms = Some(avg);
+                    }
+                }
+            }
+        }
+    }
+
+    (sent.unwrap_or(sent_default), received.unwrap_or(0), avg_ms)
+}
+
+/// Convert raw ping & TCP reachability metrics into a plain-word diagnostic `NetHealth`.
+pub(crate) fn grade_net_health(ip: &str, sent: u32, received: u32, avg_ms: Option<f32>, ptp_open: bool) -> NetHealth {
+    let sent = sent.max(1);
+    let lost = sent.saturating_sub(received);
+    let high_lat = avg_ms.is_some_and(|ms| ms >= WEAK_RTT_MS);
+    let weak_ping = received > 0 && (lost > 0 || high_lat);
+    let stats = match (lost > 0, avg_ms) {
+        (true, Some(ms)) => format!("{lost}/{sent} lost, {}", fmt_ms(ms)),
+        (true, None) => format!("{lost}/{sent} lost"),
+        (false, Some(ms)) => fmt_ms(ms),
+        (false, None) => format!("{received}/{sent} replies"),
+    };
+
+    let (grade, summary, detail) = if received == 0 && !ptp_open {
+        (
+            NetGrade::Unreachable,
+            format!("✖ IP unreachable ({sent}/{sent} ping packets lost)"),
+            format!("Could not reach {ip} over Wi-Fi/LAN. Check Wi-Fi signal/range, wake the camera, make sure both are on the same network, and verify the IP address."),
+        )
+    } else if received > 0 && !ptp_open {
+        if weak_ping {
+            (
+                NetGrade::Weak,
+                format!("▲ Weak Wi-Fi ({stats}) — camera remote service not answering"),
+                "Signal or latency is degraded and the camera's remote control port did not answer. Move closer to the router/camera, turn Remote Shooting On, and leave it on the shooting screen.".to_string(),
+            )
+        } else {
+            (
+                NetGrade::ServiceDown,
+                format!("▲ IP reachable ({stats}), but camera remote service is not answering"),
+                "The camera is on Wi-Fi/LAN, but its remote control port refused or timed out. Turn Remote Shooting On, leave the camera on the shooting screen, and verify Local Network permission.".to_string(),
+            )
+        }
+    } else if weak_ping {
+        (
+            NetGrade::Weak,
+            format!("▲ Weak Wi-Fi ({stats}) — camera reachable, high latency/loss"),
+            "The camera remote service answered, but packet loss or high latency may slow reads/writes or drop the connection. Move closer to the router or camera.".to_string(),
+        )
+    } else if received > 0 {
+        let lat = avg_ms.map(fmt_ms).unwrap_or_else(|| format!("{received}/{sent} replies"));
+        (
+            NetGrade::Good,
+            format!("● Strong link ({lat}) — camera remote service ready"),
+            "Low-latency Wi-Fi/LAN connection and the camera remote control port answered.".to_string(),
+        )
+    } else {
+        (
+            NetGrade::Good,
+            "● Camera remote service ready (TCP reachable)".to_string(),
+            "ICMP ping packets did not return, but the camera remote control port answered directly.".to_string(),
+        )
+    };
+
+    NetHealth {
+        ip: ip.to_string(),
+        grade,
+        sent,
+        received,
+        avg_ms,
+        ptp_open,
+        summary,
+        detail,
+    }
+}
+
+/// Probe `ip` read-only using system `ping` (3 packets) + non-destructive TCP connect to ports 15740 and 22.
+pub(crate) fn probe_net_health(ip_raw: &str) -> NetHealth {
+    let ip = ip_raw.trim();
+    let Ok(addr) = ip.parse::<IpAddr>() else {
+        return NetHealth {
+            ip: ip.to_string(),
+            grade: NetGrade::Unreachable,
+            sent: 0,
+            received: 0,
+            avg_ms: None,
+            ptp_open: false,
+            summary: "✖ Invalid IP address".into(),
+            detail: "Enter a valid camera IPv4 or IPv6 address (for example 192.168.1.50).".into(),
+        };
+    };
+
+    let mut cmd = std::process::Command::new("ping");
+    #[cfg(windows)]
+    cmd.args(["-n", "3", "-w", "1000", ip]);
+    #[cfg(target_os = "macos")]
+    cmd.args(["-c", "3", "-W", "1000", ip]);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    cmd.args(["-c", "3", "-W", "1", ip]);
+
+    let (sent, received, avg_ms) = match run_helper(&mut cmd, Duration::from_secs(6)) {
+        Ok((_, text)) => parse_ping_output(&text, PING_PROBES),
+        Err(_) => (PING_PROBES, 0, None),
+    };
+
+    let try_port = |port: u16, timeout_ms: u64| -> bool {
+        let sa = SocketAddr::new(addr, port);
+        if let Ok(stream) = TcpStream::connect_timeout(&sa, Duration::from_millis(timeout_ms)) {
+            drop(stream);
+            true
+        } else {
+            false
+        }
+    };
+    let ptp_open = try_port(PTP_PORT, 1500) || try_port(SSH_PORT, 1000);
+
+    grade_net_health(ip, sent, received, avg_ms, ptp_open)
+}
+
+impl App {
+    /// Start a background observational network / Wi-Fi health check for `ip`.
+    pub(crate) fn start_net_check(&mut self, ip: impl Into<String>) {
+        let ip = ip.into().trim().to_string();
+        if ip.is_empty() {
+            return;
+        }
+        let result = Arc::new(Mutex::new(None));
+        let into = result.clone();
+        self.net_check = Some(NetCheckJob { result });
+        std::thread::spawn(move || {
+            let health = probe_net_health(&ip);
+            if let Ok(mut slot) = into.lock() {
+                *slot = Some(health);
+            }
+        });
+    }
+
+    /// Collect completed background network check if ready.
+    pub(crate) fn poll_net_check(&mut self) {
+        let Some(job) = &self.net_check else { return };
+        let done = job.result.lock().ok().and_then(|mut g| g.take());
+        let Some(health) = done else { return };
+        self.net_check = None;
+        // Keep only if it still matches the configured camera IP.
+        if health.ip == self.prefs.camera_ip.trim() {
+            self.net_health = Some(health);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_macos_linux_and_windows_ping_outputs() {
+        let mac = "\
+PING 192.168.1.50 (192.168.1.50): 56 data bytes
+64 bytes from 192.168.1.50: icmp_seq=0 ttl=64 time=4.123 ms
+--- 192.168.1.50 ping statistics ---
+3 packets transmitted, 3 packets received, 0.0% packet loss
+round-trip min/avg/max/stddev = 2.100/4.250/6.800/1.900 ms
+";
+        assert_eq!(parse_ping_output(mac, 3), (3, 3, Some(4.25)));
+
+        let linux = "\
+--- 192.168.1.50 ping statistics ---
+3 packets transmitted, 2 received, 33.3333% packet loss, time 2003ms
+rtt min/avg/max/mdev = 110.200/142.500/178.900/24.100 ms
+";
+        assert_eq!(parse_ping_output(linux, 3), (3, 2, Some(142.5)));
+
+        let win = "\
+Ping statistics for 192.168.1.50:
+    Packets: Sent = 3, Received = 2, Lost = 1 (33% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 2ms, Maximum = 19ms, Average = 8ms
+";
+        assert_eq!(parse_ping_output(win, 3), (3, 2, Some(8.0)));
+
+        let lost = "\
+3 packets transmitted, 0 packets received, 100.0% packet loss
+";
+        assert_eq!(parse_ping_output(lost, 3), (3, 0, None));
+    }
+
+    #[test]
+    fn grades_network_health_states() {
+        let good = grade_net_health("192.168.1.50", 3, 3, Some(5.4), true);
+        assert_eq!(good.grade, NetGrade::Good);
+        assert!(good.summary.contains("Strong link") && good.summary.contains("5 ms"));
+
+        let weak_loss = grade_net_health("192.168.1.50", 3, 2, Some(12.0), true);
+        assert_eq!(weak_loss.grade, NetGrade::Weak);
+        assert!(weak_loss.summary.contains("Weak Wi-Fi") && weak_loss.summary.contains("1/3 lost"));
+
+        let weak_rtt = grade_net_health("192.168.1.50", 3, 3, Some(165.0), false);
+        assert_eq!(weak_rtt.grade, NetGrade::Weak);
+        assert!(weak_rtt.summary.contains("Weak Wi-Fi") && weak_rtt.summary.contains("165 ms"));
+
+        let down = grade_net_health("192.168.1.50", 3, 3, Some(4.0), false);
+        assert_eq!(down.grade, NetGrade::ServiceDown);
+        assert!(down.summary.contains("IP reachable") && down.summary.contains("not answering"));
+
+        let unreach = grade_net_health("192.168.1.50", 3, 0, None, false);
+        assert_eq!(unreach.grade, NetGrade::Unreachable);
+        assert!(unreach.summary.contains("IP unreachable") && unreach.summary.contains("3/3"));
+    }
+}

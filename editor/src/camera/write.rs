@@ -302,7 +302,7 @@ impl App {
                 }
                 // a block the editor does not change itself, which a mirror keeps in step with its copy: judged where the
                 // copy is, by the setting that changed it
-                if !s.scalar && bytes.iter().all(|&k| in_step(si, id, k)) {
+                if (!s.scalar || (s.area == "global" && s.index.is_some_and(|ix| ix & camset::FIELD != 0))) && bytes.iter().all(|&k| in_step(si, id, k)) {
                     continue;
                 }
                 let Some(v) = doc.value(si, s.slot()).filter(|_| s.scalar) else {
@@ -384,16 +384,21 @@ impl App {
         out
     }
 
-    /// Write the open file to the camera: the Write window opens and reads the camera first (`JobKind::BeforeWrite`),
-    /// lists what the write changes against it and the edited values the camera may refuse, and writes only when
-    /// asked. A read that fails ends it with the report.
+    /// Write the open file (file A or file B) to the camera: the Write window opens and reads the camera first
+    /// (`JobKind::BeforeWrite`), lists what the write changes against it and the edited values the camera may refuse,
+    /// and writes only when asked. A read that fails ends it with the report.
     pub(crate) fn send_to_camera(&mut self) {
-        if let Some(why) = self.send_blocked() {
+        self.send_to_camera_for(Src::A);
+    }
+
+    pub(crate) fn send_to_camera_for(&mut self, src: Src) {
+        if let Some(why) = self.send_blocked_for(src) {
             self.status = why;
             return;
         }
-        let issues = self.write_issues();
-        self.review_rev = self.revision();
+        self.review_src = src;
+        let (issues, rev) = self.with_active_src(src, |app| (app.write_issues(), app.revision()));
+        self.review_rev = rev;
         self.pending = Some((Review::Send, issues));
         self.before_write = None;
         self.run_job(JobKind::BeforeWrite, None, None, None);
@@ -406,11 +411,13 @@ impl App {
     /// Write to camera in the Write window, for the file it checked: with the camera's settings it read a moment
     /// ago as the copy from just before; read longer ago than `BEFORE_WRITE_FRESH`, the camera is read again and
     /// the window lists again.
+    #[cfg(test)]
     fn write_confirmed(&mut self) {
+        let src = self.review_src;
         match self.before_write.take() {
-            Some(b) if b.came.elapsed() <= BEFORE_WRITE_FRESH => { let _ = self.send_with(Some(b.path)); }
+            Some(b) if b.came.elapsed() <= BEFORE_WRITE_FRESH => { let _ = self.send_with_for(src, Some(b.path)); }
             _ => {
-                self.send_to_camera();
+                self.send_to_camera_for(src);
                 if self.pending.is_some() {
                     self.status = "The camera was read more than five minutes ago: it is read again, so the Write window lists what it holds now.".into();
                 }
@@ -418,13 +425,13 @@ impl App {
         }
     }
 
-    /// Why the open file may not be written to the camera now, in plain words; None when it may. The same rule for
-    /// the window's Write and the web page's: only a file the editor may edit (its firmware checked, or "Edit
-    /// anyway" turned on for it), of the model the camera definition is for, never the sample, one job at a time. The
-    /// sample is known by its header however it came (opened from disk, saved and opened again, sent up from the page):
-    /// the model and save time of a sample beside a definition (`Definitions::is_sample`).
     pub(crate) fn send_blocked(&self) -> Option<String> {
-        let Some(d) = &self.doc else { return Some("No file is open. Read the camera or open a file first.".into()) };
+        self.send_blocked_for(Src::A)
+    }
+
+    pub(crate) fn send_blocked_for(&self, src: Src) -> Option<String> {
+        if src == Src::Base { return Some("The base file is view only.".into()); }
+        let Some(d) = self.doc_for(src) else { return Some("No file is open. Read the camera or open a file first.".into()) };
         if d.source == Source::Sample {
             return Some("The sample is not a camera's own file, so it is not written to a camera: read your camera or open your own settings file first.".into());
         }
@@ -437,8 +444,11 @@ impl App {
         if d.edited.model() != self.schema.model {
             return Some(format!("This file is from a {}, and the camera definition is for the {}, so it is not written to a camera from here.", d.edited.model(), self.schema.model));
         }
-        if !self.editable() {
-            return Some(format!("This file is view only, so it is not written to a camera: {}", self.view_only_cause(false)));
+        if !self.doc_editable(d) {
+            return Some(format!("This file is view only, so it is not written to a camera: {}", match src {
+                Src::B => format!("this firmware ({}) is view only.", d.edited.firmware()),
+                _ => self.view_only_cause(false),
+            }));
         }
         if self.camera_job.is_some() {
             return Some("The camera link is busy: wait for the current camera action to finish, then try again.".into());
@@ -448,7 +458,11 @@ impl App {
 
     /// Which file, with which contents, is open: what the Write window checked must be what is written.
     pub(crate) fn revision(&self) -> Option<u64> {
-        let d = self.doc.as_ref()?;
+        self.revision_for(Src::A)
+    }
+
+    pub(crate) fn revision_for(&self, src: Src) -> Option<u64> {
+        let d = self.doc_for(src)?;
         let mut bytes = d.path.to_string_lossy().as_bytes().to_vec();
         bytes.extend(d.edited.to_bytes());
         Some(fnv1a(&bytes))
@@ -464,32 +478,39 @@ impl App {
 
     /// `do_send`, with `before` the camera's settings the Write window read a moment ago (else the write reads them
     /// first).
+    #[cfg(test)]
     pub(crate) fn send_with(&mut self, before: Option<PathBuf>) -> Result<(), String> {
-        if let Some(why) = self.send_blocked() {
+        self.send_with_for(Src::A, before)
+    }
+
+    pub(crate) fn send_with_for(&mut self, src: Src, before: Option<PathBuf>) -> Result<(), String> {
+        if let Some(why) = self.send_blocked_for(src) {
             self.status = why.clone();
             return Err(why);
         }
-        let Some(doc) = &self.doc else { return Err("No file is open.".into()) };
+        let rev = self.revision_for(src);
+        let Some(doc) = self.doc_for(src) else { return Err("No file is open.".into()) };
         let dir = Self::camera_dir();
         let f = dir.join(format!("SEND_{}.DAT", file_stamp()));
         let bytes = doc.edited.to_bytes();
         let parsed = match CamSet::parse(&bytes, doc.edited.format()) {
             Ok(c) => c,
             Err(e) => {
-                let details = details(self.prefs.expert, &e);
+                let details = details(self.expert_tech_details(), &e);
                 let why = format!("Nothing written: the edited file did not read back as a settings file. Undo the last edit, then try again.{details}");
                 self.status = why.clone();
                 return Err(why);
             }
         };
         if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| write_atomic(&f, &bytes)) {
-            let details = details(self.prefs.expert, format_args!("{}: {e}", f.display()));
+            let details = details(self.expert_tech_details(), format_args!("{}: {e}", f.display()));
             let why = format!("Nothing written: the copy to send could not be kept on this computer, because {}{details}", io_words(&e, true));
             self.status = why.clone();
             return Err(why);
         }
         self.sent = Some((f.clone(), parsed));
-        self.sent_rev = self.revision();
+        self.sent_src = src;
+        self.sent_rev = rev;
         self.run_job(JobKind::Send, Some(f), None, before);
         Ok(())
     }
@@ -501,9 +522,17 @@ impl App {
         self.schema.camera.link_warnings(if self.prefs.link == "network" { "network" } else { "usb" }, live)
     }
 
-    /// The acceptance window: issues before a save or a send, with revert, go-ahead and cancel.
     pub(crate) fn pending_window(&mut self, ctx: &egui::Context) {
-        let Some((what, issues)) = self.pending.clone() else { return };
+        if self.pending.is_none() { return; }
+        let src = self.review_src;
+        let write_now = self.with_active_src(src, |app| app.pending_window_inner(ctx));
+        if let Some(before_path) = write_now {
+            let _ = self.send_with_for(src, Some(before_path));
+        }
+    }
+
+    fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PathBuf> {
+        let Some((what, issues)) = self.pending.clone() else { return None };
         let sending = what == Review::Send;
         let mut actions = Vec::new();
         let mut go = false;
@@ -512,7 +541,13 @@ impl App {
         // a write reads the camera first; Write to camera waits for that read
         let reading = sending && self.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
         let wait = (sending && self.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
-        egui::Window::new(if sending { "Write to camera" } else { "Before saving" }).collapsible(false).resizable(true).default_width(640.0).show(ctx, |ui| {
+        let title = match (sending, self.undo_src) {
+            (true, Src::B) => "Write file B to camera",
+            (true, _) => "Write to camera",
+            (false, Src::B) => "Before saving file B",
+            (false, _) => "Before saving",
+        };
+        egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).show(ctx, |ui| {
             // the sample, or a file made from it, about to be saved: never for a camera
             if !sending && self.is_sample_doc() {
                 ui.label(RichText::new(SAMPLE_NOT_FOR_A_CAMERA).color(tone::caution(ui.visuals())).strong());
@@ -629,10 +664,24 @@ impl App {
             } else if self.review_rev.take() != self.revision() {
                 // another file was opened, or this one edited, while the window was open (from the page, say)
                 self.status = "Nothing written: the file changed while the Write window was open. Press Write again to check what will be written.".into();
+            } else if let Some(b) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH) {
+                return Some(b.path);
             } else {
-                self.write_confirmed();
+                let src = self.review_src;
+                let issues = self.write_issues();
+                self.review_rev = self.revision();
+                self.pending = Some((Review::Send, issues));
+                self.before_write = None;
+                self.run_job(JobKind::BeforeWrite, None, None, None);
+                if self.camera_job.is_none() {
+                    self.close_write_window();
+                } else {
+                    self.status = "The camera was read more than five minutes ago: it is read again, so the Write window lists what it holds now.".into();
+                }
+                let _ = src;
             }
         }
+        None
     }
 
     /// The Write window's warning, in normal-size text: what a write replaces, the restart loop an edited file
@@ -1013,7 +1062,7 @@ pub(crate) mod safety_tests {
         assert!(app.journal.base().is_none() && recovery::paths(&App::recovery_dir(), &base).iter().all(|f| !f.exists()));
         // Undo stays: its step has the camera's every-load record, so a step back is the one edit against the camera
         assert_eq!(app.undo.len(), 1);
-        assert_eq!(app.undo[0].sections[0].get(vol), back.sections[0].get(vol));
+        assert_eq!(app.undo[0].snapshot.sections[0].get(vol), back.sections[0].get(vol));
         app.undo();
         assert_eq!(app.unsaved(), 1);
         app.redo();
@@ -1174,7 +1223,7 @@ pub(crate) mod safety_tests {
         app.compare_with_read(path, at);
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(a.clone()));
         assert_eq!(app.unsaved(), 1, "the edits stay");
-        assert_eq!(app.compare.as_ref().map(|(p, _)| p.clone()), Some(read.clone()));
+        assert_eq!(app.compare.as_ref().map(|d| d.path.clone()), Some(read.clone()));
         assert!(app.mode == Mode::Compare && app.last_camera.is_some());
         // asked before the read starts: the read is marked to open as file B, and does when it comes back
         app.compare = None;
@@ -1189,13 +1238,13 @@ pub(crate) mod safety_tests {
         app.poll_camera_job();
         assert!(app.unsaved_ask.is_none(), "no question: nothing is replaced");
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(a));
-        assert_eq!(app.compare.as_ref().map(|(p, _)| p.clone()), Some(read));
+        assert_eq!(app.compare.as_ref().map(|d| d.path.clone()), Some(read));
         assert_eq!(app.unsaved(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// E-30: Swap A/B checks that both files can still be read: with the sample as A, or B gone from the disk, nothing
-    /// moves, so A and B never end up the same file.
+    /// E-30: Swap A/B checks that both files are open and swaps them cleanly in memory (preserving edits,
+    /// sample source and undo history).
     #[test]
     fn swap_checks_both_files() {
         let dir = scratch("swap");
@@ -1203,22 +1252,22 @@ pub(crate) mod safety_tests {
         std::fs::write(&b, SAMPLE).unwrap();
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
+        assert!(app.swap_ab().is_err(), "cannot swap before file B is open");
         app.open_compare(b.clone());
-        assert!(app.swap_ab().is_err_and(|w| w.contains("sample")));
-        assert!(app.doc.as_ref().is_some_and(|d| d.source == Source::Sample));
-        assert_eq!(app.compare.as_ref().map(|(p, _)| p.clone()), Some(b.clone()));
+        assert_eq!(app.swap_ab(), Ok(()));
+        assert!(app.compare.as_ref().is_some_and(|d| d.source == Source::Sample));
+        assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(b.clone()));
         let mut app = opened(&dir, "A.DAT", SAMPLE);
         let a = dir.join("A.DAT");
         app.open_compare(b.clone());
         std::fs::remove_file(&b).unwrap();
-        assert!(app.swap_ab().is_err_and(|w| w.starts_with("File B cannot be read again")));
-        assert_eq!((app.doc.as_ref().map(|d| d.path.clone()), app.compare.as_ref().map(|(p, _)| p.clone())), (Some(a.clone()), Some(b.clone())));
-        std::fs::write(&b, SAMPLE).unwrap();
         edit(&mut app);
-        assert!(app.swap_ab().is_err_and(|w| w.contains("edits")), "edits first");
-        app.undo();
+        assert_eq!(app.swap_ab(), Ok(()), "in-memory swap works with edits even when backing file moved");
+        assert_eq!((app.doc.as_ref().map(|d| d.path.clone()), app.compare.as_ref().map(|d| d.path.clone())), (Some(b.clone()), Some(a.clone())));
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (0, 1));
         assert_eq!(app.swap_ab(), Ok(()));
-        assert_eq!((app.doc.as_ref().map(|d| d.path.clone()), app.compare.as_ref().map(|(p, _)| p.clone())), (Some(b), Some(a)));
+        assert_eq!((app.doc.as_ref().map(|d| d.path.clone()), app.compare.as_ref().map(|d| d.path.clone())), (Some(a), Some(b)));
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

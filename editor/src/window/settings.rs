@@ -285,6 +285,51 @@ impl App {
     /// Record numbers beside setting names, likewise in Expert mode only.
     pub(crate) fn shows_record_ids(&self) -> bool { self.prefs.expert && self.prefs.show_record_ids }
 
+    /// Expert feature: show and edit each shooting-mode copy independently.
+    pub(crate) fn expert_mode_copies(&self) -> bool { self.prefs.expert && self.prefs.expert_mode_copies }
+
+    /// Expert feature: show every memory set in Editing and Compare.
+    pub(crate) fn expert_all_memories(&self) -> bool { self.prefs.expert && self.prefs.expert_all_memories }
+
+    /// Expert feature: show internal, derived, and split settings.
+    pub(crate) fn expert_hidden_settings(&self) -> bool { self.prefs.expert && self.prefs.expert_hidden_settings }
+
+    /// Expert feature: show Unmapped records and Record map pages.
+    pub(crate) fn expert_record_pages(&self) -> bool { self.prefs.expert && self.prefs.expert_record_pages }
+
+    /// Expert feature: show mapping notes, record addresses, Open with…, and diagnostic logs.
+    pub(crate) fn expert_tech_details(&self) -> bool { self.prefs.expert && self.prefs.expert_tech_details }
+
+    /// Expert feature: unlock view-only, unproved, disputed, and protected settings for editing.
+    pub(crate) fn expert_unlock_edits(&self) -> bool { self.prefs.expert && self.prefs.expert_unlock_edits }
+
+    /// Sync runtime flags and active pages/columns after toggling Expert mode or any individual Expert setting.
+    pub(crate) fn sync_expert_state(&mut self) {
+        if !self.prefs.expert {
+            self.expert_off();
+            return;
+        }
+        self.allow_unobserved = self.prefs.allow_unobserved;
+        self.allow_raw_edits = self.prefs.allow_raw_edits;
+        self.show_raw = self.prefs.show_raw;
+        if !self.expert_record_pages() {
+            if matches!(self.view, View::Unmapped | View::Records) {
+                self.view = View::Main;
+            }
+            self.compare_records = false;
+        }
+        if !self.expert_tech_details() && self.doc.as_ref().is_some_and(|d| d.override_def.is_some()) {
+            self.override_definition(None);
+        }
+        if !self.expert_all_memories() {
+            let allowed = self.shown_sections();
+            if !allowed.contains(&self.target) {
+                self.target = 0;
+            }
+            self.cols.retain(|c| allowed.contains(&c.section));
+        }
+    }
+
     /// What turning Expert mode off hides again: its pages, the other memory sets, the raw switches, and a
     /// definition chosen by hand for the open file (the file is read with the one its header picks again).
     pub(crate) fn expert_off(&mut self) {
@@ -461,6 +506,24 @@ impl App {
                                     if ui.checkbox(&mut self.prefs.show_no_record, "Show rows the file does not hold").on_hover_text("The camera's menu rows a settings file does not store, shown in camera order and marked Camera only").changed() {
                                         changed = true;
                                     }
+                                    if self.places() {
+                                        ui.horizontal(|ui| {
+                                            ui.label("Layout:");
+                                            let flat = self.prefs.flat_list;
+                                            if ui.selectable_label(!flat, "As on the camera")
+                                                .on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them")
+                                                .clicked()
+                                            {
+                                                self.set_flat_list(false);
+                                            }
+                                            if ui.selectable_label(flat, "Flat list")
+                                                .on_hover_text("Every setting of the group in one list")
+                                                .clicked()
+                                            {
+                                                self.set_flat_list(true);
+                                            }
+                                        });
+                                    }
                                 });
 
                             }
@@ -489,29 +552,79 @@ impl App {
                                 });
 
                                 Self::settings_card(ui, "Expert mode", |ui| {
-                                    if ui.checkbox(&mut self.prefs.expert, "Expert mode: also show the settings without a name yet, the duplicate copies the camera keeps, and every memory").on_hover_text("For mapping work and support: record numbers and the record map, the settings the editor cannot name yet, the copies the camera keeps twice, every memory in the file, and the numbers the camera stores").changed() {
-                                        changed = true;
-                                        if !self.prefs.expert {
-                                            self.expert_off();
-                                        } else {
-                                            self.allow_unobserved = self.prefs.allow_unobserved;
-                                            self.allow_raw_edits = self.prefs.allow_raw_edits;
-                                            self.show_raw = self.prefs.show_raw;
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.checkbox(&mut self.prefs.expert, "Expert mode")
+                                            .on_hover_text("Master switch for advanced and mapping options. Choose individual features below.")
+                                            .changed()
+                                        {
+                                            self.sync_expert_state();
+                                            changed = true;
                                         }
-                                    }
+                                        if self.prefs.expert {
+                                            ui.add_space(8.0);
+                                            if ui.small_button("All off")
+                                                .on_hover_text("Turn off all individual Expert features so you can enable just the ones you want")
+                                                .clicked()
+                                            {
+                                                self.prefs.expert_mode_copies = false;
+                                                self.prefs.expert_all_memories = false;
+                                                self.prefs.expert_hidden_settings = false;
+                                                self.prefs.expert_record_pages = false;
+                                                self.prefs.expert_tech_details = false;
+                                                self.prefs.expert_unlock_edits = false;
+                                                self.prefs.show_record_ids = false;
+                                                self.prefs.show_proof = false;
+                                                self.prefs.show_raw = false;
+                                                self.prefs.allow_unobserved = false;
+                                                self.prefs.allow_raw_edits = false;
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
+                                            if ui.small_button("Defaults")
+                                                .on_hover_text("Enable the standard Expert views while keeping raw value codes and editing overrides off")
+                                                .clicked()
+                                            {
+                                                self.prefs.expert_mode_copies = true;
+                                                self.prefs.expert_all_memories = true;
+                                                self.prefs.expert_hidden_settings = true;
+                                                self.prefs.expert_record_pages = true;
+                                                self.prefs.expert_tech_details = true;
+                                                self.prefs.expert_unlock_edits = true;
+                                                self.prefs.show_record_ids = false;
+                                                self.prefs.show_proof = false;
+                                                self.prefs.show_raw = false;
+                                                self.prefs.allow_unobserved = false;
+                                                self.prefs.allow_raw_edits = false;
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
+                                        }
+                                    });
                                     ui.indent("expert_indented", |ui| {
                                         ui.add_enabled_ui(self.prefs.expert, |ui| {
-                                            if ui.checkbox(&mut self.prefs.allow_unobserved, "Offer values not checked on the camera yet (the camera may refuse a file holding one)").changed() {
-                                                self.allow_unobserved = self.prefs.allow_unobserved;
+                                            ui.label(RichText::new("Layout & data").small().strong().color(tone::weak(ui.visuals())));
+                                            if ui.checkbox(&mut self.prefs.expert_mode_copies, "Separate shooting-mode copies (show and edit each mode's copy independently)").changed() {
+                                                self.sync_expert_state();
                                                 changed = true;
                                             }
-                                            if ui.checkbox(&mut self.prefs.allow_raw_edits, "Allow changing the stored number of the settings without a name yet").changed() {
-                                                self.allow_raw_edits = self.prefs.allow_raw_edits;
+                                            if ui.checkbox(&mut self.prefs.expert_all_memories, "Show every memory set in Editing and Compare").changed() {
+                                                self.sync_expert_state();
                                                 changed = true;
                                             }
-                                        });
-                                        // the mapping team's names and values, shown only while Expert mode is on
-                                        if self.prefs.expert {
+                                            if ui.checkbox(&mut self.prefs.expert_hidden_settings, "Show internal, derived, and split settings").changed() {
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
+                                            if ui.checkbox(&mut self.prefs.expert_record_pages, "Show Unmapped records and Record map pages").changed() {
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
+                                            ui.add_space(4.0);
+                                            ui.label(RichText::new("Mapping & diagnostics").small().strong().color(tone::weak(ui.visuals())));
+                                            if ui.checkbox(&mut self.prefs.expert_tech_details, "Show mapping notes, record addresses, Open with…, and diagnostic logs").changed() {
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
                                             if ui.checkbox(&mut self.prefs.show_record_ids, "Show each setting's record number beside its name (for mapping work)").changed() {
                                                 changed = true;
                                             }
@@ -519,10 +632,24 @@ impl App {
                                                 changed = true;
                                             }
                                             if ui.checkbox(&mut self.prefs.show_raw, "Show the number the camera stores beside each value's name").changed() {
-                                                self.show_raw = self.prefs.show_raw;
+                                                self.show_raw = self.prefs.expert && self.prefs.show_raw;
                                                 changed = true;
                                             }
-                                        }
+                                            ui.add_space(4.0);
+                                            ui.label(RichText::new("Editing overrides (use with care)").small().strong().color(tone::weak(ui.visuals())));
+                                            if ui.checkbox(&mut self.prefs.expert_unlock_edits, "Unlock view-only, unproved, and protected settings for editing").changed() {
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
+                                            if ui.checkbox(&mut self.prefs.allow_unobserved, "Offer values not checked on the camera yet (the camera may refuse a file holding one)").changed() {
+                                                self.allow_unobserved = self.prefs.expert && self.prefs.allow_unobserved;
+                                                changed = true;
+                                            }
+                                            if ui.checkbox(&mut self.prefs.allow_raw_edits, "Allow changing the stored number of the settings without a name yet").changed() {
+                                                self.allow_raw_edits = self.prefs.expert && self.prefs.allow_raw_edits;
+                                                changed = true;
+                                            }
+                                        });
                                     });
                                 });
                             }
@@ -596,8 +723,8 @@ impl App {
                                     }
                                     ui.add_space(4.0);
                                     let in_use = self.schema.origin.clone();
-                                    // the Proved column is mapping work: Expert mode only
-                                    let expert = self.prefs.expert;
+                                    // the Proved column is mapping work: Expert tech details only
+                                    let expert = self.expert_tech_details();
                                     // a table with drag-resizable columns: the widths are kept for the session
                                     // (egui_extras' own ui.data temp storage, as Expert's record map keeps its folds);
                                     // Expert mode's column comes and goes, and with the column count the widths start over
@@ -664,19 +791,36 @@ impl App {
                                     }
                                     if !self.schema.help_src.is_empty() {
                                         // the file's name; its folder and who wrote it in Expert mode
-                                        let src = if self.prefs.expert { self.schema.help_src.clone() } else { self.schema.help_file_name() };
+                                        let src = if self.expert_tech_details() { self.schema.help_src.clone() } else { self.schema.help_file_name() };
                                         ui.add(egui::Label::new(RichText::new(format!("The camera's own help text: {src}")).small().color(tone::weak(ui.visuals()))).wrap());
                                     }
                                     // a help file of a definition's name that is another camera's (or not a help file): not used, and why
                                     for s in &self.defs.list {
                                         for ((p, _), line) in s.help_refused.iter().zip(s.help_refusals()) {
                                             let l = ui.add(egui::Label::new(RichText::new(line).small().color(tone::caution(ui.visuals()))).wrap());
-                                            if self.prefs.expert {
+                                            if self.expert_tech_details() {
                                                 l.on_hover_text(shown_path(p));
                                             }
                                         }
                                     }
                                 });
+
+                                if let Some(pv) = self.proof_viewer() {
+                                    Self::settings_card(ui, "Proof viewer", |ui| {
+                                        match &pv {
+                                            ProofViewer::Ready { camera, path } => {
+                                                ui.label(format!("Shows {camera}'s settings beside the camera screens recorded by the mapping kit."));
+                                                if ui.button("Open proof viewer").on_hover_text(format!("Open the proof viewer for {camera} in your browser ({})", shown_path(path))).clicked() {
+                                                    open_in_file_manager(path);
+                                                }
+                                            }
+                                            ProofViewer::RunsOnly { camera } => {
+                                                ui.label(format!("Kit runs found for {camera}, but the proof viewer page has not been built yet."));
+                                                ui.label(RichText::new("Build it with: python3 kit/tools/proof_viewer.py --open").small().monospace().color(tone::weak(ui.visuals())));
+                                            }
+                                        }
+                                    });
+                                }
 
                                 Self::settings_card(ui, "Web page for a phone or tablet", |ui| {
                                     if self.web_settings(ui) {

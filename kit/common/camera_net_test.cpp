@@ -16,6 +16,11 @@ enum Models : unsigned {
     CrCameraDeviceModel_ILCE_9M2 = 1, CrCameraDeviceModel_ILCE_1, CrCameraDeviceModel_ILME_FX3, CrCameraDeviceModel_ILME_FX30,
     CrCameraDeviceModel_ILME_FX6, CrCameraDeviceModel_ILX_LR1, CrCameraDeviceModel_MPC_2610, CrCameraDeviceModel_ILCE_9M3,
     CrCameraDeviceModel_ILCE_1M2, CrCameraDeviceModel_ILME_FX3A,
+    CrCameraDeviceModel_ILCE_7RM6, CrCameraDeviceModel_ILCE_7RM5, CrCameraDeviceModel_ILCE_7CR, CrCameraDeviceModel_ILCE_7SM3,
+    CrCameraDeviceModel_ILCE_7M5, CrCameraDeviceModel_ILCE_7M4, CrCameraDeviceModel_ILCE_7CM2, CrCameraDeviceModel_ILCE_6700,
+    CrCameraDeviceModel_ILME_FX2, CrCameraDeviceModel_ILME_FR7, CrCameraDeviceModel_BRC_AM7,
+    CrCameraDeviceModel_PXW_Z300, CrCameraDeviceModel_PXW_Z380, CrCameraDeviceModel_PXW_Z200, CrCameraDeviceModel_HXR_NX800,
+    CrCameraDeviceModel_ZV_E1, CrCameraDeviceModel_ZV_E10M2, CrCameraDeviceModel_DSC_RX1RM3,
 };
 }
 
@@ -115,13 +120,36 @@ int main() {
     if (!home.empty()) setenv("HOME", home.c_str(), 1);
 #endif
 
-    // the body reached by its address
+    // the body reached by its address (Ethernet or Wi-Fi)
     fake::Models m{};
     CHECK(lanModel("ILME-FX3", &m) && m == fake::CrCameraDeviceModel_ILME_FX3);
     CHECK(lanModel("ILCE-1", &m) && m == fake::CrCameraDeviceModel_ILCE_1);
+    CHECK(lanModel("ILCE-7M4", &m) && m == fake::CrCameraDeviceModel_ILCE_7M4);
+    CHECK(lanModel("ILCE-7RM5", &m) && m == fake::CrCameraDeviceModel_ILCE_7RM5);
+    CHECK(lanModel("ILCE-6700", &m) && m == fake::CrCameraDeviceModel_ILCE_6700);
+    CHECK(lanModel("ZV-E1", &m) && m == fake::CrCameraDeviceModel_ZV_E1);
     CHECK(!lanModel("", &m) && m == fake::CrCameraDeviceModel_ILCE_1M2);
     CHECK(!lanModel("ILCE-7M9", &m) && m == fake::CrCameraDeviceModel_ILCE_1M2);
     CHECK(lanModelNote("", "192.168.1.50").find("unknown") != std::string::npos);
+
+    // macOS ARP table parsing (`arp -n <ip>` / `arp -an`)
+    CHECK(parseMacArpOutput("? (192.168.1.50) at 0:11:22:33:44:55 on en0 ifscope [ethernet]\n", "192.168.1.50") == "00:11:22:33:44:55");
+    // Multi-interface output where an earlier interface is incomplete and a later Wi-Fi interface answers
+    CHECK(parseMacArpOutput(
+        "? (192.168.1.50) at (incomplete) on en5 ifscope [ethernet]\n"
+        "? (192.168.1.50) at a:1b:2c:3d:4e:5f on en0 ifscope [ethernet]\n",
+        "192.168.1.50") == "0A:1B:2C:3D:4E:5F");
+    // Prefix IP match must not collide (192.0.2.5 vs 192.0.2.50)
+    CHECK(parseMacArpOutput(
+        "? (192.0.2.50) at 0:1a:2b:3c:4d:5e on en0 ifscope [ethernet]\n"
+        "? (192.0.2.5) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]\n",
+        "192.0.2.5") == "AA:BB:CC:DD:EE:FF");
+    // Broadcast, all-zero, and incomplete-only entries are ignored
+    CHECK(parseMacArpOutput("? (192.168.1.50) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n", "192.168.1.50").empty());
+    CHECK(parseMacArpOutput("? (192.168.1.50) at 0:0:0:0:0:0 on en0 ifscope [ethernet]\n", "192.168.1.50").empty());
+    CHECK(parseMacArpOutput("? (192.168.1.50) at (incomplete) on en0 ifscope [ethernet]\n", "192.168.1.50").empty());
+    CHECK(parseMacArpOutput("? (192.168.1.50) at 1:2:3:4:5:6:7 on en0\n", "192.168.1.50").empty());
+    CHECK(parseMacArpOutput("? (192.168.1.50) at 1:2:3:4:5:6: on en0\n", "192.168.1.50").empty());
 
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }
     std::cout << "camera_net: all checks passed\n";

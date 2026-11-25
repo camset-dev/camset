@@ -78,7 +78,7 @@ fn saved_in(tag: &str, mode: Option<&str>) -> (App, PathBuf, PathBuf, Iso) {
     let f = dir.join("CAMSET04.DAT");
     std::fs::write(&f, c.to_bytes()).unwrap();
     app.open(f);
-    app.compare = Some((PathBuf::from("B.DAT"), c));
+    app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), c));
     (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
     (app, dir, user, iso)
 }

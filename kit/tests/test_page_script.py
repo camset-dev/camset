@@ -200,7 +200,7 @@ console.log(JSON.stringify(out));
     assert got["button_collapsed"] == got["keys_collapsed"] and got["button_expanded"] == got["keys_expanded"]
     assert got["said"] is True
     assert got["typing"] is False and got["after_typing"] == [True, True, True]
-    assert got["cmp_keys"] == ["t\u0000Look", "t\u0000Shoot"] and got["cmp_cleared"] == 0 and got["cmp_button"] == got["cmp_keys"]
+    assert got["cmp_keys"] == ["g\u0000Look\u0000Color", "g\u0000Shoot\u0000Drive", "t\u0000Look", "t\u0000Shoot"] and got["cmp_cleared"] == 0 and got["cmp_button"] == got["cmp_keys"]
 
 
 @needs_node
@@ -318,7 +318,7 @@ console.log(JSON.stringify(out));
     for pane in ("menu", "row", "heading", "summary", "tick"):
         assert got[pane] == [[False, False], [True, True]], pane
     assert got["text"] == [False, [True, True]], "a box to type in keeps the keys"
-    assert got["compare"] == ["t\u0000Shoot"]
+    assert got["compare"] == ["t\u0000Shoot", "g\u0000Shoot\u0000Drive"]
 
 
 @needs_node
@@ -432,7 +432,7 @@ const drawn = drawMemories(j);
 $("content").replaceChildren(...drawn);
 const hidden = () => $("content").querySelectorAll("tr").filter((tr) => !tr.classList.contains("mem-head") && tr.parentElement && tr.parentElement.tagName === "TBODY").map((tr) => tr.hidden);
 const out = { start: hidden() };
-const arrow = $("content").querySelector(".mem-arrows button");
+const arrow = $("content").querySelector(".cmp-gap button");
 arrow.focus();
 out.taken = shortcut(key("ArrowUp"));
 out.collapsed = [hidden(), [...memView.closed].sort()];
@@ -1869,7 +1869,7 @@ const plain = api;
   const out = {};
   await drawContent(contentKey());
   out.first = { stops: stops(), names: heads().map((b) => b.getAttribute("aria-label")), popup: heads()[0].getAttribute("aria-haspopup") };
-  out.help = $("content").querySelector("p").textContent.includes("a click on a column header opens its menu (← and → move between the headers)");
+  out.help = $("content").querySelector("p").textContent.includes("a click on a column header ▾ opens its menu (← and → move between the headers)");
   viaKeys(); heads()[0].focus();
   out.moves = ["ArrowRight", "ArrowRight", "ArrowRight", "Home", "ArrowLeft", "End"].map((k) => { press(document.activeElement, k); return [k, on(), stops()]; });
   press(document.activeElement, "Home"); press(document.activeElement, "ArrowRight");
@@ -1930,7 +1930,7 @@ const plain = api;
 })();
 """)
     assert got["first"] == {"stops": "0 -1 -1", "popup": "menu",
-                            "names": ["A · Live: baseline", "B · Live, never changed: 1 differ", "A · Memory 1: 2 differ"]}
+                            "names": ["A · Live: baseline", "B · Live, view only: 1 differ", "A · Memory 1: 2 differ"]}
     assert got["help"]
     assert got["moves"] == [["ArrowRight", "b:0", "-1 0 -1"], ["ArrowRight", "a:3", "-1 -1 0"], ["ArrowRight", "a:3", "-1 -1 0"],
                             ["Home", "a:0", "0 -1 -1"], ["ArrowLeft", "a:0", "0 -1 -1"], ["End", "a:3", "-1 -1 0"]]
@@ -1971,15 +1971,18 @@ def test_greyed_out_toolbar_buttons_stay_reachable_and_say_why(tmp_path):
   const item = $("moremenu").querySelector("button");
   out.more = { off: item.classList.contains("off"), aria: item.getAttribute("aria-disabled"), disabled: item.disabled, focused: document.activeElement === item, said: said(item) };
   undo.classList.remove("folded");
-  state.edits = 2;
+  const savedB = state.compare.b;
+  state.compare.b = null;
   drawCompareBar(state, state.file);
   const swap = $("b-swap");
   out.swap = { disabled: swap.disabled, aria: swap.getAttribute("aria-disabled"), off: swap.classList.contains("off"), said: said(swap) };
-  state.edits = 0;
+  state.compare.b = savedB;
+  state.edits = 2;
   drawCompareBar(state, state.file);
   said(swap);
   await tick();
   out.swapOn = swap.getAttribute("aria-disabled");
+  state.edits = 0;
   cmp.cols = [["a", 0]];
   drawCompareBar(state, state.file);
   out.csv = said($("b-csv-cmp"));
@@ -2029,7 +2032,7 @@ def test_greyed_out_toolbar_buttons_stay_reachable_and_say_why(tmp_path):
     # folded into More, it is greyed out there too, takes the focus as any item does, and says why when chosen
     assert got["more"] == {"off": True, "aria": "true", "disabled": False, "focused": True, "said": "There is no edit to undo."}
     assert got["swap"] == {"disabled": False, "aria": "true", "off": True,
-                           "said": "Swap A/B opens both files again, so A's edits would be lost: download file A or revert its edits first."}
+                           "said": "Open both file A and file B to swap them."}
     assert got["swapOn"] == "false" and got["sent"] == ["swap_ab", "merge"], "only what was pressed while on was sent"
     assert got["csv"] == "Pick at least two columns first: the export is the comparison as shown."
     assert got["font"] == {"said": "The text is at its largest size (140 %).", "pct": "140%"}
@@ -2048,7 +2051,7 @@ def test_only_the_status_bar_and_the_toast_speak_and_each_open_is_named():
     """The page's live regions are the status bar's (its edits and its message), the toast and the editor-closed
     notice: the toolbar's spinner says nothing to a screen reader (the status bar says in words what the camera is
     doing), the change map is for the pointer only, and the script makes no live region of its own. The Compare bar's
-    three Open… buttons are told apart by their file."""
+    three file menu buttons are told apart by their file."""
     page, script = PAGE.read_text(encoding="utf-8"), APP.read_text(encoding="utf-8")
     speaking = re.findall(r'<[^>]*\bid="([^"]+)"[^>]*(?:role="(?:status|alert)"|aria-live=)', page)
     assert sorted(speaking) == ["edits", "offline", "status", "toast"]
@@ -2056,8 +2059,8 @@ def test_only_the_status_bar_and_the_toast_speak_and_each_open_is_named():
     assert 'aria-hidden="true"' in busy and "role=" not in busy
     assert 'aria-hidden="true"' in re.search(r'<div id="cmp-map"[^>]*>', page).group(0)
     assert not re.search(r'aria-live|role: "(?:status|alert)"', script)
-    opens = [re.search(rf'<button id="b-open-{w}"[^>]*aria-label="([^"]+)"', page).group(1) for w in ("a", "b", "base")]
-    assert opens == ["Open file A…", "Open file B…", "Open a base file…"]
+    opens = [re.search(rf'<button id="b-menu-{w}"[^>]*aria-label="([^"]+)"', page).group(1) for w in ("a", "b", "base")]
+    assert opens == ["File A menu", "File B menu", "Base file menu"]
 
 
 # the editor's six Settings tabs as the state gives them (`settings_tabs`), About the last (`SETTINGS_ABOUT`)
@@ -2598,7 +2601,9 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
     three: { cols: [["base", 0], ["a", 0], ["b", 0]], a: 0, b: 2, both: 0, conflict: 0, against: "", tags: {}, filters: [["all", "All rows"]] } };
   $("content").replaceChildren(...drawCompare());
   const button = (t) => $("content").querySelectorAll("button").find((b) => b.textContent.startsWith(t));
-  button("Recall Memory 1").click(); await settle();
+  button("Copy all").click();
+  document.querySelectorAll(".cmp-menu button").find((b) => b.textContent.startsWith("Recall Memory 1")).click();
+  await settle();
   button("Merge B into A").click(); await settle();
   $("b-csv-cmp").click(); await settle();
   cmp.pick = { box: el("div"), key: "k:a", col: ["a", 1], name: "A · M1", x: 0, y: 0, keys: false, from: null, focused: false };
@@ -2771,3 +2776,552 @@ console.log(JSON.stringify({ empty, withHits }));
 """)
     assert "kept only in the memories" in got["empty"]
     assert "kept only in the memories" in got["withHits"]
+
+
+@needs_node
+def test_base_left_also_fold_and_proof_viewer_card(tmp_path):
+    """Compare places Base left of A and B in HTML, cmpPicker and legends; foldAll collapses/expands a screen's
+    also-kept sub-folder; and Settings renders the Proof viewer card only when state.proof_viewer is present."""
+    html = PAGE.read_text(encoding="utf-8")
+    bar = html[html.index('id="bar-compare"'):html.index('id="cmp-letters"')]
+    assert bar.index('class="cmp-src-base"') < bar.index('class="cmp-src-a"') < bar.index('class="cmp-src-b"')
+    got = run(tmp_path, """
+state.file = { name: "A.DAT", editable: true, saved: "today", model: "ILCE-1M2" };
+state.compare = { b: { name: "B.DAT", model: "ILCE-1M2", saved: "today" }, base: { name: "BASE.DAT", model: "ILCE-1M2", saved: "today" } };
+const pick = cmpPicker({ sections: [[0, "Live", "Live"]], cols: [] });
+const sources = [...pick.querySelectorAll("strong")].map((s) => s.textContent.split(" ")[0]);
+const scrGroup = { name: "Focus Area", color: "#123", rows: [row("fa", "Focus Area"), row("x", "Extra")],
+  layout: [{ screen: "fa", depth: 0, panes: [], also: ["x"], also_words: "Also kept on this screen" }] };
+const drawn = drawTab([scrGroup], { places: true, flat: false });
+$("content").replaceChildren(...drawn);
+xp.screenAlso.clear();
+foldAll(false);
+const expanded = xp.screenAlso.size;
+foldAll(true);
+const collapsed = xp.screenAlso.size;
+state.proof_viewer = null;
+const noPv = settingsDefinitions().some((c) => c.textContent.includes("Proof viewer"));
+state.proof_viewer = { ready: true, camera: "ILCE-1M2_fw4.00" };
+const withPv = settingsDefinitions().find((c) => c.textContent.includes("Proof viewer"))?.textContent || "";
+console.log(JSON.stringify({ sources, expanded, collapsed, noPv, withPv }));
+""")
+    assert got["sources"] == ["Base", "A", "B"]
+    assert got["expanded"] == 1 and got["collapsed"] == 0
+    assert not got["noPv"] and "Open proof viewer" in got["withPv"]
+
+
+@needs_node
+def test_found_cameras_table_columns_are_resizable(tmp_path):
+    """The 'Cameras found' table (starting with 'Use this one') sets fixed table layout with explicit total
+    table width matching its <col> widths, attaches resize grips to all 6 columns, and updates both the <col>
+    width and total table width on keyboard arrows and double-click reset."""
+    got = run(tmp_path, """
+const wrap = foundTable({}, [{
+  index: 0, model: "", own_name: "", link: "Network 192.168.1.50 (authenticated)",
+  link_note: "answered at its address", link_hover: "hover", name: "", can_name: true,
+  serial: "", serial_why: "why", mac: "", mac_why: "why"
+}]);
+const t = wrap.querySelector("table.conn-found");
+const cols = t.querySelectorAll("colgroup col");
+const grips = t.querySelectorAll(".colgrip");
+const initW = cols.map((c) => c.style.width);
+const initTotal = t.style.width;
+// Resize column 0 ("Use this one") and last column (5, MAC address) via keyboard grips
+t.dispatchEvent({ type: "keydown", key: "ArrowRight", target: grips[0], preventDefault() {} });
+const afterCol0 = [cols[0].style.width, t.style.width];
+t.dispatchEvent({ type: "keydown", key: "ArrowLeft", target: grips[5], preventDefault() {} });
+const afterCol5 = [cols[5].style.width, t.style.width];
+// Double-click resets column 0 back to its default width
+t.dispatchEvent({ type: "dblclick", target: grips[0] });
+const afterReset = [cols[0].style.width, t.style.width];
+console.log(JSON.stringify({ layout: t.style.tableLayout, grips: grips.length, initW, initTotal, afterCol0, afterCol5, afterReset }));
+""")
+    assert got["layout"] == "fixed"
+    assert got["grips"] == 6
+    assert got["initW"] == ["120px", "100px", "210px", "160px", "110px", "140px"]
+    assert got["initTotal"] == "840px"
+    assert got["afterCol0"] == ["136px", "856px"]
+    assert got["afterCol5"] == ["124px", "840px"]
+    assert got["afterReset"] == ["120px", "824px"]
+
+
+@needs_node
+def test_exposure_color_drill_down_and_table(tmp_path):
+    """Resting Color/Tone renders the Compare-in-table strip and unified drill buttons;
+    drawSubOption renders the back bar, quick-switcher, headings, and Collapse/Expand all;
+    drawSubTable renders the family table with switcher; Escape exits view.sub."""
+    got = run(tmp_path, """
+view.mode = "edit"; view.page = "tab"; view.tab = "Exposure/Color";
+const pp = { ...row("global:0x0053", "Picture Profile", 0, [[0, "Off"], [1, "PP1"]]),
+  pages: [
+    { option: "PP1", count: 25, edited: 1, key: "global:0x04e9[0]", owner_key: "global:0x0053", owner_name: "Picture Profile", group: "Color/Tone", family_title: "Picture Profiles (PP1\\u2013PP11)", drill: true, words: "Edit PP1 parameters \\u203a", open_tab: "Exposure/Color", open_group: "Color/Tone" },
+    { option: "PP2", count: 25, edited: 0, key: "global:0x04e9[1]", owner_key: "global:0x0053", owner_name: "Picture Profile", group: "Color/Tone", family_title: "Picture Profiles (PP1\\u2013PP11)", drill: true, words: "Edit PP2 parameters \\u203a", open_tab: "Exposure/Color", open_group: "Color/Tone" },
+  ] };
+const grp = { name: "Color/Tone", color: "#555", tab: "Exposure/Color", rows: [pp], beside: true,
+  drill_count: 50, drill_edited: 1,
+  group_families: [{ title: "Creative Looks", count: 144, edited: 0 }, { title: "Picture Profiles (PP1\\u2013PP11)", count: 250, edited: 1 }] };
+const rest = drawTab([grp], { places: true, flat: false });
+const restText = rest.map((n) => n.textContent || "").join("\\n");
+const rowEl = drawRow(pp);
+const pills = rowEl.querySelectorAll(".page-pill").map((b) => b.textContent);
+const optNodes = drawSubOption({
+  sub_kind: "option", tab: "Exposure/Color", group: "Color/Tone", color: "#555",
+  owner_key: "global:0x0053", owner_name: "Picture Profile", option: "PP1",
+  options: [{ option: "PP1", count: 25, edited: 1 }, { option: "PP2", count: 25, edited: 0 }],
+  family_title: "Picture Profiles (PP1\\u2013PP11)",
+  rows: [row("global:0x04e9[0]", "Black Level", 0), row("global:0x056d[0]", "Range", 0)],
+  layout: [{ key: "global:0x04e9[0]", depth: 0 }, { head: "Black Gamma", depth: 0, path: ["Black Gamma"], at: [2] }, { key: "global:0x056d[0]", depth: 1 }],
+  places: true, flat: false,
+});
+$("content").replaceChildren(...optNodes);
+foldAll(true);
+const hiddenAfterCollapse = $("content").querySelector('[data-key="global:0x056d[0]"]').hidden;
+foldAll(false);
+const hiddenAfterExpand = $("content").querySelector('[data-key="global:0x056d[0]"]').hidden;
+view.sub = { kind: "option", tab: "Exposure/Color", group: "Color/Tone", owner_key: "global:0x0053", owner_name: "Picture Profile", option: "PP1" };
+$("mymenu").hidden = true;
+document.activeElement = document.body;
+let redrawn = 0; maybeDraw = () => { redrawn += 1; };
+const ev = { type: "keydown", key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+for (const fn of document.listeners.keydown || []) fn(ev);
+const subAfterEsc = view.sub;
+const tblNodes = drawSubTable({
+  sub_kind: "table", tab: "Exposure/Color", group: "Color/Tone", color: "#555",
+  title: "Creative Looks",
+  families: [{ title: "Creative Looks", count: 144, edited: 0 }, { title: "Picture Profiles (PP1\\u2013PP11)", count: 250, edited: 1 }],
+  family: { name: "Creative Looks", family: true, color: "#555", note: "Each column is one look.", params: ["Contrast"], profiles: ["ST"], cells: [["k1"]], rows: [row("k1", "Contrast", 0)] },
+  places: true, flat: false,
+});
+console.log(JSON.stringify({
+  hasStrip: restText.includes("Compare in table:"),
+  restHasCount: restText.includes("Color/Tone  (51)"),
+  inlineBtn: rowEl.querySelector(".more button")?.textContent || "",
+  pills,
+  subHasBack: optNodes[0].textContent.includes("\\u2190 Color/Tone"),
+  subHasTableBtn: optNodes[0].textContent.includes("Compare all in table"),
+  hiddenAfterCollapse, hiddenAfterExpand, subAfterEsc, redrawn,
+  tblHasBack: tblNodes[0].textContent.includes("\\u2190 Color/Tone"),
+}));
+""")
+    assert got["hasStrip"] and got["restHasCount"]
+    assert got["inlineBtn"] == "Edit PP1 › (1)"
+    assert got["pills"] == ["PP1 › (1)", "PP2 ›"]
+    assert got["subHasBack"] and got["subHasTableBtn"]
+    assert got["hiddenAfterCollapse"] is True and got["hiddenAfterExpand"] is False
+    assert got["subAfterEsc"] is None and got["redrawn"] == 1
+    assert got["tblHasBack"]
+
+
+@needs_node
+def test_settings_menu_layout_switch(tmp_path):
+    """Settings -> Appearance -> Menu renders the layout switch whenever state.places is true
+    and lets users switch back to 'As on the camera' from 'Flat list'."""
+    got = run(tmp_path, """
+state.places = true;
+state.settings_tabs = [["Appearance", ""]];
+state.dirs = {}; state.recent = []; state.schemas = [];
+state.prefs = { ...state.prefs, flat_list: true, show_no_record: true, page_sets: ["flat_list", "show_no_record"], desktop: [] };
+xp.settingsTab = 0;
+drawSettings();
+const menuCard = $("settings").querySelectorAll(".set-card").find((c) => (c.textContent || "").includes("Menu"));
+const btns = menuCard ? menuCard.querySelectorAll("button.sel").map((b) => [b.textContent, b.classList.contains("on")]) : [];
+const asCam = menuCard ? menuCard.querySelectorAll("button.sel").find((b) => b.textContent === "As on the camera") : null;
+if (asCam) asCam.click();
+console.log(JSON.stringify({ btns, sent }));
+""")
+    assert got["btns"] == [["As on the camera", False], ["Flat list", True]]
+    assert got["sent"] == [["prefs", {"name": "flat_list", "value": False}]]
+
+
+@needs_node
+def test_hybrid_inline_inspector_in_row_detail(tmp_path):
+    """Expanding a drillable family row in Web renders the inline parameter inspector below the pills,
+    fetches option_page lazily, switches options when clicking a pill, and offers Expand / Compare all."""
+    got = run(tmp_path, """
+view.mode = "edit"; view.page = "tab"; view.tab = "Exposure/Color";
+const pp = row("global:0x0053", "Picture Profile", {
+  kind: "choice", value: 0, label: "Off",
+  options: [[0, "Off", true, null], [1, "PP1", true, null], [2, "PP2", true, null]],
+  pages: [
+    { option: "PP1", count: 25, edited: 1, key: "global:0x04e9[0]", owner_key: "global:0x0053", owner_name: "Picture Profile", group: "Color/Tone", family_title: "Picture Profiles (PP1\\u2013PP11)", drill: true, words: "Edit PP1 parameters \\u203a", open_tab: "Exposure/Color", open_group: "Color/Tone" },
+    { option: "PP2", count: 25, edited: 0, key: "global:0x04e9[1]", owner_key: "global:0x0053", owner_name: "Picture Profile", group: "Color/Tone", family_title: "Picture Profiles (PP1\\u2013PP11)", drill: true, words: "Edit PP2 parameters \\u203a", open_tab: "Exposure/Color", open_group: "Color/Tone" },
+  ],
+});
+const fetched = [];
+api = async (name, body) => {
+  fetched.push([name, body]);
+  if (name === "option_page") {
+    const opt = body.option;
+    const k = opt === "PP2" ? "global:0x04e9[1]" : "global:0x04e9[0]";
+    return {
+      sub_kind: "option", tab: "Exposure/Color", group: "Color/Tone", color: "#555",
+      owner_key: "global:0x0053", owner_name: "Picture Profile", option: opt,
+      options: [{ option: "PP1", count: 25, edited: 1 }, { option: "PP2", count: 25, edited: 0 }],
+      family_title: "Picture Profiles (PP1\\u2013PP11)",
+      rows: [row(k, `Black Level (${opt})`, { kind: "range", value: 0, lo: -15, hi: 15, step: 1, label: "0" })],
+      layout: [{ key: k, depth: 0 }], places: true, flat: false,
+    };
+  }
+  return {};
+};
+(async () => {
+  const rowEl = drawRow(pp);
+  $("content").replaceChildren(el("div", { class: "grid" }, rowEl));
+  const fetchedBeforeOpen = fetched.length;
+  rowEl.querySelector(".name").click();
+  await tick();
+  await tick();
+  const paramsAfterOpen = rowEl.querySelector(".inline-params")?.textContent || "";
+  const hasExpand = !!rowEl.querySelectorAll(".inline-inspector-head button").find((b) => b.textContent.includes("Expand"));
+  const hasCompare = !!rowEl.querySelectorAll(".inline-inspector-head button").find((b) => b.textContent.includes("Compare all in table"));
+  const pp2Pill = rowEl.querySelectorAll(".page-pill").find((b) => b.textContent.startsWith("PP2"));
+  pp2Pill.click();
+  await tick();
+  await tick();
+  const paramsAfterPP2 = rowEl.querySelector(".inline-params")?.textContent || "";
+  const pp2Inspecting = pp2Pill.classList.contains("inspecting");
+  const grip = rowEl.querySelector(".split-grip");
+  const pills = rowEl.querySelector(".page-pills");
+  let hAfterDown = "", hAfterUp = "", hAfterReset = "";
+  if (grip) {
+    grip.dispatchEvent({ type: "keydown", key: "ArrowDown", preventDefault() {} });
+    hAfterDown = pills.style.height;
+    grip.dispatchEvent({ type: "keydown", key: "ArrowUp", preventDefault() {} });
+    hAfterUp = pills.style.height;
+    grip.dispatchEvent({ type: "dblclick" });
+    hAfterReset = pills.style.height || "";
+  }
+  console.log(JSON.stringify({ fetchedBeforeOpen, fetchedOpts: fetched.map((x) => [x[0], x[1].option]), paramsAfterOpen, paramsAfterPP2, hasExpand, hasCompare, pp2Inspecting, hasGrip: !!grip, hAfterDown, hAfterUp, hAfterReset }));
+})();
+""")
+    assert got["fetchedBeforeOpen"] == 0
+    assert got["fetchedOpts"] == [["option_page", "PP1"], ["option_page", "PP2"]]
+    assert "Black Level (PP1)" in got["paramsAfterOpen"]
+    assert "Black Level (PP2)" in got["paramsAfterPP2"]
+    assert got["hasExpand"] and got["hasCompare"] and got["pp2Inspecting"]
+    assert got["hasGrip"] and got["hAfterDown"] == "96px" and got["hAfterUp"] == "80px" and got["hAfterReset"] == ""
+
+
+@needs_node
+def test_net_health_memories_upgrade_and_compact_copy_badge(tmp_path):
+    """cameraCards renders Wi-Fi health badge; Compare & Memories render dedicated ⇄ gutters,
+    noRecordRow opens Memories 1-3, Memories renders banks/summary/tabs/editable cells, and drawRow
+    renders compact .copy-bar + expandable details + inline share_switch toggle."""
+    got = run(tmp_path, """
+// 1. Network health badge + Check Wi-Fi / LAN button in cameraCards
+xp.camera = {
+  link: "network", ip: "192.168.1.50", busy: false, net_checking: false,
+  net_health: { ip: "192.168.1.50", grade: "weak", summary: "Weak Wi-Fi (1/3 lost)", detail: "Move closer" },
+  found: [], known: [], steps: ["Step 1"], checks: [false], steps_open: true,
+  helper: "(found) camset_probe", credentials_note: "", login_saved: true,
+};
+const camNodes = cameraCards("settings");
+const healthEl = camNodes.flatMap((n) => [n, ...n.querySelectorAll("*")]).find((n) => n.classList && n.classList.contains("net-health"));
+const netBtn = camNodes.flatMap((n) => n.querySelectorAll("button")).find((b) => b.textContent === "Check Wi-Fi / LAN");
+
+// 2. Camera Set. Memory open_memories row in noRecordRow
+state.memories = "Memories 1, 2, 3";
+const openMemRow = noRecordRow({ no_record: "Camera Set. Memory", depth: 0, open_memories: true, open_label: "Open Memories 1, 2, 3 ›" });
+const openMemBtn = openMemRow.querySelector("button");
+
+// 3. Upgraded drawMemories: bank switcher, summary cards, category chips, dedicated ⇄ gutter, editable cell
+const memPayload = {
+  title: "Memories 1, 2, 3", intro: "Memories intro",
+  dial: [[1, "Memory 1"]], others: [[4, "Movie Memory 1"]], all: false,
+  cols: [[1, "Memory 1"]], editable: true, only_diff: false,
+  mode: "bank", bank: "dial",
+  banks: [
+    { id: "dial", mode: "Stills", label: "Stills (M1–M3)", active: true, is_dial: true, sections: [1] },
+    { id: "mode:Movie", mode: "Movie", label: "Movie (M1–M3)", active: false, is_dial: false, sections: [4] },
+  ],
+  tabs: [{ name: "Exposure", count: 1, color: "#58a6ff" }, { name: "Shooting", count: 1, color: "#7ee787" }],
+  total_rows: 2, tab: null,
+  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 1, items: [{ caption: "ISO", text: "AUTO", differs: true, edited: true }] }],
+  buttons: [{ section: 1, recall: "Recall Memory 1 ➡ Live", recall_tip: "", register: "Register Live ➡ Memory 1", register_tip: "" }],
+  groups: [{
+    tab: "Exposure", group: "ISO", color: "#58a6ff",
+    rows: [{
+      key: "global:0x0df2", name: "ISO", in_sets: true,
+      live: { section: 0, text: "100", value: 1, stored: true, edited: false, editable: true },
+      cells: [{ section: 1, text: "AUTO", value: 0, stored: true, differs: true, edited: true, editable: true, takes: [true, true] }],
+    }],
+  }],
+};
+const memNodes = drawMemories(memPayload);
+const memWrap = el("div", {}, ...memNodes);
+const hasBankMovie = !!memWrap.querySelectorAll(".mem-banks button").find((b) => b.textContent.includes("Movie"));
+const hasSummaryCard = !!memWrap.querySelector(".mem-card");
+const hasTabChip = !!memWrap.querySelector(".mem-tabs .mem-tab-btn");
+const memGaps = memWrap.querySelectorAll("th.cmp-gap").length;
+const memEditableCells = memWrap.querySelectorAll("td.mem-td.take").length;
+
+// 4. Compact copy badge + expandable ⓘ + inline share_switch toggle
+const swRow = drawRow(row("global:0x0053", "Picture Profile", {
+  kind: "choice", value: 0, options: [[0, "Off", true, null], [1, "PP1", true, null]],
+  copy_note: "Full long explanation.",
+  copy_note_why: "Details.",
+  copy_badge: { kind: "split_on_camera", short: "🔗 Linked here · Split on camera" },
+  share_switch: { key: "global:0x0188", name: "Different Set", separate: true, separate_val: 1, shared_val: 0, now_label: "Ticked", next_label: "Unticked", editable: true },
+}));
+const chipText = swRow.querySelector(".copy-chip")?.textContent || "";
+const fullHiddenBefore = !!swRow.querySelector("[data-copy-note]")?.hidden;
+swRow.querySelector(".copy-info-btn").click();
+const fullHiddenAfter = !!swRow.querySelector("[data-copy-note]")?.hidden;
+const swCheckbox = swRow.querySelector(".share-toggle input");
+sent.length = 0;
+(async () => {
+  swCheckbox.checked = false;
+  swCheckbox.dispatchEvent({ type: "change" });
+  await tick();
+  const swSent = sent[sent.length - 1];
+  console.log(JSON.stringify({
+    healthGrade: healthEl && healthEl.className,
+    healthText: healthEl && healthEl.textContent,
+    hasNetBtn: !!netBtn,
+    openMemText: openMemBtn && openMemBtn.textContent,
+    hasBankMovie, hasSummaryCard, hasTabChip, memGaps, memEditableCells,
+    chipText, fullHiddenBefore, fullHiddenAfter,
+    swSentName: swSent && swSent[0],
+    swSentKey: swSent && swSent[1] && swSent[1].key,
+    swSentVal: swSent && swSent[1] && swSent[1].value,
+  }));
+})();
+""")
+    assert got["hasNetBtn"] and "Weak Wi-Fi" in got["healthText"] and "weak" in got["healthGrade"]
+    assert "Memories" in got["openMemText"]
+    assert got["hasBankMovie"] and got["hasSummaryCard"] and got["hasTabChip"]
+    assert got["memGaps"] == 1 and got["memEditableCells"] == 2
+    assert "Linked here" in got["chipText"]
+    assert got["fullHiddenBefore"] is True and got["fullHiddenAfter"] is False
+    assert (got["swSentName"], got["swSentKey"], got["swSentVal"]) == ("set", "global:0x0188", 0)
+
+
+@needs_node
+def test_granular_expert_toggles_and_memories_overview(tmp_path):
+    """Settings > Editing renders the master + all 11 individual Expert toggles, honors independent
+    `expert_record_pages` and `expert_tech_details` flags (while `{ expert: true }` keeps backward compat),
+    and Memories wraps Slot overview cards cleanly while hiding empty overviews."""
+    got = run(tmp_path, """
+state.prefs = {
+  expert: true,
+  expert_mode_copies: true, expert_all_memories: true, expert_hidden_settings: true,
+  expert_record_pages: false, expert_tech_details: false, expert_unlock_edits: false,
+  show_record_ids: true, show_proof: false, show_raw: false,
+  allow_unobserved: false, allow_raw_edits: false,
+  page_sets: ["show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff", "all_memory_cols", "search_all_tabs",
+              "expert_all_memories", "expert_hidden_settings", "expert_record_pages", "expert_tech_details"],
+  desktop: ["expert", "expert_mode_copies", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits"],
+};
+const editBox = el("div", {}, ...settingsEditing());
+const labels = editBox.querySelectorAll("label").map((l) => l.textContent);
+const headers = editBox.querySelectorAll(".set-indent > .small.strong").map((h) => h.textContent);
+
+// Side bar & detail behavior with record_pages=false, tech_details=false
+pageDrawSide();
+const sideHidden = $("side").textContent;
+const detailOff = rowDetail(row("k:a", "Alpha", { note: "Mapping note", records: "Record 0x0123", record_hex: "0x0123" })).map((n) => n.textContent).join("|");
+
+// Turn on record_pages only -> Unmapped / Record map & Show in record map appear even while tech_details=false
+state.prefs.expert_record_pages = true;
+$("side").dataset.key = "";
+pageDrawSide();
+const sideWithPages = $("side").textContent;
+const detailPagesOnly = rowDetail(row("k:a", "Alpha", { note: "Mapping note", records: "Record 0x0123", record_hex: "0x0123" })).map((n) => n.textContent).join("|");
+
+// Backward compat: { expert: true } with no individual sub-flags treats sub-flags as enabled
+state.prefs = { expert: true };
+$("side").dataset.key = "";
+pageDrawSide();
+const sideCompat = $("side").textContent;
+const detailCompat = rowDetail(row("k:a", "Alpha", { note: "Mapping note", records: "Record 0x0123", record_hex: "0x0123" })).map((n) => n.textContent).join("|");
+
+// Memories Slot overview wrapper & empty-card omission
+const memWithCards = el("div", {}, ...drawMemories({
+  title: "Memories", intro: "", dial: [[1, "M1"]], others: [], cols: [[1, "M1"]],
+  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 0, items: [{ caption: "ISO", text: "AUTO", differs: false, edited: false }] }],
+  buttons: [{ section: 1, recall: "Recall", recall_tip: "", register: "Register", register_tip: "" }],
+  groups: [],
+}));
+const memEmptySummary = el("div", {}, ...drawMemories({
+  title: "Memories", intro: "", dial: [[1, "M1"]], others: [], cols: [[1, "M1"]],
+  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 0, items: [] }],
+  buttons: [{ section: 1, recall: "Recall", recall_tip: "", register: "Register", register_tip: "" }],
+  groups: [],
+}));
+console.log(JSON.stringify({
+  labelsCount: labels.length, headers, sideHidden, detailOff, sideWithPages, detailPagesOnly, sideCompat, detailCompat,
+  hasOverview: !!memWithCards.querySelector("details.mem-overview > summary"),
+  overviewSummary: memWithCards.querySelector("details.mem-overview > summary")?.textContent || "",
+  emptyOverviewOmitted: !memEmptySummary.querySelector("details.mem-overview"),
+}));
+""")
+    assert got["labelsCount"] == 14
+    assert got["headers"] == ["Layout & data", "Mapping & diagnostics", "Editing overrides (use with care)"]
+    assert "Unmapped records" not in got["sideHidden"] and "known settings" not in got["sideHidden"]
+    assert "Mapping note" not in got["detailOff"] and "Show in record map" not in got["detailOff"]
+    assert "Unmapped records" in got["sideWithPages"] and "Record map" in got["sideWithPages"]
+    assert "Show in record map" in got["detailPagesOnly"] and "Mapping note" not in got["detailPagesOnly"]
+    assert "Unmapped records" in got["sideCompat"] and "Mapping note" in got["detailCompat"]
+    assert got["hasOverview"] and "Slot overview" in got["overviewSummary"] and got["emptyOverviewOmitted"]
+
+
+@needs_node
+def test_compare_copy_all_menu_and_live_modes_session(tmp_path):
+    """Compare uses a compact `Copy all ▾` toolbar menu (covering active columns and Dial Memories) with clickable
+    `▾` column headers, Memories uses plain `Entire memory (all settings):`, and Compare provides a dynamic
+    Beyond Compare–style `Side by Side` / `Shooting Modes (...)` session switcher with a `Set:` selector."""
+    got = run(tmp_path, MENUS + """
+act = pageAct;
+const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+state.file = { name: "CAMSET01.DAT", editable: true };
+state.menus = [{ name: "Still" }, { name: "Movie" }, { name: "S&Q" }];
+state.menu = "Still";
+state.tabs = ["Shooting"];
+state.targets = [[0, "Live", true], [1, "Memory 1", true]];
+view.mode = "compare";
+view.page = "compare";
+cmp.cols = [["a", 0], ["a", 1]];
+
+const filesPayload = {
+  cols: [{ src: "a", section: 0, name: "Live", editable: true }, { src: "a", section: 1, name: "Memory 1", editable: true }],
+  files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
+  sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
+  dial: [[1, "Memory 1"]],
+  editable: true, editable_a: true, editable_b: false,
+  whole_sets: [{ section: 1, recall: "Recall Memory 1", recall_tip: "", register: "Register Memory 1", register_tip: "" }],
+  entries: [{ key: "all", name: "All settings", count: 10, differ: 2 }],
+  entry: "all",
+  menus: [{ name: "Still", differ: 2 }, { name: "Movie", differ: 1 }, { name: "S&Q", differ: 1 }],
+  total: 10, shown: 2, diffs: 2, counts: [0, 2],
+  rows: [
+    { tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting", differs: true, mark: "differs",
+      arrows: [[true, true]], cells: [{ text: "AUTO", stored: true, differs: false, editable: true }, { text: "400", stored: true, differs: true, editable: true }] },
+    { tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:wb", name: "White Balance", where: "Shooting", differs: true, mark: "differs",
+      arrows: [[true, true]], cells: [{ text: "AWB", stored: true, differs: false, editable: true }, { text: "Daylight", stored: true, differs: true, editable: true }] },
+  ],
+};
+
+const livePayload = {
+  session: "live_modes",
+  src: "a",
+  slot: null,
+  set_options: [[null, "Live"], [0, "Memory 1"], [1, "Memory 2"]],
+  editable: true,
+  files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
+  all_modes: ["Still", "Movie", "S&Q"],
+  cols: [
+    { mode: "Still", name: "Still", section: 0, editable: true, count: 0 },
+    { mode: "Movie", name: "Movie", section: 0, editable: true, count: 1 },
+    { mode: "S&Q", name: "S&Q", section: 0, editable: true, count: 1 },
+  ],
+  entries: [
+    { key: "all", name: "All settings", count: 2, differ: 1 },
+    { key: "tab:Shooting", name: "Shooting", color: "#58a6ff", count: 2, differ: 1 },
+  ],
+  entry: "all",
+  total: 2, shown: 2, diffs: 1, mode_only_count: 1, counts: [0, 1, 1],
+  rows: [
+    {
+      tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting", section: 0,
+      differs: true, mode_only: false, mark: "differs", arrows: [[true, true], [false, false]], first_mode: "Still",
+      cells: [
+        { present: true, section: 0, key: "k:iso", text: "100", differs: false, edited: false, editable: true, shared_with: [] },
+        { present: true, section: 0, key: "k:iso_m", text: "800", differs: true, edited: false, editable: true, shared_with: ["S&Q"] },
+        { present: true, section: 0, key: "k:iso_m", text: "800", differs: true, edited: false, editable: true, shared_with: ["Movie"] },
+      ],
+    },
+    {
+      tab: "Shooting", group: "Drive", color: "#58a6ff", key: "k:sq_fps", name: "Frame Rate", where: "Shooting", section: 0,
+      differs: false, mode_only: true, mark: "same", arrows: [[false, false], [false, false]], first_mode: "S&Q",
+      cells: [
+        { present: false, section: 0, key: "k:sq_fps", text: "—", differs: false, edited: false, editable: false, shared_with: [] },
+        { present: false, section: 0, key: "k:sq_fps", text: "—", differs: false, edited: false, editable: false, shared_with: [] },
+        { present: true, section: 0, key: "k:sq_fps", text: "120p", differs: false, edited: false, editable: true, shared_with: [] },
+      ],
+    },
+  ],
+};
+
+const liveM1Payload = {
+  ...livePayload,
+  slot: 0,
+  cols: [
+    { mode: "Still", name: "Still · M1", section: 1, editable: true, count: 0 },
+    { mode: "Movie", name: "Movie · M1", section: 12, editable: true, count: 1 },
+    { mode: "S&Q", name: "S&Q · M1", section: 13, editable: true, count: 1 },
+  ],
+  rows: livePayload.rows.map((r) => ({
+    ...r,
+    section: r.cells[0].present ? 1 : 13,
+    cells: r.cells.map((c, ci) => ({ ...c, section: [1, 12, 13][ci] })),
+  })),
+};
+
+replies.compare = () => filesPayload;
+replies.compare_live_modes = () => {
+  const req = bodies[bodies.length - 1] && bodies[bodies.length - 1][1];
+  return req && req.slot === 0 ? liveM1Payload : livePayload;
+};
+replies.copy_live_mode = () => ({ ok: true, n: 1, left: 0, message: "" });
+replies.copy_rows = () => ({ ok: true, n: 2, left: 0, message: "" });
+
+(async () => {
+  await drawContent(contentKey());
+  const sessionTabs = $("content").querySelectorAll(".cmp-session-bar button").map((b) => b.textContent);
+  const inlineWholeSets = $("content").textContent.includes("Whole sets:");
+  const headChevCount = $("content").querySelectorAll(".cmp-head-chev").length;
+  $("content").querySelector('[data-ctl="cmp-copy-all"]').click();
+  const copyMenuItems = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.replace(/\ufe0e/g, ""));
+  cmpHideMenu();
+
+  // Switch to Shooting Modes session
+  $("content").querySelectorAll(".cmp-session-bar button").find((b) => b.textContent.startsWith("Shooting Modes")).click();
+  await settle();
+  const sideHasMenuSel = !!$("side").querySelector(".menus");
+  const liveSetLabels = $("content").querySelectorAll('[data-ctl="live-set-bar"] button').map((b) => b.textContent);
+  const modeCols = $("content").querySelectorAll("button.cmp-head").map((b) => b.textContent);
+  const arrowsCount = $("content").querySelectorAll("button.cmp-arrow").length;
+
+  // Switch Set: to Memory 1
+  $("content").querySelector('[data-live-slot="0"]').click();
+  await settle();
+  const m1Cols = $("content").querySelectorAll("button.cmp-head").map((b) => b.textContent);
+  $("content").querySelector("button.cmp-arrow").click();
+  await settle();
+
+  // Check Memories plain wording
+  const memUi = el("div", {}, ...drawMemories({
+    title: "Memories 1, 2, 3", intro: "", dial: [[1, "Memory 1"]], others: [], cols: [[1, "Memory 1"]],
+    editable: true, mode: "bank", bank: "dial", banks: [{ id: "dial", label: "Dial", active: true }],
+    buttons: [{ section: 1, recall: "Recall Memory 1", recall_tip: "", register: "Register Memory 1", register_tip: "" }],
+    groups: [],
+  }));
+  const memText = memUi.textContent;
+
+  console.log(JSON.stringify({
+    sessionTabs, inlineWholeSets, headChevCount, copyMenuItems,
+    sideHasMenuSel, liveSetLabels, modeCols, m1Cols, arrowsCount,
+    liveReqSlots: sentTo("compare_live_modes").map((r) => r.slot ?? null),
+    copyLiveReq: sentTo("copy_live_mode"),
+    memPlainLabel: memText.includes("Entire memory (all settings):"),
+  }));
+})();
+""")
+    assert got["sessionTabs"] == ["Side by Side", "Shooting Modes (Still | Movie | S&Q)"]
+    assert not got["inlineWholeSets"]
+    assert got["headChevCount"] == 2
+    assert any("Copy shown rows (2): Live → Memory 1" in x for x in got["copyMenuItems"])
+    assert any("Copy ALL settings: Live → Memory 1" in x for x in got["copyMenuItems"])
+    assert any("Recall Memory 1" in x for x in got["copyMenuItems"])
+    assert not got["sideHasMenuSel"], "Shooting Modes hides single-mode switcher in sidebar"
+    assert got["liveSetLabels"] == ["Live", "Memory 1", "Memory 2"]
+    assert len(got["modeCols"]) == 3
+    assert any("Still · M1" in c for c in got["m1Cols"])
+    assert got["arrowsCount"] == 2, "Only distinct records get transfer arrows; shared Movie/S&Q gets none"
+    assert got["liveReqSlots"] == [None, 0]
+    assert got["copyLiveReq"][0]["slot"] == 0
+    assert got["copyLiveReq"][0]["from_mode"] in ("Still", "Movie")
+    assert got["memPlainLabel"]
+
+
+

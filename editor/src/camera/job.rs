@@ -581,6 +581,16 @@ impl App {
         self.run_job(kind, upload, None, None);
     }
 
+    pub(crate) fn read_camera_into_b(&mut self) {
+        if self.link_busy() { return; }
+        if self.unsaved_for(Src::B) > 0 {
+            self.guard(Replace::ReadB);
+            return;
+        }
+        self.read_as_b = true;
+        self.run_job(JobKind::Read, None, None, None);
+    }
+
     /// Start a camera job on another thread; `agreed`: a read the person agreed may replace these edits; `before`: a
     /// write's copy of the camera's settings the Write window read a moment ago (else the write reads the camera
     /// first).
@@ -710,16 +720,16 @@ impl App {
     /// read-back after a write reads at once (`read_back_now`), the camera having restarted long ago.
     pub(crate) fn retry_job(&mut self, kind: JobKind, upload: Option<PathBuf>) -> Result<(), String> {
         if kind == JobKind::BeforeWrite {
-            self.send_to_camera();
+            self.send_to_camera_for(self.review_src);
             return Ok(());
         }
         if kind == JobKind::Send {
             if let Some(expected_rev) = self.sent_rev {
-                if let Some(why) = self.send_blocked() {
+                if let Some(why) = self.send_blocked_for(self.sent_src) {
                     self.status = why.clone();
                     return Err(why);
                 }
-                if self.revision() != Some(expected_rev) {
+                if self.revision_for(self.sent_src) != Some(expected_rev) {
                     let why = "The open file changed since this write was started. Open Write to camera again to check what it will send.".to_string();
                     self.status = why.clone();
                     return Err(why);

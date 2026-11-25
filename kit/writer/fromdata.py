@@ -28,7 +28,7 @@ EXPERT_WORDS = ("copy", "flag", "alt numbering", "working", "in use", "toggle", 
 # record)", "Memory 1: Shutter speed: numerator", the SDK's "Unknown (...)"): such a setting is the kit's, not the
 # photographer's, so Expert mode only, whatever its source (2026-11-07). A setting on a camera row keeps its place in
 # the lists; its name is the kit's to make plain (RECORD_FIXES), and test_definitions' "mapping words" test holds it.
-MAPPING_WORDS = re.compile(r"\brecord\b|slot memory|numerator|denominator|mirror|kind memory|copy\)|\(inferred|"
+MAPPING_WORDS = re.compile(r"\brecord\b|slot memory|numerator|denominator|raw stop|mirror|kind memory|copy\)|\(inferred|"
                            r"\bthird\b|second record|\bsdk\b", re.I)
 NO_ROW = "it stands on no camera row"            # expert_why's words for MAPPING_WORDS' rule, which a refusal tells apart
 
@@ -68,6 +68,18 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
 def mymenu_slots(doc: dict) -> frozenset:
     """The records of My Menu's pages, from the camera section (camera.my_menu.records); none without My Menu."""
     return frozenset(((doc.get("camera") or {}).get("my_menu") or {}).get("records") or ())
+
+
+def with_scalar(s: dict) -> dict:
+    """Whether setting `s` reads and writes one integer value (`scalar`): every 16-bit field (`@offset`) and every
+    indexed element (`[i]`) of an integer array record holds one integer, as its record readers and writers read it; text
+    records and view-only single-byte state records keep their flag as mapped."""
+    if s.get("text") or s.get("scalar"):
+        return s
+    key = s.get("key") or ""
+    if "@" in key or ("[" in key and s.get("size") in (1, 2, 4, 8)):
+        return dict(s, scalar=True)
+    return s
 
 
 def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset()) -> dict:
@@ -721,7 +733,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     def placed(s):
         return s if found is None else with_place(s, found.get(s["key"], {}))
     by_hand = frozenset(tables.HAND_PLACES)
-    doc["settings"] = [with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand)
+    doc["settings"] = [with_scalar(with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand))
                        for s in doc["settings"]]
     with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
     camera_order(doc)                               # each setting's `order` from the camera's layout, the array sorted by it

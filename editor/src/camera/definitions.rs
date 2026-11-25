@@ -28,7 +28,7 @@ impl App {
     pub(crate) fn definitions_loaded(&self) -> String {
         let n = self.defs.list.len();
         match self.defs.rejected.len() {
-            0 if !self.prefs.expert => "Camera definitions reloaded".into(),
+            0 if !self.expert_tech_details() => "Camera definitions reloaded".into(),
             0 => format!("{n} camera definition(s) loaded"),
             k => format!("{n} camera definition(s) loaded; {k} file(s) not used (⚙ Settings > Camera support & web page says why)"),
         }
@@ -96,6 +96,10 @@ impl App {
         self.schema = s;
         self.schema_gen += 1;
         self.folded = self.fold_def_id().map_or_else(Default::default, |id| self.prefs.folded.restore(&id));
+        // none kept for it: every opener folded, so each group opens as the camera's flush top rows (`all_fold_keys`)
+        if self.folded.is_empty() {
+            self.folded = self.all_fold_keys();
+        }
         if let View::Tab(t) = &self.view {
             if !self.schema.tabs.contains(t) {
                 self.view = View::Tab(self.schema.tabs.first().cloned().unwrap_or_default());
@@ -114,7 +118,7 @@ impl App {
         let text = match std::fs::read_to_string(p) {
             Ok(t) => t,
             Err(e) => {
-                let details = details(self.prefs.expert, format_args!("{}: {e}", p.display()));
+                let details = details(self.expert_tech_details(), format_args!("{}: {e}", p.display()));
                 self.status = format!("{shown} was not added: {}{details}", io_words(&e, false));
                 return;
             }
@@ -130,7 +134,7 @@ impl App {
                     (_, Some(r)) => ("it is not a camera definition this editor can use: a part every camera definition has is missing or not in the form this editor reads, so it may be damaged, or made for another version of the editor".to_string(), Some(r.trim_start_matches(':').trim())),
                     _ => (format!("it is not a camera definition this editor can use: {e}"), None),
                 };
-                self.status = format!("{shown} was not added: {plain}.{}", reader.map(|r| details(self.prefs.expert, r)).unwrap_or_default());
+                self.status = format!("{shown} was not added: {plain}.{}", reader.map(|r| details(self.expert_tech_details(), r)).unwrap_or_default());
                 return;
             }
         };
@@ -153,7 +157,7 @@ impl App {
         }
         if !same {
             if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| write_atomic(&dest, text.as_bytes())) {
-                let details = details(self.prefs.expert, format_args!("{}: {e}", dest.display()));
+                let details = details(self.expert_tech_details(), format_args!("{}: {e}", dest.display()));
                 self.status = format!("{shown} was not added: {}{details}", io_words(&e, true));
                 return;
             }
@@ -200,7 +204,7 @@ impl App {
             match CamSet::read(&d.original.to_bytes(), &block).and_then(|c| Ok((c, CamSet::read(&d.baseline.to_bytes(), &block)?))) {
                 Ok(both) => reread = Some(both),
                 Err(e) => {
-                    let details = details(self.prefs.expert, &e);
+                    let details = details(self.expert_tech_details(), &e);
                     self.status = format!("The {model} firmware {fw} definition does not read this file.{details}");
                     return;
                 }
@@ -213,12 +217,11 @@ impl App {
                 d.baseline = baseline;
                 d.edited = c;
                 d.rev = next_open();
-                self.undo.clear();
-                self.redo.clear();
             }
             d.override_def = Some(origin);
             d.unchecked_ok = false;
         }
+        self.drop_history_for(Src::A);
         self.adopt(Some(i));
         self.status = format!("Read with the {model} firmware {fw} definition ({word}), chosen by hand: the names shown are that definition's. A save or a write says so before it goes ahead.");
     }
@@ -304,30 +307,35 @@ impl App {
     /// that means and how many settings it covers.
     pub(crate) fn unchecked_window(&mut self, ctx: &egui::Context) {
         if !self.show_unchecked { return; }
-        let Some(d) = &self.doc else { self.show_unchecked = false; return };
-        let fw = d.edited.firmware();
-        let mapped: Vec<&Setting> = self.schema.settings.iter().filter(|s| s.area == "global" && s.scalar && s.size > 0).collect();
-        let held = mapped.iter().filter(|s| self.shape_ok_in(s, 0)).count();
-        let (mut go, mut cancel) = (false, false);
-        egui::Window::new("Edit a file from another firmware").collapsible(false).resizable(true).default_width(600.0).show(ctx, |ui| {
-            ui.label(format!("This file comes from firmware {fw}; the editor was checked on firmware {}. A firmware update can move settings, so the file opened view-only.", self.schema.firmwares()));
-            ui.add_space(6.0);
-            ui.label("Editing it anyway:");
-            ui.label(format!("• {held} of {} live settings sit where the editor expects them, and can be changed. The others stay locked.", mapped.len()));
-            ui.label("• A setting a newer firmware changed may be refused: the camera can then reject the whole file, or change the value.");
-            ui.label("• Before writing, the editor keeps the camera's current settings, so ↩ Put the camera back can undo the write; afterwards it reads the camera back and lists what differs.");
-            ui.label("• Save As writes a new file. The file you opened stays as it is, and a copy of it is kept under 📂 Backups.");
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Edit this file").clicked() { go = true; }
-                if ui.button("Cancel").clicked() { cancel = true; }
+        let target = self.unchecked_src;
+        let show_after = self.with_active_src(target, |app| {
+            let Some(d) = &app.doc else { return false };
+            let fw = d.edited.firmware();
+            let mapped: Vec<&Setting> = app.schema.settings.iter().filter(|s| s.area == "global" && s.scalar && s.size > 0).collect();
+            let held = mapped.iter().filter(|s| app.shape_ok_in(s, 0)).count();
+            let (mut go, mut cancel) = (false, false);
+            let title = if target == Src::B { "Edit file B from another firmware" } else { "Edit a file from another firmware" };
+            egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).show(ctx, |ui| {
+                ui.label(format!("This file comes from firmware {fw}; the editor was checked on firmware {}. A firmware update can move settings, so the file opened view-only.", app.schema.firmwares()));
+                ui.add_space(6.0);
+                ui.label("Editing it anyway:");
+                ui.label(format!("• {held} of {} live settings sit where the editor expects them, and can be changed. The others stay locked.", mapped.len()));
+                ui.label("• A setting a newer firmware changed may be refused: the camera can then reject the whole file, or change the value.");
+                ui.label("• Before writing, the editor keeps the camera's current settings, so ↩ Put the camera back can undo the write; afterwards it reads the camera back and lists what differs.");
+                ui.label("• Save As writes a new file. The file you opened stays as it is, and a copy of it is kept under 📂 Backups.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Edit this file").clicked() { go = true; }
+                    if ui.button("Cancel").clicked() { cancel = true; }
+                });
             });
+            if go {
+                if let Some(d) = &mut app.doc { d.unchecked_ok = true; }
+                app.status = format!("Editing a firmware {fw} file: settings it holds in another shape stay view-only");
+            }
+            !(go || cancel)
         });
-        if go {
-            if let Some(d) = &mut self.doc { d.unchecked_ok = true; }
-            self.status = format!("Editing a firmware {fw} file: settings it holds in another shape stay view-only");
-        }
-        if go || cancel { self.show_unchecked = false; }
+        if !show_after { self.show_unchecked = false; }
     }
 }
 
@@ -672,6 +680,10 @@ pub(crate) mod container_tests {
         app.open_compare(retitled(&dir, "NTSC.DAT", b"ILCE-1M2", [4, 0, 0]));
         let note = app.video_systems_note().expect("A on PAL, B on NTSC");
         assert!(note.contains("(A on PAL, B on NTSC)") && note.contains("different frame rates"), "{note}");
+        app.open_base(retitled(&dir, "BASE_NTSC.DAT", b"ILCE-1M2", [4, 0, 0]));
+        let note3 = app.video_systems_note().expect("Base on NTSC, A on PAL, B on NTSC");
+        assert!(note3.contains("(Base on NTSC, A on PAL, B on NTSC)"), "{note3}");
+        app.close_base();
         app.open_compare(retitled(&dir, "PAL2.DAT", b"ILCE-1M2", [4, 0, 1]));
         assert!(app.video_systems_note().is_none(), "both on PAL");
         let _ = std::fs::remove_dir_all(&dir);

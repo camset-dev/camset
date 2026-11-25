@@ -33,8 +33,8 @@ pub(crate) enum DialogKind {
     OpenB,
     /// Compare's Base: the file A and B both started from.
     OpenBase,
-    /// Save As and Save A As: the edited file, named by the path it was opened from.
-    SaveAs(PathBuf),
+    /// Save As and Save A/B As: the edited file, named by which side and the path it was opened from.
+    SaveAs(Src, PathBuf),
     /// Export CSV.
     ExportCsv,
     /// Describe for support…: the file's record layout (JSON), built when it was asked for.
@@ -48,7 +48,7 @@ impl DialogKind {
             DialogKind::ProbePath => (Verb::Open, None),
             DialogKind::AddDefinition => (Verb::Open, Some(DEFINITION_FILTER)),
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => (Verb::Open, Some(DAT_FILTER)),
-            DialogKind::SaveAs(_) => (Verb::Save, Some(DAT_FILTER)),
+            DialogKind::SaveAs(_, _) => (Verb::Save, Some(DAT_FILTER)),
             DialogKind::ExportCsv => (Verb::Save, Some(("CSV", &["csv"]))),
             DialogKind::ExportLayout(_) => (Verb::Save, None),
         }
@@ -127,14 +127,14 @@ impl App {
             DialogKind::OpenBase => {
                 if let Some(p) = path { self.open_base(p); }
             }
-            DialogKind::SaveAs(from) => {
+            DialogKind::SaveAs(src, from) => {
                 let Some(p) = path else {
                     // cancelled: what was to follow a save does not happen
                     if self.after_save.take().is_some() { self.status = "Not saved: your edits stay open.".into(); }
                     return;
                 };
-                if self.doc.as_ref().is_some_and(|d| d.path == from) {
-                    self.save_to(p);
+                if self.doc_for(src).is_some_and(|d| d.path == from) {
+                    self.save_to_for(src, p);
                 } else {
                     self.after_save = None;
                     self.status = "Not saved: another file was opened while the Save As dialog was open".into();
@@ -148,7 +148,7 @@ impl App {
                     None => "Description for support not saved".into(),
                     Some(p) => match std::fs::write(&p, text) {
                         Ok(()) => format!("Description for support saved to {}", p.display()),
-                        Err(e) => format!("The description for support was not saved: {}{}", io_words(&e, true), details(self.prefs.expert, format_args!("{}: {e}", p.display()))),
+                        Err(e) => format!("The description for support was not saved: {}{}", io_words(&e, true), details(self.expert_tech_details(), format_args!("{}: {e}", p.display()))),
                     },
                 };
             }
@@ -164,7 +164,7 @@ impl App {
         let card = || mounted_cards(&self.card_folder()).into_iter().next();
         match kind {
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => card().or_else(last),
-            DialogKind::SaveAs(from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
+            DialogKind::SaveAs(_, from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             _ => None,
         }
     }
@@ -181,7 +181,8 @@ pub(crate) mod dialog_tests {
         for k in [DialogKind::OpenA, DialogKind::OpenB, DialogKind::OpenBase] {
             assert_eq!(k.spec(), (Verb::Open, Some(DAT_FILTER)));
         }
-        assert_eq!(DialogKind::SaveAs(PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
+        assert_eq!(DialogKind::SaveAs(Src::A, PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
+        assert_eq!(DialogKind::SaveAs(Src::B, PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
         assert_eq!(DialogKind::ExportCsv.spec(), (Verb::Save, Some(("CSV", &["csv"][..]))));
         assert_eq!(DialogKind::ExportLayout(String::new()).spec(), (Verb::Save, None));
         assert_eq!(DialogKind::ProbePath.spec(), (Verb::Open, None));
@@ -205,7 +206,7 @@ pub(crate) mod dialog_tests {
         app.on_dialog(DialogKind::ExportLayout("{}".into()), None);
         assert_eq!(app.status, "Description for support not saved");
         let target = dir.join("NEWE1.DAT");
-        app.on_dialog(DialogKind::SaveAs(PathBuf::from("closed.DAT")), Some(target.clone()));
+        app.on_dialog(DialogKind::SaveAs(Src::A, PathBuf::from("closed.DAT")), Some(target.clone()));
         assert!(!target.exists());
         assert!(app.status.starts_with("Not saved"), "{}", app.status);
         let _ = std::fs::remove_dir_all(&dir);

@@ -311,6 +311,70 @@ pub(crate) fn settings_files_in(dir: &Path, defs: &Definitions) -> usize {
         .count()
 }
 
+/// Proof viewer state discovered under a local `runs/` folder (never created where no kit runs exist).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ProofViewer {
+    Ready { camera: String, path: PathBuf },
+    RunsOnly { camera: String },
+}
+
+fn has_kit_runs(dir: &Path) -> bool {
+    dir.join("downloads.jsonl").is_file()
+        || std::fs::read_dir(dir).ok().into_iter().flatten().flatten().any(|e| {
+            e.file_name().to_str().is_some_and(|n| n.starts_with("kit2_")) && e.path().is_dir()
+        })
+}
+
+/// Locate the local `runs/` directory (via `CAMSET_RUNS`, or next to a repository checkout running the editor).
+pub(crate) fn runs_root() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("CAMSET_RUNS").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(p);
+        return p.is_dir().then_some(p);
+    }
+    if cfg!(test) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let repo = dir.ancestors().find(|a| a.join("runs").is_dir() && a.join("kit").join("tools").join("proof_viewer.py").is_file())?;
+    Some(repo.join("runs"))
+}
+
+/// Check `runs/<camera>/` folders for an existing proof viewer (`_viewer/index.html`) or kit runs (`downloads.jsonl` / `kit2_*`).
+pub(crate) fn proof_viewer_in(runs: &Path, preferred: Option<&str>) -> Option<ProofViewer> {
+    let entries = std::fs::read_dir(runs).ok()?;
+    let mut cams: Vec<(String, PathBuf, Option<PathBuf>)> = Vec::new();
+    for e in entries.flatten() {
+        let path = e.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
+        let html = path.join("_viewer").join("index.html");
+        if html.is_file() {
+            cams.push((name, path, Some(plain_path(&html))));
+        } else if has_kit_runs(&path) {
+            cams.push((name, path, None));
+        }
+    }
+    cams.sort_by(|a, b| a.0.cmp(&b.0));
+    let picked = preferred.and_then(|want| cams.iter().position(|(n, ..)| n == want)).or_else(|| (!cams.is_empty()).then_some(0))?;
+    let (camera, _, html) = cams.swap_remove(picked);
+    Some(match html {
+        Some(path) => ProofViewer::Ready { camera, path },
+        None => ProofViewer::RunsOnly { camera },
+    })
+}
+
+impl App {
+    pub(crate) fn proof_viewer(&self) -> Option<ProofViewer> {
+        let runs = runs_root()?;
+        let fw = self.doc.as_ref().and_then(|d| self.schema.layout(&d.signature).map(|l| l.firmware.as_str())).unwrap_or_else(|| self.schema.firmware());
+        let pref = (!self.schema.model.is_empty() && !fw.is_empty()).then(|| format!("{}_fw{fw}", self.schema.model));
+        proof_viewer_in(&runs, pref.as_deref())
+    }
+}
+
 /// Open a folder in the system file manager (Finder on macOS, Explorer on Windows, file manager on Linux).
 pub(crate) fn open_in_file_manager(path: &Path) {
     #[cfg(target_os = "macos")]
@@ -478,9 +542,9 @@ pub(crate) mod card_tests {
         assert_eq!(app.free_card_name(&dir).as_deref(), Some("CAMSET03.DAT"));
         assert_eq!(settings_files_in(&dir, &app.defs), 2);
         // a camera read or a kept copy is never the folder Save As starts in
-        let kept = DialogKind::SaveAs(App::camera_dir().join("camera_20260101_000000.DAT"));
+        let kept = DialogKind::SaveAs(Src::A, App::camera_dir().join("camera_20260101_000000.DAT"));
         assert!(app.start_dir(&kept).is_none_or(|d| !d.starts_with(App::camera_dir())));
-        assert_eq!(app.start_dir(&DialogKind::SaveAs(dir.join("CAMSET01.DAT"))), Some(dir.clone()));
+        assert_eq!(app.start_dir(&DialogKind::SaveAs(Src::A, dir.join("CAMSET01.DAT"))), Some(dir.clone()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -507,5 +571,21 @@ pub(crate) mod card_tests {
         assert!(std::panic::catch_unwind(|| without_drive_dialogs(|| panic!("a scan that fails"))).is_err());
         assert_eq!(mode(), before, "put back after a panic too");
         assert_eq!(without_drive_dialogs(|| mounted_cards("NO/SUCH/FOLDER/FOR/A/TEST")), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn proof_viewer_found_when_ready_or_runs_exist() {
+        let root = scratch("proof_viewer");
+        assert_eq!(proof_viewer_in(&root, None), None, "empty runs folder hides proof viewer");
+        let empty_cam = root.join("ILCE-1M2_fw4.00");
+        std::fs::create_dir_all(empty_cam.join("_cache")).unwrap();
+        assert_eq!(proof_viewer_in(&root, Some("ILCE-1M2_fw4.00")), None, "cache without runs hides proof viewer");
+        std::fs::create_dir_all(empty_cam.join("kit2_pass1")).unwrap();
+        assert_eq!(proof_viewer_in(&root, Some("ILCE-1M2_fw4.00")), Some(ProofViewer::RunsOnly { camera: "ILCE-1M2_fw4.00".into() }));
+        let viewer = empty_cam.join("_viewer").join("index.html");
+        std::fs::create_dir_all(viewer.parent().unwrap()).unwrap();
+        std::fs::write(&viewer, "<html></html>").unwrap();
+        assert_eq!(proof_viewer_in(&root, Some("ILCE-1M2_fw4.00")), Some(ProofViewer::Ready { camera: "ILCE-1M2_fw4.00".into(), path: plain_path(&viewer) }));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

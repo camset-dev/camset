@@ -155,7 +155,7 @@ let state = null;
 // page: "main", "tab" or "edits"; a search (q) shows its results over any of them; menu: the camera's menu picked on
 // this page (null: the one the set edited opens on, as the editor says in `state.menu`), sent with each request that
 // lists rows, as `target` is, and kept nowhere else
-const view = { page: "main", tab: null, target: 0, q: "", only: false, set: 0, focus: null, mode: "edit", menu: null };
+const view = { page: "main", tab: null, sub: null, target: 0, q: "", only: false, set: 0, focus: null, mode: "edit", menu: null };
 let drawn = null;          // what the page was last drawn for
 let loading = 0;           // the newest page request; answers to older ones are dropped
 let hits = null;           // settings the search found
@@ -169,6 +169,7 @@ const openGroups = new Map();  // per tab: the groups left open
 // (`view.menu`): one choice for both.
 const cmp = { cols: null, q: "", entry: "all", only: null, raw: null, three: "all", folded: new Set(), cursor: null,
   records: false, files: null, back: null, last: null, marks: [],
+  session: "files", liveModes: null, liveSrc: "a", liveSlot: null, liveIncludeOnly: false,
   // "Open in Edit" from a row: where Edit was opened (setting key, tab, set) while it offers "← Back to Compare",
   // and the row (setting key) that Back puts under the cursor once the comparison is drawn
   from: null, goKey: null,
@@ -218,6 +219,8 @@ const xp = {
   screenAlso: new Set(),                                      // the screens' "Also kept" sections opened, by the section's id
   alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)
   subFocus: null,                                             // the sub-choice opened from elsewhere, marked beside its option, by key
+  inspectOpt: new Map(),                                      // which drillable option's parameters are inspected per owner setting key
+  inlineCache: new Map(),                                     // cached option_page payloads for inline inspector drawers
   camera: null, cameraKey: null,                              // the camera cards (`camera_cards`), the state's camera they follow
   sending: false,                                             // Write… is being opened: a second tap waits for it
   sendRound: 0,                                               // the login ends a Write check still running (`checkSend`)
@@ -229,7 +232,7 @@ let searchTimer = null;    // the search box's wait for the typing to stop
 /** The Memories page's own view: the search it was opened with (the window's Memories page lists the
  *  rows its search box matches) and whether the file's other memory sets are columns too (null: as
  *  the editor's "all memory columns" preference has it). */
-const memView = { q: "", all: null, only: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
+const memView = { q: "", all: null, only: null, bank: null, slot: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
 /** The "What decides …" lists left open on the Exposure page. */
 const exOpen = new Set();
 
@@ -521,6 +524,7 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
       return act(name, { ...body, [j.ask.field]: answer, ask_rev: j.ask.rev }, file, { done, undo });
     }
     keepCamera(j);
+    if (name === "set" || name === "revert" || name === "restore" || name === "activate") xp.inlineCache.clear();
     if (done) done(j);
     await refresh();
     return j;
@@ -538,10 +542,11 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
  *  header for a file sent up). An editor holding edits the page did not know of (made in its window a moment
  *  ago) refuses (409), and the page asks then. `why(n)` is the question for n unsaved edits; edits the camera holds
  *  but the file does not are said to be so first, in the editor's words (`on_camera`). */
-async function replaceAct(name, body, file, title, why, yes) {
-  const n = state && state.file ? state.file.changes : 0;
-  const camera = n && state.file.on_camera ? state.file.on_camera + " " : "";
-  if (n && !(await ask(title, camera + why(n), yes))) return null;
+async function replaceActFor(src, name, body, file, title, why, yes) {
+  const f = src === "b" ? (state && state.compare && state.compare.b) : (state && state.file);
+  const n = f ? f.changes : 0;
+  const camera = n && f && f.on_camera ? f.on_camera + " " : "";
+  if (n && !(await ask(title, camera + why(n, f), yes))) return null;
   let discard = n > 0;
   for (;;) {
     try {
@@ -561,16 +566,30 @@ async function replaceAct(name, body, file, title, why, yes) {
   }
 }
 
+function replaceAct(name, body, file, title, why, yes) {
+  return replaceActFor("a", name, body, file, title, why, yes);
+}
+
 /** The open file's edits in a question: "N unsaved edit(s)", or "N edit(s)" after the editor's line saying they are on
  *  the camera but not saved to a file (`replaceAct`). */
-const unsavedNoun = (n) => (state && state.file && state.file.on_camera ? `${n} edit(s)` : `${n} unsaved edit(s)`);
+const unsavedNoun = (n, f = null) => {
+  const doc = f || (state && state.file);
+  return doc && doc.on_camera ? `${n} edit(s)` : `${n} unsaved edit(s)`;
+};
 
 /** Opening a file the editor has on its computer replaces the open one. */
-const opening = (what) => (n) => `Opening ${what} replaces the open file and its ${unsavedNoun(n)} in the editor.`;
+const opening = (what) => (n, f = null) => `Opening ${what} replaces the open file and its ${unsavedNoun(n, f)} in the editor.`;
+
+function openRecentFor(i, src = "a") {
+  const r = (state.recent || [])[i];
+  if (!r) return;
+  if (src === "base") { act("open_recent", { index: i, src: "base" }); return; }
+  const label = src === "b" ? `${r.name} as file B` : r.name;
+  replaceActFor(src, "open_recent", { index: i, src }, null, "Open a recent file", opening(label), "Open anyway");
+}
 
 function openRecent(i) {
-  const r = (state.recent || [])[i];
-  if (r) replaceAct("open_recent", { index: i }, null, "Open a recent file", opening(r.name), "Open anyway");
+  openRecentFor(i, "a");
 }
 
 /** Reading the camera replaces the open file. */
@@ -598,9 +617,10 @@ async function downloadAnswer(name, body, fallback, said = (file) => `Downloaded
 
 /** The open file with its edits, downloaded; the message says when the camera may not take some of them, and, for the
  *  sample or a file made from it, that it must never be loaded into a camera (`sample_words`, the editor's). */
-function downloadFile() {
-  return downloadAnswer("file", {}, "CAMSET.DAT", (file) => {
-    const f = state && state.file ? state.file : {};
+function downloadFile(src = "a") {
+  const body = src === "b" ? { src: "b" } : {};
+  return downloadAnswer("file", body, "CAMSET.DAT", (file) => {
+    const f = src === "b" ? ((state && state.compare && state.compare.b) || {}) : ((state && state.file) || {});
     const said = f.issues ? `Downloaded ${file}. ${f.issues} changed value(s) the camera is not known to take: Write lists them.` : `Downloaded ${file}`;
     return f.sample_words ? `${said}${said.endsWith(".") ? "" : "."} ${f.sample_words}` : said;
   });
@@ -808,6 +828,7 @@ function keepViewValid(s) {
   if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories) || (view.page === "exposure" && !s.exposure)) view.page = "main";
   if (!view.tab || !s.tabs.includes(view.tab)) view.tab = s.tabs[0] || null;
   if (view.page === "tab" && !view.tab) view.page = "main";
+  if (view.page !== "tab" || (view.sub && view.sub.tab && view.sub.tab !== view.tab)) view.sub = null;
 }
 
 /** The frame drawn from the state (after each poll and each request): the toolbar, the Editing row, a camera job,
@@ -815,9 +836,12 @@ function keepViewValid(s) {
 function render() {
   const s = state;
   const f = s.file;
+  const cmpB = s.compare && s.compare.b;
+  const hasAny = !!(f || cmpB);
   const busy = !!s.job;
+  if (!f && cmpB && view.mode !== "compare") view.mode = "compare";
   cmpRender(s, f);
-  $("app").classList.toggle("nofile", !f);
+  $("app").classList.toggle("nofile", !hasAny);
   keepViewValid(s);
 
   // the toolbar
@@ -828,6 +852,7 @@ function render() {
     $("link").replaceChildren(el("span", { class: "dot " + up }), link);
     $("link").title = `Camera: ${link}`;
   }
+  greyOut($("b-edit"), !f && cmpB ? "File A is closed. Open a file as A to use Edit mode." : "");
   // a greyed-out button of the toolbar stays in the Tab order and says why when pressed (`greyOut`), as Write does
   greyOut($("b-read"), busy ? "The camera link is busy: wait for the camera action under way to finish, then read." : "");
   // how long a read usually takes, as this computer has timed it (the window's hover)
@@ -866,8 +891,9 @@ function render() {
   drawSide();
 
   // the status bar, in the editor's words: "N unsaved edit(s)", or "N edit(s) on the camera, not saved to …"
-  setText($("edits"), s.edits ? s.edits_text : "No edits");
-  $("edits").className = s.edits ? "edit" : "";
+  const totalEdits = s.total_edits ?? (s.edits || 0);
+  setText($("edits"), totalEdits ? s.edits_text : "No edits");
+  $("edits").className = totalEdits ? "edit" : "";
   setText($("status"), s.status || "");
   $("status").title = s.status || "";
   drawVersion(s);
@@ -1012,26 +1038,34 @@ function menuSelector() {
     }));
 }
 
+/** Whether Expert mode and individual sub-toggle `name` are active (`undefined` defaults to `true` for older payloads). */
+function expOpt(p, name) {
+  return !!(p && p.expert && p[name] !== false);
+}
+
 /** The Menu column: the camera's menus to pick one of, then in Edit Main, the tabs with their colours and counts and the
  *  other pages; in Compare the same entries as the window's Compare bar (`entries`: All settings, Main, My Menu, the
  *  tabs), each saying how many of its rows differ, a click showing its rows. */
 function drawSide() {
   const s = state;
   const compare = view.mode === "compare";
+  const recPages = expOpt(s.prefs, "expert_record_pages");
+  const tech = expOpt(s.prefs, "expert_tech_details");
   const key = JSON.stringify([s.tab_info, s.my_menu, s.edits, s.memories, s.exposure, s.known, s.definition, s.help_src, s.help_refused,
+    recPages, tech,
     view.page, view.tab, view.q, view.only, hits, s.menus, s.menu, s.menus_label, s.menus_hover, view.menu, compare,
-    compare ? [cmp.entry, cmpOnly(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
+    compare ? [cmp.entry, cmp.session, cmpOnly(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
   if ($("side").dataset.key === key) return;
   $("side").dataset.key = key;
   const go = (page, tab) => () => {
     view.page = page;
+    view.sub = null;
     if (tab) view.tab = tab;
     clearSearch();
     drawSide();
     maybeDraw();
   };
   const searching = !!view.q;
-  const expert = !!(s.prefs && s.prefs.expert);
   // the page shown, unless a search's results are shown over it
   const showing = (page) => !searching && view.page === page;
   // one entry, as the window's selectable label: a mark in its colour (the tabs), how many of its settings are edited
@@ -1045,8 +1079,8 @@ function drawSide() {
   const mark = focusMark(side);
   side.dataset.at = JSON.stringify([view.page, view.tab, searching, compare, cmp.entry]);
   const mm = s.my_menu;
-  // the foot: what the editor knows of this camera, Expert mode only, as the window's side bar has it
-  const foot = el("div", { class: "foot" }, ...(!expert ? [] : [
+  // the foot: what the editor knows of this camera, Expert tech details only, as the window's side bar has it
+  const foot = el("div", { class: "foot" }, ...(!tech ? [] : [
     el("div", { class: "small", title: "The settings the editor can name for this camera. Where they come from: ⚙ Settings > Camera support & web page" }, `${s.known} known settings`),
     // the definition and the help file in Expert mode only, as the window's side bar has them
     el("div", { class: "small weak", title: s.definition }, `definition: ${fileName(s.definition)}`),
@@ -1060,7 +1094,8 @@ function drawSide() {
   const entries = () => ((cmp.last && cmp.last.entries) || []).map((e) => item({ label: `${e.name}  (${e.count})`,
     color: e.color || (e.key === "main" ? "var(--main-mark)" : null), on: cmp.entry === e.key, onclick: pickEntry(e.key),
     edited: e.differ, title: e.title || undefined, badgeTitle: "rows that differ between the columns", ctl: "entry:" + e.key }));
-  side.replaceChildren(...(compare ? [menuSelector(), el("h1", { class: "menu-title" }, "Menu"), ...entries(), el("hr"), foot] : [
+  const hideMenuSel = compare && cmp.session === "live_modes" && (s.menus || []).length >= 2;
+  side.replaceChildren(...(compare ? [hideMenuSel ? null : menuSelector(), el("h1", { class: "menu-title" }, "Menu"), ...entries(), el("hr"), foot] : [
     menuSelector(),
     el("h1", { class: "menu-title" }, "Menu"),
     item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }),
@@ -1076,9 +1111,9 @@ function drawSide() {
     s.exposure ? item({ label: s.exposure, on: showing("exposure"), onclick: go("exposure"), ctl: "page:exposure",
       title: "Aperture, shutter speed and ISO for the live settings and each memory: who sets each in that exposure mode, and the limits on what the camera may choose" }) : null,
     item({ label: `All edits (${s.edit_lines ?? s.edits ?? 0})`, on: showing("edits"), onclick: go("edits"), ctl: "page:edits" }),
-    // the Expert pages stay shown under a search, which filters them
-    expert ? item({ label: "Unmapped records", on: view.page === "unmapped", onclick: go("unmapped"), ctl: "page:unmapped" }) : null,
-    expert ? item({ label: "Record map", on: view.page === "records", onclick: go("records"), ctl: "page:records",
+    // the Expert record pages stay shown under a search, which filters them
+    recPages ? item({ label: "Unmapped records", on: view.page === "unmapped", onclick: go("unmapped"), ctl: "page:unmapped" }) : null,
+    recPages ? item({ label: "Record map", on: view.page === "records", onclick: go("records"), ctl: "page:records",
       title: "Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours" }) : null,
     el("hr"),
     foot,
@@ -1128,10 +1163,11 @@ function drawMore(s, f) {
     b.classList.toggle("bad", cam.up === false);
   }
   // Expert off leaves the Expert pages, as the window does; the Menu column gains or loses them
-  const expert = !!(s.prefs && s.prefs.expert);
-  if (xp.expert !== expert) {
-    xp.expert = expert;
-    if (!expert && (view.page === "unmapped" || view.page === "records")) {
+  const recPages = expOpt(s.prefs, "expert_record_pages");
+  const expertKey = JSON.stringify([!!(s.prefs && s.prefs.expert), recPages, expOpt(s.prefs, "expert_tech_details")]);
+  if (xp.expert !== expertKey) {
+    xp.expert = expertKey;
+    if (!recPages && (view.page === "unmapped" || view.page === "records")) {
       view.page = "main";
       clearSearch();
     }
@@ -1154,7 +1190,8 @@ function clearSearch() {
 /** What the page's content is drawn for: it is fetched and drawn again when this changes. */
 function contentKey() {
   // a search scoped to "This tab" is fetched again for another entry shown (the scope switch itself changes `state.rev`)
-  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false && searchTabCtx() ? "@" + searchTabCtx() : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab : "*" + view.page;
+  const subKey = view.page === "tab" && !view.q && view.sub && view.sub.tab === view.tab ? "|sub:" + JSON.stringify(view.sub) : "";
+  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false && searchTabCtx() ? "@" + searchTabCtx() : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab + subKey : "*" + view.page;
   // the camera's menu the page shows, picked or the editor's (a change that moves the set edited into another mode
   // moves its menu too, and the rows are fetched again for it)
   const menu = curMenu();
@@ -1164,7 +1201,9 @@ function contentKey() {
 /** More that a page's content depends on beyond `view`: Compare is fetched again when its columns or filters change
  *  (its folds and cursor are drawn from the last answer). */
 function extraKey() {
-  return view.mode === "compare" ? JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpOnly(), cmpRaw(), cmp.three]) : "";
+  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpOnly(), cmpRaw(), cmp.three, cmp.session, cmp.liveModes, cmp.liveSrc, cmp.liveSlot, cmp.liveIncludeOnly]);
+  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.slot, memView.tab, memView.all, memView.only, memView.q]);
+  return "";
 }
 
 /** How many Undo and Redo pressed on the keyboard the editor has not answered yet (`shortcut`). The key came to the
@@ -1182,7 +1221,8 @@ function typing() {
 }
 
 function maybeDraw() {
-  if (!state.file) {
+  const hasAny = !!(state.file || (view.mode === "compare" && state.compare && state.compare.b));
+  if (!hasAny) {
     if (drawn !== "welcome") $("content").replaceChildren(welcome());
     drawn = "welcome";
     return;
@@ -1196,17 +1236,57 @@ function maybeDraw() {
 // the pages that list rows or link to them ask in the camera's menu the page shows, as every request does (`placed`)
 const pages = {
   main: { load: () => api("main", { target: view.target, set: view.set }), draw: drawMain, patch: patchMain },
-  tab: { load: () => api("tab", { target: view.target, tab: view.tab }), draw: (j) => drawTab(j.groups, j), patch: (a, b) => patchGroups(a.groups, b.groups) },
+  tab: {
+    load: () => {
+      if (view.sub && view.sub.tab === view.tab) {
+        if (view.sub.kind === "option") {
+          return api("option_page", { target: view.target, tab: view.tab, group: view.sub.group, owner_key: view.sub.owner_key, owner_name: view.sub.owner_name, option: view.sub.option });
+        }
+        if (view.sub.kind === "table") {
+          return api("family_table", { target: view.target, tab: view.tab, group: view.sub.group, title: view.sub.family_title });
+        }
+      }
+      return api("tab", { target: view.target, tab: view.tab });
+    },
+    draw: (j) => {
+      if (j.sub_kind === "option") return drawSubOption(j);
+      if (j.sub_kind === "table") return drawSubTable(j);
+      if (view.sub) view.sub = null;
+      return drawTab(j.groups, j);
+    },
+    patch: (a, b) => !a.sub_kind && !b.sub_kind && patchGroups(a.groups, b.groups),
+  },
   search: { load: () => api("tab", { target: view.target, tab: searchTabCtx(), q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
-  memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }) }),
+  memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }),
+    ...(memView.bank === null ? {} : { bank: memView.bank }), ...(memView.slot === null ? {} : { slot: memView.slot }), ...(memView.tab === null ? {} : { tab: memView.tab }),
+    ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: drawMemories },
   exposure: { load: () => api("exposure"), draw: drawExposure },
   mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: drawMyMenu },
   unmapped: { load: () => api("unmapped", { target: view.target, q: view.q, only: view.only }), draw: drawUnmapped },
   records: { load: () => api("records", { target: view.target, q: view.q, only_unmapped: xp.rm.unmapped, only_edited: xp.rm.edited, open: [...xp.rm.open] }),
     draw: drawRecords },
-  compare: { load: () => api("compare", cmpBody()), draw: drawCompareAnswer },
+  compare: {
+    load: () => {
+      if (cmp.session === "live_modes" && state && (state.menus || []).length >= 2) {
+        const modes = cmp.liveModes && cmp.liveModes.length ? cmp.liveModes : (state.menus || []).map((m) => m.name);
+        return api("compare_live_modes", {
+          src: cmp.liveSrc,
+          slot: cmp.liveSlot,
+          modes,
+          q: cmp.q,
+          entry: cmp.entry,
+          only_diff: cmpOnly(),
+          include_mode_only: cmp.liveIncludeOnly,
+          raw: cmpRaw(),
+          keep: cmp.kept,
+        });
+      }
+      return api("compare", cmpBody());
+    },
+    draw: drawCompareAnswer,
+  },
   compare_records: { load: () => api("compare_records", cmpBody()), draw: (j) => { cmp.last = j; return drawCompareRecords(); } },
 };
 
@@ -1349,7 +1429,12 @@ function setSetting(r, body) {
   // the rows the editor answers with are drawn as the page's camera menu shows them (`placed`)
   return act("set", { target: rowTarget(r), key: r.key, ...body }, null, {
     done: (j) => {
+      xp.inlineCache.clear();
       const rows = replyRows(j);
+      if (r.pages && r.pages.some((p) => p.drill) && "value" in body && rows[0]) {
+        const chosenLbl = rows[0].label;
+        if (r.pages.some((p) => p.drill && p.option === chosenLbl)) xp.inspectOpt.set(r.key, chosenLbl);
+      }
       patchRows(rows, r.key);
       noteRows(rows, r.key);
       // another record of the setting with no value of that name, left as it was: the editor's words (`message`)
@@ -1404,6 +1489,7 @@ function noteRows(rows, asKey) {
   };
   const d = shownPage.data;
   if (Array.isArray(d.rows)) d.rows = d.rows.map(fix);
+  if (d.family && Array.isArray(d.family.rows)) d.family.rows = d.family.rows.map(fix);
   if (Array.isArray(d.tiles)) d.tiles = d.tiles.map((t) => (t.edit && by.has(t.edit.key) ? { ...t, edit: fix(t.edit), text: by.get(t.edit.key).label, changed: by.get(t.edit.key).changed } : t));
   if (Array.isArray(d.groups)) for (const g of d.groups) g.rows = g.rows.map(fix);
 }
@@ -1496,7 +1582,10 @@ function drawTile(t) {
 /** The settings with edits only, when Only edited is ticked. */
 function onlyEdited(groups) {
   if (!view.only) return groups;
-  return groups.map((g) => ({ ...g, rows: g.rows.filter((r) => r.changed || (g.beside && r.subs && r.subs.edited)) })).filter((g) => g.rows.length);
+  return groups.map((g) => ({
+    ...g,
+    rows: g.rows.filter((r) => r.changed || (g.beside && r.subs && r.subs.edited) || (r.pages && r.pages.some((p) => p.edited > 0))),
+  })).filter((g) => g.rows.length || g.drill_edited > 0);
 }
 
 /** A tab: its name (and the layout switch when the definition says where its settings sit on the camera), then its
@@ -1507,6 +1596,74 @@ function drawTab(groups, j = {}) {
   const head = el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null, j.places ? layoutSwitch(j.flat) : null);
   if (!groups.length) return [head, el("p", {}, "No settings match.")];
   return [head, ...drawGroups(groups, view.tab, view.only)];
+}
+
+/** Exit a drilled-in sub-view back to the resting group view, keeping scroll/reveal on the owner row if provided. */
+function exitSubView(revealKey = null) {
+  view.sub = null;
+  if (revealKey) xp.reveal = revealKey;
+  maybeDraw();
+}
+
+/** Open an option's drilled-in sub-page in Edit mode without altering the setting's active value. */
+function openSubOption(p) {
+  const tab = p.open_tab || view.tab;
+  const group = p.open_group || p.group;
+  const sub = { kind: "option", group, owner_key: p.owner_key, owner_name: p.owner_name, option: p.option };
+  if (view.page !== "tab" || view.q || (tab && tab !== view.tab)) {
+    openSetting({ ...p, tab, open_sub: sub });
+  } else {
+    view.sub = { ...sub, tab };
+    maybeDraw();
+  }
+}
+
+/** Open a side-by-side comparison table hosted inside a group without leaving the group's breadcrumb flow. */
+function openSubTable(tab, group, familyTitle, rowKey = null) {
+  const sub = { kind: "table", group, family_title: familyTitle };
+  if (view.page !== "tab" || view.q || (tab && tab !== view.tab)) {
+    openSetting({ open_tab: tab, open_group: group, key: rowKey || "", open_sub: sub });
+  } else {
+    view.sub = { ...sub, tab };
+    maybeDraw();
+  }
+}
+
+/** Drilled-in parameter sub-page (`option_page`) inside a camera group (`Color/Tone > Creative Look > ST`, `Picture Profile > PP1`). */
+function drawSubOption(j) {
+  const hasHeads = Array.isArray(j.layout) && j.layout.some((l) => "head" in l);
+  const sel = el("select", { "aria-label": `${j.owner_name} parameter page`, onchange: () => {
+    view.sub = { kind: "option", tab: j.tab, group: j.group, owner_key: j.owner_key, owner_name: j.owner_name, option: sel.value };
+    maybeDraw();
+  } }, ...(j.options || []).map((o) => el("option", { value: o.option }, o.edited ? `${o.option} (${o.edited} edited)` : o.option)));
+  sel.value = j.option;
+  const head = el("div", { class: "head sub-bar" },
+    cmpBackButton(),
+    el("button", { class: "small", title: `Back to ${j.group} (Esc)`, onclick: () => exitSubView(j.owner_key) }, `← ${j.group}`),
+    el("span", { class: "sub-crumb", style: { color: j.color } }, `${j.owner_name}  ›`),
+    el("span", { class: "combo narrow" }, sel),
+    j.family_title ? el("button", { class: "small", title: `Compare all columns side by side in ${j.family_title}`,
+      onclick: () => { view.sub = { kind: "table", tab: j.tab, group: j.group, family_title: j.family_title }; maybeDraw(); } }, "Compare all in table") : null,
+    hasHeads ? foldButtons("Fold every heading on this page", "Open every heading on this page") : null,
+    j.places ? layoutSwitch(j.flat) : null);
+  const body = el("div", { class: "grid" }, ...groupRows({ name: j.group, rows: j.rows, layout: j.layout }, `sub:${j.tab}:${j.group}:${j.option}`));
+  foldRows(body);
+  return [head, body];
+}
+
+/** Drilled-in comparison table (`family_table`) opened from its hosting camera group. */
+function drawSubTable(j) {
+  const head = el("div", { class: "head sub-bar" },
+    cmpBackButton(),
+    el("button", { class: "small", title: `Back to ${j.group} (Esc)`, onclick: () => exitSubView() }, `← ${j.group}`),
+    el("h1", { style: { color: j.color } }, j.title),
+    ...((j.families && j.families.length > 1) ? j.families.map((f) => el("button", {
+      class: "sel" + (f.title === j.title ? " on" : ""),
+      "aria-pressed": String(f.title === j.title),
+      onclick: () => { if (f.title !== j.title) { view.sub = { kind: "table", tab: j.tab, group: j.group, family_title: f.title }; maybeDraw(); } },
+    }, f.edited ? `${f.title} (${f.edited})` : f.title)) : []),
+    j.places ? layoutSwitch(j.flat) : null);
+  return [head, drawFamily(j.family, new Set([j.family.name]), true)];
 }
 
 function drawSearch(groups, j = {}) {
@@ -1546,7 +1703,7 @@ function scopeSwitch(j) {
 /** The window's switch above the rows: as on the camera (the camera's order, a submenu's rows under it) or one flat
  *  list. The editor keeps the choice, for its window too. */
 function layoutSwitch(flat) {
-  const pick = (on) => () => { if (flat !== on) act("prefs", { name: "flat_list", value: on }); };
+  const pick = (on) => () => { if (flat !== on) { view.sub = null; act("prefs", { name: "flat_list", value: on }); } };
   // each button says whether it is the layout shown (`aria-pressed`)
   const pressed = (b, on) => { b.setAttribute("aria-pressed", String(on)); return b; };
   return el("span", { class: "layout-switch" },
@@ -1582,26 +1739,161 @@ function drawGroups(groups, where, allOpen) {
  *  mode"), the settings its definition does not place under "More settings in this group"), else the flat list. With
  *  Only edited, a heading stays only with a row still under it. */
 function groupRows(g, where) {
-  if (!g.layout) return g.rows.map(drawRow);
+  const famStrip = (g.group_families && g.group_families.length && !view.q)
+    ? el("div", { class: "fam-strip" },
+        el("span", { class: "small weak" }, "Compare in table:"),
+        ...g.group_families.map((f) => el("button", {
+          class: "small" + (f.edited ? " changed" : ""),
+          title: `View and edit all columns of ${f.title} side by side`,
+          onclick: () => openSubTable(g.tab || where, g.name, f.title),
+        }, f.edited ? `${f.title} (${f.edited})` : f.title)))
+    : null;
+  if (!g.layout) return famStrip ? [famStrip, ...g.rows.map(drawRow)] : g.rows.map(drawRow);
   const byKey = new Map(g.rows.map((r) => [r.key, r]));
   const lines = g.layout.filter((l) => !("key" in l) && !("screen" in l) || byKey.has(l.key || l.screen));
+  const cleanShootingMode = where === "tab:Shooting" && g.name === "Shooting Mode" && !expOpt(state.prefs, "expert_hidden_settings");
+  const hiddenInternal = (key) => {
+    const r = byKey.get(key);
+    return !!(cleanShootingMode && r && r.internal && !r.changed);
+  };
   const holds = (i) => {
     const l = lines[i];
     for (const m of lines.slice(i + 1)) {
-      if ("more" in l) { if ("key" in m || "screen" in m) return true; continue; }
-      if ("mode" in l) { if ("key" in m || "screen" in m) return true; if ("more" in m || "mode" in m) return false; continue; }
+      if ("more" in l) { if ("key" in m || "screen" in m) return !hiddenInternal(m.key); continue; }
+      if ("mode" in l) { if ("key" in m || "screen" in m) return !hiddenInternal(m.key); if ("more" in m || "mode" in m) return false; continue; }
       if ("more" in m || "mode" in m || m.depth <= l.depth) return false;
-      if ("key" in m || "screen" in m) return true;
+      if (("key" in m && !hiddenInternal(m.key)) || "screen" in m) return true;
     }
     return false;
   };
+  const regPair = (regRow) => {
+    const opts = regRow.options || [];
+    const find = (re) => opts.find(([, label]) => re.test(String(label || "").trim().toLowerCase()));
+    const r = find(/^(registered|on)$/), u = find(/^(not registered|off)$/);
+    return [r ? r[0] : 0, u ? u[0] : 1];
+  };
+  const drawHoldMatrix = (startIdx) => {
+    const headDepth = lines[startIdx].depth;
+    let endIdx = startIdx + 1;
+    while (endIdx < lines.length) {
+      const m = lines[endIdx];
+      if ("more" in m || "mode" in m || m.depth <= headDepth) break;
+      endIdx += 1;
+    }
+    // Stop before a child sub-heading that contains no `: registered` toggles (e.g. Cont./Single Bracket).
+    let idx = startIdx + 1;
+    while (idx < endIdx) {
+      const m = lines[idx];
+      if ("head" in m && m.depth === headDepth + 1) {
+        let subEnd = idx + 1;
+        while (subEnd < endIdx) {
+          if ("head" in lines[subEnd] && lines[subEnd].depth <= headDepth + 1) break;
+          subEnd += 1;
+        }
+        const hasReg = lines.slice(idx + 1, subEnd).some((x) => "key" in x && byKey.get(x.key)?.name.endsWith(": registered"));
+        if (!hasReg) { endIdx = idx; break; }
+        idx = subEnd;
+        continue;
+      }
+      idx += 1;
+    }
+    const holdOrder = [], holdTitles = new Map(), byHoldParam = new Map(), paramNames = [];
+    let curHold = "";
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if ("head" in m && m.depth === headDepth + 1) curHold = m.head;
+      else if ("key" in m && curHold) {
+        const r = byKey.get(m.key);
+        if (!r || !r.name.endsWith(": registered")) continue;
+        if (!holdTitles.has(curHold)) {
+          holdOrder.push(curHold);
+          holdTitles.set(curHold, curHold.replace(/^Recall Custom\s+/i, "").replace(/^hold\s+/i, "Hold "));
+        }
+        const param = r.name.slice(0, -": registered".length);
+        if (!paramNames.includes(param)) paramNames.push(param);
+        byHoldParam.set(`${curHold}\u0000${param}`, { reg: r, val: null });
+      }
+    }
+    curHold = "";
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if ("head" in m && m.depth === headDepth + 1) curHold = m.head;
+      else if ("key" in m && curHold) {
+        const r = byKey.get(m.key);
+        const canon = r ? (r.full_name || r.name) : "";
+        if (!r || canon.endsWith(": registered")) continue;
+        const cell = byHoldParam.get(`${curHold}\u0000${canon}`);
+        if (cell) cell.val = r;
+      }
+    }
+    if (holdOrder.length < 2 || paramNames.length < 2) return null;
+    const tbl = el("table", { class: "egrid hold-matrix" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Setting"), ...holdOrder.map((h) => el("th", {}, holdTitles.get(h))))),
+      el("tbody", {}, ...paramNames.map((param) => el("tr", {},
+        el("td", {}, param),
+        ...holdOrder.map((h) => {
+          const cell = byHoldParam.get(`${h}\u0000${param}`);
+          if (!cell) return el("td", { class: "weak" }, "—");
+          const { reg, val } = cell;
+          const [regV, unregV] = regPair(reg);
+          const checked = reg.value === regV;
+          const setHold = (row, body) => act("set", { target: rowTarget(row), key: row.key, ...body });
+          const box = el("input", { type: "checkbox", "aria-label": `${h}: ${param} registered`,
+            title: "Include this setting when recalling this Custom Hold",
+            disabled: !reg.editable, onchange: () => setHold(reg, { value: box.checked ? regV : unregV }) });
+          box.checked = checked;
+          let ctl = null;
+          if (val) {
+            if (val.kind === "choice") {
+              const sel = el("select", { "aria-label": `${h}: ${param}`, disabled: !val.editable, "data-ctl": "value",
+                onchange: () => setHold(val, { value: Number(sel.value) }) }, ...optionList(val, val.options));
+              sel.value = String(val.value);
+              ctl = el("span", { class: "combo narrow" + (val.editable ? "" : " off") }, sel);
+            } else {
+              ctl = el("span", { class: "shown" }, val.label);
+            }
+          }
+          const changed = !!(reg.changed || (val && val.changed));
+          const revBtn = changed ? el("button", { class: "small", title: "Revert hold setting", onclick: async () => {
+            if (val && val.changed) await act("revert", { target: rowTarget(val), key: val.key });
+            if (reg.changed) await act("revert", { target: rowTarget(reg), key: reg.key });
+          } }, "↺") : null;
+          return el("td", {}, el("div", { class: "hold-cell" + (checked ? "" : " off") + (changed ? " changed" : "") },
+            box, ctl, revBtn));
+        })))));
+    return { endIdx, node: el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl) };
+  };
   const out = [];
+  if (famStrip) out.push(famStrip);
+  if (cleanShootingMode) {
+    out.push(el("div", { class: "shooting-links" },
+      el("span", { class: "small weak" }, "Camera Set. Memory (1, 2, 3) holds 200+ settings per slot."),
+      state.memories ? el("button", { class: "small", title: `Open ${state.memories} to view, edit and compare all settings stored per slot`,
+        onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); } }, `Open ${state.memories}`) : null));
+  }
+  let skipUntil = 0;
   lines.forEach((l, i) => {
-    if ("key" in l) out.push(drawRow({ ...byKey.get(l.key), depth: l.depth }));
+    if (i < skipUntil) return;
+    if ("key" in l) {
+      if (hiddenInternal(l.key)) {
+        if (l.open_memories && l.menu_label) {
+          out.push(noRecordRow({ no_record: l.menu_label, depth: l.depth, open_memories: true, open_label: l.open_label }));
+        }
+      } else {
+        out.push(drawRow({ ...byKey.get(l.key), depth: l.depth }));
+      }
+    }
     else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey));
     else if ("no_record" in l) out.push(noRecordRow(l));
     else if (!holds(i)) return;
-    else if ("head" in l) out.push(rowHead(l, g, where));
+    else if ("head" in l) {
+      out.push(rowHead(l, g, where));
+      if (cleanShootingMode && !view.only && l.head === "Reg. Custom Shoot Set") {
+        const m = drawHoldMatrix(i);
+        if (m) {
+          out.push(m.node);
+          skipUntil = m.endIdx;
+        }
+      }
+    }
     else if ("mode" in l) out.push(el("div", { class: "row rowmore rowmode", "data-depth": 0, title: `The rows below are in the camera's menu in ${l.name} mode only` }, el("div", { class: "name" }, l.mode)));
     else out.push(el("div", { class: "row rowmore", "data-depth": 0, title: "The settings whose row in the camera's menu is not known yet" }, el("div", { class: "name" }, l.more)));
   });
@@ -1611,6 +1903,15 @@ function groupRows(g, where) {
 /** A row of the camera's menu a settings file does not hold (`Line::NoRecord`, the window's dimmed static line):
  *  its camera label with the "Camera only" chip, the window's hover, nothing to open, edit or compare. */
 function noRecordRow(l) {
+  if (l.open_memories && state && state.memories) {
+    return el("div", { class: "row", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) },
+      title: "Opens Memories 1, 2, 3 side by side so you can adjust every slot item directly." },
+      el("div", { class: "name" }, el("strong", {}, l.no_record)),
+      el("div", { class: "ctl" }, el("button", {
+        title: `Open ${state.memories} to adjust every Memory 1, 2, 3 setting`,
+        onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); },
+      }, l.open_label || `Open ${state.memories} ›`)));
+  }
   const title = "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared.";
   return el("div", { class: "row rowmore rownorec", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) }, title },
     el("div", { class: "name" }, l.no_record, el("span", { class: "norec-chip" }, "Camera only")));
@@ -1763,17 +2064,20 @@ function redrawRow(node, r) {
 
 /** A group's head: its name and count, and how many of its settings are edited. */
 function groupHead(g) {
-  const edited = g.rows.filter((r) => r.changed).length + (g.beside ? g.rows.reduce((n, r) => n + ownSubs(r).filter((x) => x.changed).length, 0) : 0);
+  const edited = g.rows.filter((r) => r.changed).length
+    + (g.beside ? g.rows.reduce((n, r) => n + ownSubs(r).filter((x) => x.changed).length, 0) : 0)
+    + (g.drill_edited || 0);
   // the page an option opens (`page`), marked as the window's group column marks it
   return [el("span", { style: { "white-space": "pre-wrap" }, title: g.page ? "A page of settings an option opens on the camera (Right on it)" : undefined }, `${g.page ? "› " : ""}${g.name}  (${groupCount(g)})`),
     edited ? el("span", { class: "badge", title: "settings edited in this group" }, String(edited)) : null].filter(Boolean);
 }
 
 /** How many settings a group shows, as the window counts them: its rows, and as on the camera the sub-choices beside
- *  their owners' options (`beside`), which are no rows (with Only edited, the edited ones). */
+ *  their owners' options (`beside`), which are no rows (with Only edited, the edited ones), plus placed drill-down rows. */
 function groupCount(g) {
-  if (!g.beside) return g.rows.length;
-  return g.rows.reduce((n, r) => n + 1 + ownSubs(r).filter((x) => !view.only || x.changed).length, 0);
+  const drill = view.only ? (g.drill_edited || 0) : (g.drill_count || 0);
+  if (!g.beside) return g.rows.length + drill;
+  return g.rows.reduce((n, r) => n + 1 + ownSubs(r).filter((x) => !view.only || x.changed).length, 0) + drill;
 }
 
 /** A row's sub-choices this group counts: a family's (a look's parameters) are counted once, in the family's table. */
@@ -1922,27 +2226,88 @@ function drawRow(r) {
   }
   // a number with no name yet says why on hover (the row's details say it too)
   if (r.unnamed) ctl.title = r.unnamed;
+  const drillPages = (r.pages || []).filter((p) => p.drill);
+  if (drillPages.length && !r.col) {
+    const active = drillPages.find((p) => p.option === r.label) || drillPages[0];
+    const edSum = drillPages.reduce((n, p) => n + (p.edited || 0), 0);
+    more.push(el("button", {
+      class: "small",
+      title: `Edit ${active.option} parameters (${active.count} settings) without changing the active selection`,
+      onclick: () => openSubOption(active),
+    }, edSum ? `Edit ${active.option} › (${edSum})` : `Edit ${active.option} ›`));
+  }
   if (r.changed) {
     // a copy in step with its setting takes the setting back along, as its note says (the editor's Revert)
     more.push(el("span", { class: "weak" }, "was " + (r.original || "(empty)")),
-      el("button", { class: "small", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert"));
+      el("button", { class: "small", onclick: () => act("revert", { target: rowTarget(r), key: r.key, ...(r.col ? { src: r.col[0] } : {}) }) }, "Revert"));
   }
   // where the plain Revert changes nothing: a value a Save As kept put back to what the camera wrote, or a copy put back
   // in step with its setting (`put_back`, in the editor's words, with what it does on hover)
-  if (r.put_back) more.push(el("button", { class: "small", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back));
+  if (r.put_back) more.push(el("button", { class: "small", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key, ...(r.col ? { src: r.col[0] } : {}) }) }, r.put_back));
   const expert = !!(state.prefs && state.prefs.expert);
+  const tech = expOpt(state.prefs, "expert_tech_details");
   // a setting whose proofs disagree says so in place of the proof line (the editor sends it in Expert mode only)
-  if (r.disputed && expert) more.push(el("span", { class: "proof no", title: "The proofs of this setting disagree: what the editor shows is not counted as proved" }, r.disputed));
+  if (r.disputed && expert && tech) more.push(el("span", { class: "proof no", title: "The proofs of this setting disagree: what the editor shows is not counted as proved" }, r.disputed));
   else if (r.proof && expert) more.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
-  if (expert && r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, `raw value: ${r.raw}`));
+  if (expert && r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
   const under = [];
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover
   if (r.locked) under.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
-  // a value the camera keeps in more than one record: what changing it changes, or that the file is out of step there,
-  // in the window's words (`copy_note`), before anything is changed
-  if (r.copy_note) under.push(el("div", { class: "note", "data-copy-note": "", title: r.copy_note_why || undefined }, plain(r.copy_note)));
+  // a value the camera keeps in more than one record: compact badge + ⓘ full details + optional inline share toggle
+  if (r.copy_badge && r.copy_badge.kind !== "out_of_step") {
+    let infoOpen = false;
+    const fullNote = el("div", { class: "note copy-full", "data-copy-note": "", hidden: true, title: r.copy_note_why || undefined }, plain(r.copy_note || ""));
+    const infoBtn = el("button", {
+      class: "small copy-info-btn",
+      "aria-expanded": "false",
+      title: r.copy_note || r.copy_note_why || "Details",
+      onclick: () => {
+        infoOpen = !infoOpen;
+        fullNote.hidden = !infoOpen;
+        infoBtn.setAttribute("aria-expanded", String(infoOpen));
+      },
+    }, "ⓘ");
+    let swEl = null;
+    if (r.share_switch) {
+      const sw = r.share_switch;
+      const box = el("input", {
+        type: "checkbox",
+        checked: !!sw.separate,
+        disabled: !sw.editable,
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+          undo: () => { box.checked = !!sw.separate; },
+        }),
+      });
+      swEl = el("label", {
+        class: "check share-toggle",
+        title: sw.editable ? `${sw.name}: ${sw.now_label} (click to set ${sw.next_label})` : `${sw.name}: view only outside Expert mode`,
+      }, box, " Separate per mode");
+    }
+    under.push(el("div", { class: "copy-bar" },
+      el("span", { class: "copy-chip", title: r.copy_note ? `${r.copy_note}${r.copy_note_why ? `\n\n${r.copy_note_why}` : ""}` : (r.copy_note_why || undefined) }, plain(r.copy_badge.short)),
+      infoBtn,
+      swEl));
+    if (r.copy_note) under.push(fullNote);
+  } else {
+    if (r.copy_note) under.push(el("div", { class: "note" + (r.copy_badge && r.copy_badge.kind === "out_of_step" ? " warn" : ""), "data-copy-note": "", title: r.copy_note_why || undefined }, plain(r.copy_note)));
+    if (r.share_switch) {
+      const sw = r.share_switch;
+      const box = el("input", {
+        type: "checkbox",
+        checked: !!sw.separate,
+        disabled: !sw.editable,
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+          undo: () => { box.checked = !!sw.separate; },
+        }),
+      });
+      under.push(el("div", { class: "copy-bar" }, el("label", {
+        class: "check share-toggle",
+        title: sw.editable ? `${sw.name}: ${sw.now_label} (click to set ${sw.next_label})` : `${sw.name}: view only outside Expert mode`,
+      }, box, " Separate per mode")));
+    }
+  }
   if (r.inactive) {
     under.push(el("div", { class: "weak" }, r.inactive.text, " ",
       r.inactive.unlock ? el("button", { class: "small", onclick: () => act("activate", { target: rowTarget(r), key: r.key, ...(r.inactive.menu ? { menu: r.inactive.menu } : {}) }) }, r.inactive.unlock) : null,
@@ -1965,7 +2330,15 @@ function drawRow(r) {
   const lines = rowDetail(r);
   if (lines.length) {
     const box = el("div", { class: "detail" }, ...lines);
-    const show = (on) => { row.classList.toggle("open", on); box.hidden = !on; name.setAttribute("aria-expanded", String(on)); };
+    const show = (on) => {
+      row.classList.toggle("open", on);
+      box.hidden = !on;
+      name.setAttribute("aria-expanded", String(on));
+      if (on) {
+        const wrap = box.querySelector(".page-drill-wrap");
+        if (wrap && wrap._loadInline) wrap._loadInline(false);
+      }
+    };
     name.classList.add("dt");
     name.title = "Click for more about this setting";
     pressable(name, () => {
@@ -1987,6 +2360,142 @@ function drawRow(r) {
 /** The links to the pages a row's options open on the camera (`pages`), as the window's option list has them: the
  *  chosen option's ("Open the PP1 page"), then the others, each opening its page's group where it is shown. */
 function pageLinks(r) {
+  const drill = (r.pages || []).filter((p) => p.drill);
+  if (drill.length) {
+    const saved = xp.inspectOpt.get(r.key);
+    let inspected = drill.find((p) => p.option === saved) || drill.find((p) => p.option === r.label) || drill[0];
+    const famTitle = inspected.family_title || drill[0].family_title;
+    const tab = inspected.open_tab || view.tab;
+    const group = inspected.open_group || inspected.group;
+
+    const pillBtns = drill.map((p) => {
+      const b = el("button", {
+        class: "small page-pill" + (p.option === r.label ? " cur" : "") + (p.option === inspected.option ? " inspecting" : "") + (p.edited ? " edited" : ""),
+        title: `Inspect ${p.option} parameters (${p.count} settings) below without changing the active selection`,
+        onclick: () => {
+          xp.inspectOpt.set(r.key, p.option);
+          sel.value = p.option;
+          syncPills(p.option);
+          loadInline(p.option, false);
+        },
+      }, p.edited ? `${p.option} › (${p.edited})` : `${p.option} ›`);
+      b._opt = p.option;
+      return b;
+    });
+    const pillsEl = el("div", { class: "page-pills" }, ...pillBtns);
+    const syncPills = (opt) => {
+      for (const b of pillBtns) b.classList.toggle("inspecting", b._opt === opt);
+      const chosen = drill.find((p) => p.option === opt);
+      if (chosen) inspected = chosen;
+    };
+
+    const sel = el("select", {
+      "aria-label": `${r.name} inspected parameters`,
+      onchange: () => {
+        xp.inspectOpt.set(r.key, sel.value);
+        syncPills(sel.value);
+        loadInline(sel.value, false);
+      },
+    }, ...drill.map((p) => el("option", { value: p.option }, p.edited ? `${p.option} (${p.edited} edited)` : p.option)));
+    sel.value = inspected.option;
+
+    const paramsBox = el("div", { class: "grid inline-params" });
+    let loadedKey = null;
+    let reqSeq = 0;
+    const loadInline = async (opt, force = false) => {
+      if (r.col) return;
+      const key = `${state ? state.rev : 0}|${view.target}|${curMenu() || ""}|${r.key}|${opt}`;
+      if (!force && loadedKey === key) return;
+      const seq = ++reqSeq;
+      let j = !force ? xp.inlineCache.get(key) : null;
+      if (!j) {
+        if (!paramsBox.childElementCount) {
+          paramsBox.replaceChildren(el("div", { class: "small weak", style: { gridColumn: "1 / -1" } }, "Loading parameters…"));
+        }
+        try {
+          j = await api("option_page", {
+            target: view.target,
+            tab,
+            group,
+            owner_key: r.key,
+            owner_name: r.name,
+            option: opt,
+          });
+        } catch {
+          if (seq === reqSeq) paramsBox.replaceChildren();
+          return;
+        }
+      }
+      if (seq !== reqSeq || !j || !Array.isArray(j.rows)) return;
+      xp.inlineCache.set(key, j);
+      loadedKey = key;
+      paramsBox.replaceChildren(...groupRows({ name: j.group || group, rows: j.rows, layout: j.layout }, `inline:${tab}:${group}:${opt}`));
+      foldRows(paramsBox);
+    };
+
+    const inspectorEl = el("div", { class: "inline-inspector" },
+      el("div", { class: "inline-inspector-head" },
+        el("span", { class: "small weak" }, "Parameters:"),
+        el("span", { class: "combo narrow" }, sel),
+        el("button", {
+          class: "small",
+          title: "Open all parameters in the main list with full help text",
+          onclick: () => openSubOption(drill.find((p) => p.option === sel.value) || inspected),
+        }, "Expand ⤢"),
+        famTitle ? el("button", {
+          class: "small",
+          title: `Compare all columns side by side in ${famTitle}`,
+          onclick: () => openSubTable(tab, group, famTitle, r.key),
+        }, "Compare all in table") : null),
+      paramsBox);
+
+    const grip = el("div", {
+      class: "split-grip",
+      role: "separator",
+      "aria-orientation": "horizontal",
+      tabindex: "0",
+      "aria-label": "Resize options and parameters split",
+      title: "Drag to resize; double-click to reset",
+    });
+    const setH = (next) => {
+      const h = Math.max(36, Math.min(280, Math.round(next)));
+      pillsEl.style.height = h + "px";
+      pillsEl.classList.add("sized");
+      store.set("drill_split", String(h));
+    };
+    const resetH = () => {
+      pillsEl.style.height = "";
+      pillsEl.classList.remove("sized");
+      store.set("drill_split", "");
+    };
+    const savedH = Number(store.get("drill_split") || "");
+    if (Number.isFinite(savedH) && savedH >= 36) setH(savedH);
+    const curHeight = () => parseInt(pillsEl.style.height, 10)
+      || (pillsEl.getBoundingClientRect ? Math.round(pillsEl.getBoundingClientRect().height) : 0)
+      || pillsEl.offsetHeight || 80;
+    grip.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startY = e.clientY;
+      const startH = curHeight();
+      grip.classList.add("drag");
+      if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+      const onMove = (ev) => setH(startH + (ev.clientY - startY));
+      const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); };
+      grip.addEventListener("pointermove", onMove);
+      grip.addEventListener("pointerup", onUp, { once: true });
+      grip.addEventListener("pointercancel", onUp, { once: true });
+    });
+    grip.addEventListener("dblclick", resetH);
+    grip.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); setH(curHeight() + 16); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setH(curHeight() - 16); }
+    });
+
+    const wrap = el("div", { class: "page-drill-wrap" }, pillsEl, grip, inspectorEl);
+    wrap._loadInline = (force) => loadInline(sel.value, force);
+    return wrap;
+  }
   const link = (p, words) => el("a", { href: "#", "data-page": p.option, title: `The ${p.count} settings the camera lists on the page ${p.option} opens`,
     onclick: (e) => { e.preventDefault(); openSetting({ ...p, tab: p.open_tab }); } }, words);
   const now = r.pages.find((p) => p.option === r.label);
@@ -2000,6 +2509,8 @@ function pageLinks(r) {
 function rowDetail(r) {
   const h = state.row_hovers || {};
   const expert = !!(state.prefs && state.prefs.expert);
+  const tech = expOpt(state.prefs, "expert_tech_details");
+  const recPages = expOpt(state.prefs, "expert_record_pages");
   const out = [];
   // in a camera's menu a row is titled as the camera draws it there: the setting's full name heads its details
   if (r.full_name) out.push(el("div", { class: "strong", title: "The setting's full name" }, r.full_name));
@@ -2017,7 +2528,7 @@ function rowDetail(r) {
   // of the one chosen now, changed as on its own row
   if (r.subs) {
     const box = el("div", { class: "subs" },
-      expert ? el("div", { class: "weak" }, `These options have a choice of their own on the camera: ${r.subs.options.join(", ")}`) : null);
+      tech ? el("div", { class: "weak" }, `These options have a choice of their own on the camera: ${r.subs.options.join(", ")}`) : null);
     // every choice of the option chosen now, in the definition's order, and any other edited or opened from elsewhere
     const flat = !!(state.prefs && state.prefs.flat_list);
     for (const s of (r.subs.rows || []).filter((x) => x.option === r.subs.now || x.changed || x.key === xp.subFocus)) {
@@ -2035,27 +2546,28 @@ function rowDetail(r) {
     out.push(el("div", { class: "small" }, el("a", { href: "#", title: `As on the camera it is beside ${r.beside.option} of ${r.beside.name}`,
       onclick: (e) => { e.preventDefault(); openSetting({ ...r.beside, key: r.key }); } }, `Open beside ${r.beside.name} > ${r.beside.option}`)));
   }
-  // the mapping team's note, and the records and what is written with them: Expert mode only
-  if (expert && r.note) out.push(el("div", { class: "note" }, r.note));
+  // the mapping team's note, and the records and what is written with them: Expert tech details only
+  if (tech && r.note) out.push(el("div", { class: "note" }, r.note));
   if (r.unnamed) out.push(el("div", { class: "note" }, r.unnamed));
   const meta = [];
   if (r.modes) meta.push(el("span", { class: "modes", title: h.modes }, `Applies in: ${r.modes}`));
   // where the camera greys it whatever the file holds (`grey_in`)
   if (r.grey_in) meta.push(el("span", { class: "modes", "data-grey-in": "" }, r.grey_in));
   if (r.stored === "sets") meta.push(el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, "Kept in the memories too"));
-  if (r.stored === "live" && expert) meta.push(el("span", { class: "weak", title: h.live }, "Live settings only"));
-  if (r.record && expert) meta.push(el("span", { class: "weak", title: h.record }, r.record));
+  if (r.stored === "live" && tech) meta.push(el("span", { class: "weak", title: h.live }, "Live settings only"));
+  if (r.record && tech) meta.push(el("span", { class: "weak", title: h.record }, r.record));
   if (meta.length) out.push(el("div", { class: "meta" }, ...meta));
   // the values its menus never offer, and a factory value the camera writes itself, in the window's words (not_offered_lines)
   for (const n of r.not_offered || []) out.push(el("div", { class: "note", title: n.title || undefined }, n.text));
   if (r.display_rule) out.push(el("div", { class: "weak" }, `Shown differently on the camera: ${r.display_rule}`));
   // the values the gate holds back, in the window's words (hidden_words), as its detail panel says them
-  if (r.hidden_words && expert) out.push(el("div", { class: "weak" }, r.hidden_words));
+  if (r.hidden_words && tech) out.push(el("div", { class: "weak" }, r.hidden_words));
   if (r.kind === "fixed") out.push(el("div", { class: "weak" }, "Only one value is known for this setting, so it cannot be changed here."));
   if (r.compare_text !== undefined) out.push(el("div", {}, el("span", { class: "weak" }, "Compare file: "), el("span", { class: "cmpval" }, r.compare_text)));
-  if (r.records && expert) {
-    out.push(el("div", { class: "meta" }, el("span", { class: "weak" }, r.records),
-      el("button", { class: "small", title: h.record_map, onclick: () => showInMap(r.record_hex) }, "Show in record map")));
+  if ((tech && r.records) || (recPages && r.record_hex)) {
+    out.push(el("div", { class: "meta" },
+      tech && r.records ? el("span", { class: "weak" }, r.records) : null,
+      recPages && r.record_hex ? el("button", { class: "small", title: h.record_map, onclick: () => showInMap(r.record_hex) }, "Show in record map") : null));
   }
   if (r.mymenu_on) out.push(el("div", { class: "meta" }, ...myMenuItems(r)));
   return out;
@@ -2077,16 +2589,14 @@ function wireTableGrips(table, key, defaults, skipClass) {
   const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : defaults.slice();
   while (widths.length < n) widths.push(120);
   table.style.tableLayout = "fixed";
+  const syncTableW = () => { table.style.width = widths.reduce((a, b) => a + b, 0) + "px"; };
+  syncTableW();
   const cg = el("colgroup");
   const cols = [];
   for (let i = 0; i < n; i++) { const c = el("col", { style: { width: widths[i] + "px" } }); cols.push(c); cg.append(c); }
   table.prepend(cg);
-  // the last th that is not a skipClass column gets no grip (nothing to its right to resize)
-  let lastGrip = n - 1;
-  if (skipClass) while (lastGrip >= 0 && ths[lastGrip].classList.contains(skipClass)) lastGrip--;
   for (let i = 0; i < n; i++) {
     if (skipClass && ths[i].classList.contains(skipClass)) continue;
-    if (i === lastGrip) continue;
     const grip = el("span", { class: "colgrip", role: "separator", tabindex: "0",
       "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
     ths[i].append(grip);
@@ -2099,7 +2609,7 @@ function wireTableGrips(table, key, defaults, skipClass) {
     const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
     grip.classList.add("drag");
     if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
-    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); cols[i].style.width = widths[i] + "px"; };
+    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); cols[i].style.width = widths[i] + "px"; syncTableW(); };
     const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
     grip.addEventListener("pointermove", onMove);
     grip.addEventListener("pointerup", onUp, { once: true });
@@ -2109,7 +2619,7 @@ function wireTableGrips(table, key, defaults, skipClass) {
     const grip = e.target.closest && e.target.closest(".colgrip");
     if (!grip || !table.contains(grip)) return;
     const i = +grip.dataset.col;
-    widths[i] = defaults[i] || 120; cols[i].style.width = widths[i] + "px"; save();
+    widths[i] = defaults[i] || 120; cols[i].style.width = widths[i] + "px"; syncTableW(); save();
   });
   // a grip's click must not reach a header button beneath it (the compare matrix's column menu)
   table.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".colgrip")) e.stopPropagation(); }, true);
@@ -2120,7 +2630,7 @@ function wireTableGrips(table, key, defaults, skipClass) {
     if (e.key === "ArrowLeft") delta = -step; else if (e.key === "ArrowRight") delta = step; else return;
     e.preventDefault();
     const i = +grip.dataset.col;
-    widths[i] = Math.max(36, widths[i] + delta); cols[i].style.width = widths[i] + "px"; save();
+    widths[i] = Math.max(36, widths[i] + delta); cols[i].style.width = widths[i] + "px"; syncTableW(); save();
   });
 }
 
@@ -2242,6 +2752,7 @@ async function openSetting(s) {
   const place = menuPlace(s.open_tab || s.tab);
   view.page = place.page;
   if (place.tab) view.tab = place.tab;
+  view.sub = (s.open_sub && place.page === "tab") ? { ...s.open_sub, tab: place.tab } : null;
   clearSearch();
   const where = place.page === "tab" ? place.tab : place.page;
   if (!openGroups.has(where)) openGroups.set(where, new Set());
@@ -2364,49 +2875,240 @@ async function copySet(what, memory, label, filter) {
   toast(`${label}: ${n}${only ? ", only the rows shown" : ", the whole set"}.${j.message ? " " + j.message : ""}`, true);
 }
 
-/** The Memories page, as the window's: recall a memory into the live settings or register them into
- *  it, then every setting the memories keep, by tab and group, the live value beside each memory's,
- *  a pale fill where a memory differs (an arrow each way), orange with a pencil where it is an edit. */
+/** Open a cell picker on Memories for any editable cell (`Live` or memory slot), reusing Compare's picker UI. */
+async function memPickCell(r, section, colName, td) {
+  cmpHideMenu();
+  const was = cmp.pick;
+  cmpPickClose();
+  if (was && was.key === r.key && was.col[0] === "a" && was.col[1] === section) return;
+  const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
+  const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${colName}` });
+  document.body.append(box);
+  cmp.pick = { box, key: r.key, col: ["a", section], name: colName, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
+  placeAt(box, cmp.pick.x, cmp.pick.y);
+  memView.kept = r.key;
+  await cmpPickRefresh();
+}
+
+/** Open a setting from Memories directly in Edit in its section's menu. */
+async function memOpenInEdit(r, section, tab, group) {
+  cmpHideMenu();
+  const liveOk = section === 0 && r.live && r.live.stored !== false;
+  const memOk = section >= 1 && r.in_sets !== false;
+  view.target = (liveOk || memOk) ? section : 0;
+  await openSetting({ tab, group, key: r.key });
+}
+
+/** Right-click context menu for a Memories table cell (`Change…`, `Copy to …`, `Open in Edit`, `Revert`). */
+function memCellMenu(j, r, cell, section, colName, tab, group, td) {
+  if (!cell || cell.stored === false) return [];
+  const items = [];
+  if (cell.text_full && cell.text_full !== cell.text) {
+    items.push(cell.text_full, "-");
+  }
+  if (j.editable && cell.editable) {
+    items.push(["Change…", "Choose another value here", () => memPickCell(r, section, colName, td)]);
+  }
+  if (j.editable) {
+    const isCompare = j.mode === "compare";
+    const others = (isCompare ? [] : [[0, "Live settings"]]).concat(j.cols || []).filter(([sec]) => sec !== section);
+    for (const [dst, dstName] of others) {
+      if (dst === 0 && r.live && r.live.stored === false) continue;
+      if (dst !== 0 && r.in_sets === false) continue;
+      items.push([`Copy to ${dstName}`, `Put value from ${colName} into ${dstName}`, () => {
+        if (section === 0 || dst === 0) return act("memory_copy", { key: r.key, from: section, to: dst });
+        return act("memory_copy", { key: r.key, from: section, to: dst, pair: true });
+      }]);
+    }
+  }
+  items.push([`Open in Edit: ${colName}`, "Open this setting in Edit, in this column's set", () => memOpenInEdit(r, section, tab, group)]);
+  if (j.editable && cell.edited) {
+    items.push(["Revert", null, () => act("revert", { target: section, key: r.key, src: "a" })]);
+  }
+  return items;
+}
+
+/** The Memories page: mode banks, Stills vs Movie comparison, slot summary strip, category filter chips,
+ *  dedicated `⇄` transfer gutters, and click-to-edit per cell. */
 function drawMemories(j) {
   const kids = [el("div", { class: "head" }, el("h1", {}, j.title)), el("p", { class: "small weak" }, j.intro)];
-  const actions = el("div", { class: "mem-actions" }, el("strong", {}, "Whole sets:"));
   const filter = memView.q ? { q: memView.q } : null;
-  j.buttons.forEach((b, i) => {
-    if (i) actions.append(el("span", { class: "vsep" }));
-    actions.append(...wholeSetButtons(b, filter, !j.editable));
-  });
-  if (filter) actions.append(onlyShownBox(j.groups.reduce((n, g) => n + g.rows.length, 0)));
-  if (j.others.length) {
-    const box = el("input", { type: "checkbox", checked: j.all, onchange: () => { memView.all = box.checked; redraw(); } });
-    actions.append(el("span", { class: "vsep" }), el("label", { class: "check",
-      title: `Also show ${j.others.map(([, n]) => n).join(", ")} as columns. Recall and register stay with the mode dial's memories.` }, box, " Other memory sets"));
+  const isCompare = j.mode === "compare";
+
+  // 1. Mode Bank Switcher + Compare Modes bar
+  if (Array.isArray(j.banks) && j.banks.length) {
+    const bankBar = el("div", { class: "mem-banks" }, el("strong", {}, "Bank:"));
+    for (const b of j.banks) {
+      bankBar.append(selButton(!!b.active, b.label, () => {
+        memView.bank = b.id;
+        memView.slot = null;
+        memView.kept = null;
+        redraw();
+      }));
+    }
+    if (j.compare_modes || j.banks.length >= 2) {
+      bankBar.append(el("span", { class: "vsep" }));
+      const modeName = (b, idx) => (b && b.mode) || (b && b.id.startsWith("mode:") ? b.id.slice(5) : "") || (j.compare_modes && j.compare_modes.modes[idx]) || "";
+      const m0 = modeName(j.banks[0], 0);
+      const m1 = modeName(j.banks[1], 1);
+      const defLabel = m0 && m1 ? `⇄ Compare ${m0} vs ${m1}` : "⇄ Compare Modes";
+      bankBar.append(selButton(isCompare, isCompare ? "⇄ Comparing Modes" : defLabel, () => {
+        if (!isCompare && m0 && m1) {
+          memView.bank = `compare:${m0}:${m1}`;
+          memView.slot = null;
+          memView.kept = null;
+          redraw();
+        }
+      }, "Compare two shooting mode memory banks side-by-side"));
+      if (isCompare && j.compare_modes) {
+        const cm = j.compare_modes;
+        const lSel = el("select", { "aria-label": "Left mode bank", onchange: () => { memView.bank = `compare:${lSel.value}:${cm.right}`; redraw(); } },
+          ...cm.modes.map((m) => el("option", { value: m }, m)));
+        lSel.value = cm.left;
+        const rSel = el("select", { "aria-label": "Right mode bank", onchange: () => { memView.bank = `compare:${cm.left}:${rSel.value}`; redraw(); } },
+          ...cm.modes.map((m) => el("option", { value: m }, m)));
+        rSel.value = cm.right;
+        bankBar.append(el("span", { class: "combo narrow" }, lSel), el("span", { class: "weak" }, "vs"), el("span", { class: "combo narrow" }, rSel));
+        if (cm.slots && cm.slots.length > 1) {
+          bankBar.append(selButton(cm.slot === null || cm.slot === undefined, "All slots", () => { memView.slot = null; redraw(); }));
+          for (const [si, sLbl] of cm.slots) {
+            bankBar.append(selButton(cm.slot === si, sLbl, () => { memView.slot = si; redraw(); }));
+          }
+        }
+      }
+    }
+    kids.push(bankBar);
   }
-  kids.push(actions);
+
+  // Whole sets bar (when Dial bank active, matching backward compatibility)
+  if (!isCompare && (!j.bank || j.bank === "dial")) {
+    const actions = el("div", { class: "mem-actions" }, el("strong", {}, "Entire memory (all settings):"));
+    j.buttons.forEach((b, i) => {
+      if (i) actions.append(el("span", { class: "vsep" }));
+      actions.append(...wholeSetButtons(b, filter, !j.editable));
+    });
+    if (filter) actions.append(onlyShownBox(j.groups.reduce((n, g) => n + g.rows.length, 0)));
+    if (j.others && j.others.length) {
+      const box = el("input", { type: "checkbox", checked: j.all, onchange: () => { memView.all = box.checked; redraw(); } });
+      actions.append(el("span", { class: "vsep" }), el("label", { class: "check",
+        title: `Also show ${j.others.map(([, n]) => n).join(", ")} as columns. Recall and register stay with the mode dial's memories.` }, box, " Other memory sets"));
+    }
+    kids.push(actions);
+  }
+
+  // 2. Top Slot Summary Strip (skipping cards with zero populated headline items)
+  if (Array.isArray(j.summary) && j.summary.some((card) => (card.items || []).length > 0)) {
+    const cards = el("div", { class: "mem-summary" }, ...j.summary.map((card) => el("div", { class: "mem-card" + (card.edited_count ? " edited" : "") },
+      el("div", { class: "mem-card-head" },
+        el("span", {}, card.name),
+        card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null),
+      ...card.items.map((it) => el("div", { class: "mem-card-row" },
+        el("span", { class: "mem-card-cap" }, it.caption),
+        el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text))))));
+    kids.push(el("details", { open: true, class: "mem-overview" },
+      el("summary", { class: "small strong" }, "Slot overview — key settings stored in each memory"),
+      cards));
+  }
+
+  // 3. Diff toggle + Category filter chips
   if (typeof j.only_diff === "boolean") {
-    // as the window's: only the rows where a memory differs from the live settings
-    const only = el("input", { type: "checkbox", checked: j.only_diff, onchange: () => { memView.only = only.checked; redraw(); } });
-    kids.push(el("div", { class: "mem-actions" }, el("label", { class: "check", title: "Show only the settings where a memory holds another value than the live settings" }, only, " Only rows that differ from Live")));
+    const only = el("input", { type: "checkbox", checked: j.only_diff, onchange: () => { memView.only = only.checked; memView.kept = null; redraw(); } });
+    const diffTitle = isCompare ? "Show only settings where the paired shooting-mode slots differ" : "Show only the settings where a memory holds another value than the live settings";
+    const diffText = isCompare ? " Only rows that differ between modes" : " Only rows that differ from Live";
+    kids.push(el("div", { class: "mem-actions" }, el("label", { class: "check", title: diffTitle }, only, diffText)));
+  }
+  if (Array.isArray(j.tabs) && j.tabs.length > 1) {
+    const tabBar = el("div", { class: "mem-tabs" },
+      el("span", { class: "small weak" }, "Category:"),
+      selButton(!j.tab, `All (${j.total_rows || 0})`, () => { memView.tab = null; redraw(); }));
+    for (const t of j.tabs) {
+      const on = j.tab === t.name;
+      tabBar.append(el("button", {
+        class: "small mem-tab-btn" + (on ? " on" : ""),
+        "aria-pressed": String(on),
+        onclick: () => { memView.tab = on ? null : t.name; redraw(); },
+      }, el("span", { class: "mem-tab-dot", style: { "--c": t.color } }), `${t.name} (${t.count})`));
+    }
+    kids.push(tabBar);
   }
   if (memView.q) {
     kids.push(el("p", { class: "small weak" }, `The settings that match "${memView.q}". `,
       el("button", { class: "small", onclick: () => $("b-clear").click() }, "Show all")));
   }
-  if (!j.groups.length) return [...kids, el("p", {}, j.only_diff ? "No memory holds another value than the live settings here." : "No settings match.")];
-  // every group folded or open (`foldAll`), with their keys
+  if (!j.groups.length) return [...kids, el("p", {}, j.only_diff ? (isCompare ? "These shooting-mode memory slots agree on all shown settings." : "No memory holds another value than the live settings here.") : "No settings match.")];
   kids[0].append(foldButtons("Fold every group", "Open every group"));
-  // a new search opens the groups of its hits, as a jump to a row under a folded heading opens it in Edit; a group
-  // folded during the same search stays folded
   if (memView.q !== memView.seenQ) {
     if (memView.q) for (const g of j.groups) memView.closed.delete(`${g.tab} > ${g.group}`);
     memView.seenQ = memView.q;
   }
+
   const names = new Map(j.cols);
+  const shortLabel = (sec, name) => {
+    const m = /^.*?(\d+)$/.exec(name);
+    return m ? `L⇄${m[1]}` : `L⇄${sec}`;
+  };
+  const cellTitle = (c) => [c.text_full, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
+  const makeCellTd = (r, c, sec, colName, differs, tab, group) => {
+    const td = el("td", {
+      class: "mem-td" + (c.editable ? " take" : ""),
+      title: cellTitle(c),
+    }, el("span", { class: "mem-cell" }, memValue(c, differs)));
+    if (j.editable && c.editable) {
+      pressable(td, () => memPickCell(r, sec, colName, td));
+      td.setAttribute("aria-label", `${r.name}, ${colName}: ${c.text}. Change`);
+    }
+    td.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const items = memCellMenu(j, r, c, sec, colName, tab, group, td);
+      if (items.length) cmpShowMenu(e.clientX, e.clientY, items, false, td);
+    });
+    return td;
+  };
+  const gapTd = (differs, canL, canR, tipL, tipR, onL, onR) => {
+    const td = el("td", { class: "cmp-gap" });
+    const inner = el("div", { class: "cmp-gap-inner" });
+    inner.append(differs && canL
+      ? el("button", { class: "cmp-arrow to-a", title: tipL, "aria-label": tipL, onclick: onL }, "←")
+      : el("span", { class: "cmp-arrow empty" }));
+    inner.append(differs && canR
+      ? el("button", { class: "cmp-arrow to-a", title: tipR, "aria-label": tipR, onclick: onR }, "→")
+      : el("span", { class: "cmp-arrow empty" }));
+    td.append(inner);
+    return td;
+  };
+
+  let headCols, defaults, totalSpan;
+  if (isCompare) {
+    const pairCount = (j.groups[0] && j.groups[0].rows[0] && j.groups[0].rows[0].pairs) ? j.groups[0].rows[0].pairs.length : Math.floor(j.cols.length / 2);
+    headCols = [];
+    defaults = [200];
+    for (let pi = 0; pi < pairCount; pi++) {
+      const [ls, ln] = j.cols[2 * pi] || [0, ""];
+      const [rs, rn] = j.cols[2 * pi + 1] || [0, ""];
+      headCols.push(el("th", {}, ln));
+      defaults.push(150);
+      if (j.editable) {
+        headCols.push(el("th", { class: "cmp-gap", title: `Copy between ${ln} and ${rn}` }, "⇄"));
+        defaults.push(48);
+      }
+      headCols.push(el("th", {}, rn));
+      defaults.push(150);
+    }
+    totalSpan = 1 + headCols.length;
+  } else {
+    headCols = [el("th", {}, "Live"), ...j.cols.flatMap(([sec, n]) => [
+      j.editable ? el("th", { class: "cmp-gap", title: `Copy between Live settings and ${n}` }, shortLabel(sec, n)) : null,
+      el("th", {}, n),
+    ]).filter(Boolean)];
+    defaults = [200, 120, ...j.cols.flatMap(() => (j.editable ? [48, 150] : [150]))];
+    totalSpan = 1 + headCols.length;
+  }
+
   const body = el("tbody");
   for (const g of j.groups) {
-    // the group's heading folds or shows its rows, by a click, Enter or Space; the page keeps it while it is open
     const key = `${g.tab} > ${g.group}`;
     const name = el("span", { class: "mem-fold", title: "Click to fold or show this group's settings" }, "");
-    const head = el("tr", { class: "mem-head", "data-fold": key }, el("td", { colspan: 2 + j.cols.length, class: "strong", style: { color: g.color } }, name));
+    const head = el("tr", { class: "mem-head", "data-fold": key }, el("td", { colspan: totalSpan, class: "strong", style: { color: g.color } }, name));
     const rows = [];
     head._show = () => {
       const closed = memView.closed.has(key);
@@ -2420,26 +3122,57 @@ function drawMemories(j) {
     });
     body.append(head);
     for (const r of g.rows) {
-      const tr = el("tr", {},
-        el("td", {}, r.name),
-        el("td", {}, memValue(r.live, false)),
-        ...r.cells.map((c) => el("td", {}, el("span", { class: "mem-cell" },
-          memValue(c, c.differs),
-          // an arrow only into a set that takes a value of it (`takes`: not where it is view only outside Expert mode)
-          j.editable && c.differs && (!c.takes || c.takes[0] || c.takes[1]) ? el("span", { class: "mem-arrows" },
-            !c.takes || c.takes[0] ? el("button", { class: "small", title: withNote(c.into_live || "Put this value into the live settings", r.live.copies), "aria-label": c.into_live || "Put this value into the live settings",
-              onclick: () => act("memory_copy", { key: r.key, from: c.section, to: 0 }) }, plain("⬅")) : null,
-            !c.takes || c.takes[1] ? el("button", { class: "small", title: withNote(c.from_live || `Put the live value into ${names.get(c.section)}`, c.copies), "aria-label": c.from_live || `Put the live value into ${names.get(c.section)}`,
-              onclick: () => act("memory_copy", { key: r.key, from: 0, to: c.section }) }, plain("➡")) : null) : null))));
+      const nameSpan = el("span", { class: "cmp-link", title: "Click to open in Edit" }, r.name);
+      const firstSec = (j.cols[0] && j.cols[0][0]) || 0;
+      pressable(nameSpan, () => memOpenInEdit(r, r.in_sets !== false ? firstSec : 0, g.tab, g.group));
+      const tds = [el("td", {}, nameSpan)];
+      if (isCompare && Array.isArray(r.pairs)) {
+        for (const p of r.pairs) {
+          const lc = r.cells[p.li], rc = r.cells[p.ri];
+          const lName = names.get(p.left_sec) || `Set ${p.left_sec}`;
+          const rName = names.get(p.right_sec) || `Set ${p.right_sec}`;
+          tds.push(makeCellTd(r, lc, p.left_sec, lName, lc.differs, g.tab, g.group));
+          if (j.editable) {
+            tds.push(gapTd(
+              p.differs,
+              !p.takes || p.takes[0],
+              !p.takes || p.takes[1],
+              withNote(p.into_left || `Put the value from ${rName} into ${lName}`, lc.copies),
+              withNote(p.into_right || `Put the value from ${lName} into ${rName}`, rc.copies),
+              () => act("memory_copy", { key: r.key, from: p.right_sec, to: p.left_sec, pair: true }),
+              () => act("memory_copy", { key: r.key, from: p.left_sec, to: p.right_sec, pair: true }),
+            ));
+          }
+          tds.push(makeCellTd(r, rc, p.right_sec, rName, rc.differs, g.tab, g.group));
+        }
+      } else {
+        tds.push(makeCellTd(r, r.live, 0, "Live settings", false, g.tab, g.group));
+        for (const c of r.cells) {
+          const colName = names.get(c.section) || `Set ${c.section}`;
+          if (j.editable) {
+            tds.push(gapTd(
+              c.differs,
+              !c.takes || c.takes[0],
+              !c.takes || c.takes[1],
+              withNote(c.into_live || "Put this value into the live settings", r.live && r.live.copies),
+              withNote(c.from_live || `Put the live value into ${colName}`, c.copies),
+              () => act("memory_copy", { key: r.key, from: c.section, to: 0 }),
+              () => act("memory_copy", { key: r.key, from: 0, to: c.section }),
+            ));
+          }
+          tds.push(makeCellTd(r, c, c.section, colName, c.differs, g.tab, g.group));
+        }
+      }
+      const tr = el("tr", {}, ...tds);
       rows.push(tr);
       body.append(tr);
     }
     head._show();
   }
   const memTable = el("table", { class: "egrid mem" },
-    el("thead", {}, el("tr", {}, el("th", {}, "Setting"), el("th", {}, "Live"), ...j.cols.map(([, n]) => el("th", {}, n)))),
+    el("thead", {}, el("tr", {}, el("th", {}, "Setting"), ...headCols)),
     body);
-  wireTableGrips(memTable, "memories", [200, 120, ...j.cols.map(() => 160)]);
+  wireTableGrips(memTable, isCompare ? "memories_cmp" : "memories", defaults, "cmp-gap");
   kids.push(el("div", { class: "scrollx mem-scroll" }, memTable));
   return kids;
 }
@@ -2850,7 +3583,7 @@ function cmpRender(s, f) {
   else if (view.page === "compare" || view.page === "compare_records") view.page = "main";
   if (!on) return;
   drawCompareBar(s, f);
-  if (!f) cmpMap(null);
+  if (!f && !(s.compare && s.compare.b)) cmpMap(null);
   cmpPlaceMap();
 }
 
@@ -2862,31 +3595,46 @@ function cmpSync(s) {
   const c = s.compare || { b: null, base: null, cols: [] };
   const files = { a: s.file ? s.file.name : null, b: c.b ? c.b.name : null, base: c.base ? c.base.name : null };
   const was = cmp.files, t = view.target;
+  const swapped = was && files.a && files.b && files.a === was.b && files.b === was.a;
   if (cmp.cols === null || !was) {
     cmp.cols = (c.cols || []).map((x) => x.slice());
+  } else if (swapped) {
+    cmp.cursor = null;
   } else if (files.b && files.b !== was.b) {
-    cmp.cols = files.base ? [["base", t], ["a", t], ["b", t]] : [["a", t], ["b", t]];
+    cmp.cols = [];
+    if (files.base) cmp.cols.push(["base", t]);
+    if (files.a) cmp.cols.push(["a", t]);
+    cmp.cols.push(["b", t]);
+    cmp.session = "files";
+    cmp.liveModes = null;
+    cmp.liveSlot = null;
     cmp.only = null;
     cmp.cursor = null;
   } else if (files.base && files.base !== was.base) {
     const sec = cmp.cols.length ? cmp.cols[0][1] : t;
     cmp.cols = [["base", sec], ...cmp.cols.filter(([src]) => src !== "base")];
-    if (!cmp.cols.some(([src]) => src === "a")) cmp.cols.push(["a", sec]);
+    if (files.a && !cmp.cols.some(([src]) => src === "a")) cmp.cols.push(["a", sec]);
     if (files.b && !cmp.cols.some(([src]) => src === "b")) cmp.cols.push(["b", sec]);
+    cmp.session = "files";
+    cmp.liveModes = null;
+    cmp.liveSlot = null;
     cmp.only = null;
     cmp.records = false;
     cmp.cursor = null;
   }
+  if (cmp.liveSrc === "b" && !files.b) cmp.liveSrc = "a";
+  if (cmp.liveSrc === "a" && !files.a && files.b) cmp.liveSrc = "b";
   if (was && was.base && !files.base) cmp.three = "all";
   cmp.files = files;
   // the sets a column can show: every camera menu's (`column_sets`), though the Editing row offers the menu's own
   const sets = new Set(s.column_sets || s.targets.map(([i]) => i));
-  cmp.cols = cmp.cols.filter(([src, sec]) => (src === "a" || !!files[src]) && sets.has(sec));
+  cmp.cols = cmp.cols.filter(([src, sec]) => (src === "base" ? !!files.base : src === "b" ? !!files.b : !!s.file) && sets.has(sec));
 }
 
 /** Edit or Compare, as the two buttons at the window's top left; Edit comes back to the page it left. */
 function cmpSetMode(mode) {
   if (!state || view.mode === mode) return;
+  if (mode === "edit" && !state.file && state.compare && state.compare.b) return;
   cmpHideMenu();
   cmpPickClose();
   if (mode === "compare") {
@@ -2907,34 +3655,139 @@ function cmpSetMode(mode) {
   render();
 }
 
-/** The Compare bar: A, B and the base with their names and firmware badges (Open… on each), Swap A/B,
- *  Download A, Export CSV, the search and the switches, the line saying once which file
- *  each letter of the columns' names is, the window's line when B or the base is from another firmware of the camera
- *  (`firmware_note`), and its line when the files were saved under different video systems (`video_note`). Which rows
- *  it shows is the Menu column's, as in Edit (`drawSide`). */
+async function closeCompareSlot(src) {
+  const f = src === "b" ? (state && state.compare && state.compare.b) : (state && state.file);
+  if (!f) return;
+  const label = src === "b" ? "file B" : "file A";
+  const n = f.changes || 0;
+  if (n && !(await ask(`Close ${label}`, `Closing ${label} discards its ${unsavedNoun(n, f)}. Download it first to keep them.`, `Close ${label}`))) return;
+  await act(src === "b" ? "close_b" : "close_a", { discard: true });
+}
+
+async function closeAllCompare() {
+  const total = (state && (state.total_edits ?? state.edits)) || 0;
+  if (total && !(await ask("Close all files", `Closing all open files discards ${total} unsaved edit(s).`, "Close all files"))) return;
+  await act("close_all", { discard: true });
+}
+
+function readFromCameraB() {
+  replaceActFor("b", "read_b", {}, null, "Read camera into file B", (n, f) => `Reading the camera replaces file B and its ${unsavedNoun(n, f)} in the editor.`, "Read anyway");
+}
+
+function cmpLiveModeList() {
+  const all = ((state && state.menus) || []).map((m) => m.name);
+  if (!cmp.liveModes || !cmp.liveModes.length) return all;
+  const kept = cmp.liveModes.filter((m) => all.includes(m));
+  return kept.length ? kept : all;
+}
+
+function cmpCsvPayload() {
+  if (cmp.session === "live_modes" && state && (state.menus || []).length >= 2) {
+    return {
+      body: { live_modes: true, src: cmp.liveSrc, slot: cmp.liveSlot, modes: cmpLiveModeList(), only_diff: cmpOnly(), include_mode_only: cmp.liveIncludeOnly, raw: cmpRaw(), q: cmp.q, entry: cmp.entry },
+      name: "live_modes.csv",
+    };
+  }
+  return {
+    body: { target: view.target, compare: true, cols: cmp.cols, only_diff: cmpOnly(), raw: cmpRaw(), q: cmp.q, entry: cmp.entry },
+    name: "compare.csv",
+  };
+}
+
+function cmpTopMenuItems() {
+  const s = state || {};
+  const c = s.compare || {};
+  const items = [];
+  if (s.file && c.b) items.push(["Swap A ↔ B", "Swap file A and file B in place (keeps edits on both)", () => act("swap_ab")]);
+  const liveReady = cmp.session === "live_modes" && (s.menus || []).length >= 2 && cmpLiveModeList().length >= 2;
+  if (liveReady || (cmp.cols || []).length >= 2) {
+    const csv = cmpCsvPayload();
+    items.push(["Export CSV…", "Download the comparison as a spreadsheet", () => downloadAnswer("csv", csv.body, csv.name)]);
+  }
+  items.push(["📂 Backups…", "Open a backup saved earlier", () => toggleWindow("backups")]);
+  if (s.file || c.b || c.base) {
+    items.push("-", ["Close all files", "Close A, B, and Base", closeAllCompare]);
+  }
+  return items;
+}
+
+function cmpBaseMenuItems() {
+  const s = state || {};
+  const c = s.compare || {};
+  const recent = (s.recent || []).slice(0, 8);
+  const items = [
+    ["Open…", "Choose a baseline settings file from disk", () => $("f-open-base").click()],
+  ];
+  if (c.b && recent.length) {
+    items.push("-", "Recent:");
+    recent.forEach((r, i) => items.push([r.name, r.path || "Open as Base", () => openRecentFor(i, "base")]));
+  }
+  if (c.base) items.push("-", ["Close Base", "Close the base file (return to two-way compare)", () => act("close_base")]);
+  return items;
+}
+
+function cmpSlotMenuItems(src) {
+  const s = state || {};
+  const c = s.compare || {};
+  const f = src === "b" ? c.b : s.file;
+  const label = src === "b" ? "B" : "A";
+  const recent = (s.recent || []).slice(0, 8);
+  const items = [
+    ["Open…", `Choose file ${label} from disk`, () => $(src === "b" ? "f-open-b" : "f-open-a").click()],
+    [src === "b" ? "⬇ Read from camera" : "⬇ Read from camera", `Read the camera's current settings into file ${label}`,
+      () => (src === "b" ? readFromCameraB() : replaceAct("read", {}, null, "Read from camera", reading, "Read anyway"))],
+  ];
+  if (recent.length) {
+    items.push("-", "Recent:");
+    recent.forEach((r, i) => items.push([r.name, r.path || `Open as ${label}`, () => openRecentFor(i, src)]));
+  }
+  if (f) {
+    items.push("-", [`Download ${label}`, `Download file ${label} with its edits`, () => downloadFile(src)]);
+    if (!f.send_blocked) items.push(["⬆ Write to camera…", `Write file ${label} to the camera after an acceptance check`, () => openSend(src)]);
+    if (s.history || (f.changes && f.editable)) {
+      items.push("-");
+      if (s.history) items.push(["🕓 Edit history…", "Open session edit history across A and B", () => toggleWindow("history")]);
+      if (f.changes && f.editable) items.push([`↩ Revert all edits (${f.changes})`, `Revert all unsaved edits in file ${label}`, () => act("revert_all", { src })]);
+    }
+    items.push("-", [`Close ${label}`, `Close file ${label}`, () => closeCompareSlot(src)]);
+  }
+  return items;
+}
+
+function openCmpTriggerMenu(btn, items) {
+  if (cmpMenuBox && cmpMenuFrom === btn) { cmpHideMenu(true); return; }
+  const r = btn.getBoundingClientRect();
+  cmpShowMenu(r.left, r.bottom + 2, items, false, btn);
+}
+
 function drawCompareBar(s, f) {
   const c = s.compare || { b: null, base: null };
   const bar = $("bar-compare");
-  const key = JSON.stringify([f && [f.name, f.model, f.saved, f.badge, f.edit_anyway_in_desktop], c.b, c.base, c.video_note, c.firmware_note]);
+  const key = JSON.stringify([
+    f && [f.name, f.model, f.saved, f.badge, f.changes, f.edit_anyway_in_desktop],
+    c.b && [c.b.name, c.b.model, c.b.saved, c.b.badge, c.b.changes, c.b.edit_anyway_in_desktop],
+    c.base, c.video_note, c.firmware_note,
+  ]);
   if (bar.dataset.key !== key) {
     bar.dataset.key = key;
     const none = () => el("span", { class: "weak" }, "none");
     // a badge and its Describe for support… name their file to a screen reader, as A, B and the base each have one
     const who = { a: "file A", b: "file B", base: "the base file" };
     const badge = (b, src) => (!b ? [] : [firmwareBadge(b, who[src]), b.kind === "ok" ? null : describeButton(src, who[src])]);
-    const file = (x, src) => (x ? [el("strong", { class: "cmp-src-" + src, title: `${x.model} · saved ${x.saved}` }, x.name), ...badge(x.badge, src)] : [none()]);
-    $("cmp-a").replaceChildren(...(f
-      ? [el("strong", { class: "cmp-src-a", title: `${f.model}${f.saved ? " · saved " + f.saved : ""}` }, f.name), ...badge(f.badge, "a"),
-        f.edit_anyway_in_desktop ? editAnywayInDesktop() : null]
-      : [none()]).filter(Boolean));
+    const file = (x, src) => (x ? [
+      el("strong", { class: "cmp-src-" + src, title: `${x.model}${x.saved ? " · saved " + x.saved : ""}` }, x.name),
+      x.changes ? el("span", { class: "cmp-dirty", title: `${x.changes} unsaved edit(s)` }, `(${x.changes})`) : null,
+      ...badge(x.badge, src),
+      x.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
+    ] : [none()]);
+    $("cmp-a").replaceChildren(...file(f, "a").filter(Boolean));
     $("cmp-b").replaceChildren(...file(c.b, "b").filter(Boolean));
     $("cmp-base").replaceChildren(...file(c.base, "base").filter(Boolean));
-    for (const e of bar.querySelectorAll(".cmp-base")) e.hidden = !c.b;
-    $("b-close-base").hidden = !c.base;
+    for (const e of bar.querySelectorAll(".cmp-base")) e.hidden = !(c.b || c.base);
     const letters = !(c.b || c.base) ? [] : [
-      f ? el("span", { class: "cmp-src-a" }, `A = ${f.name} (the file you edit)`) : null,
-      c.b ? el("span", { class: "cmp-src-b" }, `B = ${c.b.name}`) : null,
       c.base ? el("span", { class: "cmp-src-base" }, `Base = ${c.base.name}`) : null,
+      f ? el("span", { class: "cmp-src-a" }, `A = ${f.name}`) : null,
+      c.b ? el("span", { class: "cmp-src-b" }, `B = ${c.b.name}`) : null,
       // file B or the base from another firmware of this camera: the window's line, in normal-size text
       c.firmware_note ? el("strong", { class: "warn" }, plain(`⚠ ${c.firmware_note}`)) : null,
       c.video_note ? el("span", { class: "small warn" }, c.video_note) : null].filter(Boolean);
@@ -2942,19 +3795,20 @@ function drawCompareBar(s, f) {
     $("cmp-letters").hidden = !letters.length;
   }
   $("b-swap").hidden = !(c.b && f);
-  // greyed out, each stays in the Tab order and says why when pressed (`greyOut`)
-  greyOut($("b-swap"), s.edits ? "Swap A/B opens both files again, so A's edits would be lost: download file A or revert its edits first." : "");
-  greyOut($("b-download-a"), f ? "" : "Open file A first: there is nothing to download yet.");
-  greyOut($("b-csv-cmp"), !f ? "Open file A first: there is nothing to export yet."
-    : (cmp.cols || []).length < 2 ? "Pick at least two columns first: the export is the comparison as shown." : "");
+  greyOut($("b-swap"), !(c.b && f) ? "Open both file A and file B to swap them." : "");
+  const isLive = cmp.session === "live_modes" && (s.menus || []).length >= 2;
+  greyOut($("b-csv-cmp"), !(f || c.b) ? "Open a file first: there is nothing to export yet."
+    : isLive ? (cmpLiveModeList().length < 2 ? "Pick at least two modes first: the export is the comparison as shown." : "")
+      : (cmp.cols || []).length < 2 ? "Pick at least two columns first: the export is the comparison as shown." : "");
   $("cmp-only").checked = cmpOnly();
   $("cmp-raw").checked = cmpRaw();
-  // the record map for mapping work: Expert mode only, as the Menu's
+  // the record map for mapping work: Expert record pages only, as the Menu's
   const expert = !!(s.prefs && s.prefs.expert);
-  if (!expert && cmp.records) { cmp.records = false; if (view.page === "compare_records") view.page = "compare"; }
+  const recPages = expOpt(s.prefs, "expert_record_pages");
+  if (!recPages && cmp.records) { cmp.records = false; if (view.page === "compare_records") view.page = "compare"; }
   $("cmp-records").checked = cmp.records;
   const recBox = $("cmp-records").closest("label");
-  if (recBox) recBox.hidden = !expert;
+  if (recBox) recBox.hidden = !recPages;
   // the stored numbers likewise, as the window shows that switch in Expert mode only
   const rawBox = $("cmp-raw").closest("label");
   if (rawBox) rawBox.hidden = !expert;
@@ -2965,7 +3819,7 @@ function drawCompareBar(s, f) {
 function cmpPicker(j) {
   const c = state.compare || {};
   const f = state.file;
-  const files = [["a", "A", f && f.name], ["b", "B", c.b && c.b.name], ["base", "Base", c.base && c.base.name]].filter(([src, , name]) => src === "a" || name);
+  const files = [["base", "Base", c.base && c.base.name], ["a", "A", f && f.name], ["b", "B", c.b && c.b.name]].filter(([, , name]) => !!name);
   return el("div", {}, ...files.map(([src, letter, name]) => el("div", { class: "cmp-pick" },
     el("strong", { class: "cmp-src-" + src }, `${letter} ${name || ""}:`),
     ...j.sections.map(([sec, short, long]) => {
@@ -2990,9 +3844,9 @@ function foldKeys(r) {
   return ["t\u0000" + r.tab, "g\u0000" + r.tab + "\u0000" + r.group];
 }
 
-/** The lock beside the name of a column of file B or the base, which never take a value. */
+/** The lock beside the name of a read-only column (Base, or a view-only file). */
 function cmpLock(c) {
-  return c.editable ? null : el("span", { class: "small weak", title: "This file is never changed; values only go into A" }, " 🔒");
+  return c.editable ? null : el("span", { class: "small weak", title: c.src === "base" ? "Base file is read-only" : "This file is view only" }, " 🔒");
 }
 
 /** Where the difference cursor is, in words: "difference 3 of 12", or how many there are. */
@@ -3002,22 +3856,425 @@ function cmpAtText() {
   return at >= 0 ? `difference ${at + 1} of ${rows.length}` : `${rows.length} differences`;
 }
 
-/** The compare page (the window's `matrix_view`). */
-function drawCompare() {
-  const j = cmp.last;
-  const out = [cmpPicker(j),
-    el("p", { class: "small weak" }, "The first column is the baseline; cells that differ from it are highlighted. The small arrows between columns put a value into the column they point at (only the open file, A, takes values); a click on a value of A changes it; a click on a column header opens its menu (← and → move between the headers); right-click a cell for more (on a phone, touch and hold it).")];
-  // one click to recall a memory into the live settings of file A, or to register the live settings into a memory
-  if (j.editable && j.dial.length) {
-    // "only the rows shown": the search and the Menu column's entry, in the page's camera menu
-    const filter = cmp.q || cmp.entry !== "all" ? { q: cmp.q, entry: cmp.entry } : null;
-    // in the window's words
-    out.push(el("div", { class: "cmp-tools" }, el("strong", {}, "Whole sets:"), ...j.whole_sets.flatMap((b) => wholeSetButtons(b, filter)),
-      filter ? onlyShownBox() : null));
+/** Build the Beyond Compare–style `Copy all ▾` menu items for Files & Memories Compare. */
+function cmpCopyAllItems(j) {
+  const items = [];
+  const filtered = j.shown < j.total || cmpOnly() || !!cmp.q || cmp.entry !== "all" || (j.three && cmp.three !== "all");
+  const editableTargets = (j.cols || []).filter((c) => c.editable);
+  if (editableTargets.length && (j.cols || []).length >= 2) {
+    items.push("Compare columns");
+    for (const from of j.cols) {
+      for (const to of editableTargets) {
+        if (from.src === to.src && from.section === to.section) continue;
+        if (filtered) {
+          items.push([`Copy shown rows (${j.rows.length}): ${from.name} → ${to.name}`,
+            `Copy the ${j.rows.length} shown setting(s) from ${from.name} into ${to.name}`,
+            () => act("copy_rows", cmpWhere({ from: [from.src, from.section], to: [to.src, to.section], keys: j.rows.map((r) => r.key) }))]);
+          items.push([`Copy ALL settings: ${from.name} → ${to.name}`,
+            `Copy every setting from ${from.name} into ${to.name}`,
+            () => act("copy_rows", cmpWhere({ from: [from.src, from.section], to: [to.src, to.section], all: true }))]);
+        } else {
+          items.push([`Copy all settings (${j.rows.length}): ${from.name} → ${to.name}`,
+            `Copy all ${j.rows.length} setting(s) from ${from.name} into ${to.name}`,
+            () => act("copy_rows", cmpWhere({ from: [from.src, from.section], to: [to.src, to.section], keys: j.rows.map((r) => r.key) }))]);
+        }
+      }
+    }
   }
+  const canWholeSets = (j.editable_a ?? j.editable) && j.dial && j.dial.length && j.whole_sets && j.whole_sets.length;
+  if (canWholeSets) {
+    if (items.length) items.push("-");
+    const c = state && state.compare;
+    const hasMulti = !!(c && (c.b || c.base));
+    items.push(hasMulti ? "Dial Memories (File A)" : "Dial Memories");
+    const filter = cmp.q || cmp.entry !== "all" ? { q: cmp.q, entry: cmp.entry } : null;
+    for (const b of j.whole_sets) {
+      items.push([b.recall, b.recall_tip, () => copySet("recall", b.section, b.recall, filter)]);
+      items.push([b.register, b.register_tip, () => copySet("register", b.section, b.register, filter)]);
+    }
+    if (filter) {
+      items.push([`${wholeSets.onlyShown ? "✓ " : ""}Only the rows shown (Recall / Register)`,
+        "Off: entire memory set. On: only the rows matching the current search or category.",
+        () => { wholeSets.onlyShown = !wholeSets.onlyShown; redrawCompare(); }]);
+    }
+  }
+  return items;
+}
+
+/** Beyond Compare–style session switcher when the camera definition lists at least two shooting-mode menus. */
+function cmpSessionBar() {
+  const menus = (state && state.menus) || [];
+  if (menus.length < 2) return null;
+  const label = `Shooting Modes (${menus.map((m) => m.name).join(" | ")})`;
+  const pickSession = (sess) => () => {
+    if (cmp.session === sess) return;
+    cmpHideMenu();
+    cmpPickClose();
+    cmp.session = sess;
+    cmp.cursor = null;
+    if (sess === "live_modes" && (!cmp.liveModes || !cmp.liveModes.length)) {
+      cmp.liveModes = menus.map((m) => m.name);
+    }
+    drawSide();
+    maybeDraw();
+  };
+  const sideBtn = selButton(cmp.session !== "live_modes", "Side by Side", pickSession("files"));
+  sideBtn.title = "Compare any open files or saved Memories side by side in any columns";
+  const modesBtn = selButton(cmp.session === "live_modes", label, pickSession("live_modes"));
+  modesBtn.title = "Compare shooting-mode menus side by side within one file (Live current settings, or a saved Memory slot)";
+  return el("div", { class: "cmp-session-bar" },
+    el("strong", {}, "Compare:"),
+    sideBtn,
+    modesBtn);
+}
+
+/** Build `Copy all ▾` menu items for Shooting Modes comparison. */
+function cmpLiveCopyAllItems(j) {
+  if (!j.editable || (j.cols || []).length < 2) return [];
+  const setOpt = (j.set_options || []).find(([o]) => o === (j.slot ?? null));
+  const items = [setOpt ? `Shooting modes · ${setOpt[1]}` : "Shooting modes"];
+  const slot = j.slot ?? null;
+  const filtered = j.shown < j.total || cmpOnly() || !!cmp.q || cmp.entry !== "all";
+  const allModes = j.cols.map((c) => c.mode);
+  const shownKeys = (j.rows || []).map((r) => r.key);
+  for (const fromCol of j.cols) {
+    for (const toCol of j.cols) {
+      if (fromCol.mode === toCol.mode) continue;
+      if (filtered) {
+        items.push([`Copy shown rows (${j.rows.length}): ${fromCol.name} → ${toCol.name}`,
+          `Copy the ${j.rows.length} shown setting(s) from ${fromCol.name} into ${toCol.name}`,
+          () => act("copy_live_mode", { src: j.src, slot, from_mode: fromCol.mode, to_mode: toCol.mode, keys: shownKeys, modes: allModes })]);
+        items.push([`Copy ALL settings: ${fromCol.name} → ${toCol.name}`,
+          `Copy every shared setting with mode copies from ${fromCol.name} into ${toCol.name}`,
+          () => act("copy_live_mode", { src: j.src, slot, from_mode: fromCol.mode, to_mode: toCol.mode, all: true, modes: allModes })]);
+      } else {
+        items.push([`Copy all settings (${j.rows.length}): ${fromCol.name} → ${toCol.name}`,
+          `Copy all ${j.rows.length} setting(s) from ${fromCol.name} into ${toCol.name}`,
+          () => act("copy_live_mode", { src: j.src, slot, from_mode: fromCol.mode, to_mode: toCol.mode, keys: shownKeys, modes: allModes })]);
+      }
+    }
+  }
+  return items;
+}
+
+/** Column header menu for Shooting Modes comparison. */
+function cmpLiveHeadMenu(j, i) {
+  const c = j.cols[i];
+  const slot = j.slot ?? null;
+  const allModes = j.cols.map((x) => x.mode);
+  const items = [];
+  if (i > 0) {
+    items.push(["Make baseline", null, () => {
+      const next = allModes.slice();
+      [next[0], next[i]] = [next[i], next[0]];
+      cmp.liveModes = next;
+      cmp.cursor = null;
+      maybeDraw();
+    }]);
+  }
+  items.push(["Remove column", null, () => {
+    cmp.liveModes = allModes.filter((m) => m !== c.mode);
+    cmp.cursor = null;
+    maybeDraw();
+  }]);
+  if (j.editable) {
+    const filtered = j.shown < j.total || !!cmp.q || cmp.entry !== "all";
+    const shownKeys = (j.rows || []).map((r) => r.key);
+    for (const t of j.cols.filter((col) => col.mode !== c.mode)) {
+      items.push([`Copy all shown rows to ${t.name}`, null,
+        () => act("copy_live_mode", { src: j.src, slot, from_mode: c.mode, to_mode: t.mode, keys: shownKeys, modes: allModes })]);
+      if (filtered) {
+        items.push([`Copy ALL settings to ${t.name}`, null,
+          () => act("copy_live_mode", { src: j.src, slot, from_mode: c.mode, to_mode: t.mode, all: true, modes: allModes })]);
+      }
+    }
+  }
+  return items;
+}
+
+function cmpLiveHead(j, c, i, on) {
+  const count = i === 0 ? "baseline" : `${j.counts[i]} differ`;
+  const ro = ", view only";
+  const b = el("button", { class: "cmp-head", tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": `mode:${c.mode}`,
+    "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${j.editable ? "" : ro}: ${count}` },
+  el("span", { class: "cmp-src-" + j.src }, c.name),
+  j.editable ? null : el("span", { class: "small weak", title: "This file is view only" }, " 🔒"),
+  el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"),
+  el("span", { class: "small weak cmp-count" }, count));
+  b.addEventListener("click", () => {
+    if (cmpMenuBox && Date.now() - cmpMenuAt < 700) return;
+    if (cmpMenuBox && cmpMenuFrom === b) { cmpHideMenu(true); return; }
+    cmpHeadStop(b);
+    const r = b.getBoundingClientRect();
+    cmpShowMenu(r.left, r.bottom + 2, cmpLiveHeadMenu(j, i), false, b);
+  });
+  b.addEventListener("keydown", (e) => cmpHeadKey(e, b));
+  b.addEventListener("focus", () => cmpHeadStop(b));
+  return b;
+}
+
+async function cmpLivePick(j, r, ci, td) {
+  const c = j.cols[ci], cell = r.cells[ci], sec = cell && cell.section !== undefined ? cell.section : 0;
+  cmpHideMenu();
+  if (!j.editable || !cell || !cell.present || !cell.editable) return;
+  const was = cmp.pick;
+  cmpPickClose();
+  if (was && was.key === cell.key && was.col[0] === j.src && was.col[1] === sec && was.name === c.name) return;
+  const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
+  const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${c.name}` });
+  document.body.append(box);
+  cmp.pick = { box, key: cell.key, col: [j.src, sec], name: c.name, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
+  placeAt(box, cmp.pick.x, cmp.pick.y);
+  cmp.kept = r.key;
+  await cmpPickRefresh();
+}
+
+function cmpLiveCellMenu(j, r, ci) {
+  const c = j.cols[ci], cell = r && r.cells[ci];
+  if (!cell || !cell.present) return [];
+  const sec = cell.section ?? 0;
+  const slot = j.slot ?? null;
+  const allModes = j.cols.map((x) => x.mode);
+  const items = [];
+  if (cell.text_full && cell.text_full !== cell.text) items.push(cell.text_full, "-");
+  const copyTargets = j.editable ? j.cols.filter((t, ti) => ti !== ci && r.cells[ti].present && r.cells[ti].key !== cell.key && !r.cells[ti].lock) : [];
+  if (copyTargets.length) {
+    items.push(`Copy ${r.name} from ${c.name}`);
+    for (const t of copyTargets) {
+      const ti = j.cols.indexOf(t);
+      items.push([`${ti < ci ? "◀︎" : "▶︎"} ${t.name}`, `Put this value into ${t.name}`,
+        () => act("copy_live_mode", { src: j.src, slot, from_mode: c.mode, to_mode: t.mode, key: r.key, modes: allModes })]);
+    }
+    items.push("-");
+  }
+  if (cell.editable) {
+    const td = document.querySelector(`#content tr[data-i="${j.rows.indexOf(r)}"] td[data-c="${ci}"]`);
+    items.push(["Change…", "Choose another value here", () => cmpLivePick(j, r, ci, td)]);
+  }
+  if (j.src === "a") {
+    items.push([`Open in Edit (${c.name})`, "Open this setting in Edit", () => {
+      if (state && (state.menus || []).some((m) => m.name === c.mode)) view.menu = c.mode;
+      cmpOpenInEdit({ ...r, open_key: cell.key, open_menu: c.mode }, sec);
+    }]);
+  }
+  if (j.editable && cell.edited) items.push(["Revert", null, () => act("revert", { target: sec, key: cell.key, src: j.src })]);
+  if (j.editable && cell.put_back) items.push([cell.put_back, null, () => act("restore", { target: sec, key: cell.key, src: j.src })]);
+  if (j.src === "a" && r.share_switch && r.share_switch.editable) {
+    items.push("-", [`Switch ${r.share_switch.name} to ${r.share_switch.next_label}`, null,
+      () => act("set", { target: sec, key: r.share_switch.key, value: r.share_switch.next_value })]);
+  }
+  return items;
+}
+
+function cmpLiveRow(j, r, i) {
+  const allModes = j.cols.map((c) => c.mode);
+  const slot = j.slot ?? null;
+  const canOpenEdit = j.src === "a";
+  const linkTitle = [
+    r.where,
+    r.share_switch ? `${r.share_switch.name}: ${r.share_switch.now_label}` : null,
+    canOpenEdit ? "Click to open it in Edit" : null,
+  ].filter(Boolean).join("\n");
+  const openEdit = () => {
+    if (r.first_mode && state && (state.menus || []).some((m) => m.name === r.first_mode)) view.menu = r.first_mode;
+    cmpOpenInEdit(r, r.section ?? 0);
+  };
+  const link = el("span", { class: canOpenEdit ? "cmp-link" : null, title: linkTitle }, r.name);
+  const tr = el("tr", { "data-i": String(i), "data-key": r.key, class: cmp.cursor === i ? "cmp-cursor" : null },
+    el("td", { class: "cmp-name" }, canOpenEdit ? pressable(link, openEdit) : link));
+  r.cells.forEach((cell, ci) => {
+    if (ci > 0) {
+      const left = j.cols[ci - 1], right = j.cols[ci];
+      const [intoL, intoR] = r.arrows[ci - 1];
+      const td = el("td", { class: "cmp-gap" });
+      const inner = el("div", { class: "cmp-gap-inner" });
+      if (j.editable) {
+        for (const [on, glyph, from, to] of [[intoL, "←", right, left], [intoR, "→", left, right]]) {
+          const what = `Put the value from ${from.name} into ${to.name}`;
+          inner.append(on
+            ? el("button", { class: "cmp-arrow to-" + j.src, title: what, "aria-label": what,
+              onclick: () => act("copy_live_mode", { src: j.src, slot, from_mode: from.mode, to_mode: to.mode, key: r.key, modes: allModes }) }, glyph)
+            : el("span", { class: "cmp-arrow empty" }));
+        }
+      }
+      td.append(inner);
+      tr.append(td);
+    }
+    const colInfo = j.cols[ci];
+    const modeName = colInfo.name;
+    const sharedNote = cell.shared_with && cell.shared_with.length ? `Uses the same camera record as ${cell.shared_with.join(", ")}` : null;
+    const missingNote = colInfo.section === null || colInfo.section === undefined
+      ? `No saved Memory slot in ${colInfo.mode}`
+      : `Not in ${colInfo.mode} menu`;
+    const title = !cell.present ? missingNote
+      : [cell.text_full, cell.why, cell.was !== undefined ? `was ${cell.was || "(empty)"}` : null, sharedNote,
+        cell.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
+    const td = el("td", { class: "cmp-v" + (cell.edited ? " edited" : cell.differs ? " diff" : "") + (cell.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci },
+      el("span", { class: cell.present ? null : "weak", title }, cell.text));
+    if (cell.editable) {
+      pressable(td, () => cmpLivePick(j, r, ci, td));
+      td.setAttribute("aria-label", `${r.name}, ${modeName}: ${cell.text}. Change`);
+    }
+    tr.append(td);
+  });
+  return tr;
+}
+
+/** Draw the side-by-side Live Modes Compare session. */
+function drawLiveModesCompare(j) {
+  const out = [];
+  const f = j.files || {};
+  if (f.a && f.b) {
+    out.push(el("div", { class: "cmp-pick" },
+      el("strong", {}, "File:"),
+      selButton(j.src === "a", `A · ${f.a.name}`, () => { cmp.liveSrc = "a"; cmp.cursor = null; maybeDraw(); }),
+      selButton(j.src === "b", `B · ${f.b.name}`, () => { cmp.liveSrc = "b"; cmp.cursor = null; maybeDraw(); })));
+  }
+  const setOpts = j.set_options || [];
+  if (setOpts.length > 1) {
+    const curSlot = j.slot ?? null;
+    out.push(el("div", { class: "cmp-pick", "data-ctl": "live-set-bar" },
+      el("strong", {}, "Set:"),
+      ...setOpts.map(([opt, lbl]) => {
+        const b = selButton(curSlot === opt, lbl, () => {
+          cmp.liveSlot = opt;
+          cmp.cursor = null;
+          maybeDraw();
+        });
+        b.title = opt === null
+          ? "Current camera settings saved in this file outside the numbered Memory slots (one set per shooting mode, not a live camera connection)"
+          : `Settings saved in ${lbl} for each shooting mode in this file`;
+        b.setAttribute("data-live-slot", opt === null ? "live" : String(opt));
+        return b;
+      })));
+  }
+  const activeModes = j.cols.map((c) => c.mode);
+  out.push(el("div", { class: "cmp-pick" },
+    el("strong", {}, "Modes:"),
+    ...(j.all_modes || []).map((m) => {
+      const on = activeModes.includes(m);
+      return el("button", { class: "sel" + (on ? " on" : ""), "aria-pressed": String(on), "data-mode-col": m, onclick: () => {
+        cmp.liveModes = on ? activeModes.filter((x) => x !== m) : [...activeModes, m];
+        cmp.cursor = null;
+        maybeDraw();
+      } }, m);
+    })));
+  out.push(el("p", { class: "small weak" }, "The first mode is the baseline; cells that differ from it are highlighted, edits are orange, and — means that setting is not in that mode's menu. Click any editable cell to change its value, use ← / → to copy values between modes, or click a column header ▾ for column actions."));
   out.push(el("hr"));
   if (j.cols.length < 2) {
     cmpMap(null);
+    out.push(el("p", {}, "Pick at least two modes."));
+    return out;
+  }
+  const diffs = cmpDiffRows().length;
+  const none = diffs ? "" : "No row shown differs from the baseline: there is no difference to step to.";
+  const copyItems = cmpLiveCopyAllItems(j);
+  const copyBtn = copyItems.length ? el("button", { "aria-haspopup": "menu", "aria-expanded": "false", "data-ctl": "cmp-copy-all",
+    title: "Copy shown rows or all settings between visible shooting modes", onclick: (e) => openCmpTriggerMenu(e.currentTarget, cmpLiveCopyAllItems(j)) }, "Copy all ▾") : null;
+  const incBox = cmpOnly() && j.mode_only_count > 0 ? el("label", { class: "check", title: "Also show settings that appear in only some mode menus (shown as — elsewhere)" },
+    el("input", { type: "checkbox", checked: cmp.liveIncludeOnly, onchange: (e) => { cmp.liveIncludeOnly = e.target.checked; cmp.cursor = null; maybeDraw(); } }),
+    ` Include mode-only settings (${j.mode_only_count})`) : null;
+  out.push(el("div", { class: "cmp-tools" },
+    el("span", {}, `${j.shown} of ${j.total} settings shown`),
+    incBox,
+    el("button", { title: `Fold every tab and group; click a tab or group heading to open it (${FOLD_KEYS[0]})`, "aria-keyshortcuts": FOLD_ARIA[0], onclick: () => foldAll(true) }, "Collapse all"),
+    el("button", { title: `Open every tab and group (${FOLD_KEYS[1]})`, "aria-keyshortcuts": FOLD_ARIA[1], onclick: () => foldAll(false) }, "Expand all"),
+    copyBtn,
+    el("span", { class: "vsep" }),
+    offButton({ title: "Previous difference (Shift+F3 or Alt+Up)", "aria-label": "Previous difference", "aria-keyshortcuts": "Shift+F3 Alt+ArrowUp", "data-ctl": "cmp-prev" },
+      "⏶ Previous", () => cmpStep(-1), none),
+    offButton({ title: "Next difference (F3 or Alt+Down)", "aria-label": "Next difference", "aria-keyshortcuts": "F3 Alt+ArrowDown", "data-ctl": "cmp-next" },
+      "⏷ Next", () => cmpStep(1), none),
+    el("span", { id: "cmp-at" }, cmpAtText())));
+  const cols = j.cols;
+  const span = String(1 + 2 * cols.length - 1);
+  const at = cmpHeadAt(cols.map((c) => ({ src: j.src, section: c.mode })));
+  if (cmp.head) cmp.head = { col: `mode:${cols[at].mode}`, i: at };
+  const head = el("tr", { "data-key": CMP_HEAD },
+    el("th", { class: "cmp-name" }, "Setting"),
+    ...cols.flatMap((c, i) => [
+      i > 0 ? el("th", { class: "cmp-gap", title: "Transfer column: click ← or → to copy a setting between adjacent modes" }, "⇄") : null,
+      el("th", { class: "cmp-col", "data-c": String(i) }, cmpLiveHead(j, c, i, i === at))]));
+  const tally = new Map();
+  const add = (k, d) => { const t = tally.get(k) || [0, 0]; t[0] += 1; t[1] += d; tally.set(k, t); };
+  for (const r of j.rows) {
+    for (const k of foldKeys(r)) add(k, r.differs ? 1 : 0);
+  }
+  const heading = (cls, key, text, counts, color, what) => el("tr", { class: cls }, el("td", { colspan: span },
+    el("span", { class: "cmp-fold", role: "button", tabindex: "0", "aria-expanded": String(!cmp.folded.has(key)), "data-fold": key, title: `Click to fold or open the ${what}`, style: { "--c": color } },
+      `${cmp.folded.has(key) ? "⏵" : "⏷"} ${text}`),
+    el("span", { class: "small weak" }, `   ${counts}`)));
+  const body = [], marks = [];
+  let lastTab = null, lastGroup = "";
+  j.rows.forEach((r, i) => {
+    const [tk, gk] = foldKeys(r);
+    if (r.tab !== lastTab) {
+      const [n, d] = tally.get(tk);
+      body.push(heading("cmp-tabhead", tk, r.tab, `${n} settings · ${d} differ`, r.color, "tab"));
+      lastTab = r.tab;
+      lastGroup = "";
+    }
+    const tabClosed = cmp.folded.has(tk);
+    if (!tabClosed && r.group !== lastGroup) {
+      const [n, d] = tally.get(gk);
+      body.push(heading("cmp-grouphead", gk, r.group, `${n} · ${d} differ`, r.color, "group"));
+      lastGroup = r.group;
+    }
+    if (tabClosed || cmp.folded.has(gk)) {
+      marks.push(r.mark);
+      return;
+    }
+    marks.push(r.mark);
+    body.push(cmpLiveRow(j, r, i));
+  });
+  const table = el("table", { class: "egrid cmp" }, el("thead", {}, head), el("tbody", {}, ...body));
+  const cmpDefaults = [200];
+  cols.forEach((_, i) => { if (i > 0) cmpDefaults.push(48); cmpDefaults.push(180); });
+  wireTableGrips(table, "cmp_live_modes", cmpDefaults, "cmp-gap");
+  const fold = (e) => {
+    const k = e.target.closest("[data-fold]");
+    if (!k) return false;
+    const key = k.dataset.fold, focused = document.activeElement === k;
+    if (cmp.folded.has(key)) cmp.folded.delete(key); else cmp.folded.add(key);
+    redrawCompare();
+    if (focused) {
+      const again = [...document.querySelectorAll("#content [data-fold]")].find((x) => x.dataset.fold === key);
+      if (again) again.focus();
+    }
+    return true;
+  };
+  table.addEventListener("click", fold);
+  table.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && fold(e)) e.preventDefault(); });
+  cmpMenus(table, (target) => {
+    const th = target.closest("th[data-c]");
+    if (th) return cmpLiveHeadMenu(j, Number(th.dataset.c));
+    const td = target.closest("td[data-c]"), tr = target.closest("tr[data-i]");
+    return td && tr ? cmpLiveCellMenu(j, j.rows[Number(tr.dataset.i)], Number(td.dataset.c)) : [];
+  });
+  out.push(el("div", { class: "cmp-scroll" }, table));
+  cmpMap(marks);
+  cmpWatch(table);
+  return out;
+}
+
+/** The compare page (the window's `matrix_view`). */
+function drawCompare() {
+  const j = cmp.last;
+  const sessionBar = cmpSessionBar();
+  if (j.session === "live_modes") {
+    return [sessionBar, ...drawLiveModesCompare(j)].filter(Boolean);
+  }
+  const out = [sessionBar, cmpPicker(j),
+    el("p", { class: "small weak" }, "The first column is the baseline; cells that differ from it are highlighted. The arrows between columns copy values in either direction into A or B (Base is read-only); click any editable cell to change its value; a click on a column header ▾ opens its menu (← and → move between the headers); right-click a cell for more.")].filter(Boolean);
+  out.push(el("hr"));
+  if (j.cols.length < 2) {
+    cmpMap(null);
+    const canDialOnly = (j.editable_a ?? j.editable) && j.dial && j.dial.length && j.whole_sets && j.whole_sets.length;
+    if (canDialOnly) {
+      const btn = el("button", { "aria-haspopup": "menu", "aria-expanded": "false", "data-ctl": "cmp-copy-all",
+        title: "Recall or register a Dial Memory", onclick: (e) => openCmpTriggerMenu(e.currentTarget, cmpCopyAllItems(j)) }, "Copy all ▾");
+      out.push(el("div", { class: "cmp-tools" }, btn));
+    }
     out.push(el("p", {}, "Pick at least two columns."));
     return out;
   }
@@ -3025,12 +4282,16 @@ function drawCompare() {
   const diffs = cmpDiffRows().length;
   // with no difference, Previous and Next stay in the Tab order and say so when pressed (`offButton`)
   const none = diffs ? "" : "No row shown differs from the baseline: there is no difference to step to.";
+  const copyItems = cmpCopyAllItems(j);
+  const copyBtn = copyItems.length ? el("button", { "aria-haspopup": "menu", "aria-expanded": "false", "data-ctl": "cmp-copy-all",
+    title: "Copy shown rows, entire columns, or recall/register a Dial Memory", onclick: (e) => openCmpTriggerMenu(e.currentTarget, cmpCopyAllItems(j)) }, "Copy all ▾") : null;
   out.push(el("div", { class: "cmp-tools" },
     el("span", {}, `${j.shown} of ${j.total} settings shown`),
     // a search that finds settings only the memories keep, none shown with these columns: why (the editor's words)
     j.memory_note ? el("span", { class: "small weak" }, j.memory_note) : null,
-    el("button", { title: `Fold every tab; click a tab or group heading to open it (${FOLD_KEYS[0]})`, "aria-keyshortcuts": FOLD_ARIA[0], onclick: () => foldAll(true) }, "Collapse all"),
+    el("button", { title: `Fold every tab and group; click a tab or group heading to open it (${FOLD_KEYS[0]})`, "aria-keyshortcuts": FOLD_ARIA[0], onclick: () => foldAll(true) }, "Collapse all"),
     el("button", { title: `Open every tab and group (${FOLD_KEYS[1]})`, "aria-keyshortcuts": FOLD_ARIA[1], onclick: () => foldAll(false) }, "Expand all"),
+    copyBtn,
     el("span", { class: "vsep" }),
     offButton({ title: "Previous difference (Shift+F3 or Alt+Up)", "aria-label": "Previous difference", "aria-keyshortcuts": "Shift+F3 Alt+ArrowUp", "data-ctl": "cmp-prev" },
       "⏶ Previous", () => cmpStep(-1), none),
@@ -3044,28 +4305,32 @@ function drawCompare() {
   return out;
 }
 
-/** The three-way line: the counts, the filter, and the merge buttons (the window's, over the same rows). */
+/** The three-way line: the counts, the filter, and the merge buttons (into A and into B, over the same rows). */
 function cmpThree(j) {
   const t = j.three;
   const merge = (kind) => act("merge", { base: t.cols[0], a: t.cols[1], b: t.cols[2], kind, q: cmp.q, entry: cmp.entry, target: view.target });
-  // drawn at once, though the list keeps the focus (`maybeDraw` waits while a list of the page has it, for a row's list
-  // open under the hand); the focus stays on it (`drawContent`)
   const sel = el("select", { "aria-label": "Rows of the three-way compare", onchange: () => { cmp.three = sel.value; cmp.cursor = null; cmp.kept = null; drawContent(contentKey()); } },
     ...t.filters.map(([w, label]) => el("option", { value: w }, label)));
   sel.value = cmp.three;
-  // a merge with nothing to take stays in the Tab order and says so when pressed (`offButton`); each is named by its
-  // part (`data-ctl`), as its words hold a count, so the compare drawn anew after it keeps the keyboard on it
   const noConflict = t.conflict ? "" : "No setting was changed differently in A and B: there is no conflict to settle.";
+  const editA = j.editable_a ?? j.editable;
+  const editB = !!j.editable_b;
   return el("div", { class: "cmp-tools" },
     el("strong", { class: "cmp-src-base" }, "Three-way:"),
     el("span", { title: t.against }, `${t.a} changed in A, ${t.b} in B, ${t.both} the same change, ${t.conflict} conflicts`),
     el("span", { class: "combo narrow" }, sel),
-    ...(j.editable ? [
+    ...(editA ? [
       offButton({ title: "Take every change B made where A kept the base value. Conflicts are left alone.", "data-ctl": "cmp-merge-b" }, `Merge B into A (${t.b})`, () => merge("b_into_a"),
         t.b ? "" : "B made no change where A kept the base value: there is nothing to merge."),
-      offButton({ title: "Where A and B changed a setting differently, use B's value", "data-ctl": "cmp-conflicts-b" }, "Conflicts: take B", () => merge("conflicts_b"), noConflict),
-      offButton({ title: "Where A and B changed a setting differently, go back to the base value", "data-ctl": "cmp-conflicts-base" }, "Conflicts: take Base",
-        () => merge("conflicts_base"), noConflict)] : []));
+      offButton({ title: "Where A and B changed a setting differently, take B's value into A", "data-ctl": "cmp-conflicts-b" }, "Conflicts: take B", () => merge("conflicts_b"), noConflict),
+      offButton({ title: "Where A and B changed a setting differently, reset A to the base value", "data-ctl": "cmp-conflicts-base" }, "Conflicts: take Base",
+        () => merge("conflicts_base"), noConflict)] : []),
+    ...(editB ? [
+      offButton({ title: "Take every change A made where B kept the base value. Conflicts are left alone.", "data-ctl": "cmp-merge-a" }, `Merge A into B (${t.a})`, () => merge("a_into_b"),
+        t.a ? "" : "A made no change where B kept the base value: there is nothing to merge."),
+      offButton({ title: "Where A and B changed a setting differently, take A's value into B", "data-ctl": "cmp-conflicts-a-b" }, "Conflicts → B: take A", () => merge("conflicts_a_to_b"), noConflict),
+      offButton({ title: "Where A and B changed a setting differently, reset B to the base value", "data-ctl": "cmp-conflicts-base-b" }, "Conflicts → B: take Base",
+        () => merge("conflicts_base_to_b"), noConflict)] : []));
 }
 
 /** The header row's key (`data-key`), which no setting has. */
@@ -3079,7 +4344,7 @@ const cmpColId = (c) => `${c.src}:${c.section}`;
 function cmpHeadAt(cols) {
   const h = cmp.head;
   if (!h || !cols.length) return 0;
-  const i = cols.findIndex((c) => cmpColId(c) === h.col);
+  const i = cols.findIndex((c) => (c.mode ? `mode:${c.mode}` : cmpColId(c)) === h.col);
   return i >= 0 ? i : Math.max(0, Math.min(h.i, cols.length - 1));
 }
 
@@ -3097,7 +4362,7 @@ function cmpTable(j) {
     el("th", { class: "cmp-name" }, "Setting"),
     j.three ? el("th", { title: "A: changed in A only; B: changed in B only; A=B: the same change; !: conflict" }, "3-way") : null,
     ...cols.flatMap((c, i) => [
-      i > 0 ? el("th", { class: "cmp-gap" }) : null,
+      i > 0 ? el("th", { class: "cmp-gap", title: "Transfer column: click ← or → to copy a setting between adjacent columns" }, "⇄") : null,
       el("th", { class: "cmp-col", "data-c": String(i) }, cmpHead(j, c, i, i === at))]));
   const tally = new Map();
   const add = (k, d) => { const t = tally.get(k) || [0, 0]; t[0] += 1; t[1] += d; tally.set(k, t); };
@@ -3136,7 +4401,7 @@ function cmpTable(j) {
   // build defaults matching the header's th count: Setting, optional 3-way, then gap+col pairs
   const cmpDefaults = [200];
   if (j.three) cmpDefaults.push(80);
-  cols.forEach((_, i) => { if (i > 0) cmpDefaults.push(32); cmpDefaults.push(180); });
+  cols.forEach((_, i) => { if (i > 0) cmpDefaults.push(48); cmpDefaults.push(180); });
   wireTableGrips(table, "cmp_matrix", cmpDefaults, "cmp-gap");
   const fold = (e) => {
     const k = e.target.closest("[data-fold]");
@@ -3172,19 +4437,20 @@ function keptIn(r, section) {
 function cmpRow(j, r, i) {
   const tag = r.three && j.three ? j.three.tags[r.three] : null;
   // the name is a link, as the window's: it opens the setting in Edit, in the first column of file A that keeps it
-  const into = j.cols.find((c) => c.editable && keptIn(r, c.section));
+  const into = j.cols.find((c) => c.src === "a" && keptIn(r, c.section));
   const section = into ? into.section : 0;
   // where it is kept, in the editor's words (the record in Expert mode only)
-  const link = el("span", { class: "cmp-link", title: `${r.where}\nClick to open it in Edit` }, r.name);
+  const canOpenEdit = !!((j.files && j.files.a) || (state && state.file));
+  const link = el("span", { class: canOpenEdit ? "cmp-link" : null, title: canOpenEdit ? `${r.where}\nClick to open it in Edit` : r.where }, r.name);
   // the setting's key and each cell's column (`data-ctl`) let the keyboard's place be found again once the compare is
   // drawn anew with the cell's new value (its words, which name the value, change)
   const tr = el("tr", { "data-i": String(i), "data-key": r.key, class: cmp.cursor === i ? "cmp-cursor" : null },
-    el("td", { class: "cmp-name" }, pressable(link, () => cmpOpenInEdit(r, section))),
+    el("td", { class: "cmp-name" }, canOpenEdit ? pressable(link, () => cmpOpenInEdit(r, section)) : link),
     j.three ? el("td", {}, tag ? el("span", { class: "cmp-tag " + r.three, title: tag[1] }, tag[0]) : null) : null);
   r.cells.forEach((c, ci) => {
     if (ci > 0) tr.append(cmpGap(j, r, ci));
     // the full text of a value cut short, and why a number has no name yet (`why`), on hover
-    // an edit says what it was; a value of file A that can change says a click changes it (`editable`)
+    // an edit says what it was; a value of A or B that can change says a click changes it (`editable`)
     const title = [c.text_full, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
     const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci },
       el("span", { class: c.stored ? null : "weak", title }, c.text));
@@ -3197,41 +4463,44 @@ function cmpRow(j, r, i) {
   return tr;
 }
 
-/** The narrow cell between two columns (the window's `gap_cell`): an arrow into each column of file A
- *  that can take the other column's value in this row; a column of A keeps the arrow's place when it
+/** The narrow cell between two columns (the window's `gap_cell`): an arrow into each editable column (A or B)
+ *  that can take the other column's value in this row; a column keeps the arrow's place when it
  *  gets none, so the arrows stay in line down the table. */
 function cmpGap(j, r, ci) {
   const left = j.cols[ci - 1], right = j.cols[ci];
   const [intoL, intoR] = r.arrows[ci - 1];
   const td = el("td", { class: "cmp-gap" });
-  for (const [slot, on, glyph, from, to] of [[left.editable, intoL, "◀︎", right, left], [right.editable, intoR, "▶︎", left, right]]) {
-    if (!(j.editable && slot)) continue;
+  const inner = el("div", { class: "cmp-gap-inner" });
+  for (const [slot, on, glyph, from, to] of [[left.editable, intoL, "←", right, left], [right.editable, intoR, "→", left, right]]) {
+    if (!slot) continue;
     const what = `Put the value from ${from.name} into ${to.name}`;
-    td.append(on
-      ? el("button", { class: "cmp-arrow", title: what, "aria-label": what, onclick: () => act("copy", cmpWhere({ from: [from.src, from.section], to: [to.src, to.section], key: r.key })) }, glyph)
-      : el("span", { class: "cmp-arrow" }));
+    const destCls = to.src === "b" ? " to-b" : to.src === "base" ? " to-base" : " to-a";
+    inner.append(on
+      ? el("button", { class: "cmp-arrow" + destCls, title: what, "aria-label": what, onclick: () => act("copy", cmpWhere({ from: [from.src, from.section], to: [to.src, to.section], key: r.key })) }, glyph)
+      : el("span", { class: "cmp-arrow empty" }));
   }
+  td.append(inner);
   return td;
 }
 
-/** A cell's menu: copy its value into each other shown column of file A (an arrow toward that
- *  column), or into all of them at once; Revert an edited value; nothing for a value not stored. */
+/** A cell's menu: copy its value into any other editable column shown (A or B), or all of them; Revert an edited
+ *  value; Open in Edit for A; nothing for a value not stored. */
 function cmpCellMenu(j, r, ci) {
   const c = j.cols[ci], cell = r && r.cells[ci];
   if (!cell || !cell.stored) return [];
   // a value cut short in its cell, in full (a touch screen shows no hover text)
   const whole = cell.text_full && cell.text_full !== cell.text ? [cell.text_full, "-"] : [];
-  // a set where the setting is view only outside Expert mode (`locked`, the editor's) takes no copy, as the window's menu offers none
+  // a set where the setting is view only outside Expert mode (`locked`, the editor's) takes no copy
   const targets = j.cols.filter((t) => t.editable && !(t.src === c.src && t.section === c.section) && keptIn(r, t.section) && !(r.locked || []).includes(t.section));
-  const canCopy = j.editable && targets.length > 0;
+  const canCopy = targets.length > 0;
   // a column of file A also opens the setting in Edit, in that column's set
-  const open = c.editable ? [[`Open in Edit: ${c.name}`, "Open this setting in Edit, in this column's set", () => cmpOpenInEdit(r, c.section)]] : [];
-  // a value of file A that can change: the picker, as a click on the cell opens it
+  const open = c.src === "a" ? [[`Open in Edit: ${c.name}`, "Open this setting in Edit, in this column's set", () => cmpOpenInEdit(r, c.section)]] : [];
+  // a value that can change: the picker, as a click on the cell opens it
   if (cell.editable) {
     const td = document.querySelector(`#content tr[data-i="${j.rows.indexOf(r)}"] td[data-c="${ci}"]`);
     open.unshift(["Change…", "Choose another value here, as in Edit", () => cmpPick(j, r, ci, td)]);
   }
-  if (!canCopy && j.editable && !cell.edited && !cell.put_back) return [...whole, ...open];
+  if (!canCopy && c.editable && !cell.edited && !cell.put_back) return [...whole, ...open];
   const from = [c.src, c.section];
   const items = [...whole];
   if (canCopy) {
@@ -3241,36 +4510,35 @@ function cmpCellMenu(j, r, ci) {
       items.push([`${at < ci ? "◀︎" : "▶︎"} ${t.name}`, `Put this value into ${t.name}`, () => act("copy", cmpWhere({ from, to: [t.src, t.section], key: r.key }))]);
     }
     if (targets.length > 1) {
-      items.push([`All of A (${targets.length} columns)`, `Put this value into ${targets.map((t) => t.name).join(", ")}`,
+      const allA = targets.every((t) => t.src === "a"), allB = targets.every((t) => t.src === "b");
+      const allLabel = allA ? `All of A (${targets.length} columns)` : allB ? `All of B (${targets.length} columns)` : `Copy to all (${targets.length} columns)`;
+      items.push([allLabel, `Put this value into ${targets.map((t) => t.name).join(", ")}`,
         () => act("copy", cmpWhere({ from, to: targets.map((t) => [t.src, t.section]), key: r.key }))]);
     }
     items.push("-");
   }
   items.push(...open);
-  if (cell.edited) items.push(["Revert", null, () => act("revert", { target: c.section, key: r.key })]);
-  if (cell.put_back) items.push([cell.put_back, null, () => act("restore", { target: c.section, key: r.key })]);
-  if (!j.editable) items.push((state && state.file && state.file.view_only) || "This file is view only.");
+  if (c.editable && cell.edited) items.push(["Revert", null, () => act("revert", { target: c.section, key: r.key, src: c.src })]);
+  if (c.editable && cell.put_back) items.push([cell.put_back, null, () => act("restore", { target: c.section, key: r.key, src: c.src })]);
+  if (!c.editable) {
+    items.push(c.src === "base" ? "Base file is read-only." : (j.files && j.files[c.src] && j.files[c.src].view_only) || "This file is view only.");
+  }
   return items;
 }
 
-/** The compare's picker for a value of file A (a click on its cell, or its menu's "Change…"), as the window's: the
- *  setting as the page's rows draw it in that column's set (`compare_cell`), with the same control (its values, those no
- *  checked on the camera only when asked for, the refused ones marked, the option tree's main option and choice, a
- *  number or a text), what it was and Revert, under the cell. A change goes through the same "set" (with the cell's
- *  column), so linked records, edit marks, undo and the write check follow as from Edit. File B's cells have none. */
+/** The compare's picker for an editable cell of A or B (`c.editable`), as the window's: the setting as the page's
+ *  rows draw it in that column's set (`compare_cell`), with the same control, under the cell. A change goes through
+ *  "set" (with `col`), so linked records, edit marks, undo and write checks follow. Base cells are read-only. */
 async function cmpPick(j, r, ci, td) {
   const c = j.cols[ci], cell = r.cells[ci];
   cmpHideMenu();
   if (!c || !c.editable || !cell || !cell.editable) return;
   const was = cmp.pick;
   cmpPickClose();
-  if (was && was.key === r.key && was.col[1] === c.section) return;          // a second click closes it
+  if (was && was.key === r.key && was.col[0] === c.src && was.col[1] === c.section) return; // a second click closes it
   const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
   const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${c.name}` });
   document.body.append(box);
-  // under the cell, moved in where it would run off the screen once its contents are drawn (`cmpPickRefresh`); opened
-  // from the keyboard (Enter on the cell, or the cell menu's Change… chosen with the keys), it takes the focus, which
-  // goes back to the cell when it closes
   cmp.pick = { box, key: r.key, col: [c.src, c.section], name: c.name, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
   placeAt(box, cmp.pick.x, cmp.pick.y);
   // its row stays shown while it is changed or reverted here, even once it no longer differs
@@ -3284,7 +4552,7 @@ async function cmpPickRefresh() {
   if (!p) return;
   let j;
   try {
-    j = await api("compare_cell", { target: p.col[1], key: p.key });
+    j = await api("compare_cell", { target: p.col[1], key: p.key, ...(p.col[0] === "b" ? { src: "b" } : {}) });
   } catch (e) {
     if (e instanceof CodeError) { lostAccess(e); return; }
     cmpPickClose();
@@ -3296,7 +4564,7 @@ async function cmpPickRefresh() {
   const row = drawRow({ ...j.row, col: p.col });
   // why a value is not in the choice, as the window's in-place choice says it: the values held back (hidden_words, in
   // Expert mode) and those the menus never offer (not_offered_lines)
-  const held = state.prefs && state.prefs.expert && j.row.hidden_words ? [el("div", { class: "small weak" }, j.row.hidden_words)] : [];
+  const held = expOpt(state.prefs, "expert_tech_details") && j.row.hidden_words ? [el("div", { class: "small weak" }, j.row.hidden_words)] : [];
   const why = [...held, ...(j.row.not_offered || []).map((n) => el("div", { class: "small note", title: n.title || undefined }, n.text))];
   p.box.replaceChildren(el("div", { class: "small weak" }, p.name), row, ...why);
   placeAt(p.box, p.x, p.y);
@@ -3329,7 +4597,7 @@ function cmpPickSet(r, body) {
   });
 }
 
-/** A column header's menu: Make baseline, Remove column, and copy every row shown into a column of A. */
+/** A column header's menu: Make baseline, Remove column, and copy every row shown into any editable column (A or B). */
 function cmpHeadMenu(j, i) {
   const c = j.cols[i];
   const same = (x) => x[0] === c.src && x[1] === c.section;
@@ -3343,9 +4611,11 @@ function cmpHeadMenu(j, i) {
     }]);
   }
   items.push(["Remove column", null, () => { cmp.cols = cmp.cols.filter((x) => !same(x)); cmp.cursor = null; maybeDraw(); }]);
-  if (j.editable) {
-    for (const t of j.cols.filter((col) => col.editable && !(col.src === c.src && col.section === c.section))) {
-      items.push([`Copy all shown rows to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: [c.src, c.section], to: [t.src, t.section], keys: j.rows.map((r) => r.key) }))]);
+  const filtered = j.shown < j.total || !!cmp.q || cmp.entry !== "all";
+  for (const t of j.cols.filter((col) => col.editable && !(col.src === c.src && col.section === c.section))) {
+    items.push([`Copy all shown rows to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: [c.src, c.section], to: [t.src, t.section], keys: j.rows.map((r) => r.key) }))]);
+    if (filtered) {
+      items.push([`Copy ALL settings to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: [c.src, c.section], to: [t.src, t.section], all: true }))]);
     }
   }
   return items;
@@ -3409,9 +4679,10 @@ function cmpHeadGone(mark) {
  *  header `cmp.head` names, -1 on the others), and the arrows move along it (`cmpHeadKey`). */
 function cmpHead(j, c, i, on) {
   const count = i === 0 ? "baseline" : `${j.counts[i]} differ`;
+  const ro = c.src === "base" ? ", read-only" : ", view only";
   const b = el("button", { class: "cmp-head", tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
-    "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${c.editable ? "" : ", never changed"}: ${count}` },
-  el("span", { class: "cmp-src-" + c.src }, c.name), cmpLock(c), el("span", { class: "small weak cmp-count" }, count));
+    "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${c.editable ? "" : ro}: ${count}` },
+  el("span", { class: "cmp-src-" + c.src }, c.name), cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
   b.addEventListener("click", () => cmpHeadOpen(j, i, b));
   b.addEventListener("keydown", (e) => cmpHeadKey(e, b));
   // a header that takes the focus any other way (a right-click, a screen reader's cursor) takes the stop with it, so
@@ -3680,7 +4951,7 @@ async function cmpOpenInEdit(r, section) {
   const memory = r.live === false ? ((cmp.last && cmp.last.cols) || []).find((c) => c.editable && c.section !== 0) : null;
   const target = keeps && known ? section : memory ? memory.section : 0;
   const ci = ((cmp.last && cmp.last.cols) || []).findIndex((c) => c.editable && c.section === target);
-  const edited = ci >= 0 && !!r.cells[ci] && r.cells[ci].edited;
+  const edited = ci >= 0 ? (!!r.cells[ci] && r.cells[ci].edited) : (r.cells || []).some((cell) => !!cell.edited);
   if (view.only && !edited) {
     view.only = false;
     $("only").checked = false;
@@ -3740,7 +5011,7 @@ function cmpKey(e) {
  *  compared as file B. */
 async function cmpDrop(files) {
   for (const f of files) {
-    if (!state.file) await act("open", {}, f);
+    if (!state.file && !(state.compare && state.compare.b)) await act("open", {}, f);
     else if (await act("open_b", {}, f)) cmpSetMode("compare");
   }
 }
@@ -3759,16 +5030,11 @@ function cmpMapAt(e) {
 
 // --- Write… ---
 
-/** Write…: the editor reads the camera first (`send_check` with `read`), as the window's Write does. The window says
- *  so while the state shows the editor busy with the camera, then lists what the write changes against the camera
- *  now and offers Write to camera for the file it checked (`rev`). A read that fails ends it, the camera report
- *  saying why in plain words; nothing is written until Write to camera is pressed. A second tap while the first is
- *  still being answered (before the window shows) does nothing: it would only start a second read, refused as busy. */
-async function openSend() {
+async function openSend(src = "a") {
   if (xp.sending) return;
   xp.sending = true;
   try {
-    await checkSend();
+    await checkSend(src);
   } finally {
     xp.sending = false;
   }
@@ -3784,13 +5050,14 @@ function closeSend() {
 
 /** The check behind Write…; it ends, asking nothing more, once its window is closed or the login takes the page's
  *  place (`xp.sendRound`): behind the login a request would carry no code, which the editor counts as a wrong one. */
-async function checkSend() {
+async function checkSend(src = "a") {
   const box = $("send");
   const round = xp.sendRound;
   let closed = false;
   const gone = () => closed || round !== xp.sendRound || $("app").hidden;
+  const title = src === "b" ? "Write File B to camera" : "Write to camera";
   let j;
-  try { j = await api("send_check", { read: true }); } catch (e) { failed(e); await refresh(); return; }
+  try { j = await api("send_check", { read: true, src }); } catch (e) { failed(e); await refresh(); return; }
   if (gone()) return;
   if (j.reading) {
     const close = () => {
@@ -3800,7 +5067,7 @@ async function checkSend() {
       api("send_cancel").catch(() => {});
     };
     box.classList.remove("alarm");
-    showWindow(box, "Write to camera", close,
+    showWindow(box, title, close,
       el("div", { class: "set-row" }, el("span", { class: "spinner" }), el("strong", {}, "Reading the camera, to list what this write changes…")),
       el("p", { class: "small weak" }, `${state && state.read_time ? `Usually about ${state.read_time}. ` : ""}Nothing is written until you press Write to camera.`),
       el("div", { class: "buttons" },
@@ -3814,7 +5081,7 @@ async function checkSend() {
       await refresh();
     }
     if (gone()) return;
-    try { j = await api("send_check"); } catch (e) {
+    try { j = await api("send_check", { src }); } catch (e) {
       if (gone()) return;
       closeSend();
       await refresh();
@@ -3857,6 +5124,8 @@ function issueGroups(issues) {
 function drawSend(j) {
   const box = $("send");
   const close = closeSend;
+  const src = j.src || "a";
+  const title = src === "b" ? "Write File B to camera" : "Write to camera";
   // a file that would turn off the link the editor uses: sending it may leave the camera out of reach
   const risky = j.warnings.length > 0;
   const words = j.words || {};
@@ -3865,14 +5134,14 @@ function drawSend(j) {
   const theirs = j.issues.length - flagged;
   // the file the check was made for (`rev`): the editor writes nothing if the file changed meanwhile
   const label = flagged ? `Write anyway, with ${flagged} flagged` : risky || theirs ? "Write anyway" : "Write to camera";
-  const go = el("button", { disabled: risky, onclick: async () => { close(); await act("send", j.rev ? { rev: j.rev } : {}); } }, label);
+  const go = el("button", { disabled: risky, onclick: async () => { close(); await act("send", j.rev ? { rev: j.rev, src } : { src }); } }, label);
   const sure = risky ? el("input", { type: "checkbox", onchange: (e) => { go.disabled = !e.target.checked; } }) : null;
   const again = async () => {
-    await act("revert_flagged");
-    try { drawSend(await api("send_check")); } catch (e) { failed(e); }
+    await act("revert_flagged", { src });
+    try { drawSend(await api("send_check", { src })); } catch (e) { failed(e); }
   };
   box.classList.toggle("alarm", risky);
-  showWindow(box, "Write to camera", close,
+  showWindow(box, title, close,
     el("div", {}, ...j.summary.map(([t, warn]) => el("p", { class: warn ? "edit" : "" }, plain(t)))),
     el("p", { class: "small weak" }, "The whole file is written and the camera restarts; memories, custom keys and everything else in the file are replaced by what the file holds."),
     // how long to leave the camera on: its restart, then the check (the window's words)
@@ -4046,7 +5315,7 @@ function deskButton(label, where) {
 function drawSettings() {
   const s = state;
   const tabs = s.settings_tabs || [];
-  const key = JSON.stringify([xp.settingsTab, s.prefs, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url, pageTheme(), pageDensity(), getFontScale(), session.token,
+  const key = JSON.stringify([xp.settingsTab, s.prefs, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url, pageTheme(), pageDensity(), getFontScale(), session.token,
     s.version, s.version_short, s.build, s.works_with, s.not_sony, s.about]);
   if (drawnFor("settings", key)) return;
   const tab = Math.max(0, Math.min(xp.settingsTab, tabs.length - 1));
@@ -4083,6 +5352,7 @@ function settingsAppearance() {
       el("div", { class: "small weak" }, `These three are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
         + `${{ system: "Follow the system", light: "Light", dark: "Dark" }[p.theme] || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
     setCard("Menu",
+      state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
       prefBox("show_no_record", "Show rows the file does not hold",
         { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
   ];
@@ -4090,22 +5360,30 @@ function settingsAppearance() {
 
 function settingsEditing() {
   const p = state.prefs;
+  const off = !p.expert;
   return [
     setCard("Compare and Memories",
       prefBox("matrix_only_diff", "Compare starts with only the rows that differ"),
       prefBox("all_memory_cols", "Compare starts with a second shooting mode's memories too")),
     setCard("Expert mode",
-      prefBox("expert", "Expert mode: also show the settings without a name yet, the duplicate copies the camera keeps, and every memory",
-        { title: "For mapping work and support: record numbers and the record map, the settings the editor cannot name yet, the copies the camera keeps twice, every memory in the file, and the numbers the camera stores" }),
+      prefBox("expert", "Expert mode (master switch for advanced and mapping options)",
+        { title: "Master switch for advanced and mapping options. Individual toggles can be changed below on the desktop app or here for display options." }),
       el("div", { class: "set-indent" },
-        prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: !p.expert }),
-        prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: !p.expert })),
-      // what each row shows for mapping work, under Expert mode as in the window, shown only while it is on
-      p.expert ? el("div", { class: "set-indent" },
-        prefBox("show_record_ids", "Show each setting's record number beside its name"),
-        prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))"),
-        prefBox("show_raw", "Show the number the camera stores beside each value's name")) : null),
-    el("div", { class: "small weak" }, "Compare's two are the editor's own switches: they change its window too. Expert mode and its options open what can harm the camera, so they are set in the desktop app."),
+        el("div", { class: "small strong weak set-row" }, "Layout & data"),
+        prefBox("expert_mode_copies", "Separate shooting-mode copies (show and edit each mode's copy independently)", { disabled: off }),
+        prefBox("expert_all_memories", "Show every memory set in Editing and Compare", { disabled: off }),
+        prefBox("expert_hidden_settings", "Show internal, derived, and split settings", { disabled: off }),
+        prefBox("expert_record_pages", "Show Unmapped records and Record map pages", { disabled: off }),
+        el("div", { class: "small strong weak set-row" }, "Mapping & diagnostics"),
+        prefBox("expert_tech_details", "Show mapping notes, record addresses, Open with…, and diagnostic logs", { disabled: off }),
+        prefBox("show_record_ids", "Show each setting's record number beside its name (for mapping work)", { disabled: off }),
+        prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))", { disabled: off }),
+        prefBox("show_raw", "Show the number the camera stores beside each value's name", { disabled: off }),
+        el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
+        prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
+        prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),
+        prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }))),
+    el("div", { class: "small weak" }, "Display switches update the editor window too. Master Expert mode and switches that can change mode copies or unproved records are set in the desktop app."),
   ];
 }
 
@@ -4150,6 +5428,13 @@ function settingsDefinitions() {
       // that is another camera's (or not a help file): not used, and why
       s.help_src ? el("div", { class: "small weak" }, `The camera's own help text: ${s.help_src}`) : null,
       ...(s.schemas || []).flatMap((d) => d.help_refused || []).map((t) => el("div", { class: "small warn" }, t))),
+    s.proof_viewer ? setCard("Proof viewer",
+      el("div", { class: "small weak" }, s.proof_viewer.ready
+        ? `Shows ${s.proof_viewer.camera}'s settings beside the camera screens recorded by the mapping kit.`
+        : `Kit runs found for ${s.proof_viewer.camera}, but the proof viewer page has not been built yet.`),
+      s.proof_viewer.ready
+        ? el("div", { class: "set-row" }, deskButton("Open proof viewer", "A local file on the editor's computer: opened in the desktop app"))
+        : el("div", { class: "mono small weak" }, "Build it with: python3 kit/tools/proof_viewer.py --open")) : null,
     setCard("Web page for a phone or tablet",
       el("div", { class: "small weak" }, "Use this editor from a browser on another computer, a tablet or a phone: read the camera, change settings and send them. For a camera far away on a network, run the editor on a computer on that network and open the page from wherever you are. The page works on the file open here, so edits show in both."),
       deskBox(true, `Web page on, port ${p.web_port}, ${p.web_local_only ? "this computer only" : "from the network"}`),
@@ -4162,7 +5447,7 @@ function settingsDefinitions() {
           ? `This browser keeps a session, not the code; it ends after ${Math.round(session.idle / 3600e3)} hours unused. New code in the desktop app signs every browser out.`
           : "This browser keeps the access code until you sign out here or New code is pressed in the desktop app.")),
       deskBox(p.web_at_start, "Turn the web page on when the editor starts")),
-  ];
+  ].filter(Boolean);
 }
 
 /** The camera cards, the same in Connect to the camera and Settings > Camera link: the link and the search, the
@@ -4182,12 +5467,27 @@ function cameraCards(where) {
     return el("label", { class: "check" }, r, label);
   };
   const found = c.found || [];
+  const ipNow = String(c.ip || "").trim();
+  const netChecking = !!c.net_checking;
+  if (netChecking && !cameraCards._netPoll) {
+    cameraCards._netPoll = setTimeout(() => {
+      cameraCards._netPoll = null;
+      if (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1)) loadCameraCards();
+    }, 450);
+  }
+  const health = net && c.net_health && c.net_health.ip === ipNow ? c.net_health : null;
   const cards = [setCard("Connection",
     el("div", { class: "set-row" }, "Connection method:", link("usb", "USB cable"), link("network", "Network (wired LAN or Wi-Fi)")),
     el("div", { class: "set-row" },
       el("button", { disabled: busy, onclick: () => act("camera_search"),
         title: c.search_tip || "Looks for every camera this computer can reach: USB ones in PC Remote mode and network ones with remote control on" }, "🔍 Search for cameras"),
+      net ? el("button", { disabled: netChecking || !ipNow, onclick: () => act("camera_net_check"),
+        title: !ipNow ? "Enter the camera IP address in the desktop app first" : "Check Wi-Fi/LAN ping latency, packet loss, and whether the camera remote control port answers (without changing any setting)" }, "Check Wi-Fi / LAN") : null,
+      netChecking ? el("span", { class: "spinner", title: "Checking Wi-Fi / LAN link…" }) : null,
       busy ? el("span", { class: "spinner" }) : null),
+    health ? el("div", { class: "net-health " + (health.grade || "") },
+      el("div", { class: "net-health-sum" }, plain(health.summary || "")),
+      health.detail ? el("div", { class: "small weak" }, plain(health.detail)) : null) : null,
     c.msg ? el("div", { class: "small weak" }, plain(c.msg)) : null,
     c.detail ? el("pre", { class: "small weak" }, c.detail) : null,
     c.detail_note ? el("div", { class: "small weak" }, plain(c.detail_note)) : null,
@@ -4301,14 +5601,14 @@ function foundTable(c, found) {
       el("td", {}, nameField(d.name, !d.can_name, (name) => act("camera_name", { found: d.index, name }))),
       el("td", {}, idCell(d.serial, d.serial_why)),
       el("td", {}, idCell(d.mac, d.mac_why))))));
-  wireTableGrips(t, "found_cameras", [120, 120, 160, 160, 120, 140]);
+  wireTableGrips(t, "found_cameras", [120, 100, 210, 160, 110, 140]);
   return el("div", { class: "scrollx" }, t);
 }
 
 /** Connect to the camera: the camera cards and a button that connects and reads. */
 function drawConnect() {
   const s = state;
-  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, s.prefs.expert]))) return;
+  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details")]))) return;
   fillWindow("connect", "Connect to the camera", ...cameraCards("connect"),
     el("hr"),
     el("div", { class: "set-row" },
@@ -4351,8 +5651,9 @@ function drawBackups() {
 async function loadHistory() {
   const n = ++xp.historyAsked;
   let h = null;
+  const hasAny = !!(state.file || (state.compare && state.compare.b));
   try {
-    h = state.file ? await api("history") : null;
+    h = hasAny ? await api("history") : null;
   } catch (e) {
     if (n === xp.historyAsked) failed(e);
   }
@@ -4368,19 +5669,25 @@ function drawHistory() {
     xp.historyRev = s.rev;
     loadHistory();
   }
+  const hasAny = !!(s.file || (s.compare && s.compare.b));
   const h = xp.history;
-  if (drawnFor("history", JSON.stringify([h, !!s.file, s.history]))) return;
+  if (drawnFor("history", JSON.stringify([h, hasAny, s.history]))) return;
   let body = [];
-  if (!s.file) body = [el("p", {}, "No file open.")];
+  if (!hasAny) body = [el("p", {}, "No file open.")];
   else if (!s.history) body = [el("p", {}, "No edits yet in this session.")];
   else if (h) {
     const histTable = el("table", { class: "egrid" },
-      el("thead", {}, el("tr", {}, ...["#", "Setting", "Before", "After", ""].map((x) => el("th", {}, x)))),
-      el("tbody", {}, ...h.steps.map((x) => el("tr", {},
-        el("td", {}, String(x.step + 1)), el("td", {}, x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
-        el("td", {}, x.revert === false ? null : el("button", { class: "small", title: x.revert_words || "Put this setting back to its value before this edit",
-          onclick: () => act("revert_history", { step: x.step, section: x.section, id: x.id, key: x.key }) }, "Revert"))))));
-    wireTableGrips(histTable, "history", [50, 200, 140, 140, 80]);
+      el("thead", {}, el("tr", {}, ...["#", "File", "Setting", "Before", "After", ""].map((x) => el("th", {}, x)))),
+      el("tbody", {}, ...h.steps.map((x) => {
+        const src = x.src || "a";
+        return el("tr", {},
+          el("td", {}, String(x.step + 1)),
+          el("td", {}, el("strong", { class: "cmp-src-" + src }, x.file || (src === "b" ? "B" : "A"))),
+          el("td", {}, x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
+          el("td", {}, x.revert === false ? null : el("button", { class: "small", title: x.revert_words || "Put this setting back to its value before this edit",
+            onclick: () => act("revert_history", { step: x.step, section: x.section, id: x.id, key: x.key }) }, "Revert")));
+      })));
+    wireTableGrips(histTable, "history", [45, 45, 190, 140, 140, 80]);
     body = [el("p", { class: "small weak" }, "Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list."),
       el("div", { class: "scrollx" }, histTable)];
   }
@@ -4643,7 +5950,7 @@ function foldAll(collapse) {
     const a = document.activeElement;
     const holder = a && a.closest && $("content").contains(a) ? a.closest("tr[data-key]") : null;
     const held = holder && cmp.last.rows.find((r) => r.key === holder.dataset.key);
-    if (collapse) for (const r of cmp.last.rows) cmp.folded.add(foldKeys(r)[0]);
+    if (collapse) for (const r of cmp.last.rows) for (const k of foldKeys(r)) cmp.folded.add(k);
     else cmp.folded.clear();
     redrawCompare();
     if (held && !$("content").contains(document.activeElement)) {
@@ -4679,7 +5986,17 @@ function foldAll(collapse) {
   }
   const groups = [...$("content").querySelectorAll("details.grp")].filter((d) => d._where !== undefined);
   const sections = [...$("content").querySelectorAll("details.ex")].filter((d) => d._side !== undefined);
-  if (!groups.length && !sections.length) return false;
+  if (!groups.length && !sections.length) {
+    const subHeads = [...$("content").querySelectorAll(".rowhead[data-fold]")];
+    if (!subHeads.length) return false;
+    for (const h of subHeads) {
+      const k = h.dataset.fold;
+      if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+      if (h._show) h._show();
+    }
+    foldRows($("content").querySelector(".grid"));
+    return true;
+  }
   for (const d of sections) {
     if (collapse) exOpen.delete(d._side); else exOpen.add(d._side);
     d.open = !collapse;
@@ -4689,11 +6006,21 @@ function foldAll(collapse) {
     const open = openGroups.get(d._where);
     if (collapse) open.delete(d.dataset.group); else open.add(d.dataset.group);
     d.open = !collapse;
-    // every heading of its layout, its rows made or not yet (a group's rows are made when it is first opened)
+    // every heading and screen also-kept sub-folder of its layout, its rows made or not yet (a group's rows are made when it is first opened)
+    let alsoChanged = false;
     for (const l of (d._group && d._group.layout) || []) {
-      if (!("head" in l)) continue;
-      const k = rowFoldKey(d._where, d._group.name, l);
-      if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+      if ("head" in l) {
+        const k = rowFoldKey(d._where, d._group.name, l);
+        if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+      } else if ("screen" in l && (l.also || []).length) {
+        const alsoId = JSON.stringify([d._where, d._group.name, l.screen, "also"]);
+        const had = xp.screenAlso.has(alsoId);
+        if (collapse) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+        if (had !== xp.screenAlso.has(alsoId)) alsoChanged = true;
+      }
+    }
+    if (alsoChanged && d._body && d._body.childElementCount) {
+      d._body.replaceChildren(...groupRows(d._group, d._where));
     }
   }
   for (const h of $("content").querySelectorAll(".rowhead[data-fold]")) if (h._show) h._show();
@@ -4782,9 +6109,11 @@ $("login-form").addEventListener("submit", (e) => {
 // the toolbar
 $("b-edit").addEventListener("click", () => cmpSetMode("edit"));
 $("b-compare").addEventListener("click", () => cmpSetMode("compare"));
-for (const [b, f] of [["b-open", "f-open"], ["b-open-a", "f-open-a"], ["b-open-b", "f-open-b"], ["b-open-base", "f-open-base"]]) {
-  $(b).addEventListener("click", () => $(f).click());
-}
+$("b-open").addEventListener("click", () => $("f-open").click());
+$("b-cmp-menu").addEventListener("click", () => openCmpTriggerMenu($("b-cmp-menu"), cmpTopMenuItems()));
+$("b-menu-base").addEventListener("click", () => openCmpTriggerMenu($("b-menu-base"), cmpBaseMenuItems()));
+$("b-menu-a").addEventListener("click", () => openCmpTriggerMenu($("b-menu-a"), cmpSlotMenuItems("a")));
+$("b-menu-b").addEventListener("click", () => openCmpTriggerMenu($("b-menu-b"), cmpSlotMenuItems("b")));
 onFile("f-open", (f) => replaceAct("open", {}, f, "Open a settings file", opening(f.name), "Open anyway"));
 $("b-download").addEventListener("click", () => { if (!saysWhy($("b-download"))) downloadFile(); });
 $("b-recent").addEventListener("change", () => {
@@ -4840,13 +6169,14 @@ $("only").addEventListener("change", () => {
 
 // the Compare bar
 onFile("f-open-a", (f) => replaceAct("open", {}, f, "Open a settings file", opening(`${f.name} as file A`), "Open anyway"));
-onFile("f-open-b", (f) => act("open_b", {}, f));
+onFile("f-open-b", (f) => replaceActFor("b", "open_b", {}, f, "Open file B", opening(`${f.name} as file B`), "Open anyway"));
 onFile("f-open-base", (f) => act("open_base", {}, f));
-$("b-close-base").addEventListener("click", () => act("close_base"));
 $("b-swap").addEventListener("click", () => { if (!saysWhy($("b-swap"))) act("swap_ab"); });
-$("b-download-a").addEventListener("click", () => { if (!saysWhy($("b-download-a"))) downloadFile(); });
-$("b-csv-cmp").addEventListener("click", () => saysWhy($("b-csv-cmp")) || downloadAnswer("csv",
-  { target: view.target, compare: true, cols: cmp.cols, only_diff: cmpOnly(), raw: cmpRaw(), q: cmp.q, entry: cmp.entry }, "compare.csv"));
+$("b-csv-cmp").addEventListener("click", () => {
+  if (saysWhy($("b-csv-cmp"))) return;
+  const csv = cmpCsvPayload();
+  downloadAnswer("csv", csv.body, csv.name);
+});
 $("cmp-q").addEventListener("input", () => {
   clearTimeout(cmpSearchTimer);
   cmpSearchTimer = setTimeout(() => { cmp.q = $("cmp-q").value.trim(); maybeDraw(); }, 300);
@@ -4898,6 +6228,9 @@ document.addEventListener("keydown", (e) => {
     else if (top && top.close) {
       e.preventDefault();
       top.close();
+    } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
+      e.preventDefault();
+      exitSubView(view.sub.owner_key || null);
     }
   } else if (e.key === "Tab") keepTabInWindow(e);
   else shortcut(e);
@@ -4907,7 +6240,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => {
   const t = e.target;
   // (not a press on the column header the menu was opened from, which closes it itself)
-  if (cmpMenuBox && !cmpMenuBox.contains(t) && !(cmpMenuFrom && cmpMenuFrom.classList && cmpMenuFrom.classList.contains("cmp-head") && cmpMenuFrom.contains(t))) cmpHideMenu();
+  if (cmpMenuBox && !cmpMenuBox.contains(t) && !(cmpMenuFrom && cmpMenuFrom.classList && (cmpMenuFrom.classList.contains("cmp-head") || cmpMenuFrom.classList.contains("cmp-slot-btn")) && cmpMenuFrom.contains(t))) cmpHideMenu();
   // the compare's picker too, unless the click is on its own cell (which closes it itself) or in a menu opened from it
   if (cmp.pick && !cmp.pick.box.contains(t) && !t.closest("td.cmp-v.take") && !(cmpMenuBox && cmpMenuBox.contains(t))) cmpPickClose();
   if (!$("mymenu").contains(t)) hideMyMenu(false);

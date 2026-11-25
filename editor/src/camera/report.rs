@@ -50,6 +50,10 @@ impl App {
                     .filter_map(|l| serde_json::from_str::<Discovered>(l).ok()).collect();
                 let direct_err = text.lines().find(|l| l.trim_start().starts_with("direct check of ")).map(|s| s.trim().to_string());
                 self.link_state = if self.discovered.is_empty() { LinkState::Down { why: "no camera found".into() } } else { LinkState::Up { at: now.clone() } };
+                #[cfg(not(test))]
+                if self.discovered.is_empty() && self.prefs.link == "network" && !self.prefs.camera_ip.trim().is_empty() {
+                    self.start_net_check(self.prefs.camera_ip.clone());
+                }
                 let in_tmux = tmux_attributed();
                 let tmux_note = if in_tmux {
                     " ⚠ Started inside tmux: macOS Local Network privacy immediately blocks LAN camera connections for programs started under tmux. Quit and launch Camset Editor from Finder or a regular Terminal.app tab outside tmux."
@@ -69,14 +73,24 @@ impl App {
                 self.discovered.clear();
                 self.steps_shown = true;
                 self.link_state = LinkState::Down { why: "search failed".into() };
+                #[cfg(not(test))]
+                if self.prefs.link == "network" && !self.prefs.camera_ip.trim().is_empty() {
+                    self.start_net_check(self.prefs.camera_ip.clone());
+                }
                 self.discover_detail = text.trim().to_string();
                 self.discover_text = text.trim().to_string();
                 self.discover_msg = cause_words(&text).unwrap_or_else(|| "The search could not run.".into());
                 self.status = self.discover_msg.clone();
             }
-            (JobKind::Read, Ok((p, _))) if as_b => {
+            (JobKind::Read, Ok((p, text))) if as_b => {
                 self.link_state = LinkState::Up { at: now.clone() };
-                self.compare_with_read(p, now);
+                let edits = self.edits_hash_for(Src::B);
+                if edits.is_some() && edits != agreed {
+                    self.status = "The camera was read. Your edits to file B are not saved yet: choose what to do with them.".into();
+                    self.guard(Replace::ReadDoneB { path: p, text, name, at: now });
+                } else {
+                    self.finish_read_b(p, text, name, now);
+                }
             }
             (JobKind::Read, Ok((p, text))) => {
                 self.link_state = LinkState::Up { at: now.clone() };
@@ -104,16 +118,24 @@ impl App {
                 let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
                 self.status = "Camera: nothing read (see the Camera link window)".into();
                 self.link_state = LinkState::Down { why: "not reached".into() };
+                #[cfg(not(test))]
+                if network && !self.prefs.camera_ip.trim().is_empty() {
+                    self.start_net_check(self.prefs.camera_ip.clone());
+                }
                 self.camera_report = Some(CameraReport { title: "✖ Nothing was read from the camera".into(), ok: false, lines, probe: text, retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
             }
             (JobKind::BeforeWrite, Ok((p, text))) => {
                 self.link_state = LinkState::Up { at: now.clone() };
-                self.took_before_write(p, text, now);
+                self.with_active_src(self.review_src, |app| app.took_before_write(p, text, now));
             }
             (JobKind::BeforeWrite, Err(text)) => {
                 // the window's Write window, or the page's Write, waits for this read
                 let open = self.close_write_window() | self.web_write.is_some();
                 self.link_state = LinkState::Down { why: "not reached".into() };
+                #[cfg(not(test))]
+                if self.prefs.link == "network" && !self.prefs.camera_ip.trim().is_empty() {
+                    self.start_net_check(self.prefs.camera_ip.clone());
+                }
                 let failed = "Nothing was written: the camera could not be read first. Before every write the editor reads the camera, to list what the write changes and to keep a copy for ↩ Put the camera back. The camera's settings are unchanged.";
                 if self.web_write.is_some() {
                     self.web_write = Some(WebWrite::Failed(failed.to_string()));
@@ -209,26 +231,26 @@ impl App {
                             lines.push((format!("The camera read back {} section(s), while {} were written.", back.sections.len(), sent.sections.len()), true));
                         }
                         if diffs.is_empty() && ok {
-                            lines.push((if self.prefs.expert { "Every record read back equals the file that was written." } else { "The camera holds exactly the file that was written." }.to_string(), false));
+                            lines.push((if self.expert_tech_details() { "Every record read back equals the file that was written." } else { "The camera holds exactly the file that was written." }.to_string(), false));
                             confirmed = Some(back);
                         } else if !diffs.is_empty() {
                             let volatile = |sec: usize, id: u16| sec == 0 && self.schema.camera.volatile_records.contains(&id);
                             let flags: Vec<&(usize, u16, String)> = diffs.iter().filter(|(s, id, _)| volatile(*s, *id)).collect();
                             let real = diffs.len() - flags.len();
                             // the definition's own words for the values the camera resets are for Expert mode; plain words otherwise
-                            let note = self.schema.camera.text.volatile_note.as_deref().filter(|t| !t.is_empty() && self.prefs.expert)
+                            let note = self.schema.camera.text.volatile_note.as_deref().filter(|t| !t.is_empty() && self.expert_tech_details())
                                 .unwrap_or("Only {n} values the camera resets on every start differ: it holds what was written.");
                             if real == 0 && ok {
                                 lines.push((note.replace("{n}", &flags.len().to_string()), false));
                                 confirmed = Some(back);
                             } else if real > 0 {
-                                if self.prefs.expert { ok = false; lines.push((format!("{real} record(s) differ from the file that was written (plus {} the camera changes on every load):", flags.len()), true)); }
+                                if self.expert_tech_details() { ok = false; lines.push((format!("{real} record(s) differ from the file that was written (plus {} the camera changes on every load):", flags.len()), true)); }
                                 else { ok = false; lines.push((format!("{real} settings differ from what was written:"), true)); }
                                 for (sec, id, name) in diffs.iter().filter(|d| !volatile(d.0, d.1)).take(20) {
                                     let place = self.schema.camera.target_name(*sec);
                                     let name = if name == "(unmapped)" { "a setting the editor does not know yet".to_string() } else { name.clone() };
                                     // the record number is for Expert mode
-                                    lines.push((if self.prefs.expert { format!("    0x{id:04x} {place}: {name}") } else { format!("    {place}: {name}") }, true));
+                                    lines.push((if self.expert_tech_details() { format!("    0x{id:04x} {place}: {name}") } else { format!("    {place}: {name}") }, true));
                                 }
                             }
                         }
@@ -236,13 +258,14 @@ impl App {
                     (Err(e), _) => {
                         ok = false;
                         lines.push(("The settings read back from the camera came back incomplete, so they could not be compared with what was written. Read the camera again.".into(), true));
-                        if self.prefs.expert { lines.push((format!("    {e}"), true)); }
+                        if self.expert_tech_details() { lines.push((format!("    {e}"), true)); }
                     }
                     (_, None) => lines.push(("The editor kept no copy of what was written, so it cannot compare.".into(), true)),
                 }
                 // what the confirmation means for file A, and the report's line on it
                 if let Some(back) = confirmed {
-                    lines.extend(self.confirmed_write(&p, back, link, &now));
+                    lines.extend(self.with_active_src(self.sent_src, |app| app.confirmed_write(&p, back, link, &now)));
+                    self.remember_session();
                 }
                 self.status = if ok { "Camera confirmed: it holds the file that was written".into() } else { "Camera read back with differences (see the Camera link window)".into() };
                 self.camera_report = Some(CameraReport { title: if ok { "✔ Camera confirmed".into() } else { "⚠ Camera differs from what was written".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: true });
@@ -271,26 +294,41 @@ impl App {
     /// it is the file that opened. A download that does not open leaves file A as it was, says so, and is never
     /// taken as the camera's settings.
     pub(crate) fn finish_read(&mut self, p: PathBuf, text: String, name: String, now: String) {
+        self.finish_read_for(Src::A, p, text, name, now);
+    }
+
+    pub(crate) fn finish_read_b(&mut self, p: PathBuf, text: String, name: String, now: String) {
+        self.finish_read_for(Src::B, p, text, name, now);
+    }
+
+    fn finish_read_for(&mut self, target: Src, p: PathBuf, text: String, name: String, now: String) {
         let (model, link) = probe_camera(&text);
         let link = link.unwrap_or_else(|| "unknown link".into());
-        let before = self.doc.as_ref().map(|d| d.path.file_name().unwrap_or_default().to_string_lossy().to_string());
-        if let Err(e) = self.open_now(p.clone()) {
+        let before = self.doc_for(target).map(|d| d.path.file_name().unwrap_or_default().to_string_lossy().to_string());
+        let open_res = if target == Src::B {
+            self.open_compare_with_source(p.clone(), Source::Camera { link: link.clone(), read_at: now.clone() })
+        } else {
+            self.open_now(p.clone())
+        };
+        if let Err(e) = open_res {
             let mut lines = vec![("The camera was reached and its settings were read, but the file it gave could not be opened, so nothing was taken as the camera's settings. Read the camera again.".to_string(), true)];
             lines.push(match before {
                 Some(n) => (format!("The file on screen is still {n}. It is not the camera's current state."), true),
                 None => ("No file is open.".into(), false),
             });
-            if self.prefs.expert { lines.push((format!("Details: {e}"), true)); }
+            if self.expert_tech_details() { lines.push((format!("Details: {e}"), true)); }
             self.status = "Camera: the file read from the camera could not be opened (see the Camera link window)".into();
             self.camera_report = Some(CameraReport { title: "✖ The file read from the camera could not be opened".into(), ok: false, lines, probe: text, retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
             return;
         }
         let mut lines = Vec::new();
         let mut ok = true;
-        let checksum_name = self.doc.as_ref().map(|d| Self::header_checksum_name(&d.edited)).unwrap_or_default();
-        let expert = self.prefs.expert;
+        let checksum_name = self.doc_for(target).map(|d| Self::header_checksum_name(&d.edited)).unwrap_or_default();
+        let expert = self.expert_tech_details();
         let who = self.report_camera(&name, model.as_deref());
-        if let Some(d) = &mut self.doc {
+        let editable = self.editable_src(target);
+        let view_only = self.with_active_src(target, |app| app.view_only_why(false));
+        if let Some(d) = self.doc_for_mut(target) {
             d.source = Source::Camera { link: link.clone(), read_at: now.clone() };
             let file_model = d.edited.model();
             lines.push((format!("Connected over {link} to {}.", who.unwrap_or_else(|| "a camera it did not name".into())), model.is_none()));
@@ -305,21 +343,22 @@ impl App {
                     let diff = (b - a).abs();
                     if diff <= 10 { lines.push((format!("The camera's clock and this computer's agree ({}): a fresh read.", when_words(&ts)), false)); }
                     else {
-                        // the helper has just downloaded the file, so the read is fresh whatever the stamp says: a gap is the
-                        // camera's clock (a reset leaves it at a default, or AM for PM), said as a caution, not as a doubt
                         lines.push((format!("The camera's clock and this computer's differ by {}: the file is stamped {}, this computer says {}. The read itself is fine. If the camera's clock is wrong, set its date and time on the camera.", minutes_words(diff), stamp_in_words(&ts, expert), when_words(&now)), true));
                     }
                 }
                 _ => lines.push((format!("The file's time ({ts}) could not be compared with this computer's clock."), true)),
             }
             if !d.edited.header_checksum_ok() { ok = false; lines.push((format!("The file looks damaged ({checksum_name} does not match)."), true)); }
-            // a damaged file is said above; any other cause of view only in its own words (`view_only_why`)
-            if d.edited.header_checksum_ok() && !self.editable() { lines.push((self.view_only_why(false), true)); }
+            if d.edited.header_checksum_ok() && !editable { lines.push((view_only, true)); }
         }
-        self.status = format!("Read from {} over {link} at {}", if name.is_empty() { "the camera" } else { &name }, when_words(&now));
+        self.status = if target == Src::B && self.doc.is_some() {
+            "Your edits stay open as file A; file B is what the camera holds.".into()
+        } else {
+            format!("Read from {} over {link} at {}", if name.is_empty() { "the camera" } else { &name }, when_words(&now))
+        };
         self.link_state = LinkState::Up { at: now.clone() };
-        if let Some(d) = &self.doc { self.last_camera = Some((now.clone(), d.original.clone())); }
-        self.camera_report = Some(CameraReport { title: if ok { "✔ Read from the camera".into() } else { "⚠ Read from the camera, with doubts".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: false });
+        if let Some(d) = self.doc_for(target) { self.last_camera = Some((now.clone(), d.original.clone())); }
+        self.camera_report = Some(CameraReport { title: if ok { if target == Src::B { "✔ Read into file B from the camera".into() } else { "✔ Read from the camera".into() } } else { "⚠ Read from the camera, with doubts".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: false });
     }
 
     /// The Write window's read of the camera is back. When the camera holds the layout of the file to be written
@@ -435,6 +474,8 @@ impl App {
     /// A file from disk is unchanged, so its edits stay edits; while they are the ones the camera holds, the counter
     /// and the question before they would be lost say so (`on_camera`).
     fn confirmed_write(&mut self, p: &Path, back: CamSet, link: String, now: &str) -> Vec<(String, bool)> {
+        let src = self.undo_src;
+        let who = if src == Src::B { "File B" } else { "File A" };
         let (Some((sent_path, sent)), Some(d)) = (&self.sent, self.doc.as_mut()) else { return Vec::new() };
         let same = Self::same_records(&d.edited, sent);
         let had = d.changes().len();
@@ -444,7 +485,9 @@ impl App {
             let volatile = &self.schema.camera.volatile_records;
             if same { d.edited = back.clone(); } else { Self::carry_volatile(&mut d.edited, &back, volatile); }
             for step in self.undo.iter_mut().chain(self.redo.iter_mut()) {
-                Self::carry_volatile(step, &back, volatile);
+                if step.src == src {
+                    Self::carry_volatile(&mut step.snapshot, &back, volatile);
+                }
             }
             d.signature = back.layout_signature();
             // what the camera holds now is what it wrote: the baseline the edits are judged against, as after a read
@@ -457,14 +500,13 @@ impl App {
             d.rev = next_open();
             let n = d.changes().len();
             self.history_cache.borrow_mut().clear();
-            self.last_edit = None;
+            if self.last_edit.as_ref().is_some_and(|(s, _, _)| *s == src) { self.last_edit = None; }
             self.on_camera = None;
-            self.remember_session();
             let line = match (n, had) {
                 (0, 0) => "The camera holds what is on screen.".to_string(),
-                (0, _) => "Your edits are on the camera now, so none are left unsaved: file A starts from what the camera holds.".to_string(),
-                (1, _) => "File A now starts from what the camera holds. 1 edit on screen differs from it: it is not on the camera.".to_string(),
-                (n, _) => format!("File A now starts from what the camera holds. {n} edits on screen differ from it: they are not on the camera."),
+                (0, _) => format!("Your edits are on the camera now, so none are left unsaved: {who} starts from what the camera holds."),
+                (1, _) => format!("{who} now starts from what the camera holds. 1 edit on screen differs from it: it is not on the camera."),
+                (n, _) => format!("{who} now starts from what the camera holds. {n} edits on screen differ from it: they are not on the camera."),
             };
             return vec![(format!("{line} {undo}"), false)];
         }
@@ -493,7 +535,7 @@ impl App {
                 if *warn { ui.label(RichText::new(text).color(tone::caution(&v))); } else { ui.label(text); }
             }
             ui.add_space(6.0);
-            if self.prefs.expert {
+            if self.expert_tech_details() {
                 let retries = r.probe.lines().filter(|l| l.starts_with("note: connect attempt")).count();
                 if retries > 0 && r.ok {
                     ui.label(RichText::new(format!("The link retried {retries} time(s) before connecting; that is normal when the computer's own camera service grabs the camera first.")).small().color(tone::weak(ui.visuals())));

@@ -39,7 +39,7 @@ pub(crate) type SettingIndex = std::collections::HashMap<(bool, u16), usize>;
 impl App {
     /// A setting the definition has no name for: in words, with its record number in Expert mode.
     pub(crate) fn unnamed(&self, id: u16) -> String {
-        if self.prefs.expert { format!("record 0x{id:04x}") } else { "a setting without a name yet (Expert mode shows it)".into() }
+        if self.expert_tech_details() { format!("record 0x{id:04x}") } else { "a setting without a name yet (Expert mode shows it)".into() }
     }
 
     pub(crate) fn changes_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
@@ -139,7 +139,7 @@ impl App {
             let setting = self.setting_index_of(in_set, r.id);
             let value = match setting.and_then(|i| self.schema.settings.get(i)) {
                 Some(s) if s.text.is_some() => r.text().unwrap_or_default(),
-                Some(s) if s.scalar => Self::describe(s, r.as_int()),
+                Some(s) if s.scalar && s.index.is_none() => Self::describe(s, r.as_int()),
                 Some(_) => r.display_value(),
                 None => String::new(),
             };
@@ -378,7 +378,7 @@ impl App {
                                         let title = match fields.get(&row.id) { Some(fs) if fs.len() > 1 => format!("{} known fields ({}, …)", fs.len(), s.name), _ => s.name.clone() };
                                         let text = RichText::new(title);
                                         let text = if let Some(c) = color { text.color(c) } else { text };
-                                        if ui.add(egui::Label::new(text).sense(egui::Sense::click()).truncate()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
+                                        if ui.add(egui::Label::new(text).sense(egui::Sense::click()).truncate()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.expert_tech_details())).trim_end().to_string()).clicked() {
                                             jump = Some(s.clone());
                                         }
                                     }

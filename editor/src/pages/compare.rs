@@ -3,8 +3,8 @@
 
 use crate::*;
 
-/// Which file a compare column comes from: A (the editable one), B, or the three-way base.
-#[derive(Clone, Copy, PartialEq, Debug)]
+/// Which file a compare column comes from: A, B, or the immutable three-way base.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Src {
     A,
     B,
@@ -14,6 +14,12 @@ pub(crate) enum Src {
 impl Src {
     pub(crate) fn letter(self) -> &'static str {
         match self { Src::A => "A", Src::B => "B", Src::Base => "Base" }
+    }
+    pub(crate) fn label(self) -> &'static str {
+        match self { Src::A => "file A", Src::B => "file B", Src::Base => "the base file" }
+    }
+    pub(crate) fn other(self) -> Option<Src> {
+        match self { Src::A => Some(Src::B), Src::B => Some(Src::A), Src::Base => None }
     }
     /// The file's colour in the window, for the theme in use: file A in the strongest text colour.
     pub(crate) fn tone(self, v: &egui::Visuals) -> Color32 {
@@ -32,8 +38,46 @@ impl Col {
     pub(crate) fn a(section: usize) -> Col { Col { src: Src::A, section } }
     pub(crate) fn b(section: usize) -> Col { Col { src: Src::B, section } }
     pub(crate) fn base(section: usize) -> Col { Col { src: Src::Base, section } }
-    /// Whether this column belongs to file A (the only editable one).
-    pub(crate) fn editable(self) -> bool { self.src == Src::A }
+    /// Whether this column can be edited (A or B; Base is read-only).
+    pub(crate) fn editable(self) -> bool { matches!(self.src, Src::A | Src::B) }
+}
+
+/// Active session inside Compare mode: traditional multi-file/memory-slot comparison
+/// or side-by-side comparison of live shooting-mode menus in one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum CompareSession {
+    #[default]
+    FilesAndMemories,
+    LiveModes,
+}
+
+/// One cell of a Shooting Modes comparison row (resolved for a camera menu's live or memory section).
+#[derive(Clone)]
+pub(crate) struct LiveModeCell {
+    pub(crate) present: bool,
+    pub(crate) section: usize,
+    pub(crate) record: Setting,
+    pub(crate) linked: Vec<Setting>,
+    pub(crate) val: Option<i64>,
+    pub(crate) text: String,
+    pub(crate) differs: bool,
+    pub(crate) edited: bool,
+    pub(crate) was: String,
+    pub(crate) editable: bool,
+    pub(crate) shared_with: Vec<String>,
+}
+
+/// One logical live setting row compared across camera shooting-mode menus.
+pub(crate) struct LiveModeRow {
+    pub(crate) tab: String,
+    pub(crate) group: String,
+    pub(crate) title: String,
+    pub(crate) linked: Vec<Setting>,
+    pub(crate) cells: Vec<LiveModeCell>,
+    pub(crate) arrows: Vec<(bool, bool)>,
+    pub(crate) differs: bool,
+    pub(crate) mode_only: bool,
+    pub(crate) mark: RowMark,
 }
 
 /// Compare's "Open in Edit": where it put Edit (the page, group and setting shown, and the set edited) and the
@@ -120,6 +164,7 @@ pub(crate) struct RowInfo {
     pub(crate) vals: Vec<Option<i64>>,
     pub(crate) stored: Vec<bool>,
     pub(crate) edited: Vec<bool>,
+    pub(crate) col_differs: Vec<bool>,
     /// The row's baseline: the first column that keeps its setting (the first column, but for a setting only the
     /// memories keep with the live settings first, which hold none of it). None where no column keeps it.
     pub(crate) base: Option<usize>,
@@ -132,7 +177,7 @@ pub(crate) struct RowInfo {
 impl RowInfo {
     /// Whether column `i` keeps the setting and holds another value than the row's baseline (`base`).
     pub(crate) fn differs_at(&self, i: usize) -> bool {
-        self.stored[i] && self.base.is_some_and(|b| b != i && self.vals[i] != self.vals[b])
+        self.stored[i] && self.base.is_some_and(|b| b != i) && self.col_differs[i]
     }
 }
 
@@ -146,7 +191,7 @@ pub(crate) type Row = (String, String, Vec<Setting>);
 /// they depend on in the files (`rows_files_key`), and whether they hold the settings only the memories keep
 /// (`lists_memory_settings`), and the shooting mode the open file was saved in (`compare_saved_mode`, which the rows
 /// of a menu bind their records by).
-pub(crate) type RowsKey = (u64, String, Option<String>, BarKey, bool, bool, bool, Vec<i64>, bool, Option<String>);
+pub(crate) type RowsKey = (u64, String, Option<String>, BarKey, (bool, bool), bool, bool, Vec<i64>, bool, Option<String>);
 
 /// How many lists of compare rows are kept: every entry of the Menu in the menu shown, each menu's whole list for its
 /// button's count, and a few the web page asks for.
@@ -160,34 +205,52 @@ impl App {
         self.cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
     }
 
-    /// Swap files A and B, both opened again from this computer (the window's Swap A/B and the page's): only when A
-    /// has no edits left and both can still be read, so A and B never end up the same file. Err says why not.
+    /// Swap files A and B in memory (both edited state, originals, undo/redo history, columns and pending review state):
+    /// works even with unsaved edits on either file, with the sample, or with camera reads. Err when either file is missing.
     pub(crate) fn swap_ab(&mut self) -> Result<(), String> {
-        let Some(b) = self.compare.as_ref().map(|(p, _)| p.clone()) else { return Err("Open file B first.".into()) };
-        let Some(d) = &self.doc else { return Err("No file is open.".into()) };
-        if d.unsaved() > 0 {
-            return Err("Save or revert the edits first: swapping opens both files again.".into());
+        if self.doc.is_none() { return Err("Open file A first.".into()); }
+        if self.compare.is_none() { return Err("Open file B first.".into()); }
+        std::mem::swap(&mut self.doc, &mut self.compare);
+        for entry in self.undo.iter_mut().chain(self.redo.iter_mut()) {
+            if let Some(other) = entry.src.other() { entry.src = other; }
         }
-        let a = d.path.clone();
-        if d.source == Source::Sample || self.load(&a).is_err() {
-            return Err("File A is not a file on this computer (the built-in sample, or a file moved or deleted since), so it cannot become file B.".into());
+        for c in &mut self.cols {
+            if let Some(other) = c.src.other() { c.src = other; }
         }
-        if let Err(e) = self.load(&b) {
-            return Err(format!("File B cannot be read again: {e}"));
+        if let Some((ref mut src, _, _)) = self.last_edit {
+            if let Some(other) = src.other() { *src = other; }
         }
-        self.open(b);
-        self.open_compare(a);
+        if let Some(u) = &mut self.untick_pending {
+            if let Some(other) = u.src.other() { u.src = other; }
+        }
+        for s in [&mut self.review_src, &mut self.sent_src, &mut self.unchecked_src] {
+            if let Some(other) = s.other() { *s = other; }
+        }
+        self.history_cache.borrow_mut().clear();
+        self.rows_cache.borrow_mut().clear();
+        *self.records_cache.borrow_mut() = None;
+        if let Some(d) = &self.doc {
+            let n = d.edited.sections.len();
+            self.target = self.target.min(n.saturating_sub(1));
+        }
+        self.remember_session();
+        self.status = format!("Swapped A ({}) and B ({})", self.file_name_of(Src::A), self.file_name_of(Src::B));
         Ok(())
     }
 
-    /// Why file `c` cannot be compared with file A, as file B or as the base (`what` names it): Compare reads it with
-    /// file A's definition, record by record, and copies its values into A, so it must be from the same camera model,
-    /// where another model's names mean nothing. One of another firmware of that model is compared, with a line saying
-    /// what that means (`firmware_note`). What it is and why, in plain words; None when it may be compared, or no file
-    /// A is open.
+    /// Why file `c` cannot be compared with file A (or B, if only B is open), as file B or as the base (`what` names
+    /// it): Compare reads it with the open definition, record by record, and transfers values between files of the
+    /// same camera model. One of another firmware of that model is compared, with a line saying what that means
+    /// (`firmware_note`). What it is and why, in plain words; None when it may be compared, or no file is open.
     pub(crate) fn compare_refusal(&self, c: &CamSet, what: &str) -> Option<String> {
-        let a = &self.doc.as_ref()?.edited;
-        (c.model() != a.model()).then(|| format!("Not compared: {what} is from a {} (firmware {}) and file A from a {}. The editor compares files of one camera model only: it reads both with file A's camera definition, and another model keeps other settings in the same places.", c.model(), c.firmware(), a.model()))
+        let (other, other_name) = if let Some(d) = &self.doc {
+            (&d.edited, "file A")
+        } else if let Some(d) = &self.compare {
+            (&d.edited, "file B")
+        } else {
+            return None;
+        };
+        (c.model() != other.model()).then(|| format!("Not compared: {what} is from a {} (firmware {}) and {other_name} from a {}. The editor compares files of one camera model only: it reads both with file A's camera definition, and another model keeps other settings in the same places.", c.model(), c.firmware(), other.model()))
     }
 
     /// The line Compare shows, window and page, while file B or the base is from the same camera as file A but keeps
@@ -207,15 +270,16 @@ impl App {
                 format!("{name} keeps its settings in other places than file A, though both say firmware {}.", a.firmware())
             });
         }
-        (!who.is_empty()).then(|| format!("{} A firmware update can move settings: the editor reads both files the way file A's firmware keeps them, so a setting the other firmware keeps elsewhere can show a wrong value here, and only the settings that sit where the editor expects them in both files are copied into A.", who.join(" ")))
+        (!who.is_empty()).then(|| format!("{} A firmware update can move settings: the editor reads both files the way file A's firmware keeps them, so a setting the other firmware keeps elsewhere can show a wrong value here, and only the settings that sit where the editor expects them in both files are copied across.", who.join(" ")))
     }
 
     /// After file A changed (another file opened or read, the sample, a recovery): file B and the base close where they
     /// are of another model (`compare_refusal`), and the status says why; one of another firmware stays, and the status
     /// says what that means (`firmware_note`), as Compare's line does.
     pub(crate) fn close_unlike_compare(&mut self) {
-        if let Some(why) = self.compare.as_ref().and_then(|(_, c)| self.compare_refusal(c, "file B")) {
+        if let Some(why) = self.compare.as_ref().and_then(|d| self.compare_refusal(&d.edited, "file B")) {
             self.compare = None;
+            self.drop_history_for(Src::B);
             self.status = format!("{} {why}", self.status).trim_start().to_string();
         }
         if let Some(why) = self.base.as_ref().and_then(|(_, c)| self.compare_refusal(c, "the base file")) {
@@ -228,31 +292,128 @@ impl App {
         self.prune_cols();
     }
 
+    /// Run `f` with `src` mapped to `self.doc` and `self.undo_src = src`. Do not call `remember_session` or
+    /// `close_unlike_compare` inside `f`, since A and B are swapped for its duration.
+    pub(crate) fn with_active_src<R>(&mut self, src: Src, f: impl FnOnce(&mut Self) -> R) -> R {
+        if src != Src::B {
+            let prev = std::mem::replace(&mut self.undo_src, src);
+            let out = f(self);
+            self.undo_src = prev;
+            return out;
+        }
+        std::mem::swap(&mut self.doc, &mut self.compare);
+        let prev = std::mem::replace(&mut self.undo_src, Src::B);
+        let out = f(self);
+        self.undo_src = prev;
+        std::mem::swap(&mut self.doc, &mut self.compare);
+        out
+    }
+
+    pub(crate) fn doc_for(&self, src: Src) -> Option<&Doc> {
+        match src {
+            Src::A => self.doc.as_ref(),
+            Src::B => self.compare.as_ref(),
+            Src::Base => None,
+        }
+    }
+
+    pub(crate) fn doc_for_mut(&mut self, src: Src) -> Option<&mut Doc> {
+        match src {
+            Src::A => self.doc.as_mut(),
+            Src::B => self.compare.as_mut(),
+            Src::Base => None,
+        }
+    }
+
+    pub(crate) fn primary_doc(&self) -> Option<&Doc> {
+        self.doc.as_ref().or(self.compare.as_ref())
+    }
+
+    pub(crate) fn doc_editable(&self, d: &Doc) -> bool {
+        d.edited.checksums_ok() && (d.unchecked_ok || self.layout_checked(d))
+    }
+
+    pub(crate) fn editable_src(&self, src: Src) -> bool {
+        self.doc_for(src).is_some_and(|d| self.doc_editable(d))
+    }
+
+    pub(crate) fn n_sections_for(&self, src: Src) -> usize {
+        self.set_for(src).map_or(1, |c| c.sections.len().max(1))
+    }
+
+    pub(crate) fn shape_ok_for_src(&self, s: &Setting, section: usize, src: Src) -> bool {
+        self.set_for(src).is_some_and(|c| shape_ok_for(c, section, s))
+    }
+
+    pub(crate) fn unsaved_for(&self, src: Src) -> usize {
+        self.doc_for(src).map_or(0, Doc::unsaved)
+    }
+
+    pub(crate) fn total_unsaved(&self) -> usize {
+        self.unsaved_for(Src::A) + self.unsaved_for(Src::B)
+    }
+
+    pub(crate) fn drop_history_for(&mut self, src: Src) {
+        self.undo.retain(|e| e.src != src);
+        self.redo.retain(|e| e.src != src);
+        if self.last_edit.as_ref().is_some_and(|(s, _, _)| *s == src) {
+            self.last_edit = None;
+        }
+        self.history_cache.borrow_mut().clear();
+    }
+
     pub(crate) fn open_compare(&mut self, path: PathBuf) {
-        match self.load(&path) {
-            Ok(c) => {
+        self.guard(Replace::OpenB(path));
+    }
+
+    pub(crate) fn open_compare_now(&mut self, path: PathBuf) -> Result<(), String> {
+        self.open_compare_with_source(path, Source::Disk)
+    }
+
+    pub(crate) fn open_compare_with_source(&mut self, path: PathBuf, source: Source) -> Result<(), String> {
+        let read = std::fs::read(&path).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, false).map(|o| (b, o)).map_err(LoadError::Parse));
+        match read {
+            Ok((bytes, o)) => {
+                Self::keep_original(&path, &bytes);
+                let c = o.set;
                 if let Some(why) = self.compare_refusal(&c, "file B") {
-                    self.status = why;
-                    return;
+                    self.status = why.clone();
+                    return Err(why);
+                }
+                if self.doc.is_none() && self.schema.model.is_empty() {
+                    self.adopt(o.def);
                 }
                 self.status = format!("Comparing with {} (saved {})", path.display(), self.stamp_words(&c.timestamp()));
                 self.prefs.remember(&path);
-                self.compare = Some((path, c));
-                // long-form compare: this file against the other, same section, differences only
-                self.cols = vec![Col::a(self.target), Col::b(self.target)];
-                if self.base.is_some() {
-                    self.cols.insert(0, Col::base(self.target));
-                }
+                let mut doc = Doc::for_compare(path, c);
+                doc.source = source;
+                doc.how = o.how;
+                self.drop_history_for(Src::B);
+                self.compare = Some(doc);
+                let n_sec = self.doc.as_ref().or(self.compare.as_ref()).map_or(1, |d| d.edited.sections.len());
+                self.target = self.target.min(n_sec.saturating_sub(1));
+                let mut cols = Vec::new();
+                if self.base.is_some() { cols.push(Col::base(self.target)); }
+                if self.doc.is_some() { cols.push(Col::a(self.target)); }
+                cols.push(Col::b(self.target));
+                self.cols = cols;
                 self.matrix_only_diff = self.prefs.matrix_only_diff;
                 self.mode = Mode::Compare;
+                self.compare_session = CompareSession::FilesAndMemories;
                 self.diff_cursor = None;
                 // another firmware of the same camera: what that means, as Compare's line says it
                 if let Some(note) = self.firmware_note() {
                     self.status = format!("{}. {note}", self.status);
                 }
                 self.remember_session();
+                Ok(())
             }
-            Err(e) => self.status = e,
+            Err(e) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let words = format!("{name}: {}", self.load_words(&path, &e));
+                self.status = words.clone();
+                Err(words)
+            }
         }
     }
 
@@ -270,10 +431,11 @@ impl App {
                 self.cols.retain(|c| c.src != Src::Base);
                 let section = self.cols.first().map(|c| c.section).unwrap_or(self.target);
                 self.cols.insert(0, Col::base(section));
-                if !self.cols.iter().any(|c| c.src == Src::A) { self.cols.push(Col::a(section)); }
+                if self.doc.is_some() && !self.cols.iter().any(|c| c.src == Src::A) { self.cols.push(Col::a(section)); }
                 if self.compare.is_some() && !self.cols.iter().any(|c| c.src == Src::B) { self.cols.push(Col::b(section)); }
                 self.matrix_only_diff = self.prefs.matrix_only_diff;
                 self.mode = Mode::Compare;
+                self.compare_session = CompareSession::FilesAndMemories;
                 self.compare_records = false;
                 self.diff_cursor = None;
                 if let Some(note) = self.firmware_note() {
@@ -296,7 +458,7 @@ impl App {
     pub(crate) fn set_for(&self, src: Src) -> Option<&CamSet> {
         match src {
             Src::A => self.doc.as_ref().map(|d| &d.edited),
-            Src::B => self.compare.as_ref().map(|(_, c)| c),
+            Src::B => self.compare.as_ref().map(|d| &d.edited),
             Src::Base => self.base.as_ref().map(|(_, c)| c),
         }
     }
@@ -304,7 +466,7 @@ impl App {
     pub(crate) fn file_name_of(&self, src: Src) -> String {
         let p = match src {
             Src::A => self.doc.as_ref().map(|d| d.path.clone()),
-            Src::B => self.compare.as_ref().map(|(p, _)| p.clone()),
+            Src::B => self.compare.as_ref().map(|d| d.path.clone()),
             Src::Base => self.base.as_ref().map(|(p, _)| p.clone()),
         };
         p.map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).unwrap_or_default()
@@ -312,8 +474,8 @@ impl App {
 
     /// Drop columns whose file is not open any more.
     pub(crate) fn prune_cols(&mut self) {
-        let (b, base) = (self.compare.is_some(), self.base.is_some());
-        self.cols.retain(|c| match c.src { Src::A => true, Src::B => b, Src::Base => base });
+        let (a, b, base) = (self.doc.is_some(), self.compare.is_some(), self.base.is_some());
+        self.cols.retain(|c| match c.src { Src::A => a, Src::B => b, Src::Base => base });
     }
 
     /// Three-way standing of a row, when a Base, an A and a B column are all shown.
@@ -325,6 +487,17 @@ impl App {
 
     pub(crate) fn three_way(&self, cols: (Col, Col, Col), s: &Setting) -> Three {
         let (base, a, b) = cols;
+        if let Some((n, d, _)) = self.combined_fraction(s) {
+            let val = |c: Col| (self.col_value(c, &n), self.col_value(c, &d));
+            let (vb, va, vbb) = (val(base), val(a), val(b));
+            return match (va == vb, vbb == vb, va == vbb) {
+                (true, true, _) => Three::Same,
+                (false, true, _) => Three::AOnly,
+                (true, false, _) => Three::BOnly,
+                (false, false, true) => Three::Both,
+                (false, false, false) => Three::Conflict,
+            };
+        }
         let (vb, va, vbb) = (self.col_value(base, s), self.col_value(a, s), self.col_value(b, s));
         match (va == vb, vbb == vb, va == vbb) {
             (true, true, _) => Three::Same,
@@ -351,7 +524,7 @@ impl App {
     /// says where it is), in the window and the web page alike: which file was saved under which, and why their
     /// values may differ for that alone. None when they agree, or when fewer than two files say.
     pub(crate) fn video_systems_note(&self) -> Option<String> {
-        let said: Vec<(Src, u8, String)> = [Src::A, Src::B, Src::Base].into_iter()
+        let said: Vec<(Src, u8, String)> = [Src::Base, Src::A, Src::B].into_iter()
             .filter_map(|src| { let c = self.set_for(src)?; Some((src, c.video_system()?.0, video_words(c)?)) })
             .collect();
         if said.iter().all(|(_, v, _)| *v == said[0].1) {
@@ -377,18 +550,12 @@ impl App {
     }
 
     /// The arrows a row gets between two adjacent compare columns, as (into the left column, into the
-    /// right one): only a column of file A takes a value, only while the file may be edited, and only
+    /// right one): only an editable column (A or B, whose file allows editing) takes a value, and only
     /// where both columns store the setting and hold different values.
     pub(crate) fn arrows_between(&self, left: Col, right: Col, s: &Setting) -> (bool, bool) {
-        if !self.editable() {
-            return (false, false);
-        }
-        // a column takes no value of a setting that is view only in its set outside Expert mode (`locked_why`), nor of
-        // one of My Menu's places, which its page changes (`place_why`), nor of a fraction's part whose other part the
-        // two columns do not both keep (`copy_row`)
         let place = self.compare_why(s).is_some();
         let half = self.fraction_of(s).is_some_and(|(n, d, _)| [n, d].iter().any(|p| self.col_value(left, p).is_none() || self.col_value(right, p).is_none()));
-        let takes = |c: Col| c.editable() && !self.locked(s, c.section) && !place && !half;
+        let takes = |c: Col| c.editable() && self.editable_src(c.src) && !self.locked(s, c.section) && !place && !half;
         match (self.col_value(left, s), self.col_value(right, s)) {
             (Some(l), Some(r)) if l != r => (takes(left), takes(right)),
             _ => (false, false),
@@ -409,46 +576,68 @@ impl App {
         self.set_for(c.src)?.sections.get(c.section)?.get(s.id)?.text()
     }
 
-    /// What an edited value of file A was when the file was opened, in words (a text as it was), for the cell's hover.
+    /// What an edited value of file A or file B was when that file was opened, in words (a text as it was), for the cell's hover.
     pub(crate) fn col_was(&self, c: Col, s: &Setting) -> String {
-        let Some(doc) = &self.doc else { return String::new() };
+        let Some(doc) = self.doc_for(c.src) else { return String::new() };
+        if let Some((n, d, _)) = self.combined_fraction(s) {
+            return Self::format_fraction(doc.original_value(c.section, n.slot()), doc.original_value(c.section, d.slot()));
+        }
         match &s.text {
             Some(_) => doc.original.sections.get(c.section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
             None => Self::describe(s, doc.original_value(c.section, s.slot())),
         }
     }
 
+    /// Numeric range offered for editing `s`: the setting's own `range`, or when `Expert mode + Allow raw edits` is on
+    /// and it is a mapped scalar with fewer than two named options, its record's integer bounds (`Setting::raw_bounds`).
+    pub(crate) fn edit_range(&self, s: &Setting) -> Option<(i64, i64)> {
+        s.range.or_else(|| (s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits).then(|| s.raw_bounds()).flatten())
+    }
+
     /// Whether a compare cell takes a value in place (Compare's picker, `compare_picker`, and the page's): a column of
-    /// file A that keeps the setting, in a file open for editing, every record of the row in the shape it was mapped
-    /// in, and a value that can change (a text, a number with a range, or two named values or more), as the detail
-    /// panel allows it. File B and the base never do.
+    /// file A or file B that keeps the setting, in a file open for editing, every record of the row in the shape it was mapped
+    /// in, and a value that can change (a text, a number with a range, or two named values or more). Base is read-only.
     pub(crate) fn cell_editable(&self, c: Col, linked: &[Setting]) -> bool {
         let Some(s) = linked.first() else { return false };
-        if !c.editable() || !self.editable() || !kept_in(s, c.section) || c.section >= self.n_sections() || !linked.iter().all(|l| self.shape_ok_in(l, c.section)) {
+        if !c.editable() || !self.editable_src(c.src) || !kept_in(s, c.section) || c.section >= self.n_sections_for(c.src) || !linked.iter().all(|l| self.shape_ok_for_src(l, c.section, c.src)) {
             return false;
         }
-        // view only in that set outside Expert mode (a copy, or a setting no menu writes: `locked_why`), or one of My
-        // Menu's places, which its page changes (`place_why`)
-        if self.locked(s, c.section) || self.compare_why(s).is_some() {
+        if self.locked(s, c.section) || self.compare_why(s).is_some() || self.fraction_of(s).is_some() {
             return false;
         }
-        let Some(doc) = &self.doc else { return false };
+        let Some(doc) = self.doc_for(c.src) else { return false };
         if s.text.is_some() {
             return doc.edited.sections.get(c.section).and_then(|sec| sec.get(s.id)).is_some();
         }
-        s.scalar && doc.value(c.section, s.slot()).is_some() && (s.range.is_some() || s.values.len() >= 2)
+        s.scalar && doc.value(c.section, s.slot()).is_some() && (self.edit_range(s).is_some() || s.values.len() >= 2)
     }
 
-    /// Where a value can be copied: the columns of file A the compare shows, in the order shown,
-    /// that store the setting and that the file holds, never the cell it comes from, nor a set where the setting is view
-    /// only outside Expert mode (`locked_why`).
+    /// Where a value can be copied: the editable columns (of A or B) that the compare shows, in the order shown,
+    /// that allow editing, store the setting, and hold it, never the cell it comes from, nor a set where the setting
+    /// is view only outside Expert mode (`locked_why`).
     pub(crate) fn copy_targets(&self, from: Col, s: &Setting) -> Vec<Col> {
         if self.compare_why(s).is_some() {
             return Vec::new();
         }
         self.cols.iter().copied()
-            .filter(|c| c.editable() && *c != from && kept_in(s, c.section) && c.section < self.n_sections() && !self.locked(s, c.section))
+            .filter(|c| c.editable() && *c != from && self.editable_src(c.src) && kept_in(s, c.section) && c.section < self.n_sections_for(c.src) && !self.locked(s, c.section))
             .collect()
+    }
+
+    /// Format a shutter-speed numerator/denominator record pair for photographers (`1/250`, `2"`, `—`).
+    pub(crate) fn format_fraction(n: Option<i64>, d: Option<i64>) -> String {
+        match (n, d) {
+            (Some(0), Some(0)) => "—".into(),
+            (Some(n), Some(d)) if d > 1 => format!("{n}/{d}"),
+            (Some(n), Some(1)) => format!("{n}\""),
+            _ => "—".into(),
+        }
+    }
+
+    /// Outside Expert mode, return a fraction tile's numerator, denominator, and tile caption so both halves appear
+    /// as one combined photographer-friendly row. In Expert mode, keep both raw records separate.
+    pub(crate) fn combined_fraction(&self, s: &Setting) -> Option<(Setting, Setting, String)> {
+        (!self.expert_hidden_settings()).then(|| self.fraction_of(s)).flatten()
     }
 
     /// The two parts of the fraction tile `s` is one of (`TileKind::Fraction`: its `numerator_key` and `denominator_key`,
@@ -484,20 +673,25 @@ impl App {
         *self.copy_shown.borrow_mut() = Some(rows.into_iter().flat_map(|r| r.2.iter().map(|s| self.def_of(s).key.clone())).collect());
     }
 
-    /// A three-way merge over the rows Compare shows (`rows`), the window's buttons and the page's alike: each row whose
-    /// standing among `cols` (base, A, B: `three_way`) is `want` takes column `take`'s values into A (`copy_row`, a
-    /// fraction's two parts together: `copying_over`), each place of a family kept as the rows leave it
-    /// (`pin_families`). The actions, and how many rows.
+    #[cfg(test)]
     pub(crate) fn merge_rows(&self, rows: &[Row], cols: (Col, Col, Col), want: Three, take: Col) -> (Vec<Action>, usize) {
+        self.merge_rows_into(rows, cols, want, take, cols.1)
+    }
+
+    /// Three-way merge into `dest` (`cols.1` for A, `cols.2` for B).
+    pub(crate) fn merge_rows_into(&self, rows: &[Row], cols: (Col, Col, Col), want: Three, take: Col, dest: Col) -> (Vec<Action>, usize) {
+        if !dest.editable() || !self.editable_src(dest.src) {
+            return (Vec::new(), 0);
+        }
         self.copying_over(rows);
         let (mut actions, mut n) = (Vec::new(), 0);
         for (_, _, linked) in rows {
             if self.three_way(cols, &linked[0]) == want {
                 n += 1;
-                actions.extend(self.copy_row(linked, take, cols.1));
+                actions.extend(self.copy_row(linked, take, dest));
             }
         }
-        self.pin_families(None, cols.1.section, &mut actions);
+        self.pin_families_for(None, dest, &mut actions);
         (actions, n)
     }
 
@@ -512,28 +706,37 @@ impl App {
     /// value there. None for any other setting, and in Expert mode.
     pub(crate) fn expert_why(&self, s: &Setting) -> Option<String> {
         let d = self.def_of(s);
-        if self.prefs.expert || !Self::expert_only(d) {
+        if self.expert_unlock_edits() || !Self::expert_only(d) {
             return None;
         }
         Some(match self.fraction_of(d) {
-            Some((n, den, caption)) => format!("{} and {}, the two parts of {caption}, are Expert mode's own records: Edit's Main page shows {caption} and changes it nowhere, so outside Expert mode Compare copies neither. Expert mode (⚙ Settings > Editing & Compare) copies the two together.", n.name, den.name),
+            Some((_, _, caption)) => format!("{caption} is shown here for reference and cannot be changed outside Expert mode. Turn on Expert mode (⚙ Settings > Editing & Compare) to copy it between columns."),
             None => "This is Expert mode's own record: outside Expert mode it is shown, not changed. Expert mode (⚙ Settings > Editing & Compare) changes it.".to_string(),
         })
     }
 
-    /// A compare cell's Revert in file A's set `section`, the window's: its words and its actions. Outside Expert mode a
-    /// place of My Menu is never reverted alone (an item could then stand in two places): all of My Menu's places go
-    /// back as the file was opened, in one step, a My Menu the camera itself wrote, and the words say so
-    /// (`mymenu_revert_all`); any other row, its records.
+    #[cfg(test)]
     pub(crate) fn cell_revert(&self, linked: &[Setting], section: usize) -> (String, Vec<Action>) {
+        self.cell_revert_for(linked, Col::a(section))
+    }
+
+    pub(crate) fn cell_revert_for(&self, linked: &[Setting], col: Col) -> (String, Vec<Action>) {
+        let wrap = |acts: Vec<Action>| -> Vec<Action> {
+            if col.src == Src::B {
+                acts.into_iter().map(|a| Action::For(Src::B, Box::new(a))).collect()
+            } else {
+                acts
+            }
+        };
         if linked.first().is_some_and(|s| self.place_why(s).is_some()) {
-            return self.mymenu_revert_all();
+            let (words, acts) = self.mymenu_revert_all();
+            return (words, wrap(acts));
         }
         // a fraction's part: both parts back, in either mode (`revert_actions`), and the words say so
         if let Some((n, d, caption)) = linked.first().and_then(|s| self.fraction_of(s)) {
-            return (format!("Revert {caption} ({} and {} together, as the file was opened)", n.name, d.name), self.revert_actions(linked, section));
+            return (format!("Revert {caption} ({} and {} together, as the file was opened)", n.name, d.name), wrap(self.revert_actions(linked, col.section)));
         }
-        ("Revert".into(), self.revert_actions(linked, section))
+        ("Revert".into(), wrap(self.revert_actions(linked, col.section)))
     }
 
     /// The Revert of a row of records in set `section`, the window's and the page's: each record of the row as the file
@@ -552,7 +755,7 @@ impl App {
     /// its items (`mymenu_set`: an item once, the pages packed, what the camera takes). None for any other setting, and
     /// in Expert mode, which changes it here as before.
     pub(crate) fn place_why(&self, s: &Setting) -> Option<String> {
-        (!self.prefs.expert && self.is_mymenu_place(self.def_of(s))).then(|| format!("{} Open in Edit opens this place there.", self.places_rule()))
+        (!self.expert_unlock_edits() && self.is_mymenu_place(self.def_of(s))).then(|| format!("{} Open in Edit opens this place there.", self.places_rule()))
     }
 
     /// My Menu's places as its page shows them, page by page and place by place, those the search `q` (lower case,
@@ -572,9 +775,9 @@ impl App {
         q.is_empty() || s.name.to_lowercase().contains(q) || self.place_codes_at(s).into_iter().filter_map(|c| s.label_for(c)).any(|l| l.to_lowercase().contains(q))
     }
 
-    /// The items the open files hold at place `s` of My Menu (file A as edited, file B, the base), in that order.
+    /// The items the open files hold at place `s` of My Menu (file A as edited, file B as edited, the base), in that order.
     fn place_codes_at(&self, s: &Setting) -> Vec<i64> {
-        let files = [self.doc.as_ref().map(|d| &d.edited), self.compare.as_ref().map(|(_, c)| c), self.base.as_ref().map(|(_, c)| c)];
+        let files = [self.doc.as_ref().map(|d| &d.edited), self.compare.as_ref().map(|d| &d.edited), self.base.as_ref().map(|(_, c)| c)];
         files.into_iter().flatten().filter_map(|c| c.sections.first()?.get(s.id)?.get(s.index)).collect()
     }
 
@@ -605,6 +808,8 @@ impl App {
     /// setting and the copies in step with it along, as its row says (`copy_note`); a copy of several rows at once keeps
     /// each row's own value (`pin_families`).
     pub(crate) fn copy_row(&self, linked: &[Setting], from: Col, to: Col) -> Vec<Action> {
+        if !to.editable() { return Vec::new(); }
+        let wrap = |a: Action| if to.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
         // a fraction tile's part (`fraction_of`) goes with its other part, from the same column, in this same step, or not
         // at all: where one of the two is not kept in both columns, is view only there, has another shape, or is not
         // among the rows a copy over rows shows (`copying_over`), neither is written, and the row is counted as left
@@ -619,7 +824,7 @@ impl App {
                 }
                 let src = self.set_for(from.src);
                 let whole = held.iter().all(|(a, b)| a.is_some() && b.is_some())
-                    && parts.iter().all(|p| !self.locked(p, to.section) && self.shape_ok_in(p, to.section) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
+                    && parts.iter().all(|p| !self.locked(p, to.section) && self.shape_ok_for_src(p, to.section, to.src) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
                 let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| parts.iter().all(|p| keys.contains(&p.key)));
                 if !whole || !shown {
                     let mut left = self.copy_skipped.get();
@@ -633,16 +838,12 @@ impl App {
             }
         };
         let pairs: Vec<(&Setting, i64, i64)> = linked.iter().filter_map(|l| Some((l, self.col_value(from, l)?, self.col_value(to, l)?))).collect();
-        // every place this row leaves at the other column's value (`rows_set`): one holding it already, and one set to
-        // it below; not one left alone (view only, another video system's, another shape)
         let covered = |places: &mut dyn Iterator<Item = Slot>| self.rows_set.borrow_mut().extend(places.map(|slot| (to.section, slot)));
         if pairs.iter().all(|(_, v, cur)| v == cur) {
             covered(&mut pairs.iter().map(|(l, _, _)| l.slot()));
             return Vec::new();
         }
         let mut left = self.copy_skipped.get();
-        // one of My Menu's places, outside Expert mode: its page changes it, never a copy (`place_why`); one of Expert
-        // mode's own records outside it (`expert_why`), changed nowhere outside Expert mode; each counted, and said
         if linked.iter().any(|l| self.place_why(l).is_some()) {
             left.places += 1;
             self.copy_skipped.set(left);
@@ -654,13 +855,13 @@ impl App {
             return Vec::new();
         }
         let src = self.set_for(from.src);
-        let shaped = pairs.iter().all(|(l, _, _)| src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_in(l, to.section));
+        let shaped = pairs.iter().all(|(l, _, _)| src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_for_src(l, to.section, to.src));
         if !shaped {
             left.shape += 1;
             self.copy_skipped.set(left);
             return Vec::new();
         }
-        let sys = self.system_in(to.section);
+        let sys = self.system_in_src(to.src, to.section);
         let (mut locked, mut other) = (false, false);
         let mut out = Vec::new();
         covered(&mut pairs.iter().filter(|(_, v, cur)| v == cur).map(|(l, _, _)| l.slot()));
@@ -670,7 +871,7 @@ impl App {
             } else if l.other_system(v, sys.as_deref()).is_some() {
                 other = true;
             } else {
-                out.push(Action::Set(to.section, l.slot(), v));
+                out.push(wrap(Action::Set(to.section, l.slot(), v)));
                 covered(&mut std::iter::once(l.slot()));
             }
         }
@@ -756,7 +957,7 @@ impl App {
         }
         let menu = menu.filter(|m| self.menu_named(m).is_some());
         let n = self.schema.settings.iter()
-            .filter(|s| s.area == "set" && (self.prefs.expert || !Self::expert_only(s)) && Self::matches_query(s, &q))
+            .filter(|s| s.area == "set" && (self.expert_hidden_settings() || !Self::expert_only(s)) && Self::matches_query(s, &q))
             .filter(|s| menu.is_none_or(|m| self.menus_of(s).iter().any(|x| x == m) || self.menus_of(s).is_empty()))
             .count();
         (n > 0).then(|| {
@@ -769,7 +970,7 @@ impl App {
     /// them (`matrix_rows_for`: the Memories page and a recall compare the sets' own rows).
     fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>) -> std::rc::Rc<Vec<Row>> {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
-        let key: RowsKey = (self.schema_gen, Self::query(q), menu.map(str::to_string), entry.clone(), self.prefs.expert, self.camera_layout(), tiles, self.rows_files_key(q), mem.is_some(), self.compare_saved_mode());
+        let key: RowsKey = (self.schema_gen, Self::query(q), menu.map(str::to_string), entry.clone(), (self.expert_mode_copies(), self.expert_hidden_settings()), self.camera_layout(), tiles, self.rows_files_key(q), mem.is_some(), self.compare_saved_mode());
         if let Some((_, rows)) = self.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
@@ -795,6 +996,7 @@ impl App {
             (None, BarKey::MyMenu) => named(self.schema.camera.text.my_menu_name().to_string()),
             (None, BarKey::Main) => self.entry_rows_in(None, &BarKey::Main, &key.1, mem),
         };
+        let rows = self.collapse_fraction_rows(rows);
         let rows = std::rc::Rc::new(rows);
         let mut cache = self.rows_cache.borrow_mut();
         if cache.len() >= ROWS_KEPT { cache.remove(0); }
@@ -844,7 +1046,7 @@ impl App {
     /// 2026-11-24 says instead (`compare_record`): every row shows the file's saved mode's record, whichever menu is
     /// viewed. Expert mode lists each record as a row of its own and binds nothing, so its rows are left as they are.
     fn rebind_rows(&self, rows: Vec<Row>, menu: &str) -> Vec<Row> {
-        if self.prefs.expert {
+        if self.expert_mode_copies() {
             return rows;
         }
         rows.into_iter().map(|(t, g, linked)| (t, g, linked.into_iter().map(|s| self.compare_record(&s, menu).unwrap_or(s)).collect())).collect()
@@ -856,7 +1058,7 @@ impl App {
     /// camera keeps no copies of (its record is the same in every mode: no choice of copy to label), without a
     /// camera's menu, and in Expert mode, where the rows bind no copy at all.
     pub(crate) fn compare_mode_label(&self, s: &Setting, menu: Option<&str>) -> Option<String> {
-        if menu.is_none() || self.prefs.expert {
+        if menu.is_none() || self.expert_mode_copies() {
             return None;
         }
         let d = self.main_of(s).unwrap_or_else(|| self.def_of(s));
@@ -869,10 +1071,41 @@ impl App {
         })
     }
 
+    /// Outside Expert mode, collapse the two halves of each fraction tile (`fraction_of`) into a single combined
+    /// row (`[numerator, denominator]`) so Shutter Speed appears as one photographer-friendly row instead of raw halves.
+    fn collapse_fraction_rows(&self, rows: Vec<Row>) -> Vec<Row> {
+        if self.expert_hidden_settings() {
+            return rows;
+        }
+        let mut seen: std::collections::HashSet<String> = Default::default();
+        let mut out = Vec::with_capacity(rows.len());
+        for (tab, group, linked) in rows {
+            if let Some((n, d, _)) = linked.first().and_then(|s| self.fraction_of(s)) {
+                if !seen.insert(n.key.clone()) {
+                    continue;
+                }
+                let place = |part: Setting| match linked[0].shown_in.as_deref() {
+                    Some(m) => {
+                        let p = part.place_in(m);
+                        self.compare_record(&p, m).unwrap_or(p)
+                    }
+                    None => part,
+                };
+                out.push((tab, group, vec![place(n), place(d)]));
+            } else {
+                out.push((tab, group, linked));
+            }
+        }
+        out
+    }
+
     /// A Compare row's title, the window's and the page's: its setting's (`setting_title`), and under Main the tile's
     /// label first where that title does not begin with it ("Slot 1: File Format (Slot 1)"; "Shutter speed: numerator"
     /// already does), so a row says what it is part of.
     pub(crate) fn compare_title(&self, row: &Row) -> String {
+        if let Some((_, _, caption)) = self.combined_fraction(&row.2[0]) {
+            return caption;
+        }
         let title = self.setting_title(&row.2[0]);
         if row.0 == self.schema.camera.text.main_title() && !title.to_lowercase().starts_with(&row.1.to_lowercase()) {
             format!("{}: {title}", row.1)
@@ -886,6 +1119,10 @@ impl App {
     pub(crate) fn row_differs(&self, cols: &[Col], s: &Setting) -> bool {
         // the row's baseline is the first column that keeps the setting (`RowInfo::base`)
         let Some(at) = cols.iter().position(|c| kept_in(s, c.section)) else { return false };
+        if let Some((n, d, _)) = self.combined_fraction(s) {
+            let b = (self.col_value(cols[at], &n), self.col_value(cols[at], &d));
+            return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && (self.col_value(*c, &n), self.col_value(*c, &d)) != b);
+        }
         let b = self.col_value(cols[at], s);
         cols[at + 1..].iter().any(|c| kept_in(s, c.section) && self.col_value(*c, s) != b)
     }
@@ -941,7 +1178,7 @@ impl App {
         let tab_idx = |t: &str| tab_idx.get(t).copied().unwrap_or(99);
         // My Menu's places in Expert mode or out of it, as its page shows them, which a search finds as `place_rows` does;
         // the settings only the memories keep with a memory column (`mem`)
-        let shown = |s: &&Setting| (s.area == "global" || (mem && s.area == "set")) && (self.prefs.expert || !Self::expert_only(s) || self.is_mymenu_place(s));
+        let shown = |s: &&Setting| (s.area == "global" || (mem && s.area == "set")) && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s));
         let mut list: Vec<&Setting> = self.schema.settings.iter().filter(shown)
             .filter(|s| q.is_empty() || if self.is_mymenu_place(s) { self.place_found(s, q) } else { Self::matches_query(s, q) })
             .filter(|s| tab.is_none_or(|t| s.tab == t))
@@ -1026,18 +1263,611 @@ impl App {
     pub(crate) fn row_info(&self, cols: &[Col], three: Option<(Col, Col, Col)>, s: &Setting) -> RowInfo {
         let vals: Vec<Option<i64>> = cols.iter().map(|c| self.col_value(*c, s)).collect();
         let stored: Vec<bool> = cols.iter().map(|c| kept_in(s, c.section)).collect();
-        let edited: Vec<bool> = cols.iter().zip(&vals).zip(&stored)
-            .map(|((c, v), st)| *st && c.editable() && self.doc.as_ref().is_some_and(|d| d.original_value(c.section, s.slot()) != *v))
-            .collect();
-        // the first column that keeps the setting is the row's baseline: the live settings hold none of a memory's own
         let base = stored.iter().position(|s| *s);
-        let differs = base.is_some_and(|b| (b + 1..cols.len()).any(|i| stored[i] && vals[i] != vals[b]));
+        let (edited, col_differs) = if let Some((n, d, _)) = self.combined_fraction(s) {
+            let pvals: Vec<Option<(Option<i64>, Option<i64>)>> = cols.iter().zip(&stored)
+                .map(|(c, st)| st.then(|| (self.col_value(*c, &n), self.col_value(*c, &d))))
+                .collect();
+            let edited: Vec<bool> = cols.iter().zip(&pvals).zip(&stored)
+                .map(|((c, pv), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|doc| {
+                    doc.original_value(c.section, n.slot()) != pv.and_then(|p| p.0)
+                        || doc.original_value(c.section, d.slot()) != pv.and_then(|p| p.1)
+                }))
+                .collect();
+            let col_differs: Vec<bool> = (0..cols.len())
+                .map(|i| base.is_some_and(|b| b != i && stored[i] && pvals[i] != pvals[b]))
+                .collect();
+            (edited, col_differs)
+        } else {
+            let edited: Vec<bool> = cols.iter().zip(&vals).zip(&stored)
+                .map(|((c, v), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| d.original_value(c.section, s.slot()) != *v))
+                .collect();
+            let col_differs: Vec<bool> = (0..cols.len())
+                .map(|i| base.is_some_and(|b| b != i && stored[i] && vals[i] != vals[b]))
+                .collect();
+            (edited, col_differs)
+        };
+        // the first column that keeps the setting is the row's baseline: the live settings hold none of a memory's own
+        let differs = base.is_some_and(|b| (b + 1..cols.len()).any(|i| col_differs[i]));
         let class = three.map(|tc| self.three_way(tc, s));
         let mark = if edited.iter().any(|e| *e) { RowMark::Edited }
             else if class == Some(Three::Conflict) { RowMark::Conflict }
             else if differs { RowMark::Differs }
             else { RowMark::Same };
-        RowInfo { vals, stored, edited, base, differs, class, mark }
+        RowInfo { vals, stored, edited, col_differs, base, differs, class, mark }
+    }
+
+    // --- Live Modes compare session (side-by-side across camera menus in one file) ---
+
+    /// Whether the loaded camera definition defines at least two shooting-mode menus.
+    pub(crate) fn has_live_modes(&self) -> bool {
+        self.menus().len() >= 2
+    }
+
+    /// Active compare session, falling back to Files & Memories when fewer than two menus exist or Record map is open.
+    pub(crate) fn effective_compare_session(&self) -> CompareSession {
+        if self.compare_session == CompareSession::LiveModes && self.has_live_modes() && !self.compare_records {
+            CompareSession::LiveModes
+        } else {
+            CompareSession::FilesAndMemories
+        }
+    }
+
+    /// Which file (`Src::A` or `Src::B`) Live Modes inspects, falling back to whichever is open.
+    pub(crate) fn effective_live_mode_src(&self) -> Src {
+        if self.set_for(self.live_mode_src).is_some() {
+            self.live_mode_src
+        } else if self.doc.is_some() {
+            Src::A
+        } else {
+            Src::B
+        }
+    }
+
+    /// Visible camera-menu columns for Live Modes (baseline first; defaults to all menus in definition order).
+    pub(crate) fn active_live_modes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for name in &self.live_mode_cols {
+            if self.menu_named(name).is_some() && !out.contains(name) {
+                out.push(name.clone());
+            }
+        }
+        if out.is_empty() {
+            out = self.menus().iter().map(|m| m.name.clone()).collect();
+        }
+        out
+    }
+
+    /// Dynamic tab label built strictly from `self.menus()`.
+    pub(crate) fn live_modes_tab_label(&self) -> String {
+        let joined = self.menus().iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(" | ");
+        format!("Shooting Modes ({joined})")
+    }
+
+    /// Saved shooting mode string in `section` of file `src`, read via `camera.live_mode` / `camera.mode_sets`.
+    pub(crate) fn set_mode_in(&self, src: Src, section: usize) -> Option<String> {
+        self.set_for(src).and_then(|c| self.modes().of(c, section))
+    }
+
+    /// Memory sections (`1..`) belonging to camera menu `menu` in file `src`, in section order.
+    pub(crate) fn menu_memory_sections(&self, src: Src, menu: &str) -> Vec<usize> {
+        let Some(m) = self.menu_named(menu) else { return Vec::new() };
+        (1..self.n_sections_for(src))
+            .filter(|&s| self.schema.camera.memory_mode(s).is_some_and(|x| m.modes.iter().any(|y| y == x)))
+            .collect()
+    }
+
+    /// Selectable set options inside Shooting Modes (`None` = Live current settings, `Some(k)` = k-th memory per mode).
+    pub(crate) fn mode_set_options(&self, src: Src) -> Vec<(Option<usize>, String)> {
+        let mut out = vec![(None, "Live".to_string())];
+        let menus: Vec<Vec<usize>> = self.menus().iter().map(|m| self.menu_memory_sections(src, &m.name)).collect();
+        let max_k = menus.iter().map(Vec::len).max().unwrap_or(0);
+        let dial = self.dial_sets();
+        for k in 0..max_k {
+            let secs_at_k: Vec<usize> = menus.iter().filter_map(|v| v.get(k).copied()).collect();
+            if secs_at_k.len() < 2 {
+                continue;
+            }
+            let label = secs_at_k.iter().copied()
+                .find(|s| dial.contains(s))
+                .map(|s| self.schema.camera.target_name(s))
+                .unwrap_or_else(|| format!("Memory {}", k + 1));
+            out.push((Some(k), label));
+        }
+        out
+    }
+
+    /// Section index (`0` for Live, or memory section) for menu `menu` given `slot` in file `src`.
+    pub(crate) fn mode_section_for(&self, src: Src, menu: &str, slot: Option<usize>) -> Option<usize> {
+        match slot {
+            None => Some(0),
+            Some(k) => self.menu_memory_sections(src, menu).get(k).copied(),
+        }
+    }
+
+    /// Resolve which record in `section` holds menu `menu`'s setting `s` inside file `src`.
+    pub(crate) fn mode_record_in<'a>(&'a self, src: Src, section: usize, s: &'a Setting, menu: &str) -> &'a Setting {
+        let bind = match self.set_mode_in(src, section) {
+            Some(m) => Bind::Set(Some(m)),
+            None => Bind::Menu,
+        };
+        self.row_record(s, menu, &bind)
+    }
+
+    /// Resolve which live record in section 0 holds menu `menu`'s setting `s` inside file `src`.
+    #[cfg(test)]
+    pub(crate) fn live_mode_record<'a>(&'a self, src: Src, s: &'a Setting, menu: &str) -> &'a Setting {
+        self.mode_record_in(src, 0, s, menu)
+    }
+
+    /// Collect main-tile canonical setting keys for `BarKey::Main` in Shooting Modes across active menus.
+    fn live_mode_tile_keys(&self, mode_cols: &[String]) -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        let Some(sets) = self.schema.camera.main_tiles.as_ref() else { return out };
+        for (idx, set) in sets.0.iter().enumerate() {
+            let wanted = set.name.is_empty()
+                || mode_cols.iter().any(|m| self.menu_tile_set(m) == Some(idx));
+            if !wanted {
+                continue;
+            }
+            for tile in &set.tiles {
+                for k in tile.keys.iter().chain(&tile.memory_keys).chain(&tile.numerator_key).chain(&tile.denominator_key) {
+                    if let Some(i) = self.index_of_key(k) {
+                        let s = &self.schema.settings[i];
+                        out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Deduplicated union of logical settings for Shooting Modes (`slot = None` Live; `Some(k)` memory sets),
+    /// filtered by `entry`, `q`, and visible `mode_cols`.
+    pub(crate) fn live_mode_union_rows(&self, entry: &BarKey, q: &str, mode_cols: &[String], slot: Option<usize>) -> Vec<Row> {
+        let q = Self::query(q);
+        let in_set = slot.is_some();
+        let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i)).collect();
+        let tab_idx = |t: &str| tab_idx.get(t).copied().unwrap_or(99);
+        let shown = |s: &&Setting| {
+            (if in_set { s.in_sets } else { s.area == "global" })
+                && self.main_of(s).is_none()
+                && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s))
+        };
+        let rank = self.camera_layout().then(|| self.menu_rank());
+        let at = |s: &Setting| rank.as_ref().and_then(|r| r.get(&s.key).copied()).unwrap_or(s.order);
+
+        let mut list: Vec<&Setting> = self.schema.settings.iter().filter(shown).collect();
+        list.sort_by_key(|s| (tab_idx(&s.tab), at(s)));
+
+        let mut by_name: std::collections::HashMap<&str, Vec<&Setting>> = Default::default();
+        for s in &list {
+            by_name.entry(s.name.as_str()).or_default().push(*s);
+        }
+        let mut seen: std::collections::HashSet<&str> = Default::default();
+        let mut rows: Vec<Row> = Vec::new();
+        for s in list {
+            if seen.contains(s.key.as_str()) {
+                continue;
+            }
+            let mut linked: Vec<Setting> = vec![s.clone()];
+            seen.insert(s.key.as_str());
+            for o in by_name.get(s.name.as_str()).into_iter().flatten() {
+                if !seen.contains(o.key.as_str()) && self.same_row(s, o) {
+                    seen.insert(o.key.as_str());
+                    linked.push((*o).clone());
+                }
+            }
+            rows.push((s.tab.clone(), s.group.clone(), linked));
+        }
+
+        // Include tile records (e.g. Shutter Speed fraction parts) not already present in the base list.
+        let held: std::collections::HashSet<String> = rows.iter().flat_map(|r| r.2.iter().map(|s| s.key.clone())).collect();
+        for s in self.tile_records("") {
+            let keep = if in_set { s.in_sets } else { s.area == "global" };
+            if !keep || self.main_of(&s).is_some() || held.contains(&s.key) {
+                continue;
+            }
+            let at_i = rows.iter().rposition(|r| r.0 == s.tab && r.1 == s.group)
+                .or_else(|| rows.iter().rposition(|r| r.0 == s.tab))
+                .map_or(rows.len(), |i| i + 1);
+            rows.insert(at_i, (s.tab.clone(), s.group.clone(), vec![s]));
+        }
+        let rows = self.collapse_fraction_rows(rows);
+
+        let my_menu_name = self.schema.camera.text.my_menu_name().to_string();
+        let tile_keys = matches!(entry, BarKey::Main).then(|| self.live_mode_tile_keys(mode_cols));
+        let matches_search = |s: &Setting| -> bool {
+            if q.is_empty() {
+                return true;
+            }
+            if self.is_mymenu_place(s) {
+                return self.place_found(s, &q);
+            }
+            if Self::matches_query(s, &q) {
+                return true;
+            }
+            if mode_cols.iter().any(|m| Self::matches_query(&s.place_in(m), &q)) {
+                return true;
+            }
+            s.copies.iter().filter_map(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i])
+                .any(|c| Self::matches_query(c, &q))
+        };
+
+        let mut filtered: Vec<Row> = Vec::new();
+        for (_, _, mut linked) in rows {
+            let lead = &linked[0];
+            let rm = self.menus_of(lead);
+            let matching_menu = mode_cols.iter().find(|m| rm.is_empty() || rm.iter().any(|x| x == *m)).cloned();
+            let Some(m) = matching_menu else { continue };
+            if !linked.iter().any(&matches_search) {
+                continue;
+            }
+            let (canon_tab, canon_group) = if self.is_mymenu_place(lead) {
+                (my_menu_name.clone(), self.place_page(lead))
+            } else {
+                let placed = lead.place_in(&m);
+                (self.entry_here(&placed), self.group_here(&placed))
+            };
+            let in_entry = match entry {
+                BarKey::All => true,
+                BarKey::Main => tile_keys.as_ref().is_some_and(|tk| linked.iter().any(|p| tk.contains(&p.key))),
+                BarKey::MyMenu => self.is_mymenu_place(lead) || canon_tab == my_menu_name,
+                BarKey::Tab(t) => canon_tab == *t,
+            };
+            if !in_entry {
+                continue;
+            }
+            for item in &mut linked {
+                if item.shown_in.is_none() {
+                    *item = item.place_in(&m);
+                }
+            }
+            let out_tab = if matches!(entry, BarKey::Main) {
+                self.schema.camera.text.main_title().to_string()
+            } else {
+                canon_tab
+            };
+            filtered.push((out_tab, canon_group, linked));
+        }
+
+        let mut first: std::collections::HashMap<(String, String), usize> = Default::default();
+        for (i, r) in filtered.iter().enumerate() {
+            first.entry((r.0.clone(), r.1.clone())).or_insert(i);
+        }
+        let mut keyed: Vec<((usize, usize), Row)> = filtered.into_iter()
+            .map(|r| ((tab_idx(&r.0), first[&(r.0.clone(), r.1.clone())]), r))
+            .collect();
+        keyed.sort_by_key(|(k, _)| *k);
+        keyed.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// Evaluate one logical row across all active Shooting Modes columns in file `src` for `slot` (`None` = Live).
+    pub(crate) fn eval_live_mode_row(&self, src: Src, mode_cols: &[String], row: &Row, slot: Option<usize>, raw: bool) -> LiveModeRow {
+        let s = &row.2[0];
+        let rm = self.menus_of(s);
+        let frac = self.combined_fraction(s);
+        let file_editable = src != Src::Base && self.editable_src(src);
+
+        let mut cells: Vec<LiveModeCell> = Vec::with_capacity(mode_cols.len());
+        let mut frac_vals: Vec<Option<(Option<i64>, Option<i64>)>> = Vec::with_capacity(mode_cols.len());
+        let mut frac_recs: Vec<Option<(Setting, Setting)>> = Vec::with_capacity(mode_cols.len());
+
+        for m in mode_cols {
+            let sec_opt = self.mode_section_for(src, m, slot);
+            let sec = sec_opt.unwrap_or(0);
+            let col = Col { src, section: sec };
+            let rec = self.mode_record_in(src, sec, s, m).clone();
+            let cell_linked: Vec<Setting> = row.2.iter().map(|p| self.mode_record_in(src, sec, p, m).clone()).collect();
+            let listed_here = rm.is_empty() || rm.iter().any(|x| x == m);
+            let present = sec_opt.is_some() && listed_here && kept_in(&rec, sec);
+            if !present {
+                frac_vals.push(None);
+                frac_recs.push(None);
+                cells.push(LiveModeCell {
+                    present: false,
+                    section: sec,
+                    record: rec,
+                    linked: cell_linked,
+                    val: None,
+                    text: "—".into(),
+                    differs: false,
+                    edited: false,
+                    was: String::new(),
+                    editable: false,
+                    shared_with: Vec::new(),
+                });
+                continue;
+            }
+            let val = self.col_value(col, &rec);
+            let (text, edited, was, fpair, frec) = if let Some((ref n, ref d, _)) = frac {
+                let nr = self.mode_record_in(src, sec, n, m).clone();
+                let dr = self.mode_record_in(src, sec, d, m).clone();
+                let nv = self.col_value(col, &nr);
+                let dv = self.col_value(col, &dr);
+                let txt = Self::format_fraction(nv, dv);
+                let doc = self.doc_for(src);
+                let orig_n = doc.and_then(|d0| d0.original_value(sec, nr.slot()));
+                let orig_d = doc.and_then(|d0| d0.original_value(sec, dr.slot()));
+                let ed = file_editable && (orig_n != nv || orig_d != dv);
+                let was_str = if ed { Self::format_fraction(orig_n, orig_d) } else { String::new() };
+                (txt, ed, was_str, Some((nv, dv)), Some((nr, dr)))
+            } else {
+                let mut txt = if rec.text.is_some() {
+                    self.col_text(col, &rec).unwrap_or_default()
+                } else {
+                    Self::describe(&rec, val)
+                };
+                if raw && rec.text.is_none() {
+                    if let Some(v) = val {
+                        txt = format!("{txt}  [{v}]");
+                    }
+                }
+                let doc = self.doc_for(src);
+                let ed = file_editable && doc.is_some_and(|d0| {
+                    if rec.text.is_some() {
+                        d0.original.sections.get(sec).and_then(|s0| s0.get(rec.id)).and_then(|r| r.text()).unwrap_or_default() != txt
+                    } else {
+                        d0.original_value(sec, rec.slot()) != val
+                    }
+                });
+                let was_str = if ed { self.col_was(col, &rec) } else { String::new() };
+                (txt, ed, was_str, None, None)
+            };
+            let editable = self.cell_editable(col, &cell_linked);
+            frac_vals.push(fpair);
+            frac_recs.push(frec);
+            cells.push(LiveModeCell {
+                present: true,
+                section: sec,
+                record: rec,
+                linked: cell_linked,
+                val,
+                text,
+                differs: false,
+                edited,
+                was,
+                editable,
+                shared_with: Vec::new(),
+            });
+        }
+
+        // Note which other visible modes bind to the exact same section + record key.
+        for i in 0..cells.len() {
+            if !cells[i].present {
+                continue;
+            }
+            cells[i].shared_with = (0..cells.len())
+                .filter(|&j| j != i && cells[j].present && cells[j].section == cells[i].section && cells[j].record.key == cells[i].record.key)
+                .map(|j| mode_cols[j].clone())
+                .collect();
+        }
+
+        let base = cells.iter().position(|c| c.present);
+        if let Some(b) = base {
+            for i in 0..cells.len() {
+                if i == b || !cells[i].present {
+                    continue;
+                }
+                cells[i].differs = if frac.is_some() {
+                    frac_vals[i] != frac_vals[b]
+                } else if cells[i].record.text.is_some() {
+                    cells[i].text != cells[b].text
+                } else {
+                    cells[i].val != cells[b].val
+                };
+            }
+        }
+
+        let differs = cells.iter().any(|c| c.differs);
+        let mode_only = cells.iter().any(|c| c.present) && cells.iter().any(|c| !c.present);
+        let edited = cells.iter().any(|c| c.edited);
+        let mark = if edited { RowMark::Edited } else if differs { RowMark::Differs } else { RowMark::Same };
+
+        let mut arrows = Vec::with_capacity(mode_cols.len().saturating_sub(1));
+        for i in 1..mode_cols.len() {
+            let (l, r) = (&cells[i - 1], &cells[i]);
+            if !l.present || !r.present || (l.section == r.section && l.record.key == r.record.key) {
+                arrows.push((false, false));
+                continue;
+            }
+            let diff_pair = if frac.is_some() {
+                frac_vals[i - 1] != frac_vals[i]
+            } else if l.record.text.is_some() {
+                l.text != r.text
+            } else {
+                l.val != r.val
+            };
+            if !diff_pair || !file_editable {
+                arrows.push((false, false));
+                continue;
+            }
+            let can_take = |src_c: &LiveModeCell, dst_c: &LiveModeCell, dst_frac: Option<&(Setting, Setting)>, src_frac: Option<&(Setting, Setting)>| -> bool {
+                let sc = Col { src, section: src_c.section };
+                let dc = Col { src, section: dst_c.section };
+                if self.locked(&dst_c.record, dst_c.section) || self.compare_why(&dst_c.record).is_some() {
+                    return false;
+                }
+                if let (Some((dn, dd)), Some((sn, sd))) = (dst_frac, src_frac) {
+                    !self.locked(dn, dst_c.section) && !self.locked(dd, dst_c.section)
+                        && self.col_value(sc, sn).is_some() && self.col_value(sc, sd).is_some()
+                        && self.col_value(dc, dn).is_some() && self.col_value(dc, dd).is_some()
+                        && self.shape_ok_for_src(sn, src_c.section, src) && self.shape_ok_for_src(sd, src_c.section, src)
+                        && self.shape_ok_for_src(dn, dst_c.section, src) && self.shape_ok_for_src(dd, dst_c.section, src)
+                } else {
+                    dst_c.linked.iter().all(|p| !self.locked(p, dst_c.section) && self.shape_ok_for_src(p, dst_c.section, src))
+                }
+            };
+            let into_l = can_take(r, l, frac_recs[i - 1].as_ref(), frac_recs[i].as_ref())
+                && r.linked.iter().all(|p| self.shape_ok_for_src(p, r.section, src));
+            let into_r = can_take(l, r, frac_recs[i].as_ref(), frac_recs[i - 1].as_ref())
+                && l.linked.iter().all(|p| self.shape_ok_for_src(p, l.section, src));
+            arrows.push((into_l, into_r));
+        }
+
+        LiveModeRow {
+            tab: row.0.clone(),
+            group: row.1.clone(),
+            title: self.compare_title(row),
+            linked: row.2.clone(),
+            cells,
+            arrows,
+            differs,
+            mode_only,
+            mark,
+        }
+    }
+
+    /// Actions copying a row's setting (including fractions or twin records) from `from_mode` into `to_mode`
+    /// within `slot` (`None` = Live section 0; `Some(k)` = memory set) of file `src`.
+    pub(crate) fn copy_live_mode_row(&self, src: Src, linked: &[Setting], from_mode: &str, to_mode: &str, slot: Option<usize>) -> Vec<Action> {
+        if src == Src::Base || !self.editable_src(src) || from_mode == to_mode || linked.is_empty() {
+            return Vec::new();
+        }
+        let (Some(from_sec), Some(to_sec)) = (self.mode_section_for(src, from_mode, slot), self.mode_section_for(src, to_mode, slot)) else {
+            return Vec::new();
+        };
+        let from_col = Col { src, section: from_sec };
+        let to_col = Col { src, section: to_sec };
+        let lead = &linked[0];
+        let rm = self.menus_of(lead);
+        if !rm.is_empty() && (!rm.iter().any(|m| m == from_mode) || !rm.iter().any(|m| m == to_mode)) {
+            return Vec::new();
+        }
+        let wrap = |a: Action| if src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
+
+        // Handle combined fraction tiles atomically across numerator and denominator.
+        let mut with_other: Vec<Setting>;
+        let parts: &[Setting] = match self.fraction_of(lead).filter(|_| self.compare_why(lead).is_none()) {
+            None => linked,
+            Some((num, den, _)) => {
+                let frac_parts = [num, den];
+                let pairs: Vec<(Setting, Setting)> = frac_parts.iter()
+                    .map(|p| (self.mode_record_in(src, from_sec, p, from_mode).clone(), self.mode_record_in(src, to_sec, p, to_mode).clone()))
+                    .collect();
+                if pairs.iter().all(|(s_r, d_r)| (from_sec == to_sec && s_r.key == d_r.key) || self.col_value(from_col, s_r) == self.col_value(to_col, d_r)) {
+                    return Vec::new();
+                }
+                let whole = pairs.iter().all(|(s_r, d_r)| {
+                    self.col_value(from_col, s_r).is_some()
+                        && self.col_value(to_col, d_r).is_some()
+                        && !self.locked(d_r, to_sec)
+                        && self.shape_ok_for_src(s_r, from_sec, src)
+                        && self.shape_ok_for_src(d_r, to_sec, src)
+                });
+                let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| frac_parts.iter().all(|p| keys.contains(&p.key)));
+                if !whole || !shown {
+                    let mut left = self.copy_skipped.get();
+                    left.fraction += 1;
+                    self.copy_skipped.set(left);
+                    return Vec::new();
+                }
+                with_other = linked.to_vec();
+                with_other.extend(frac_parts.into_iter().filter(|p| !linked.iter().any(|l| l.key == p.key)));
+                &with_other
+            }
+        };
+
+        let mut actions = Vec::new();
+        let mut left = self.copy_skipped.get();
+        let sys = self.system_in_src(src, to_sec);
+        let (mut locked_hit, mut other_hit) = (false, false);
+
+        for part in parts {
+            let s_rec = self.mode_record_in(src, from_sec, part, from_mode);
+            let d_rec = self.mode_record_in(src, to_sec, part, to_mode);
+            if from_sec == to_sec && s_rec.key == d_rec.key {
+                continue;
+            }
+            if !kept_in(s_rec, from_sec) || !kept_in(d_rec, to_sec) {
+                continue;
+            }
+            if self.place_why(d_rec).is_some() {
+                left.places += 1;
+                continue;
+            }
+            if self.expert_why(d_rec).is_some() {
+                left.expert += 1;
+                continue;
+            }
+            if !self.shape_ok_for_src(s_rec, from_sec, src) || !self.shape_ok_for_src(d_rec, to_sec, src) {
+                left.shape += 1;
+                continue;
+            }
+            if d_rec.text.is_some() {
+                let Some(st) = self.col_text(from_col, s_rec) else { continue };
+                if self.col_text(to_col, d_rec).as_deref() == Some(st.as_str()) {
+                    continue;
+                }
+                if self.locked(d_rec, to_sec) {
+                    locked_hit = true;
+                } else {
+                    actions.push(wrap(Action::SetText(to_sec, d_rec.id, st)));
+                    self.rows_set.borrow_mut().push((to_sec, d_rec.slot()));
+                }
+                continue;
+            }
+            let (Some(sv), Some(dv)) = (self.col_value(from_col, s_rec), self.col_value(to_col, d_rec)) else { continue };
+            if sv == dv {
+                self.rows_set.borrow_mut().push((to_sec, d_rec.slot()));
+                continue;
+            }
+            if self.locked(d_rec, to_sec) {
+                locked_hit = true;
+            } else if d_rec.other_system(sv, sys.as_deref()).is_some() {
+                other_hit = true;
+            } else {
+                actions.push(wrap(Action::Set(to_sec, d_rec.slot(), sv)));
+                self.rows_set.borrow_mut().push((to_sec, d_rec.slot()));
+            }
+        }
+        left.locked += usize::from(locked_hit);
+        left.other_system += usize::from(other_hit);
+        self.copy_skipped.set(left);
+        actions
+    }
+
+    /// Sidebar category entries (`All settings`, `Main`, `My Menu`, tabs) for Shooting Modes with counts & diff badges.
+    pub(crate) fn live_mode_bar(&self, src: Src, mode_cols: &[String], q: &str, slot: Option<usize>) -> Vec<BarEntry> {
+        let off = self.schema.camera.text.off_menu_name();
+        let all_union = self.live_mode_union_rows(&BarKey::All, q, mode_cols, slot);
+        let diff_keys: std::collections::HashSet<String> = all_union.iter()
+            .filter(|r| self.eval_live_mode_row(src, mode_cols, r, slot, false).differs)
+            .map(|r| r.2[0].key.clone())
+            .collect();
+
+        let mut keys = vec![BarKey::All];
+        if self.schema.camera.main_tiles.as_ref().is_some_and(|t| !t.0.is_empty()) {
+            keys.push(BarKey::Main);
+        }
+        if self.has_mymenu_page() {
+            keys.push(BarKey::MyMenu);
+        }
+        for t in self.menu_tabs() {
+            if all_union.iter().any(|r| r.0 == t) {
+                keys.push(BarKey::Tab(t));
+            }
+        }
+
+        keys.into_iter().map(|key| {
+            let sub = if matches!(key, BarKey::All) {
+                all_union.clone()
+            } else {
+                self.live_mode_union_rows(&key, q, mode_cols, slot)
+            };
+            let count = sub.len();
+            let badge = sub.iter().filter(|r| diff_keys.contains(&r.2[0].key)).count();
+            let (label, color, hover) = match &key {
+                BarKey::All => (ALL_SETTINGS.to_string(), None, None),
+                BarKey::Main => (self.schema.camera.text.main_title().to_string(), None, None),
+                BarKey::MyMenu => {
+                    let name = self.schema.camera.text.my_menu_name();
+                    (name.to_string(), Some(tab_color(&self.schema.camera, name)), None)
+                }
+                BarKey::Tab(t) => (t.clone(), Some(tab_color(&self.schema.camera, t)), (t == off).then(|| Self::off_menu_hover().to_string())),
+            };
+            BarEntry { key, label, color, hover, count: Some(count), badge }
+        }).collect()
     }
 }
 
@@ -1059,7 +1889,7 @@ pub(crate) mod copy_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = |name: &str, c: &CamSet| { let p = dir.join(name); std::fs::write(&p, c.to_bytes()).unwrap(); p };
         let (model, firmware) = (file("MODEL.DAT", &other_model()), file("OLD.DAT", &other_firmware()));
-        let note = |name: &str| format!("{name} is from firmware 2.00 of this camera, file A from firmware 4.00. A firmware update can move settings: the editor reads both files the way file A's firmware keeps them, so a setting the other firmware keeps elsewhere can show a wrong value here, and only the settings that sit where the editor expects them in both files are copied into A.");
+        let note = |name: &str| format!("{name} is from firmware 2.00 of this camera, file A from firmware 4.00. A firmware update can move settings: the editor reads both files the way file A's firmware keeps them, so a setting the other firmware keeps elsewhere can show a wrong value here, and only the settings that sit where the editor expects them in both files are copied across.");
         let state = |app: &mut App| -> serde_json::Value { serde_json::from_slice(&crate::web::tests::answer(app, "state", serde_json::json!({})).body).unwrap() };
         // what the window's Compare bar draws (its second frame)
         let drawn = |app: &mut App| -> Vec<String> {
@@ -1100,7 +1930,7 @@ pub(crate) mod copy_tests {
         assert!(!drawn(&mut app).iter().any(|t| t.contains("A firmware update can move settings")));
         // a file A of another firmware opened while B is open: B stays, with the line, and the status says it
         app.open(firmware);
-        assert_eq!(app.compare.as_ref().map(|(p, _)| p.clone()), Some(same.clone()));
+        assert_eq!(app.compare.as_ref().map(|d| d.path.clone()), Some(same.clone()));
         let back = "File B is from firmware 4.00 of this camera, file A from firmware 2.00.";
         assert!(app.firmware_note().is_some_and(|n| n.starts_with(back)) && app.status.contains(back), "{}", app.status);
         // a file A of another model: B closes, and the status says why
@@ -1115,7 +1945,15 @@ pub(crate) mod copy_tests {
     fn copy_between_live_and_memories() {
         // a file this layout's bodies wrote, from private/ when it is there (its header naming the definition's model,
         // firmware and layout), else the built-in sample
-        let sample = crate::test_support::private_files(|c, def| c.checksums_ok() && def.camera.knows(c) && def.layout(&c.layout_signature()).is_some())
+        let sample = crate::test_support::private_files(|c, def| {
+            c.checksums_ok() && def.camera.knows(c) && def.layout(&c.layout_signature()).is_some()
+                && def.camera.dial().first().is_some_and(|&m| def.settings.iter().any(|s| {
+                    s.in_sets && s.scalar && s.area == "global" && !App::expert_only(s)
+                        && c.sections.first().and_then(|sec| sec.get(s.id)).and_then(|r| r.get(s.index))
+                            .zip(c.sections.get(m).and_then(|sec| sec.get(s.id)).and_then(|r| r.get(s.index)))
+                            .is_some_and(|(l, r)| l != r)
+                }))
+        })
             .into_iter().next()
             .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions").join("ILCE-1M2_fw4.00.DAT"));
         let mut app = App::new(vec![], Prefs::default());
@@ -1186,7 +2024,7 @@ pub(crate) mod copy_tests {
         let (b1, b2) = (pick(&one.2[0], a1), pick(&two.2[0], a2));
         b.sections[0].get_mut(one.2[0].id).unwrap().put(one.2[0].index, b1).unwrap();
         b.sections[0].get_mut(two.2[0].id).unwrap().put(two.2[0].index, b2).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let acts = app.copy_row(&one.2, Col::b(0), Col::a(0));
         app.apply(acts);
         assert_eq!((app.col_value(Col::a(0), &one.2[0]), app.col_value(Col::a(0), &two.2[0])), (Some(b1), Some(a2)), "the other profile is left as it was");
@@ -1253,7 +2091,7 @@ pub(crate) mod copy_tests {
         for (l, v) in linked.iter().zip(&want) {
             b.sections[0].get_mut(l.id).unwrap().put(l.index, v.unwrap()).unwrap();
         }
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         // the window's arrow (a copy of the row)
         let acts = app.copy_row(&row.2, Col::b(0), Col::a(0));
         app.apply(acts);
@@ -1316,7 +2154,7 @@ pub(crate) mod copy_tests {
         assert_eq!(app.col_name(Col::a(0)), "Live settings");
         assert_eq!(app.col_name(Col::a(1)), "Memory 1");
         let other = app.doc.as_ref().unwrap().edited.clone();
-        app.compare = Some((PathBuf::from("other.DAT"), other.clone()));
+        app.compare = Some(Doc::for_compare(PathBuf::from("other.DAT"), other.clone()));
         assert_eq!(app.col_name(Col::a(0)), "A · Live");
         assert_eq!(app.col_name(Col::a(1)), "A · Memory 1");
         assert_eq!(app.col_name(Col::b(0)), "B · Live");
@@ -1339,18 +2177,18 @@ pub(crate) mod copy_tests {
             .cloned().expect("a live-only setting");
         // file B and the base: copies of the sample, so every value is equal at first
         let same = app.doc.as_ref().unwrap().edited.clone();
-        app.compare = Some((PathBuf::from("other.DAT"), same.clone()));
+        app.compare = Some(Doc::for_compare(PathBuf::from("other.DAT"), same.clone()));
         app.base = Some((PathBuf::from("base.DAT"), same.clone()));
         assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &kept), (false, false));
-        // a made-up value in B's live settings: the arrow points into A only
+        // a made-up value in B's live settings: an arrow points into A and B
         let v = app.col_value(Col::a(0), &kept).unwrap();
         let mut other = same.clone();
         other.sections[0].get_mut(kept.id).unwrap().put(kept.index, v ^ 1).unwrap();
-        app.compare = Some((PathBuf::from("other.DAT"), other));
-        assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &kept), (false, true));
-        assert_eq!(app.arrows_between(Col::a(0), Col::b(0), &kept), (true, false));
-        // B and the base differ too, but neither is ever changed
-        assert_eq!(app.arrows_between(Col::b(0), Col::base(0), &kept), (false, false));
+        app.compare = Some(Doc::for_compare(PathBuf::from("other.DAT"), other));
+        assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &kept), (true, true));
+        assert_eq!(app.arrows_between(Col::a(0), Col::b(0), &kept), (true, true));
+        // B and the base differ too: B is editable, base is read-only
+        assert_eq!(app.arrows_between(Col::b(0), Col::base(0), &kept), (true, false));
         // A's live settings beside its Memory 1: both take a value, unless the memories do not keep the setting
         let m = app.col_value(Col::a(1), &kept).unwrap();
         app.doc.as_mut().unwrap().edited.sections[1].get_mut(kept.id).unwrap().put(kept.index, if m == v { v ^ 1 } else { m }).unwrap();
@@ -1607,7 +2445,7 @@ pub(crate) mod copy_tests {
                 // and on the page; with only the numerator shown, nothing
                 app.apply(vec![Action::Set(m2, den.slot(), 4)]);
                 app.base = Some((PathBuf::from("base.DAT"), file(&[(m1, 2, 1), (m2, 1, 2)])));
-                app.compare = Some((PathBuf::from("B.DAT"), file(&[(m1, 2, 1), (m2, 3, 2)])));
+                app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), file(&[(m1, 2, 1), (m2, 3, 2)])));
                 let cols = (Col::base(m2), a2, Col::b(m2));
                 let all = app.compare_rows(menu, &BarKey::All, "");
                 let (acts, _) = app.merge_rows(&all, cols, Three::BOnly, Col::b(m2));
@@ -1751,7 +2589,7 @@ pub(crate) mod copy_tests {
         assert_eq!(found(&app), 0, "{label}: gone after an undo");
         let mut b = app.doc.as_ref().unwrap().edited.clone();
         b.sections[0].get_mut(place.id).unwrap().put(place.index, code).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         assert_eq!(found(&app), 1, "{label}: the item file B holds there");
         done(&dir, &user);
     }
@@ -1774,7 +2612,7 @@ pub(crate) mod copy_tests {
         let mut b = app.doc.as_ref().unwrap().edited.clone();
         b.sections[m].get_mut(num.id).unwrap().put(num.index, n0 + 1).unwrap();
         b.sections[m].get_mut(den.id).unwrap().put(den.index, d0 + 2).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let theirs = (Some(n0 + 1), Some(d0 + 2));
         app.prefs.expert = true;
         let acts = app.copy_row(std::slice::from_ref(&num), Col::b(m), Col::a(m));
@@ -1809,7 +2647,7 @@ pub(crate) mod copy_tests {
             let doc = app.doc.as_ref().unwrap();
             let line = app.history_lines(step, &doc.edited).iter().find(|l| l.slots.contains(&num.slot())).cloned().unwrap();
             assert!(line.slots.contains(&den.slot()), "expert {expert}: History's line holds both");
-            let acts = line.put_back(&app.undo[step], &doc.edited);
+            let acts = line.put_back(&app.undo[step].snapshot, &doc.edited);
             app.history_revert(acts);
             assert_eq!(speed(&app), opened, "expert {expert}: History's Revert");
             app.undo();
@@ -1903,7 +2741,7 @@ pub(crate) mod copy_tests {
             let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "history", serde_json::json!({})).body).unwrap();
             assert!(j["steps"].as_array().unwrap().iter().any(|s| s["step"] == 0 && s["revert_words"].as_str().is_some_and(|w| w.contains("A later edit changed"))), "expert {expert}: the page");
             let doc = app.doc.as_ref().unwrap();
-            let acts = line.put_back(&app.undo[0], &doc.edited);
+            let acts = line.put_back(&app.undo[0].snapshot, &doc.edited);
             app.history_revert(acts);
             assert_eq!(speed(&app), opened, "expert {expert}: the pair as before that step");
             app.undo();
@@ -1928,7 +2766,7 @@ pub(crate) mod copy_tests {
         let mut b = app.doc.as_ref().unwrap().edited.clone();
         let cur = app.col_value(Col::a(m), &num).unwrap();
         b.sections[m].get_mut(num.id).unwrap().put(num.index, cur + 1).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(m), Col::b(m)], false);
         let why = app.compare_why(&num).expect("a reason outside Expert mode");
         assert!(why.contains(&tile.caption) && why.contains("Expert mode"), "{why}");
@@ -1947,7 +2785,7 @@ pub(crate) mod copy_tests {
             .filter(|k| app.compare_rows(None, k, "").iter().any(|r| r.2.iter().any(|s| s.key == num.key))).collect();
         assert_eq!(under, vec![BarKey::Tab(app.entry_of(&num))]);
         app.prefs.expert = true;
-        assert!(app.compare_why(&num).is_none() && app.arrows_between(Col::b(m), Col::a(m), &num) == (false, true), "Expert mode: an arrow, which takes the two together");
+        assert!(app.compare_why(&num).is_none() && app.arrows_between(Col::b(m), Col::a(m), &num) == (true, true), "Expert mode: bidirectional arrows, taking the two together");
         done(&dir, &user);
     }
 
@@ -1967,7 +2805,7 @@ pub(crate) mod copy_tests {
         let mut b = app.doc.as_ref().unwrap().edited.clone();
         b.sections[0].get_mut(place.id).unwrap().put(place.index, other).unwrap();
         app.base = Some((PathBuf::from("base.DAT"), app.doc.as_ref().unwrap().edited.clone()));
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let why = app.place_why(&place).expect("outside Expert mode, a reason");
         assert!(why.contains("My Menu page"), "{why}");
@@ -2010,7 +2848,7 @@ pub(crate) mod copy_tests {
         assert_eq!(app.item_key.as_deref(), Some(place.key.as_str()));
         // Expert mode: as before
         (app.mode, app.prefs.expert) = (Mode::Compare, true);
-        assert!(app.place_why(&place).is_none() && app.cell_editable(Col::a(0), std::slice::from_ref(&place)) && app.arrows_between(Col::b(0), Col::a(0), &place) == (false, true));
+        assert!(app.place_why(&place).is_none() && app.cell_editable(Col::a(0), std::slice::from_ref(&place)) && app.arrows_between(Col::b(0), Col::a(0), &place) == (true, true));
         let acts = app.copy_row(std::slice::from_ref(&place), Col::b(0), Col::a(0));
         app.apply(acts);
         assert_eq!(app.col_value(Col::a(0), &place), Some(other), "Expert mode copies it");
@@ -2043,7 +2881,7 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        assert_eq!(mem.len(), 57, "the a1 II's settings only the memories keep, outside Expert mode");
+        assert_eq!(mem.len(), 55, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));
         let all_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| keys.contains(&s.key));
@@ -2187,7 +3025,7 @@ pub(crate) mod memory_settings_tests {
         // a merge: B's change to a memory's frame comes into A
         let mut b = app.doc.as_ref().unwrap().edited.clone();
         b.sections[1].get_mut(x.id).unwrap().put(x.index, v1 + 2).unwrap();
-        app.compare = Some((PathBuf::from("B.DAT"), b));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         app.base = Some((PathBuf::from("base.DAT"), app.doc.as_ref().unwrap().edited.clone()));
         let three = (Col::base(1), Col::a(1), Col::b(1));
         app.cols = vec![three.0, three.1, three.2];
@@ -2237,6 +3075,292 @@ pub(crate) mod memory_settings_tests {
         assert!(note(&app, &[Col::a(0)], "").is_none() && note(&app, &[Col::a(0)], "White Balance").is_none(), "no search, or none of them found: no note");
         let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "q": "AF point position", "menu": "Movie" })).body).unwrap();
         assert!(j["memory_note"].as_str().is_some_and(|w| w.contains("kept only in the memories")), "the page, in the Movie menu with a Still memory: {}", j["memory_note"]);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn combined_shutter_raw_bounds_and_base_order() {
+        use crate::test_support::{done, sample_app};
+        let (mut app, dir, user) = sample_app("cmp_combined_raw", None);
+        // 1. Format fraction & combined Shutter Speed outside Expert mode
+        assert_eq!(App::format_fraction(Some(1), Some(250)), "1/250");
+        assert_eq!(App::format_fraction(Some(2), Some(1)), "2\"");
+        assert_eq!(App::format_fraction(Some(0), Some(0)), "—");
+        let tile = app.schema.camera.main_tiles.clone().unwrap().0[0].tiles.iter().find(|t| t.kind == TileKind::Fraction).cloned().unwrap();
+        let find = |app: &App, k: &str| app.schema.settings.iter().find(|s| s.key == k).cloned().unwrap();
+        let (num, den) = (find(&app, tile.numerator_key.as_deref().unwrap()), find(&app, tile.denominator_key.as_deref().unwrap()));
+        let cols = vec![Col::a(0), Col::a(1), Col::a(2)];
+        let main = app.compare_rows_in(Some("Still"), &BarKey::Main, "", &cols);
+        let frac_rows: Vec<&Row> = main.iter().filter(|r| r.2.iter().any(|s| s.key == num.key || s.key == den.key)).collect();
+        assert_eq!(frac_rows.len(), 1, "one combined fraction row outside Expert mode");
+        assert_eq!(app.compare_title(frac_rows[0]), tile.caption);
+        assert_eq!(frac_rows[0].2.len(), 2);
+        app.prefs.expert = true;
+        assert!(app.apply(vec![Action::Set(1, num.slot(), 1), Action::Set(1, den.slot(), 125), Action::Set(2, num.slot(), 1), Action::Set(2, den.slot(), 250)]).is_none());
+        app.prefs.expert = false;
+        assert!(app.row_differs(&cols, &frac_rows[0].2[0]), "denominator difference triggers row_differs");
+        let info = app.row_info(&cols, None, &frac_rows[0].2[0]);
+        assert!(info.differs && info.differs_at(2) && !info.differs_at(1));
+        assert_eq!(app.compare_rows_in(Some("Still"), &BarKey::Main, "", &cols).iter().filter(|r| r.2[0].key == num.key || r.2[0].key == den.key).count(), 1);
+
+        // 2. Exposure 'What decides...' hides expert-only fraction halves outside Expert mode
+        let ex = app.schema.camera.exposure.clone().unwrap();
+        assert!(app.ex_decides(&ex, camset_editor::stops::Side::Shutter).iter().all(|s| !App::expert_only(s)));
+        app.prefs.expert = true;
+        assert!(app.ex_decides(&ex, camset_editor::stops::Side::Shutter).iter().any(App::expert_only));
+
+        // 3. Raw integer bounds editing only when Expert mode + Allow raw edits, never overriding choices or fractions
+        app.prefs.expert = true;
+        app.allow_raw_edits = false;
+        let raw_s = app.schema.settings.iter()
+            .find(|s| s.scalar && s.text.is_none() && s.range.is_none() && s.values.len() < 2 && s.raw_bounds().is_some() && s.area == "global" && app.col_value(Col::a(0), s).is_some() && app.shape_ok_in(s, 0))
+            .cloned().unwrap();
+        assert_eq!(app.edit_range(&raw_s), None);
+        assert!(!app.cell_editable(Col::a(0), std::slice::from_ref(&raw_s)));
+        app.allow_raw_edits = true;
+        assert_eq!(app.edit_range(&raw_s), raw_s.raw_bounds());
+        assert!(app.cell_editable(Col::a(0), std::slice::from_ref(&raw_s)));
+        assert!(!app.cell_editable(Col::a(1), std::slice::from_ref(&num)), "fraction halves remain non-editable");
+        let choice = app.schema.settings.iter().find(|s| s.scalar && s.range.is_none() && s.values.len() >= 2).cloned().unwrap();
+        assert_eq!(app.edit_range(&choice), None, "choices never replaced with raw numeric box");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn editable_b_bidirectional_undo_history_and_swap() {
+        let (mut app, dir, user) = sample_app("cmp_bidir_b", None);
+        let sample = app.doc.as_ref().unwrap().edited.clone();
+        let b_path = dir.join("compare_b.DAT");
+        std::fs::write(&b_path, sample.to_bytes()).unwrap();
+        let base_path = dir.join("compare_base.DAT");
+        std::fs::write(&base_path, sample.to_bytes()).unwrap();
+        app.open_compare_now(b_path.clone()).unwrap();
+        app.open_base(base_path.clone());
+        app.cols = vec![Col::base(0), Col::a(0), Col::b(0)];
+
+        let s = app.schema.settings.iter()
+            .find(|x| x.scalar && x.range.is_none() && x.text.is_none() && x.area == "global" && x.values.len() >= 3
+                && app.shape_ok_in(x, 0) && app.locked_why(x, 0).is_none() && x.copies.is_empty() && x.copy_of.is_none())
+            .cloned().unwrap();
+        let orig = app.col_value(Col::a(0), &s).unwrap();
+        let vals: Vec<i64> = s.offered(false).into_iter().map(|(v, _)| v).filter(|v| *v != orig).collect();
+        let (v_a, v_b) = (vals[0], vals[1]);
+
+        // Edit A and B with interleaved unified Undo/Redo
+        assert!(app.apply(vec![Action::Set(0, s.slot(), v_a)]).is_none());
+        assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), v_b)))]).is_none());
+        assert_eq!(app.col_value(Col::a(0), &s), Some(v_a));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(v_b));
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B), app.total_unsaved()), (1, 1, 2));
+
+        // Both sides are editable, arrows point both ways, Base is read-only
+        assert_eq!(app.arrows_between(Col::base(0), Col::a(0), &s), (false, true));
+        assert_eq!(app.arrows_between(Col::a(0), Col::b(0), &s), (true, true));
+        assert!(!Col::base(0).editable() && Col::a(0).editable() && Col::b(0).editable());
+        assert!(app.cell_editable(Col::b(0), std::slice::from_ref(&s)));
+        assert!(!app.cell_editable(Col::base(0), std::slice::from_ref(&s)));
+
+        // history_lines covers B cleanly
+        let b_edited = app.compare.as_ref().unwrap().edited.clone();
+        assert!(!app.history_lines(1, &b_edited).is_empty());
+
+        // copy_row B <- A and Base immutability (break edit coalescing to test distinct undo steps)
+        app.last_edit = None;
+        let to_base = app.copy_row(std::slice::from_ref(&s), Col::a(0), Col::base(0));
+        assert!(to_base.is_empty());
+        let to_b = app.copy_row(std::slice::from_ref(&s), Col::a(0), Col::b(0));
+        assert!(app.apply(to_b).is_none());
+        assert_eq!(app.col_value(Col::b(0), &s), Some(v_a));
+
+        // Undo brings B back to v_b, then to orig; Redo restores B to v_b
+        app.undo();
+        assert_eq!(app.col_value(Col::b(0), &s), Some(v_b));
+        app.undo();
+        assert_eq!(app.col_value(Col::b(0), &s), Some(orig));
+        app.redo();
+        assert_eq!(app.col_value(Col::b(0), &s), Some(v_b));
+
+        // In-memory swap_ab preserves unsaved edits on both sides
+        app.swap_ab().unwrap();
+        assert_eq!(app.col_value(Col::a(0), &s), Some(v_b));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(v_a));
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 1));
+
+        // Three-way merge into B (AOnly from swapped A = v_b? Make conflict by changing A back)
+        app.swap_ab().unwrap();
+        let rows = vec![("".into(), "".into(), vec![s.clone()])];
+        let (acts, n) = app.merge_rows_into(&rows, (Col::base(0), Col::a(0), Col::b(0)), Three::Conflict, Col::a(0), Col::b(0));
+        assert_eq!(n, 1);
+        assert!(app.apply(acts).is_none());
+        assert_eq!(app.col_value(Col::b(0), &s), Some(v_a));
+
+        // Close A keeps B open in Compare
+        app.close_a_now();
+        assert!(app.doc.is_none() && app.compare.is_some());
+        assert!(app.primary_doc().is_some());
+        app.close_b_now();
+        assert!(app.primary_doc().is_none());
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn memory_summary_cards_skip_dash_items_and_cap_at_five() {
+        let (mut app, dir, user) = sample_app("mem_summary_skip_dash", None);
+        // Set shutter numerator/denominator to 0/0 in Memory 1 so format_fraction produces "—"
+        let tiles = &app.schema.camera.main_tiles.as_ref().unwrap().0[0].tiles;
+        if let Some(frac) = tiles.iter().find(|t| t.kind == TileKind::Fraction) {
+            if let (Some(nk), Some(dk)) = (&frac.numerator_key, &frac.denominator_key) {
+                if let (Some(ns), Some(ds)) = (
+                    app.index_of_key(nk).map(|i| app.schema.settings[i].slot()),
+                    app.index_of_key(dk).map(|i| app.schema.settings[i].slot()),
+                ) {
+                    app.prefs.expert = true;
+                    app.apply(vec![Action::Set(1, ns, 0), Action::Set(1, ds, 0)]);
+                    app.prefs.expert = false;
+                }
+            }
+        }
+        let cards = app.memory_summary_cards(&[1], &[0], Some("Stills"), &[]);
+        assert_eq!(cards.len(), 1);
+        assert!(!cards[0].items.is_empty() && cards[0].items.len() <= 5);
+        assert!(cards[0].items.iter().all(|it| !it.text.trim().is_empty() && it.text.trim() != "—"), "dash/empty items skipped: {:?}", cards[0].items.iter().map(|i| (&i.caption, &i.text)).collect::<Vec<_>>());
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn live_modes_union_resolves_per_mode_copies_and_diffs() {
+        let (mut app, dir, user) = sample_app("live_modes_union", Some(crate::test_support::stub_menus));
+        assert!(app.has_live_modes());
+        assert!(app.live_modes_tab_label().starts_with("Shooting Modes ("));
+        let opts = app.mode_set_options(Src::A);
+        assert_eq!(opts[0], (None, "Live".to_string()));
+        assert!(opts.iter().any(|(o, _)| *o == Some(0)));
+        let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+        assert!(modes.len() >= 2, "expected multiple menus");
+
+        let rows = app.live_mode_union_rows(&BarKey::All, "", &modes, None);
+        assert!(!rows.is_empty());
+
+        // Logical union deduplicates per-mode copies into one row per main setting
+        assert!(rows.iter().all(|r| app.main_of(&r.2[0]).is_none()), "no duplicate copy rows in union");
+
+        // Find a setting that differs or can be made to differ between modes using distinct records
+        let copy_row_idx = rows.iter().position(|r| !r.2[0].copies.is_empty()).expect("setting with mode copies");
+        let copy_row = rows[copy_row_idx].clone();
+        let lead = &copy_row.2[0];
+        let mut distinct_pair = None;
+        for i in 0..modes.len() {
+            for j in (i + 1)..modes.len() {
+                let ra = app.live_mode_record(Src::A, lead, &modes[i]);
+                let rb = app.live_mode_record(Src::A, lead, &modes[j]);
+                if ra.key != rb.key
+                    && !app.locked(ra, 0) && !app.locked(rb, 0)
+                    && app.compare_why(ra).is_none() && app.compare_why(rb).is_none()
+                    && ra.offered(false).len() >= 2 && rb.offered(false).len() >= 2
+                {
+                    distinct_pair = Some((i, j, ra.clone(), rb.clone()));
+                    break;
+                }
+            }
+            if distinct_pair.is_some() { break; }
+        }
+        let (mi, mj, _ra, rb) = distinct_pair.or_else(|| {
+            rows.iter().find_map(|r| {
+                let l = &r.2[0];
+                if l.copies.is_empty() { return None; }
+                for i in 0..modes.len() {
+                    for j in (i + 1)..modes.len() {
+                        let a = app.live_mode_record(Src::A, l, &modes[i]);
+                        let b = app.live_mode_record(Src::A, l, &modes[j]);
+                        if a.key != b.key && !app.locked(b, 0) && b.scalar && b.offered(false).len() >= 2 {
+                            return Some((i, j, a.clone(), b.clone()));
+                        }
+                    }
+                }
+                None
+            })
+        }).expect("setting with editable distinct mode records");
+        let target_row = rows.iter().find(|r| {
+            let l = &r.2[0];
+            app.live_mode_record(Src::A, l, &modes[mi]).key != app.live_mode_record(Src::A, l, &modes[mj]).key
+                && app.live_mode_record(Src::A, l, &modes[mj]).key == rb.key
+        }).unwrap().clone();
+
+        // Force distinct values between modes[mi] and modes[mj] via Expert copy mode toggle so they differ
+        let va = app.col_value(Col::a(0), app.live_mode_record(Src::A, &target_row.2[0], &modes[mi])).unwrap();
+        let vb_other = rb.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va).unwrap();
+        app.prefs.expert = true;
+        assert!(app.apply(vec![Action::Set(0, rb.slot(), vb_other)]).is_none());
+        app.prefs.expert = false;
+
+        let ev = app.eval_live_mode_row(Src::A, &modes, &target_row, None, false);
+        assert!(ev.differs || ev.cells[mj].val == Some(vb_other));
+        assert_eq!(ev.cells[mj].edited, app.col_value(Col::a(0), &rb) != app.doc.as_ref().unwrap().original_value(0, rb.slot()));
+
+        // Two modes sharing the exact same record have no transfer arrow between them
+        if let Some(shared_r) = rows.iter().find(|r| r.2[0].copies.is_empty() && app.menus_of(&r.2[0]).len() >= 2) {
+            let sev = app.eval_live_mode_row(Src::A, &modes, shared_r, None, false);
+            assert!(sev.arrows.iter().all(|&(l, r)| !l && !r), "shared single record never gets copy arrows");
+        }
+
+        // Break edit coalescing so copy forms a distinct undo step from the setup edit above
+        app.last_edit = None;
+        // Copy value from modes[mi] -> modes[mj] and verify undo
+        let copy_acts = app.copy_live_mode_row(Src::A, &target_row.2, &modes[mi], &modes[mj], None);
+        if !copy_acts.is_empty() {
+            assert!(app.apply(copy_acts).is_none());
+            assert_eq!(app.col_value(Col::a(0), &rb), Some(va));
+            app.undo();
+            assert_eq!(app.col_value(Col::a(0), &rb), Some(vb_other));
+        }
+
+        // Mode-exclusive row shows present = false and "—" in non-listing mode
+        if let Some(excl) = rows.iter().find(|r| {
+            let ms = app.menus_of(&r.2[0]);
+            !ms.is_empty() && modes.iter().any(|m| !ms.contains(m))
+        }) {
+            let eev = app.eval_live_mode_row(Src::A, &modes, excl, None, false);
+            assert!(eev.mode_only);
+            assert!(eev.cells.iter().any(|c| !c.present && c.text == "—"));
+        }
+
+        // Memory 1 set (slot = Some(0)) resolves per-mode memory sections and supports eval/copy/undo
+        let slot_rows = app.live_mode_union_rows(&BarKey::All, "", &modes, Some(0));
+        assert!(!slot_rows.is_empty(), "expected rows in Memory 1 shooting-mode compare");
+        let sec_i = app.mode_section_for(Src::A, &modes[mi], Some(0)).unwrap();
+        let sec_j = app.mode_section_for(Src::A, &modes[mj], Some(0)).unwrap();
+        assert_ne!(sec_i, 0);
+        assert_ne!(sec_i, sec_j);
+        if let Some(mr) = slot_rows.iter().find(|r| {
+            let a = app.mode_record_in(Src::A, sec_i, &r.2[0], &modes[mi]);
+            let b = app.mode_record_in(Src::A, sec_j, &r.2[0], &modes[mj]);
+            app.shape_ok_in(a, sec_i) && app.shape_ok_in(b, sec_j)
+                && !app.locked(b, sec_j) && app.compare_why(b).is_none()
+                && a.scalar && b.scalar && b.offered(false).len() >= 2
+                && app.col_value(Col::a(sec_i), a).is_some()
+                && app.col_value(Col::a(sec_j), b).is_some()
+        }) {
+            let ra = app.mode_record_in(Src::A, sec_i, &mr.2[0], &modes[mi]).clone();
+            let rb_m = app.mode_record_in(Src::A, sec_j, &mr.2[0], &modes[mj]).clone();
+            let va_m = app.col_value(Col::a(sec_i), &ra).unwrap();
+            let vb_orig = app.col_value(Col::a(sec_j), &rb_m).unwrap();
+            let vb_diff = rb_m.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va_m).unwrap();
+            if vb_diff != vb_orig {
+                app.last_edit = None;
+                assert!(app.apply(vec![Action::Set(sec_j, rb_m.slot(), vb_diff)]).is_none());
+            }
+            let mev = app.eval_live_mode_row(Src::A, &modes, mr, Some(0), false);
+            assert_eq!(mev.cells[mi].section, sec_i);
+            assert_eq!(mev.cells[mj].section, sec_j);
+            app.last_edit = None;
+            let m_acts = app.copy_live_mode_row(Src::A, &mr.2, &modes[mi], &modes[mj], Some(0));
+            assert!(!m_acts.is_empty());
+            assert!(app.apply(m_acts).is_none());
+            assert_eq!(app.col_value(Col::a(sec_j), &rb_m), Some(va_m));
+            app.undo();
+            assert_eq!(app.col_value(Col::a(sec_j), &rb_m), Some(vb_diff));
+        }
+
         done(&dir, &user);
     }
 }

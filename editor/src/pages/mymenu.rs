@@ -27,7 +27,7 @@ impl App {
     /// A setting's hover in the My Menu page's groups: its name and where it is kept (`where_kept`), and its note in
     /// Expert mode only (`Setting::note_shown`: the mapping team's words).
     pub(crate) fn mymenu_row_hover(&self, s: &Setting) -> String {
-        match s.note_shown(self.prefs.expert) {
+        match s.note_shown(self.expert_tech_details()) {
             note if note.is_empty() => self.where_kept(s),
             note => format!("{}\n{note}", self.where_kept(s)),
         }
@@ -120,7 +120,7 @@ impl App {
     /// whole list (`mymenu_revert_all`, History's My Menu line), never alone, whichever request asks: a page alone put
     /// back can leave an item twice or a gap the camera never wrote.
     pub(crate) fn mymenu_record(&self, si: usize, id: u16) -> bool {
-        !self.prefs.expert && self.schema.settings.iter().any(|s| s.id == id && self.is_mymenu_place(s) && crate::document::edits::kept_in(s, si))
+        !self.expert_unlock_edits() && self.schema.settings.iter().any(|s| s.id == id && self.is_mymenu_place(s) && crate::document::edits::kept_in(s, si))
     }
 
     /// Edits to My Menu, as its Menu entry counts them: the places changed and the settings of its own tab changed, in
@@ -262,7 +262,7 @@ impl App {
                 if *code == mm.empty || !seen.insert(*code) { continue; }
                 let mut on: Vec<&Setting> = carriers.get(code).cloned().unwrap_or_default();
                 if excluded.is_some_and(|x| on.iter().any(|c| c.tab == x)) { continue; }
-                on.retain(|c| self.prefs.expert || !Self::expert_only(c));
+                on.retain(|c| self.expert_hidden_settings() || !Self::expert_only(c));
                 on.sort_by_key(|c| (tab_idx(&c.tab), c.order));
                 out.push(MyMenuItem { code: *code, name: label.clone(), tab: on.first().map(|c| c.tab.clone()) });
             }
