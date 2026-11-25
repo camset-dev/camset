@@ -378,7 +378,14 @@ static bool connectLan(const std::string& ip, const std::string& modelName, std:
             *why = "fingerprint: " + CrErrorString(err);
             return false;
         }
-        const TrustCheck trust = checkTrust(readTrusted(fileText(trustedFile)), fp.text(), {sdkMac, seenMac, neighbourMac(ip), envMac}, ip);
+        Trusted trusted;
+        std::string trustErr;
+        if (!loadTrustedFile(trustedFile, &trusted, &trustErr)) {
+            g_cause = "known_cameras_unreadable";
+            *why = trustedUnreadableText(trustedFile) + " (" + trustErr + ")";
+            return false;
+        }
+        const TrustCheck trust = checkTrust(trusted, fp.text(), {sdkMac, seenMac, neighbourMac(ip), envMac}, ip);
         if (trust.verdict == "changed") {
             g_cause = "camera_changed";
             *why = cameraChangedText(ip, trustedFile);

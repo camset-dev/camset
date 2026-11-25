@@ -4,6 +4,14 @@
 
 use crate::*;
 
+/// Camera connection target (`link`, `ip`, `mac`) a `BeforeWrite` snapshot or job belongs to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WriteTarget {
+    pub(crate) link: String,
+    pub(crate) ip: String,
+    pub(crate) mac: String,
+}
+
 /// A download from or upload to the camera running on another thread.
 pub(crate) struct CameraJob {
     pub(crate) kind: JobKind,
@@ -20,6 +28,8 @@ pub(crate) struct CameraJob {
     /// How long the camera link usually takes with this body (`App::job_timing`: the definition's `link_timing`, its
     /// read as this computer has timed it). A read-back tried again has a restart of 0: the camera restarted long ago.
     pub(crate) timing: LinkTiming,
+    /// Which configured camera link target this job was launched against.
+    pub(crate) target: WriteTarget,
 }
 
 /// How many of the last reads `Prefs::read_times` keeps per link.
@@ -336,7 +346,7 @@ impl CameraJob {
     /// A job whose thread is done, for tests of what `poll_camera_job` makes of its outcome.
     pub(crate) fn finished(kind: JobKind, res: Result<(PathBuf, String), String>, wrote: Option<Wrote>) -> CameraJob {
         let result = std::sync::Arc::new(std::sync::Mutex::new(Some(JobDone { res, wrote, took: None })));
-        CameraJob { kind, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: LinkTiming::default() }
+        CameraJob { kind, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: LinkTiming::default(), target: WriteTarget::default() }
     }
 }
 
@@ -346,12 +356,12 @@ impl CameraJob {
 pub(crate) enum JobKind { Read, BeforeWrite, Send, Verify, Discover }
 
 /// The camera's settings the Write window read before asking (`JobKind::BeforeWrite`): when the read came back, its
-/// file and what it holds. The window lists what the write changes against it, and the write keeps it as the copy
-/// from just before, while it is fresh (`BEFORE_WRITE_FRESH`).
+/// file, what it holds, and the target connection (`link`, `ip`, `mac`) it came from.
 pub(crate) struct BeforeWrite {
     pub(crate) came: std::time::Instant,
     pub(crate) path: PathBuf,
     pub(crate) cam: CamSet,
+    pub(crate) target: WriteTarget,
 }
 
 /// How long the Write window's read of the camera stands for "the camera now": a write after that reads it again.
@@ -494,6 +504,21 @@ pub(crate) fn probe_candidates(exe: &Path) -> Vec<PathBuf> {
 }
 
 impl App {
+    /// Current target identity for invalidating `before_write` when switching connection/address/camera.
+    pub(crate) fn current_write_target(&self) -> WriteTarget {
+        WriteTarget {
+            link: self.prefs.link.trim().to_string(),
+            ip: self.prefs.camera_ip.trim().to_string(),
+            mac: self.prefs.camera_mac.trim().to_string(),
+        }
+    }
+
+    /// The `BeforeWrite` snapshot only if it is fresh and matches the current link/address/camera target.
+    pub(crate) fn fresh_before_write(&self) -> Option<&BeforeWrite> {
+        let bw = self.before_write.as_ref()?;
+        (bw.came.elapsed() < BEFORE_WRITE_FRESH && bw.target == self.current_write_target()).then_some(bw)
+    }
+
     /// The probe executable: from the preferences, else next to the program or in the kit tree.
     pub(crate) fn probe_path(&self) -> Option<PathBuf> {
         // tests never run the camera link program they might find next to the build: only one a test names
@@ -606,6 +631,7 @@ impl App {
         let ip = if network || kind == JobKind::Discover { self.prefs.camera_ip.trim().to_string() } else { String::new() };
         // the chosen camera's MAC: the helper picks that camera's own login by it, even when its search misses the camera
         let mac = if network && kind != JobKind::Discover { norm_mac(&self.prefs.camera_mac) } else { String::new() };
+        let job_target = self.current_write_target();
         // a write checks the camera's copy and the file with the container block the file was read with
         let format = self.sent.as_ref().map(|(_, c)| c.format().clone());
         let model = if ip.is_empty() { String::new() } else { self.prefs.camera_model() };
@@ -713,7 +739,7 @@ impl App {
         });
         self.status = what;
         let as_b = kind == JobKind::Read && std::mem::take(&mut self.read_as_b);
-        self.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing });
+        self.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing, target: job_target });
     }
 
     /// "Try again" on a camera report: the job again; a read before a write opens the Write window again; the

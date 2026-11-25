@@ -206,7 +206,7 @@ impl App {
     /// (`IssueKind::CameraOnly`) when nothing in this session changed it: so a file edited in another session, or saved
     /// and opened again, is judged as well, and a file nobody edited is never said to hold edits.
     pub(crate) fn write_issues(&self) -> Vec<Issue> {
-        let camera = self.before_write.as_ref().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH).map(|b| &b.cam);
+        let camera = self.fresh_before_write().map(|b| &b.cam);
         self.judge(camera)
     }
 
@@ -664,7 +664,7 @@ impl App {
             } else if self.review_rev.take() != self.revision() {
                 // another file was opened, or this one edited, while the window was open (from the page, say)
                 self.status = "Nothing written: the file changed while the Write window was open. Press Write again to check what will be written.".into();
-            } else if let Some(b) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH) {
+            } else if let Some(b) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == self.current_write_target()) {
                 return Some(b.path);
             } else {
                 let src = self.review_src;
@@ -716,7 +716,7 @@ impl App {
     pub(crate) fn send_summary(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = self.override_line().map(|l| (l, true)).into_iter().collect();
         let Some(doc) = &self.doc else { return out };
-        let (cam, when) = match (self.before_write.as_ref().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH), &self.last_camera) {
+        let (cam, when) = match (self.fresh_before_write(), &self.last_camera) {
             (Some(b), _) => (&b.cam, None),
             (None, Some((at, cam))) => (cam, Some(when_words(at))),
             (None, None) => {
@@ -1198,7 +1198,7 @@ pub(crate) mod safety_tests {
         // a read older than BEFORE_WRITE_FRESH no longer stands for the camera now: Write to camera reads it again
         if let Some(came) = std::time::Instant::now().checked_sub(BEFORE_WRITE_FRESH + std::time::Duration::from_secs(1)) {
             app.camera_job = None;
-            app.before_write = Some(BeforeWrite { came, path: copy, cam: test_parse(SAMPLE).unwrap() });
+            app.before_write = Some(BeforeWrite { came, path: copy, cam: test_parse(SAMPLE).unwrap(), target: app.current_write_target() });
             app.write_confirmed();
             assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite), "read again");
             assert!(app.pending.is_some() && app.status.contains("more than five minutes"), "{}", app.status);

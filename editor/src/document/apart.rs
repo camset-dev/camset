@@ -303,12 +303,43 @@ impl App {
     /// asks about, all of them wait for the answer (`untick_window`), with what a copy of several rows at once told
     /// `apply`, and nothing is changed meanwhile.
     pub(crate) fn hold_untick(&mut self, actions: Vec<Action>) -> Vec<Action> {
-        let Some(ask) = self.untick_ask(&actions) else { return actions };
-        let rev = self.doc.as_ref().map_or(0, |d| d.rev);
-        let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
-        self.copy_shown.take();
-        self.untick_pending = Some(UntickPending { src: self.undo_src, ask, actions, rev, copied, rows_set, skipped });
-        Vec::new()
+        let has_b = actions.iter().any(|a| matches!(a, Action::For(Src::B, _)));
+        if !has_b {
+            let Some(ask) = self.untick_ask(&actions) else { return actions };
+            let rev = self.doc.as_ref().map_or(0, |d| d.rev);
+            let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
+            self.copy_shown.take();
+            self.untick_pending = Some(UntickPending { src: self.undo_src, ask, actions, rev, copied, rows_set, skipped });
+            return Vec::new();
+        }
+        let (mut a_acts, mut b_acts) = (Vec::new(), Vec::new());
+        for a in actions {
+            match a {
+                Action::For(Src::B, inner) => b_acts.push(*inner),
+                Action::For(Src::A, inner) => a_acts.push(*inner),
+                Action::For(Src::Base, _) => {}
+                other => a_acts.push(other),
+            }
+        }
+        if !a_acts.is_empty() {
+            if let Some(ask) = self.untick_ask(&a_acts) {
+                let rev = self.doc.as_ref().map_or(0, |d| d.rev);
+                let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
+                self.copy_shown.take();
+                self.untick_pending = Some(UntickPending { src: Src::A, ask, actions: a_acts, rev, copied, rows_set, skipped });
+                return b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a))).collect();
+            }
+        }
+        if !b_acts.is_empty() {
+            if let Some(ask) = self.with_active_src(Src::B, |app| app.untick_ask(&b_acts)) {
+                let rev = self.doc_for(Src::B).map_or(0, |d| d.rev);
+                let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
+                self.copy_shown.take();
+                self.untick_pending = Some(UntickPending { src: Src::B, ask, actions: b_acts, rev, copied, rows_set, skipped });
+                return a_acts;
+            }
+        }
+        a_acts.into_iter().chain(b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a)))).collect()
     }
 
     pub(crate) fn answer_untick(&mut self, camera: Option<bool>) {
@@ -1004,5 +1035,30 @@ mod apart_tests {
         let b2 = shared_app.copy_badge(&sh_three[1], 0).expect("shared badge");
         assert_eq!(b2.kind, CopyBadgeKind::Shared);
         assert!(b2.short.contains("Shared"));
+    }
+
+    /// Wave 1 Item 8: `hold_untick` and `answer_untick` for `Action::For(Src::B, ...)` evaluate against and mutate
+    /// File B alone, leaving File A untouched.
+    #[test]
+    fn hold_and_answer_untick_for_file_b_leaves_file_a_untouched() {
+        let (mut app, three, sw, (off, on)) = with_switch(3, 3, 5, true);
+        let bytes = app.doc.as_ref().unwrap().edited.to_bytes();
+        let dir = std::env::temp_dir().join(format!("camset_apart_b_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path_b = dir.join("CAMSET02.DAT");
+        std::fs::write(&path_b, &bytes).unwrap();
+        app.open_compare(path_b);
+        app.doc_for_mut(Src::B).unwrap().unchecked_ok = true;
+
+        app.hold_untick(vec![Action::For(Src::B, Box::new(Action::Set(0, sw.slot(), off)))]);
+        assert!(app.untick_pending.as_ref().is_some_and(|p| p.src == Src::B));
+        app.answer_untick(Some(true));
+
+        assert_eq!((switch_now(&app, &sw), held(&app, &three, 0)), (Some(on), [Some(3), Some(3), Some(5)]));
+        let doc_b = app.doc_for(Src::B).unwrap();
+        assert_eq!(doc_b.value(0, sw.slot()), Some(off));
+        assert_eq!([doc_b.value(0, three[0].slot()), doc_b.value(0, three[1].slot()), doc_b.value(0, three[2].slot())], [Some(0), Some(0), Some(0)]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

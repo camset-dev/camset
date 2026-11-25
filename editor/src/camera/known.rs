@@ -407,6 +407,7 @@ impl App {
         let seen = found_as_known(&self.prefs.cameras, d, &local_stamp());
         let i = remember_camera(&mut self.prefs.cameras, &seen);
         self.prefs.camera_mac = norm_mac(&self.prefs.cameras[i].mac);
+        self.before_write = None;
         self.status = format!("Camera link set to {} ({})", d.link_text(), self.prefs.cameras[i].label());
         self.prefs.save();
     }

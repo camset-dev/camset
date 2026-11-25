@@ -389,10 +389,10 @@ def importing(link, lut: Path, out: dict) -> dict:
             out.pop("asked_at", None)
             say(f"a STOP was asked for before the import ({e}); nothing was imported")
         except LinkError as e:
-            # no answer at all (camlink gone, the link in a network error): whether the SDK was asked is not known, so
-            # the camera is taken as changed
-            say(f"the import's answer did not come ({e}): whether the LUT went in is not known; the camera's settings "
-                "are downloaded and compared all the same")
+            # no answer at all (camlink gone, the link in a network error): whether the SDK received/completed ImportLUTFile
+            # is not known, so treat as unconfirmed and let the owner check/restore by hand (docs/decisions/0026)
+            say(f"the import's answer did not come ({e}): whether the LUT went in is not known; treating as unconfirmed")
+            got["unconfirmed"] = True
             got["code"] = EXIT_INCOMPLETE
         else:
             got["confirmed"] = True

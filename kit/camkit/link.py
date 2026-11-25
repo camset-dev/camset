@@ -555,6 +555,16 @@ class Link:
     def use_run(self, run: Run):
         """Go on in another run folder: kit/tools/identify.py opens the link before the camera has said which it is,
         and then keeps its evidence in that camera's own folder (camkit.paths)."""
+        found = None if getattr(self, "pending_restore", False) else restore_pending_any(run.root)
+        if found is not None:
+            where, pending = found
+            why = (f"{where / RESTORE_BY_HAND} says a run ({pending.get('run')}) may have dropped the link and "
+                   f"left the camera unrestored: cancel on the camera by hand whatever screen it still shows (MENU or "
+                   f"Cancel, never Enter or OK), then put its start file back, by hand once the camera is reachable, "
+                   f"with kit/tools/upload_check.py {pending.get('start')} (docs/decisions/0015); no link opens until "
+                   "then")
+            run.log("link_refused", why=why)
+            raise LinkError(why, opened=False)
         self.run.log("run_moved", to=str(run.dir))
         if self.run in _RUNS:
             _RUNS.remove(self.run)
@@ -1111,7 +1121,7 @@ class Link:
         judged, or in_playback) on this link and kept for it; (None, why) when props fails, gives no list or cannot be
         read, which is kept for nothing (the next question asks again). The run's log keeps only what was asked for (mode_answer): the count of properties and whether
         the mode is listed, never a property's value (props holds the body's serial number, the photographer's and the
-        copyright texts) nor another name; Link.props() and identify.py log their own replies as before.
+        copyright texts) nor another name; Link.props() likewise logs only {"ok", "count"} so serial numbers and photographer/copyright strings never reach events.jsonl.
         Matched by name only: camlink names each property through the SDK's table (camlink.cpp propName), and the
         repository holds no code for CameraOperatingMode to match it by (the SDK's headers are not in it). So on an SDK
         whose table does not name it, the entry carries no such name, the body reads as not listing it, and the screen
@@ -1170,7 +1180,7 @@ class Link:
                     left.unlink()
 
     def props(self) -> list[dict]:
-        return self._must("props", timeout=60)["props"]
+        return self._must("props", timeout=60, logged=lambda r: {"ok": r.get("ok"), "count": len(r.get("props") or [])})["props"]
 
     def get(self, name: str) -> dict:
         return self._must(f"get {name}")

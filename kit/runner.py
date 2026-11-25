@@ -50,6 +50,8 @@ Only camkit is imported at the top: crawl_run imports this, and prove_run's part
 own pieces (to_shooting) are imported where they are used.
 """
 import contextlib
+import contextvars
+import functools
 import json
 import os
 import re
@@ -67,7 +69,7 @@ from camkit.start import kit_command, quoted
 from camkit.frames import eyes_default, load
 from camkit.link import Link, StopRequested
 from camkit.live import LiveCamera, body_of, close, lit_text, lone_of, text_of, withheld_on
-from camkit.runs import clear_restore_by_hand, mark_restore_by_hand
+from camkit.runs import RESTORE_BY_HAND, clear_restore_by_hand, mark_restore_by_hand
 from camkit.vlm import check_readers
 from camkit.screen import same_position
 # A runner's exit status when the camera is not known to be as its start file at the end: the restore did not check
@@ -1136,7 +1138,8 @@ def end_session(link, eyes, start: Path, why: str = "the settings download after
             # over a screen that asks nothing, judged on a fresh frame; else the owner clears it first (2026-11-14)
             kind, why_not = restorable_now(link, eyes)
             if kind is None:
-                return hold_for_owner(link, eyes, start, why_not, keys)
+                with restore_options(show=show, expected=expected, tag=tag):
+                    return hold_for_owner(link, eyes, start, why_not, keys=keys)
         # no wait first: camlink waits up to 5 s for the camera to allow a settings download (sdk_session.h,
         # downloadSettings: SaveOperationEnableStatus), and the session's end tries it four times (session.ended)
         return session.finish(link, start, tag=tag, **({} if show is None else {"show": show}),
@@ -1199,16 +1202,17 @@ def restorable_now(link, eyes) -> tuple:
 
 
 def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: float | None = None,
-                   say_every: float | None = None):
+                   say_every: float | None = None, show: int | None = None, expected=frozenset(), tag: str = "after"):
     """The session's end found a screen no restore may go over (restorable_now): a download or an upload over a
     question can answer it, and a session dropped with it open can apply it (decision 15). RESTORE_BY_HAND is written
     first (camkit.runs: no link opens until kit/tools/upload_check.py has put the start file back), the link is kept
     open and nothing is pressed, the owner is asked to clear the screen by hand (MENU, or Cancel on the camera), and the
     run waits, looking every `poll` s, until the screen reads as the shooting screen; then, the link still healthy,
-    the kit restores the start file itself (session.finish, the owner's word 2026-11-24): the marker is cleared only
-    after the restore checks out and the ending returned; a restore that fails keeps the marker and exits
-    EXIT_RESTORE_BY_HAND with the command that puts the start file back. With keys (a --network or --owner run) the
-    reason's quoted texts are withheld.
+    the kit restores the start file itself (session.finish, the owner's word 2026-11-24): a newly written marker is
+    cleared only after the restore checks out (here when nothing differed, else in restore_checked), while any
+    pre-existing marker (first_open/link_loss) stays untouched for its caller; a refused download or failed restore
+    keeps the marker and exits EXIT_RESTORE_BY_HAND with the command that puts the start file back. With keys (a
+    --network or --owner run) show=0 hides record values from the console and quoted texts are withheld.
     It leaves the wait, the marker kept, exit EXIT_RESTORE_BY_HAND, as soon as the link has gone (Link.gone: camlink
     exited, its output ended, or the camera's session dropped, a ping sent on every look asking): nothing can be kept
     open then. A STOP
@@ -1216,12 +1220,22 @@ def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: 
     cleared, since closing it could apply the screen, and that a second Ctrl-C closes it anyway, the marker kept. No
     time limit closes it: closing on a timer could apply the screen, so an unattended run keeps waiting and says the
     request again every `say_every` s (2026-11-14, a review)."""
+    opts = _RESTORE_OPTS.get() or {}
+    if show is None:
+        show = opts.get("show")
+    if not expected and opts.get("expected"):
+        expected = opts["expected"]
+    if tag == "after" and opts.get("tag"):
+        tag = opts["tag"]
     said = safety.quoted_withheld if keys else str
     poll = OWNER_CLEARS_POLL if poll is None else poll
     say_every = OWNER_CLEARS_SAY if say_every is None else say_every
     run = link.run
-    marker = mark_restore_by_hand(run.root, run.dir.name, start,
-                                  f"the session's end found a screen it may not restore over ({said(why)})")
+    had_marker = (run.root / RESTORE_BY_HAND).exists()
+    marker = (
+        run.root / RESTORE_BY_HAND if had_marker else
+        mark_restore_by_hand(run.root, run.dir.name, start,
+                             f"the session's end found a screen it may not restore over ({said(why)})"))
     run.log("restore_held", why=said(why), marker=str(marker))
     waits = "the link stays open, nothing is pressed, and the run waits for the shooting screen"
     # in Playback (restorable_now's session.PLAYBACK_HELD) MENU leaves nothing: the reason says how the view is left
@@ -1262,14 +1276,29 @@ def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: 
         raise
     print("the shooting screen is back; the kit restores the start file itself", flush=True)
     try:
-        ending = session.finish(link, start, tag="after", **({"keys": True} if keys else {}))
+        fin_kw = {"tag": tag}
+        if keys:
+            fin_kw.update(show=0, keys=True)
+        elif show is not None:
+            fin_kw["show"] = show
+        if expected:
+            fin_kw["expected"] = expected_arg(expected)
+        ending = session.finish(link, start, **fin_kw)
     except Exception as e:
         print(f"   the restore failed ({said(f'{type(e).__name__}: {e}')}); put the start file back with "
               f"kit/tools/upload_check.py ({marker} names it)", flush=True)
         run.log("restore_held_restore_failed", marker=str(marker), why=said(f"{type(e).__name__}: {e}"))
         raise SystemExit(EXIT_RESTORE_BY_HAND) from None
-    clear_restore_by_hand(run.root)
-    run.log("restore_held_restored", marker=str(marker))
+    if isinstance(ending, session.Ending) and ending.after is None:
+        run.log("restore_held_restore_failed", marker=str(marker), why="settings download refused")
+        raise SystemExit(EXIT_RESTORE_BY_HAND)
+    if getattr(ending, "uploaded", False):
+        if not had_marker and isinstance(ending, session.Ending):
+            ending.held_marker = True
+        return ending
+    if not had_marker:
+        clear_restore_by_hand(run.root)
+        run.log("restore_held_restored", marker=str(marker))
     return ending
 
 
@@ -1313,12 +1342,18 @@ def restore_checked(run, ending, start: Path, note: str = "THE START FILE DID NO
                     **kw) -> bool:
     """After end_session: when the start file was uploaded, reconnect and check it took (camkit.session.check_restore,
     which takes `kw`: show=0 says the count only); `note` is printed when it did not. True when the camera is as the
-    start file has it, or nothing was uploaded."""
+    start file has it, or nothing was uploaded. Clears a hold_for_owner marker only once check_restore succeeds."""
     if ending is None or not ending.uploaded:
         return ending is not None and ending.after is not None
+    held_marker = bool(getattr(ending, "held_marker", False))
+    if held_marker and "link_class" not in kw:
+        kw = {**kw, "link_class": functools.partial(Link, pending_restore=True)}
     if session.check_restore(run, ending, start, **kw) != 0:
         print(note, flush=True)
         return False
+    if held_marker:
+        clear_restore_by_hand(run.root)
+        run.log("restore_held_restored", marker=str(run.root / RESTORE_BY_HAND))
     return True
 
 
@@ -1383,7 +1418,23 @@ def restorable_after_close(cam) -> tuple:
     return kind, ""
 
 
-def close_for_restore(cam, link, start: Path):
+_RESTORE_OPTS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("_RESTORE_OPTS", default=None)
+
+
+@contextlib.contextmanager
+def restore_options(**opts):
+    """Carry restore options (show, expected, keys, tag) across 3-argument close_for_restore callers/mocks."""
+    cur = _RESTORE_OPTS.get() or {}
+    merged = {**cur, **{k: v for k, v in opts.items() if v is not None}}
+    tok = _RESTORE_OPTS.set(merged)
+    try:
+        yield
+    finally:
+        _RESTORE_OPTS.reset(tok)
+
+
+def close_for_restore(cam, link, start: Path, show: int | None = None, expected=frozenset(),
+                      keys: bool | None = None, tag: str = "after"):
     """After a body failed: back to the shooting screen with cleanup presses (camkit.live.close), which go out after a
     STOP too. When that fails as well (the eyes' feed gone: a RuntimeError), it is said and the session goes on to
     end_session, whose reach closes what is still open and whose restore is tried all the same: an unguarded close
@@ -1398,8 +1449,18 @@ def close_for_restore(cam, link, start: Path):
     EXIT_RESTORE_BY_HAND (2026-11-14, a review: it closed the link over the screen, exit EXIT_UNRESTORED). On a
     --network or --owner run every line it prints has an error's quoted texts withheld (camkit.live.withheld_on), as the
     run's first error line has."""
+    opts = _RESTORE_OPTS.get() or {}
+    if show is None:
+        show = opts.get("show")
+    if not expected and opts.get("expected"):
+        expected = opts["expected"]
+    if keys is None and "keys" in opts:
+        keys = opts["keys"]
+    if tag == "after" and opts.get("tag"):
+        tag = opts["tag"]
     withhold = bool(getattr(cam, "network", None) or getattr(cam, "owner", None) or getattr(cam, "look", False))
-    with restoring("closing the camera before its restore", withhold=withhold):
+    use_keys = withhold if keys is None else bool(keys or withhold)
+    with restoring("closing the camera before its restore", withhold=use_keys):
         try:
             close(cam, link)
         except (SystemExit, CloseGaveUp) as e:
@@ -1408,7 +1469,8 @@ def close_for_restore(cam, link, start: Path):
             kind, why_not = restorable_after_close(cam)
             if kind is None:
                 print(f"closing gave up and {withheld_on(cam, why_not)}: no restore is tried over it", flush=True)
-                return hold_for_owner(link, getattr(cam, "hdmi", None), start, why_not, keys=withhold)
+                with restore_options(show=show, expected=expected, tag=tag):
+                    return hold_for_owner(link, getattr(cam, "hdmi", None), start, why_not, keys=use_keys)
             print(f"closing gave up on a {kind} screen; restoring all the same", flush=True)
         except Exception as e:
             print(f"closing: {withheld_on(cam, f'{type(e).__name__}: {e}')}; restoring all the same", flush=True)
@@ -1506,11 +1568,19 @@ class ProverSession:
     start: Path
     restored: bool = False          # set when the session has ended: the start file is back on, checked
     ending: object = None           # the session's end (camkit.session.Ending), once it has ended
+    show: int | None = None
+    expected: object = frozenset()
+    keys: bool = False
+    end_tag: str = "after"
 
-    def close(self) -> None:
+    def close(self):
         """The camera back to the shooting screen with cleanup presses (close_for_restore), for a body that closes
-        after its own except, as the walkers do; the session's end follows."""
-        close_for_restore(self.cam, self.link, self.start)
+        after its own except, as the walkers do; the session's end follows unless hold_for_owner already restored."""
+        with restore_options(show=self.show, expected=self.expected, keys=self.keys, tag=self.end_tag):
+            ending = close_for_restore(self.cam, self.link, self.start)
+        if ending is not None:
+            self.ending = ending
+        return ending
 
 
 @contextlib.contextmanager
@@ -1553,15 +1623,16 @@ def prover_session(run, eyes, start_tag: str = "before", may_open=(), settle: fl
             start = session_start(link, eyes, start_why, start_tag, reach=reach, say=say_start, settle=settle,
                                   lock=lock)
             cam = LiveCamera(link, eyes, run, may_open=may_open) if camera else None
-            ps = ProverSession(link, cam, start)
+            ps = ProverSession(link, cam, start, show=show, expected=expected, keys=keys, end_tag=end_tag)
             try:
                 yield ps
             except Exception as e:
                 print(f"stopped: {type(e).__name__}: {e}", flush=True)
                 if cam is not None:
                     ps.close()
-            ending = ps.ending = end_session(link, eyes, start, end_why, tag=end_tag, reach=end_reach, show=show,
-                                             expected=expected, keys=keys)
+            ending = ps.ending if ps.ending is not None else end_session(
+                link, eyes, start, end_why, tag=end_tag, reach=end_reach, show=show, expected=expected, keys=keys)
+            ps.ending = ending
             if on_end is not None:
                 on_end(ending)
         restored = ps.restored = restore_checked(run, ending, start, note, **({"eyes": eyes} if watch_restart else {}),

@@ -1597,3 +1597,76 @@ def test_no_runner_defaults_to_a_scan_only_the_a1_ii_has():
     for name in ("tools/card_actions.py", "provers/memreg_run.py", "provers/afreg_run.py", "provers/framepos_run.py",
                  "provers/mymenu_run.py", "provers/filter_run.py", "provers/mode_switch.py", "tools/set_twins.py"):
         assert "LATEST_SCAN" in (kit / name).read_text(encoding="utf-8"), name
+
+
+def test_pass3_switch_and_run_blockers_clean_up_or_hold_on_open_screen(tmp_path, monkeypatch):
+    """Wave 1 Item 6: pass3_run.switch calls cancel_to_menu and to_shooting when Failed happens after Right;
+    run_blockers attempts to_shooting and falls back to hold_for_owner if an unrestorable screen remains open."""
+    sys.path.insert(1, str(ROOT / "kit"))
+    import pass3_run
+    from camkit.runs import Run
+    from proving.base import Failed
+
+    calls = []
+
+    class DummyCam:
+        def __init__(self, link, hdmi, run):
+            pass
+
+        def press(self, k):
+            calls.append(f"press:{k}")
+
+        def read(self):
+            return types.SimpleNamespace(kind="list", screen="s")
+
+        def cancel_to_menu(self):
+            calls.append("cancel_to_menu")
+
+    monkeypatch.setattr(pass3_run, "labels_of", lambda row, mp=None: (["A", "B"], "list"))
+    monkeypatch.setattr(pass3_run, "LiveCamera", DummyCam)
+    monkeypatch.setattr(pass3_run, "same_position", lambda a, b: True)
+    monkeypatch.setattr(pass3_run, "go_to", lambda cam, cyc, model, j, r0: 0)
+    monkeypatch.setattr(pass3_run, "enter_any", lambda cam, row, d: None)
+    idx_seq = iter([0, 1])
+    monkeypatch.setattr(pass3_run, "option_index", lambda cam, labels, kind: next(idx_seq))
+    monkeypatch.setattr(pass3_run, "option_key", lambda s: s)
+    monkeypatch.setattr(pass3_run, "main_name", lambda s, kind=None: s)
+    monkeypatch.setattr(pass3_run, "move_to", lambda cam, c, t, n, k: None)
+    monkeypatch.setattr(pass3_run, "after_ok", lambda cam, b: (_ for _ in ()).throw(Failed("bad after ok")))
+    monkeypatch.setattr(pass3_run, "to_shooting", lambda link, hdmi, why: calls.append(("to_shooting", why)))
+
+    with pytest.raises(Failed, match="bad after ok"):
+        pass3_run.switch("link", "hdmi", Run("p3", root=tmp_path), [{"screen": "s"}], None, {"row": ["M", "R"], "to": "B"})
+    assert "cancel_to_menu" in calls and ("to_shooting", "after a switch that did not finish") in calls
+
+    # run_blockers: enter_state raises Failed, to_shooting fails over a dialog, hold_for_owner holds with EXIT_RESTORE_BY_HAND
+    start = ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+    held = []
+    monkeypatch.setattr(pass3_run, "eyes_from_config", lambda r: types.SimpleNamespace(attach=lambda l: None, close=lambda: None))
+
+    class FakeLink:
+        def __init__(self, r):
+            self.run = r
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            held.append("link_exited")
+            return False
+
+    monkeypatch.setattr(pass3_run, "Link", FakeLink)
+    monkeypatch.setattr(pass3_run, "session_start", lambda *a, **k: start)
+    monkeypatch.setattr(pass3_run, "enter_state", lambda *a, **k: (_ for _ in ()).throw(Failed("stuck")))
+    monkeypatch.setattr(pass3_run, "to_shooting", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("still dialog")))
+    monkeypatch.setattr(pass3_run, "restorable_now", lambda link, hdmi: (None, "reads as 'dialog'"))
+
+    def fake_hold(link, hdmi, st, why_not):
+        held.append(("hold", st, why_not))
+        raise SystemExit(runner.EXIT_RESTORE_BY_HAND)
+
+    monkeypatch.setattr(pass3_run, "hold_for_owner", fake_hold)
+    with pytest.raises(SystemExit) as stop:
+        pass3_run.run_blockers(Run("p3", root=tmp_path), [], None, [{"row": ["M", "R"], "to": "B", "prove": ["X"]}], tmp_path / "log.jsonl")
+    assert stop.value.code == runner.EXIT_RESTORE_BY_HAND
+    assert ("hold", start, "reads as 'dialog'") in held

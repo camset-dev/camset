@@ -299,6 +299,7 @@ class Ending:
     after: Path | None
     changes: list = field(default_factory=list)
     uploaded: bool = False
+    held_marker: bool = False
 
 
 def ended(link, start: Path, tag: str = "after", tries: int = 4, pause: float = 10.0, show: int = 20,

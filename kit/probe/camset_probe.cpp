@@ -387,7 +387,14 @@ static bool connectNetwork(const std::string& ip) {
             return false;
         }
         std::cout << "fingerprint: " << fp.text() << "\n";
-        const TrustCheck trust = checkTrust(readTrusted(fileText(trustedFile)), fp.text(), {sdkMac, seenMac, neighbourMac(ip), envMac}, ip);
+        Trusted trusted;
+        std::string trustErr;
+        if (!loadTrustedFile(trustedFile, &trusted, &trustErr)) {
+            printCause("known_cameras_unreadable");
+            std::cerr << trustedUnreadableText(trustedFile) << " (" << trustErr << ")\n";
+            return false;
+        }
+        const TrustCheck trust = checkTrust(trusted, fp.text(), {sdkMac, seenMac, neighbourMac(ip), envMac}, ip);
         if (trust.verdict == "changed") {
             printCause("camera_changed");
             for (const std::string& k : trust.differ) std::cout << "trusted_before: " << k << "\n";

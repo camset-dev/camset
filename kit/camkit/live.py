@@ -1206,21 +1206,23 @@ class LiveCamera:
         spent (may_open_exact, permit, confirm_once, answer_once, menu_refused); known: the lit row's label the reader
         gave on the pass before, with the screen and lit row it was read on (lit_by_reader), or None."""
         exact, permit, confirmed, answer, menu_refused = once
-        arming = self.inside_refused(key, permit)       # inside a network row: look only, or MENU alone
+        canon = safety.canonical_input(key)
+        self._inside_key_refused(key)   # fast refusal for keys forbidden in an open network/owner row
         # a MENU, or an Enter inside_refused let through (an option the decision names), may close the row once it has
         # gone out: only then can the lock end (_inside_after)
-        closes = getattr(self, "network_open", None) is not None and safety.canonical_input(key) in CLOSES
+        closes = getattr(self, "network_open", None) is not None and canon in CLOSES
         self._fresh(key)                    # the screen the press is judged on is never one the camera has left
-        self._recent(key)                   # nor one seen longer ago than STALE_S, nor measured from such a frame
         held = None                         # the caller's frame, where the look before Right judges another
-        if safety.canonical_input(key) in safety.ENTER_KEYS | safety.TRASH_KEYS:
-            # an Enter or a trash button: the screen looked at again, and that frame the one every check below judges
-            # (look_before); a screen changed since its caller read it is refused (safety.ScreenChanged)
+        if canon in safety.ENTER_KEYS | safety.TRASH_KEYS:
+            # an Enter or a trash button: the screen looked at again against the caller's frame (no silent _recent
+            # overwrite beforehand); a screen changed since its caller read it is refused (safety.ScreenChanged)
             self.look_before(key)
-        elif safety.canonical_input(key) in RIGHTS:
-            # a Right: likewise, one grab and no wait, so the lit bar and the never-open check read the screen on show,
-            # never the frame the last settle ended on (look_before_right)
+        elif canon in RIGHTS:
+            # a Right: likewise, one grab and no wait, so the lit bar and the never-open check judge the caller's screen
             held = self.look_before_right(key)
+        else:
+            self._recent(key)               # navigation/other presses refresh frames older than STALE_S
+        arming = self.inside_refused(key, permit)   # now judge the finalized live frame/screen
         # the never-open check judges the key as the guards read it (" right" and "Right" are Right), so a padded or
         # look-alike spelling never skips it; the link then refuses any spelling that is not the key's own name
         network, screens = getattr(self, "network", ()), getattr(self, "screens", False)
@@ -1904,6 +1906,35 @@ class LiveCamera:
         if why:
             self.refuse(key, why)
         return (row, what) if what in ("confirm", "choose", "final") else None
+
+    def _inside_key_refused(self, key: str) -> None:
+        """Early key/state checks when a network or owner row is open, without reading frame-dependent screen text."""
+        inside = getattr(self, "network_open", None)
+        if inside is None:
+            return
+        canon = safety.canonical_input(key)
+        if inside.get("owner"):
+            row = inside["row"]
+            if safety.name_refused(key) or canon not in safety.OWNER_KEYS_INSIDE:
+                self.refuse(key, f"{key!r} never goes out inside {row!r}, a row an owner decision opened: only up, down, "
+                                 "MENU and Enter (docs/decisions/0008)")
+            if canon == "menu":
+                return
+            if getattr(self, "owner_done", False):
+                self.refuse(key, "the armed press of the run has gone: no key but MENU (docs/decisions/0008)")
+            if inside.get("address") or getattr(self, "identity_open", None):
+                self.refuse(key, f"a screen that takes MENU alone is open inside {row!r} (on {self.identity_open or 'it'}): no "
+                                 "key but MENU (docs/decisions/0008)")
+            return
+        if inside["address"] or getattr(self, "identity_open", None):
+            if canon not in safety.SHOOTING_FREE:
+                self.refuse(key, f"{'an address screen' if inside['address'] else 'a screen naming identity or credentials, or of no known kind,'}"
+                                 f" is open (on {getattr(self, 'address_open', None) or self.identity_open}): no key but MENU goes out on it "
+                                 "(docs/decisions/0008)")
+        elif canon not in ("up", "down", "menu", "enter", "ms_up", "ms_down", "ms_enter"):
+            why = safety.look_refused(key, "", inside["row"], None)
+            if why:
+                self.refuse(key, why)
 
     def inside_refused(self, key: str, permit=None):
         """Refused, logged, for a key that may not go out while a row a network decision opened is open

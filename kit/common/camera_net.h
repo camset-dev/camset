@@ -420,20 +420,67 @@ inline Credentials readCredentials(const std::filesystem::path& dir) {
 
 struct Trusted { std::map<std::string, std::string> byMac, byAddress; };
 
-// The file's entries; an empty or unreadable text holds none. MAC addresses are kept as macKey prints them.
-inline Trusted readTrusted(const std::string& text) {
-    std::map<std::string, std::string> f;
+// Parse trusted camera entries from JSON object `text`; empty/whitespace yields an empty Trusted and returns true,
+// while invalid JSON, non-object JSON, or trailing tokens return false (fail closed). MACs are normalized via macKey.
+inline bool parseTrusted(const std::string& text, Trusted* out) {
+    *out = {};
     size_t i = 0;
-    creds::value(text, i, "", f);
-    Trusted t;
+    creds::ws(text, i);
+    if (i == text.size()) return true;
+    if (text[i] != '{') return false;
+    std::map<std::string, std::string> f;
+    if (!creds::value(text, i, "", f)) return false;
+    creds::ws(text, i);
+    if (i != text.size()) return false;
     for (auto& [k, v] : f) {
         const size_t a = k.find('\n');
         if (a == std::string::npos || k.find('\n', a + 1) != std::string::npos || v.empty()) continue;
         const std::string group = k.substr(0, a), key = k.substr(a + 1);
-        if (group == "by_mac") { if (std::string m = macKey(key); !m.empty()) t.byMac[m] = v; }
-        else if (group == "by_address" && !key.empty()) t.byAddress[key] = v;
+        if (group == "by_mac") { if (std::string m = macKey(key); !m.empty()) out->byMac[m] = v; }
+        else if (group == "by_address" && !key.empty()) out->byAddress[key] = v;
     }
-    return t;
+    return true;
+}
+
+// Legacy convenience wrapper; use loadTrustedFile/parseTrusted where corrupt files must fail closed.
+inline Trusted readTrusted(const std::string& text) {
+    Trusted t;
+    return parseTrusted(text, &t) ? t : Trusted{};
+}
+
+// Read and validate `known_cameras.json`; returns true with empty `*out` only when the file does not exist (ENOENT).
+// Fails closed (false) if stat/open/read fails or an existing file is empty or invalid JSON.
+inline bool loadTrustedFile(const std::filesystem::path& file, Trusted* out, std::string* err = nullptr) {
+    *out = {};
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) {
+        if (ec) {
+            if (err) *err = ec.message();
+            return false;
+        }
+        return true;
+    }
+    std::ifstream f(file, std::ios::binary);
+    if (!f.is_open()) {
+        if (err) *err = "could not open file";
+        return false;
+    }
+    std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (f.bad()) {
+        if (err) *err = "could not read file";
+        return false;
+    }
+    if (trimmed(text).empty() || !parseTrusted(text, out)) {
+        *out = {};
+        if (err) *err = "invalid JSON in known_cameras.json";
+        return false;
+    }
+    return true;
+}
+
+inline std::string trustedUnreadableText(const std::filesystem::path& file) {
+    return "The file that keeps the cameras this computer trusts (" + file.u8string() + ") could not be read or parsed "
+           "as valid JSON, so the user name and password were not sent and the file was left untouched.";
 }
 
 // A JSON string literal.
@@ -538,10 +585,11 @@ inline bool writePrivateFile(const std::filesystem::path& p, const std::string& 
 }
 
 // Keep `fp` for the camera just connected to (trustCamera) in `file`, written whole and private; false when it could
-// not be written.
+// not be loaded or written (never overwrites a corrupt or unreadable trust file).
 inline bool keepTrusted(const std::filesystem::path& file, const std::string& fp, const std::vector<std::string>& macs,
                         const std::string& address) {
-    Trusted kept = readTrusted(fileText(file));
+    Trusted kept;
+    if (!loadTrustedFile(file, &kept)) return false;
     trustCamera(kept, fp, macs, address);
     return writePrivateFile(file, trustedText(kept));
 }

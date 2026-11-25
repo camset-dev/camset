@@ -35,6 +35,7 @@ Over USB (CAMSET_USB=1 in the shell) the camera's USB Connection Mode must be PC
 """
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -132,7 +133,15 @@ def ask_camera() -> list:
     from camkit import models, paths
     from camkit.link import Link
     from camkit.runs import Run
-    named = paths.camera()
+    try:
+        named = paths.camera()
+    except paths.NoCamera:
+        # --camera <new_model>_fw<fw> (identifying a body before adding it to "cameras")
+        if os.environ.get(paths.ENV):
+            where = "--camera" if paths._from_command_line and os.environ[paths.ENV] == paths._from_command_line else paths.ENV
+            named = (paths.checked(os.environ[paths.ENV], where), where)
+        else:
+            named = None
     with tempfile.TemporaryDirectory(prefix="camset-identify-") as tmp:
         # the link opens before the camera has said which it is: its first lines wait in a folder of their own
         first = Run("kit2_identify", root=Path(tmp))

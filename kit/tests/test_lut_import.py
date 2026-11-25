@@ -571,10 +571,21 @@ def test_an_unconfirmed_import_sends_nothing_more_and_is_restored_by_hand(monkey
     with pytest.raises(SystemExit) as e:
         tool(monkeypatch, luts, cam)
     assert e.value.code == EXIT_RESTORE_BY_HAND and any(s.startswith("hold: ") for s in cam.sent)
+    assert marker() is not None
+    # LinkError during importlut (e.g. unanswered reply) is also unconfirmed: hold/exit 5, marker kept, nothing else sent
+    for scr in ("shooting", "dialog"):
+        cam_err = Camera(imports=LinkError("importlut: no reply within 150 s"), screen=scr, drift=(SETS_BACK,))
+        if scr == "dialog":
+            with pytest.raises(SystemExit) as e:
+                tool(monkeypatch, luts, cam_err)
+            assert e.value.code == EXIT_RESTORE_BY_HAND and any(s.startswith("hold: ") for s in cam_err.sent)
+        else:
+            assert tool(monkeypatch, luts, cam_err) == EXIT_RESTORE_BY_HAND
+        assert marker() is not None
+        assert not [s for s in cam_err.sent if s.startswith(("download after", "upload", "verify"))]
 
 
-@pytest.mark.parametrize("raised,code", [(LinkError("importlut: no reply within 150 s"), 8),
-                                         (StopRequested("the STOP file asks the run to stop"), 0),
+@pytest.mark.parametrize("raised,code", [(StopRequested("the STOP file asks the run to stop"), 0),
                                          (RuntimeError("an error of the kit's own"), 8)])
 def test_the_end_runs_whatever_the_import_raised(monkeypatch, luts, capsys, raised, code):
     """MEDIUM 4 and 5(d): no answer at all (a LinkError), a STOP, or any other error after the link opened: the end runs

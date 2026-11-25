@@ -31,6 +31,7 @@ impl App {
         let Some(JobDone { res, wrote, took }) = done else { return };
         let (kind, elapsed, agreed, as_b) = (job.kind, job.started.elapsed().as_secs(), job.agreed, job.as_b);
         let backup = job.backup.clone();
+        let job_target = job.target.clone();
         self.camera_job = None;
         // a read that brought its file back: how long it took joins the reads this computer has timed
         if let Some((via, secs)) = took {
@@ -126,7 +127,21 @@ impl App {
             }
             (JobKind::BeforeWrite, Ok((p, text))) => {
                 self.link_state = LinkState::Up { at: now.clone() };
-                self.with_active_src(self.review_src, |app| app.took_before_write(p, text, now));
+                let same_target = job_target.link.is_empty() || (
+                    job_target.link == self.prefs.link && (job_target.link != "network" || (
+                        job_target.ip == self.prefs.camera_ip.trim()
+                        && (job_target.mac.is_empty() || job_target.mac == norm_mac(&self.prefs.camera_mac))
+                    ))
+                );
+                if !same_target {
+                    self.close_write_window();
+                    self.before_write = None;
+                    let msg = "Nothing was written: the camera link changed while the camera was being read.".to_string();
+                    if self.web_write.is_some() { self.web_write = Some(WebWrite::Failed(msg.clone())); }
+                    self.status = msg;
+                } else {
+                    self.with_active_src(self.review_src, |app| app.took_before_write(p, text, now));
+                }
             }
             (JobKind::BeforeWrite, Err(text)) => {
                 // the window's Write window, or the page's Write, waits for this read
@@ -381,7 +396,7 @@ impl App {
         if let Some(c) = &cam { self.last_camera = Some((now.clone(), c.clone())); }
         match (fits, cam) {
             (Ok(()), Some(cam)) => {
-                self.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path: p, cam });
+                self.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path: p, cam, target: self.current_write_target() });
                 // the Write window lists again, now judging every record that differs from what the camera holds too
                 if let Some((Review::Send, _)) = &self.pending {
                     self.pending = Some((Review::Send, self.write_issues()));

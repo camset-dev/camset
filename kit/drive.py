@@ -211,8 +211,8 @@ from runner import (EXIT_INCOMPLETE, EXIT_NOT_CONFIRMED, EXIT_RESTORE_BY_HAND, E
                     known_labels, known_values, label_readings, load_scan, log_network_decided, log_owner_decided,
                     menu_from_shooting,
                     network_decided_or_exit, network_readings, network_values, owner_decided_or_exit,
-                    restart_watched, restore_checked, restoring, row_readings, row_values, screen_named, session_start,
-                    values_withheld, wait_shooting)
+                    restart_watched, restore_checked, restore_options, restoring, row_readings, row_values,
+                    screen_named, session_start, values_withheld, wait_shooting)
 
 
 # camkit.session.wait_lock's clock: the monotonic clock the lock is measured on, and this module's time.sleep (which a
@@ -2296,7 +2296,8 @@ def main():
                 result_written = False
                 try:
                     with restoring("drive.py's restore", withhold=private):
-                        ending = close_for_restore(cam, link, before)
+                        with restore_options(**(values_withheld(private) or {"show": 30})):
+                            ending = close_for_restore(cam, link, before)
                         # the session's end every runner shares (runner.end_session): the shooting screen waited for
                         # (its playback view left with its Playback button once: runner.wait_shooting); a wait that
                         # gives up, a STOP or a first Ctrl-C meanwhile, or a link error there restores all the same over

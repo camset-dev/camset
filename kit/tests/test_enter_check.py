@@ -237,6 +237,60 @@ def test_a_screen_changed_since_its_reading_is_refused_whatever_it_shows(tmp_pat
     assert "screen_changed_before_press" in [e["kind"] for e in events(cam)]
 
 
+def test_stale_check_runs_before_inside_refused_and_never_arms_stale_owner(tmp_path, monkeypatch):
+    """Wave 1 Item 2: look_before/look_before_right run on the caller's original frame before inside_refused/
+    owner_inside_refused (which run only after the live frame is finalized); stale owner Enter raises ScreenChanged
+    without marking owner_done, and _recent finalizes cam.frame before inside_refused runs."""
+    # Stale Enter inside an owner row raises ScreenChanged before owner_inside_refused / arming
+    cam, fresh = fresh_camera(tmp_path, monkeypatch, "Format Execute Cancel", "Format? OK Cancel",
+                              "the screen changed since it was judged (now 'dialog')")
+    cam.network_open = {"row": "Format", "address": False, "class": "format", "frame": "00001_x.png",
+                        "from": SimpleNamespace(kind="menu"), "closing": False, "owner": True}
+    cam.owner = {"Format": {"class": "format", "confirm": True}}
+    cam.owner_done = False
+    inside_seen = []
+    monkeypatch.setattr(cam, "owner_inside_refused", lambda *a, **k: inside_seen.append(1) or ("Format", "confirm"))
+    cam.permit = {"row": "Format", "what": "confirm"}
+    with pytest.raises(safety.ScreenChanged):
+        cam.press("enter")
+    assert inside_seen == [] and cam.owner_done is False and cam.frame is fresh
+
+    # Stale Right outside network_open raises ScreenChanged from look_before_right before inside_refused
+    cam_r, fresh_r = fresh_camera(tmp_path, monkeypatch, "Drive Mode Single", "Format Execute", "moved")
+    monkeypatch.setattr(cam_r, "look_before_right", lambda key: (_ for _ in ()).throw(safety.ScreenChanged("moved")))
+    monkeypatch.setattr(cam_r, "inside_refused", lambda *a, **k: inside_seen.append("right"))
+    with pytest.raises(safety.ScreenChanged):
+        cam_r.press("right")
+    assert inside_seen == []
+
+    # Navigation key refreshes stale frame first via _recent before inside_refused inspects it
+    cam_n = camera(tmp_path, monkeypatch, "list", "Drive Mode Single Shooting", "Single Shooting")
+    stale_frame = frame()
+    stale_frame.path = tmp_path / "stale.png"
+    fresh_nav = frame(True)
+    fresh_nav.path = tmp_path / "fresh.png"
+    cam_n.frame = stale_frame
+    cam_n.network_open = {"row": "FTP", "address": False, "class": "network", "frame": "00001_x.png",
+                          "from": SimpleNamespace(kind="menu"), "closing": False}
+    order = []
+
+    def fake_recent(key):
+        order.append(("recent", cam_n.frame is stale_frame))
+        cam_n.frame = fresh_nav
+
+    def spy_inside(key, permit=None):
+        order.append(("inside", cam_n.frame is fresh_nav))
+        cam_n.refuse(key, "stop inside test")
+
+    monkeypatch.setattr(cam_n, "_recent", fake_recent)
+    monkeypatch.setattr(cam_n, "inside_refused", spy_inside)
+    with pytest.raises(safety.Refused, match="stop inside test"):
+        cam_n.press("down")
+    assert order == [("recent", True), ("inside", True)]
+    with pytest.raises(safety.Refused):
+        cam_n.press("left")
+
+
 def test_every_check_of_the_press_reads_the_fresh_frame(tmp_path, monkeypatch):
     """The look comes before every check of an Enter (LiveCamera.look_before), so a menu page whose lit row reads as a
     never-open row on the frame grabbed (the same state as the caller's reading) is refused by the never-open check
@@ -458,6 +512,91 @@ def test_the_sessions_end_holds_for_the_owner_over_a_screen_that_asks(tmp_path, 
     assert "clear it on the camera by hand" in out
     monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: ("menu", ""))      # a menu page: restored
     assert runner.end_session(link, "eyes", tmp_path / "start.DAT", reach=gives_up) == "end" and len(finished) == 2
+
+
+def test_hold_for_owner_and_restore_checked_keep_marker_across_upload_and_refusal(tmp_path, monkeypatch):
+    """Wave 1 Item 1: Ending(None) keeps RESTORE_BY_HAND and exits 5; uploaded=True defers marker removal until
+    restore_checked confirms with pending_restore=True; pre-existing markers are never overwritten or cleared; keys=True
+    forces show=0; ProverSession.close() returning an Ending avoids a duplicate end_session()."""
+    import functools
+    import runner
+    from camkit import session
+    from camkit.runs import RESTORE_BY_HAND, mark_restore_by_hand
+
+    start = tmp_path / "start.DAT"
+    start.write_bytes(b"start")
+
+    # 1. Ending(None): settings download refused after shooting screen returns -> keep marker & exit 5
+    run1 = Run("kit2_end", root=tmp_path / "r1")
+    looks = iter([(None, "dialog"), ("shooting", "")])
+    monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: next(looks))
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    monkeypatch.setattr(runner.session, "finish", lambda *a, **k: session.Ending(None, [], uploaded=False))
+    with pytest.raises(SystemExit) as stop:
+        runner.hold_for_owner(SimpleNamespace(run=run1), "eyes", start, "dialog")
+    assert stop.value.code == runner.EXIT_RESTORE_BY_HAND and (run1.root / RESTORE_BY_HAND).exists()
+
+    # 2. uploaded=True: marker stays through hold_for_owner, survives failed check_restore, clears on pass with
+    #    pending_restore=True; keys=True forces show=0 in session.finish
+    run2 = Run("kit2_end", root=tmp_path / "r2")
+    looks2 = iter([(None, "dialog"), ("shooting", "")])
+    monkeypatch.setattr(runner, "restorable_now", lambda link, eyes: next(looks2))
+    fin_calls = []
+    after = tmp_path / "after.DAT"
+    monkeypatch.setattr(runner.session, "finish",
+                        lambda *a, **k: fin_calls.append(k) or session.Ending(after, ["k"], uploaded=True))
+    ending = runner.hold_for_owner(SimpleNamespace(run=run2), "eyes", start, "dialog", keys=True)
+    assert fin_calls[0]["show"] == 0 and fin_calls[0]["keys"] is True
+    assert ending.held_marker is True and (run2.root / RESTORE_BY_HAND).exists()
+    seen_link_cls = []
+    monkeypatch.setattr(runner.session, "check_restore",
+                        lambda run, e, st, **kw: seen_link_cls.append(kw.get("link_class")) or 1)
+    assert runner.restore_checked(run2, ending, start) is False and (run2.root / RESTORE_BY_HAND).exists()
+    monkeypatch.setattr(runner.session, "check_restore",
+                        lambda run, e, st, **kw: seen_link_cls.append(kw.get("link_class")) or 0)
+    assert runner.restore_checked(run2, ending, start) is True and not (run2.root / RESTORE_BY_HAND).exists()
+    assert isinstance(seen_link_cls[-1], functools.partial) and seen_link_cls[-1].keywords["pending_restore"] is True
+
+    # 3. Pre-existing marker is never overwritten or cleared (whether uploaded False or True)
+    run3 = Run("kit2_end", root=tmp_path / "r3")
+    existing = mark_restore_by_hand(run3.root, "first_open", start, "pre-existing first_open")
+    before_bytes = existing.read_text(encoding="utf-8")
+    for up in (False, True):
+        looks3 = iter([(None, "dialog"), ("shooting", "")])
+        monkeypatch.setattr(runner, "restorable_now", lambda link, eyes, looks3=looks3: next(looks3))
+        monkeypatch.setattr(runner.session, "finish",
+                            lambda *a, up=up, **k: session.Ending(after, ["k"] if up else [], uploaded=up))
+        e3 = runner.hold_for_owner(SimpleNamespace(run=run3), "eyes", start, "dialog")
+        assert e3.held_marker is False and existing.read_text(encoding="utf-8") == before_bytes
+        if up:
+            monkeypatch.setattr(runner.session, "check_restore", lambda *a, **k: 0)
+            assert runner.restore_checked(run3, e3, start) is True
+            assert existing.read_text(encoding="utf-8") == before_bytes
+
+    # 4. ProverSession.close() returning Ending skips duplicate end_session inside prover_session
+    ps_ending = session.Ending(after, [], uploaded=False)
+    monkeypatch.setattr(runner, "check_readers", lambda: None)
+    monkeypatch.setattr(runner, "session_start", lambda *a, **k: start)
+    monkeypatch.setattr(runner, "LiveCamera", lambda *a, **k: SimpleNamespace(hdmi="eyes"))
+    monkeypatch.setattr(runner, "close_for_restore", lambda *a, **k: ps_ending)
+    monkeypatch.setattr(runner, "end_session", lambda *a, **k: (_ for _ in ()).throw(AssertionError("duplicate")))
+    monkeypatch.setattr(runner, "restore_checked", lambda *a, **k: True)
+
+    class DummyLink:
+        def __init__(self, r):
+            self.run = r
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(runner, "Link", DummyLink)
+    eyes = SimpleNamespace(attach=lambda l: None, close=lambda: None)
+    with runner.prover_session(Run("kit2_p", root=tmp_path / "r4"), eyes, readers=False) as ps:
+        raise RuntimeError("boom")
+    assert ps.ending is ps_ending
 
 
 def test_a_held_restore_that_fails_keeps_the_marker_for_upload_check(tmp_path, monkeypatch):

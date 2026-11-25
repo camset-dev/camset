@@ -607,9 +607,9 @@ impl App {
         self.review_rev = self.revision();
         if reading {
             let result = std::sync::Arc::new(std::sync::Mutex::new(None));
-            self.camera_job = Some(CameraJob { kind: JobKind::BeforeWrite, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: self.job_timing() });
+            self.camera_job = Some(CameraJob { kind: JobKind::BeforeWrite, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: self.job_timing(), target: self.current_write_target() });
         } else {
-            self.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path, cam });
+            self.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path, cam, target: self.current_write_target() });
         }
     }
 

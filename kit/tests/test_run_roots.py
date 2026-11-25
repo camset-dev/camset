@@ -50,6 +50,45 @@ def other_body(path: Path, model: bytes = b"ILCE-7M5") -> Path:
     return path
 
 
+def test_identify_ask_camera_handles_new_body_with_camera_override(tmp_path, cfg, monkeypatch):
+    """Wave 1 Item 7: identify.ask_camera accepts --camera naming a body not yet in private/config.json's 'cameras'."""
+    import identify
+    from camkit import link as link_mod
+
+    cfg({"cameras": [{"model": "ILCE-1M2", "firmware": "4.00"}]})
+    monkeypatch.setattr(camkit, "RUNS", tmp_path / "runs")
+    monkeypatch.setenv(paths.ENV, A7)
+    monkeypatch.setattr(paths, "_from_command_line", A7)
+
+    class FakeIdentifyLink:
+        def __init__(self, r):
+            self.run = r
+            (r.dir / "events.jsonl").write_text("", encoding="utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def props(self):
+            return [
+                {"name": "ModelName", "text": "ILCE-7M5"},
+                {"name": "SoftwareVersion", "text": "1.00"},
+                {"name": "LensModelName", "text": "FE 50mm"},
+            ]
+
+        def use_run(self, r):
+            self.run = r
+
+        def download(self, tag):
+            return other_body(self.run.dat / f"{self.run.dat_name(tag)}.DAT")
+
+    monkeypatch.setattr(link_mod, "Link", FakeIdentifyLink)
+    lines = identify.ask_camera()
+    assert any(A7 in ln for ln in lines)
+
+
 # ---------------------------------------------------------------- which camera: config, environment, command line
 
 def test_no_camera_named_stops_with_how_to_name_one(cfg, own_runs):

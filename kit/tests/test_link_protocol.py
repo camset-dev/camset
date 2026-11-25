@@ -627,3 +627,28 @@ def test_open_failure_and_close_clean_up_process_and_runs(spaced, monkeypatch):
             finally:
                 timer.cancel()
         assert lk.proc is None and run not in link_mod._RUNS
+
+
+def test_use_run_enforces_restore_pending_any_and_props_redacts_serial(tmp_path, monkeypatch):
+    """Wave 1 Item 7: Link.use_run checks RESTORE_BY_HAND.json in the destination run root; Link.props redacts
+    property values (such as BodySerialNumber) from events.jsonl."""
+    from camkit.link import LinkError
+    from camkit.runs import RESTORE_BY_HAND, mark_restore_by_hand
+
+    run1 = Run("kit2_first", root=tmp_path / "r1")
+    run2 = Run("kit2_second", root=tmp_path / "r2")
+    with Link(run1, ip="192.0.2.10", binary=CAMLINK, catch_signals=False) as lk:
+        mark_restore_by_hand(run2.root, "kit2_old", tmp_path / "start.DAT", "dropped earlier")
+        with pytest.raises(LinkError, match=RESTORE_BY_HAND):
+            lk.use_run(run2)
+        assert lk.run is run1
+        monkeypatch.setattr(lk, "_must",
+                            lambda cmd, timeout=30, logged=None: (
+                                lk.run.log(cmd, **(logged({"ok": True, "props": [{"name": "BodySerialNumber", "text": "99887766"}, {"name": "ModelName", "text": "ILCE-1M2"}]}) if logged else {})),
+                                {"ok": True, "props": [{"name": "BodySerialNumber", "text": "99887766"}, {"name": "ModelName", "text": "ILCE-1M2"}]},
+                            )[1])
+        got = lk.props()
+        assert len(got) == 2 and got[0]["text"] == "99887766"
+    raw_log = (run1.dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "99887766" not in raw_log
+    assert '"count": 2' in raw_log

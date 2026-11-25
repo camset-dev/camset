@@ -231,6 +231,7 @@ impl App {
                 if net != was {
                     self.connect_checks.clear();
                     self.net_health = None;
+                    self.before_write = None;
                 }
                 self.prefs.link = if net { "network".into() } else { "usb".into() };
             });
@@ -356,6 +357,7 @@ impl App {
                     if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip).hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals()))).desired_width(160.0)), "Camera IP address").changed() {
                         self.prefs.address_typed();
                         self.net_health = None;
+                        self.before_write = None;
                         out.changed = true;
                     }
                     if let Some(h) = self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()) {

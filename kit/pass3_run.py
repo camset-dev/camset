@@ -29,6 +29,7 @@ Entries marked "on_request" run only when --only names them; a pass-3 entry's "f
 starting option, which its own last proof only chooses again (it changes nothing).
 """
 import argparse
+import contextlib
 import os
 import subprocess
 import sys
@@ -48,8 +49,8 @@ from crawl_run import go_to  # noqa: E402
 from prove_run import (PASS1, Failed, enter_any, main_name, move_to, option_index, option_key,  # noqa: E402
                        to_shooting)
 from proving import commit  # noqa: E402
-from runner import (EXIT_UNRESTORED, add_scan_argument, definition, end_session, load_scan, read_json,  # noqa: E402
-                    restoring, session_start)
+from runner import (EXIT_UNRESTORED, add_scan_argument, definition, end_session, hold_for_owner,  # noqa: E402
+                    load_scan, read_json, restorable_now, restoring, session_start)
 
 PY = sys.executable                  # the kit's own Python on every OS (.venv/bin or .venv\Scripts)
 RUN_ROOT = paths.module_root()       # the camera's runs, runs/<model>_fw<fw>/
@@ -239,30 +240,32 @@ def switch(link, hdmi, run, cycle, model, b) -> bool:
     labels, kind = (b["labels"], "list") if b.get("labels") else labels_of(b["row"], b.get("map"))
     cam = LiveCamera(link, hdmi, run)
     cam.press("menu")
-    j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
-    if j is None or go_to(cam, cycle, model, j, b["row"][0]) is None:
-        raise Failed(f"could not reach {b['row'][0]!r} by the scan")
-    enter_any(cam, b["row"], 0)
-    cam.press("right")
-    if cam.read().kind != kind:
-        raise Failed(f"Right on {b['row']} opened {cam.read().kind}, not a {kind}")
-    cur = option_index(cam, labels, kind)
-    target = [i for i, l in enumerate(labels) if option_key(main_name(l, kind)) == option_key(main_name(b["to"], kind))]
-    if cur is None or len(target) != 1:
-        raise Failed(f"{b['row']}: on option {cur}, target {b['to']!r} matches {target}")
-    move_to(cam, cur, target[0], len(labels), kind)
-    if option_index(cam, labels, kind) != target[0]:
-        raise Failed(f"{b['row']}: the cursor is not on {b['to']!r}")
-    cam.press("enter")
     try:
+        j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
+        if j is None or go_to(cam, cycle, model, j, b["row"][0]) is None:
+            raise Failed(f"could not reach {b['row'][0]!r} by the scan")
+        enter_any(cam, b["row"], 0)
+        cam.press("right")
+        if cam.read().kind != kind:
+            raise Failed(f"Right on {b['row']} opened {cam.read().kind}, not a {kind}")
+        cur = option_index(cam, labels, kind)
+        target = [i for i, l in enumerate(labels) if option_key(main_name(l, kind)) == option_key(main_name(b["to"], kind))]
+        if cur is None or len(target) != 1:
+            raise Failed(f"{b['row']}: on option {cur}, target {b['to']!r} matches {target}")
+        move_to(cam, cur, target[0], len(labels), kind)
+        if option_index(cam, labels, kind) != target[0]:
+            raise Failed(f"{b['row']}: the cursor is not on {b['to']!r}")
+        cam.press("enter")
         after_ok(cam, b)
-    except Failed:
-        cam.cancel_to_menu()             # closed before the link may drop: a dropped session applies a dialog on show
-        to_shooting(link, hdmi, "after a switch that did not take")
+        cam.cancel_to_menu()
+        to_shooting(link, hdmi, "after the switch")
+        return cur != target[0]
+    except (Failed, RuntimeError, safety.Refused, StopRequested):
+        with contextlib.suppress(Exception, SystemExit):
+            cam.cancel_to_menu()
+        with contextlib.suppress(Exception, SystemExit):
+            to_shooting(link, hdmi, "after a switch that did not finish")
         raise
-    cam.cancel_to_menu()
-    to_shooting(link, hdmi, "after the switch")
-    return cur != target[0]
 
 
 def notice_text(cam) -> str:
@@ -463,17 +466,33 @@ def run_blockers(run, cycle, model, chosen, log, scan=None) -> bool:
                     raise Failed(f"not in the state this blocker is for: {off}")
                 try:
                     moved = enter_state(link, hdmi, run, cycle, model, b)
+                    switched = link.download("p3-switched")
                 except StopRequested:
                     # a STOP file (or a first Ctrl-C) at a press of the switch: close what it opened with cleanup
                     # presses before the link closes, since a dropped session applies the dialog on screen
                     stopped = True
                     print("   STOP file: cancelling the switch", flush=True)
+                    cancelled = False
                     try:
                         to_shooting(link, hdmi, "the cancel after a stop")
+                        cancelled = True
                     except Exception as e:
                         print(f"   the cancel: {type(e).__name__}: {e}", flush=True)
+                    if not cancelled:
+                        kind, why_not = restorable_now(link, hdmi)
+                        if kind is None:
+                            hold_for_owner(link, hdmi, start, why_not)
                     raise
-                switched = link.download("p3-switched")
+                except (Failed, RuntimeError, safety.Refused):
+                    cancelled = False
+                    with contextlib.suppress(Exception, SystemExit):
+                        to_shooting(link, hdmi, "the cancel after a failed switch")
+                        cancelled = True
+                    if not cancelled:
+                        kind, why_not = restorable_now(link, hdmi)
+                        if kind is None:
+                            hold_for_owner(link, hdmi, start, why_not)
+                    raise
                 ch = camset.diff(camset.read(start), camset.read(switched))
                 print(f"   switched: {[(c.key, c.before, c.after) for c in ch][:6]}", flush=True)
                 why = switch_took(ch, moved or [])

@@ -151,6 +151,40 @@ int main() {
     CHECK(parseMacArpOutput("? (192.168.1.50) at 1:2:3:4:5:6:7 on en0\n", "192.168.1.50").empty());
     CHECK(parseMacArpOutput("? (192.168.1.50) at 1:2:3:4:5:6: on en0\n", "192.168.1.50").empty());
 
+    // Wave 1 Item 5: corrupt/non-object/trailing-comma/trailing-garbage trusted JSON fails closed without overwriting
+    {
+        Trusted parsed;
+        CHECK(!parseTrusted("{\"by_mac\":{\"AA:BB:CC:DD:EE:FF\":\"deadbeef\",}}", &parsed));
+        CHECK(!parseTrusted("{\"by_mac\":{\"AA:BB\"", &parsed));
+        CHECK(!parseTrusted("[]", &parsed));
+        CHECK(!parseTrusted("{\"by_mac\":{}} trailing", &parsed));
+        CHECK(parseTrusted("", &parsed) && parsed.byMac.empty() && parsed.byAddress.empty());
+        CHECK(parseTrusted("{\"by_mac\":{\"AA:BB:CC:DD:EE:FF\":\"deadbeef\"},\"by_address\":{\"192.0.2.1\":\"deadbeef\"}}", &parsed));
+        CHECK(parsed.byMac.size() == 1 && parsed.byAddress.size() == 1);
+
+        std::error_code ec;
+        std::filesystem::path dir = std::filesystem::temp_directory_path() / "camset_camera_net_trusted_test";
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(dir, ec);
+        std::filesystem::path bad = dir / "known_cameras.json";
+        for (const std::string& raw : std::vector<std::string>{
+                 "", "{corrupt", "[]", "{\"by_mac\":{}} trailing",
+                 "{\"by_mac\":{\"AA:BB:CC:DD:EE:FF\":\"deadbeef\",}}"}) {
+            {
+                std::ofstream f(bad, std::ios::binary | std::ios::trunc);
+                f << raw;
+            }
+            Trusted out;
+            std::string err;
+            CHECK(!loadTrustedFile(bad, &out, &err) && !err.empty());
+            CHECK(!keepTrusted(bad, "deadbeef", {"AA:BB:CC:DD:EE:FF"}, "192.0.2.1"));
+            std::ifstream f(bad, std::ios::binary);
+            std::string after((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            CHECK(after == raw);
+        }
+        std::filesystem::remove_all(dir, ec);
+    }
+
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }
     std::cout << "camera_net: all checks passed\n";
     return 0;

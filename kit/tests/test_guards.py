@@ -1368,9 +1368,8 @@ def test_c4_goes_on_a_listed_mode_that_is_not_playback(tmp_path, monkeypatch):
 
 
 def test_the_mode_question_logs_no_property_value(tmp_path, monkeypatch):
-    """props holds the body's serial number and the photographer's and copyright texts: the question C4's check asks
-    keeps only the count and whether the mode is listed in the run's log, no value and no other name; Link.props(),
-    for its own callers, still logs its reply whole."""
+    """props holds the body's serial number and the photographer's and copyright texts: both C4's mode question and
+    Link.props() keep no serial numbers or property values in events.jsonl."""
     made_up = [{"name": "CameraOperatingMode", "current": 1}, {"name": "SerialNumber", "text": "MADE-UP-SERIAL-42"},
                {"name": "SetPhotographer", "text": "Made-up Person"}, {"name": "SetCopyright", "text": "Made-up Rights"}]
     monkeypatch.setenv("FAKE_CAMLINK_PROPS", json.dumps(made_up))
@@ -1382,11 +1381,12 @@ def test_the_mode_question_logs_no_property_value(tmp_path, monkeypatch):
         later = [json.loads(l) for l in (lk.run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
     line = next(e for e in asked if e["kind"] == "cmd" and e["cmd"] == "props")
     assert {k: v for k, v in line["reply"].items() if k != "id"} == {"ok": True, "count": 4, "mode_listed": True}
-    text = json.dumps(asked)
-    assert not any(word in text for word in ("MADE-UP-SERIAL-42", "Made-up Person", "Made-up Rights", "SerialNumber",
-                                             "SetPhotographer", "SetCopyright"))
+    for events_list in (asked, later):
+        text = json.dumps(events_list)
+        assert not any(word in text for word in ("MADE-UP-SERIAL-42", "Made-up Person", "Made-up Rights",
+                                                 "SerialNumber", "SetPhotographer", "SetCopyright"))
     whole = [e for e in later if e["kind"] == "cmd" and e["cmd"] == "props"][-1]
-    assert whole["reply"]["props"] == made_up, "Link.props() logs its own reply as before"
+    assert {k: v for k, v in whole["reply"].items() if k != "id"} == {"ok": True, "count": 4}
 
 
 # ---------------------------------------------------------------- words OCR runs together or splits (2026-11-14)

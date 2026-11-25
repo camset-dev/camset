@@ -563,7 +563,7 @@ impl App {
                     self.web_write = None;
                     return WebReply::error(409, &why);
                 }
-                if !self.before_write.as_ref().is_some_and(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH) || src != self.review_src {
+                if self.fresh_before_write().is_none() || src != self.review_src {
                     return WebReply::error(409, "Press Write again: it reads the camera first, so the window can list what this write changes on the camera now.");
                 }
                 let rev = self.revision_for(src).map(|r| format!("{r:016x}")).unwrap_or_default();
@@ -607,8 +607,13 @@ impl App {
                 if body["rev"].as_str() != Some(want_rev.as_str()) {
                     return WebReply::error(409, "Nothing written: the file changed since the Write window was opened (it was opened or edited elsewhere). Open Write again to check what will be written.");
                 }
-                // the read Write made a moment ago is the copy from just before; one grown old is made again first
-                let Some(before) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH) else {
+                if src != self.review_src {
+                    self.web_write = None;
+                    return WebReply::error(409, "Nothing written: the Write window was opened for the other file. Open Write again to check what will be written.");
+                }
+                // the read Write made a moment ago is the copy from just before; one grown old (or from another camera target) is made again first
+                let target = self.current_write_target();
+                let Some(before) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == target) else {
                     self.web_write = None;
                     return WebReply::error(409, "Nothing written: the camera was read more than five minutes ago. Press Write again: it reads the camera first and lists what it holds now.");
                 };
@@ -3661,6 +3666,9 @@ impl App {
                 if let Some(no) = self.web_unsaved(discard) {
                     return no;
                 }
+                if self.prefs.link != "usb" {
+                    self.before_write = None;
+                }
                 self.prefs.link = "usb".into();
                 self.prefs.save();
                 self.camera_report = None;
@@ -3715,11 +3723,13 @@ impl App {
                 if link != self.prefs.link {
                     self.connect_checks.clear();
                     self.net_health = None;
+                    self.before_write = None;
                 }
                 self.prefs.link = link.into();
                 if let Some(ip) = ip {
                     if ip != self.prefs.camera_ip.trim() {
                         self.net_health = None;
+                        self.before_write = None;
                     }
                     self.prefs.camera_ip = ip.to_string();
                     self.prefs.address_typed();
@@ -3764,6 +3774,7 @@ impl App {
                     let k = self.prefs.cameras.remove(i);
                     if !norm_mac(&k.mac).is_empty() && norm_mac(&self.prefs.camera_mac) == norm_mac(&k.mac) {
                         self.prefs.camera_mac.clear();
+                        self.before_write = None;
                     }
                     self.prefs.save();
                     self.status = format!("{} taken off the list {from}", if k.label().is_empty() { "The camera" } else { k.label() });
@@ -7664,6 +7675,51 @@ mod safety_tests {
         app.poll_camera_job();
         assert!(app.camera_report.is_none() && app.status.contains("nothing was written"), "{}", app.status);
         assert!(app.sent.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Wave 1 Item 4: changing connection/address/camera or forgetting invalidates `before_write`, and `"send"` rejects
+    /// writing a file source different from what `"send_check"` reviewed.
+    #[test]
+    fn before_write_invalidates_on_target_change_and_send_matches_reviewed_src() {
+        let dir = std::env::temp_dir().join(format!("camset_web_target_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("before_write_target.DAT");
+        std::fs::write(&copy, SAMPLE).unwrap();
+
+        let mut app = App::new(vec![], Prefs { link: "usb".into(), camera_ip: "192.0.2.10".into(), camera_mac: "02:00:00:00:00:01".into(), ..Prefs::default() });
+        assert_eq!(request(&mut app, "open", json!({}), Some((&camera_file(), false))).status, 200);
+        assert_eq!(request(&mut app, "open_b", json!({}), Some((&camera_file(), false))).status, 200);
+        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
+        app.poll_camera_job();
+        assert!(app.fresh_before_write().is_some());
+
+        app.prefs.link = "network".into();
+        assert!(app.fresh_before_write().is_none());
+        app.prefs.link = "usb".into();
+        app.prefs.camera_ip = "192.0.2.99".into();
+        assert!(app.fresh_before_write().is_none());
+        app.prefs.camera_ip = "192.0.2.10".into();
+        app.prefs.camera_mac = "AA:BB:CC:DD:EE:FF".into();
+        assert!(app.fresh_before_write().is_none());
+        app.prefs.camera_mac = "02:00:00:00:00:01".into();
+        assert!(app.fresh_before_write().is_some());
+
+        app.web_write = Some(WebWrite::Read);
+        let check = json_of(&request(&mut app, "send_check", json!({ "src": "a" }), None));
+        let rev = check["rev"].as_str().unwrap().to_string();
+        let mismatch = request(&mut app, "send", json!({ "rev": rev, "src": "b" }), None);
+        assert_eq!(mismatch.status, 409);
+        assert!(app.camera_job.is_none());
+
+        assert_eq!(request(&mut app, "camera_link", json!({ "link": "network" }), None).status, 200);
+        assert!(app.before_write.is_none());
+        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: Network\n".into())), None));
+        app.poll_camera_job();
+        assert!(app.before_write.is_some());
+        assert_eq!(request(&mut app, "switch_usb", json!({}), None).status, 200);
+        assert!(app.before_write.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
