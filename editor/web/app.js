@@ -1154,7 +1154,7 @@ function clearSearch() {
 /** What the page's content is drawn for: it is fetched and drawn again when this changes. */
 function contentKey() {
   // a search scoped to "This tab" is fetched again for another entry shown (the scope switch itself changes `state.rev`)
-  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false ? "@" + view.tab : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab : "*" + view.page;
+  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false && searchTabCtx() ? "@" + searchTabCtx() : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab : "*" + view.page;
   // the camera's menu the page shows, picked or the editor's (a change that moves the set edited into another mode
   // moves its menu too, and the rows are fetched again for it)
   const menu = curMenu();
@@ -1197,7 +1197,7 @@ function maybeDraw() {
 const pages = {
   main: { load: () => api("main", { target: view.target, set: view.set }), draw: drawMain, patch: patchMain },
   tab: { load: () => api("tab", { target: view.target, tab: view.tab }), draw: (j) => drawTab(j.groups, j), patch: (a, b) => patchGroups(a.groups, b.groups) },
-  search: { load: () => api("tab", { target: view.target, tab: view.tab, q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
+  search: { load: () => api("tab", { target: view.target, tab: searchTabCtx(), q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
   memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }) }),
     draw: drawMemories },
@@ -1524,13 +1524,23 @@ function drawSearch(groups, j = {}) {
 /** The search's scope switch, the window's ("Search (c)"): both of its states shown, the current one marked
  *  (`aria-pressed`); "This tab" restricts the hits to the entry the page shows (`view.tab`, sent with the search;
  *  with no entry to scope to the editor falls back to every tab). The editor keeps the choice, for its window too. */
+/** The entry the search's "This tab" scopes to, as the window keeps it (`search_tab_context`): the tab whose page is
+ *  shown (the search overlays it), and null on any other page - so "This tab" is offered only with a tab to scope to,
+ *  and a search with no tab context falls back to every tab, on the page as in the window. */
+function searchTabCtx() {
+  return view.page === "tab" ? view.tab : null;
+}
+
 function scopeSwitch(j) {
   const all = j.all_tabs !== false;
+  const ctx = searchTabCtx();
   const pick = (on) => () => { if (all !== on) act("prefs", { name: "search_all_tabs", value: on }); };
   const pressed = (b, on) => { b.setAttribute("aria-pressed", String(on)); return b; };
+  const thisBtn = selButton(!all, "This tab", pick(false), ctx ? `The search lists the hits of the ${ctx} tab only` : "The search lists the hits of the tab shown only; with no tab shown it falls back to every tab");
+  if (!ctx) { thisBtn.disabled = true; thisBtn.title = "Open a tab to scope the search to it"; }
   return el("span", { class: "layout-switch" },
     pressed(selButton(all, "All tabs", pick(true), "The search lists the hits of every tab"), all),
-    pressed(selButton(!all, "This tab", pick(false), j.scope_tab ? `The search lists the hits of the ${j.scope_tab} tab only` : "The search lists the hits of the tab shown only; with no tab shown it falls back to every tab"), !all));
+    pressed(thisBtn, !all));
 }
 
 /** The window's switch above the rows: as on the camera (the camera's order, a submenu's rows under it) or one flat

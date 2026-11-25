@@ -65,8 +65,9 @@ pub(crate) struct Prefs {
     #[serde(default = "default_true")]
     pub(crate) search_all_tabs: bool,
     /// The Menu entry the window showed before its search page (the entry "This tab" scopes to): session state as
-    /// `view`, kept while the search page is shown, cleared by any other page but a tab's.
-    #[serde(default)]
+    /// `view`, kept while the search page is shown, cleared by any other page but a tab's. Not kept in the file: a
+    /// restart starts with no tab context, so "This tab" falls back to every tab until a tab is shown again.
+    #[serde(skip)]
     pub(crate) search_tab: Option<String>,
     /// The Menu's folded rows of the camera, kept between runs (`menu_rows::Folds`), each definition's apart by its
     /// own id: a restart brings the groups back as the person left them. Empty from a preferences file that lacks it,
@@ -396,7 +397,7 @@ pub(crate) mod prefs_tests {
 
     /// The search's scope ("Search (c)"): every tab is the default, from a preferences file that lacks the switch
     /// too, and the choice round-trips through the file; the entry the "This tab" scope would restrict to is
-    /// session state, empty by default.
+    /// session state, empty by default and not kept in the file.
     #[test]
     fn search_scope_pref_defaults_to_all_tabs_and_round_trips() {
         assert!(Prefs::default().search_all_tabs, "the search looks at every tab until told otherwise");
@@ -406,7 +407,8 @@ pub(crate) mod prefs_tests {
         p.search_all_tabs = false;
         p.search_tab = Some("Shooting".into());
         let back: Prefs = serde_json::from_str(&serde_json::to_string(&p).expect("serialize")).expect("deserialize");
-        assert!(!back.search_all_tabs && back.search_tab.as_deref() == Some("Shooting"));
+        assert!(!back.search_all_tabs, "the scope choice round-trips through the file");
+        assert_eq!(back.search_tab, None, "the tab context is session state, not kept in the file");
         assert_eq!(Prefs::default().search_tab, None);
     }
 
