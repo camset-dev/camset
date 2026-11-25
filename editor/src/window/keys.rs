@@ -78,6 +78,7 @@ impl App {
                 let toggle = free && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
                 if toggle || (left && !folded) || (right && folded) {
                     if folded { self.folded.remove(&key); } else { self.folded.insert(key); }
+                    self.remember_folds();
                     return;
                 }
             }

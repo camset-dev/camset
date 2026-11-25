@@ -5,7 +5,8 @@
 //! (`camera_group`) whose page holds its row, and a tab's groups come in the camera's order (`group_at`).
 
 use crate::schema::{MenuRow, Setting};
-use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One line of a group laid out as the camera lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +137,48 @@ pub fn fold_id(path: &[String], at: &[i64]) -> Vec<String> {
         Some(n) => format!("{l}@{n}"),
         None => l.clone(),
     }).collect()
+}
+
+/// What names a fold in the set of folded rows (`Folds`, `App::folded`): the tab, the camera group and the heading's
+/// labels (`fold_id`), joined by the unit separator, which no label holds. One function for the key the view folds by
+/// and the key the preferences keep, so the two can never drift apart.
+pub fn fold_key(tab: &str, group: &str, path: &[String]) -> String {
+    format!("{tab}\u{1f}{group}\u{1f}{}", path.join("\u{1f}"))
+}
+
+/// The Menu's fold state as `prefs.json` keeps it between runs: the fold keys (`fold_key`) of every definition the
+/// editor has met, by that definition's own id — its file name without the `.json`, `<model>_fw<fw>`
+/// (`Schema::file_name`). Kept per definition so a second body's folds of same-named rows never leak into this one,
+/// and so a definition's entry holds only what its last session left: `remember` replaces it whole, which prunes the
+/// keys of rows a later firmware renamed or moved instead of letting them pile up in the file. Such a key is inert in
+/// any case — it matches no heading, so `hidden` folds nothing by it.
+///
+/// Forgiving to read, as every field of `Prefs` is: an empty object parses and a definition never folded in restores
+/// nothing. That matters more than it looks: `Prefs::read_from` renames the whole file to `prefs.json.bad` when a
+/// field of it fails to parse (editor/src/window/prefs.rs), and the known cameras and the recent files go with it, so
+/// the fold state must never be the reason that happens. The keys are kept in a `BTreeMap` of `BTreeSet`s, not hashes:
+/// `Prefs::save` writes only when the file's text changed, which a hash's order from one run to the next would break.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folds(BTreeMap<String, BTreeSet<String>>);
+
+impl Folds {
+    /// Store `keys` as `def`'s whole fold state, replacing what was stored for it (and leaving nothing stored when
+    /// `keys` is empty): the window writes its current set of folds wholesale, so the dead keys of an earlier session
+    /// go with it.
+    pub fn remember(&mut self, def: &str, keys: impl IntoIterator<Item = String>) {
+        let keys: BTreeSet<String> = keys.into_iter().collect();
+        if keys.is_empty() {
+            self.0.remove(def);
+        } else {
+            self.0.insert(def.to_string(), keys);
+        }
+    }
+
+    /// The keys stored for `def`: what goes into the window's set of folds when that definition loads. Empty for a
+    /// definition never folded in, and for one whose entry another session pruned.
+    pub fn restore(&self, def: &str) -> HashSet<String> {
+        self.0.get(def).map_or_else(HashSet::new, |k| k.iter().cloned().collect())
+    }
 }
 
 /// Lower-case letters and digits only, as the kit compares menu labels (camkit.placement.norm).

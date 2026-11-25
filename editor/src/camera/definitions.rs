@@ -71,12 +71,31 @@ impl App {
         }
     }
 
+    /// The id the Menu's fold state is kept under in the preferences: the definition's own, `<model>_fw<fw>`, its file
+    /// name without the `.json` (`Schema::file_name`); None while no definition reads the file, which folds nothing.
+    /// One helper makes it on the save and the restore side, so the two never drift.
+    pub(crate) fn fold_def_id(&self) -> Option<String> {
+        (!self.schema.model.is_empty()).then(|| format!("{}_fw{}", self.schema.model, self.schema.firmware()))
+    }
+
+    /// The folds as they now stand into the preferences, and saved: what every fold of the camera's rows calls, so a
+    /// restart brings the groups back as the person left them (`Prefs::save` writes only when they changed).
+    pub(crate) fn remember_folds(&mut self) {
+        if let Some(id) = self.fold_def_id() {
+            self.prefs.folded.remember(&id, self.folded.iter().cloned());
+            self.prefs.save();
+        }
+    }
+
     /// Read the open file with `s` from now on. What was worked out from the definition before is dropped, and a
     /// tab the new one does not have gives way to its first.
     pub(crate) fn use_definition(&mut self, s: Schema) {
         let another = s.origin != self.schema.origin;
+        // the definition going out keeps the folds as the person left them; the one coming in brings its own back
+        self.remember_folds();
         self.schema = s;
         self.schema_gen += 1;
+        self.folded = self.fold_def_id().map_or_else(Default::default, |id| self.prefs.folded.restore(&id));
         if let View::Tab(t) = &self.view {
             if !self.schema.tabs.contains(t) {
                 self.view = View::Tab(self.schema.tabs.first().cloned().unwrap_or_default());

@@ -722,6 +722,10 @@ impl eframe::App for App {
         self.view = self.shown_view(view);
         // the row a jump chose, in the camera's menu that shows it; another set or file, its own menu (`follow_selection`)
         self.follow_selection();
+        // closing: the Menu's folds go with the session, so the next start brings the groups back as they were left
+        if closing {
+            self.remember_folds();
+        }
         let session = (self.mode == Mode::Compare, self.target, self.view.clone());
         if closing || (self.prefs.compare_mode, self.prefs.target) != (session.0, session.1)
             || self.prefs.view.as_deref() != Some(session.2.key())

@@ -640,9 +640,10 @@ impl App {
         named.iter().copied().find(|&i| named.len() > 1 && key.is_some_and(|k| rows[i].iter().any(|s| &s.key == k))).or(named.first().copied())
     }
 
-    /// A folded heading's name in `folded`: its tab, group and labels.
+    /// A folded heading's name in `folded`: its tab, group and labels. `menu_rows::fold_key` makes it, so the key the
+    /// view folds by and the key the preferences keep (`menu_rows::Folds`) are one function and can never drift.
     pub(crate) fn fold_key(tab: &str, group: &str, path: &[String]) -> String {
-        format!("{tab}\u{1f}{group}\u{1f}{}", path.join("\u{1f}"))
+        menu_rows::fold_key(tab, group, path)
     }
 
     /// Each setting's position in the camera's order across the tabs (by key): the tabs as the Menu column lists

@@ -391,17 +391,23 @@ impl App {
                 // a jump to a row a folded row of the camera hides unfolds it; a jump to a record a screen's
                 // also-kept section holds opens the section too
                 Some(i) => {
+                    let mut unfolded = false;
                     if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == i)) {
                         for p in menu_rows::headings_above(&lines, rows, at) {
-                            self.folded.remove(&fold_key(&p));
+                            unfolded |= self.folded.remove(&fold_key(&p));
                         }
                     } else if let Some(at) = lines.iter().position(|l| matches!(l, Line::Screen { index, .. } if menu_rows::also_kept(&rows[*index][0], rows).contains(&i))) {
                         for p in menu_rows::headings_above(&lines, rows, at) {
-                            self.folded.remove(&fold_key(&p));
+                            unfolded |= self.folded.remove(&fold_key(&p));
                         }
                         if let Line::Screen { index, .. } = &lines[at] {
-                            self.folded.insert(fold_key(&Self::also_id(&rows[*index][0])));
+                            unfolded |= self.folded.insert(fold_key(&Self::also_id(&rows[*index][0])));
                         }
+                    }
+                    // a jump unfolds on the person's behalf: kept as a fold of their own would be, and only when
+                    // something moved (this arm is drawn every frame)
+                    if unfolded {
+                        self.remember_folds();
                     }
                 }
             }
@@ -770,6 +776,8 @@ impl App {
                         }
                     }
                 }
+                // a fold by a click on the row: kept for the next start, as one by the keys is
+                self.remember_folds();
             }
             if let Some(key) = also_toggle {
                 // a screen's also-kept section: open while `folded` holds its key (the one inversion), so a click
@@ -777,6 +785,7 @@ impl App {
                 if !self.folded.remove(&key) {
                     self.folded.insert(key);
                 }
+                self.remember_folds();
             }
             if let Some(flat) = set_flat {
                 self.set_flat_list(flat);
@@ -849,6 +858,8 @@ impl App {
                         self.folded.remove(&Self::fold_key(&tab, gname, &id));
                     }
                 }
+                // the whole group's folds changed at once: kept for the next start, as one by a click is
+                self.remember_folds();
                 let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
                 let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
                 if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == cur)).filter(|&a| hidden[a]) {

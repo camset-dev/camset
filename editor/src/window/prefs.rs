@@ -59,6 +59,12 @@ pub(crate) struct Prefs {
     /// does not hold".
     #[serde(default = "default_true")]
     pub(crate) show_no_record: bool,
+    /// The Menu's folded rows of the camera, kept between runs (`menu_rows::Folds`), each definition's apart by its
+    /// own id: a restart brings the groups back as the person left them. Empty from a preferences file that lacks it,
+    /// and it must always read back: a field that fails to parse costs the whole file (`read_from` keeps it aside as
+    /// `prefs.json.bad`), the known cameras and the recent files with it.
+    #[serde(default)]
+    pub(crate) folded: menu_rows::Folds,
     #[serde(default)]
     pub(crate) all_memory_cols: bool,
     #[serde(default)]
@@ -133,6 +139,7 @@ impl Default for Prefs {
             memories_only_diff: true,
             flat_list: false,
             show_no_record: true,
+            folded: Default::default(),
             all_memory_cols: false,
             last_a: None,
             last_b: None,
