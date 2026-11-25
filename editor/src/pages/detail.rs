@@ -4,6 +4,10 @@
 use crate::*;
 use egui_extras::{Column, TableBuilder};
 
+/// The narrowest the family table's Parameter column may be dragged: a sliver that still shows its grip and a little
+/// text (with an ellipsis). A profile's column holds a number box or a picker, so it keeps its own widget-sized floor.
+const TEXT_MIN: f32 = 24.0;
+
 /// A number put on its setting's steps counted from `lo`: the nearest step, never past `hi` (the last step at or
 /// below it, when `hi - lo` is not a whole number of steps) nor below `lo`.
 pub(crate) fn snap_to_step(v: i64, lo: i64, hi: i64, step: i64) -> i64 {
@@ -298,7 +302,7 @@ impl App {
                             .striped(true)
                             .resizable(true)
                             .vscroll(false)
-                            .column(Column::initial(140.0));   // Parameter
+                            .column(Column::initial(140.0).clip(true).at_least(TEXT_MIN));   // Parameter
                         for _ in 0..n_profiles {
                             // a profile's column holds a number box or a picker: it never drags narrower than those
                             t = t.column(Column::initial(124.0));
@@ -312,7 +316,7 @@ impl App {
                             .body(|mut body| {
                                 for name in &params {
                                     body.row(row_h, |mut tr| {
-                                        tr.col(|ui| { ui.add(egui::Label::new(name.as_str()).extend()); });
+                                        tr.col(|ui| { ui.add(egui::Label::new(name.as_str()).truncate()); });
                                         for i in 0..n_profiles {
                                             tr.col(|ui| {
                                                 // the linked copies of this parameter for profile i

@@ -4,6 +4,9 @@
 use crate::*;
 use egui_extras::{Column, TableBuilder};
 
+/// The narrowest a text column may be dragged: a sliver that still shows its grip and a little text (with an ellipsis).
+const TEXT_MIN: f32 = 24.0;
+
 /// The editor's version alone, `version` in Cargo.toml ("0.2.0"): the window's title and the status bar give it, short.
 pub(crate) fn version_short() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -607,14 +610,14 @@ impl App {
                                             .striped(true)
                                             .resizable(true)
                                             .vscroll(false)
-                                            .column(Column::initial(100.0).clip(true))     // Model
-                                            .column(Column::initial(70.0).clip(true))      // Firmware
-                                            .column(Column::initial(190.0))                // Source
-                                            .column(Column::initial(60.0).clip(true));     // Settings
+                                            .column(Column::initial(100.0).clip(true).at_least(TEXT_MIN))   // Model
+                                            .column(Column::initial(70.0).clip(true).at_least(TEXT_MIN))    // Firmware
+                                            .column(Column::initial(190.0).clip(true).at_least(TEXT_MIN))   // Source
+                                            .column(Column::initial(60.0).clip(true).at_least(TEXT_MIN));   // Settings
                                         if expert {
-                                            t = t.column(Column::initial(60.0).clip(true));    // Proved
+                                            t = t.column(Column::initial(60.0).clip(true).at_least(TEXT_MIN));  // Proved
                                         }
-                                        t.column(Column::initial(240.0).clip(true))            // File
+                                        t.column(Column::initial(240.0).clip(true).at_least(TEXT_MIN))         // File
                                             .header(row_h, |mut h| {
                                                 for name in ["Model", "Firmware", "Source", "Settings", "Proved", "File"] {
                                                     if expert || name != "Proved" { h.col(|ui| { ui.strong(name); }); }
@@ -632,7 +635,7 @@ impl App {
                                                         };
                                                         row.col(|ui| { ui.label(mark(s.model.clone())); });
                                                         row.col(|ui| { ui.label(mark(s.firmware().to_string())); });
-                                                        row.col(|ui| { ui.add(egui::Label::new(mark(source)).extend()); });
+                                                        row.col(|ui| { ui.add(egui::Label::new(mark(source)).truncate()); });
                                                         row.col(|ui| { ui.label(mark(s.settings.len().to_string())); });
                                                         if expert {
                                                             row.col(|ui| { ui.label(mark(s.proved().to_string())).on_hover_text("Settings proved on the camera: each option chosen in its menu and the file compared"); });

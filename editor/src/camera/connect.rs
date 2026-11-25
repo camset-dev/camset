@@ -35,7 +35,15 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                .columns(Column::auto().resizable(true), 6)
+                // a text column clips, so it can be dragged narrower than its text (an auto column keeps its
+                // `.extend()` label to size to content, so a narrowed one hard-clips rather than ellipsises); the
+                // button and name-field columns stay unclipped, so a drag never clips a control away
+                .column(Column::auto().resizable(true))                  // "Use this one" (a button)
+                .column(Column::auto().resizable(true).clip(true))       // Model
+                .column(Column::auto().resizable(true).clip(true))       // Link
+                .column(Column::auto().resizable(true))                  // Your name (a text field)
+                .column(Column::auto().resizable(true).clip(true))       // Serial
+                .column(Column::auto().resizable(true).clip(true))       // MAC address
                 .header(row_h, |mut h| {
                     h.col(|ui| { ui.strong(""); });
                     h.col(|ui| { ui.strong("Model"); });
@@ -268,7 +276,15 @@ impl App {
                         .striped(true)
                         .resizable(true)
                         .vscroll(false)
-                        .columns(Column::auto().resizable(true), 7)
+                        // as the found cameras' table: text columns clip so they can be dragged narrower than their
+                        // text; the name-field and "Forget" button columns stay unclipped, so a drag never clips a control
+                        .column(Column::auto().resizable(true))                  // Your name (a text field)
+                        .column(Column::auto().resizable(true).clip(true))       // Model
+                        .column(Column::auto().resizable(true).clip(true))       // Serial
+                        .column(Column::auto().resizable(true).clip(true))       // MAC address
+                        .column(Column::auto().resizable(true).clip(true))       // Last link
+                        .column(Column::auto().resizable(true).clip(true))       // Last seen
+                        .column(Column::auto().resizable(true))                  // "Forget" (a button)
                         .header(row_h, |mut h| {
                             for name in ["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""] {
                                 h.col(|ui| { ui.strong(name); });

@@ -3,6 +3,10 @@
 use crate::*;
 use egui_extras::{Column, TableBuilder};
 
+/// The narrowest a text column may be dragged: a sliver that still shows its grip and a little text (with an
+/// ellipsis). Columns holding a widget (the Revert button) keep their own floor.
+const TEXT_MIN: f32 = 24.0;
+
 /// A copy the editor keeps (the Backups window).
 pub(crate) struct Backup {
     pub(crate) when: String,
@@ -151,11 +155,11 @@ impl App {
                         .striped(true)
                         .resizable(true)
                         .vscroll(false)
-                        .column(Column::initial(28.0).clip(true))      // #
-                        .column(Column::initial(200.0))                // Setting
-                        .column(Column::initial(130.0))                // Before
-                        .column(Column::initial(130.0))                // After
-                        .column(Column::initial(64.0).clip(true))      // Revert
+                        .column(Column::initial(28.0).clip(true).at_least(TEXT_MIN))   // #
+                        .column(Column::initial(200.0).clip(true).at_least(TEXT_MIN))  // Setting
+                        .column(Column::initial(130.0).clip(true).at_least(TEXT_MIN))  // Before
+                        .column(Column::initial(130.0).clip(true).at_least(TEXT_MIN))  // After
+                        .column(Column::initial(64.0).clip(true).at_least(64.0))       // Revert (a button: never clips away)
                         .header(row_h, |mut h| {
                             h.col(|ui| { ui.strong("#"); });
                             h.col(|ui| { ui.strong("Setting"); });
@@ -168,11 +172,11 @@ impl App {
                                 let before = &self.undo[i];
                                 for line in self.history_lines(i, &doc.edited).iter() {
                                     body.row(row_h, |mut row| {
-                                        // the texts stay on one line and widen their column, as they did the grid's
+                                        // the texts stay on one line, cut short with an ellipsis when the column is dragged narrow
                                         row.col(|ui| { ui.label((i + 1).to_string()); });
-                                        row.col(|ui| { ui.add(egui::Label::new(&line.name).extend()); });
-                                        row.col(|ui| { ui.add(egui::Label::new(&line.before).extend()); });
-                                        row.col(|ui| { ui.add(egui::Label::new(RichText::new(&line.after).color(tone::edit(ui.visuals()))).extend()); });
+                                        row.col(|ui| { ui.add(egui::Label::new(&line.name).truncate()); });
+                                        row.col(|ui| { ui.add(egui::Label::new(&line.before).truncate()); });
+                                        row.col(|ui| { ui.add(egui::Label::new(RichText::new(&line.after).color(tone::edit(ui.visuals()))).truncate()); });
                                         row.col(|ui| {
                                             let words = self.history_revert_words(i, line, &doc.edited).unwrap_or_else(|| "Put this setting back to its value before this edit; later edits stay".to_string());
                                             if ui.add_enabled(self.editable(), egui::Button::new("Revert").small()).on_hover_text(words).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {

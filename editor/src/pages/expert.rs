@@ -4,6 +4,10 @@ use crate::*;
 use camset_editor::schema::{UNMAPPED_PAGE_WORDS, UNMAPPED_WORDS};
 use egui_extras::{Column, TableBuilder};
 
+/// The narrowest a text column may be dragged: a sliver that still shows its grip and a little text (with an
+/// ellipsis), so a less-important column can be gotten out of the way. Columns holding a widget keep their own floor.
+const TEXT_MIN: f32 = 24.0;
+
 /// A record of the set shown, as the Record map and the Unmapped page list it, worked out once per state of the
 /// file (`RecordsKey`): where it starts, its shape, the setting it holds (an index into the definition's settings),
 /// its value in words and raw, and whether it was edited.
@@ -62,11 +66,11 @@ impl App {
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                .column(Column::initial(110.0))                    // Where
-                .column(Column::initial(180.0))                    // Setting
-                .column(Column::initial(120.0))                    // Was
-                .column(Column::initial(120.0))                    // Now
-                .column(Column::initial(64.0).clip(true))          // Revert
+                .column(Column::initial(110.0).clip(true).at_least(TEXT_MIN))   // Where
+                .column(Column::initial(180.0).clip(true).at_least(TEXT_MIN))   // Setting
+                .column(Column::initial(120.0).clip(true).at_least(TEXT_MIN))   // Was
+                .column(Column::initial(120.0).clip(true).at_least(TEXT_MIN))   // Now
+                .column(Column::initial(64.0).clip(true).at_least(64.0))        // Revert (a button: never clips away)
                 .header(row_h, |mut h| {
                     h.col(|ui| { ui.strong("Where"); });
                     h.col(|ui| { ui.strong("Setting"); });
@@ -77,11 +81,11 @@ impl App {
                 .body(|mut body| {
                     for l in changes {
                         body.row(row_h, |mut row| {
-                            // a cell is as wide as its column: the texts stay on one line and widen it, as in the grid
-                            row.col(|ui| { ui.add(egui::Label::new(self.schema.camera.target_name(l.si)).extend()); });
-                            row.col(|ui| { ui.add(egui::Label::new(&l.name).extend()); });
-                            row.col(|ui| { ui.add(egui::Label::new(&l.before).extend()); });
-                            row.col(|ui| { ui.add(egui::Label::new(RichText::new(&l.after).color(tone::edit(ui.visuals()))).extend()); });
+                            // a cell is as wide as its column: the texts stay on one line, cut short with an ellipsis when it is dragged narrow
+                            row.col(|ui| { ui.add(egui::Label::new(self.schema.camera.target_name(l.si)).truncate()); });
+                            row.col(|ui| { ui.add(egui::Label::new(&l.name).truncate()); });
+                            row.col(|ui| { ui.add(egui::Label::new(&l.before).truncate()); });
+                            row.col(|ui| { ui.add(egui::Label::new(RichText::new(&l.after).color(tone::edit(ui.visuals()))).truncate()); });
                             row.col(|ui| {
                                 // this setting back as the file was last opened or saved, its other records with it; another setting
                                 // kept in the same record keeps its edit; My Menu's line all of My Menu, and it says so
@@ -207,9 +211,9 @@ impl App {
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                .column(Column::initial(70.0).clip(true))       // Record
-                .column(Column::initial(70.0).clip(true))       // Shape
-                .column(Column::initial(140.0))                 // Value
+                .column(Column::initial(70.0).clip(true).at_least(TEXT_MIN))   // Record
+                .column(Column::initial(70.0).clip(true).at_least(TEXT_MIN))   // Shape
+                .column(Column::initial(140.0))                 // Value (a number box when editable: never clips away)
                 .header(row_h, |mut h| {
                     h.col(|ui| { ui.strong("Record"); });
                     h.col(|ui| { ui.strong("Shape"); });
@@ -303,12 +307,12 @@ impl App {
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                .column(Column::initial(60.0).clip(true))      // Offset
-                .column(Column::initial(62.0).clip(true))      // Record
-                .column(Column::initial(66.0).clip(true))      // Shape
-                .column(Column::initial(200.0))                // Setting
-                .column(Column::initial(140.0))                // Value
-                .column(Column::initial(180.0).clip(true))     // Raw
+                .column(Column::initial(60.0).clip(true).at_least(TEXT_MIN))   // Offset
+                .column(Column::initial(62.0).clip(true).at_least(TEXT_MIN))   // Record
+                .column(Column::initial(66.0).clip(true).at_least(TEXT_MIN))   // Shape
+                .column(Column::initial(200.0).clip(true).at_least(TEXT_MIN))  // Setting
+                .column(Column::initial(140.0))                // Value (holds the opened byte dump: never clips away)
+                .column(Column::initial(180.0).clip(true).at_least(TEXT_MIN))  // Raw
                 .header(row_h, |mut h| {
                     h.col(|ui| { ui.strong("Offset"); });
                     h.col(|ui| { ui.strong("Record"); });
@@ -374,7 +378,7 @@ impl App {
                                         let title = match fields.get(&row.id) { Some(fs) if fs.len() > 1 => format!("{} known fields ({}, …)", fs.len(), s.name), _ => s.name.clone() };
                                         let text = RichText::new(title);
                                         let text = if let Some(c) = color { text.color(c) } else { text };
-                                        if ui.add(egui::Label::new(text).sense(egui::Sense::click()).extend()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
+                                        if ui.add(egui::Label::new(text).sense(egui::Sense::click()).truncate()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
                                             jump = Some(s.clone());
                                         }
                                     }
@@ -405,5 +409,66 @@ impl App {
             self.go_to(&s);
         }
         actions
+    }
+}
+
+#[cfg(test)]
+mod column_shrink_tests {
+    use super::*;
+
+    /// Draw a one-column table whose single cell holds `text`, for two frames so the column's stored width settles,
+    /// and return whether the cell's galley was elided and the text its one row actually shows. `fixed` builds the
+    /// column the way the tables here now do it (`.clip(true)` with a small floor, the cell `.truncate()`); the other
+    /// way is how it was before (no clip, the cell `.extend()`), which widens the column to the whole text.
+    fn draw_cell(text: &str, fixed: bool) -> (bool, String) {
+        let ctx = egui::Context::default();
+        let mut out = None;
+        for _ in 0..2 {
+            out = Some(ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut t = TableBuilder::new(ui).id_salt("shrink").resizable(true).vscroll(false);
+                    // a width far below the text's: the point is that the column accepts it
+                    t = if fixed { t.column(Column::initial(60.0).clip(true).at_least(TEXT_MIN)) } else { t.column(Column::initial(60.0)) };
+                    t.header(20.0, |mut h| { h.col(|ui| { ui.strong("Col"); }); }).body(|mut body| {
+                        body.row(20.0, |mut row| {
+                            row.col(|ui| {
+                                let label = egui::Label::new(text);
+                                ui.add(if fixed { label.truncate() } else { label.extend() });
+                            });
+                        });
+                    });
+                });
+            }));
+        }
+        fn walk(s: &egui::Shape, text: &str, found: &mut Option<(bool, String)>) {
+            match s {
+                egui::Shape::Text(t) if t.galley.text() == text => {
+                    *found = Some((t.galley.elided, t.galley.rows.iter().map(|r| r.text()).collect()));
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, text, found)),
+                _ => {}
+            }
+        }
+        let mut found = None;
+        out.expect("the frame ran").shapes.iter().for_each(|c| walk(&c.shape, text, &mut found));
+        found.expect("the cell's text is drawn")
+    }
+
+    /// A text column dragged narrower than its text is the fix: the clipped, truncated cell keeps the narrow width
+    /// (60 here, far below the text's own) and elides the overflow with an ellipsis, so a less-important column can be
+    /// gotten out of the way. The unclipped, extended cell of the old tables did the opposite: it widened the column to
+    /// the whole text and refused to shrink below it. Dragging the grip is not driven here; the narrow `initial` width
+    /// stands in for a drag that far, which is what the column's `clip`/floor decide whether to accept.
+    #[test]
+    fn a_clipped_text_column_stays_narrower_than_its_text_and_elides() {
+        let long = "A very long setting name that is far wider than sixty pixels";
+        let (elided, shown) = draw_cell(long, true);
+        assert!(elided, "the clipped, truncated cell elides, so the column stayed narrower than the text: {shown:?}");
+        assert!(shown.contains('…'), "the shown text carries the ellipsis: {shown:?}");
+        assert!(shown.chars().count() < long.chars().count(), "less is shown than the full text: {shown:?}");
+        // the contrast that makes the pin bite: the old column widens to the text and elides nothing
+        let (elided_old, shown_old) = draw_cell(long, false);
+        assert!(!elided_old, "the unclipped, extended cell is not elided: the column widened to the text: {shown_old:?}");
+        assert_eq!(shown_old, long, "the whole text is shown once the column widens to it");
     }
 }

@@ -3,6 +3,10 @@
 use crate::*;
 use egui_extras::{Column, TableBuilder};
 
+/// The narrowest a text column of the record map may be dragged: a sliver that still shows its grip and a little text
+/// (with an ellipsis). The settings matrix keeps its own floors (its name column and its copy-arrow gap column).
+const TEXT_MIN: f32 = 24.0;
+
 impl App {
     /// The column picker shared by the settings matrix and the record map: one row of section
     /// toggles per open file, the sets the camera's menu shown offers and any column chosen already (`picker_sets`, the
@@ -68,12 +72,12 @@ impl App {
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                .column(Column::initial(60.0).clip(true))     // Offset
-                .column(Column::initial(62.0).clip(true))     // Record
-                .column(Column::initial(56.0).clip(true))     // Shape
-                .column(Column::initial(200.0));              // Setting
+                .column(Column::initial(60.0).clip(true).at_least(TEXT_MIN))   // Offset
+                .column(Column::initial(62.0).clip(true).at_least(TEXT_MIN))   // Record
+                .column(Column::initial(56.0).clip(true).at_least(TEXT_MIN))   // Shape
+                .column(Column::initial(200.0).clip(true).at_least(TEXT_MIN)); // Setting
             for _ in &cols {
-                t = t.column(Column::initial(220.0).clip(true));
+                t = t.column(Column::initial(220.0).clip(true).at_least(TEXT_MIN));
             }
             t.header(row_h, |mut h| {
                 h.col(|ui| { ui.strong("Offset"); });
@@ -116,7 +120,7 @@ impl App {
                             tr.col(|ui| {
                                 match setting {
                                     Some(s) => {
-                                        if ui.add(egui::Label::new(&s.name).sense(egui::Sense::click()).extend()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
+                                        if ui.add(egui::Label::new(&s.name).sense(egui::Sense::click()).truncate()).on_hover_text(format!("{} > {}\n{}", s.tab, s.group, s.note_shown(self.prefs.expert)).trim_end().to_string()).clicked() {
                                             jump = Some(s.clone());
                                         }
                                     }
