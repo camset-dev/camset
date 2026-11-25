@@ -193,13 +193,16 @@ mod tests {
         assert_eq!(String::from_utf8(r.body).unwrap(), app.csv_text(None, 0, "", &BarKey::All, false).0);
     }
 
-    /// Review finding 9: in a camera menu, Compare's CSV names each row by the definition's full name of the record it
-    /// shows ("ISO (movie)" for Movie's ISO row), so the file says which record a row is, outside Expert mode too.
+    /// Review finding 9, moved to the design of 2026-11-24 ("option a"): in a camera menu, Compare's CSV names each
+    /// row by the definition's full name of the record it shows - the copy of the mode the file was saved in ("ISO
+    /// (stills)" in every menu's ISO row, the sample having been saved in Stills) - so the file says which record a
+    /// row is, outside Expert mode too.
     #[test]
     fn the_compare_csv_names_each_record_in_full_in_a_menu() {
         let (app, dir, user) = crate::test_support::sample_app("csv_menus", Some(crate::test_support::stub_menus));
         let iso = app.schema.settings.iter().find(|s| s.key == "global:0x0334").cloned().unwrap();
-        let copy = app.copy_for_menu(&iso, "Movie").cloned().unwrap();
+        let mode = app.set_mode(0).expect("the sample names the mode it was saved in");
+        let bound = app.schema.settings.iter().find(|s| iso.copies.contains(&s.key) && s.copy_for.iter().any(|m| *m == mode)).cloned().unwrap();
         let (text, _) = app.csv_text_in(Some("Movie"), Some((&[Col::a(0), Col::a(1)], false, false)), 0, "", &BarKey::All, false);
         let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().skip(1).collect();
         let rows = app.compare_rows(Some("Movie"), &BarKey::All, "");
@@ -208,7 +211,8 @@ mod tests {
             let want = format!("{},{},{},", csv_cell(tab), csv_cell(group), csv_cell(&app.full_name(&linked[0])));
             assert!(line.starts_with(&want), "{line} / {want}");
         }
-        assert!(lines.iter().any(|l| l.contains(&format!(",{},", csv_cell(&copy.name)))), "{}", copy.name);
+        assert!(rows.iter().any(|r| r.2[0].key == bound.key), "the Movie menu's row shows the copy of the file's saved mode");
+        assert!(lines.iter().any(|l| l.contains(&format!(",{},", csv_cell(&bound.name)))), "{}", bound.name);
         crate::test_support::done(&dir, &user);
     }
 

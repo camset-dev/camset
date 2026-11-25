@@ -2064,7 +2064,9 @@ impl App {
     /// cursor do not move under the person's hand. The Menu as the window's Compare bar has it (`entries`: `compare_bar`,
     /// each entry's rows and how many of them differ), the entry shown (`entry`: the one asked for while the bar lists
     /// it, else "All settings") and, where the definition lists menus, each menu's rows that differ (`menus`:
-    /// `menu_differences`). The rows are the window's (`compare_rows`), which of them differ its too (`row_differs`).
+    /// `menu_differences`). The rows are the window's (`compare_rows`), which of them differ its too (`row_differs`);
+    /// a row of a setting the camera keeps per-mode copies of says whose copy it shows (`"mode"`,
+    /// `compare_mode_label`).
     fn web_compare(&self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (only_diff, keep): (bool, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
         let mut out = self.web_compare_frame(cols, menu);
         for (k, v) in [("total", json!(0)), ("shown", json!(0)), ("diffs", json!(0)), ("three", Value::Null), ("counts", json!([])), ("rows", json!([])), ("entries", json!([]))] {
@@ -2200,6 +2202,10 @@ impl App {
             });
             if let Some(o) = row.as_object_mut() {
                 o.extend(self.compare_place(s, into, menu));
+                // which mode's copy the row shows, under the design of 2026-11-24 (`compare_mode_label`)
+                if let Some(label) = self.compare_mode_label(s, menu) {
+                    o.insert("mode".into(), json!(label));
+                }
             }
             row
         }).collect();

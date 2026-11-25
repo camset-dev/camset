@@ -11,6 +11,8 @@ pub(crate) mod memories;
 pub(crate) mod menu;
 pub(crate) mod menu_view;
 pub(crate) mod mymenu;
+#[cfg(test)]
+pub(crate) mod colcopy_tests;   // acceptance tests for the saved-mode copy design of Compare's columns
 
 pub(crate) use compare::*;
 pub(crate) use detail::*;

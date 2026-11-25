@@ -1285,9 +1285,9 @@ mod menus_window_tests {
         done(&dir, &user);
     }
 
-    /// Two files saved in different modes are compared like for like in each menu: a row of a setting the camera keeps
-    /// a copy of per mode is read, in both columns, from the record for the menu shown, whatever mode each file was
-    /// saved in.
+    /// Two files saved in different modes compare by the mode the open file was saved in (the design of 2026-11-24,
+    /// "option a"): a row of a setting the camera keeps a copy of per mode is read, in both columns and in every
+    /// menu, from the copy of file A's saved mode - never from the menu shown's own mode's, and never from file B's.
     #[test]
     fn files_saved_in_different_modes_compare_like_for_like() {
         let (mut app, dir, user) = sample_app("e2_like", Some(stub_menus));
@@ -1299,28 +1299,34 @@ mod menus_window_tests {
         other_value(&app, &mut b, &iso);
         app.compare = Some((PathBuf::from("B.DAT"), b.clone()));
         let cols = vec![Col::a(0), Col::b(0)];
+        // the copy of the mode file A was saved in (Stills, whose menu it opens on is `own`)
+        let saved_copy = app.copy_for_menu(&iso, &own).cloned().unwrap();
         let row_of = |app: &App, m: &str| -> Row {
-            let bound = app.row_record(&iso, m, &Bind::Menu).key.clone();
+            let bound = app.compare_record(&iso, m).map_or_else(|| iso.key.clone(), |x| x.key);
             app.compare_rows(Some(m), &BarKey::All, "").iter().find(|r| r.2[0].key == bound).cloned().unwrap()
         };
-        // in the other menu both columns are read from its copy: the files agree there
-        let r = row_of(&app, &other);
-        assert_eq!(r.2[0].key, copy.key);
-        assert!(!app.compare_rows(Some(&other), &BarKey::All, "").iter().any(|r| r.2[0].key == iso.key), "the setting itself is no row there");
-        assert!(!app.row_differs(&cols, &r.2[0]), "like for like: {} agrees", r.2[0].name);
-        // in the file's own menu, from the record for that menu: the setting itself differs
-        let r = row_of(&app, &own);
-        assert_eq!(app.row_differs(&cols, &r.2[0]), r.2[0].key == iso.key);
-        // the copy for the other menu changed in file B: they differ there now
-        other_value(&app, &mut b, &copy);
+        // in every menu both columns are read from file A's saved mode's copy: the files agree there, however they
+        // were saved
+        for m in [&own, &other] {
+            let r = row_of(&app, m);
+            assert_eq!(r.2[0].key, saved_copy.key, "{m}: the copy of the mode file A was saved in");
+            assert!(!app.row_differs(&cols, &r.2[0]), "{m}: the columns agree on {}", r.2[0].name);
+        }
+        // neither the setting itself nor the other menu's mode's copy is a row there: file B's live record, other
+        // than file A's, is not what the columns read
+        assert!(!app.compare_rows(Some(&other), &BarKey::All, "").iter().any(|r| r.2[0].key == iso.key || r.2[0].key == copy.key), "the setting itself and the other mode's copy are no rows there");
+        // the copy the columns read changed in file B: they differ now, in every menu
+        other_value(&app, &mut b, &saved_copy);
         app.compare = Some((PathBuf::from("B.DAT"), b));
-        assert!(app.row_differs(&cols, &row_of(&app, &other).2[0]));
+        for m in [&own, &other] {
+            assert!(app.row_differs(&cols, &row_of(&app, m).2[0]), "{m}: the columns differ on it now");
+        }
         // the window draws that menu's rows so: the copy's row, in both columns
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, cols, true);
         app.set_menu(&other);
         let mut w = Window::new();
         let _ = w.settle(&mut app);
-        assert!(app.matrix_rows().iter().any(|r| r.2[0].key == copy.key));
+        assert!(app.matrix_rows().iter().any(|r| r.2[0].key == saved_copy.key));
         done(&dir, &user);
     }
 
@@ -1409,20 +1415,26 @@ mod menus_window_tests {
     #[test]
     fn jumps_open_the_menu_that_shows_the_setting() {
         let (mut app, dir, user) = sample_app("e2_jumps", Some(stub_menus));
-        let (_, _, other, copy) = iso_and_its_copy(&app);
+        let (iso, _, other, copy) = iso_and_its_copy(&app);
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
         app.set_menu(&other);
-        let row = app.compare_rows(Some(&other), &BarKey::All, "").iter().find(|r| r.2[0].key == copy.key).cloned().unwrap();
-        app.open_in_edit_from_compare(&row.2[0], 0);
+        // the Compare row, bound under the design of 2026-11-24 to the copy of the mode the sample was saved in
+        // (Stills), whichever menu is shown - where the `other` menu's own Edit row shows its own mode's copy
+        let row = app.compare_rows(Some(&other), &BarKey::All, "").iter()
+            .find(|r| r.2.iter().any(|s| s.key == iso.key || s.copy_of.as_deref() == Some(iso.key.as_str())))
+            .cloned().unwrap();
+        let bound = row.2[0].clone();
+        assert_ne!(bound.key, copy.key, "the file's saved mode's copy, not the menu's own");
+        app.open_in_edit_from_compare(&bound, 0);
         assert!(app.mode == Mode::Edit);
         assert_eq!((app.menu_shown().as_deref(), app.item_key.as_deref()), (Some(other.as_str()), Some(copy.key.as_str())));
-        assert_eq!(app.from_compare.as_ref().map(|f| f.row.clone()), Some((row.0.clone(), copy.key.clone())));
+        assert_eq!(app.from_compare.as_ref().map(|f| f.row.clone()), Some((row.0.clone(), bound.key.clone())));
         let mut w = Window::new();
         let _ = w.settle(&mut app);
         assert!(app.from_compare.is_some(), "Edit shows the setting it was given");
         app.back_to_compare();
         let _ = w.settle(&mut app);
-        let at = app.compare_rows(Some(&other), &BarKey::All, "").iter().position(|r| r.2[0].key == copy.key);
+        let at = app.compare_rows(Some(&other), &BarKey::All, "").iter().position(|r| r.2[0].key == bound.key);
         assert!(app.mode == Mode::Compare && app.diff_cursor == at, "back on its row");
         // the search: a setting only Movie mode's menus list, from Still's, opens the menu of the file's mode or the
         // first that lists it

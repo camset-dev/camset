@@ -144,8 +144,9 @@ pub(crate) type Row = (String, String, Vec<Setting>);
 /// on the camera (which records a row holds, `same_row`), and whether they hold the records a Main tile shows that the
 /// live settings' rows leave out (`tile_records`: Compare's do, `matrix_rows_for`'s do not), and under a search what
 /// they depend on in the files (`rows_files_key`), and whether they hold the settings only the memories keep
-/// (`lists_memory_settings`).
-pub(crate) type RowsKey = (u64, String, Option<String>, BarKey, bool, bool, bool, Vec<i64>, bool);
+/// (`lists_memory_settings`), and the shooting mode the open file was saved in (`compare_saved_mode`, which the rows
+/// of a menu bind their records by).
+pub(crate) type RowsKey = (u64, String, Option<String>, BarKey, bool, bool, bool, Vec<i64>, bool, Option<String>);
 
 /// How many lists of compare rows are kept: every entry of the Menu in the menu shown, each menu's whole list for its
 /// button's count, and a few the web page asks for.
@@ -714,8 +715,9 @@ impl App {
     /// Compare's rows of Menu entry `entry` in the camera's menu `menu`, for the search `q`: the one list the window
     /// draws, counts on its bar (`compare_bar`), exports and merges over, and the page answers with. In a menu (one of
     /// `menus`), as Edit shows that entry there (`entry_rows`): its groups and rows in the camera's layout and order in
-    /// that menu, each row bound to the record for that menu, so files saved in different modes are compared like for
-    /// like. Without one, as before menus: All settings is the rows Compare always had (`build_matrix_rows`), a tab,
+    /// that menu, each row bound to the record of the mode the open file was saved in (`compare_record`, the design of
+    /// 2026-11-24: whichever menu is viewed, every column shows that mode's copy, or the live record where the mode is
+    /// not known). Without one, as before menus: All settings is the rows Compare always had (`build_matrix_rows`), a tab,
     /// Other, the entry for what the menus do not hold or My Menu those of them Edit lists under it (its tab as laid
     /// out, `menu_entry_of`, or `off_menu`), under its name, so each row is under one entry; Main its tiles' settings
     /// (`entry_rows`). Every record a Main tile shows is All's too, under the entry that shows it (`tile_records`). Kept
@@ -767,7 +769,7 @@ impl App {
     /// them (`matrix_rows_for`: the Memories page and a recall compare the sets' own rows).
     fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>) -> std::rc::Rc<Vec<Row>> {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
-        let key: RowsKey = (self.schema_gen, Self::query(q), menu.map(str::to_string), entry.clone(), self.prefs.expert, self.camera_layout(), tiles, self.rows_files_key(q), mem.is_some());
+        let key: RowsKey = (self.schema_gen, Self::query(q), menu.map(str::to_string), entry.clone(), self.prefs.expert, self.camera_layout(), tiles, self.rows_files_key(q), mem.is_some(), self.compare_saved_mode());
         if let Some((_, rows)) = self.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
@@ -776,7 +778,7 @@ impl App {
             self.rows_with(None, &BarKey::All, q, tiles, mem).iter().filter(|r| under(&r.2[0], &t)).map(|(_, g, linked)| (t.clone(), g.clone(), linked.clone())).collect()
         };
         let rows = match (menu, entry) {
-            (Some(m), e) => self.entry_rows_in(Some(m), e, &key.1, mem),
+            (Some(m), e) => self.rebind_rows(self.entry_rows_in(Some(m), e, &key.1, mem), m),
             (None, BarKey::All) => {
                 let mut rows = self.build_matrix_rows(&key.1, None, mem.is_some());
                 // a tile's record that those rows hold already (a memory's, with a memory column) is not listed twice
@@ -798,6 +800,73 @@ impl App {
         if cache.len() >= ROWS_KEPT { cache.remove(0); }
         cache.push((key, rows.clone()));
         rows
+    }
+
+    /// The shooting mode the open file was saved in (`set_mode` of the live settings, its `camera.live_mode` record):
+    /// the mode every Compare column binds its rows by, whichever menu is viewed (the design of 2026-11-24,
+    /// "option a"). None where it is not known - no `camera.live_mode`, or its record holds a value no mode names -
+    /// and the rows fall back to the live record.
+    pub(crate) fn compare_saved_mode(&self) -> Option<String> {
+        self.set_mode(0)
+    }
+
+    /// The copy of setting `s` for the shooting mode `mode`: its one copy whose `copy_for` names it; None when none
+    /// does, or more than one (as `copy_for_menu`, by the mode itself rather than by a menu's modes).
+    fn copy_for_mode(&self, s: &Setting, mode: &str) -> Option<&Setting> {
+        let s = self.def_of(s);
+        let mut hits = s.copies.iter().filter_map(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i])
+            .filter(|c| c.copy_for.iter().any(|m| m == mode));
+        let first = hits.next()?;
+        hits.next().is_none().then_some(first)
+    }
+
+    /// The record a Compare row shows in place of `s` (a row's placed record or a definition's setting) under the
+    /// design of 2026-11-24 ("option a"): for a setting the camera keeps copies of, the copy of the file's saved mode
+    /// (`compare_saved_mode`) - or the setting itself, the live record, where the mode is not known or no copy names
+    /// it - in whatever menu is viewed, never the menu's own mode's. None where the row holds that record already, or
+    /// the camera keeps no copies of the setting. A swapped record keeps the row's place, as `listed` places the
+    /// record it binds.
+    pub(crate) fn compare_record(&self, s: &Setting, menu: &str) -> Option<Setting> {
+        let d = self.main_of(s).unwrap_or_else(|| self.def_of(s));
+        if d.copies.is_empty() {
+            return None;
+        }
+        let target = self.compare_saved_mode().as_deref().and_then(|m| self.copy_for_mode(d, m)).unwrap_or(d);
+        if target.key == s.key {
+            return None;
+        }
+        let mut b = target.place_in(menu);
+        (b.name, b.tab, b.group, b.row, b.row_at, b.row_icons, b.row_tab, b.row_group, b.under_option) = (s.name.clone(), s.tab.clone(), s.group.clone(), s.row.clone(), s.row_at.clone(), s.row_icons.clone(), s.row_tab.clone(), s.row_group.clone(), s.under_option.clone());
+        Some(b)
+    }
+
+    /// The rows menu `menu` lists (`entry_rows_in`, bound each to the record for that menu) bound as the design of
+    /// 2026-11-24 says instead (`compare_record`): every row shows the file's saved mode's record, whichever menu is
+    /// viewed. Expert mode lists each record as a row of its own and binds nothing, so its rows are left as they are.
+    fn rebind_rows(&self, rows: Vec<Row>, menu: &str) -> Vec<Row> {
+        if self.prefs.expert {
+            return rows;
+        }
+        rows.into_iter().map(|(t, g, linked)| (t, g, linked.into_iter().map(|s| self.compare_record(&s, menu).unwrap_or(s)).collect())).collect()
+    }
+
+    /// The label of the copy a Compare row of `s` shows in menu `menu` (the design of 2026-11-24), the page's row
+    /// field `"mode"`: the mode the open file was saved in, where the row shows that mode's copy, else "Live" - the
+    /// live record the row falls back to where the mode is not known or no copy names it. None for a setting the
+    /// camera keeps no copies of (its record is the same in every mode: no choice of copy to label), without a
+    /// camera's menu, and in Expert mode, where the rows bind no copy at all.
+    pub(crate) fn compare_mode_label(&self, s: &Setting, menu: Option<&str>) -> Option<String> {
+        if menu.is_none() || self.prefs.expert {
+            return None;
+        }
+        let d = self.main_of(s).unwrap_or_else(|| self.def_of(s));
+        if d.copies.is_empty() {
+            return None;
+        }
+        Some(match self.compare_saved_mode() {
+            Some(m) if self.copy_for_mode(d, &m).is_some() => m,
+            _ => "Live".to_string(),
+        })
     }
 
     /// A Compare row's title, the window's and the page's: its setting's (`setting_title`), and under Main the tile's
@@ -1590,11 +1659,12 @@ pub(crate) mod copy_tests {
                 let tiles = &sets[menu.and_then(|m| app.menu_tile_set(m)).unwrap_or(0)].tiles;
                 let main = app.compare_rows(menu, &BarKey::Main, "");
                 let shown: Vec<String> = main.iter().flat_map(|r| r.2.iter().map(|s| s.key.clone())).collect();
-                // every record each tile shows, as that menu's row shows it (`row_record`)
+                // every record each tile shows, as that menu's row shows it (bound by the mode the file was saved in,
+                // `compare_record`, whichever menu is viewed: the sample was saved in Stills)
                 for t in tiles {
                     for k in t.keys.iter().chain(&t.memory_keys).chain(&t.numerator_key).chain(&t.denominator_key) {
                         let s = app.schema.settings.iter().find(|s| &s.key == k).unwrap();
-                        let want = match menu { Some(m) => app.row_record(s, m, &Bind::Menu).key.clone(), None => s.key.clone() };
+                        let want = match menu { Some(m) => app.compare_record(s, m).map_or_else(|| s.key.clone(), |b| b.key), None => s.key.clone() };
                         assert!(shown.contains(&want), "{at}: {} of {}", s.name, t.caption);
                     }
                 }
@@ -1747,10 +1817,14 @@ pub(crate) mod copy_tests {
         done(&dir, &user);
     }
 
-    /// Follow-up 2: a note on a Compare row names the other menus by Compare's binding (each menu its own mode's copy),
-    /// where it differs from Edit's: a file whose mode is not known, ISO's movie copy apart from it when the file was
-    /// opened. A change of Movie's row in Compare writes that copy alone, which S&Q's Compare row shows too, so the note
-    /// names S&Q; Edit's rows (which show the setting itself there) say it changes Movie's alone. The page the same.
+    /// Follow-up 2, moved to the design of 2026-11-24 ("option a", `compare_record`): a file whose mode is not known -
+    /// its live-mode record holds a value no mode names - compares by the live record in every menu, with ISO's movie
+    /// copy apart from it when the file was opened. The row's note still speaks in the menu binding its words are made
+    /// in (`copy_note_bound`, `Bind::Menu`: each other menu its own mode's copy), so it names the Still menu alone -
+    /// the stills copy is in step, and the S&Q menu's copy under that binding is the movie copy apart - where Edit's
+    /// note (every menu the setting itself here, as Compare's rows now are) names Still and S&Q. An edit of the row
+    /// writes the live record and takes the copies in step with it along, never the movie copy apart. The page the
+    /// same, its row labelled "Live" (`compare_mode_label`).
     #[test]
     fn a_compare_rows_note_names_the_menus_compare_shows() {
         use crate::test_support::{done, sample_app, stub_menus, SAMPLE_BYTES};
@@ -1765,23 +1839,33 @@ pub(crate) mod copy_tests {
         let f = dir.join("CAMSET04.DAT");
         std::fs::write(&f, c.to_bytes()).unwrap();
         app.open(f);
-        let row = app.compare_rows(Some("Movie"), &BarKey::All, "").iter().find(|r| r.2[0].key == movie.key).map(|r| r.2[0].clone()).expect("Movie's ISO row shows the movie copy");
+        // the mode is not known: every menu's Compare row shows the live record
+        let row_of = |app: &App, m: &str| app.compare_rows(Some(m), &BarKey::All, "").iter()
+            .find(|r| r.2.iter().any(|s| s.key == iso.key || s.copy_of.as_deref() == Some(iso.key.as_str())))
+            .map(|r| r.2[0].clone()).expect("one ISO row");
+        for m in ["Still", "Movie", "S&Q"] {
+            assert_eq!(row_of(&app, m).key, iso.key, "{m}: the live record, the mode not known");
+        }
+        let row = row_of(&app, "Movie");
         let (compare, _) = app.copy_note_bound(&row, 0, &Bind::Menu).unwrap();
-        assert!(compare.starts_with("Changing this changes it in the S&Q menu too"), "{compare}");
-        // the same row told of by Edit's binding (each menu the setting itself here): Movie's alone, untrue in Compare
+        assert!(compare.starts_with("Changing this changes it in the Still menu too"), "{compare}");
+        // the same row told of by Edit's binding (each menu the setting itself here, as Compare's rows now are)
         let (edit, _) = app.copy_note(&row, 0).unwrap();
-        assert!(edit.starts_with("Changing this changes it in the Movie menu alone"), "{edit}");
-        // the change itself: S&Q's Compare row moves with it
+        assert!(edit.starts_with("Changing this changes it in the Still and S&Q menus too"), "{edit}");
+        // the change itself: every menu's Compare row moves with it, the movie copy apart stays
         let v = movie.values.iter().map(|(v, _)| *v).find(|v| *v != other && *v != held).unwrap();
-        let sq = |app: &App| app.col_value(Col::a(0), &app.row_record(&iso, "S&Q", &Bind::Menu).clone());
         app.apply(vec![Action::Set(0, row.slot(), v)]);
-        assert_eq!(sq(&app), Some(v), "S&Q's Compare row changed with it");
+        for m in ["Still", "Movie", "S&Q"] {
+            assert_eq!(app.col_value(Col::a(0), &row_of(&app, m)), Some(v), "{m}: the Compare row changed with it");
+        }
+        assert_eq!(app.col_value(Col::a(0), &movie), Some(other), "the movie copy apart stayed");
         app.undo();
-        // the page's Compare cell says the same
+        // the page's Compare cell says the same, and the row labels the fallback
         let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "menu": "Movie", "only_diff": false }));
         let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
-        let r = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == movie.key.as_str()).cloned().unwrap();
-        assert!(r["cells"][0]["why"].as_str().is_some_and(|w| w.contains("in the S&Q menu too")), "{r}");
+        let r = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == iso.key.as_str()).cloned().unwrap();
+        assert!(r["cells"][0]["why"].as_str().is_some_and(|w| w.contains("in the Still menu too")), "{r}");
+        assert_eq!(r["mode"].as_str(), Some("Live"));
         done(&dir, &user);
     }
 
