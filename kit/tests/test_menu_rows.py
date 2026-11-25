@@ -123,6 +123,18 @@ def test_a_page_under_an_option():
     two = page + [[{**page[0][0], "key": "p2", "under_option": "P2", "row": ["Profile", "P2", "Black Level"], "row_at": [29, 2, 0]}]]
     lines = mr.lay_out(two)
     assert lines[0] == head("P1", 0, ["P1"]) and lines[-1] == row(7, 1)
+    # a group that holds the owner's row too: the page nests under it, as the camera reaches the page from that row,
+    # the page's own headings under its option's, and a parameter's copy beside it as before
+    own = s("own", "Profile", ["Profile"], [29], values=("Off", "P1", "P2"), group="Color/Tone")
+    with_own = [[own], *page]
+    assert mr.opener_group(page[0][0], [own, *[x[0] for x in page]]) == "Color/Tone", "the group of the row that opens it"
+    assert mr.opener_group(own, [own]) is None and mr.camera_group(own) == "Color/Tone"
+    lines = mr.lay_out(with_own)
+    assert lines[:5] == [row(0, 0), head("P1", 1, ["Profile", "P1"]), row(1, 2), row(2, 2),
+                         head("Black Gamma", 2, ["Profile", "P1", "Black Gamma"])], lines
+    assert all(x[2] <= 4 for x in lines if x[0] == "row"), lines
+    # its own row folds as a heading does, with the page's rows under it
+    assert mr.hidden(lines, with_own, lambda p: p == mr.fold_id(["Profile"], [29]))[:4] == [False, True, True, True]
 
 
 MENUS = [{"name": "Still", "modes": ["Stills"]}, {"name": "Movie", "modes": ["Movie"]}, {"name": "S&Q", "modes": ["S&Q", "Time-lapse"]}]
@@ -268,7 +280,7 @@ def golden_shape(doc, expert: bool = False, in_menu: str | None = None, mode: st
     ["no_record", label, depth] lines, in the camera's order - the golden writer lays out with the definition's "menu"
     rows and the no-record lines on, its preference's default); in one of the camera's menus (`in_menu`, the live
     settings saved in `mode`), as that menu lists them, a row titled otherwise than its setting with that title last."""
-    menu = mr.Menu(doc)
+    menu = mr.Menu(doc, expert)
     if in_menu is None:
         entries = menu.entries(mr.shown(doc, expert))
     else:
@@ -357,3 +369,51 @@ def test_the_default_menu_is_the_live_settings_without_the_expert_ones():
     default, every = mr.shown(doc), mr.shown(doc, expert=True)
     assert {x["key"] for x in default} == {x["key"] for x in doc["settings"] if x["area"] == "global" and not x.get("expert")}
     assert len(every) == len(doc["settings"]) > len(default)
+
+
+# the camera's own groups of Exposure/Color, in its order, for still image shooting
+# (data/ILCE-1M2_fw4.00/help_guide_menu_ILCE-1M2_fw4.00.jsonl; Movie and S&Q have no Flash)
+EXPOSURE_COLOR_GROUPS = ["Exposure", "Exposure Comp.", "Metering", "Flash", "White Balance", "Color/Tone", "Zebra Display"]
+
+
+def test_a_familys_settings_are_rows_of_the_group_the_camera_reaches_them_from():
+    """The a1 II's Exposure/Color as the camera draws it (owner-approved 2026-11-24): the tab's groups are the
+    camera's own, with no family's table beside them and no group per profile or look - a profile's parameters are
+    the rows under the Picture Profile row that opens them, a look's parameters the choices beside the Creative Look
+    row's option, and a profile the camera's menu does not offer (PP7-PP9, the definition's unproved_reason says so)
+    stays reachable under "More settings in this group" of the same group. The family's table is Expert mode's
+    (`Menu(doc, expert=True)`), as the editor's flat list's is. editor/tests/exposure_color_layout.rs and the golden
+    (test_the_default_menu_is_the_editors) pin the editor's side of the same design."""
+    doc = definitions.load_public(paths.A1II)
+    menu = mr.Menu(doc)
+    listed = [s for s in menu.listed("Still", "Stills") if s.get("area") == "global" and not s.get("expert")]
+    settings = dict(menu.entries(listed, in_menu=True))["Exposure/Color"]
+    groups = menu.groups("Exposure/Color", settings)
+    assert [name for name, fam, _ in groups] == EXPOSURE_COLOR_GROUPS
+    assert not any(fam for _, fam, _ in groups), "no family's table as on the camera"
+    color = dict((n, r) for n, fam, r in groups if not fam)["Color/Tone"]
+    lines = mr.lay_out(color)
+    drawn = lambda depth=0: {mr.row_of(color[x[1]][0]) for x in lines if x[0] == "row" and x[2] >= depth}   # noqa: E731
+    # the row that opens a profile's page, and the profile's parameters under it, with the page's own headings
+    own = next(i for i, r in enumerate(color) if r[0].get("name") == "Picture Profile")
+    at = next(i for i, x in enumerate(lines) if x == ("row", own, 0))
+    assert lines[at + 1] == ("heading", "PP1", 1, ["Picture Profile", "PP1"]), lines[at:at + 3]
+    assert ("heading", "Black Gamma", 2, ["Picture Profile", "PP1", "Black Gamma"]) in lines[at + 1:]
+    pp1 = {mr.row_of(s) for s in doc["settings"] if s.get("group") == "Picture Profile PP1"}
+    assert pp1 <= drawn(2), f"{len(pp1 & drawn(2))} of {len(pp1)} of PP1's parameters are rows under its row"
+    # a look's parameters are the choices beside its row's option, and no rows of their own
+    look = next(r[0] for r in color if r[0].get("name") == "Creative Look")
+    st = {s["key"] for s in doc["settings"] if s.get("group") == "Creative Look ST" and mr.placed(s)}
+    assert st and st <= {s["key"] for s, _ in menu.beside(look, settings)}
+    assert not st & drawn(), "a look's parameter is no row of the group"
+    # the profiles the camera's menu does not offer, and the copies of a look's Base Look, under "More settings"
+    assert ("more",) in lines, "the settings the definition places on no row stay reachable"
+    more = {mr.row_of(s) for x in lines[lines.index(("more",)) + 1:] if x[0] == "row" for s in color[x[1]]}
+    off = {mr.row_of(s) for s in doc["settings"] if s.get("group") in ("Picture Profile PP7", "Creative Look ST") and not mr.placed(s)}
+    assert off and off <= more, f"{len(off & more)} of {len(off)} of them are there"
+    # the family's table is Expert mode's, and holds every profile of the definition, placed or not
+    expert = mr.Menu(doc, expert=True)
+    assert expert.family_table and not menu.family_table
+    table = expert.groups("Exposure/Color", settings)[0]
+    assert table[1] is not None and table[0] == "Picture Profiles (PP1\u2013PP11)", table[0]
+    assert {0, 6, 10} <= {s.get("index") for s in table[2][0]}, "a column per profile, PP1's, PP7's and PP11's"

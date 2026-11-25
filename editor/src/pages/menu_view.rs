@@ -108,6 +108,14 @@ impl App {
     /// each with its edits), then the pages beside them (the search's results, the memories, the exposure page, All
     /// edits, and Expert mode's).
     pub(crate) fn side_bar(&mut self, ui: &mut egui::Ui) {
+        // the entry the search's "This tab" scopes to: kept while a tab's page is shown, and the search page keeps
+        // the one shown before it (the search overlays that tab); any other page clears it, so the scope falls back
+        // to every tab with no tab context (`search_scope_tab`)
+        match &self.view {
+            View::Tab(t) => self.prefs.search_tab = Some(t.clone()),
+            View::Search => {}
+            _ => self.prefs.search_tab = None,
+        }
         // the camera's menus head the Menu, as on the page
         self.menu_selector(ui, None);
         ui.heading("Menu");
@@ -472,8 +480,11 @@ impl App {
                     let n = if *family { rows[0].len() } else { rows.len() };
                     let edited = if *family { all.iter().filter(|s| self.changed(s)).count() } else { rows.iter().filter(|r| r.iter().any(|s| self.changed(s))).count() };
                     let selected = Some(name) == self.group.as_ref();
-                    // the page an option opens, under the group of its owner's row, as Right opens it on the camera
-                    let page = !*family && self.camera_layout() && all.iter().any(|s| s.on_page());
+                    // a group that is only the page an option opens, under the group of its owner's row, as Right
+                    // opens it on the camera; a group of the camera's own that holds such a page (Color/Tone's
+                    // Picture Profile row, Zebra Level's Custom boxes) is the camera's group, not a page
+                    let page = !*family && self.camera_layout() && all.iter().any(|s| s.on_page())
+                        && !all.iter().any(|s| s.placed() && !s.on_page());
                     let mut text = RichText::new(if page { format!("› {name}  ({n})") } else { format!("{name}  ({n})") });
                     if selected && group_focused {
                         text = text.underline();
@@ -884,17 +895,46 @@ impl App {
     }
 
     pub(crate) fn search_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
-        let hits = self.search_hits();
+        let scope = self.search_scope_tab().map(str::to_string);
+        let groups = self.search_groups_in(self.target, self.menu_shown().as_deref(), &self.search, scope.as_deref());
+        let n_hits: usize = groups.iter().map(|(_, h)| h.len()).sum();
         let memory_note = self.edit_memory_note(&self.search, self.target);
         ui.heading(format!("Search: \"{}\"", self.search.trim()));
-        if hits.is_empty() {
-            ui.label("Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn.");
+        // the scope's switch: both of its states shown, the current one marked; "This tab" only while the window
+        // showed a tab before the search (without one, the search falls back to every tab, `search_scope_tab`)
+        let tab_ctx = self.search_tab_context().map(str::to_string);
+        let mut want_all: Option<bool> = None;
+        ui.horizontal(|ui| {
+            let all = self.prefs.search_all_tabs;
+            if ui.selectable_label(all, "All tabs").on_hover_text("The search lists the hits of every tab").clicked() && !all {
+                want_all = Some(true);
+            }
+            let this = ui.add_enabled(tab_ctx.is_some(), egui::SelectableLabel::new(!all, "This tab"))
+                .on_hover_text(match &tab_ctx {
+                    Some(t) => format!("The search lists the hits of the {t} tab shown before it"),
+                    None => "Show a tab first: the search then lists its hits only".to_string(),
+                });
+            if this.clicked() && all && tab_ctx.is_some() {
+                want_all = Some(false);
+            }
+            if let (false, Some(t)) = (all, &scope) {
+                ui.label(RichText::new(format!("({t})")).small().color(tone::weak(ui.visuals())));
+            }
+        });
+        if let Some(all) = want_all {
+            self.set_search_all_tabs(all);
+        }
+        if n_hits == 0 {
+            ui.label(match &scope {
+                Some(t) => format!("Nothing matches in the {t} tab. The search looks at setting names, groups, value labels and the camera's rows as drawn."),
+                None => "Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn.".to_string(),
+            });
             if let Some(note) = &memory_note {
                 ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
             }
             return Vec::new();
         }
-        ui.label(RichText::new(format!("{} setting(s). Click one to open it in its menu.", hits.len())).small().color(tone::weak(ui.visuals())));
+        ui.label(RichText::new(format!("{} setting(s). Click one to open it in its menu.", n_hits)).small().color(tone::weak(ui.visuals())));
         if let Some(note) = &memory_note {
             ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
         }
@@ -902,9 +942,10 @@ impl App {
         let mut go: Option<Setting> = None;
         let mut my_actions: Vec<Action> = Vec::new();
         let has_mymenu = self.mymenu_pages().is_some();
-        // a table, not a grid: each column starts at its own hits' width, as the grid sized itself to them, and a
-        // width the person drags is kept for the session (egui_extras' own ui.data temp storage); the page's own
-        // scroll area scrolls it (`vscroll(false)`), as it scrolled the grid
+        // the hits grouped by their places ("Search (c)", as the page's search groups them): each group under a
+        // heading of the words its old Where column repeated per row, its hits in a table of their own - each
+        // column starts at its own hits' width, and a width the person drags is kept for the session (egui_extras'
+        // own ui.data temp storage); the page's own scroll area scrolls them (`vscroll(false)`)
         let row_h = ui.spacing().interact_size.y;
         // a new search has hits of its own widths, so the stored ones are dropped and re-measured, as the grid
         // re-measured them every frame (the Memories page does this for its room)
@@ -912,49 +953,52 @@ impl App {
         let fit_key = egui::Id::new("search_hits_fit");
         let refit = ui.data(|d| d.get_temp::<String>(fit_key)).as_deref() != Some(fit.as_str());
         if refit { ui.data_mut(|d| d.insert_temp(fit_key, fit)); }
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
-            let t = TableBuilder::new(ui)
-                .id_salt("search_hits")
-                .striped(true)
-                .resizable(true)
-                .vscroll(false)
-                .columns(Column::auto().resizable(true), 3);
-            if refit { t.reset(); }
-            t.header(row_h, |mut h| {
-                h.col(|ui| { ui.strong("Where"); });
-                h.col(|ui| { ui.strong("Setting"); });
-                h.col(|ui| { ui.strong("Value"); });
-            })
-                .body(|mut body| {
-                    for s in &hits {
-                        body.row(row_h, |mut tr| {
-                            tr.col(|ui| {
-                                let where_ = RichText::new(self.where_shown(s)).color(tab_ink(ui.visuals(), &self.schema.camera, &s.tab));
-                                ui.add(egui::Label::new(where_).extend());
+        for (gi, (at, hits)) in groups.iter().enumerate() {
+            if gi > 0 {
+                ui.add_space(10.0);
+            }
+            // the heading carries the Where words, in the tab's colour the column had
+            let ink = tab_ink(ui.visuals(), &self.schema.camera, &hits[0].0.tab);
+            ui.label(RichText::new(at).strong().color(ink));
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
+                let t = TableBuilder::new(ui)
+                    .id_salt(egui::Id::new("search_hits").with(gi))
+                    .striped(true)
+                    .resizable(true)
+                    .vscroll(false)
+                    .columns(Column::auto().resizable(true), 2);
+                if refit { t.reset(); }
+                t.header(row_h, |mut h| {
+                    h.col(|ui| { ui.strong("Setting"); });
+                    h.col(|ui| { ui.strong("Value"); });
+                })
+                    .body(|mut body| {
+                        for (s, m) in hits {
+                            body.row(row_h, |mut tr| {
+                                // greyed on the camera as the menu it opens in stands for it (`grey`), as the page's search says
+                                let grey = self.grey(s, self.target, m.as_deref());
+                                tr.col(|ui| {
+                                    let r = ui.link(&s.name).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
+                                    if r.clicked() { go = Some(s.clone()); }
+                                    self.mymenu_context(&r, s, &mut my_actions);
+                                });
+                                tr.col(|ui| {
+                                    let v = ui.horizontal(|ui| {
+                                        let value = RichText::new(self.row_value(s));
+                                        let v = ui.label(if grey.dim { value.weak() } else { value });
+                                        if let Some(note) = &grey.note {
+                                            ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
+                                        }
+                                        v
+                                    }).inner;
+                                    if let Some(why) = self.doc.as_ref().and_then(|d| self.unnamed_why(s, d.value(self.target, s.slot()))) { v.on_hover_text(why); }
+                                });
                             });
-                            // greyed on the camera as the menu it opens in stands for it (`grey`), as the page's search says
-                            let grey = self.grey(s, self.target, self.jump_place(s, self.target, self.menu_shown().as_deref()).0.as_deref());
-                            tr.col(|ui| {
-                                let r = ui.link(&s.name).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
-                                if r.clicked() { go = Some(s.clone()); }
-                                self.mymenu_context(&r, s, &mut my_actions);
-                            });
-                            tr.col(|ui| {
-                                let v = ui.horizontal(|ui| {
-                                    let value = RichText::new(self.row_value(s));
-                                    let v = ui.label(if grey.dim { value.weak() } else { value });
-                                    if let Some(note) = &grey.note {
-                                        ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
-                                    }
-                                    v
-                                }).inner;
-                                if let Some(why) = self.doc.as_ref().and_then(|d| self.unnamed_why(s, d.value(self.target, s.slot()))) { v.on_hover_text(why); }
-                            });
-                        });
-                    }
-                });
-        });
+                        }
+                    });
+            });
+        }
         if let Some(s) = go {
             // as every jump: the camera's menu that shows it (this one if it does, else the file's, else the first)
             self.go_to(&s);
@@ -1441,8 +1485,8 @@ mod menus_window_tests {
         app.mode = Mode::Edit;
         app.set_menu("Still");
         let tc = app.schema.settings.iter().filter(|s| s.group == "TC/UB" && s.placed() && s.area == "global" && !s.expert)
-            .find(|s| app.search_hits_in(0, Some("Still"), &s.name).iter().filter(|(h, _)| h.name == s.name).count() == 1).unwrap().clone();
-        let to = app.search_hits_in(0, Some("Still"), &tc.name).into_iter().find(|(h, _)| h.key == tc.key).and_then(|(_, m)| m).unwrap();
+            .find(|s| app.search_hits_in(0, Some("Still"), &s.name, None).iter().filter(|(h, _)| h.name == s.name).count() == 1).unwrap().clone();
+        let to = app.search_hits_in(0, Some("Still"), &tc.name, None).into_iter().find(|(h, _)| h.key == tc.key).and_then(|(_, m)| m).unwrap();
         assert_ne!(to, "Still");
         (app.search, app.view) = (tc.name.clone(), View::Search);
         let (_, said) = w.settle(&mut app);
@@ -1450,6 +1494,66 @@ mod menus_window_tests {
         let _ = w.click(&mut app, &said, Role::Label, &tc.name);
         assert_eq!(app.menu_shown(), Some(to));
         assert!(app.search.is_empty() && matches!(app.view, View::Tab(_)));
+        done(&dir, &user);
+    }
+
+    /// The search page ("Search (c)"): the hits grouped by their places - each place's words drawn once as its
+    /// group's heading, its rows under it, no Where column of repeated words - and the scope switch of two state
+    /// labels, "All tabs" (the default) and "This tab", which restricts the hits to the entry the window showed
+    /// before the search (the tab the search overlays); a page that is no tab leaves the scope without its entry,
+    /// and the search falls back to every tab.
+    #[test]
+    fn the_search_groups_its_hits_and_scopes_to_the_tab_shown() {
+        let (mut app, dir, user) = sample_app("e2_search_groups", Some(stub_menus));
+        let mut w = Window::new();
+        // the entry shown while the search opens: the one "This tab" means
+        app.view = View::Tab("Shooting".into());
+        let _ = w.settle(&mut app);
+        assert_eq!(app.prefs.search_tab.as_deref(), Some("Shooting"), "the entry shown is kept for the scope");
+        (app.search, app.view) = ("audio".into(), View::Search);
+        let (drawn, said) = w.settle(&mut app);
+        // the switch: both states drawn, the current one marked
+        assert_eq!(buttons(&said, "All tabs"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said, "This tab"), vec![Some(Toggled::False)]);
+        // the grouping: each place's words one heading drawn once, its rows under it, no Where column
+        assert!(!drawn.iter().any(|t| t == "Where"), "the Where column is gone");
+        let groups = app.search_groups_in(0, app.menu_shown().as_deref(), "audio", None);
+        assert!(groups.len() > 1 && groups.iter().any(|(_, h)| h.len() > 1), "the case: several places, one of several hits");
+        let mut last = 0;
+        for (at, hits) in &groups {
+            assert_eq!(drawn.iter().filter(|t| *t == at).count(), 1, "{at}: the place's words drawn once, as its group's heading");
+            let head = drawn.iter().position(|t| t == at).unwrap();
+            assert!(head >= last, "{at}: the groups in the hits' order");
+            let first = hits.first().map(|(s, _)| s.name.as_str());
+            let at_row = drawn.iter().position(|t| Some(t.as_str()) == first).unwrap_or_else(|| panic!("{at}: its first hit drawn"));
+            assert!(at_row > head, "{at}: its rows under their heading");
+            last = head;
+        }
+        // "This tab": the Shooting entry's hits alone
+        let (_, said) = w.click(&mut app, &said, Role::Button, "This tab");
+        assert!(!app.prefs.search_all_tabs, "the switch is kept in the preferences");
+        assert_eq!(app.search_scope_tab(), Some("Shooting"));
+        assert_eq!(buttons(&said, "This tab"), vec![Some(Toggled::True)]);
+        let (scoped, _) = w.settle(&mut app);
+        let want = app.search_hits_in(0, app.menu_shown().as_deref(), "audio", Some("Shooting"));
+        let all = app.search_hits_in(0, app.menu_shown().as_deref(), "audio", None);
+        assert!(!want.is_empty() && want.len() < all.len(), "the case: the scope leaves hits out");
+        for (s, _) in &want {
+            assert!(scoped.iter().any(|t| t == &s.name), "{}: a scoped hit drawn", s.name);
+        }
+        for (s, _) in all.iter().filter(|(s, _)| !want.iter().any(|(w, _)| w.key == s.key)) {
+            assert!(!scoped.iter().any(|t| t == &s.name), "{}: a hit of another entry is not drawn", s.name);
+        }
+        // and back to "All tabs"
+        let _ = w.click(&mut app, &said, Role::Button, "All tabs");
+        assert!(app.prefs.search_all_tabs);
+        // a page that is no tab leaves the scope without its entry: every tab, as "All tabs"
+        app.view = View::Main;
+        let _ = w.settle(&mut app);
+        assert_eq!(app.prefs.search_tab, None, "another page clears the entry kept for the scope");
+        app.prefs.search_all_tabs = false;
+        app.view = View::Search;
+        assert_eq!(app.search_scope_tab(), None, "no tab shown: the search falls back to every tab");
         done(&dir, &user);
     }
 

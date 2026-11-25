@@ -1153,7 +1153,8 @@ function clearSearch() {
 
 /** What the page's content is drawn for: it is fetched and drawn again when this changes. */
 function contentKey() {
-  const what = view.q ? "?" + view.q : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab : "*" + view.page;
+  // a search scoped to "This tab" is fetched again for another entry shown (the scope switch itself changes `state.rev`)
+  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false ? "@" + view.tab : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab : "*" + view.page;
   // the camera's menu the page shows, picked or the editor's (a change that moves the set edited into another mode
   // moves its menu too, and the rows are fetched again for it)
   const menu = curMenu();
@@ -1196,7 +1197,7 @@ function maybeDraw() {
 const pages = {
   main: { load: () => api("main", { target: view.target, set: view.set }), draw: drawMain, patch: patchMain },
   tab: { load: () => api("tab", { target: view.target, tab: view.tab }), draw: (j) => drawTab(j.groups, j), patch: (a, b) => patchGroups(a.groups, b.groups) },
-  search: { load: () => api("tab", { target: view.target, q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && patchGroups(a.groups, b.groups) },
+  search: { load: () => api("tab", { target: view.target, tab: view.tab, q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
   memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }) }),
     draw: drawMemories },
@@ -1510,14 +1511,26 @@ function drawTab(groups, j = {}) {
 
 function drawSearch(groups, j = {}) {
   hits = groups.reduce((n, g) => n + g.rows.length, 0);
-  const head = el("div", { class: "head" }, el("h1", {}, `Search: "${view.q}"`));
+  const head = el("div", { class: "head" }, el("h1", {}, `Search: "${view.q}"`), scopeSwitch(j));
   const note = j.memory_note ? el("p", { class: "small weak" }, j.memory_note) : null;
-  if (!hits) return [head, el("p", {}, "Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn."), note].filter(Boolean);
+  if (!hits) return [head, el("p", {}, j.scope_tab ? `Nothing matches in the ${j.scope_tab} tab. The search looks at setting names, groups, value labels and the camera's rows as drawn.` : "Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn."), note].filter(Boolean);
   groups = onlyEdited(groups);
   if (!groups.length) return [head, el("p", {}, `No edited settings match: none of the ${hits} setting(s) that match is edited.`), note].filter(Boolean);
   head.append(groupFolds("of the results"));
   return [head, el("p", { class: "small weak" }, `${hits} setting(s)${view.only ? ", the edited ones shown" : ""}`),
     note, ...drawGroups(groups, "?", true)].filter(Boolean);
+}
+
+/** The search's scope switch, the window's ("Search (c)"): both of its states shown, the current one marked
+ *  (`aria-pressed`); "This tab" restricts the hits to the entry the page shows (`view.tab`, sent with the search;
+ *  with no entry to scope to the editor falls back to every tab). The editor keeps the choice, for its window too. */
+function scopeSwitch(j) {
+  const all = j.all_tabs !== false;
+  const pick = (on) => () => { if (all !== on) act("prefs", { name: "search_all_tabs", value: on }); };
+  const pressed = (b, on) => { b.setAttribute("aria-pressed", String(on)); return b; };
+  return el("span", { class: "layout-switch" },
+    pressed(selButton(all, "All tabs", pick(true), "The search lists the hits of every tab"), all),
+    pressed(selButton(!all, "This tab", pick(false), j.scope_tab ? `The search lists the hits of the ${j.scope_tab} tab only` : "The search lists the hits of the tab shown only; with no tab shown it falls back to every tab"), !all));
 }
 
 /** The window's switch above the rows: as on the camera (the camera's order, a submenu's rows under it) or one flat
@@ -1532,8 +1545,9 @@ function layoutSwitch(flat) {
 }
 
 /** A tab's groups as the window's collapsing headers, open as they were left (all of them for a search); Picture
- *  Profiles and Creative Looks as one table per family. A group's rows are made when it is first opened: a tab can
- *  hold a thousand settings. */
+ *  Profiles and Creative Looks as one table per family where the window has one - the flat list and Expert mode, as
+ *  on the camera a family's settings are the rows under the row whose option opens them. A group's rows are made
+ *  when it is first opened: a tab can hold a thousand settings. */
 function drawGroups(groups, where, allOpen) {
   if (!openGroups.has(where)) openGroups.set(where, new Set(groups.length ? [groups[0].name] : []));
   const open = openGroups.get(where);

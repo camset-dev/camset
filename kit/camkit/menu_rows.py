@@ -212,6 +212,20 @@ def row_of(s) -> str:
     return s.get("copy_of") or s["key"]
 
 
+def opener_group(s, among) -> str | None:
+    """The camera group of the row whose option opens the page `s` is on, among `among` (menu_rows::opener_group): the
+    group the page's rows are shown in as on the camera, which reaches them from that row (Picture Profile's row in
+    Color/Tone for a profile's parameters). None where `s` is on no page: a row of the camera's own, a sub-choice
+    beside its owner's option (a look's parameters, which the definition places on the look's row itself, carry the
+    row's group as their row_group), and a setting the definition places on no row."""
+    n = page_prefix(s)
+    if n is None:
+        return None
+    owner = next((o for o in among if placed(o) and (o.get("row") or []) == s["row"][:n - 1]
+                  and (o.get("row_at") or []) == s["row_at"][:n - 1]), None)
+    return camera_group(owner) if owner is not None else None
+
+
 # ---------------------------------------------------------------- a group's rows (menu_rows::lay_out)
 
 def _key(rows: list, firsts: list, i: int) -> list:
@@ -319,10 +333,17 @@ def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
         if n and (s["row"][:n], s["row_at"][:n]) not in lead:
             lead.append((s["row"][:n], s["row_at"][:n]))
     one = len(lead) == 1
+    # a page whose owner's row is a row of this group keeps its whole path, so that its rows nest under that row, as
+    # the camera reaches them from it (Picture Profile's row over its profiles' parameters, Zebra Level's over its
+    # Custom boxes); a group that is the page alone has no row of its owner's to nest under
+    own_at = [rows[i][0]["row_at"] for i in placed_rows if is_own(rows[i][0])]
+    nested = [at[:len(at) - 1] for _, at in lead if at[:len(at) - 1] in own_at]
 
     def strip(s):
         n = page_prefix(s)
-        return 0 if n is None else n if one else n - 1
+        if n is None:
+            return 0
+        return 0 if s["row_at"][:n - 1] in nested else n if one else n - 1
     screens = _screens(rows, placed_rows)
     lines = []
     _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") is None], None, strip, screens, lines)
@@ -502,9 +523,14 @@ def group_key(order: int, name: str, settings: list) -> tuple:
 
 
 class Menu:
-    """The Menu of one definition as the editor lays it out on the camera's rows."""
+    """The Menu of one definition as the editor lays it out on the camera's rows.
 
-    def __init__(self, doc: dict):
+    `expert` is the editor's Expert mode, which lists every setting: with it - and in the editor's flat list, which
+    the viewer has none of - a family's settings are also its side-by-side table (`family_table`). The viewer's
+    Expert switch builds its tree without it (kit/tools/proof_viewer.py's public_menu asks for no table), so its
+    Expert tree holds every record on the camera's rows and none in a table."""
+
+    def __init__(self, doc: dict, expert: bool = False):
         cam = doc.get("camera") or {}
         text = cam.get("text") or {}
         self.doc, self.tabs = doc, list(doc.get("tabs") or [])
@@ -517,6 +543,9 @@ class Menu:
         # no flat list to ask for); a definition that places none keeps every setting in its own tab and group, and the
         # entry for what the menus do not hold is not there
         self.camera = any(placed(s) for s in doc["settings"])
+        # a family's table is the flat list's and Expert mode's (App::family_table): as on the camera a family's
+        # settings are rows of the group whose row opens them, so a table beside them would list them all twice
+        self.expert, self.family_table = expert, expert or not self.camera
         self.placed_groups = collections.defaultdict(set)
         for s in doc["settings"]:
             # its own place, and each one menu gives it (row_places)
@@ -527,9 +556,40 @@ class Menu:
         self.menus = menu_list(doc) if self.camera else []
         self.by_key = {s["key"]: s for s in doc["settings"]}
         self._groups = {}
+        self._home, self._fam_group = {}, {}          # the family look-ups' memos, by a family's group name
 
     def family(self, s):
         return next((f for f in self.families if (s.get("group") or "").startswith(f["prefix"])), None)
+
+    def family_home(self, prefix: str) -> str | None:
+        """The group the camera reaches a family's settings from, by the family's prefix: the group of the row that
+        opens the pages of the family's settings the definition places (`layout_group`), which the ones it places on
+        no row join. None where the definition places none of them, and so names no row that opens them
+        (App::family_home)."""
+        if prefix not in self._home:
+            s = next((x for x in self.doc["settings"] if placed(x) and (x.get("group") or "").startswith(prefix)), None)
+            self._home[prefix] = None if s is None else (opener_group(s, self.doc["settings"]) or camera_group(s))
+        return self._home[prefix]
+
+    def row_group_of(self, s) -> str:
+        """The group that tells two records of one camera row apart (App::row_group_of): as on the camera the camera
+        group, never the group the camera reaches a family's setting from - two records of one row are on one row, so
+        it is one for both, and its look-up walks the definition; in the flat list, the group each is listed in. A
+        setting the definition places on no row keeps its own group here, so a profile the camera's menu does not
+        offer is never one row with another of the same name (PP7's and PP8's "Saturation" are two records)."""
+        return camera_group(s) if self.camera else s.get("group") or ""
+
+    def layout_group_memo(self, s) -> str:
+        """`layout_group` with the family look-up made once per family group, for the loops that lay a whole entry
+        out (App::camera_group_memo): `groups`, which the viewer's page is built by."""
+        f = self.family(s)
+        if f is None:
+            return camera_group(s)
+        g = s.get("group") or ""
+        if g not in self._fam_group:
+            self._fam_group[g] = (opener_group(s, self.doc["settings"]) or camera_group(s)) if placed(s) \
+                else (self.family_home(f["prefix"]) or g)
+        return self._fam_group[g]
 
     def is_my_menu_place(self, s) -> bool:
         """One of My Menu's places while My Menu has its page (App::is_mymenu_place): its page's, under no tab."""
@@ -629,10 +689,17 @@ class Menu:
         return rows
 
     def layout_tab(self, s) -> str:
-        return camera_tab(s) if self.camera and self.family(s) is None else s.get("tab") or ""
+        # a family's setting follows the row the camera reaches it from, in that row's tab, as in layout_group
+        return camera_tab(s) if self.camera else s.get("tab") or ""
 
     def layout_group(self, s) -> str:
-        return camera_group(s) if self.camera and self.family(s) is None else s.get("group") or ""
+        """The group `s` is listed in (App::layout_group): as on the camera, a family's setting in the group of the row
+        whose option opens its page (a profile's parameters under Color/Tone's Picture Profile row), or, where it is
+        on no page of its own, the camera group the definition gives it (a look's parameters sit on the look's row
+        itself, as the choices beside its option), and one the definition places on no row in its family's home
+        (`family_home`), under "More settings in this group". In the flat list every setting keeps its own group, so
+        the family's table holds them all and counts them once."""
+        return self.layout_group_memo(s) if self.camera else s.get("group") or ""
 
     def beside(self, own, settings: list) -> list:
         """[(setting, option)] shown beside own's options in the editor's detail panel (pages/detail.rs, beside): the
@@ -665,29 +732,52 @@ class Menu:
 
     def groups(self, entry: str, settings: list) -> list:
         """[(group, family or None, rows)]: a tab's groups as tab_groups orders them, each a list of rows of linked
-        settings; a family's settings first, all in one row (its table), then the camera's groups in the camera's order,
-        a family's group that is the page an option opens among them."""
+        settings; where a family's table is shown (`family_table`: the flat list's and Expert mode's), the family's
+        settings first, all in one row (its table), and no group of the family's own beside it; then the camera's
+        groups in the camera's order, a family's settings among them in the group the camera reaches them from
+        (`layout_group`), its page's rows under the row that opens it (`lay_out`)."""
         off = entry == self.off
+        # a family's table first, where one is shown: its settings by the definition's groups, which are its columns,
+        # before the layout's grouping takes them, so the table is the same in the flat list and in Expert mode
+        table = not off and self.family_table
+        out = []
+        if table:
+            for f in self.families:
+                fam = self.family_settings(settings, f["prefix"])
+                if fam:
+                    out.append((f.get("title") or f["prefix"], f, [fam]))
         groups = {}
         for s in settings:
             g = f"{s.get('tab')} > {s.get('group')}" if off else self.layout_group(s)
             groups.setdefault(g, [s.get("order", 0), []])[1].append(s)
-        out = []
-        for f in self.families:
-            fam = [s for g, (_, v) in sorted(groups.items(), key=lambda kv: (kv[1][0], kv[0])) if g.startswith(f["prefix"]) for s in v]
-            groups = {g: v for g, v in groups.items() if not g.startswith(f["prefix"]) or (self.camera and any(on_page(s) for s in v[1]))}
-            if fam:
-                out.append((f.get("title") or f["prefix"], f, [fam]))
+        if table:
+            groups = {g: v for g, v in groups.items() if not any(g.startswith(f["prefix"]) for f in self.families)}
         at = {t: i for i, t in enumerate(self.tabs)}
         order = (lambda kv: (at.get(kv[1][1][0].get("tab"), len(at)), kv[1][0], kv[0])) if off else \
             (lambda kv: group_key(kv[1][0], kv[0], kv[1][1])) if self.camera else (lambda kv: (kv[1][0], kv[0]))
         for g, (_, items) in sorted(groups.items(), key=order):
             rows = []
             for s in items:
-                r = next((r for r in rows if links_with(r[0], s)), None)
+                # one setting kept in several records: the same name in the same place on the camera, as the window
+                # has it (App::same_row, whose group this bucket answers for, and which keeps a record the definition
+                # places on no row apart from another of its name in another group)
+                r = next((r for r in rows if links_with(r[0], s) and self.layout_tab(r[0]) == self.layout_tab(s)
+                          and self.row_group_of(r[0]) == self.row_group_of(s)), None)
                 if r is None:
                     rows.append([s])
                 else:
                     r.append(s)
             out.append((g, None, rows))
         return out
+
+    @staticmethod
+    def family_settings(settings: list, prefix: str) -> list:
+        """The settings of the family `prefix` among `settings`, as its table holds them (App::family_settings): by
+        the definition's groups, which are the table's columns, in the flat list's order - a group by its place in
+        the definition, then by its name - each group's settings as `settings` holds them."""
+        buckets = {}
+        for s in settings:
+            g = s.get("group") or ""
+            if g.startswith(prefix):
+                buckets.setdefault(g, [s.get("order", 0), []])[1].append(s)
+        return [x for _, (_, v) in sorted(buckets.items(), key=lambda kv: (kv[1][0], kv[0])) for x in v]

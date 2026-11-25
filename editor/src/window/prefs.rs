@@ -59,6 +59,15 @@ pub(crate) struct Prefs {
     /// does not hold".
     #[serde(default = "default_true")]
     pub(crate) show_no_record: bool,
+    /// The search's scope ("All tabs" / "This tab"): every tab (true, the default, also from a prefs file that
+    /// lacks the switch), or only the Menu entry the window or page shows (`search_tab`; without one, the search
+    /// falls back to every tab). Kept for the window and the web page alike.
+    #[serde(default = "default_true")]
+    pub(crate) search_all_tabs: bool,
+    /// The Menu entry the window showed before its search page (the entry "This tab" scopes to): session state as
+    /// `view`, kept while the search page is shown, cleared by any other page but a tab's.
+    #[serde(default)]
+    pub(crate) search_tab: Option<String>,
     /// The Menu's folded rows of the camera, kept between runs (`menu_rows::Folds`), each definition's apart by its
     /// own id: a restart brings the groups back as the person left them. Empty from a preferences file that lacks it,
     /// and it must always read back: a field that fails to parse costs the whole file (`read_from` keeps it aside as
@@ -139,6 +148,8 @@ impl Default for Prefs {
             memories_only_diff: true,
             flat_list: false,
             show_no_record: true,
+            search_all_tabs: true,
+            search_tab: None,
             folded: Default::default(),
             all_memory_cols: false,
             last_a: None,
@@ -381,6 +392,22 @@ pub(crate) mod prefs_tests {
         assert!(!place_on_screen([40.0, 1050.0], [1280.0, 860.0], screen));
         assert!(!place_on_screen([f32::NAN, 0.0], [1280.0, 860.0], screen));
         assert_eq!(Prefs::default().window_pos, None);
+    }
+
+    /// The search's scope ("Search (c)"): every tab is the default, from a preferences file that lacks the switch
+    /// too, and the choice round-trips through the file; the entry the "This tab" scope would restrict to is
+    /// session state, empty by default.
+    #[test]
+    fn search_scope_pref_defaults_to_all_tabs_and_round_trips() {
+        assert!(Prefs::default().search_all_tabs, "the search looks at every tab until told otherwise");
+        let old: Prefs = serde_json::from_str("{}").expect("parse empty prefs");
+        assert!(old.search_all_tabs, "a preferences file from before the scope keeps every tab");
+        let mut p = Prefs::default();
+        p.search_all_tabs = false;
+        p.search_tab = Some("Shooting".into());
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&p).expect("serialize")).expect("deserialize");
+        assert!(!back.search_all_tabs && back.search_tab.as_deref() == Some("Shooting"));
+        assert_eq!(Prefs::default().search_tab, None);
     }
 
     /// U-18: a new user's window follows the computer's dark or light setting; a preferences file from before the

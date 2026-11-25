@@ -1045,9 +1045,11 @@ mod family_tests {
     use super::*;
     use crate::test_support::sample_app;
 
-    /// A family's settings placed beside an option of a camera row (a Creative Look's parameters, on the Creative Look
-    /// row of Color/Tone) stay in the family's table in both layouts, counted once there, and the row still offers the
-    /// chosen look's parameters beside it, in the window and on the page.
+    /// A family's settings placed beside an option of a camera row (a Creative Look's parameters, on the Creative
+    /// Look row of Color/Tone) are rows of the group that row is in, as on the camera, and no line of their own
+    /// there: the row offers the chosen look's parameters beside it, in the window and on the page. The family's
+    /// table, which lists them side by side, is the flat list's and Expert mode's (`family_table`): as on the
+    /// camera it would list every one of them a second time.
     #[test]
     fn a_family_table_keeps_the_settings_beside_an_option() {
         let (mut app, dir, user) = sample_app("family_beside", None);
@@ -1056,50 +1058,79 @@ mod family_tests {
         let params: Vec<Setting> = app.settings_in(0, None).filter(|s| s.group.starts_with(&fam.prefix) && s.under_option.is_some()).cloned().collect();
         assert!(params.len() >= 100, "{} look parameters placed beside a look", params.len());
         let tab = params[0].tab.clone();
-        for flat in [false, true] {
-            app.prefs.flat_list = flat;
+        let home = menu_rows::camera_group(&params[0]).to_string();          // the group of the row that offers them
+        for (flat, expert) in [(false, false), (false, true), (true, false)] {
+            (app.prefs.flat_list, app.prefs.expert) = (flat, expert);
             let groups = app.tab_groups(&tab);
-            let table = groups.iter().find(|(n, is_fam, _)| *is_fam && *n == fam.title).unwrap_or_else(|| panic!("no Creative Looks table (flat list {flat})"));
-            let keys: std::collections::HashSet<&str> = table.2[0].iter().map(|s| s.key.as_str()).collect();
-            assert!(params.iter().all(|p| keys.contains(p.key.as_str())), "flat list {flat}: a look parameter left the table");
-            // each setting once across the tab's groups, but as on the camera one on the page an option opens (a
-            // profile's parameter), in its table and its page's group; the Menu counts each setting once
-            let mut seen: std::collections::HashMap<&str, Vec<(&str, bool)>> = Default::default();
+            let table = groups.iter().find(|(n, is_fam, _)| *is_fam && *n == fam.title);
+            assert_eq!(table.is_some(), app.family_table(), "the table is the flat list's and Expert mode's (flat list {flat}, Expert {expert})");
+            if let Some(t) = table {
+                let keys: std::collections::HashSet<&str> = t.2[0].iter().map(|s| s.key.as_str()).collect();
+                assert!(params.iter().all(|p| keys.contains(p.key.as_str())), "flat list {flat}: a look parameter left the table");
+            }
+            // each setting once across the tab's groups, but a family's where a table is shown twice: in its table
+            // and in the group the camera reaches it from (`shown_group_of`), and nowhere else; the Menu counts each
+            // setting once whatever the layout
+            let mut seen: std::collections::HashMap<&str, Vec<(String, bool)>> = Default::default();
             for (name, is_fam, rows) in &groups {
                 for s in rows.iter().flatten() {
-                    seen.entry(s.key.as_str()).or_default().push((name.as_str(), *is_fam));
+                    seen.entry(s.key.as_str()).or_default().push((name.clone(), *is_fam));
                 }
             }
             for (key, at) in &seen {
                 let s = app.schema.settings.iter().find(|s| s.key == *key).unwrap();
                 if at.len() > 1 {
-                    assert!(!flat && s.on_page() && at.len() == 2 && at.iter().any(|(_, f)| *f) && at.contains(&(s.group.as_str(), false)), "flat list {flat}: {} listed in {at:?}", s.name);
+                    let shown = app.shown_group_of(s);
+                    assert!(app.family_table() && at.len() == 2 && at.iter().any(|(_, f)| *f)
+                        && at.contains(&(shown, false)), "flat list {flat}, Expert {expert}: {} listed in {at:?}", s.name);
                 }
             }
             assert_eq!(app.visible_count(Some(&tab)), app.visible_settings(Some(&tab)).len(), "the Menu counts each setting once");
-            assert!(params.iter().all(|p| app.shown_group_of(p) == fam.title));
+            // a jump to a look's parameter lands on its family's table in the flat list, where the table is the
+            // only place its settings are, and as on the camera - in Expert mode too, where the table is beside it -
+            // on the group of the row that offers it
+            let want = if flat { fam.title.clone() } else { home.clone() };
+            assert!(params.iter().all(|p| app.shown_group_of(p) == want), "flat list {flat}, Expert {expert}: not in {want}");
         }
-        app.prefs.flat_list = false;
+        (app.prefs.flat_list, app.prefs.expert) = (false, false);
         // the Creative Look row in Color/Tone offers the parameters of the look chosen
         let own = menu_rows::owner(app.settings_in(0, Some(&tab)), &params[0]).cloned().expect("the Creative Look row's own setting");
         let now = app.doc.as_ref().unwrap().value(0, own.slot()).and_then(|v| own.label_for(v)).expect("a named look in the sample").to_string();
         let beside: Vec<String> = app.beside(&own).into_iter().filter(|(_, o)| *o == now).map(|(s, _)| s.key.clone()).collect();
         assert!(!beside.is_empty(), "no parameters beside {now}");
         assert!(beside.iter().all(|k| params.iter().any(|p| &p.key == k)));
-        let color = app.tab_groups(&tab).into_iter().find(|(n, _, _)| *n == menu_rows::camera_group(&params[0])).expect("the row's camera group").2;
-        assert!(color.iter().any(|r| r[0].key == own.key) && !color.iter().flatten().any(|s| params.iter().any(|p| p.key == s.key)), "the parameters are not rows of the camera group too");
-        // the page: the same table, and the row's sub-choices marked as counted in the family
+        // as on the camera they are rows of the group their row is in, and no line of their own: the row's option
+        // holds them (`menu_rows::beside_owner`)
+        let color = app.tab_groups(&tab).into_iter().find(|(n, _, _)| *n == home).expect("the row's camera group").2;
+        assert!(color.iter().any(|r| r.iter().any(|s| s.key == own.key)), "the row that offers them is one of the group's");
+        assert!(params.iter().all(|p| color.iter().any(|r| r.iter().any(|s| s.key == p.key))), "the parameters are rows of that group too");
+        let lines = app.group_lines(&color);
+        let drawn: std::collections::HashSet<usize> = menu_rows::order(&lines).into_iter().collect();
+        assert!(!drawn.iter().any(|&i| color[i].iter().any(|s| params.iter().any(|p| p.key == s.key))), "and no line of their own: {lines:?}");
+        // the page: the row's sub-choices are counted in the group as on the camera - in Expert mode too, where its
+        // table counts them again, as the window's rail counts them twice over - and in the family's table alone in
+        // the flat list, where the group does not hold them
+        let counted = |v: &serde_json::Value| v["subs"]["rows"].as_array().expect("the page's sub-choices").iter()
+            .filter(|r| params.iter().any(|p| p.key == r["key"].as_str().unwrap()))
+            .map(|r| r["family"].as_bool().unwrap_or(false)).collect::<Vec<_>>();
         let row = app.web_row(0, std::slice::from_ref(&own));
-        let subs = row["subs"]["rows"].as_array().expect("the page's sub-choices");
-        assert!(subs.iter().any(|r| r["option"] == now.as_str()));
-        assert!(subs.iter().filter(|r| params.iter().any(|p| p.key == r["key"].as_str().unwrap())).all(|r| r["family"] == true));
+        assert!(row["subs"]["rows"].as_array().unwrap().iter().any(|r| r["option"] == now.as_str()));
+        let as_camera = counted(&row);
+        assert!(!as_camera.is_empty() && as_camera.iter().all(|f| !f), "as on the camera the group counts them");
+        app.prefs.expert = true;
+        let in_expert = counted(&app.web_row(0, std::slice::from_ref(&own)));
+        assert!(!in_expert.is_empty() && in_expert.iter().all(|f| !f), "Expert mode's group counts them too");
+        (app.prefs.expert, app.prefs.flat_list) = (false, true);
+        let in_flat = counted(&app.web_row(0, std::slice::from_ref(&own)));
+        assert!(!in_flat.is_empty() && in_flat.iter().all(|f| *f), "the flat list's table counts them, not the row");
         let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(user));
     }
 
-    /// The owner's case (2026-11-07): Right on PP1 of Picture Profile opens a whole page of rows. As on the camera the
-    /// page is its own group after Color/Tone, laid out with its headings (Black Gamma > Range, Level), the stills and
-    /// movie copies side by side; the option is marked and links to it, its settings are no boxes beside it, and a
-    /// jump to one of them lands on the page. The flat list keeps the table. Skipped while no setting is on a page.
+    /// The owner's case (2026-11-07): Right on PP1 of Picture Profile opens a whole page of rows. As on the camera
+    /// the page is no group of its own: its rows are in the group of the row that opens it, under that row, laid out
+    /// with their headings (PP1 > Black Gamma > Range, Level), the stills and movie copies side by side; the option
+    /// is marked and its link opens the page's first row, its settings are no boxes beside it, and a jump to one of
+    /// them lands on it. The flat list keeps the family's table. Skipped while no setting is on a page.
     #[test]
     fn an_option_opens_its_page() {
         let (mut app, dir, user) = sample_app("page", Some(crate::test_support::strip_menus));
@@ -1111,16 +1142,28 @@ mod family_tests {
         let pages = app.option_pages(&own);
         let p = pages[0].clone();
         assert!(p.count > 10 && own.values.iter().any(|(_, l)| *l == p.option), "{p:?}");
+        assert_eq!(p.group, menu_rows::camera_group(&own), "the page is shown where the row that opens it is");
         assert!(app.beside(&own).iter().all(|(x, _)| !x.on_page()), "no boxes for the page's settings");
         let on = app.schema.settings.iter().find(|s| s.key == p.key).cloned().unwrap();
         let tab = app.layout_tab(&on).to_string();
         let groups = app.tab_groups(&tab);
         let names: Vec<&str> = groups.iter().map(|(n, _, _)| n.as_str()).collect();
+        // as on the camera the tab holds the camera's groups alone: no group per profile, and no family's table
+        assert!(names.iter().all(|n| !n.starts_with(&on.group) && *n != app.schema.camera.families.iter().find(|f| on.group.starts_with(&f.prefix)).map(|f| f.title.as_str()).unwrap_or("")), "{names:?}");
         let at = names.iter().position(|n| *n == p.group).unwrap_or_else(|| panic!("no group {} in {names:?}", p.group));
-        assert!(!groups[at].1 && names.iter().position(|n| *n == menu_rows::camera_group(&own)).is_some_and(|o| o < at), "after its owner's group: {names:?}");
+        assert!(!groups[at].1, "the group that shows the page is the camera's own, not a table");
         let rows = &groups[at].2;
         let lines = app.group_lines(rows);
-        assert!(lines.iter().any(|l| matches!(l, Line::Heading { depth: 0, .. })) && !lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if *label == p.option || *label == own.row[0])), "the page's own headings: {lines:?}");
+        // the row that opens the page, its option as the heading under it, and the page's own headings under that
+        let own_at = lines.iter().position(|l| matches!(l, Line::Row { index, depth: 0 } if rows[*index].iter().any(|s| s.key == own.key)))
+            .unwrap_or_else(|| panic!("the row that opens the page: {lines:?}"));
+        let opt_at = lines.iter().position(|l| matches!(l, Line::Heading { label, depth: 1, .. } if *label == p.option))
+            .unwrap_or_else(|| panic!("the option's heading under the row that opens its page: {lines:?}"));
+        assert!(own_at < opt_at, "the page is under the row that opens it");
+        assert!(lines[own_at + 1..opt_at].iter().all(|l| matches!(l, Line::Row { depth: 1, .. })),
+            "between the row and its page only the row's own copies, beside it: {:?}", &lines[own_at..opt_at + 1]);
+        assert!(!lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if *label == own.row[0])), "its owner's row is a row, not a heading");
+        assert!(lines.iter().any(|l| matches!(l, Line::Heading { depth, .. } if *depth >= 2)), "the page's own headings under the option's: {lines:?}");
         // a parameter's copies side by side, at one depth
         let drawn: Vec<(String, usize)> = lines.iter().filter_map(|l| match l { Line::Row { index, depth } => Some((rows[*index][0].name.clone(), *depth)), _ => None }).collect();
         assert!(drawn.windows(2).any(|w| w[1].0 == format!("{} (stills)", w[0].0) && w[0].1 == w[1].1) || drawn.windows(2).any(|w| w[0].0 == format!("{} (stills)", w[1].0) && w[0].1 == w[1].1), "{drawn:?}");
@@ -1132,14 +1175,17 @@ mod family_tests {
         let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
         assert_eq!((&app.view, app.group.as_deref()), (&View::Tab(tab.clone()), Some(p.group.as_str())));
         assert!(app.item.as_ref().is_some_and(|i| rows.iter().any(|r| &r[0].name == i)), "the page's first row chosen");
-        // a jump to one of its settings lands on the page, not on its owner
+        // a jump to one of its settings lands on the page's row, in the group of the row that opens it
         app.open_in_menu(&on);
         assert_eq!(app.group.as_deref(), Some(p.group.as_str()));
         assert_eq!(App::page_link_words(&p.option, true), format!("Open the {} page", p.option));
-        // the flat list: the family's table, no page group
+        // the flat list: the family's table holds the page's settings, and a jump goes to the table
         app.set_flat_list(true);
-        assert!(app.tab_groups(&tab).iter().all(|(n, _, _)| *n != p.group) && app.shown_group_of(&on) != p.group);
+        let fam = app.schema.camera.families.iter().find(|f| !f.prefix.is_empty() && on.group.starts_with(&f.prefix)).expect("the family's").title.clone();
+        assert!(app.tab_groups(&tab).iter().any(|(n, f, _)| *f && *n == fam), "the flat list keeps the table");
+        assert_eq!(app.shown_group_of(&on), fam, "and shows the page's settings in it");
         app.set_flat_list(false);
+        assert_eq!(app.shown_group_of(&on), p.group, "as on the camera, in the group of the row that opens it");
         let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(user));
     }
 }

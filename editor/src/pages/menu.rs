@@ -284,13 +284,14 @@ impl App {
     /// Whether `s` is one of the settings the camera's menus do not hold, given the groups they do (`placed_groups`):
     /// a setting of a tab the definition lists on no row of the camera (in none of its menus), whose group has no
     /// setting on one either (a
-    /// group with some keeps the others under "More settings in this group"), and not of a family shown as one table
-    /// (`camera.families`), nor of My Menu's own tab or one of its places, which its page shows. Only the definition's
-    /// places decide it; the layout is not asked here (`off_menu`).
+    /// group with some keeps the others under "More settings in this group"), not of a family (`camera.families`: its
+    /// settings, placed or not, are rows of the group the camera reaches them from, `family_group`), and not of My
+    /// Menu's own tab or one of its places, which its page shows. Only the definition's places decide it; the layout
+    /// is not asked here (`off_menu`).
     fn off_menu_in(&self, s: &Setting, placed: &std::collections::HashMap<String, std::collections::HashSet<String>>) -> bool {
         !s.placed_anywhere() && self.schema.tabs.contains(&s.tab)
             && !(self.has_mymenu_page() && s.tab == self.schema.camera.text.my_menu_name()) && !self.is_mymenu_place(s)
-            && !self.schema.camera.families.iter().any(|f| !f.prefix.is_empty() && s.group.starts_with(&f.prefix))
+            && !self.is_family(s)
             && !placed.get(&s.tab).is_some_and(|g| g.contains(&s.group))
     }
 
@@ -448,7 +449,8 @@ impl App {
     /// `shown_group_of` for a setting as the menu it is listed in lays it out.
     fn group_here(&self, s: &Setting) -> String {
         if self.off_menu(s) { return Self::off_group(s); }
-        // a setting on the page an option opens (a profile's parameter), as on the camera: that page, not the table
+        // a setting on the page an option opens (a profile's parameter), as on the camera: the group holding that
+        // page, which is the group of the row whose option opens it (`layout_group`), never the family's title
         if self.camera_layout() && s.on_page() { return self.layout_group(s).to_string(); }
         self.shown_group(self.layout_group(s))
     }
@@ -459,26 +461,108 @@ impl App {
         format!("{} > {}", s.tab, s.group)
     }
 
-    /// The group `s` is listed in, in the layout in use (`shown_group_of` before a family's title). A family's setting
-    /// (`camera.families`: a look's parameters) stays in its own group in both layouts, so the family's table keeps it
-    /// and counts it once; the camera group's row still offers it beside its option (`beside`, by `camera_group`).
-    pub(crate) fn layout_group<'a>(&self, s: &'a Setting) -> &'a str {
-        if self.camera_layout() && self.family_of(std::slice::from_ref(s)).is_none() { menu_rows::camera_group(s) } else { &s.group }
+    /// Whether `s` is one of a family's settings (`camera.families`: the parameters of a profile or of a look,
+    /// which the flat list and Expert mode show as one side-by-side table, `pp_table`).
+    pub(crate) fn is_family(&self, s: &Setting) -> bool {
+        self.schema.camera.families.iter().any(|f| !f.prefix.is_empty() && s.group.starts_with(&f.prefix))
+    }
+
+    /// Whether a family's side-by-side table is shown: in the flat list, where it is the only place its settings
+    /// are, and in Expert mode, which lists everything the file holds. As on the camera it is not shown: there a
+    /// family's settings are the rows under the row whose option opens them (`layout_group`), so the table would
+    /// list every one of them a second time.
+    pub(crate) fn family_table(&self) -> bool {
+        !self.camera_layout() || self.prefs.expert
+    }
+
+    /// `camera_group_shown` with an owned `memo` for the loops that lay a whole entry out (`groups_of`, `rank_over`):
+    /// the look-up that finds the row opening a family's page walks the definition, so it is made once per family
+    /// group - one profile or look, one row that opens it - and not once per setting.
+    pub(crate) fn camera_group_memo(&self, s: &Setting, memo: &mut std::collections::HashMap<String, String>) -> String {
+        if !self.is_family(s) {
+            return menu_rows::camera_group(s).to_string();
+        }
+        memo.entry(s.group.clone()).or_insert_with(|| self.camera_group_shown(s).to_string()).clone()
+    }
+
+    /// The group the camera reaches a family's setting from (`camera.families`): for one the definition places, the
+    /// group of the row whose option opens its page (`menu_rows::opener_group`: Picture Profile's row in Color/Tone
+    /// for a profile's parameter) or, where it is on no page of its own, the camera group the definition gives it (a
+    /// look's parameter, placed on the look's row itself); for one it places on no row - a profile the camera's menu
+    /// does not offer, a copy the camera keeps beside the record in use - the family's home (`family_home`), so that
+    /// it stays beside its family's other settings, under "More settings in this group", never out of the Menu's
+    /// reach. None for a setting that is no family's, which keeps its camera group.
+    fn family_group<'a>(&'a self, s: &'a Setting) -> Option<&'a str> {
+        let f = self.schema.camera.families.iter().find(|f| !f.prefix.is_empty() && s.group.starts_with(&f.prefix))?;
+        let all = self.schema.settings.iter();
+        if s.placed() {
+            return Some(menu_rows::opener_group(s, all).unwrap_or_else(|| menu_rows::camera_group(s)));
+        }
+        Some(self.family_home(&f.prefix, all).unwrap_or(&s.group))
+    }
+
+    /// The group the camera reaches a family's settings from, by the family's `prefix`: the group of the row that
+    /// opens the pages of the family's settings the definition places (`family_group`), which the ones it places on
+    /// no row join. None where the definition places none of them, and so names no row that opens them.
+    fn family_home<'a>(&'a self, prefix: &str, all: impl Iterator<Item = &'a Setting> + Clone) -> Option<&'a str> {
+        let s = all.clone().find(|s| s.placed() && s.group.starts_with(prefix))?;
+        Some(menu_rows::opener_group(s, all).unwrap_or_else(|| menu_rows::camera_group(s)))
+    }
+
+    /// `menu_rows::camera_group` with a family's settings in the group the camera reaches them from
+    /// (`family_group`): the one rule `groups_of`, `rank_over` and `layout_group` go by, so the groups drawn, the
+    /// camera's order and the groups jumped to agree.
+    fn camera_group_shown<'a>(&'a self, s: &'a Setting) -> &'a str {
+        self.family_group(s).unwrap_or_else(|| menu_rows::camera_group(s))
+    }
+
+    /// The settings of the family `prefix` among `list`, as its table holds them (`pp_table`): by the definition's
+    /// groups, which are the table's columns, in the order the flat list has them (a group by its place in the
+    /// definition, then by its name), each group's settings as `list` holds them. None where `list` holds none.
+    pub(crate) fn family_settings<'a>(list: impl IntoIterator<Item = &'a Setting>, prefix: &str) -> Option<Vec<Setting>> {
+        let mut buckets: BTreeMap<(i64, String), Vec<Setting>> = BTreeMap::new();
+        for s in list.into_iter().filter(|s| s.group.starts_with(prefix)) {
+            let first = buckets.keys().find(|(_, g)| *g == s.group).cloned();
+            buckets.entry(first.unwrap_or((s.order, s.group.clone()))).or_default().push(s.clone());
+        }
+        (!buckets.is_empty()).then(|| buckets.into_values().flatten().collect())
+    }
+
+    /// The group `s` is listed in, in the layout in use (`shown_group_of` before a family's title). As on the
+    /// camera a family's setting is listed where the camera reaches it from: the group of the row whose option
+    /// opens its page (a profile's parameters under Color/Tone's Picture Profile row), or, where it is on no page
+    /// of its own, the camera group the definition gives it (a look's parameters sit on the look's row itself, as
+    /// the choices beside its option); one the definition places on no row joins its family's home group there
+    /// (`family_group`), under "More settings in this group". In the flat list every setting keeps its own group, so
+    /// the family's table holds them all and counts them once.
+    pub(crate) fn layout_group<'a>(&'a self, s: &'a Setting) -> &'a str {
+        if !self.camera_layout() { return &s.group; }
+        self.camera_group_shown(s)
     }
 
     /// The tab `s` is listed in, in the layout in use: as on the camera, the tab whose menu holds its row
     /// (`menu_rows::camera_tab`); in the flat list, its own. Every Menu entry, count and jump goes by it.
     pub(crate) fn layout_tab<'a>(&self, s: &'a Setting) -> &'a str {
-        // a family's setting stays with its table, in its own tab, as in `layout_group`
-        if self.camera_layout() && self.family_of(std::slice::from_ref(s)).is_none() { menu_rows::camera_tab(s) } else { &s.tab }
+        // a family's setting follows the row the camera reaches it from, in that row's tab, as in `layout_group`
+        if self.camera_layout() { menu_rows::camera_tab(s) } else { &s.tab }
     }
 
     /// Whether `a` and `b` are one row of linked records in the layout in use, as the Edit page, its detail panel and
     /// the page link them and as a change writes them together (`apply`): the same tab and group as shown, and one
-    /// setting kept in several records (`Setting::links_with`: never a copy with its setting). Compare's and the
-    /// Memories page's rows hold the same records.
+    /// setting kept in several records (`Setting::links_with`: never a copy with its setting). Compare's, the
+    /// Memories page's and a tab's groups' rows hold the same records (`groups_of`).
     pub(crate) fn same_row(&self, a: &Setting, b: &Setting) -> bool {
-        a.links_with(b) && self.layout_tab(a) == self.layout_tab(b) && self.layout_group(a) == self.layout_group(b)
+        a.links_with(b) && self.layout_tab(a) == self.layout_tab(b) && self.row_group_of(a) == self.row_group_of(b)
+    }
+
+    /// The group that tells two records of one camera row apart (`same_row`): as on the camera, the camera group
+    /// (`menu_rows::camera_group`), never the group the camera reaches them from (`family_group`) - two records of
+    /// one row are on one row, so it is one for both, and its look-up walks the definition, which a row's records
+    /// are found by; in the flat list, the group each is listed in (`layout_group`). A setting the definition
+    /// places on no row keeps its own group here, so a profile the camera's menu does not offer is never one row
+    /// with another of the same name (PP7's and PP8's "Saturation" are two records, and a change writes one).
+    fn row_group_of<'a>(&self, s: &'a Setting) -> &'a str {
+        if self.camera_layout() { menu_rows::camera_group(s) } else { &s.group }
     }
 
     /// The page that shows `v`: a tab's view is the page of the Menu entry that shows that tab's settings
@@ -530,9 +614,10 @@ impl App {
 
     /// The tab's groups in menu order. Each group holds rows of linked settings (one
     /// setting can live in several records). Picture Profiles and Creative Looks are
-    /// one entry each (`family`), holding all their settings in a single row, shown as a table. As on the camera, a
-    /// family's group that is the page an option opens (`Setting::on_page`: Picture Profile's PP1) is a group of its
-    /// own too, after its owner's row's group, laid out as that page (`menu_rows::lay_out`); the table keeps them all.
+    /// one entry each (`family`), holding all their settings in a single row, shown as a table, in the flat list and
+    /// in Expert mode (`family_table`). As on the camera there is no such table: a family's settings are rows of the
+    /// group of the row whose option opens them (`layout_group`: Color/Tone's Picture Profile row), laid out as that
+    /// page under it (`menu_rows::lay_out`), so the tab holds the camera's own groups alone.
     pub(crate) fn tab_groups(&self, tab: &str) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
         self.groups_of(self.visible_settings(Some(tab)), tab)
     }
@@ -547,26 +632,30 @@ impl App {
 
     /// The groups of Menu entry `tab` that `list` (its settings, as the layout in use has them) makes: `tab_groups`.
     fn groups_of(&self, list: Vec<Setting>, tab: &str) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
+        let camera = self.camera_layout();
+        let off = camera && tab == self.schema.camera.text.off_menu_name();
+        // a family's table first, where one is shown (`family_table`): its settings by the definition's groups,
+        // which are its columns, before the layout's grouping takes them, so the table is the same in the flat
+        // list and in Expert mode, and no group of the family's own is listed beside it
+        let table = !off && self.family_table();
+        let mut out: Vec<(String, bool, Vec<Vec<Setting>>)> = if !table { Vec::new() } else {
+            self.schema.camera.families.iter().filter(|f| !f.prefix.is_empty())
+                .filter_map(|f| Self::family_settings(&list, &f.prefix).map(|fam| (f.title.clone(), true, vec![fam])))
+                .collect()
+        };
         let mut groups: BTreeMap<(i64, String), Vec<Setting>> = BTreeMap::new();
-        let off = self.camera_layout() && tab == self.schema.camera.text.off_menu_name();
+        let mut memo: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         for s in list {
             // the group that shows it in the layout in use (`layout_group`); under the entry for what the menus do not
             // hold, by its tab and name (`off_group`)
-            let g = if off { Self::off_group(&s) } else { self.layout_group(&s).to_string() };
+            let g = if off { Self::off_group(&s) } else if camera { self.camera_group_memo(&s, &mut memo) } else { s.group.clone() };
             let first = groups.keys().find(|(_, x)| *x == g).cloned();
             let key = first.unwrap_or((s.order, g));
             groups.entry(key).or_default().push(s);
         }
-        let mut out = Vec::new();
-        for f in &self.schema.camera.families {
-            let (prefix, title) = (f.prefix.as_str(), f.title.as_str());
-            if prefix.is_empty() { continue; }
-            let fam: Vec<Setting> = groups.iter().filter(|((_, g), _)| g.starts_with(prefix)).flat_map(|(_, v)| v.clone()).collect();
-            let camera = self.camera_layout();
-            groups.retain(|(_, g), v| !g.starts_with(prefix) || (camera && v.iter().any(Setting::on_page)));
-            if !fam.is_empty() {
-                out.push((title.to_string(), true, vec![fam]));
-            }
+        if table {
+            let fam = |g: &str| self.schema.camera.families.iter().any(|f| !f.prefix.is_empty() && g.starts_with(&f.prefix));
+            groups.retain(|(_, g), _| !fam(g));
         }
         // as on the camera, the groups in the camera's order (`menu_rows::group_key`); the flat list keeps the definition's
         let mut groups: Vec<_> = groups.into_iter().collect();
@@ -580,8 +669,10 @@ impl App {
         for ((_, group), items) in groups {
             let mut rows: Vec<Vec<Setting>> = Vec::new();
             for s in items {
-                // one setting kept in several records: the same name in the same place on the camera
-                match rows.iter_mut().find(|r| r[0].links_with(&s)) {
+                // one setting kept in several records: the same name in the same place on the camera (`same_row`,
+                // whose group this bucket answers for, and which keeps a record the definition places on no row
+                // apart from another of its name in another group: PP7's and PP8's "Saturation" are two rows)
+                match rows.iter_mut().find(|r| self.same_row(&r[0], &s)) {
                     Some(r) => r.push(s),
                     None => rows.push(vec![s]),
                 }
@@ -665,16 +756,20 @@ impl App {
         let tab_idx = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(usize::MAX);
         let mut groups: BTreeMap<(usize, String, i64, String), Vec<Setting>> = BTreeMap::new();
         let mut first: std::collections::HashMap<(String, String), i64> = Default::default();
+        let mut memo: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         for s in list {
-            // as on the camera: in the tab and the camera group that hold its row (`menu_rows::camera_tab`, `camera_group`)
-            let (t, g) = (menu_rows::camera_tab(s).to_string(), menu_rows::camera_group(s).to_string());
+            // as on the camera: in the tab that holds its row (`menu_rows::camera_tab`) and the group that shows it
+            // (`camera_group_memo`: the group of the row the camera reaches a family's setting from), as `groups_of`
+            // buckets them, so the ranks and the rows drawn agree
+            let (t, g) = (menu_rows::camera_tab(s).to_string(), self.camera_group_memo(s, &mut memo));
             let at = *first.entry((t.clone(), g.clone())).or_insert(s.order);
             groups.entry((tab_idx(&t), t, at, g)).or_default().push(s.clone());
         }
-        // a tab's groups as `tab_groups` orders them: a family's table first, then the camera's order
+        // a tab's groups as `tab_groups` orders them: the camera's order, and a family's group of its own ahead of
+        // it - one only the settings the camera's menus do not hold are left in, since as on the camera a family's
+        // settings are rows of the group whose row opens them (`camera_group_memo`)
         let family = |g: &str| self.schema.camera.families.iter().any(|f| !f.prefix.is_empty() && g.starts_with(&f.prefix));
         let mut groups: Vec<_> = groups.into_iter().collect();
-        // a family's group that is the page an option opens comes with its owner's row's group, as `tab_groups` has it
         groups.sort_by_cached_key(|((t, _, order, name), items)| (*t, !family(name) || items.iter().any(Setting::on_page), menu_rows::group_key(*order, name, items)));
         let mut rank = std::collections::HashMap::new();
         let mut n = 0i64;
@@ -780,22 +875,49 @@ impl App {
         }
     }
 
-    /// Settings matching the search box, across every tab and every menu (live settings when editing the live settings,
-    /// and settings memories keep when editing one), as `search_hits_in` orders them for the window.
+    /// Settings matching the search box, in the scope the switch says ("All tabs", or "This tab": the entry the
+    /// window showed before the search page, `search_scope_tab`), as `search_hits_in` orders them for the window.
     pub(crate) fn search_hits(&self) -> Vec<Setting> {
-        self.search_hits_in(self.target, self.menu_shown().as_deref(), &self.search).into_iter().map(|(s, _)| s).collect()
+        self.search_hits_in(self.target, self.menu_shown().as_deref(), &self.search, self.search_scope_tab()).into_iter().map(|(s, _)| s).collect()
+    }
+
+    /// The Menu entry the window showed before its search page, while it is one the Menu lists now (a stale name
+    /// from another definition counts as none): the entry the search's "This tab" scopes to. None with no tab
+    /// context - a page that is no tab was shown last, or none yet.
+    pub(crate) fn search_tab_context(&self) -> Option<&str> {
+        let tabs = self.menu_tabs();
+        self.prefs.search_tab.as_deref().filter(|t| tabs.iter().any(|x| x == t))
+    }
+
+    /// The entry the search is scoped to: "This tab" (`search_tab_context`) while the preference says so, None
+    /// while it says "All tabs" - and None with no tab context, so "This tab" then falls back to every tab.
+    pub(crate) fn search_scope_tab(&self) -> Option<&str> {
+        (!self.prefs.search_all_tabs).then(|| self.search_tab_context()).flatten()
+    }
+
+    /// The search's scope switch: "All tabs" (true, the default) or "This tab" (`search_scope_tab`). Kept in the
+    /// preferences, for the window and the web page alike.
+    pub(crate) fn set_search_all_tabs(&mut self, all: bool) {
+        if self.prefs.search_all_tabs != all {
+            self.prefs.search_all_tabs = all;
+            self.prefs.save();
+        }
     }
 
     /// The settings matching `q` (name, group or value label) visible in set `target` across every tab and menu
     /// (live settings for `target == 0`, memory-kept settings for `target != 0`), paired with the menu a click on it
-    /// opens while the Menu shows menu `now` (`jump_place`; None without menus). The window's and page's search alike.
-    pub(crate) fn search_hits_in(&self, target: usize, now: Option<&str>, q: &str) -> Vec<(Setting, Option<String>)> {
+    /// opens while the Menu shows menu `now` (`jump_place`; None without menus). With `tab`, only the hits of that
+    /// Menu entry (the entry's own predicate, `in_entry`, as the window and the page restrict identically). The
+    /// window's and page's search alike.
+    pub(crate) fn search_hits_in(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Vec<(Setting, Option<String>)> {
         let q = Self::query(q);
         if q.is_empty() { return Vec::new(); }
         let mut seen = std::collections::HashSet::new();
+        let in_entry = self.in_entry(tab);
         let tab_idx = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(99);
         let list: Vec<Setting> = self.schema.settings.iter()
             .filter(|s| (if target != 0 { s.in_sets } else { s.area == "global" }) && Self::matches_query(s, &q) && (self.prefs.expert || !Self::expert_only(s)))
+            .filter(|s| in_entry(s))
             .filter(|s| seen.insert((s.tab.clone(), s.name.clone())))
             .cloned().collect();
         if self.menus().is_empty() {
@@ -822,6 +944,23 @@ impl App {
         hits.into_iter().map(|(_, h)| h).collect()
     }
 
+    /// The search's hits grouped for the views that draw them ("Search (c)"): consecutive hits of one place - the
+    /// `where_in` words in the menu each hit opens in - under those words, in `search_hits_in`'s order, `tab`
+    /// scoping as there. The window's search page draws each group under a heading of its words, and the web
+    /// page's search (`web_search`) names its groups by them, so the two cannot drift.
+    pub(crate) fn search_groups_in(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Vec<(String, Vec<(Setting, Option<String>)>)> {
+        let mut groups: Vec<(String, Vec<(Setting, Option<String>)>)> = Vec::new();
+        for (s, m) in self.search_hits_in(target, now, q, tab) {
+            let m = m.or_else(|| now.map(str::to_string));
+            let at = self.where_in(&s, target, m.as_deref());
+            match groups.last_mut().filter(|g| g.0 == at) {
+                Some(g) => g.1.push((s, m)),
+                None => groups.push((at, vec![(s, m)])),
+            }
+        }
+        groups
+    }
+
     /// Edit's line under a live-settings search that finds settings only the memories keep, saying how many match and
     /// how to see them. None when editing a memory (`target != 0`) or when none matches.
     pub(crate) fn edit_memory_note(&self, q: &str, target: usize) -> Option<String> {
@@ -837,14 +976,13 @@ impl App {
         (n > 0).then(|| format!("{n} setting(s) that match are kept only in the memories: pick a memory in Editing to see them."))
     }
 
-    /// Open the page an option opens on the camera, by a setting on it (`menu_rows::Page::key`): its tab and the group
-    /// that shows it (`shown_group_of`: the page as on the camera), its first row chosen; in the menu that shows it.
+    /// Open the page an option opens on the camera, by a setting on it (`menu_rows::Page::key`): a jump to that
+    /// setting (`go_to`), so the tab and the group that show it open with the page's first row chosen - as on the
+    /// camera the group of the row whose option opens the page, with the headings above that row unfolded
+    /// (`menu_view`), and in the flat list the family's table that holds it; in the menu that shows it.
     pub(crate) fn open_page_of(&mut self, key: &str) {
         let Some(s) = self.schema.settings.iter().find(|s| s.key == key).cloned() else { return };
-        self.mode = Mode::Edit;
-        self.switch_menu_for(&s);
-        self.select(Some(self.view_of(&s)), Some(self.shown_group_of(&s)), None);
-        self.focus = Focus::Items;
+        self.go_to(&s);
     }
 
     /// Choose a row in the window, the one way every site chooses or clears one (a jump, a click on a row or a group,
@@ -2038,7 +2176,7 @@ pub(crate) mod facts_tests {
         assert_eq!(app.menu_shown().as_deref(), Some("Movie"));
         assert_eq!((app.view.clone(), app.group.as_deref()), (View::Tab("Shooting".into()), Some("TC/UB")));
         // the search across menus names the menu a hit opens
-        let hits = app.search_hits_in(0, Some("Still"), &tc.name);
+        let hits = app.search_hits_in(0, Some("Still"), &tc.name, None);
         assert!(hits.iter().any(|(s, m)| s.key == tc.key && m.as_deref() == Some("Movie")), "{hits:?}");
         assert!(app.where_in(&tc, 0, Some("Still")).starts_with("Movie > Shooting > TC/UB"));
         done(&dir, &user);
@@ -2076,7 +2214,7 @@ pub(crate) mod facts_tests {
             let menu = app.menu_shown();
             let menu = menu.as_deref();
             let answers = |q: &str| {
-                let hits: Vec<String> = app.search_hits_in(0, menu, q).into_iter().map(|(s, _)| s.key).collect();
+                let hits: Vec<String> = app.search_hits_in(0, menu, q, None).into_iter().map(|(s, _)| s.key).collect();
                 let counts: Vec<Option<usize>> = app.edit_entries(0, menu, q, false).into_iter().map(|e| e.count).collect();
                 let shown: Vec<String> = app.visible_in(0, menu, None, q, false).into_iter().map(|s| s.key).collect();
                 let compare: Vec<usize> = app.bar_keys(true, 0, menu, q, false).iter().map(|k| app.compare_rows(menu, k, q).len()).collect();
@@ -2087,6 +2225,62 @@ pub(crate) mod facts_tests {
             for q in ["iso ", " ISO "] {
                 assert!(answers(q) == want, "{q:?}");
             }
+            done(&dir, &user);
+        }
+    }
+
+    /// The search's scope ("Search (c)"): `search_hits_in` given a Menu entry lists the hits of that entry alone -
+    /// by the entry's own predicate (`in_entry`, the layout's tab as on the camera, never the definition's own),
+    /// in the order the every-tab search has them - and given none, every hit as before. `search_groups_in` groups
+    /// consecutive hits of one place under its `where_in` words, in the hits' order: the one grouping the window's
+    /// search page and the page's draw (the parity itself is `the_pages_search_is_the_windows`).
+    #[test]
+    fn the_search_scope_restricts_to_one_entry_and_groups_by_place() {
+        for stub in [crate::test_support::strip_menus as fn(&mut serde_json::Value), crate::test_support::stub_menus] {
+            let (app, dir, user) = sample_app("menus_search_scope", Some(stub));
+            let menu = app.menu_shown();
+            let menu = menu.as_deref();
+            let names = |v: &[(Setting, Option<String>)]| v.iter().map(|(s, _)| s.name.clone()).collect::<Vec<_>>();
+            let all = app.search_hits_in(0, menu, "audio", None);
+            let all_names = names(&all);
+            assert!(all_names.iter().any(|n| n == "Audio Recording") && all_names.iter().any(|n| n == "Audio Signals Volume"), "{all_names:?}");
+            // "This tab": the hits of that entry alone, in the every-tab search's order
+            for (tab, has, has_not) in [("Shooting", "Audio Recording", "Audio Signals Volume"), ("Setup", "Audio Signals Volume", "Audio Recording")] {
+                let scoped = app.search_hits_in(0, menu, "audio", Some(tab));
+                let scoped_names = names(&scoped);
+                assert!(scoped_names.iter().any(|n| n == has) && !scoped_names.iter().any(|n| n == has_not), "{tab}: {scoped_names:?}");
+                assert!(scoped.len() < all.len(), "{tab}: fewer than every tab");
+                let want: Vec<String> = all_names.iter().filter(|n| scoped_names.iter().any(|s| s == *n)).cloned().collect();
+                assert_eq!(scoped_names, want, "{tab}: the every-tab search's hits, restricted, in its order");
+                assert!(scoped.iter().all(|(s, _)| app.layout_tab(s) == tab), "{tab}: every hit is of the entry");
+            }
+            // the entry is the layout's, as on the camera: a row the definition keeps in another tab restricts by
+            // the tab its row sits in (the shipped definition's "Exposure Ctrl Type", kept in Exposure/Color, in Shooting)
+            let moved = app.schema.settings.iter().find(|s| s.placed() && !s.expert && s.area == "global" && app.layout_tab(s) != s.tab).cloned();
+            let m = moved.expect("the shipped definition moves rows between tabs");
+            let layout = app.layout_tab(&m).to_string();
+            let q = m.name.to_lowercase();
+            assert!(app.search_hits_in(0, menu, &q, Some(&layout)).iter().any(|(s, _)| s.key == m.key), "in the layout's entry");
+            if app.menu_tabs().iter().any(|t| *t == m.tab) {
+                assert!(!app.search_hits_in(0, menu, &q, Some(&m.tab)).iter().any(|(s, _)| s.key == m.key), "not in the definition's own");
+            }
+            // the grouping: the same hits in the same order, consecutive ones of a place under its words
+            let groups = app.search_groups_in(0, menu, "audio", None);
+            let flat: Vec<String> = groups.iter().flat_map(|(_, h)| h.iter().map(|(s, _)| s.name.clone())).collect();
+            assert_eq!(flat, all_names, "the same hits, in the same order");
+            for (at, hits) in &groups {
+                for (s, hm) in hits {
+                    assert_eq!(app.where_in(s, 0, hm.as_deref().or(menu)), *at, "each hit under its own place's words");
+                }
+            }
+            let places: Vec<&str> = groups.iter().map(|(g, _)| g.as_str()).collect();
+            assert!(places.windows(2).all(|w| w[0] != w[1]), "consecutive hits of one place are one group: {places:?}");
+            assert!(groups.iter().any(|(_, h)| h.len() > 1), "a place of several hits is one group of them");
+            assert!(groups.len() > 1, "several places, several groups");
+            // the scope the grouping follows: only the scoped entry's places
+            let scoped_groups = app.search_groups_in(0, menu, "audio", Some("Setup"));
+            assert!(!scoped_groups.is_empty());
+            assert!(scoped_groups.iter().flat_map(|(_, h)| h.iter()).all(|(s, _)| app.layout_tab(s) == "Setup"));
             done(&dir, &user);
         }
     }
@@ -2269,7 +2463,8 @@ pub(crate) mod facts_tests {
     }
 
     /// Page file B9: one search path for the window and the page: the same hits in the same order, each titled as the
-    /// window titles it (the definition's name) under the same Where words with the same separator, for three searches
+    /// window titles it (the definition's name), the consecutive hits of a place under one heading of the same Where
+    /// words with the same separator (the window's group heading is the page's group name), for three searches
     /// without menus and in each of the stub's menus. The window's side is what its search page draws.
     #[test]
     fn the_pages_search_is_the_windows() {
@@ -2287,9 +2482,13 @@ pub(crate) mod facts_tests {
                     if let Some(m) = menu { body["menu"] = serde_json::json!(m); }
                     let a = crate::web::tests::answer(&mut app, "tab", body);
                     let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
+                    // a group's name once, then its hits' names: as the window draws the heading once above its rows
                     let page: Vec<String> = j["groups"].as_array().unwrap().iter()
-                        .flat_map(|g| g["rows"].as_array().unwrap().iter().flat_map(|r| [g["name"].as_str().unwrap().to_string(), r["name"].as_str().unwrap().to_string()]).collect::<Vec<_>>()).collect();
-                    assert_eq!(page.len(), 2 * n, "{menu:?} {q}: as many hits as the window's");
+                        .flat_map(|g| std::iter::once(g["name"].as_str().unwrap().to_string())
+                            .chain(g["rows"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_string())))
+                        .collect();
+                    let rows: usize = j["groups"].as_array().unwrap().iter().map(|g| g["rows"].as_array().unwrap().len()).sum();
+                    assert_eq!(rows, n, "{menu:?} {q}: as many hits as the window's");
                     let mut at = drawn.iter();
                     for want in &page {
                         assert!(at.any(|t| t == want), "{menu:?} {q}: {want} where the window draws it, in its order");
@@ -2447,7 +2646,7 @@ pub(crate) mod facts_tests {
         let (iso, stills, movie) = (setting(&app, "global:0x0334"), setting(&app, "global:0x0df2"), setting(&app, "global:0x0df4"));
         // a setting the camera keeps once, a row of every menu, its search hit itself
         let steady = app.schema.settings.iter().find(|s| s.copies.is_empty() && s.copy_of.is_none() && s.area == "global" && menu_rows::is_own(s) && !App::expert_only(s)
-            && app.menus_of(s).len() == 3 && app.search_hits_in(0, None, &s.name).iter().any(|(h, _)| h.key == s.key)).cloned().unwrap();
+            && app.menus_of(s).len() == 3 && app.search_hits_in(0, None, &s.name, None).iter().any(|(h, _)| h.key == s.key)).cloned().unwrap();
         assert_eq!(app.opening_menu(0).as_deref(), Some("Still"), "a file saved in Stills");
         for (from, s, menu, row) in [
             ("Movie", &stills, "Still", &iso), ("S&Q", &stills, "Still", &iso),
@@ -2461,7 +2660,7 @@ pub(crate) mod facts_tests {
             assert_eq!((app.menu_shown().as_deref(), app.item_key.as_deref()), (Some(menu), Some(row.key.as_str())), "{} from {from}", s.name);
             assert_eq!(said, where_now(&app), "{} from {from}: the hit's Where", s.name);
             // the search hit, with its Where, opens the same place
-            let (hit, at) = app.search_hits_in(0, Some(from), &s.name).into_iter().find(|(h, _)| h.key == s.key).unwrap();
+            let (hit, at) = app.search_hits_in(0, Some(from), &s.name, None).into_iter().find(|(h, _)| h.key == s.key).unwrap();
             assert_eq!((at.as_deref(), app.where_in(&hit, 0, Some(from))), (Some(menu), said.clone()), "{} from {from}", s.name);
         }
         done(&dir, &user);
@@ -2781,7 +2980,7 @@ pub(crate) mod facts_tests {
         let cell = rows.iter().flatten().find(|s| s.row_at.first() == Some(&6)).cloned().unwrap();
         assert!(menu_rows::place_words(&cell).unwrap().contains("Custom Key/Dial Set. (Movie)"));
         // a search finds the heading by its drawn name, the Movie one not
-        let hits = app.search_hits_in(0, app.menu_shown().as_deref(), "Custom Key Still");
+        let hits = app.search_hits_in(0, app.menu_shown().as_deref(), "Custom Key Still", None);
         assert!(hits.iter().any(|(s, _)| s.row_at.first() == Some(&5) && s.row.first().map(String::as_str) == Some("Custom Key/Dial Set.")), "the Still heading's settings found");
         assert!(!hits.iter().any(|(s, _)| s.row_at.first() == Some(&6) && s.row.first().map(String::as_str) == Some("Custom Key/Dial Set.")), "not the Movie one's");
         // the page: the layout's headings and a row's place
@@ -2893,6 +3092,9 @@ pub(crate) mod facts_tests {
     fn a_fold_request_not_taken_acts_on_no_later_view() {
         let (mut app, dir, user) = sample_app("fold_stale", Some(crate::test_support::strip_menus));
         let mut w = Win::new();
+        // a family's table is the flat list's and Expert mode's (`family_table`): as on the camera its settings
+        // are the rows under the row whose option opens them
+        app.prefs.flat_list = true;
         let (tab, group) = app.schema.tabs.iter().find_map(|t| app.tab_groups(t).into_iter().find(|(_, family, _)| *family).map(|(g, _, _)| (t.clone(), g))).expect("a family group");
         app.select(Some(View::Tab(tab.clone())), Some(group.clone()), None);
         app.focus = Focus::Groups;
@@ -2949,6 +3151,9 @@ pub(crate) mod facts_tests {
         let (mut app, dir, user) = sample_app("fold_family", Some(crate::test_support::strip_menus));
         let mut w = Win::new();
         let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        // a family's table is the flat list's and Expert mode's (`family_table`): as on the camera its settings
+        // are the rows under the row whose option opens them
+        app.prefs.flat_list = true;
         let (tab, group) = app.schema.tabs.iter().find_map(|t| app.tab_groups(t).into_iter().find(|(_, family, _)| *family).map(|(g, _, _)| (t.clone(), g))).expect("a family group");
         app.select(Some(View::Tab(tab)), Some(group), None);
         let open = |w: &mut Win, app: &mut App| {

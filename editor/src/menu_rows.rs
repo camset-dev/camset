@@ -235,7 +235,8 @@ pub fn sub_choices<'a>(own: &Setting, among: impl IntoIterator<Item = &'a Settin
 
 /// A page of rows an option of a row opens on the camera (Picture Profile's PP1: Black Level, Gamma, Black Gamma >
 /// Range, Level…), from the settings on it (`Setting::on_page`): the option, the group that holds the page's rows as
-/// on the camera (`camera_group`), a setting on it to open the page by, and how many settings it holds.
+/// on the camera (the group of the row that opens it, `opener_group`), a setting on it to open the page by, and how
+/// many settings it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub option: String,
@@ -256,7 +257,7 @@ pub fn pages<'a>(own: &Setting, among: impl IntoIterator<Item = &'a Setting>) ->
         let Some(at) = own.values.iter().position(|(_, l)| l == opt) else { continue };
         match out.iter_mut().find(|(_, p)| p.option == opt) {
             Some((_, p)) => p.count += 1,
-            None => out.push((at, Page { option: opt.to_string(), group: camera_group(s).to_string(), key: s.key.clone(), count: 1 })),
+            None => out.push((at, Page { option: opt.to_string(), group: camera_group(own).to_string(), key: s.key.clone(), count: 1 })),
         }
     }
     out.sort_by_key(|(at, _)| *at);
@@ -268,10 +269,19 @@ pub fn page_for<'a>(pages: &'a [Page], option: &str) -> Option<&'a Page> {
     pages.iter().find(|p| p.option == option)
 }
 
+/// The camera group of the row whose option opens the page `s` is on (`Setting::page_of`), among `among`: the
+/// group the page's rows are shown in as on the camera, which reaches them from that row (Picture Profile's row
+/// in Color/Tone for a profile's parameters). None where `s` is on no page: a row of the camera's own, a
+/// sub-choice beside its owner's option (a look's parameters, which the definition places on the look's row
+/// itself, carry the row's group as their `Setting::row_group`), and a setting the definition places on no row.
+pub fn opener_group<'a>(s: &Setting, among: impl IntoIterator<Item = &'a Setting>) -> Option<&'a str> {
+    s.on_page().then(|| among.into_iter().find(|o| o.placed() && s.page_of(o))).flatten().map(camera_group)
+}
+
 /// The setting a page's row stands for: a copy the camera keeps of a setting's value (`copy_of`) stands for that
 /// setting, so the copies of a page's parameter are one row of it, side by side, as the definition says, never by
 /// their names.
-fn row_of(s: &Setting) -> String {
+pub fn row_of(s: &Setting) -> String {
     s.copy_of.clone().unwrap_or_else(|| s.key.clone())
 }
 
@@ -323,9 +333,11 @@ fn screens_of(rows: &[Vec<Setting>], placed: &[usize]) -> Screens {
 /// its definition places in the camera's order, a submenu's rows indented under it, a row with no setting of its own
 /// as a heading over its settings; an option's sub-choice is no row when its row's own setting is in the group
 /// (`beside_owner`: the detail panel shows it beside the option, as the camera opens it with Right), else under the
-/// row's heading; a setting on the page an option opens (`Setting::on_page`) is laid out as that page, its owner's
-/// row and the option left out (kept as the top heading when the group holds the pages of several options), its
-/// rows' headings over their rows, the stills and movie copies of one parameter side by side; a two-pane screen of
+/// row's heading; a setting on the page an option opens (`Setting::on_page`) is laid out as that page, its rows'
+/// headings over their rows and the stills and movie copies of one parameter side by side - under its owner's row
+/// where the group holds that row, as the camera reaches the page from it, and with the owner's row and the option
+/// left out where it does not (the option kept as the top heading when the group holds the pages of several
+/// options); a two-pane screen of
 /// the camera (`Setting::screen` on the master record) is one `Line::Screen` for its row, the records the screen
 /// holds left to `screen_panes` and `also_kept`; then the rows only another
 /// mode's menu has, under `Line::Mode`, mode by mode (the one whose first row comes first, first); then, under
@@ -355,8 +367,17 @@ pub fn lay_out(rows: &[Vec<Setting>], menu: &[MenuRow], show_no_record: bool) ->
             }
         }
     }
+    // a page whose owner's row is a row of this group keeps its whole path, so that its rows nest under that row,
+    // as the camera reaches them from it (Picture Profile's row over its profiles' parameters, Zebra Level's over
+    // its Custom boxes); a group that is the page alone has no row of its owner's to nest under
+    let own_at: Vec<&[i64]> = placed.iter().map(|&i| &rows[i][0]).filter(|s| is_own(s)).map(|s| s.row_at.as_slice()).collect();
+    let nested: Vec<&[i64]> = lead.iter().map(|(_, at)| &at[..at.len() - 1]).filter(|owner| own_at.contains(owner)).collect();
     let one = lead.len() == 1;
-    let strip = |s: &Setting| s.page_prefix().map_or(0, |n| if one { n } else { n - 1 });
+    let strip = |s: &Setting| match s.page_prefix() {
+        Some(n) if nested.contains(&&s.row_at[..n - 1]) => 0,
+        Some(n) => if one { n } else { n - 1 },
+        None => 0,
+    };
     let screens = screens_of(rows, &placed);
     let mut lines = Vec::new();
     nest(rows, placed.iter().copied().filter(|&i| rows[i][0].row_mode.is_none()).collect(), None, &strip, &screens, &mut lines);
@@ -875,9 +896,11 @@ mod tests {
     }
 
     /// The owner's case (2026-11-07): Right on an option of Picture Profile opens a whole page of rows. A setting on
-    /// it (`row` going on past its option) is no choice beside the option: its page is laid out in its own group, the
-    /// owner's row and the option left out, its rows' headings over their rows (two levels deep), the stills and movie
-    /// copies of one parameter side by side; the option links to the page (`pages`).
+    /// it (`row` going on past its option) is no choice beside the option: its page is laid out as a page, its rows'
+    /// headings over their rows (two levels deep), the stills and movie copies of one parameter side by side, and the
+    /// option links to it (`pages`). A group that is the page alone leaves the owner's row and the option out; a group
+    /// that holds the owner's row too - the camera's group the page is reached from, as on the camera (2026-11-24) -
+    /// nests the page under that row, the option as the heading over its rows, and the row folds as a heading does.
     #[test]
     fn a_page_under_an_option() {
         let on = |key: &str, name: &str, row: &[&str], at: &[i64]| {
@@ -907,16 +930,19 @@ mod tests {
         ]);
         assert_eq!(place_words(&page[2][0]).as_deref(), Some("On the camera: Profile > P1 > Black Gamma > Level, on the page its option P1 opens"));
         // the owner's row: P2's sub-choice beside its option, P1's page no choice of it, and P1 opens the page
-        let own = s("own", "Profile", &["Profile"], &[29], None, &["Off", "P1", "P2"]);
+        let mut own = s("own", "Profile", &["Profile"], &[29], None, &["Off", "P1", "P2"]);
+        own.group = "Color/Tone".into();          // the group the page's rows are shown in is its owner's row's
         let fine = s("fine", "Fine", &["Profile"], &[29], Some("P2"), &[]);
         let all: Vec<Setting> = std::iter::once(own.clone()).chain([fine.clone()]).chain(page.iter().map(|r| r[0].clone())).collect();
         let subs: Vec<&str> = sub_choices(&own, &all).into_iter().map(|(x, _)| x.key.as_str()).collect();
         assert_eq!(subs, ["fine"]);
         assert!(all[2..].iter().all(|x| owner(&all, x).is_none() && beside_owner(&all, x).is_none() && x.page_of(&own)));
         let pages = pages(&own, &all);
-        assert_eq!(pages, vec![Page { option: "P1".into(), group: "Profile P1".into(), key: "bl".into(), count: 7 }]);
+        assert_eq!(pages, vec![Page { option: "P1".into(), group: "Color/Tone".into(), key: "bl".into(), count: 7 }]);
         assert!(page_for(&pages, "P1").is_some() && page_for(&pages, "P2").is_none());
         assert!(super::pages(&fine, &all).is_empty() && !fine.on_page(), "a sub-choice opens no page, nor is on one");
+        assert_eq!(opener_group(&all[2], &all), Some("Color/Tone"), "the group of the row whose option opens the page");
+        assert_eq!(opener_group(&own, &all), None, "a row of the camera's own is on no page");
         // the pages of two options in one group keep the option as their top heading
         let mut two = page.clone();
         let mut p2 = two[0][0].clone();
@@ -924,6 +950,19 @@ mod tests {
         two.push(vec![p2]);
         let lines = unplaced(lay_out(&two, &[], true));
         assert_eq!((&lines[0], lines.last()), (&head("P1", 0, &["P1"]), Some(&row(7, 1))), "{lines:?}");
+        // a group that holds the owner's row too: the page nests under it, as the camera reaches it from that row,
+        // the page's own headings under its option's, and a parameter's copy beside it as before
+        let mut with_own = page.clone();
+        with_own.insert(0, vec![own.clone()]);
+        let lines = unplaced(lay_out(&with_own, &[], true));
+        assert_eq!((&lines[0], &lines[1], &lines[2], &lines[3]),
+            (&row(0, 0), &head("P1", 1, &["Profile", "P1"]), &row(1, 2), &row(2, 2)), "{lines:?}");
+        assert_eq!(lines[4], head("Black Gamma", 2, &["Profile", "P1", "Black Gamma"]), "{lines:?}");
+        assert!(lines.iter().all(|l| !matches!(l, Line::Row { depth, .. } if *depth > 4)), "the page's depths: {lines:?}");
+        // its own row folds as a heading does, with the page's rows under it
+        let folded = fold_id(&["Profile".to_string()], &[29]);
+        let hidden = hidden(&lay_out(&with_own, &[], true), &with_own, |p| p == folded.as_slice());
+        assert_eq!(&hidden[..4], &[false, true, true, true], "the row's page is under it");
     }
 
     /// Without its own setting (a search left it out) a row is a heading over the settings on it.

@@ -35,7 +35,7 @@ use server::*;
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
 /// and Edit anyway open what can harm the camera, so they are set in the desktop app only; theme, text size and row
 /// spacing are the page's own, kept in its browser.
-const WEB_DISPLAY_PREFS: [&str; 7] = ["show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff", "all_memory_cols"];
+const WEB_DISPLAY_PREFS: [&str; 8] = ["show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff", "all_memory_cols", "search_all_tabs"];
 /// Files sent up from the page kept in the editor's camera/web folder (the latest; one open now is never removed).
 const WEB_UPLOADS_KEPT: usize = 20;
 /// Search results shown at most.
@@ -696,6 +696,7 @@ impl App {
         (self.prefs.expert, self.allow_unobserved, self.prefs.show_proof, self.show_raw, self.prefs.show_record_ids, self.allow_raw_edits, &self.schema.origin, self.schema_gen).hash(&mut h);
         self.prefs.flat_list.hash(&mut h);          // the rows' layout: as on the camera, or the flat list
         self.prefs.show_no_record.hash(&mut h);     // and whether it draws the camera's rows the file does not hold
+        self.prefs.search_all_tabs.hash(&mut h);    // and the search's scope: every tab, or the one shown
         if let Some(d) = &self.doc {
             d.path.hash(&mut h);
             d.rev.hash(&mut h);
@@ -1101,6 +1102,18 @@ impl App {
         out
     }
 
+    /// The option a group is marked with as the page an option opens, as the window's group column marks it
+    /// (`pages/menu_view.rs`): where the group holds no row of the camera's own, only the rows of a page
+    /// (`Setting::on_page`). A group of the camera's own that holds such a page - Color/Tone, whose Picture Profile
+    /// row opens a profile's parameters - is the camera's group, not a page, and is not marked.
+    fn page_group_option(rows: &[Vec<Setting>]) -> Option<String> {
+        let all: Vec<&Setting> = rows.iter().flatten().collect();
+        if all.iter().any(|s| s.placed() && !s.on_page()) {
+            return None;
+        }
+        all.into_iter().find(|s| s.on_page()).and_then(|s| s.under_option.clone())
+    }
+
     /// The rows of one Menu entry for `target` in the camera's menu `menu` (None: as before menus), by group, as the
     /// window lists them (`web_entry_groups`); with `q`, the settings of every entry that match it, where the definition
     /// lists menus of every menu (`web_search`).
@@ -1108,8 +1121,13 @@ impl App {
         let q = q.trim().to_lowercase();
         match (tab, menu) {
             (Some(t), _) if q.is_empty() => self.web_entry_groups(target, menu, t),
-            // a search: the window's (`search_hits_in`), with menus or without
-            _ if !q.is_empty() => self.web_search(target, menu, &q),
+            // a search: the window's (`search_hits_in`), with menus or without, in the scope the window keeps -
+            // "This tab" (the entry the page shows, sent with the search) while the preference says so, else every
+            // tab; a search that names no entry falls back to every tab, as a window with no tab context
+            _ if !q.is_empty() => {
+                let scope = (!self.prefs.search_all_tabs).then_some(tab).flatten();
+                self.web_search(target, menu, &q, scope)
+            }
             _ => self.web_tab_any(target, tab, &q),
         }
     }
@@ -1151,8 +1169,9 @@ impl App {
                 g["layout"] = json!(layout);
             }
             if camera {
-                // the page an option opens (Picture Profile's PP1), as the window's group column marks it: its option
-                if let Some(o) = rows.iter().flatten().find(|s| s.on_page()).and_then(|s| s.under_option.clone()) {
+                // a group that is only the page an option opens, marked with that option, as the window's group
+                // column marks it (`page_group_option`)
+                if let Some(o) = Self::page_group_option(&rows) {
                     g["page"] = json!(o);
                 }
                 // the sub-choices are no rows here, only beside their owner's options: the page counts them in the
@@ -1166,35 +1185,45 @@ impl App {
     }
 
     /// The page's search where the definition lists the camera's menus: the live settings that match `q` (lower case)
-    /// in every menu, each once, in the menu a click on it opens for set `target` while the page shows menu `now`
-    /// (`search_hits_in`, in its order), as that menu's row shows it, under its menu, tab and group ("Movie › Shooting ›
-    /// Audio Recording"); each row says where it opens (`open`: `web_place`, and `where_in`'s words).
-    fn web_search(&self, target: usize, now: Option<&str>, q: &str) -> Value {
-        // the window's search page, hit by hit in its order (`search_hits_in`): each hit one row, titled as the window
+    /// in the scope `tab` (None: every tab), in every menu, each once, in the menu a click on it opens for set
+    /// `target` while the page shows menu `now` (`search_hits_in`, in its order), as that menu's row shows it, under
+    /// its menu, tab and group ("Movie › Shooting › Audio Recording"); each row says where it opens (`open`:
+    /// `web_place`, and `where_in`'s words). The answer says the scope drawn ("all_tabs", "scope_tab"), for the
+    /// page's switch of the two states.
+    fn web_search(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Value {
+        // the window's search page, in its one grouping (`search_groups_in`): each hit one row, titled as the window
         // titles it (the definition's name), under the words the window gives its place (`where_in`, ">" between
-        // them), consecutive hits of one place under one heading; its row the one its menu shows, as that menu lays it
-        // out, with the link a click on it follows (`web_place`)
-        let mut groups: Vec<(String, String, Option<String>, Vec<Value>)> = Vec::new();
-        for (s, m) in self.search_hits_in(target, now, q).into_iter().take(MAX_HITS) {
-            let m = m.or_else(|| now.map(str::to_string));
-            let shown = match &m { Some(m) => self.listed_record(&s, target, m), None => s.clone() };
-            let linked = match &m { Some(m) => self.web_linked_in(target, Some(m), &shown.key), None => self.web_linked(target, &s.key) }.unwrap_or_else(|| vec![shown.clone()]);
-            let mut row = self.web_row_in(target, m.as_deref(), &linked);
-            row["name"] = json!(s.name);
-            let mut place = self.web_place(&s, target, m.as_deref());
-            place.insert("key".into(), json!(s.key));
-            let at = self.where_in(&s, target, m.as_deref());
-            place.insert("where".into(), json!(at));
-            row["open"] = Value::Object(place);
-            match groups.last_mut().filter(|g| g.0 == at) {
-                Some(g) => g.3.push(row),
-                None => groups.push((at, self.layout_tab(&shown).to_string(), m, vec![row])),
+        // them), the consecutive hits of one place under one heading; its row the one its menu shows, as that menu
+        // lays it out, with the link a click on it follows (`web_place`)
+        let mut groups: Vec<Value> = Vec::new();
+        let mut taken = 0;
+        let mut capped = false;
+        for (at, hits) in self.search_groups_in(target, now, q, tab) {
+            let mut rows: Vec<Value> = Vec::new();
+            let (mut tab_of, mut menu_of) = (String::new(), None);
+            for (s, m) in hits {
+                if taken >= MAX_HITS { capped = true; break; }
+                taken += 1;
+                let shown = match &m { Some(m) => self.listed_record(&s, target, m), None => s.clone() };
+                if rows.is_empty() {
+                    (tab_of, menu_of) = (self.layout_tab(&shown).to_string(), m.clone());
+                }
+                let linked = match &m { Some(m) => self.web_linked_in(target, Some(m), &shown.key), None => self.web_linked(target, &s.key) }.unwrap_or_else(|| vec![shown.clone()]);
+                let mut row = self.web_row_in(target, m.as_deref(), &linked);
+                row["name"] = json!(s.name);
+                let mut place = self.web_place(&s, target, m.as_deref());
+                place.insert("key".into(), json!(s.key));
+                place.insert("where".into(), json!(at));
+                row["open"] = Value::Object(place);
+                rows.push(row);
             }
+            if !rows.is_empty() {
+                groups.push(json!({ "name": at, "color": css_color(tab_color(&self.schema.camera, &tab_of)), "tab": tab_of, "menu": menu_of, "rows": rows }));
+            }
+            if capped { break; }
         }
-        let groups: Vec<Value> = groups.into_iter().map(|(name, tab, m, rows)| json!({
-            "name": name, "color": css_color(tab_color(&self.schema.camera, &tab)), "tab": tab, "menu": m, "rows": rows,
-        })).collect();
-        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list, "memory_note": self.edit_memory_note(q, target) })
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list,
+            "all_tabs": self.prefs.search_all_tabs, "scope_tab": tab, "memory_note": self.edit_memory_note(q, target) })
     }
 
     /// The rows of one tab for `target`, by group; with `q`, the settings of every tab that match it: the page's own
@@ -1209,31 +1238,31 @@ impl App {
         let list = self.settings_in(target, if q.is_empty() { tab } else { None }).filter(|s| q.is_empty() || Self::matches_query(s, q));
         // the entry for what the camera's menus do not hold names its groups by their tab too, as the window (`off_group`)
         let off = q.is_empty() && self.camera_layout() && tab == Some(self.schema.camera.text.off_menu_name());
+        let camera = self.camera_layout();
+        let mut memo: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         for s in list.take(if q.is_empty() { usize::MAX } else { MAX_HITS }) {
-            // in the group that shows it in the layout in use, as the window has it (`layout_group`)
-            let group = self.layout_group(s);
-            // and in the tab that shows it, as the window has it (`layout_tab`)
+            // in the group that shows it in the layout in use, as the window has it (`layout_group`, whose family
+            // look-up `camera_group_memo` makes once per family group), and in the tab that shows it (`layout_tab`)
+            let group = if camera { self.camera_group_memo(s, &mut memo) } else { s.group.clone() };
             let tab = self.layout_tab(s);
-            let title = if off { App::off_group(s) } else if q.is_empty() { group.to_string() } else { format!("{tab} › {group}") };
+            let title = if off { App::off_group(s) } else if q.is_empty() { group } else { format!("{tab} › {group}") };
             tab_of.entry(title.clone()).or_insert_with(|| tab.to_string());
             let key = keys.entry(title.clone()).or_insert((tab_pos(tab), s.order, title)).clone();
             let rows = groups.entry(key).or_default();
             // one setting kept in several records: the same name in the same place on the camera, as the window has it
-            match rows.iter_mut().find(|r| r[0].links_with(s)) {
+            match rows.iter_mut().find(|r| self.same_row(&r[0], s)) {
                 Some(r) => r.push(s.clone()),
                 None => rows.push(vec![s.clone()]),
             }
         }
-        // Picture Profiles and Creative Looks: the groups of each family as one table, first, as the window's tab has them
-        // (as on the camera, a family's group that is the page an option opens stays a group too, as the window's)
+        // Picture Profiles and Creative Looks as one table, first, as the window's tab has them - where a table is
+        // shown at all (`family_table`: the flat list and Expert mode). As on the camera a family's settings are the
+        // rows of the group whose row opens them, so a table beside them would list every one of them twice.
         let mut families: Vec<Value> = Vec::new();
-        if q.is_empty() {
-            let camera = self.camera_layout();
+        if q.is_empty() && self.family_table() {
             for f in self.schema.camera.families.iter().filter(|f| !f.prefix.is_empty()) {
-                let keys: Vec<(usize, i64, String)> = groups.keys().filter(|k| k.2.starts_with(&f.prefix)).cloned().collect();
-                let page = |rows: &Vec<Vec<Setting>>| camera && rows.iter().flatten().any(Setting::on_page);
-                let pp: Vec<Setting> = keys.iter().filter_map(|k| if groups.get(k).is_some_and(page) { groups.get(k).cloned() } else { groups.remove(k) }).flatten().flatten().collect();
-                if !pp.is_empty() {
+                let list = self.settings_in(target, tab);
+                if let Some(pp) = App::family_settings(list, &f.prefix) {
                     families.push(self.web_family(target, None, &f.title, &pp));
                 }
             }
@@ -1274,9 +1303,10 @@ impl App {
             if let Some(layout) = layout {
                 g["layout"] = json!(layout);
             }
-            // the page an option opens (Picture Profile's PP1), as the window's group column marks it: its option
+            // a group that is only the page an option opens, marked with that option, as the window's group column
+            // marks it (`page_group_option`)
             if camera && q.is_empty() {
-                if let Some(o) = rows.iter().flatten().find(|s| s.on_page()).and_then(|s| s.under_option.clone()) {
+                if let Some(o) = Self::page_group_option(&rows) {
                     g["page"] = json!(o);
                 }
             }
@@ -1608,8 +1638,11 @@ impl App {
                 let rows: Vec<Value> = subs.iter().filter_map(|(sub, o)| {
                     let mut r = self.web_row_in(target, now, &self.web_linked_in(target, in_menu, &sub.key)?);
                     r["option"] = json!(o);
-                    // a family's setting (a look's parameter) is counted in its family's table, not again here
-                    if self.family_of(std::slice::from_ref(*sub)).is_some() {
+                    // a family's setting (a look's parameter) is counted in its family's table, not again beside
+                    // its row, in the flat list alone: as on the camera its parameters are rows of the group of the
+                    // row that offers them, so that group counts them - twice over with Expert mode's table, as the
+                    // window's rail counts them twice over too
+                    if !self.camera_layout() && self.is_family(sub) {
                         r["family"] = json!(true);
                     }
                     if let Some(m) = r.as_object_mut() {
@@ -2911,7 +2944,7 @@ impl App {
         let p = &self.prefs;
         json!({
             "expert": p.expert, "show_raw": p.show_raw, "show_record_ids": p.show_record_ids, "show_proof": p.show_proof,
-            "flat_list": p.flat_list, "show_no_record": p.show_no_record,
+            "flat_list": p.flat_list, "show_no_record": p.show_no_record, "search_all_tabs": p.search_all_tabs,
             "allow_unobserved": p.allow_unobserved, "allow_raw_edits": p.allow_raw_edits,
             "matrix_only_diff": p.matrix_only_diff, "all_memory_cols": p.all_memory_cols, "backup_on_save": p.backup_on_save,
             "reopen_last": p.reopen_last, "definitions_dir": shown_path(&self.defs.user_dir),
@@ -2953,6 +2986,10 @@ impl App {
             "show_no_record" => {
                 self.set_show_no_record(v);
                 "The camera's menu rows the file does not hold"
+            }
+            "search_all_tabs" => {
+                self.set_search_all_tabs(v);
+                "Search every tab"
             }
             "matrix_only_diff" => {
                 self.prefs.matrix_only_diff = v;
@@ -5046,8 +5083,8 @@ pub(crate) mod tests {
     }
 
     /// The page an option opens (Picture Profile's PP1), as the window's: the owner's row carries `pages` (where each
-    /// page is shown, the link's words), the page is a group of its own marked with its option and laid out with its
-    /// headings, the family's table stays. Skipped while the definition puts no setting on a page.
+    /// page is shown, the link's words), and the page's rows are laid out under that row, in its group, with the
+    /// option as their heading. Skipped while the definition puts no setting on a page.
     #[test]
     fn an_option_opens_its_page_on_the_page() {
         let mut app = App::new(vec![], Prefs::default());
@@ -5063,27 +5100,41 @@ pub(crate) mod tests {
         let tab = app.layout_tab(&on).to_string();
         let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
         let groups = j["groups"].as_array().unwrap();
-        let g = groups.iter().find(|g| g["name"] == p.group.as_str()).expect("the page's group");
-        assert_eq!(g["page"], json!(p.option));
-        let layout = g["layout"].as_array().expect("laid out as the page");
-        assert!(layout.iter().any(|l| l["head"].is_string() && l["depth"] == 0) && layout.iter().all(|l| l["head"] != json!(p.option)));
-        assert!(groups.iter().any(|g| g["family"] == true && g["rows"].as_array().unwrap().iter().any(|r| r["key"] == json!(p.key))), "the table keeps it");
+        // as on the camera the page is no group of its own, and no group of the tab is marked as one: its rows are
+        // in the group of the row that opens it, under that row, with the option as their heading
+        let g = groups.iter().find(|g| g["name"] == p.group.as_str()).expect("the group of the row that opens the page");
+        assert!(groups.iter().all(|g| g["page"].is_null()), "no group of the camera's own is a page group");
+        assert!(groups.iter().all(|g| g["family"] != true), "and no family's table beside them");
+        let layout = g["layout"].as_array().expect("laid out as on the camera");
+        let own_at = layout.iter().position(|l| l["key"] == json!(own.key)).expect("the row that opens the page");
+        assert_eq!((&layout[own_at + 1]["head"], &layout[own_at + 1]["depth"]), (&json!(p.option), &json!(1)), "the option's heading under its row: {layout:?}");
+        assert!(layout.iter().any(|l| l["head"].is_string() && l["depth"] == 2), "the page's own headings under the option's");
+        assert!(layout.iter().any(|l| l["key"] == json!(p.key)), "the page's first row is one of the group's");
+        // Expert mode lists everything the file holds, so its family's table is there and keeps the page's settings
+        app.prefs.expert = true;
+        let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
+        assert!(j["groups"].as_array().unwrap().iter().any(|g| g["family"] == true && g["rows"].as_array().unwrap().iter().any(|r| r["key"] == json!(p.key))), "Expert mode's table keeps it");
         assert!(SCRIPT.contains("function pageLinks(r)") && SCRIPT.contains("r.pages"));
     }
 
     /// Picture Profiles and Creative Looks as the window's tables: each family one group, first in its tab, a row
-    /// per parameter and a column per profile; a change in a cell marks that cell.
+    /// per parameter and a column per profile; a change in a cell marks that cell. The table is the flat list's and
+    /// Expert mode's (`family_table`): as on the camera a family's settings are the rows of the group whose row
+    /// opens them, so a table beside them would list every one of them twice.
     #[test]
     fn families_as_tables() {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
         let Some(f) = app.schema.camera.families.iter().find(|f| !f.prefix.is_empty()).cloned() else { return };
         let Some(tab) = app.settings_in(0, None).find(|s| s.group.starts_with(&f.prefix)).map(|s| s.tab.clone()) else { return };
+        let groups = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }))["groups"].as_array().unwrap().clone();
+        assert!(app.camera_layout() && groups.iter().all(|g| g["family"] != true), "no table as on the camera");
+        app.prefs.flat_list = true;
         let j = ask(&mut app, "tab", json!({ "target": 0, "tab": tab }));
         let groups = j["groups"].as_array().unwrap();
         assert_eq!(groups[0]["family"], true, "the families come first, as in the window");
-        // as on the camera, the page an option opens (a profile's PP1) is a group too, marked with its option
-        assert!(groups.iter().all(|g| g["family"] == true || g["page"].is_string() || !g["name"].as_str().unwrap().starts_with(&f.prefix)), "no group of a family on its own");
+        // no group of a family's own beside its table
+        assert!(groups.iter().all(|g| g["family"] == true || !g["name"].as_str().unwrap().starts_with(&f.prefix)), "no group of a family on its own");
         let fam = groups.iter().find(|g| g["name"] == f.title.as_str()).expect("the family as one group").clone();
         let (params, profiles, cells, rows) = (fam["params"].as_array().unwrap(), fam["profiles"].as_array().unwrap(), fam["cells"].as_array().unwrap(), fam["rows"].as_array().unwrap());
         assert_eq!(cells.len(), params.len());
@@ -5721,7 +5772,7 @@ pub(crate) mod tests {
         let now = app.opening_menu(0).unwrap();
         for q in ["iso", "audio", "white balance"] {
             let j = ask(&mut app, "tab", json!({ "target": 0, "q": q }));
-            let hits = app.search_hits_in(0, Some(&now), q);
+            let hits = app.search_hits_in(0, Some(&now), q, None);
             let rows: Vec<(String, Value)> = j["groups"].as_array().unwrap().iter()
                 .flat_map(|g| g["rows"].as_array().unwrap().iter().map(|r| (g["menu"].as_str().unwrap().to_string(), r.clone())).collect::<Vec<_>>()).collect();
             assert!(!rows.is_empty(), "{q}");
@@ -5740,6 +5791,47 @@ pub(crate) mod tests {
             // one row per hit, as the window's search page lists them (page file, B9)
             assert_eq!(rows.len(), hits.len(), "{q}: one row per hit");
         }
+        done(&dir, &user);
+    }
+
+    /// The page's search honors the scope the window keeps ("Search (c)"): the entry the page shows, sent with the
+    /// search, restricts the hits to it alone while the preference says "This tab" - the window's own filter
+    /// (`search_hits_in` with the entry), in its order - and the answer says the scope it drew ("all_tabs",
+    /// "scope_tab"). The switch is the page's to set (`WEB_DISPLAY_PREFS`), and the page notices it changed
+    /// (`web_rev`). A search that names no entry falls back to every tab, as a window with no tab context.
+    #[test]
+    fn the_pages_search_honors_the_tab_scope() {
+        use crate::test_support::{done, sample_app, strip_menus};
+        let (mut app, dir, user) = sample_app("web_search_scope", Some(strip_menus));
+        let rows = |j: &Value| j["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone()).collect::<Vec<_>>();
+        let keys = |j: &Value| rows(j).iter().map(|r| r["open"]["key"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let all = ask(&mut app, "tab", json!({ "target": 0, "tab": "Exposure/Color", "q": "white balance" }));
+        assert_eq!(all["all_tabs"], json!(true), "the default scope, said to the page");
+        assert!(all["scope_tab"].is_null(), "every tab: no scope, though the page named its entry");
+        let want_all: Vec<String> = app.search_hits_in(0, None, "white balance", None).into_iter().map(|(s, _)| s.key).collect();
+        assert_eq!(keys(&all), want_all, "the window's hits, in their order");
+        // the page's switch changes the scope, and the page would notice
+        let rev = ask(&mut app, "state", json!({}))["rev"].clone();
+        assert_eq!(ask(&mut app, "prefs", json!({ "name": "search_all_tabs", "value": false }))["ok"], true);
+        assert!(!app.prefs.search_all_tabs);
+        assert_eq!(ask(&mut app, "state", json!({}))["prefs"]["search_all_tabs"], false);
+        assert_ne!(ask(&mut app, "state", json!({}))["rev"], rev, "the page would not notice the switch");
+        // "This tab": the entry's hits alone
+        let scoped = ask(&mut app, "tab", json!({ "target": 0, "tab": "Exposure/Color", "q": "white balance" }));
+        assert_eq!(scoped["all_tabs"], json!(false));
+        assert_eq!(scoped["scope_tab"], json!("Exposure/Color"));
+        let want: Vec<String> = app.search_hits_in(0, None, "white balance", Some("Exposure/Color")).into_iter().map(|(s, _)| s.key).collect();
+        assert_eq!(keys(&scoped), want, "the window's scoped hits, in their order");
+        assert!(!want.is_empty() && want.len() < want_all.len(), "the case: the scope leaves hits out");
+        for g in scoped["groups"].as_array().unwrap() {
+            assert!(g["name"].as_str().unwrap().starts_with("Exposure/Color > "), "{}", g["name"]);
+        }
+        // a search that names no entry falls back to every tab
+        let none = ask(&mut app, "tab", json!({ "target": 0, "q": "white balance" }));
+        assert!(none["scope_tab"].is_null());
+        assert_eq!(keys(&none), want_all);
+        ask(&mut app, "prefs", json!({ "name": "search_all_tabs", "value": true }));
+        assert!(app.prefs.search_all_tabs);
         done(&dir, &user);
     }
 
@@ -6074,6 +6166,34 @@ pub(crate) mod tests {
         let r = answer(&mut app, "recall", json!({ "memory": dial, "shown": true, "entry": "all", "menu": "No such menu", "target": set }));
         assert_eq!(r.status, 400);
         done(&dir, &user);
+    }
+
+    /// The page counts a group as the window's rail does: its drawn rows, plus the sub-choices beside their options -
+    /// a family's among them, now that as on the camera no table counts them (`family_table`). And the tab's groups
+    /// are the camera's own, a family's table among them in Expert mode alone.
+    #[test]
+    fn the_page_counts_a_familys_group_as_the_window_does() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample();
+        let tab = "Exposure/Color";
+        let want = ["Exposure", "Exposure Comp.", "Metering", "Flash", "White Balance", "Color/Tone", "Zebra Display"];
+        for expert in [false, true] {
+            app.prefs.expert = expert;
+            let groups = app.tab_groups_in(0, Some("Still"), tab, "", false);
+            let (_, _, rows) = groups.iter().find(|(n, _, _)| n == "Color/Tone").expect("Color/Tone");
+            let j = ask(&mut app, "tab", json!({ "target": 0, "menu": "Still", "tab": tab }));
+            let gs = j["groups"].as_array().unwrap();
+            let names: Vec<&str> = gs.iter().filter(|g| g["family"] != true).map(|g| g["name"].as_str().unwrap()).collect();
+            assert_eq!(names, want, "the camera's own groups (Expert {expert})");
+            // a table per family the definition's settings fill: the profiles' and the looks', in Expert mode alone
+            assert_eq!(gs.iter().filter(|g| g["family"] == true).count(), 2 * usize::from(expert), "a table in Expert mode alone");
+            let g = gs.iter().find(|g| g["name"] == "Color/Tone").unwrap();
+            let drawn = g["rows"].as_array().unwrap();
+            let subs: usize = drawn.iter()
+                .map(|r| r["subs"]["rows"].as_array().map(|v| v.iter().filter(|x| x["family"].is_null()).count()).unwrap_or(0)).sum();
+            assert!(subs > 100, "{subs} of a family's settings beside their row's options");
+            assert_eq!(drawn.len() + subs, rows.len(), "the page counts the group as the window's rail does (Expert {expert})");
+        }
     }
 }
 
@@ -6601,4 +6721,6 @@ mod odd_file_tests {
             })),
         ]);
     }
+
+
 }
