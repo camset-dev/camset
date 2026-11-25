@@ -6,9 +6,9 @@ use crate::*;
 /// A serial number or MAC address cell: the value, or a weak "not yet known" that says `why` on hover.
 pub(crate) fn id_cell(ui: &mut egui::Ui, value: &str, why: &str) {
     if value.trim().is_empty() {
-        ui.label(RichText::new("not yet known").small().color(tone::weak(ui.visuals()))).on_hover_text(why);
+        ui.add(egui::Label::new(RichText::new("not yet known").small().color(tone::weak(ui.visuals()))).truncate()).on_hover_text(why);
     } else {
-        ui.label(RichText::new(value).monospace().small());
+        ui.add(egui::Label::new(RichText::new(value).monospace().small()).truncate());
     }
 }
 

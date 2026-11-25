@@ -1,36 +1,27 @@
 //! Compare's column shows the copy of the mode the file was saved in, and says which mode's that is - the
-//! owner-approved design of 2026-11-24 ("option a"), pinned here as acceptance tests that fail on the code as it
-//! stands, each failure the genuine gap the design closes.
+//! owner-approved design of 2026-11-24 ("option a"), pinned here as acceptance tests that pass against the
+//! shipped `compare_record` / `compare_mode_label` (pages/compare.rs).
 //!
 //! The camera keeps a setting like ISO once per shooting mode: one live record ("ISO") and a copy per mode
 //! (`copy_of` / `copy_for`: "ISO (stills)" for ["Stills"], "ISO (movie)" for ["Movie", "S&Q", "Time-lapse"]).
-//! Compare today binds each menu's rows to the copy for the menu's own mode - `Bind::Menu` in `App::row_record`
-//! (pages/menu.rs:1090) through `App::copy_for_menu` (pages/menu.rs:1082), bound for Compare's rows in
-//! `entry_rows_in` / `listed_in` (pages/menu.rs:1412,1427,1433) - so what a column shows follows the menu viewed,
-//! never the file: a file saved in Movie shows the stills copy in the Still menu, and a file whose mode is not
-//! known shows each menu's copy, which the camera need not have kept in step. Edit binds otherwise (`Bind::Set`,
-//! by the set's shooting mode - `App::set_mode`, pages/menu.rs:976, which for the live settings reads the file's
-//! live-mode record `camera.live_mode` through `Doc::section_mode`, document/edits.rs:294).
+//! Before the fix, Compare bound each menu's rows to the copy for the menu's own mode (`Bind::Menu` through
+//! `App::copy_for_menu`), so what a column showed followed the menu viewed, never the file: a file saved in
+//! Movie showed the stills copy in the Still menu, and a file whose mode is not known showed each menu's copy,
+//! which the camera need not have kept in step. Edit binds by the set's shooting mode (`Bind::Set`,
+//! `App::set_mode`, which for the live settings reads the file's live-mode record `camera.live_mode` through
+//! `Doc::section_mode`).
 //!
-//! The design: a Compare column shows the setting's copy of the mode the file was saved in - the one copy whose
-//! `copy_for` names the mode its live-mode record says - falling back to the live record where the mode is not
-//! known (no `camera.live_mode`, or its record holds a value no mode names), and LABELS which mode's copy is
-//! shown. These tests pin the label as a row field `"mode"` of the page's compare JSON (`web_compare`,
-//! web/mod.rs:2068, whose rows' `"key"` is the bound record): the field's name is these tests' proposal, the one
-//! thing here the implementer may rename in one place. The window's own label has no seam to call today, so it is
-//! not pinned; the page's field is the acceptance surface.
+//! The design these tests pin: a Compare column shows the setting's copy of the mode the file was saved in -
+//! the one copy whose `copy_for` names the mode its live-mode record says - falling back to the live record
+//! where the mode is not known (no `camera.live_mode`, or its record holds a value no mode names), and LABELS
+//! which mode's copy is shown. The label is the page row field `"mode"` of the compare JSON (`web_compare`,
+//! whose rows' `"key"` is the bound record), written by `compare_mode_label`; the window's seam is the bound
+//! record of the row `compare_rows` gives.
 //!
 //! Fixtures are made up (decision 0016): the shipped scrubbed sample (`test_support::SAMPLE_BYTES`) with the
 //! live-mode record set to the case's mode and ISO's three records set to three distinct values, so a cell's
 //! value says which record its column read. File B holds A's bytes, the columns are [A live, B live], and the
-//! tests walk every camera menu: under the design the binding follows the file, never the menu viewed.
-//!
-//! Consequences for existing pins (the implementer's to move, never this file's):
-//! `a_compare_rows_note_names_the_menus_compare_shows` (pages/compare.rs) pins today's binding of a file whose
-//! mode is not known - the movie copy in the Movie menu, its note "Changing this changes it in the S&Q menu too" -
-//! which under the design is the live record in every menu. And the kit's twin (`row_record`,
-//! kit/camkit/menu_rows.py:560) carries the Edit-style binding for the proof viewer; whether option (a) reaches
-//! it is decision 0028's parity question for the implementer.
+//! tests walk every camera menu: the binding follows the file, never the menu viewed.
 //!
 //! Run: CARGO_TARGET_DIR=<shared cache> cargo test --manifest-path editor/Cargo.toml --bin camset_editor colcopy
 
@@ -95,7 +86,7 @@ fn saved_in(tag: &str, mode: Option<&str>) -> (App, PathBuf, PathBuf, Iso) {
 /// One pin of the design: in `menu`'s Compare, ISO's row shows the record `want`, holding `want_val` - in the
 /// window's seam (the bound record of the row `compare_rows` gives) and on the page (the row's `"key"`, and both
 /// columns' cell values, A and B holding one another's bytes) - and the row LABELS it `label` (the page's row
-/// field `"mode"`, which the design asks for and no code writes today).
+/// field `"mode"`, which `compare_mode_label` writes).
 fn assert_column(app: &mut App, menu: &str, iso: &Iso, want: &Setting, want_val: i64, label: &str) {
     let is_iso = |s: &Setting| s.key == iso.live.key || s.key == iso.stills.key || s.key == iso.movie.key;
     // the window's seam: the menu's Compare rows bind ISO's row to one record
@@ -115,12 +106,12 @@ fn assert_column(app: &mut App, menu: &str, iso: &Iso, want: &Setting, want_val:
     assert_eq!(r["key"].as_str(), Some(want.key.as_str()), "{menu}: the page's row binds the {label} copy");
     assert_eq!(r["cells"][0]["value"].as_i64(), Some(want_val), "{menu}: column A reads that record");
     assert_eq!(r["cells"][1]["value"].as_i64(), Some(want_val), "{menu}: column B reads it too");
-    assert_eq!(r["mode"].as_str(), Some(label), "{menu}: the row labels which mode's copy it shows (the design's label; no code writes the field today)");
+    assert_eq!(r["mode"].as_str(), Some(label), "{menu}: the row labels which mode's copy it shows");
 }
 
 /// A file saved in Movie: every Compare column shows ISO's movie copy - the copy whose `copy_for` names the
-/// mode the file's live-mode record says - in every menu, and labels it "Movie". Today's gap: the Still menu
-/// binds the stills copy (`Bind::Menu` binds by the menu viewed, not by the file), and no menu labels the row.
+/// mode the file's live-mode record says - in every menu, and labels it "Movie". Before the fix: the Still menu
+/// bound the stills copy (`Bind::Menu` binds by the menu viewed, not by the file), and no menu labelled the row.
 #[test]
 fn a_file_saved_in_movie_compares_the_movie_copy_in_every_menu_and_labels_it_movie() {
     let (mut app, dir, user, iso) = saved_in("colcopy_movie", Some("Movie"));
@@ -131,7 +122,7 @@ fn a_file_saved_in_movie_compares_the_movie_copy_in_every_menu_and_labels_it_mov
 }
 
 /// A file saved in Stills: every Compare column shows ISO's stills copy, in every menu, and labels it "Stills".
-/// Today's gap: the Movie and S&Q menus bind the movie copy (their own mode's), and no menu labels the row.
+/// Before the fix: the Movie and S&Q menus bound the movie copy (their own mode's), and no menu labelled the row.
 #[test]
 fn a_file_saved_in_stills_compares_the_stills_copy_in_every_menu_and_labels_it_stills() {
     let (mut app, dir, user, iso) = saved_in("colcopy_stills", Some("Stills"));
@@ -143,10 +134,9 @@ fn a_file_saved_in_stills_compares_the_stills_copy_in_every_menu_and_labels_it_s
 
 /// A file whose mode is not known (its live-mode record holds a value no mode names): every Compare column
 /// falls back to the live record - the one holding whatever the camera wrote last, which no per-menu copy is
-/// known to mirror - and labels it as the fallback ("Live": the wording is these tests' proposal, the design
-/// says only that the column labels which copy is shown). Today's gap: every menu binds its own mode's copy
-/// instead, and nothing labels the row. Edit already shows the live record here (`Bind::Set(None)`), so the
-/// design brings Compare onto Edit's record in this case.
+/// known to mirror - and labels it as the fallback ("Live"). Before the fix: every menu bound its own mode's
+/// copy instead, and nothing labelled the row. Edit already shows the live record here (`Bind::Set(None)`), so
+/// the design brings Compare onto Edit's record in this case.
 #[test]
 fn a_file_whose_mode_is_unknown_compares_the_live_copy_and_labels_it() {
     let (mut app, dir, user, iso) = saved_in("colcopy_unknown", None);

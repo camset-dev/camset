@@ -35,9 +35,9 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
                 .striped(true)
                 .resizable(true)
                 .vscroll(false)
-                // a text column clips, so it can be dragged narrower than its text (an auto column keeps its
-                // `.extend()` label to size to content, so a narrowed one hard-clips rather than ellipsises); the
-                // button and name-field columns stay unclipped, so a drag never clips a control away
+                // a text column clips and its cell truncates, so it can be dragged narrower than its text and
+                // ellipsizes (the auto column still sizes to the full text); the button and name-field columns
+                // stay unclipped, so a drag never clips a control away
                 .column(Column::auto().resizable(true))                  // "Use this one" (a button)
                 .column(Column::auto().resizable(true).clip(true))       // Model
                 .column(Column::auto().resizable(true).clip(true))       // Link
@@ -63,19 +63,19 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
                                 if ui.button("Use this one").clicked() { out.pick = Some(d.clone()); }
                             });
                             tr.col(|ui| {
-                                let model = ui.add(egui::Label::new(&d.model).extend());
+                                let model = ui.add(egui::Label::new(&d.model).truncate());
                                 if !d.name.trim().is_empty() { model.on_hover_text(format!("The camera's own name for itself: {}", d.name.trim())); }
                             });
                             tr.col(|ui| {
                                 match by_address {
                                     Some(second) => {
                                         ui.vertical(|ui| {
-                                            ui.add(egui::Label::new(link.clone()).extend()).on_hover_text(d.link_hover());
-                                            ui.add(egui::Label::new(RichText::new(second).small().color(tone::weak(ui.visuals()))).extend()).on_hover_text(d.link_hover());
+                                            ui.add(egui::Label::new(link.clone()).truncate()).on_hover_text(d.link_hover());
+                                            ui.add(egui::Label::new(RichText::new(second).small().color(tone::weak(ui.visuals()))).truncate()).on_hover_text(d.link_hover());
                                         });
                                     }
                                     None => {
-                                        let r = ui.add(egui::Label::new(link.clone()).extend());
+                                        let r = ui.add(egui::Label::new(link.clone()).truncate());
                                         if expert { r.on_hover_text(d.link_hover()); }
                                     }
                                 }
@@ -298,11 +298,11 @@ impl App {
                                         out.changed |= r.changed();
                                         out.names_done |= r.lost_focus();
                                     });
-                                    tr.col(|ui| { ui.add(egui::Label::new(k.model.clone()).extend()); });
+                                    tr.col(|ui| { ui.add(egui::Label::new(k.model.clone()).truncate()); });
                                     tr.col(|ui| { id_cell(ui, &k.serial, LEARNED_ON_CONNECT); });
                                     tr.col(|ui| { id_cell(ui, &k.mac, LEARNED_ON_CONNECT); });
-                                    tr.col(|ui| { ui.add(egui::Label::new(k.link_text()).extend()); });
-                                    tr.col(|ui| { ui.label(when_words(&k.last_seen)); });
+                                    tr.col(|ui| { ui.add(egui::Label::new(k.link_text()).truncate()); });
+                                    tr.col(|ui| { ui.add(egui::Label::new(when_words(&k.last_seen)).truncate()); });
                                     tr.col(|ui| {
                                         if ui.small_button("Forget").on_hover_text("Remove this camera from the list, and its user name and password and the trust in it from this computer").clicked() {
                                             out.forget = Some(i);
