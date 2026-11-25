@@ -530,7 +530,6 @@ impl App {
             let mut fold = None;
             let mut also_toggle = None;
             let mut set_flat = None;
-            let mut set_show = None;
             let mut fold_every = None;
             egui::CentralPanel::default().show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -551,14 +550,6 @@ impl App {
                             }
                             if ui.selectable_label(!flat, "As on the camera").on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them").clicked() {
                                 set_flat = Some(false);
-                            }
-                            // the camera's menu rows a settings file does not hold ("Camera only"), shown as on the
-                            // camera only: Settings' "Show rows the file does not hold"
-                            if !flat && !self.schema.menu.is_empty() {
-                                let mut show = self.prefs.show_no_record;
-                                if ui.checkbox(&mut show, "Show rows the file does not hold").on_hover_text(menu_rows::NO_RECORD_HOVER).changed() {
-                                    set_show = Some(show);
-                                }
                             }
                         });
                     }
@@ -687,14 +678,22 @@ impl App {
                                 name = name.strong();
                             }
                             let mut value = RichText::new(if edited { format!("{EDIT_MARK} {}", self.row_value(s)) } else { self.row_value(s) });
-                            if foreign { value = value.weak(); }
+                            if foreign && !selected { value = value.weak(); }
                             if edited {
                                 let c = tone::edit(ui.visuals());
                                 name = name.color(c).strong();
                                 value = value.color(c).strong();
                             } else if inactive {
-                                name = name.weak();
-                                value = value.weak();
+                                // a greyed row still reads when it is the selection: the selection's own text colour,
+                                // not weak grey on the blue fill (which is hard to read)
+                                if selected {
+                                    let c = tone::chosen_text(ui.visuals());
+                                    name = name.color(c);
+                                    value = value.color(c);
+                                } else {
+                                    name = name.weak();
+                                    value = value.weak();
+                                }
                             }
                             let r1 = if caret.is_none() && depth == 0 && grey.note.is_none() {
                                 ui.selectable_label(selected, name)
@@ -789,9 +788,6 @@ impl App {
             }
             if let Some(flat) = set_flat {
                 self.set_flat_list(flat);
-            }
-            if let Some(show) = set_show {
-                self.set_show_no_record(show);
             }
             if let Some(collapse) = fold_every {
                 self.fold_all(collapse);
