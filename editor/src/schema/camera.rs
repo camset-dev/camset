@@ -1,0 +1,586 @@
+use super::setting::{MenuDef, Setting};
+use crate::camset::{CamSet, FileFormat};
+use serde::Deserialize;
+
+/// Camera-specific facts, from the camera's definition file (data/<model>_fw<fw>/camera_<model>_fw<fw>.json in the kit).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Camera {
+    /// Model name written in the file header (e.g. "ILCE-1M2").
+    pub model: Option<String>,
+    /// The name photographers know the camera by ("α1 II"), shown beside the model code; None: the code alone.
+    pub display_name: Option<String>,
+    /// Record count of every section (live settings first, then the memory sets).
+    pub section_counts: Vec<usize>,
+    /// The container the camera writes its settings in (docs/decisions/0020). None: the definition describes no
+    /// file, so none opens with it.
+    pub file: Option<FileFormat>,
+    pub main_tiles: Option<MainTiles>,
+    pub my_menu: Option<MyMenu>,
+    pub memory_sets: Option<MemorySets>,
+    /// Records the camera keeps as copies of each other; none: nothing is copied.
+    pub mirrors: Vec<Mirror>,
+    /// The live record that says which shooting mode a file was saved in, and the mode each of its values means: the
+    /// mode of the live settings (`Camera::mode_of`). None: not known.
+    pub live_mode: Option<LiveMode>,
+    /// How long the camera link usually takes with this body.
+    pub link_timing: Option<LinkTiming>,
+    /// A settings file of this camera beside the definition, one it wrote with its personal text removed: Explore a
+    /// sample opens it.
+    pub sample: Option<String>,
+    /// The name Save As offers when none of the camera's own is free; None: the file's own name.
+    pub save_name: Option<SaveName>,
+    /// Records that decide whether the camera stays reachable after loading a file.
+    pub link_records: Vec<LinkRecord>,
+    /// Live records the camera changes on every load (ignored when a read-back is compared).
+    pub volatile_records: Vec<u16>,
+    /// Menu tab colours, [r, g, b] by tab name (grey when missing).
+    pub tab_colors: std::collections::BTreeMap<String, [u8; 3]>,
+    /// Array settings shown as one table each (Picture Profiles, Creative Looks...).
+    pub families: Vec<Family>,
+    /// Camera wording used in hints and warnings.
+    pub text: CameraText,
+    /// The exposure page: which records hold each side of the exposure triangle and who sets it
+    /// in each exposure mode. None = no exposure page.
+    pub exposure: Option<Exposure>,
+    /// The camera's menus, one per position of its switch of shooting modes, in the switch's order (`MenuDef`): the
+    /// Menu shows one at a time where there are two or more (`menu_list`). Empty: one menu, the Stills rows with the
+    /// other modes' after them (`Setting::row_mode`).
+    pub menus: Vec<MenuDef>,
+}
+
+/// The exposure page's definition. Keys are setting keys from the schema; an empty key means the
+/// file does not store that value there (`ExposureSide::live_note` says why).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Exposure {
+    pub title: String,
+    /// The exposure mode in the live settings and in a memory set.
+    pub mode_key: String,
+    pub memory_mode_key: String,
+    /// What the live mode record holds, shown under it (e.g. the mode dial's position).
+    pub mode_note: String,
+    /// Who sets the aperture and the shutter in each mode, by the mode record's label.
+    pub control: std::collections::BTreeMap<String, Control>,
+    pub aperture: ExposureSide,
+    pub shutter: ExposureSide,
+    pub iso: ExposureSide,
+    /// Exposure compensation and its step.
+    pub comp_key: String,
+    pub step_key: String,
+    /// The page's columns; empty: the live settings and the dial's memories.
+    pub sections: Vec<usize>,
+}
+
+/// "you" or "camera" for the aperture, the shutter and (optionally) ISO in one exposure mode.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Control {
+    pub aperture: String,
+    pub shutter: String,
+    /// Empty: the camera sets ISO when it holds its AUTO value (`ExposureSide::auto_value`), else you do.
+    pub iso: String,
+}
+
+/// One side of the triangle: where its value is stored, the scale it is drawn on, and the limits
+/// on what the camera may choose for it.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ExposureSide {
+    pub key: String,
+    pub memory_key: String,
+    /// A time stored as a fraction (seconds = numerator / denominator), in a memory set.
+    pub memory_numerator_key: String,
+    pub memory_denominator_key: String,
+    /// The record whose value labels span the scale (its lowest and highest stops).
+    pub scale_key: String,
+    /// The value that hands this side to the camera (ISO AUTO).
+    pub auto_value: Option<i64>,
+    pub limits: Vec<ExposureLimit>,
+    /// Why the live settings hold no value for this side ("on the camera's dials, not in the file").
+    pub live_note: String,
+}
+
+/// A limit on one side: a range (min_key..max_key) or one bound (key), in force "always", while
+/// the camera sets the side ("camera"), or while it does and ISO is on AUTO ("camera_iso_auto").
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ExposureLimit {
+    pub name: String,
+    pub min_key: String,
+    pub max_key: String,
+    pub key: String,
+    pub applies: String,
+    /// How a single bound reads on the scale, e.g. "slowest".
+    pub bound: String,
+}
+
+/// Groups whose name starts with `prefix` are shown together as one table titled `title`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Family {
+    pub prefix: String,
+    /// How the family is shown; only "table" so far.
+    pub kind: String,
+    pub title: String,
+    /// Each column's title: "group_suffix" the last word of its group's name ("PP3"), else the whole name.
+    pub column_label: String,
+    /// A line under the table.
+    pub note: String,
+}
+
+impl Family {
+    /// A column's title from its group's name.
+    pub fn column_title(&self, group: &str) -> String {
+        if self.column_label == "group_suffix" { group.rsplit(' ').next().unwrap_or("").to_string() } else { group.to_string() }
+    }
+}
+
+/// Camera wording; every field is optional and the editor words things generically without it.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CameraText {
+    /// A menu tab whose items cannot be added to My Menu, and why.
+    pub mymenu_excluded_tab: Option<String>,
+    pub mymenu_excluded_reason: Option<String>,
+    /// The camera menu item that registers the live settings into a memory.
+    pub memory_register_menu: Option<String>,
+    /// What recalls memory {m} on the camera, e.g. "turning the dial to {m}".
+    pub memory_dial_hint: Option<String>,
+    /// The Memories page's title, "{list}" standing for the dial's memories ("Memories {list}": "Memories 1, 2, 3"),
+    /// and what it says the memories are.
+    pub memories_title: Option<String>,
+    pub memories_intro: Option<String>,
+    /// Where the camera saves a settings file.
+    pub save_load_path: Option<String>,
+    /// How many settings files the camera's Load list shows.
+    pub max_settings_files_on_card: Option<usize>,
+    /// The folder on the card that holds the settings files, with "/" between folders (the editor's default:
+    /// PRIVATE/SONY/CAMSET).
+    pub card_folder: Option<String>,
+    /// How the camera names a settings file, "nn" standing for its two-digit number (the editor's default:
+    /// CAMSETnn.DAT).
+    pub settings_file_name: Option<String>,
+    /// Connect dialog: what to set on the camera for each link, a note under the network steps,
+    /// and where the camera shows its network address. Generic steps are shown without them.
+    pub connect_usb_steps: Vec<String>,
+    pub connect_network_steps: Vec<String>,
+    pub connect_network_note: Option<String>,
+    pub address_hint: Option<String>,
+    /// What to check after a read failed and the camera link named no cause, over USB and over the network.
+    pub read_failed_usb: Option<String>,
+    pub read_failed_network: Option<String>,
+    /// Said when only the records the camera changes on every load differ after a write; "{n}" is how many.
+    pub volatile_note: Option<String>,
+    /// Where a setting's shooting modes ("Applies in") come from.
+    pub modes_source: Option<String>,
+    /// The Main page's name and My Menu's, as the camera calls them.
+    pub main_title: Option<String>,
+    pub my_menu_name: Option<String>,
+    /// The Menu's entry for the settings the camera's menus do not hold (the editor's "Not in the menus" without it).
+    pub off_menu_name: Option<String>,
+    /// The words before the buttons that pick one of the camera's menus (`Camera::menus`), and their hover.
+    pub menus_label: Option<String>,
+    pub menus_hover: Option<String>,
+}
+
+impl CameraText {
+    /// The Main page's name ("Main").
+    pub fn main_title(&self) -> &str {
+        self.main_title.as_deref().filter(|t| !t.is_empty()).unwrap_or("Main")
+    }
+
+    /// My Menu's name ("My Menu").
+    pub fn my_menu_name(&self) -> &str {
+        self.my_menu_name.as_deref().filter(|t| !t.is_empty()).unwrap_or("My Menu")
+    }
+
+    /// The Menu's entry for the settings the camera's menus do not hold ("Not in the menus").
+    pub fn off_menu_name(&self) -> &str {
+        self.off_menu_name.as_deref().filter(|t| !t.is_empty()).unwrap_or("Not in the menus")
+    }
+
+    /// The words before the buttons that pick one of the camera's menus ("Camera menu:").
+    pub fn menus_label(&self) -> &str {
+        self.menus_label.as_deref().filter(|t| !t.is_empty()).unwrap_or("Camera menu:")
+    }
+
+    /// The hover of the buttons that pick one of the camera's menus, window and page alike.
+    pub fn menus_hover(&self) -> &str {
+        self.menus_hover.as_deref().filter(|t| !t.is_empty())
+            .unwrap_or("The camera's menu shows other settings in each shooting mode. Pick one to see the menu as the camera shows it. This changes nothing in the file.")
+    }
+}
+
+/// How long the camera link usually takes, in seconds. Without the definition's, the link's usual times.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LinkTiming {
+    /// A read, until this computer has timed its own (the editor then names the median of its last reads).
+    pub read_s: u32,
+    /// How long after an upload the camera is usually back: the first try to read it back starts then.
+    pub restart_s: u32,
+    /// After a try to read it back that failed, the next starts once this has passed since that one began (at once
+    /// when the try took longer).
+    pub poll_s: u32,
+    /// When to give up reading the camera back, counted from the end of the upload.
+    pub timeout_s: u32,
+}
+
+impl Default for LinkTiming {
+    /// A camera whose definition names no times: the times measured on a body back 28 s after an upload (so a
+    /// restart of 30). A slower body costs only a failed try or two, `poll_s` apart, before it answers; a faster one
+    /// would cost the wait.
+    fn default() -> Self {
+        LinkTiming { read_s: 5, restart_s: 30, poll_s: 8, timeout_s: 180 }
+    }
+}
+
+/// The name Save As offers when it finds none of the camera's own free: the opened file's name cut to `stem_chars`
+/// characters, upper case, then `suffix`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SaveName {
+    pub stem_chars: usize,
+    pub suffix: String,
+}
+
+/// The camera's Main page tiles, left to right, top to bottom.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MainTiles(pub Vec<TileSet>);
+
+/// One Main page of the camera (e.g. Stills, Movie, S&Q): its name and tiles.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TileSet {
+    pub name: String,
+    pub tiles: Vec<Tile>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileKind {
+    /// Fixed settings (`keys`).
+    #[default]
+    Keys,
+    /// `keys` in the live settings, `memory_keys` in a memory set.
+    LiveOrMemory,
+    /// A fraction stored in memory sets only (shutter speed): n/d, or n" when d is 1.
+    Fraction,
+}
+
+/// One Main page tile; keys are setting keys from the schema.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Tile {
+    pub caption: String,
+    pub kind: TileKind,
+    pub keys: Vec<String>,
+    pub memory_keys: Vec<String>,
+    pub numerator_key: Option<String>,
+    pub denominator_key: Option<String>,
+    /// What the tile shows in the live settings when they hold no value for it ("not stored (live)").
+    pub live_text: String,
+}
+
+impl Tile {
+    /// The setting keys the tile shows when editing `target` (0 = live settings).
+    pub fn keys_for(&self, target: usize) -> Vec<&str> {
+        match self.kind {
+            TileKind::Keys => self.keys.iter().map(String::as_str).collect(),
+            TileKind::LiveOrMemory => if target == 0 { &self.keys } else { &self.memory_keys }.iter().map(String::as_str).collect(),
+            TileKind::Fraction => if target == 0 { vec![] } else { self.numerator_key.iter().chain(&self.denominator_key).map(String::as_str).collect() },
+        }
+    }
+}
+
+/// My Menu: one array record per page in the live settings.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct MyMenu {
+    pub records: Vec<u16>,
+    /// The code of an empty slot.
+    pub empty: i64,
+    pub max_items: usize,
+    /// The camera keeps the items packed from the top: adding fills the first empty slot, removing closes the gap.
+    /// False: removing only empties the slot.
+    pub packed: bool,
+}
+
+impl Default for MyMenu {
+    fn default() -> Self {
+        MyMenu { records: Vec::new(), empty: 0, max_items: 0, packed: true }
+    }
+}
+
+/// The memory sets on the mode dial and how the others are named.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MemorySets {
+    /// Sections the mode dial recalls (1 = the first memory set).
+    pub dial: Vec<usize>,
+    /// The memory sets of each shooting mode, by mode ("Stills": [1, 2, 3], "Movie": [4, 5, 6], …). Ordered by
+    /// their first set where an order is needed (`Camera::modes`).
+    pub modes: std::collections::BTreeMap<String, Vec<usize>>,
+    pub names: std::collections::BTreeMap<String, String>,
+    /// Name of the other memory sets: "<prefix> <n>".
+    pub other_prefix: String,
+    /// Short column labels by section ("1": "M1"); a section left out is "M<n>" on the dial, "S<n>" off it.
+    pub short_names: std::collections::BTreeMap<String, String>,
+    /// The sections Compare starts with (0 = the live settings); empty: the live settings and the dial's memories.
+    pub default_columns: Vec<usize>,
+}
+
+/// The live record that says which shooting mode a file was saved in (`Camera::live_mode`): the setting's key, and the
+/// mode each value means, by the value written as a number ("1": "Movie"), the modes named as `memory_sets.modes` names
+/// them.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct LiveMode {
+    pub key: String,
+    pub modes: std::collections::BTreeMap<String, String>,
+}
+
+/// Two records the camera keeps as copies of each other (docs/decisions/0020): a live record holding one element
+/// per memory set, and the same block in each set. A write to either is made to the other too.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Mirror {
+    /// What the copies are, in words, for the note when a file does not hold them as the definition says.
+    pub what: String,
+    pub live_record: u16,
+    pub set_record: u16,
+    /// Bytes per element; None: the live record's element size in the file.
+    pub element_bytes: Option<usize>,
+    /// The section the live record's first element is the copy of.
+    pub first_section: usize,
+    /// The sections that hold a copy.
+    pub sections: Vec<usize>,
+}
+
+impl Mirror {
+    /// The element size, when `c` holds both records as the mirror needs them: the live record as one element of
+    /// that size per section listed, and each of those sections' record of that size. None: the mirror is off for
+    /// this file.
+    pub fn stride_in(&self, c: &CamSet) -> Option<usize> {
+        if self.first_section == 0 || self.sections.is_empty() {
+            return None;
+        }
+        let live = c.sections.first()?.get(self.live_record)?;
+        let stride = self.element_bytes.unwrap_or(live.elem_size as usize);
+        let live_len = stride.checked_mul(self.sections.len())?;
+        if stride == 0 || live.value.len() != live_len {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::with_capacity(self.sections.len());
+        for &s in &self.sections {
+            let offset = s.checked_sub(self.first_section)?;
+            if offset >= self.sections.len() || !seen.insert(s) {
+                return None;
+            }
+            if c.sections.get(s)?.get(self.set_record)?.value.len() != stride {
+                return None;
+            }
+        }
+        Some(stride)
+    }
+
+    /// The other place of bytes [`at`, `at + n`) of record `id` in section `sec`: (section, record, offset).
+    fn other_place(&self, sec: usize, id: u16, at: usize, n: usize, stride: usize) -> Option<(usize, u16, usize)> {
+        if stride == 0 || n == 0 || n > stride {
+            return None;
+        }
+        if sec == 0 && id == self.live_record {
+            let s = self.first_section.checked_add(at / stride)?;
+            let elem_off = at % stride;
+            (self.sections.contains(&s) && elem_off.checked_add(n).is_some_and(|end| end <= stride))
+                .then_some((s, self.set_record, elem_off))
+        } else if sec != 0 && id == self.set_record && self.sections.contains(&sec) && at.checked_add(n).is_some_and(|end| end <= stride) {
+            let rel = sec.checked_sub(self.first_section)?;
+            let live_off = rel.checked_mul(stride)?.checked_add(at)?;
+            Some((0, self.live_record, live_off))
+        } else {
+            None
+        }
+    }
+
+    /// Whether byte `at` of record `id` in section `sec` is one the mirror keeps a copy of in `c`, and holds what that
+    /// copy holds.
+    pub fn in_step(&self, c: &CamSet, sec: usize, id: u16, at: usize) -> bool {
+        let Some(stride) = self.stride_in(c) else { return false };
+        let Some((s2, id2, at2)) = self.other_place(sec, id, at, 1, stride) else { return false };
+        let byte = |s: usize, i: u16, a: usize| c.sections.get(s).and_then(|x| x.get(i)).and_then(|r| r.value.get(a)).copied();
+        byte(sec, id, at).is_some() && byte(sec, id, at) == byte(s2, id2, at2)
+    }
+
+    /// After bytes [`at`, `at + n`) of record `id` in section `sec` were written: the same bytes in the copy.
+    pub fn sync_bytes(&self, c: &mut CamSet, sec: usize, id: u16, at: usize, n: usize, stride: usize) {
+        let Some((s2, id2, at2)) = self.other_place(sec, id, at, n, stride) else { return };
+        let Some(bytes) = c.sections.get(sec).and_then(|x| x.get(id)).and_then(|r| r.value.get(at..at + n)).map(<[u8]>::to_vec) else { return };
+        if let Some(dst) = c.sections.get_mut(s2).and_then(|x| x.get_mut(id2)).and_then(|r| r.value.get_mut(at2..at2 + n)) {
+            dst.copy_from_slice(&bytes);
+        }
+    }
+
+    /// After record `id` of section `sec` was replaced whole: every element of it in its copies.
+    pub fn sync_record(&self, c: &mut CamSet, sec: usize, id: u16, stride: usize) {
+        if sec == 0 && id == self.live_record {
+            for &s in &self.sections {
+                self.sync_bytes(c, 0, id, (s - self.first_section) * stride, stride, stride);
+            }
+        } else {
+            self.sync_bytes(c, sec, id, 0, stride, stride);
+        }
+    }
+}
+
+/// A live record that can cut the link the editor uses. Records sharing a `group` warn only when
+/// all of them are outside their ok values; a record without a group warns on its own.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct LinkRecord {
+    pub record: u16,
+    pub name: String,
+    /// "network" or "usb".
+    pub link: String,
+    pub ok_values: Vec<i64>,
+    pub group: Option<String>,
+    pub message: String,
+}
+
+impl Camera {
+    pub fn dial(&self) -> &[usize] {
+        self.memory_sets.as_ref().map_or(&[], |m| m.dial.as_slice())
+    }
+    pub fn is_dial(&self, section: usize) -> bool {
+        self.dial().contains(&section)
+    }
+    /// Display name of a file section: live settings, a dial memory or another memory set.
+    pub fn target_name(&self, section: usize) -> String {
+        if section == 0 {
+            return "Live settings".into();
+        }
+        match &self.memory_sets {
+            Some(m) => m.names.get(&section.to_string()).cloned()
+                .unwrap_or_else(|| format!("{} {section}", if m.other_prefix.is_empty() { "Set" } else { &m.other_prefix })),
+            None => format!("Set {section}"),
+        }
+    }
+    /// Short column label: Live, else the definition's (`memory_sets.short_names`), else M<n> for dial memories and
+    /// S<n> for the other sets.
+    pub fn short_name(&self, section: usize) -> String {
+        if let Some(s) = self.memory_sets.as_ref().and_then(|m| m.short_names.get(&section.to_string())).filter(|s| !s.is_empty()) {
+            return s.clone();
+        }
+        match section {
+            0 => "Live".into(),
+            n if self.is_dial(n) => format!("M{n}"),
+            n => format!("S{n}"),
+        }
+    }
+
+    /// The shooting mode of a memory set (1 = the first): the mode `memory_sets.modes` lists it under. The live
+    /// settings' mode is in the file itself (`live_mode`), so it is None here for set 0, as for a set no mode lists.
+    pub fn memory_mode(&self, section: usize) -> Option<&str> {
+        if section == 0 {
+            return None;
+        }
+        self.memory_sets.as_ref()?.modes.iter().find(|(_, sets)| sets.contains(&section)).map(|(m, _)| m.as_str())
+    }
+
+    /// The shooting modes' memory sets, ordered by their first set ("Stills" 1-3, "Movie" 4-6, …).
+    pub fn modes(&self) -> Vec<(&str, &[usize])> {
+        let mut v: Vec<(&str, &[usize])> = self.memory_sets.as_ref().map(|m| m.modes.iter().map(|(k, s)| (k.as_str(), s.as_slice())).collect()).unwrap_or_default();
+        v.sort_by_key(|(_, s)| s.iter().min().copied().unwrap_or(usize::MAX));
+        v
+    }
+
+    /// The columns Compare starts with: the definition's `default_columns`, else the live settings and the dial's
+    /// memories; with `more`, the second shooting mode's memories too (`modes`).
+    pub fn start_columns(&self, more: bool) -> Vec<usize> {
+        let mut v: Vec<usize> = match self.memory_sets.as_ref().map(|m| m.default_columns.clone()).filter(|c| !c.is_empty()) {
+            Some(c) => c,
+            None => std::iter::once(0).chain(self.dial().iter().copied()).collect(),
+        };
+        if more {
+            if let Some((_, sets)) = self.modes().get(1) {
+                v.extend(sets.iter().filter(|s| !v.contains(s)).copied().collect::<Vec<_>>());
+            }
+        }
+        v
+    }
+
+    /// The camera's menus the Menu shows one at a time (`menus`): all of them where the definition lists two or more,
+    /// none otherwise (one menu: no choice of menu, the rows as before menus).
+    pub fn menu_list(&self) -> &[MenuDef] {
+        if self.menus.len() >= 2 { &self.menus } else { &[] }
+    }
+
+    /// The menu of `menu_list` named `name`.
+    pub fn menu_named(&self, name: &str) -> Option<&MenuDef> {
+        self.menu_list().iter().find(|m| m.name == name)
+    }
+
+    /// The menu of `menu_list` whose shooting modes hold `mode` (the first, should two).
+    pub fn menu_of_mode(&self, mode: &str) -> Option<&MenuDef> {
+        self.menu_list().iter().find(|m| m.modes.iter().any(|x| x == mode))
+    }
+
+    /// The menus of `menu_list` whose rows hold setting `s` (in their order): its `row_menus` that name one, else
+    /// `row_mode`'s menu where it names one, else the first menu; and those its `row_places` place it in. None for a
+    /// setting placed on no row, or without menus. A copy follows its setting (`App::menus_of`), not this.
+    pub fn menus_of(&self, s: &Setting) -> Vec<&str> {
+        let list = self.menu_list();
+        if list.is_empty() || !s.placed_anywhere() {
+            return Vec::new();
+        }
+        let named: Vec<&str> = s.row_menus.iter().filter_map(|n| self.menu_named(n)).map(|m| m.name.as_str()).collect();
+        let mut out: Vec<&str> = if !named.is_empty() {
+            named
+        } else if !s.placed() {
+            Vec::new()
+        } else if let Some(m) = s.row_mode.as_deref().and_then(|m| self.menu_named(m)) {
+            vec![m.name.as_str()]
+        } else {
+            vec![list[0].name.as_str()]
+        };
+        for (m, _) in s.row_places.iter().filter(|(m, _)| s.place_in(m).placed()) {
+            if let Some(d) = self.menu_named(m) {
+                if !out.contains(&d.name.as_str()) {
+                    out.push(d.name.as_str());
+                }
+            }
+        }
+        list.iter().map(|m| m.name.as_str()).filter(|n| out.contains(n)).collect()
+    }
+
+    /// The first two shooting modes' names, for the switch that adds the second's memories to Compare's columns;
+    /// None with fewer than two modes.
+    pub fn more_columns_modes(&self) -> Option<(String, String)> {
+        let m = self.modes();
+        Some((m.first()?.0.to_string(), m.get(1)?.0.to_string()))
+    }
+    /// Whether a file matches this camera's model and section sizes. Parts the definition leaves out are not checked
+    /// (the layout signature still has to match); the container is, as the file is read with the block.
+    pub fn knows(&self, c: &crate::camset::CamSet) -> bool {
+        c.is_known_layout_for(self.model.as_deref(), &self.section_counts)
+    }
+    /// Messages for every link record that would cut `link` ("network" or "usb"), given the
+    /// live value of a record.
+    pub fn link_warnings(&self, link: &str, live: impl Fn(u16) -> Option<i64>) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let recs: Vec<&LinkRecord> = self.link_records.iter().filter(|r| r.link == link).collect();
+        let fails = |r: &LinkRecord| live(r.record).is_some_and(|v| !r.ok_values.contains(&v));
+        for r in &recs {
+            let warn = match &r.group {
+                Some(g) => recs.iter().filter(|x| x.group.as_ref() == Some(g)).all(|x| fails(x)),
+                None => fails(r),
+            };
+            if warn && !out.contains(&r.message) {
+                out.push(r.message.clone());
+            }
+        }
+        out
+    }
+}

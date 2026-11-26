@@ -1,0 +1,1334 @@
+use super::*;
+use serde_json::{json, Value};
+
+impl App {
+    /// The Main page for `target`, as the window's: the definition's pages (Stills, Movie, …),
+    /// the tiles of page `set` with their values and, for a tile holding one setting that can be
+    /// changed, that setting as a row; then every setting the tiles show, as rows. In a camera's menu that names its
+    /// tiles (`menu_tile_set`), those, and no buttons of the Main page's own for the others (`sets` empty).
+    pub(super) fn web_main(&self, target: usize, set: usize, menu: Option<&str>) -> Value {
+        let pages = self.schema.camera.main_tiles.as_ref().map_or(&[][..], |m| m.0.as_slice());
+        let tied = menu.and_then(|m| self.menu_tile_set(m));
+        let set = tied.unwrap_or(if set < pages.len() { set } else { 0 });
+        let names: Vec<&str> = if tied.is_some() { Vec::new() } else { pages.iter().map(|p| p.name.as_str()).collect() };
+        let Some(doc) = &self.doc else { return json!({ "sets": names, "set": set, "tiles": [], "rows": [] }) };
+        let editable = self.editable();
+        let (mut tiles, mut rows) = (Vec::new(), Vec::new());
+        for tile in pages.get(set).map_or(&[][..], |p| p.tiles.as_slice()) {
+            let caption = tile.caption.as_str();
+            let settings: Vec<&Setting> = tile.keys_for(target).into_iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == k)).collect();
+            let changed = settings.iter().any(|s| Self::setting_changed_in(doc, target, s));
+            // every record holding the setting, this one first, as a change on the page sets them all
+            let linked = |s: &Setting| self.web_linked(target, &s.key).map(|mut l| {
+                l.sort_by_key(|o| o.key != s.key);
+                l
+            });
+            let mut t = json!({ "caption": caption, "text": self.web_tile_text(doc, target, tile, &settings), "changed": changed });
+            // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
+            // changing it changes (`copy_note`), as the window's tile does
+            let why: Vec<String> = settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot())))
+                .chain(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w))).collect();
+            if !why.is_empty() {
+                t["why"] = json!(why.join("\n\n"));
+            }
+            // a tile with one plain setting (a list of values or a number) can be changed in place, unless it is view only
+            // outside Expert mode (`locked_why`), as the window's tile
+            if let [s] = settings.as_slice() {
+                if editable && self.tile_changes_in_place(s, target) {
+                    if let Some(l) = linked(s) {
+                        t["edit"] = self.web_row_in(target, menu, &l);
+                    }
+                }
+            }
+            tiles.push(t);
+            if !self.expert_hidden_settings() && tile.kind == TileKind::Fraction && !settings.is_empty() {
+                let mut row = match linked(settings[0]) {
+                    Some(l) => self.web_row_in(target, menu, &l),
+                    None => self.web_row_in(target, menu, std::slice::from_ref(settings[0])),
+                };
+                row["name"] = json!(caption);
+                row["caption"] = json!(caption);
+                row["kind"] = json!("fixed");
+                row["editable"] = json!(false);
+                row["changed"] = json!(changed);
+                row["label"] = json!(self.web_tile_text(doc, target, tile, &settings));
+                if changed {
+                    let orig_num = doc.original_value(target, settings[0].slot());
+                    let orig_den = settings.get(1).and_then(|d| doc.original_value(target, d.slot()));
+                    row["original"] = json!(Self::format_fraction(orig_num, orig_den));
+                }
+                rows.push(row);
+                continue;
+            }
+            for s in &settings {
+                // several settings under one tile: each one's own name, without repeating the tile's
+                let label = if settings.len() > 1 {
+                    let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
+                    if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
+                } else {
+                    caption.to_string()
+                };
+                let mut row = match linked(s) {
+                    Some(l) => self.web_row_in(target, menu, &l),
+                    None => {
+                        let mut r = self.web_row_in(target, menu, std::slice::from_ref(*s));
+                        r["editable"] = json!(false);
+                        r
+                    }
+                };
+                row["name"] = json!(label);
+                row["caption"] = json!(caption);
+                rows.push(row);
+            }
+        }
+        json!({ "sets": names, "set": set, "tiles": tiles, "rows": rows, "editable": editable })
+    }
+
+    /// A tile's value as the window's Main page shows it (`tile_text`), for the set `target`.
+    pub(super) fn web_tile_text(&self, doc: &Doc, target: usize, tile: &Tile, settings: &[&Setting]) -> String {
+        if tile.kind == TileKind::Fraction {
+            if target == 0 {
+                return Self::live_text(tile).into();
+            }
+            let f = |k: &Option<String>| k.as_ref().and_then(|k| self.schema.settings.iter().find(|s| s.key == *k)).and_then(|s| doc.value(target, s.slot()));
+            return Self::format_fraction(f(&tile.numerator_key), f(&tile.denominator_key));
+        }
+        if settings.is_empty() {
+            return Self::live_text(tile).into();
+        }
+        let value = |s: &Setting| match s.text {
+            Some(_) => doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
+            None => Self::describe(s, doc.value(target, s.slot())),
+        };
+        settings.iter().map(|s| value(s)).collect::<Vec<_>>().join(" · ")
+    }
+
+    /// The page's JSON of a screen's line (`Line::Screen`): its master record's key and depth, each pane the rail
+    /// shows with its rows' keys (an empty pane left out: the rail itself is the master's `option_tree`, which its
+    /// detail answer lists), the also-kept rows' keys (`menu_rows::also_kept`) and the section's words. The page
+    /// draws it as the window's split view: a rail of the panes' labels, the records of one pane beside it, the
+    /// also-kept section folded until opened.
+    pub(super) fn web_screen_line(rows: &[Vec<Setting>], index: usize, depth: usize) -> Value {
+        let s = &rows[index][0];
+        json!({
+            "screen": s.key,
+            "depth": depth,
+            "panes": menu_rows::screen_panes(s, rows).into_iter().filter(|p| !p.rows.is_empty())
+                .map(|p| json!({ "label": p.label, "rows": p.rows.into_iter().map(|i| rows[i][0].key.clone()).collect::<Vec<_>>() }))
+                .collect::<Vec<_>>(),
+            "also": menu_rows::also_kept(s, rows).into_iter().map(|i| rows[i][0].key.clone()).collect::<Vec<_>>(),
+            "also_words": menu_rows::ALSO_KEPT,
+        })
+    }
+
+    /// The laid-out rows' indexes in the drawn order, a screen's pane rows and also-kept rows right after its
+    /// master's row (`menu_rows::order` alone leaves them out: they are no lines of their own, and the page must
+    /// lose no record the window walks).
+    pub(super) fn web_row_order(rows: &[Vec<Setting>], lines: &[Line]) -> Vec<usize> {
+        let mut out = Vec::new();
+        for l in lines {
+            match l {
+                Line::Row { index, .. } => out.push(*index),
+                Line::Screen { index, .. } => {
+                    out.push(*index);
+                    for p in menu_rows::screen_panes(&rows[*index][0], rows) {
+                        out.extend(p.rows);
+                    }
+                    out.extend(menu_rows::also_kept(&rows[*index][0], rows));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The option a group is marked with as the page an option opens, as the window's group column marks it
+    /// (`pages/menu_view.rs`): where the group holds no row of the camera's own, only the rows of a page
+    /// (`Setting::on_page`). A group of the camera's own that holds such a page - Color/Tone, whose Picture Profile
+    /// row opens a profile's parameters - is the camera's group, not a page, and is not marked.
+    pub(super) fn page_group_option(rows: &[Vec<Setting>]) -> Option<String> {
+        let all: Vec<&Setting> = rows.iter().flatten().collect();
+        if all.iter().any(|s| s.placed() && !s.on_page()) {
+            return None;
+        }
+        all.into_iter().find(|s| s.on_page()).and_then(|s| s.under_option.clone())
+    }
+
+    /// The rows of one Menu entry for `target` in the camera's menu `menu` (None: as before menus), by group, as the
+    /// window lists them (`web_entry_groups`); with `q`, the settings of every entry that match it, where the definition
+    /// lists menus of every menu (`web_search`).
+    pub(super) fn web_tab(&self, target: usize, menu: Option<&str>, tab: Option<&str>, q: &str) -> Value {
+        let q = q.trim().to_lowercase();
+        match (tab, menu) {
+            (Some(t), _) if q.is_empty() => self.web_entry_groups(target, menu, t),
+            // a search: the window's (`search_hits_in`), with menus or without, in the scope the window keeps -
+            // "This tab" (the entry the page shows, sent with the search) while the preference says so, else every
+            // tab; a search that names no entry falls back to every tab, as a window with no tab context
+            _ if !q.is_empty() => {
+                let scope = (!self.prefs.search_all_tabs).then_some(tab).flatten();
+                self.web_search(target, menu, &q, scope)
+            }
+            _ => self.web_tab_any(target, tab, &q),
+        }
+    }
+
+    /// The groups of Menu entry `tab` for set `target` in menu `menu` (None: as before menus), from the window's own
+    /// listing (`tab_groups_in`), so the page cannot drift from it: a family as one table first, then each group in its
+    /// tab's colour, as on the camera its rows in the camera's order with the lines the window draws (`layout`), the
+    /// page an option opens marked with its option (`page`), the sub-choices beside their options (`beside`); in a menu,
+    /// each row titled as the camera draws it there, showing the record for that menu (`listed`).
+    pub(super) fn web_layout_json(&self, target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
+        lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })).then(|| {
+            lines.iter().map(|l| match l {
+                Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
+                Line::Row { index, depth } => {
+                    let s = &rows[*index][0];
+                    if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) && self.is_internal_mode_row(s, target) {
+                        json!({
+                            "key": s.key, "depth": depth,
+                            "open_memories": true,
+                            "menu_label": s.row[0],
+                            "open_label": format!("Open {} ›", self.memories_title()),
+                        })
+                    } else {
+                        json!({ "key": s.key, "depth": depth })
+                    }
+                }
+                Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
+                Line::Screen { index, depth } => Self::web_screen_line(rows, *index, *depth),
+                Line::More => json!({ "more": menu_rows::MORE }),
+                // a camera menu row the file does not hold: static text on the page, nothing to open, unless it opens dial memories directly
+                Line::NoRecord { label, depth, at } => if self.is_memory_register_label(label) {
+                    json!({ "no_record": label, "depth": depth, "at": at, "open_memories": true, "open_label": format!("Open {} ›", self.memories_title()) })
+                } else {
+                    json!({ "no_record": label, "depth": depth, "at": at })
+                },
+            }).collect()
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn web_normal_group(&self, target: usize, menu: Option<&str>, name: &str, mut rows: Vec<Vec<Setting>>, tab: &str, camera: bool, with_layout: bool) -> Value {
+        let group_fams = if camera && with_layout { self.group_families(&rows) } else { Vec::new() };
+        let fam_summaries: Vec<Value> = group_fams.iter().map(|(title, pp)| {
+            let edited = pp.iter().filter(|s| self.changed_in(target, s)).count();
+            json!({ "title": title, "count": pp.len(), "edited": edited })
+        }).collect();
+        let mut drill_count = 0usize;
+        let mut drill_edited = 0usize;
+        let mut layout = None;
+        let mut memories_banner = None;
+        if camera && with_layout {
+            let lines = self.view_lines(&rows);
+            let has_memory_opener = lines.iter().any(|l| match l {
+                Line::NoRecord { label, .. } => self.is_memory_register_label(label),
+                Line::Row { index, .. } => rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.row.len() == 1 && self.is_memory_register_label(&s.row[0])),
+                _ => false,
+            });
+            if has_memory_opener && !self.dial_sets().is_empty() {
+                let reg_menu = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()).unwrap_or("Memory slots");
+                let slots: Vec<String> = self.dial_sets().iter().map(|&s| self.schema.camera.short_name(s)).collect();
+                memories_banner = Some(json!({
+                    "text": format!("{reg_menu} ({}) holds {} settings per slot.", slots.join(", "), self.memory_rows().len()),
+                    "button": format!("Open {}", self.memories_title()),
+                    "hover": format!("View, edit and compare all settings stored in {}", self.memories_title()),
+                }));
+            }
+            layout = self.web_layout_json(target, &rows, &lines);
+            let order = Self::web_row_order(&rows, &lines);
+            let shown_set: std::collections::HashSet<usize> = order.iter().copied().collect();
+            for (idx, r) in rows.iter().enumerate() {
+                if !shown_set.contains(&idx) && r[0].placed() && self.is_family(&r[0]) {
+                    drill_count += 1;
+                    if r.iter().any(|s| self.changed_in(target, s)) {
+                        drill_edited += 1;
+                    }
+                }
+            }
+            rows = order.into_iter().map(|i| rows[i].clone()).collect();
+        } else if camera {
+            let at = self.menu_at();
+            rows.sort_by_key(|r| at(&r[0]));
+        }
+        let mut g = json!({
+            "name": name,
+            "color": css_color(tab_color(&self.schema.camera, tab)),
+            "tab": tab,
+            "rows": rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
+        });
+        if let Some(layout) = layout {
+            g["layout"] = json!(layout);
+        }
+        if camera && with_layout {
+            g["clean_mode"] = json!(!self.expert_hidden_settings() && !self.prefs.flat_list);
+            if let Some(banner) = memories_banner {
+                g["memories_banner"] = banner;
+            }
+            // a group that is only the page an option opens, marked with that option, as the window's group
+            // column marks it (`page_group_option`)
+            if let Some(o) = Self::page_group_option(&rows) {
+                g["page"] = json!(o);
+            }
+            // the sub-choices are no rows here, only beside their owner's options: the page counts them in the
+            // group's number, as the window counts its settings
+            g["beside"] = json!(true);
+        }
+        if !fam_summaries.is_empty() {
+            g["group_families"] = json!(fam_summaries);
+            g["drill_count"] = json!(drill_count);
+            g["drill_edited"] = json!(drill_edited);
+        }
+        g
+    }
+
+    pub(super) fn web_entry_groups(&self, target: usize, menu: Option<&str>, tab: &str) -> Value {
+        let camera = self.camera_layout();
+        let groups: Vec<Value> = self.tab_groups_in(target, menu, tab, "", false).into_iter().map(|(name, family, rows)| {
+            if family {
+                let pp: Vec<Setting> = rows.into_iter().flatten().collect();
+                return self.web_family(target, menu, &name, &pp);
+            }
+            let tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_default();
+            self.web_normal_group(target, menu, &name, rows, &tab, camera, true)
+        }).collect();
+        // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
+    }
+
+    /// Drill-down view for one option's parameter page inside a camera group (e.g., Picture Profile -> PP1
+    /// or Creative Look -> ST(Standard)). Falls back to the resting group list if the owner/option is absent.
+    pub(super) fn web_option_page(&self, target: usize, menu: Option<&str>, body: &Value) -> Value {
+        let Some(tab) = body["tab"].as_str() else { return json!({ "groups": [] }) };
+        let group = body["group"].as_str().unwrap_or("");
+        let owner_key = body["owner_key"].as_str().unwrap_or("");
+        let owner_name = body["owner_name"].as_str().unwrap_or("");
+        let want_opt = body["option"].as_str().unwrap_or("");
+        let groups = self.tab_groups_in(target, menu, tab, "", false);
+        let Some((gname, false, rows)) = groups.into_iter().find(|(n, f, _)| !*f && n == group) else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let Some(own) = self.find_owner_in(&rows, owner_key, owner_name).cloned() else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let drill = self.drill_pages_in(target, menu, &own);
+        if drill.is_empty() {
+            return self.web_entry_groups(target, menu, tab);
+        }
+        let dp = drill.iter().find(|d| d.option == want_opt).unwrap_or(&drill[0]).clone();
+        let mut sub_rows = self.option_page_rows(&rows, &own, &dp.option);
+        let lines = self.option_page_lines(&sub_rows);
+        let layout = self.web_layout_json(target, &sub_rows, &lines);
+        let order = Self::web_row_order(&sub_rows, &lines);
+        sub_rows = order.into_iter().map(|i| sub_rows[i].clone()).collect();
+        let options: Vec<Value> = drill.iter().map(|d| json!({
+            "option": d.option,
+            "count": d.count,
+            "edited": d.edited,
+            "family_title": d.family_title,
+        })).collect();
+        let fams: Vec<Value> = self.group_families(&rows).into_iter().map(|(title, pp)| json!({
+            "title": title,
+            "count": pp.len(),
+            "edited": pp.iter().filter(|s| self.changed_in(target, s)).count(),
+        })).collect();
+        json!({
+            "sub_kind": "option",
+            "tab": tab,
+            "group": gname,
+            "color": css_color(tab_color(&self.schema.camera, tab)),
+            "owner_key": own.key,
+            "owner_name": own.name,
+            "option": dp.option,
+            "options": options,
+            "family_title": dp.family_title,
+            "families": fams,
+            "rows": sub_rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
+            "layout": layout,
+            "editable": self.editable(),
+            "places": self.places(),
+            "flat": self.prefs.flat_list,
+        })
+    }
+
+    /// Drill-down view for a side-by-side family comparison table launched from inside its hosting group.
+    pub(super) fn web_family_table(&self, target: usize, menu: Option<&str>, body: &Value) -> Value {
+        let Some(tab) = body["tab"].as_str() else { return json!({ "groups": [] }) };
+        let group = body["group"].as_str().unwrap_or("");
+        let want_title = body["title"].as_str().unwrap_or("");
+        let groups = self.tab_groups_in(target, menu, tab, "", false);
+        let Some((gname, false, rows)) = groups.into_iter().find(|(n, f, _)| !*f && n == group) else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let fams = self.group_families(&rows);
+        let Some((title, pp)) = fams.iter().find(|(t, _)| t == want_title).or_else(|| fams.first()).cloned() else {
+            return self.web_entry_groups(target, menu, tab);
+        };
+        let fams_meta: Vec<Value> = fams.iter().map(|(t, items)| json!({
+            "title": t,
+            "count": items.len(),
+            "edited": items.iter().filter(|s| self.changed_in(target, s)).count(),
+        })).collect();
+        json!({
+            "sub_kind": "table",
+            "tab": tab,
+            "group": gname,
+            "color": css_color(tab_color(&self.schema.camera, tab)),
+            "title": title,
+            "families": fams_meta,
+            "family": self.web_family(target, menu, &title, &pp),
+            "editable": self.editable(),
+            "places": self.places(),
+            "flat": self.prefs.flat_list,
+        })
+    }
+
+    /// The page's search where the definition lists the camera's menus: the live settings that match `q` (lower case)
+    /// in the scope `tab` (None: every tab), in every menu, each once, in the menu a click on it opens for set
+    /// `target` while the page shows menu `now` (`search_hits_in`, in its order), as that menu's row shows it, under
+    /// its menu, tab and group ("Movie › Shooting › Audio Recording"); each row says where it opens (`open`:
+    /// `web_place`, and `where_in`'s words). The answer says the scope drawn ("all_tabs", "scope_tab"), for the
+    /// page's switch of the two states.
+    pub(super) fn web_search(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Value {
+        // the window's search page, in its one grouping (`search_groups_in`): each hit one row, titled as the window
+        // titles it (the definition's name), under the words the window gives its place (`where_in`, ">" between
+        // them), the consecutive hits of one place under one heading; its row the one its menu shows, as that menu
+        // lays it out, with the link a click on it follows (`web_place`)
+        let mut groups: Vec<Value> = Vec::new();
+        let mut taken = 0;
+        let mut capped = false;
+        for (at, hits) in self.search_groups_in(target, now, q, tab) {
+            let mut rows: Vec<Value> = Vec::new();
+            let (mut tab_of, mut menu_of) = (String::new(), None);
+            for (s, m) in hits {
+                if taken >= MAX_HITS { capped = true; break; }
+                taken += 1;
+                let shown = match &m { Some(m) => self.listed_record(&s, target, m), None => s.clone() };
+                if rows.is_empty() {
+                    (tab_of, menu_of) = (self.layout_tab(&shown).to_string(), m.clone());
+                }
+                let linked = match &m { Some(m) => self.web_linked_in(target, Some(m), &shown.key), None => self.web_linked(target, &s.key) }.unwrap_or_else(|| vec![shown.clone()]);
+                let mut row = self.web_row_in(target, m.as_deref(), &linked);
+                row["name"] = json!(s.name);
+                let mut place = self.web_place(&s, target, m.as_deref());
+                place.insert("key".into(), json!(s.key));
+                place.insert("where".into(), json!(at));
+                row["open"] = Value::Object(place);
+                rows.push(row);
+            }
+            if !rows.is_empty() {
+                groups.push(json!({ "name": at, "color": css_color(tab_color(&self.schema.camera, &tab_of)), "tab": tab_of, "menu": menu_of, "rows": rows }));
+            }
+            if capped { break; }
+        }
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list,
+            "all_tabs": self.prefs.search_all_tabs, "scope_tab": tab, "memory_note": self.edit_memory_note(q, target) })
+    }
+
+    /// The rows of one tab for `target`, by group; with `q`, the settings of every tab that match it: the page's own
+    /// grouping of a search without menus, and of every entry at once.
+    pub(super) fn web_tab_any(&self, target: usize, tab: Option<&str>, q: &str) -> Value {
+        let tab_pos = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(usize::MAX);
+        // groups in menu order (a group sorts by its first setting), rows by name within a group;
+        // each group headed in its tab's colour
+        let mut keys: BTreeMap<String, (usize, i64, String)> = BTreeMap::new();
+        let mut tab_of: BTreeMap<String, String> = BTreeMap::new();
+        let mut groups: BTreeMap<(usize, i64, String), Vec<Vec<Setting>>> = BTreeMap::new();
+        let list = self.settings_in(target, if q.is_empty() { tab } else { None }).filter(|s| q.is_empty() || Self::matches_query(s, q));
+        // the entry for what the camera's menus do not hold names its groups by their tab too, as the window (`off_group`)
+        let off = q.is_empty() && self.camera_layout() && tab == Some(self.schema.camera.text.off_menu_name());
+        let camera = self.camera_layout();
+        let mut memo: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for s in list.take(if q.is_empty() { usize::MAX } else { MAX_HITS }) {
+            // in the group that shows it in the layout in use, as the window has it (`layout_group`, whose family
+            // look-up `camera_group_memo` makes once per family group), and in the tab that shows it (`layout_tab`)
+            let group = if camera { self.camera_group_memo(s, &mut memo) } else { s.group.clone() };
+            let tab = self.layout_tab(s);
+            let title = if off { App::off_group(s) } else if q.is_empty() { group } else { format!("{tab} › {group}") };
+            tab_of.entry(title.clone()).or_insert_with(|| tab.to_string());
+            let key = keys.entry(title.clone()).or_insert((tab_pos(tab), s.order, title)).clone();
+            let rows = groups.entry(key).or_default();
+            // one setting kept in several records: the same name in the same place on the camera, as the window has it
+            match rows.iter_mut().find(|r| self.same_row(&r[0], s)) {
+                Some(r) => r.push(s.clone()),
+                None => rows.push(vec![s.clone()]),
+            }
+        }
+        // Picture Profiles and Creative Looks as one table, first, as the window's tab has them - where a table is
+        // shown at all (`family_table`: the flat list and Expert mode). As on the camera a family's settings are the
+        // rows of the group whose row opens them, so a table beside them would list every one of them twice.
+        let mut families: Vec<Value> = Vec::new();
+        if q.is_empty() && self.family_table() {
+            for f in self.schema.camera.families.iter().filter(|f| !f.prefix.is_empty()) {
+                let list = self.settings_in(target, tab);
+                if let Some(pp) = App::family_settings(list, &f.prefix) {
+                    families.push(self.web_family(target, None, &f.title, &pp));
+                }
+            }
+        }
+        let camera = self.camera_layout();
+        // as on the camera, a tab's groups in the camera's order, as the window's (`menu_rows::group_key`)
+        let mut groups: Vec<_> = groups.into_iter().collect();
+        if camera {
+            groups.sort_by_cached_key(|((t, order, name), rows)| (*t, menu_rows::group_key(*order, name, rows.iter().map(|r| &r[0]))));
+        }
+        let groups: Vec<Value> = groups.into_iter().map(|((_, _, name), rows)| {
+            let tab = tab_of.get(&name).cloned().unwrap_or_default();
+            self.web_normal_group(target, None, &name, rows, &tab, camera, q.is_empty())
+        }).collect();
+        let groups: Vec<Value> = families.into_iter().chain(groups).collect();
+        // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list, "memory_note": self.edit_memory_note(q, target) })
+    }
+
+    /// Every record that stores the setting `key` in `target`, the leading one first.
+    pub(crate) fn web_linked(&self, target: usize, key: &str) -> Option<Vec<Setting>> {
+        let s = self.settings_in(target, None).find(|s| s.key == key)?;
+        // of its own tab, whichever Menu entry shows it (a setting the camera's menus do not hold is under one of its own)
+        Some(self.settings_in(target, None).filter(|o| self.same_row(o, s)).cloned().collect())
+    }
+
+    /// The camera's menu a page request lists its rows in: the one it names (`menu`, one of `menus`), else the one set
+    /// `target` opens on (`opening_menu`), so the page follows the set edited and a file opened until a menu is picked
+    /// on it. None without menus (fewer than two in the definition, or the flat list): every answer as before menus.
+    pub(super) fn web_menu(&self, body: &Value, target: usize) -> Option<String> {
+        body["menu"].as_str().filter(|m| self.menu_named(m).is_some()).map(str::to_string).or_else(|| self.opening_menu(target))
+    }
+
+    /// The entry of the Menu a request of the page's Compare names (`entry`: "all", "main", "mymenu" or "tab:<name>",
+    /// `web_entry_key`); "All settings" when it names none.
+    pub(super) fn web_entry(body: &Value) -> BarKey {
+        match body["entry"].as_str().unwrap_or("all") {
+            "main" => BarKey::Main,
+            "mymenu" => BarKey::MyMenu,
+            e => e.strip_prefix("tab:").map_or(BarKey::All, |t| BarKey::Tab(t.to_string())),
+        }
+    }
+
+    /// An entry of the Menu as the page names it (`web_entry`).
+    pub(super) fn web_entry_key(key: &BarKey) -> String {
+        match key {
+            BarKey::All => "all".into(),
+            BarKey::Main => "main".into(),
+            BarKey::MyMenu => "mymenu".into(),
+            BarKey::Tab(t) => format!("tab:{t}"),
+        }
+    }
+
+    /// Where a link of the page to setting `s` lands for set `target`, the page showing the camera's menu `now`, as every
+    /// jump of the window goes (`jump_place`): `open_tab` and `open_group`; where the definition lists menus also
+    /// `open_menu`, the menu to show, and `open_key` where the row there that shows `s` is another's (a copy shown in its
+    /// setting's row: `listed_record`).
+    pub(super) fn web_place(&self, s: &Setting, target: usize, now: Option<&str>) -> serde_json::Map<String, Value> {
+        let (menu, tab, group) = self.jump_place(s, target, now);
+        let mut out = serde_json::Map::new();
+        out.insert("open_tab".into(), json!(tab));
+        out.insert("open_group".into(), json!(group));
+        let mut shown = s.clone();
+        if let Some(m) = &menu {
+            shown = self.listed_record(s, target, m);
+            if shown.key != s.key {
+                out.insert("open_key".into(), json!(shown.key));
+            }
+            out.insert("open_menu".into(), json!(m));
+        }
+        if self.camera_layout() && self.is_family(&shown) {
+            if let (true, Some(opt), Some(own)) = (
+                shown.placed(),
+                shown.under_option.as_deref(),
+                self.owner_of_family_setting(target, menu.as_deref(), &shown),
+            ) {
+                out.insert("open_sub".into(), json!({
+                    "kind": "option",
+                    "group": group,
+                    "owner_key": own.key,
+                    "owner_name": own.name,
+                    "option": opt,
+                }));
+            } else if let Some(title) = self.family_title_of(&shown) {
+                out.insert("open_sub".into(), json!({
+                    "kind": "table",
+                    "group": group,
+                    "family_title": title,
+                }));
+            }
+        }
+        out
+    }
+
+    /// `v`, an object, with the link to setting `s` that `web_place` gives.
+    pub(super) fn with_place(&self, mut v: Value, s: &Setting, target: usize, now: Option<&str>) -> Value {
+        if let Some(o) = v.as_object_mut() {
+            o.extend(self.web_place(s, target, now));
+        }
+        v
+    }
+
+    /// Whether set `target` holds `s` as `settings_in` lists it (the memory sets their settings, the live settings the
+    /// global ones; Expert mode's own settings in Expert mode only).
+    pub(super) fn web_kept(&self, target: usize, s: &Setting) -> bool {
+        (if target != 0 { s.in_sets } else { s.area == "global" }) && (self.expert_hidden_settings() || !Self::expert_only(s))
+    }
+
+    /// `web_linked` in the camera's menu `menu` (None: as before menus): the records of the row that menu shows for
+    /// setting `key` in set `target`, as it lays them out (`listed`: titled as the camera draws the row, showing the
+    /// record for that menu), the leading one first; a key the menu shows in another's row (a copy in its setting's
+    /// row) finds that row. A key the menu does not list: `web_linked`.
+    pub(crate) fn web_linked_in(&self, target: usize, menu: Option<&str>, key: &str) -> Option<Vec<Setting>> {
+        let Some(m) = menu.filter(|m| self.menu_named(m).is_some()) else { return self.web_linked(target, key) };
+        let listed = self.listed(m, &self.bind_for(target));
+        let row = listed.rows.iter().find(|s| s.key == key).or_else(|| listed.by_key.get(key).map(|&i| &listed.rows[i]));
+        let Some(s) = row.filter(|s| self.web_kept(target, s)) else { return self.web_linked(target, key) };
+        Some(listed.rows.iter().filter(|o| self.web_kept(target, o) && self.same_row(o, s)).cloned().collect())
+    }
+
+    /// The settings of `s`'s camera group (`menu_rows::camera_group`) on its tab's page (`layout_tab`), for set `target`,
+    /// where its row's sub-choices and owner are (`beside_in` lists the same): as the menu that laid `s` out lists them
+    /// (`Setting::shown_in`), else as before menus.
+    pub(super) fn web_camera_group(&self, target: usize, s: &Setting) -> Vec<Setting> {
+        let (tab, group) = (self.layout_tab(s), menu_rows::camera_group(s));
+        match s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some()) {
+            // the tab's entry (`settings_in_menu(.., Some(tab))`), without copying the menu's other rows
+            Some(m) => self.listed(m, &self.bind_for(target)).rows.iter()
+                .filter(|o| menu_rows::camera_group(o) == group && self.layout_tab(o) == tab && self.web_kept(target, o) && !self.off_menu(o))
+                .cloned().collect(),
+            None => self.settings_in(target, Some(tab)).filter(|o| menu_rows::camera_group(o) == group).cloned().collect(),
+        }
+    }
+
+    /// One setting as the page draws it: its value, how it may be changed, and what stands in the way (`web_row_in`, its
+    /// links in the menu set `target` opens on).
+    #[cfg(test)]
+    pub(crate) fn web_row(&self, target: usize, linked: &[Setting]) -> Value {
+        self.web_row_in(target, None, linked)
+    }
+
+    /// `web_row` on a page showing the camera's menu `menu` (None: the one a link opens): its links land where a jump
+    /// of the window does from there (`web_place`). A row a menu laid out (`Setting::shown_in`) is titled as the camera
+    /// draws it there, with the setting's full name (`full_name`) where that is other; its sub-choices, owner and pages
+    /// are that menu's.
+    pub(crate) fn web_row_in(&self, target: usize, menu: Option<&str>, linked: &[Setting]) -> Value {
+        let s = &linked[0];
+        let Some(doc) = &self.doc else { return Value::Null };
+        let now = menu.or(s.shown_in.as_deref());
+        let (cur, orig) = (doc.value(target, s.slot()), doc.original_value(target, s.slot()));
+        // every record in its mapped shape, and none view only outside Expert mode (a setting no menu writes:
+        // `locked_why`, whose words the row carries)
+        let locked = linked.iter().find_map(|l| self.locked_why(l, target));
+        let shapes = linked.iter().all(|l| self.shape_ok_in(l, target)) && locked.is_none();
+        let editable = self.editable();
+        let mut row = json!({
+            "key": s.key, "name": s.name,
+            // the set the row shows and changes (the My Menu page's rows are the live settings', whatever set the page edits)
+            "target": target,
+            "changed": cur != orig,
+            "label": Self::describe(s, cur), "original": Self::describe(s, orig),
+        });
+        // in a camera's menu, the row is titled as the camera draws it: the setting's own name, for its details
+        let full = self.full_name(s);
+        if full != s.name {
+            row["full_name"] = json!(full);
+        }
+        // what puts it back where the camera keeps it, where the plain Revert changes nothing, in the window's words
+        // (`put_back_choice`) and with its hover (`put_back_hover`), for the page's button ("restore")
+        if let Some((words, _)) = self.put_back_choice(linked, target) {
+            row["put_back_why"] = json!(Self::put_back_hover(&words));
+            row["put_back"] = json!(words);
+        }
+        // a value the camera keeps in more than one record: compact summary badge + full note + optional share toggle
+        if let Some(badge) = linked.iter().find_map(|l| self.copy_badge(l, target)) {
+            row["copy_note"] = json!(badge.full);
+            row["copy_note_why"] = json!(badge.hover);
+            row["copy_badge"] = json!({ "kind": badge.kind.as_str(), "short": badge.short });
+        }
+        if let Some(sw) = linked.iter().find_map(|l| self.share_switch_of(l, target)) {
+            row["share_switch"] = json!({
+                "key": sw.key,
+                "name": sw.name,
+                "separate": sw.separate,
+                "separate_val": sw.separate_val,
+                "shared_val": sw.shared_val,
+                "now_label": sw.now_label,
+                "next_label": sw.next_label,
+                "editable": sw.editable,
+            });
+        }
+        // a number with no name yet: why, for the value's hover and the row's details (`unnamed_why`)
+        if let Some(why) = self.unnamed_why(s, cur) {
+            row["unnamed"] = json!(why);
+        }
+        // the note is the mapping team's words, sent in Expert mode only
+        if self.expert_tech_details() {
+            row["note"] = json!(s.note);
+        }
+        // a setting whose proofs disagree, in Expert mode, in place of the proof line
+        if self.expert_tech_details() && s.disputed {
+            row["disputed"] = json!(DISPUTED);
+        }
+        // the line saying whether it was proved on the camera, unless Settings turns it off
+        if self.shows_proof() {
+            let (proof, proof_kind) = s.proof_badge_in(target);
+            row["proof"] = json!(proof);
+            row["proof_kind"] = json!(proof_kind);
+            // its hover: why no proof reaches it, or what a proof is (`proved_hover`: a list proved partly on another
+            // setting says so), as the window's proof line says
+            row["proof_why"] = json!(s.unproved_in(target).map(|u| u.why.clone())
+                .or_else(|| s.proved.as_ref().map(|_| proved_hover(s).to_string()))
+                .or_else(|| s.unproved_reason.as_ref().map(|u| u.why.clone())).unwrap_or_default());
+        } else if s.not_on_camera() {
+            // with the proof line off, the one plain fact it carries: the camera's menu has no row for it
+            row["not_on_camera"] = json!(true);
+        }
+        // view only outside Expert mode, and why, in the window's words (`locked_why`), with its hover
+        if let Some((why, hover)) = &locked {
+            row["locked"] = json!(why);
+            row["locked_why"] = json!(hover);
+        }
+        if let Some(rule) = &s.text {
+            let text_of = |c: &CamSet| c.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text());
+            let rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
+            let (text, orig_text) = (text_of(&doc.edited).unwrap_or_default(), text_of(&doc.original).unwrap_or_default());
+            row["kind"] = json!("text");
+            row["changed"] = json!(text != orig_text);
+            row["label"] = json!(text);
+            row["original"] = json!(orig_text);
+            row["max_len"] = json!(rule.max_len);
+            row["uppercase"] = json!(rule.uppercase);
+            row["editable"] = json!(editable && rec.is_some() && shapes);
+        } else {
+            let can_edit = editable && s.scalar && cur.is_some() && shapes;
+            row["editable"] = json!(can_edit);
+            row["value"] = json!(cur);
+            if let (Some((lo, hi)), Some(_)) = (self.edit_range(s), cur) {
+                row["kind"] = json!("range");
+                row["lo"] = json!(lo);
+                row["hi"] = json!(hi);
+                row["step"] = json!(s.step.unwrap_or(1).max(1));
+                row["unit"] = json!(s.unit);
+                // shown other than as stored (`shown_as`): the page shows and takes value / divide, as the window
+                if let Some(a) = s.shown_as.filter(|a| a.divide > 0) {
+                    row["shown_as"] = json!({ "divide": a.divide, "decimals": a.decimals });
+                }
+            } else if s.values.len() >= 2 {
+                // [value, label (with the raw code when Settings shows them), established by a proof on the camera
+                // (`Setting::established`), its help]; null for a value the menus never offer (listed only while the
+                // file holds it): the window draws it as the value held now with no mark, its hover saying why, and so
+                // does the page; never another video system's than the file's (`offered_values`)
+                let offered = self.offered_values(s, target);
+                let label = |v: i64, l: String| if self.show_raw { format!("{l}  [{v}]") } else { l };
+                let seen = |v: i64| if s.never_offered(v).is_some() { Value::Null } else { json!(s.established(v)) };
+                let mut options: Vec<Value> = offered.iter().map(|(v, l)| json!([v, label(*v, l.clone()), seen(*v), self.web_option_help(s, *v)])).collect();
+                if let Some(v) = cur.filter(|v| !options.iter().any(|o| o[0] == json!(v))) {
+                    options.push(json!([v, label(v, Self::describe(s, cur)), seen(v), self.web_option_help(s, v)]));
+                }
+                row["kind"] = json!("choice");
+                row["options"] = json!(options);
+                // the values the camera refuses, which the page marks as the window does (`REFUSED_HOVER`)
+                if s.refused.iter().any(|v| offered.iter().any(|(o, _)| o == v) || Some(*v) == cur) {
+                    row["refused"] = json!(s.refused);
+                    row["refused_why"] = json!(REFUSED_HOVER);
+                }
+                row["hidden"] = json!(s.hidden_unproved(self.allow_unobserved));
+                // Expert mode's line for them in the window's words (`hidden_words`), which the page draws under the
+                // setting and in Compare's in-place choice, as the window does
+                if s.hidden_unproved(self.allow_unobserved) > 0 {
+                    row["hidden_words"] = json!(hidden_words(s.hidden_unproved(self.allow_unobserved)));
+                }
+                // as the camera lays them out, when it nests them (`option_tree`): the main options, each one value or
+                // the choices of its own axis ([value, label under the option, seen, help]), the values offered only
+                if let Some(tree) = s.option_tree() {
+                    let shown = |v: i64| offered.iter().any(|(o, _)| *o == v) || Some(v) == cur;
+                    let nodes: Vec<Value> = tree.iter().filter_map(|n| match n.value {
+                        Some(v) => shown(v).then(|| json!({ "label": label(v, s.label_for(v).unwrap_or(&n.label).to_string()), "value": v })),
+                        None => {
+                            let subs: Vec<Value> = n.options.iter().filter(|(v, _)| shown(*v))
+                                .map(|(v, l)| json!([v, label(*v, l.clone()), seen(*v), self.web_option_help(s, *v)])).collect();
+                            (!subs.is_empty()).then(|| json!({ "label": n.label, "options": subs }))
+                        }
+                    }).collect();
+                    row["tree"] = json!(nodes);
+                }
+            } else {
+                row["kind"] = json!("fixed");
+                row["editable"] = json!(false);
+            }
+            if cur != orig {
+                row["warn"] = json!(cur.and_then(|v| s.acceptance(v)));
+            }
+            // a value of another video system than the file's, edited or not, as the window's detail panel says it
+            if let Some(why) = cur.and_then(|v| self.other_system_words(s, v, target)) {
+                row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
+            }
+        }
+        if let Some((r, _sec, rec, bv)) = self.inactive_when_holds(s, target) {
+            row["inactive"] = json!({
+                "text": format!("Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
+                    r.name, Self::describe_record(&self.schema, rec, bv), r.name),
+                "unlock": if editable && !r.unlock_label.is_empty() { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
+                "menu": now,
+            });
+        } else if let Some(line) = self.grey_lines(s, target, now).into_iter().find(|l| l.activate.is_some() || l.muted.is_some()) {
+            // greyed in some modes only, or with a device on the HDMI socket (`inactive_if`): the window's words, its
+            // Activate where its modes meet the menu's, else why there is none
+            let unlock = line.activate.as_ref().filter(|_| editable).map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
+            row["inactive"] = json!({ "text": line.text, "unlock": unlock, "muted": line.muted, "cable": line.cable, "menu": now });
+        }
+        // as the menu shown stands for it (`grey`): dimmed, or as usual with the words beside it; and where the camera
+        // greys it whatever the file holds (`grey_in`), for the details
+        let grey = self.grey(s, target, now);
+        row["dim"] = json!(grey.dim);
+        row["grey_note"] = json!(grey.note);
+        row["grey_in"] = json!(self.grey_in_words(s));
+        // the rest of the window's detail panel: help, where it applies and is kept, how it was mapped, what the camera
+        // writes with it and refuses, the records it lives in, its raw value, My Menu, and file B's text
+        row["help"] = json!(s.help);
+        row["help_from_file"] = json!(s.help_from_file);
+        row["modes"] = json!(s.modes);
+        row["stored"] = json!(if s.in_sets { Some("sets") } else if s.area == "global" { Some("live") } else { None });
+        // where it sits on the camera (the name's hover), and, as the window's detail panel has them, the options that
+        // have a choice of their own and the choice of the option chosen now, a row of its own to change it with
+        if let Some(w) = menu_rows::place_words(s) {
+            row["place"] = json!(w);
+        }
+        // its camera group, in the menu that laid it out (`web_camera_group`)
+        let in_menu = s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some());
+        if menu_rows::is_own(s) {
+            // every choice beside its options (`menu_rows::sub_choices`), each a row of its own to change it with; in
+            // the camera layout, family choices drill down cleanly via `pages` instead of stacked inline boxes
+            let group = self.web_camera_group(target, s);
+            let subs: Vec<_> = menu_rows::sub_choices(s, group.iter())
+                .into_iter()
+                .filter(|(sub, _)| !self.camera_layout() || !self.is_family(sub))
+                .collect();
+            if !subs.is_empty() {
+                let mut options: Vec<&str> = subs.iter().map(|(_, o)| o.as_str()).collect();
+                options.dedup();
+                let rows: Vec<Value> = subs.iter().filter_map(|(sub, o)| {
+                    let mut r = self.web_row_in(target, now, &self.web_linked_in(target, in_menu, &sub.key)?);
+                    r["option"] = json!(o);
+                    // a family's setting (a look's parameter) is counted in its family's table, not again beside
+                    // its row, in the flat list alone
+                    if !self.camera_layout() && self.is_family(sub) {
+                        r["family"] = json!(true);
+                    }
+                    if let Some(m) = r.as_object_mut() {
+                        m.remove("beside");
+                    }
+                    Some(r)
+                }).collect();
+                let edited = rows.iter().filter(|r| r["changed"] == json!(true)).count();
+                row["subs"] = json!({ "options": options, "now": cur.and_then(|v| s.label_for(v)), "rows": rows, "edited": edited });
+            }
+            // In camera layout, family options (both `on_page` profiles and `beside` looks) drill down uniformly.
+            let drill = if self.camera_layout() { self.drill_pages_in(target, in_menu, s) } else { Vec::new() };
+            let pages: Vec<Value> = if !drill.is_empty() {
+                let all_in: Vec<Setting> = match in_menu {
+                    Some(m) => self.settings_in_menu(target, m, None),
+                    None => self.settings_in(target, None).cloned().collect(),
+                };
+                drill.into_iter().map(|dp| {
+                    let on = all_in.iter().find(|o| o.key == dp.first_key).unwrap_or(s);
+                    self.with_place(json!({
+                        "option": dp.option,
+                        "count": dp.count,
+                        "edited": dp.edited,
+                        "key": dp.first_key,
+                        "owner_key": s.key,
+                        "owner_name": s.name,
+                        "group": menu_rows::camera_group(s),
+                        "family_title": dp.family_title,
+                        "drill": true,
+                        "words": format!("Edit {} parameters ›", dp.option),
+                    }), on, target, now)
+                }).collect()
+            } else {
+                let page = |p: menu_rows::Page, on: &Setting| self.with_place(json!({ "option": p.option, "count": p.count, "key": p.key,
+                    "words": App::page_link_words(&p.option, self.camera_layout()) }), on, target, now);
+                match in_menu {
+                    Some(m) => {
+                        let listed = self.listed(m, &self.bind_for(target));
+                        let among = || listed.rows.iter().filter(|o| self.web_kept(target, o));
+                        menu_rows::pages(s, among()).into_iter().filter_map(|p| { let on = among().find(|o| o.key == p.key)?; Some(page(p, on)) }).collect()
+                    }
+                    None => menu_rows::pages(s, self.settings_in(target, None)).into_iter().filter_map(|p| {
+                        let on = self.settings_in(target, None).find(|o| o.key == p.key)?;
+                        Some(page(p, on))
+                    }).collect(),
+                }
+            };
+            if !pages.is_empty() {
+                row["pages"] = json!(pages);
+            }
+        } else if self.camera_layout() && s.under_option.is_some() {
+            // as on the camera a sub-choice is no row of its own: its owner's row ("beside") opens it, where the Menu
+            // shows it (a search lists it as a row, with a link there)
+            let group = self.web_camera_group(target, s);
+            if let Some(own) = menu_rows::beside_owner(group.iter(), s) {
+                let mut beside = self.with_place(json!({ "owner": own.key, "name": own.name, "option": s.under_option, "tab": s.tab, "group": s.group }), own, target, now);
+                if self.is_family(s) {
+                    if let Some(opt) = &s.under_option {
+                        if let Some(o) = beside.as_object_mut() {
+                            o.insert("open_sub".into(), json!({
+                                "kind": "option",
+                                "group": menu_rows::camera_group(s),
+                                "owner_key": own.key,
+                                "owner_name": own.name,
+                                "option": opt,
+                            }));
+                        }
+                    }
+                }
+                row["beside"] = beside;
+            }
+        }
+        if self.expert_tech_details() {
+            row["record"] = json!(format!("record 0x{:04x}", s.id));
+        }
+        if self.shows_record_ids() {
+            row["record_id"] = json!(s.record_id_hex());
+        }
+        // the values its menus never offer, and a factory value the camera writes itself, in the window's words and hovers
+        row["not_offered"] = json!(self.not_offered_lines(s).into_iter().map(|(text, title)| json!({ "text": text, "title": title })).collect::<Vec<_>>());
+        row["display_rule"] = json!(s.display_rule);
+        if self.expert_tech_details() {
+            let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
+            row["records"] = json!(format!("{} {} ({}){}", if linked.len() > 1 { "Records" } else { "Record" }, ids.join(", "), s.area,
+                if linked.len() > 1 { " · changing this updates all linked records together" } else { "" }));
+        }
+        row["record_hex"] = json!(format!("0x{:04x}", s.id));
+        if self.show_raw {
+            if s.text.is_some() {
+                if let Some(rec) = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)) {
+                    let bytes: Vec<String> = rec.value.iter().map(|b| format!("{b:02x}")).collect();
+                    row["raw"] = json!(bytes.join(" "));
+                }
+            } else if let Some(v) = cur {
+                row["raw"] = json!(v);
+            }
+        }
+        if self.web_has_mymenu() {
+            row["mymenu_on"] = json!(true);
+            row["menu_code"] = json!(s.menu_code.is_some());
+            match s.menu_code {
+                Some(c) => row["mymenu"] = json!(self.mymenu_find(c).map(|(p, i)| json!({ "page": p + 1, "item": i + 1 }))),
+                None => {
+                    let txt = &self.schema.camera.text;
+                    let why = match txt.mymenu_excluded_tab.as_deref().filter(|t| !t.is_empty()) {
+                        Some(t) if s.tab == t => txt.mymenu_excluded_reason.clone().filter(|w| !w.is_empty()).unwrap_or_else(|| format!("This camera does not allow {t} items in {}", txt.my_menu_name())),
+                        _ => format!("This item has no {} entry on the camera (it is part of another item's screen)", txt.my_menu_name()),
+                    };
+                    row["mymenu_why"] = json!(why);
+                }
+            }
+        }
+        if let Some(t) = s.text.as_ref().and(self.compare.as_ref()).and_then(|d| d.edited.sections.get(target)?.get(s.id)?.text()) {
+            row["compare_text"] = json!(t);
+        }
+        if self.is_internal_mode_row(s, target) {
+            row["internal"] = json!(true);
+        }
+        row
+    }
+
+    /// Change one setting: a value from its list or range, or its text. Checked as the window
+    /// checks it: editing on, the record's shape as mapped, and a value the setting offers. A refusal
+    /// carries the row as it still is ("row", and "value"), so the page puts its control back; a change
+    /// answers the row ("row"), every row it changes on the page ("rows": that one, then those it greys
+    /// out or brings back), the new "rev" and the edit counts, so the page patches them in place. In the page's camera
+    /// menu (`menu`) the rows are that menu's (`web_linked_in`: titled as the camera draws them, showing the record for
+    /// it); from Compare (`col`), the cell's own records.
+    pub(super) fn web_set(&mut self, target: usize, body: &Value, from: &str, col_check: Result<(), (u16, &str)>) -> WebReply {
+        let key = body["key"].as_str().unwrap_or("");
+        let menu = self.web_menu(body, target);
+        let menu = menu.as_deref();
+        let in_menu = if body.get("col").is_some_and(|c| !c.is_null()) { None } else { self.web_linked_in(target, menu, key).filter(|l| l.iter().any(|o| o.key == key)) };
+        let Some(mut linked) = in_menu.or_else(|| self.web_linked(target, key)) else { return WebReply::error(404, "No such setting here.") };
+        // the record asked for first, as the page drew it (a Main tile keyed to another record of the row than its
+        // first): the value is that record's own number, and its other records follow it (`apply`)
+        linked.sort_by_key(|o| o.key != key);
+        let s = &linked[0];
+        let cur = self.doc.as_ref().and_then(|d| d.value(target, s.slot()));
+        let refuse = |app: &Self, status: u16, why: &str| WebReply::refused(status, why, json!({ "row": app.web_row_in(target, menu, &linked), "value": cur }));
+        if !self.editable() {
+            return refuse(self, 409, &self.view_only_why(true));
+        }
+        // from the compare: the cell's column was checked against the unswapped file before `with_active_src`
+        if let Err((status, why)) = col_check {
+            return refuse(self, status, why);
+        }
+        if !linked.iter().all(|l| self.shape_ok_in(l, target)) {
+            return refuse(self, 409, "This record does not have the shape it was mapped with, so it cannot be changed.");
+        }
+        // view only outside Expert mode: a setting no menu writes (`locked_why`)
+        if let Some((why, _)) = self.locked_why(s, target) {
+            return refuse(self, 409, &why);
+        }
+        // the records the camera keeps these settings' values in too (`copies`; for a copy, its setting and that
+        // setting's other copies), and what they hold before the change: the reply carries the rows of those that move
+        // with it, so the page shows them moved
+        let mains: Vec<&Setting> = linked.iter().filter_map(|l| if l.copies.is_empty() { self.main_of(l) } else { Some(l) }).collect();
+        let copies: Vec<(String, Slot, Option<i64>)> = mains.iter().flat_map(|m| std::iter::once(m.key.clone()).chain(m.copies.iter().cloned()))
+            .filter_map(|k| self.schema.settings.iter().find(|c| c.key == k && kept_in(c, target)))
+            .map(|c| (c.key.clone(), c.slot(), self.doc.as_ref().and_then(|d| d.value(target, c.slot())))).collect();
+        // the settings an untick as the camera does sets besides the switch (`web_untick`), whose rows the reply carries
+        let mut also: Vec<String> = Vec::new();
+        let shown;
+        let mut message = None;
+        if let Some(text) = body["text"].as_str() {
+            let Some(rule) = &s.text else { return refuse(self, 400, "This setting is not a text.") };
+            let text = if rule.uppercase { text.to_uppercase() } else { text.to_string() };
+            if let Err(e) = rule.check(&text) {
+                return refuse(self, 400, &e);
+            }
+            if let Some(why) = self.apply(vec![Action::SetText(target, s.id, text.clone())]) {
+                return refuse(self, 409, &why);
+            }
+            shown = text;
+        } else {
+            let Some(v) = body["value"].as_i64() else { return refuse(self, 400, "No value given.") };
+            if !s.scalar || cur.is_none() || s.text.is_some() {
+                return refuse(self, 409, "This setting cannot be changed here.");
+            }
+            // a value the menus offer only under another video system than the file was saved under: why, and what to do
+            if Some(v) != cur {
+                if let Some(why) = self.other_system_words(s, v, target) {
+                    return refuse(self, 400, &format!("Not changed: {why} Choose one of the values offered."));
+                }
+            }
+            let ok = match self.edit_range(s) {
+                Some((lo, hi)) => (lo..=hi).contains(&v) && (v - lo) % s.step.unwrap_or(1).max(1) == 0,
+                None => self.offered_values(s, target).iter().any(|(o, _)| *o == v) || Some(v) == cur,
+            };
+            if !ok {
+                return refuse(self, 400, "Not a value this setting offers.");
+            }
+            let acts = vec![Action::Set(target, s.slot(), v)];
+            // a switch that keeps copies apart, unticked: the window's question first (`untick_ask`), answered in
+            // `untick` ("camera": the families too, as one step; "box": the switch alone); nothing changed until then.
+            // A step that would leave a setting held by none of its copies is refused, with why (`apply`)
+            let why = match self.web_untick(&acts, body) {
+                Ok(None) => self.apply(acts),
+                Ok(Some((ask, like_camera))) => {
+                    if like_camera {
+                        also = ask.keys.clone();
+                    }
+                    self.apply_untick(acts, &ask, like_camera)
+                }
+                Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask, "row": self.web_row_in(target, menu, &linked), "value": cur })),
+                Err(Err(why)) => return refuse(self, 409, &why),
+            };
+            if let Some(why) = why {
+                return refuse(self, 409, &why);
+            }
+            shown = Self::describe(s, Some(v));
+            // another record of the setting with no value of that name, left as it was: said, as the window says it; and
+            // a limit moved to keep two in order (`limit_moves`), as the window's status says it. Worked out for the
+            // definition's own setting (`def_of`): a menu's row is the setting as that menu lays it out, which no record
+            // of the definition is a twin of
+            message = self.twins_left(self.def_of(s), v, target);
+            if let Some(m) = &self.limits_moved.1 {
+                message = Some(message.map_or_else(|| m.clone(), |t| format!("{t} {m}")));
+            }
+        }
+        // by the setting's own name, as the window's status names it, not the camera's title of a menu's row
+        self.status = format!("{} set to {shown} {from}", self.def_of(s).name);
+        if let Some(m) = &message {
+            self.status = format!("{} {m}", self.status);
+        }
+        let row = self.web_row_in(target, menu, &linked);
+        // the rows greyed out (or no longer) by a record this change wrote, each once
+        let ids: Vec<u16> = linked.iter().map(|l| l.id).collect();
+        let mut keys: Vec<String> = Vec::new();
+        let hits = |r: &camset_editor::schema::InactiveRule| {
+            let (sec, rec) = self.blocker_target(target, r.record);
+            sec == target && ids.contains(&rec)
+        };
+        for o in self.settings_in(target, None) {
+            if (o.inactive_when.as_ref().is_some_and(hits)
+                || o.inactive_if.as_ref().is_some_and(|r| hits(&r.rule)))
+                && !linked.iter().any(|l| l.key == o.key)
+            {
+                let first = self.web_linked_in(target, menu, &o.key).and_then(|l| l.first().map(|f| f.key.clone()));
+                if let Some(k) = first.filter(|k| !keys.contains(k)) {
+                    keys.push(k);
+                }
+            }
+        }
+        // the row whose option this setting is the choice for: its detail shows the choice
+        if let Some(own) = menu_rows::owner(self.web_camera_group(target, s).iter(), s) {
+            let first = self.web_linked_in(target, menu, &own.key).and_then(|l| l.first().map(|f| f.key.clone()));
+            if let Some(k) = first.filter(|k| !keys.contains(k)) {
+                keys.push(k);
+            }
+        }
+        // every copy that moved with it
+        for (k, slot, was) in &copies {
+            if self.doc.as_ref().and_then(|d| d.value(target, *slot)) != *was && !keys.contains(k) && !linked.iter().any(|l| &l.key == k) {
+                keys.push(k.clone());
+            }
+        }
+        // every limit moved to keep two in order (`limit_moves`), with its copies
+        for &(si, i) in &self.limits_moved.0 {
+            let m = &self.schema.settings[i];
+            for k in std::iter::once(&m.key).chain(&m.copies) {
+                if si == target && !keys.contains(k) && !linked.iter().any(|l| &l.key == k) {
+                    keys.push(k.clone());
+                }
+            }
+        }
+        // every setting an untick as the camera does set with it
+        for k in also {
+            if !keys.contains(&k) && !linked.iter().any(|l| l.key == k) {
+                keys.push(k);
+            }
+        }
+        // in a menu, each row once as the page shows it (a copy in its setting's row is that row)
+        let mut drawn = vec![linked[0].key.clone()];
+        let once = menu.is_some();
+        let rows: Vec<Value> = std::iter::once(row.clone())
+            .chain(keys.iter().filter_map(|k| self.web_linked_in(target, menu, k)).filter(|l| {
+                let first = l[0].key.clone();
+                !once || (!drawn.contains(&first) && { drawn.push(first); true })
+            }).map(|l| self.web_row_in(target, menu, &l)))
+            .collect();
+        let (na, nb) = self.true_docs();
+        let edits = na.map_or(0, |d| d.changes().len());
+        let edits_b = nb.map_or(0, |d| d.changes().len());
+        WebReply::json(json!({ "row": row, "rows": rows, "rev": self.web_rev(), "edits": edits, "edits_b": edits_b, "total_edits": edits + edits_b,
+            "can_undo": !self.undo.is_empty(), "can_redo": !self.redo.is_empty(), "message": message }))
+    }
+
+    /// The page's side of the window's question before a switch that keeps copies apart leaves the values that keep a
+    /// family apart (`untick_ask`), for the changes `acts`: Ok(None) where nothing is asked; the question and whether
+    /// the answer the request carries (`untick`) is "camera" (true: the families too, `apply_untick` then makes the step
+    /// and refuses a choice that is blocked) or "box" (false: the switch alone), Ok(Some); the question as the page draws
+    /// it (`UntickAsk::web`, with the file's state, `rev`, which the answer must carry back), Err(Ok), while there is no
+    /// answer; or, Err(Err), why an answer is not taken: one to a file since changed, or one the question does not
+    /// offer.
+    pub(super) fn web_untick(&self, acts: &[Action], body: &Value) -> Result<Option<(UntickAsk, bool)>, Result<Value, String>> {
+        // an answer is to the question asked of the file as it was then (its `rev`, `ask_rev`, which the page sends
+        // back as `ask_rev`): one to a file since changed (another edit, the history moved) is refused, as the window
+        // refuses it
+        if body["untick"].is_string() && body["ask_rev"].as_str() != Some(self.ask_rev().as_str()) {
+            return Err(Err("Not changed: the file changed while the question was open. Make the change again to see the question as the file stands now.".into()));
+        }
+        let Some(ask) = self.untick_ask(acts) else { return Ok(None) };
+        match body["untick"].as_str() {
+            None => {
+                let mut q = ask.web();
+                q["rev"] = json!(self.ask_rev());
+                Err(Ok(q))
+            }
+            Some("box") => Ok(Some((ask, false))),
+            Some("camera") => Ok(Some((ask, true))),
+            Some(_) => Err(Err(format!("Not changed: the question before setting {} to {} has no such answer.", ask.switch, ask.to_label))),
+        }
+    }
+
+    /// `acts` made for a page request that may change a switch as `untick_ask` asks about (`web_untick`): its question
+    /// as the answer (`ask`), or the step made (`apply`, `apply_untick`), Err with why it was refused. What a copy of
+    /// several rows at once told `apply` is let go with a question or a refusal of the answer, so nothing is left for
+    /// the next step.
+    pub(super) fn web_untick_apply(&mut self, acts: Vec<Action>, body: &Value) -> Result<(), Result<Value, String>> {
+        let made = match self.web_untick(&acts, body) {
+            Ok(None) => self.apply(acts),
+            Ok(Some((ask, like_camera))) => self.apply_untick(acts, &ask, like_camera),
+            Err(e) => {
+                self.rows_copied.take();
+                self.rows_set.take();
+                self.copy_skipped.take();
+                return Err(e);
+            }
+        };
+        made.map_or(Ok(()), |why| Err(Err(why)))
+    }
+
+    /// The Exposure page as the window's (`exposure_view`, from the same helpers): per column (the
+    /// live settings and each dial memory) the exposure mode and who sets what, the three sides with
+    /// what the page draws their stop scales from, compensation and the EV they expose for; then the
+    /// "What decides …" lists. Whether each of those settings was proved comes only while the
+    /// proof lines are on (Settings), as in the window. A setting's link lands where Edit shows it in the page's camera
+    /// menu `menu` (`web_place`).
+    pub(super) fn web_exposure(&self, menu: Option<&str>) -> Value {
+        use super::exposure::{proved_words, EFFECTS, EV_HOVER, INTRO, SIDES};
+        use camset_editor::stops::Side;
+        let Some(ex) = self.schema.camera.exposure.clone() else { return Value::Null };
+        let word = |side: Side| match side { Side::Aperture => "aperture", Side::Shutter => "shutter", Side::Iso => "iso" };
+        let sections = self.ex_sections();
+        let modes: Vec<Option<String>> = sections.iter().map(|&s| self.ex_mode(&ex, s)).collect();
+        let cells = self.ex_cells(&ex, &sections, &modes);
+        let columns: Vec<Value> = sections.iter().zip(&modes).zip(&cells).map(|((&sec, mode), row)| {
+            let mut sides = serde_json::Map::new();
+            for (k, (side, name)) in SIDES.iter().enumerate() {
+                sides.insert(word(*side).into(), Self::web_cell(&row[k], name));
+            }
+            json!({
+                "section": sec, "name": self.schema.camera.target_name(sec),
+                "mode": mode,
+                "control": mode.as_ref().and_then(|m| ex.control.get(m)).map(Self::ex_control),
+                "mode_note": Some(&ex.mode_note).filter(|n| sec == 0 && !n.is_empty()),
+                "cells": sides,
+                "comp": { "text": self.ex_comp(&ex, sec), "note": Self::ex_comp_note(row) },
+                "exposes": Self::ex_exposes(row).map(|ev| format!("EV {ev:.1} at ISO 100")),
+                "exposes_hover": EV_HOVER,
+            })
+        }).collect();
+        let mut scales = serde_json::Map::new();
+        for (side, _) in SIDES {
+            let scale = self.ex_scale(side, &Self::ex_side(&ex, side).scale_key).map(|((lo, lo_label), (hi, hi_label))| json!({
+                "lo": lo, "hi": hi, "lo_label": lo_label, "hi_label": hi_label,
+                // one tick per whole stop, as the window draws them
+                "ticks": ((lo.ceil() as i64)..=(hi.floor() as i64)).collect::<Vec<_>>(),
+            }));
+            scales.insert(word(side).into(), scale.unwrap_or(Value::Null));
+        }
+        let decides: Vec<Value> = EFFECTS.iter().map(|(side, name, effect)| json!({
+            "side": word(*side), "name": name, "effect": effect,
+            "settings": self.ex_decides(&ex, *side).iter().map(|s| self.with_place(json!({
+                "key": s.key, "name": s.name, "tab": s.tab, "group": s.group,
+                // a setting the memory sets only keep shows in the menu while a memory is edited
+                "live": s.area == "global",
+                "proved": self.shows_proof().then_some(s.proved.is_some()),
+                // its proof in the window's words (`proved_words`: a list proved partly on another setting says so)
+                "proved_words": self.shows_proof().then(|| proved_words(s)),
+            }), s, 0, menu)).collect::<Vec<_>>(),
+        })).collect();
+        json!({
+            "title": Self::ex_title(&ex), "intro": INTRO,
+            "columns": columns,
+            "scales": scales,
+            "sides": SIDES.iter().map(|(side, name)| json!([word(*side), name])).collect::<Vec<_>>(),
+            "decides": decides,
+            "show_proof": self.shows_proof(),
+        })
+    }
+
+    /// One side of one column on the Exposure page: who sets it, its value (in stops too), the band
+    /// and bound the limits leave the camera, the limits in words, and the scale's hover text.
+    pub(super) fn web_cell(c: &super::exposure::Cell, name: &str) -> Value {
+        json!({
+            "who": c.who.word(), "text": c.text, "at": c.at,
+            "band": c.band.map(|(a, b)| json!([a, b])),
+            "bound": c.bound.as_ref().map(|(x, how)| json!([x, how])),
+            "notes": c.notes,
+            "odd": c.odd,
+            "hover": Self::ex_hover(name, c),
+        })
+    }
+
+    /// The hover texts of a row's detail lines, the same for every row, so they are sent once.
+    pub(super) fn web_row_hovers(&self) -> Value {
+        json!({
+            // the window's hover of a setting's help (`help_hover`): the camera's own, or the project's own words
+            "help": self.help_hover(true, &self.schema.help_file_name()),
+            "help_own": self.help_hover(false, ""),
+            "modes": self.modes_hover(),
+            "sets": self.memories_hover(),
+            "live": "The memories don't keep it",
+            "record": "How the meaning was established: SDK (a Camera Remote SDK property), Menu (stepped on the camera), Derived (from file comparisons), User",
+            "record_map": "The record and its neighbours in file order",
+        })
+    }
+
+    /// An option's hover text in the window's list: its help and whose words it is (the camera's own or Camset's,
+    /// value by value, as the window's), and the window's warning when no proof on the camera established it.
+    pub(super) fn web_option_help(&self, s: &Setting, v: i64) -> Option<String> {
+        let whose = |h: &str| format!("{h}\n\n{}", self.help_hover(s.option_help_from_file.contains(&v), &self.schema.help_file_name()));
+        // a value the menus never offer, listed while the file holds it, says why, as the window's option does
+        let never = s.never_offered(v).map(|n| format!("The camera's menus never offer this value: {}", n.why));
+        let unseen = never.clone().unwrap_or_else(|| UNPROVED_HOVER.to_string());
+        match (s.option_help(v), s.established(v) && never.is_none()) {
+            (Some(h), true) => Some(whose(h)),
+            (Some(h), false) => Some(format!("{}\n\n{unseen}", whose(h))),
+            (None, true) => None,
+            (None, false) => Some(unseen),
+        }
+    }
+
+    /// The open file holds this camera's My Menu (`mymenu_pages`), so its items can be added and removed.
+    pub(super) fn web_has_mymenu(&self) -> bool {
+        let Some(mm) = self.schema.camera.my_menu.as_ref().filter(|m| !m.records.is_empty()) else { return false };
+        self.doc.as_ref().and_then(|d| d.edited.sections.first()).is_some_and(|sec| mm.records.iter().all(|&id| sec.get(id).is_some()))
+    }
+
+    /// The My Menu page as the window's (`mymenu_view`), always for the live settings (`target` names the set the page
+    /// edits, for its note only): each page's places in order, an item by the camera's name for it, with the setting
+    /// it opens (where to open it, and its value), the others it holds, whether the place was edited and what it held,
+    /// and whether it can move up or down, and whether it has the item picker (an item's place, and the place a new
+    /// item goes to: on a packed page its first empty one); every item a place can hold (`mymenu_items`), with the
+    /// tab of the setting that carries it and where it is in My Menu, and what the picker says of the items it leaves
+    /// out; then the settings of My Menu's own tab by group, as rows. An item's setting opens where Edit shows it in the
+    /// page's camera menu `menu` (`web_place`), and says so (`where_in`).
+    pub(super) fn web_mymenu(&self, target: usize, menu: Option<&str>) -> Value {
+        let name = self.schema.camera.text.my_menu_name();
+        let doc = self.doc.as_ref();
+        let packed = self.schema.camera.my_menu.as_ref().is_some_and(|m| m.packed);
+        let place = |p: usize, i: usize, x: &MyMenuPlace, first_empty: Option<usize>| {
+            let opens = x.settings.first().map(|s| {
+                let held = s.text.is_some() || doc.is_some_and(|d| d.value(0, s.slot()).is_some());
+                let at = self.web_place(s, 0, menu);
+                let mut o = json!({ "key": s.key, "name": s.name, "tab": s.tab, "group": at["open_group"].clone(), "where": self.where_in(s, 0, menu),
+                    "value": if held { self.row_value_in(0, s) } else { "not held in this file".to_string() }, "held": held });
+                if let Some(m) = o.as_object_mut() { m.extend(at); }
+                o
+            });
+            // the place's own key, which Compare's Open in Edit opens it by (the page marks it, as the window does)
+            let key = self.schema.camera.my_menu.as_ref().and_then(|mm| self.schema.settings.iter().find(|s| self.is_mymenu_place(s) && Some(&s.id) == mm.records.get(p) && s.index == u16::try_from(i).ok()))
+                .map(|s| s.key.clone());
+            json!({ "key": key, "code": x.code, "empty": x.empty, "name": x.name, "edited": x.edited, "was": x.edited.then_some(&x.was), "opens": opens,
+                "more": x.settings.iter().skip(1).map(|s| format!("{} > {} > {}", s.tab, s.group, s.name)).collect::<Vec<_>>(),
+                "up": self.mymenu_move(p, i, -1).is_some(), "down": self.mymenu_move(p, i, 1).is_some(),
+                "pick": !x.empty || !packed || first_empty == Some(i) })
+        };
+        let pages = self.mymenu_places().map(|pages| pages.iter().enumerate().map(|(p, places)| {
+            let first_empty = places.iter().position(|x| x.empty);
+            json!({
+                "name": format!("{name} {}", p + 1),
+                "held": places.iter().filter(|x| !x.empty).count(),
+                "places": places.iter().enumerate().map(|(i, x)| place(p, i, x, first_empty)).collect::<Vec<_>>(),
+            })
+        }).collect::<Vec<_>>());
+        let at = |code: i64| self.mymenu_find(code).map(|(p, i)| json!({ "page": p + 1, "item": i + 1 }));
+        let items: Vec<Value> = self.mymenu_items().into_iter().map(|x| json!({ "code": x.code, "name": x.name, "tab": x.tab, "in": at(x.code) })).collect();
+        let groups: Vec<Value> = self.mymenu_groups().into_iter().map(|(g, rows)| json!({
+            "name": g, "color": css_color(tab_color(&self.schema.camera, name)), "tab": name,
+            "rows": rows.iter().map(|r| self.web_row_in(0, menu, r)).collect::<Vec<_>>(),
+        })).collect();
+        json!({
+            "name": name, "pages": pages, "groups": groups, "editable": self.editable(),
+            "items": items, "excluded": self.mymenu_excluded_words(),
+            "lead": self.mymenu_lead(false), "memory": self.mymenu_memory_note(target),
+            "missing": self.mymenu_missing(),
+        })
+    }
+
+    /// One family (Picture Profiles, Creative Looks) as the window's table (`pp_table`): a row per parameter, a
+    /// column per profile; each cell is a row of the page (`rows`), named by its key, its links in the page's camera
+    /// menu `menu`.
+    pub(super) fn web_family(&self, target: usize, menu: Option<&str>, title: &str, pp: &[Setting]) -> Value {
+        let mut params: Vec<&str> = Vec::new();
+        for s in pp {
+            if !params.contains(&s.name.as_str()) {
+                params.push(&s.name);
+            }
+        }
+        let n = pp.iter().filter_map(|s| s.index).filter(|i| i & camset::FIELD == 0).max().map_or(0, |m| m as usize + 1);
+        // column titles from the group names, as the family says ("Picture Profile PP3" -> "PP3" with group_suffix)
+        let profiles: Vec<String> = (0..n).map(|i| pp.iter().find(|s| s.index == Some(i as u16)).map(|s| self.family_column(pp, &s.group)).unwrap_or_default()).collect();
+        let (mut rows, mut cells) = (Vec::new(), Vec::new());
+        for name in &params {
+            let line: Vec<Option<String>> = (0..n).map(|i| {
+                let linked: Vec<Setting> = pp.iter().filter(|s| s.name == *name && s.index == Some(i as u16)).cloned().collect();
+                let (id, key) = linked.first().map(|s| (s.id, s.key.clone()))?;
+                let mut row = self.web_row_in(target, menu, &linked);
+                row["cell_title"] = json!(format!("{} {name}: record 0x{id:04x}[{i}]", profiles[i]));
+                rows.push(row);
+                Some(key)
+            }).collect();
+            cells.push(line);
+        }
+        let tab = pp.first().map_or("", |s| s.tab.as_str());
+        json!({ "name": title, "family": true, "tab": tab, "color": css_color(tab_color(&self.schema.camera, tab)),
+            "note": format!("{}Values the camera never produces are not offered.", self.family_note(pp)),
+            "params": params, "profiles": profiles, "cells": cells, "rows": rows })
+    }
+}

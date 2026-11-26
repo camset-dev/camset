@@ -887,10 +887,18 @@ mod tests {
     }
 
     /// Every status the server and the answers send has its reason phrase on the status line: the statuses are the
-    /// ones web/mod.rs and this file name in `WebReply::error`, `refused` and the replies they build.
+    /// ones the web modules name in `WebReply::error`, `refused` and the replies they build.
     #[test]
     fn every_status_has_its_reason() {
-        let sources = [include_str!("mod.rs"), include_str!("server.rs")].concat();
+        let sources = [
+            include_str!("mod.rs"),
+            include_str!("dispatch.rs"),
+            include_str!("menu.rs"),
+            include_str!("compare.rs"),
+            include_str!("memories.rs"),
+            include_str!("camera_prefs.rs"),
+            include_str!("server.rs"),
+        ].concat();
         let mut sent: Vec<u16> = vec![200];
         for (i, _) in sources.match_indices("error(").chain(sources.match_indices("refused(")).chain(sources.match_indices("status: ")) {
             let at = sources[i..].find(['(', ':']).map_or(i, |k| i + k + 1);

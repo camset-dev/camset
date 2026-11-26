@@ -667,7 +667,6 @@ impl App {
             } else if let Some(b) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == self.current_write_target()) {
                 return Some(b.path);
             } else {
-                let src = self.review_src;
                 let issues = self.write_issues();
                 self.review_rev = self.revision();
                 self.pending = Some((Review::Send, issues));
@@ -678,7 +677,6 @@ impl App {
                 } else {
                     self.status = "The camera was read more than five minutes ago: it is read again, so the Write window lists what it holds now.".into();
                 }
-                let _ = src;
             }
         }
         None

@@ -456,6 +456,161 @@ impl App {
             });
     }
 
+    /// Setting breadcrumb (`tab > group`), heading, help text, and Expert mapping note.
+    fn detail_heading_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool) {
+        ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
+        // the setting's full name, where a camera menu titles its row as the camera draws it ("SteadyShot")
+        ui.heading(self.full_name(s));
+        if !s.help.is_empty() {
+            let lbl = if compact_help { RichText::new(&s.help).small() } else { RichText::new(&s.help) };
+            ui.label(lbl).on_hover_text(self.help_hover(s.help_from_file, &self.schema.help_src));
+        }
+        // the note is the mapping team's words: Expert mode only
+        if self.expert_tech_details() && !s.note.is_empty() {
+            ui.label(RichText::new(&s.note).small().color(tone::weak(ui.visuals())));
+        }
+    }
+
+    /// Foreign-model / view-only / locked notices and copy badge shared by standard and hybrid detail panels.
+    #[allow(clippy::too_many_arguments)]
+    fn detail_access_notices_ui(
+        &self,
+        ui: &mut egui::Ui,
+        linked: &[Setting],
+        editable: bool,
+        foreign: Option<&str>,
+        locked: Option<&(String, String)>,
+        space_after_locked: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        if let Some(model) = foreign {
+            ui.label(RichText::new(self.foreign_words(model)).color(tone::bad(ui.visuals())));
+        } else if !editable {
+            ui.add(egui::Label::new(RichText::new(self.view_only_why(false)).color(tone::bad(ui.visuals()))).wrap());
+        }
+        // a setting no menu of the camera writes: view only outside Expert mode, and why (`locked_why`)
+        if let Some((why, hover)) = locked {
+            ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
+            if space_after_locked {
+                ui.add_space(4.0);
+            }
+        }
+        // a value the camera keeps in more than one record: compact badge + inline switch, full note on hover / ⓘ
+        self.copy_badge_ui(ui, linked, editable, actions);
+    }
+
+    /// Greyed-out rule banners (`inactive_when` and `inactive_if`) rendered compactly or inside frames.
+    fn detail_grey_notices_ui(&self, ui: &mut egui::Ui, s: &Setting, editable: bool, framed: bool, actions: &mut Vec<Action>) {
+        if let Some((r, sec, rec, bv)) = self.inactive_when_holds(s, self.target) {
+            let draw = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
+                let msg = if framed {
+                    format!(
+                        "Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
+                        r.name, Self::describe_record(&self.schema, rec, bv), r.name
+                    )
+                } else {
+                    format!("Greyed out on the camera while {} = {}.", r.name, Self::describe_record(&self.schema, rec, bv))
+                };
+                let lbl = RichText::new(msg);
+                ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
+                if editable && !r.unlock_label.is_empty() {
+                    let btn_lbl = format!("Activate (set {} to {})", r.name, r.unlock_label);
+                    let clicked = if framed { ui.button(btn_lbl).clicked() } else { ui.small_button(btn_lbl).clicked() };
+                    if clicked {
+                        actions.push(Action::Set(sec, (rec, None), r.unlock));
+                    }
+                }
+            };
+            if framed {
+                egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| draw(ui, actions));
+                ui.add_space(8.0);
+            } else {
+                draw(ui, actions);
+            }
+        }
+        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.activate.is_some() || l.muted.is_some()) {
+            let draw = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
+                let lbl = RichText::new(&line.text);
+                ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
+                if let Some((sec, record, unlock, name, label)) = &line.activate {
+                    if editable {
+                        let btn_lbl = format!("Activate (set {name} to {label})");
+                        let clicked = if framed { ui.button(btn_lbl).clicked() } else { ui.small_button(btn_lbl).clicked() };
+                        if clicked {
+                            actions.push(Action::Set(*sec, (*record, None), *unlock));
+                        }
+                    }
+                }
+                if framed {
+                    if let Some(why) = &line.muted {
+                        ui.label(RichText::new(why).small().color(tone::weak(ui.visuals())));
+                    }
+                    if let Some(cable) = &line.cable {
+                        ui.label(RichText::new(cable).small().color(tone::weak(ui.visuals())));
+                    }
+                }
+            };
+            if framed {
+                egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| draw(ui, actions));
+                ui.add_space(8.0);
+            } else {
+                draw(ui, actions);
+            }
+        }
+    }
+
+    /// Expert record metadata, Show-in-record-map trigger, acceptance / video-system cautions, and raw value/bytes.
+    #[allow(clippy::too_many_arguments)]
+    fn detail_expert_footer_ui(
+        &self,
+        ui: &mut egui::Ui,
+        doc: &Doc,
+        linked: &[Setting],
+        cur: Option<i64>,
+        changed: bool,
+        mention_linked: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let s = &linked[0];
+        if self.expert_tech_details() {
+            let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
+            let linked_note = if mention_linked && linked.len() > 1 {
+                " · changing this updates all linked records together"
+            } else {
+                ""
+            };
+            ui.label(RichText::new(format!(
+                "{} {} ({}){linked_note}",
+                if linked.len() > 1 { "Records" } else { "Record" },
+                ids.join(", "),
+                s.area,
+            )).small().color(tone::weak(ui.visuals())));
+        }
+        if self.expert_record_pages() && ui.small_button("Show in record map").on_hover_text("The record and its neighbours in file order").clicked() {
+            actions.push(Action::ShowInMap(s.id));
+        }
+        if let Some(v) = cur {
+            if let Some(reason) = s.acceptance(v) {
+                if changed {
+                    ui.label(RichText::new(format!("⚠ {reason}")).small().color(tone::caution(ui.visuals())));
+                }
+            }
+            if let Some(why) = self.other_system_words(s, v, self.target) {
+                ui.add(egui::Label::new(RichText::new(format!("⚠ {why}")).small().color(tone::caution(ui.visuals()))).wrap());
+            }
+        }
+        if self.show_raw {
+            if s.text.is_some() {
+                let bytes = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id))
+                    .map(|r| r.value.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "))
+                    .unwrap_or_default();
+                ui.label(RichText::new(format!("raw bytes: {bytes}")).small().monospace().color(tone::weak(ui.visuals())));
+            } else {
+                ui.label(RichText::new(format!("raw value: {}", cur.map(|v| v.to_string()).unwrap_or_default())).small().monospace().color(tone::weak(ui.visuals())));
+            }
+        }
+    }
+
     /// Right-pane hybrid inspector for drillable family rows (`Picture Profile`, `Creative Look`, ...):
     /// top scroll region holds the compact active-value pill grid + status notices; bottom region holds
     /// a sticky `Parameters: [option] [Expand ⤢] [Compare all]` bar above an independently scrollable inline
@@ -508,14 +663,7 @@ impl App {
                     .id_salt(("detail_top", s.key.as_str()))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-                        ui.heading(self.full_name(s));
-                        if !s.help.is_empty() {
-                            ui.label(RichText::new(&s.help).small()).on_hover_text(self.help_hover(s.help_from_file, &self.schema.help_src));
-                        }
-                        if self.expert_tech_details() && !s.note.is_empty() {
-                            ui.label(RichText::new(&s.note).small().color(tone::weak(ui.visuals())));
-                        }
+                        self.detail_heading_ui(ui, tab, group, s, true);
                         ui.horizontal_wrapped(|ui| {
                             if !s.modes.is_empty() {
                                 ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());
@@ -527,32 +675,8 @@ impl App {
                                 ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(self.memories_hover());
                             }
                         });
-                        if let Some(model) = &foreign {
-                            ui.label(RichText::new(self.foreign_words(model)).color(tone::bad(ui.visuals())));
-                        } else if !editable {
-                            ui.add(egui::Label::new(RichText::new(self.view_only_why(false)).color(tone::bad(ui.visuals()))).wrap());
-                        }
-                        if let Some((why, hover)) = &locked {
-                            ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
-                        }
-                        self.copy_badge_ui(ui, linked, editable, actions);
-                        if let Some((r, sec, rec, bv)) = self.inactive_when_holds(s, self.target) {
-                            ui.label(RichText::new(format!(
-                                "Greyed out on the camera while {} = {}.",
-                                r.name, Self::describe_record(&self.schema, rec, bv)
-                            )).small().color(tone::note(ui.visuals())));
-                            if editable && !r.unlock_label.is_empty() && ui.small_button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
-                                actions.push(Action::Set(sec, (rec, None), r.unlock));
-                            }
-                        }
-                        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.activate.is_some() || l.muted.is_some()) {
-                            ui.label(RichText::new(&line.text).small().color(tone::note(ui.visuals())));
-                            if let Some((sec, record, unlock, name, label)) = &line.activate {
-                                if editable && ui.small_button(format!("Activate (set {name} to {label})")).clicked() {
-                                    actions.push(Action::Set(*sec, (*record, None), *unlock));
-                                }
-                            }
-                        }
+                        self.detail_access_notices_ui(ui, linked, editable, foreign.as_deref(), locked.as_ref(), false, actions);
+                        self.detail_grey_notices_ui(ui, s, editable, false, actions);
                         self.not_offered_ui(ui, s);
                         self.unnamed_line(ui, s, cur);
                         ui.add_space(4.0);
@@ -687,24 +811,10 @@ impl App {
                         } else {
                             self.inline_param_lines(ui, doc, &s.key, &inspected_opt, &sub_rows, &sub_lines, editable, actions);
                         }
-                        if self.expert_tech_details() || self.expert_record_pages() || self.show_raw {
+                        if self.expert_tech_details() || self.expert_record_pages() || self.show_raw || cur.is_some_and(|v| (changed && s.acceptance(v).is_some()) || self.other_system_words(s, v, self.target).is_some()) {
                             ui.add_space(8.0);
                             ui.separator();
-                            let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
-                            if self.expert_tech_details() {
-                                ui.label(RichText::new(format!(
-                                    "{} {} ({})",
-                                    if linked.len() > 1 { "Records" } else { "Record" },
-                                    ids.join(", "),
-                                    s.area
-                                )).small().color(tone::weak(ui.visuals())));
-                            }
-                            if self.expert_record_pages() && ui.small_button("Show in record map").on_hover_text("The record and its neighbours in file order").clicked() {
-                                actions.push(Action::ShowInMap(s.id));
-                            }
-                            if self.show_raw {
-                                ui.label(RichText::new(format!("raw value: {}", cur.map(|v| v.to_string()).unwrap_or_default())).small().monospace().color(tone::weak(ui.visuals())));
-                            }
+                            self.detail_expert_footer_ui(ui, doc, linked, cur, changed, false, actions);
                         }
                     });
             });
@@ -721,7 +831,6 @@ impl App {
     ) {
         let p = &row[0];
         let edited = row.iter().any(|l| self.changed(l));
-        let cur_val = doc.value(self.target, p.slot());
         let orig_val = doc.original_value(self.target, p.slot());
         let mut lbl = RichText::new(self.setting_title(p));
         if edited {
@@ -748,7 +857,6 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             self.compact_editor_width(ui, self.target, p, editable, 120.0, actions);
-            let _ = cur_val;
             if edited {
                 ui.add_enabled_ui(editable, |ui| {
                     if ui.small_button("↺")
@@ -859,16 +967,7 @@ impl App {
     /// setting; the first one drives the display and the others follow it.
     pub(crate) fn detail_panel(&self, ui: &mut egui::Ui, tab: &str, group: &str, linked: &[Setting], editable: bool, actions: &mut Vec<Action>) {
         let s = &linked[0];
-        ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-        // the setting's full name, where a camera menu titles its row as the camera draws it ("SteadyShot")
-        ui.heading(self.full_name(s));
-        if !s.help.is_empty() {
-            ui.label(RichText::new(&s.help)).on_hover_text(self.help_hover(s.help_from_file, &self.schema.help_src));
-        }
-        // the note is the mapping team's words: Expert mode only
-        if self.expert_tech_details() && !s.note.is_empty() {
-            ui.label(RichText::new(&s.note).small().color(tone::weak(ui.visuals())));
-        }
+        self.detail_heading_ui(ui, tab, group, s, false);
         ui.horizontal_wrapped(|ui| {
             if !s.modes.is_empty() {
                 ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());
@@ -926,52 +1025,10 @@ impl App {
         let changed = cur != orig;
         ui.add_space(8.0);
 
-        // greyed out on the camera? (the value is kept and used once the blocker changes)
-        if let Some((r, sec, rec, bv)) = self.inactive_when_holds(s, self.target) {
-            egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| {
-                ui.label(format!(
-                    "Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
-                    r.name, Self::describe_record(&self.schema, rec, bv), r.name
-                ));
-                if editable && !r.unlock_label.is_empty() && ui.button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
-                    actions.push(Action::Set(sec, (rec, None), r.unlock));
-                }
-            });
-            ui.add_space(8.0);
-        }
-        // greyed out on the camera in some modes only, or with a device on the HDMI socket (`inactive_if`): when, and Activate
-        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.activate.is_some() || l.muted.is_some()) {
-            egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| {
-                ui.label(&line.text);
-                if let Some((sec, record, unlock, name, label)) = &line.activate {
-                    if editable && ui.button(format!("Activate (set {name} to {label})")).clicked() {
-                        actions.push(Action::Set(*sec, (*record, None), *unlock));
-                    }
-                }
-                // its modes none of this menu's: no Activate, and why
-                if let Some(why) = &line.muted {
-                    ui.label(RichText::new(why).small().color(tone::weak(ui.visuals())));
-                }
-                if let Some(cable) = &line.cable {
-                    ui.label(RichText::new(cable).small().color(tone::weak(ui.visuals())));
-                }
-            });
-            ui.add_space(8.0);
-        }
+        self.detail_grey_notices_ui(ui, s, editable, true, actions);
         let foreign = self.foreign_model(&doc.edited);
-        if let Some(model) = &foreign {
-            ui.label(RichText::new(self.foreign_words(model)).color(tone::bad(ui.visuals())));
-        } else if !editable {
-            ui.add(egui::Label::new(RichText::new(self.view_only_why(false)).color(tone::bad(ui.visuals()))).wrap());
-        }
-        // a setting no menu of the camera writes: view only outside Expert mode, and why (`locked_why`)
         let locked = linked.iter().find_map(|l| self.locked_why(l, self.target));
-        if let Some((why, hover)) = &locked {
-            ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
-            ui.add_space(4.0);
-        }
-        // a value the camera keeps in more than one record: compact badge + inline switch, full note on hover / ⓘ
-        self.copy_badge_ui(ui, linked, editable, actions);
+        self.detail_access_notices_ui(ui, linked, editable, foreign.as_deref(), locked.as_ref(), true, actions);
         self.unnamed_line(ui, s, cur);
 
         if let Some(rule) = &s.text {
@@ -1079,40 +1136,7 @@ impl App {
         }
 
         ui.add_space(12.0);
-        if self.expert_tech_details() {
-            let ids: Vec<String> = linked.iter().map(|l| format!("0x{:04x}", l.id)).collect();
-            ui.label(RichText::new(format!(
-                "{} {} ({}){}",
-                if linked.len() > 1 { "Records" } else { "Record" },
-                ids.join(", "),
-                s.area,
-                if linked.len() > 1 { " · changing this updates all linked records together" } else { "" },
-            )).small().color(tone::weak(ui.visuals())));
-        }
-        if self.expert_record_pages() && ui.small_button("Show in record map").on_hover_text("The record and its neighbours in file order").clicked() {
-            actions.push(Action::ShowInMap(s.id));
-        }
-        if let Some(v) = cur {
-            if let Some(reason) = s.acceptance(v) {
-                if changed {
-                    ui.label(RichText::new(format!("⚠ {reason}")).small().color(tone::caution(ui.visuals())));
-                }
-            }
-            // a value of another video system than the file's, edited or not: the Write window lists it too
-            if let Some(why) = self.other_system_words(s, v, self.target) {
-                ui.add(egui::Label::new(RichText::new(format!("⚠ {why}")).small().color(tone::caution(ui.visuals()))).wrap());
-            }
-        }
-        if self.show_raw {
-            if s.text.is_some() {
-                let bytes = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id))
-                    .map(|r| r.value.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "))
-                    .unwrap_or_default();
-                ui.label(RichText::new(format!("raw bytes: {bytes}")).small().monospace().color(tone::weak(ui.visuals())));
-            } else {
-                ui.label(RichText::new(format!("raw value: {}", cur.map(|v| v.to_string()).unwrap_or_default())).small().monospace().color(tone::weak(ui.visuals())));
-            }
-        }
+        self.detail_expert_footer_ui(ui, doc, linked, cur, changed, true, actions);
     }
 
     /// A setting's named values as the detail panel lists them, like the camera's picker: each option with how it was

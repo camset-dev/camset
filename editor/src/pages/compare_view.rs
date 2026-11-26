@@ -446,6 +446,262 @@ impl App {
         }
     }
 
+    /// Advance `diff_cursor` and `scroll_to_row` by `diff_step` over `diff_rows`, clearing out-of-range cursors.
+    fn step_diff_cursor(&mut self, shown_len: usize, diff_rows: &[usize]) {
+        if self.diff_step != 0 && !diff_rows.is_empty() {
+            let pos = match (self.diff_cursor, self.diff_step) {
+                (Some(c), 1) => diff_rows.iter().position(|i| *i > c).unwrap_or(0),
+                (Some(c), _) => diff_rows.iter().rposition(|i| *i < c).unwrap_or(diff_rows.len() - 1),
+                (None, 1) => 0,
+                (None, _) => diff_rows.len() - 1,
+            };
+            self.diff_cursor = Some(diff_rows[pos]);
+            self.scroll_to_row = self.diff_cursor;
+        }
+        self.diff_step = 0;
+        if self.diff_cursor.is_some_and(|c| c >= shown_len) {
+            self.diff_cursor = None;
+        }
+    }
+
+    /// Previous/Next difference navigation buttons shared between matrix views.
+    fn diff_nav_buttons_ui(&mut self, ui: &mut egui::Ui, diff_rows: &[usize]) {
+        ui.separator();
+        let at = self.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
+        if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() {
+            self.diff_step = -1;
+        }
+        if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text("Next difference (F3 or Alt+Down)").clicked() {
+            self.diff_step = 1;
+        }
+        ui.label(match at {
+            Some(k) => format!("difference {} of {}", k + 1, diff_rows.len()),
+            None => format!("{} differences", diff_rows.len()),
+        });
+    }
+
+    /// Unfold the tab and group holding `scroll_to_row`, if any.
+    fn unfold_scroll_target(&mut self, tab: &str, group: &str) {
+        self.matrix_closed.remove(&(tab.to_string(), String::new()));
+        self.matrix_closed.remove(&(tab.to_string(), group.to_string()));
+    }
+
+    /// Accumulate shown and differing row counts per tab and per (tab, group) heading.
+    fn build_matrix_tally<'a>(
+        items: impl IntoIterator<Item = (&'a str, &'a str, bool)>,
+    ) -> std::collections::HashMap<(String, String), (usize, usize)> {
+        let mut tally: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
+        for (tab, group, differs) in items {
+            let d = usize::from(differs);
+            for k in [(tab.to_string(), String::new()), (tab.to_string(), group.to_string())] {
+                let e = tally.entry(k).or_default();
+                e.0 += 1;
+                e.1 += d;
+            }
+        }
+        tally
+    }
+
+    /// Copy-all menu for Shooting Modes matrix view.
+    #[allow(clippy::too_many_arguments)]
+    fn live_modes_copy_all_menu_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        src: Src,
+        slot: Option<usize>,
+        mode_cols: &[String],
+        set_options: &[(Option<usize>, String)],
+        shown_rows: &[&Row],
+        is_filtered: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        ui.menu_button("Copy all ▾", |ui| {
+            ui.set_min_width(240.0);
+            let set_lbl = set_options.iter().find(|(o, _)| *o == slot).map(|(_, l)| l.as_str()).unwrap_or("Live");
+            ui.label(RichText::new(format!("Shooting modes · {set_lbl}")).small().strong().color(tone::weak(ui.visuals())));
+            for from_m in mode_cols {
+                for to_m in mode_cols {
+                    if from_m == to_m {
+                        continue;
+                    }
+                    let lbl = if is_filtered {
+                        format!("Copy shown rows ({}): {from_m} → {to_m}", shown_rows.len())
+                    } else {
+                        format!("Copy all settings ({}): {from_m} → {to_m}", shown_rows.len())
+                    };
+                    if ui.button(lbl).clicked() {
+                        self.copying_over(shown_rows.iter().copied());
+                        let mut n = 0;
+                        for r in shown_rows {
+                            let acts = self.copy_live_mode_row(src, &r.2, from_m, to_m, slot);
+                            if !acts.is_empty() { n += 1; }
+                            actions.extend(acts);
+                        }
+                        self.status = format!("{n} setting(s) copied from {from_m} into {to_m}");
+                        ui.close_menu();
+                    }
+                    if is_filtered && ui.button(format!("Copy ALL settings: {from_m} → {to_m}")).clicked() {
+                        let all_rows = self.live_mode_union_rows(&BarKey::All, "", mode_cols, slot);
+                        self.copying_over(all_rows.iter());
+                        let mut n = 0;
+                        for r in &all_rows {
+                            let acts = self.copy_live_mode_row(src, &r.2, from_m, to_m, slot);
+                            if !acts.is_empty() { n += 1; }
+                            actions.extend(acts);
+                        }
+                        self.status = format!("{n} setting(s) copied from {from_m} into {to_m}");
+                        ui.close_menu();
+                    }
+                }
+            }
+        }).response.on_hover_text("Copy shown differences or entire mode settings between visible shooting modes");
+    }
+
+    /// Three-way summary counts, class filter, and merge/conflict buttons.
+    fn three_way_bar_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        rows: &[Row],
+        tc: (Col, Col, Col),
+        editable_a: bool,
+        editable_b: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let (tb, ta, tbb) = tc;
+        let classes: Vec<Three> = rows.iter().map(|r| self.three_way(tc, &r.2[0])).collect();
+        let count = |k: Three| classes.iter().filter(|c| **c == k).count();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Three-way:").strong().color(Src::Base.tone(ui.visuals())));
+            ui.label(format!("{} changed in A, {} in B, {} the same change, {} conflicts", count(Three::AOnly), count(Three::BOnly), count(Three::Both), count(Three::Conflict)))
+                .on_hover_text(format!("{} against {} and {}", self.col_name(tb), self.col_name(ta), self.col_name(tbb)));
+            let r = egui::ComboBox::from_id_salt("three_filter").selected_text(self.three_filter.label()).show_ui(ui, |ui| {
+                for f in [ThreeFilter::All, ThreeFilter::AOnly, ThreeFilter::BOnly, ThreeFilter::Both, ThreeFilter::Conflicts] {
+                    if ui.selectable_value(&mut self.three_filter, f, f.label()).changed() { self.diff_cursor = None; self.cmp_kept = None; }
+                }
+            });
+            named(r.response, "Rows shown in the three-way compare");
+            if editable_a || editable_b {
+                let merge_b_to_a = count(Three::BOnly);
+                let merge_a_to_b = count(Three::AOnly);
+                let conflicts = count(Three::Conflict);
+                if editable_a && ui.add_enabled(merge_b_to_a > 0, egui::Button::new(format!("Merge B into A ({merge_b_to_a})"))).on_hover_text("Take every change B made where A kept the base value. Conflicts are left alone.").clicked() {
+                    actions.extend(self.merge_rows_into(rows, tc, Three::BOnly, tbb, ta).0);
+                    self.status = format!("{merge_b_to_a} of B's changes merged into A; save file A to keep them");
+                }
+                if editable_b && ui.add_enabled(merge_a_to_b > 0, egui::Button::new(format!("Merge A into B ({merge_a_to_b})"))).on_hover_text("Take every change A made where B kept the base value. Conflicts are left alone.").clicked() {
+                    actions.extend(self.merge_rows_into(rows, tc, Three::AOnly, ta, tbb).0);
+                    self.status = format!("{merge_a_to_b} of A's changes merged into B; save file B to keep them");
+                }
+                if editable_a && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take B")).on_hover_text("Where A and B changed a setting differently, use B's value in A").clicked() {
+                    actions.extend(self.merge_rows_into(rows, tc, Three::Conflict, tbb, ta).0);
+                    self.status = format!("{conflicts} conflicts resolved in A with B's values");
+                }
+                if editable_b && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts → B: take A")).on_hover_text("Where A and B changed a setting differently, use A's value in B").clicked() {
+                    actions.extend(self.merge_rows_into(rows, tc, Three::Conflict, ta, tbb).0);
+                    self.status = format!("{conflicts} conflicts resolved in B with A's values");
+                }
+                if editable_a && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take Base")).on_hover_text("Where A and B changed a setting differently, reset A to the base value").clicked() {
+                    actions.extend(self.merge_rows_into(rows, tc, Three::Conflict, tb, ta).0);
+                    self.status = format!("{conflicts} conflicts in A reset to the base values");
+                }
+                if editable_b && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts → B: take Base")).on_hover_text("Where A and B changed a setting differently, reset B to the base value").clicked() {
+                    actions.extend(self.merge_rows_into(rows, tc, Three::Conflict, tb, tbb).0);
+                    self.status = format!("{conflicts} conflicts in B reset to the base values");
+                }
+            }
+        });
+    }
+
+    /// Copy-all menu for standard column matrix view (columns and dial memories).
+    #[allow(clippy::too_many_arguments)]
+    fn copy_all_menu_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        cols: &[Col],
+        editable_cols: &[bool],
+        shown: &[&Row],
+        dial_sets: &[usize],
+        is_filtered: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        ui.menu_button("Copy all ▾", |ui| {
+            ui.set_min_width(240.0);
+            let mut any_col = false;
+            for from in cols {
+                for (ti, to) in cols.iter().enumerate() {
+                    if !editable_cols[ti] || from == to {
+                        continue;
+                    }
+                    if !any_col {
+                        ui.label(RichText::new("Compare columns").small().strong().color(tone::weak(ui.visuals())));
+                        any_col = true;
+                    }
+                    let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
+                    let lbl = if is_filtered {
+                        format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len())
+                    } else {
+                        format!("Copy all settings ({}): {fnm} → {tnm}", shown.len())
+                    };
+                    if ui.button(lbl).clicked() {
+                        self.copying_over(shown.iter().copied());
+                        let mut copied_n = 0;
+                        for (_, _, linked) in shown {
+                            let r = self.copy_row(linked, *from, *to);
+                            if !r.is_empty() { copied_n += 1; }
+                            actions.extend(r);
+                        }
+                        self.pin_families_for((from.src == to.src).then_some(from.section), *to, actions);
+                        self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                        ui.close_menu();
+                    }
+                    if is_filtered && ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).clicked() {
+                        let all_rows = self.compare_rows_in(self.compare_menu().as_deref(), &BarKey::All, "", cols);
+                        self.copying_over(all_rows.iter());
+                        let mut copied_n = 0;
+                        for (_, _, linked) in all_rows.iter() {
+                            let r = self.copy_row(linked, *from, *to);
+                            if !r.is_empty() { copied_n += 1; }
+                            actions.extend(r);
+                        }
+                        self.pin_families_for((from.src == to.src).then_some(from.section), *to, actions);
+                        self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                        ui.close_menu();
+                    }
+                }
+            }
+            if !dial_sets.is_empty() {
+                if any_col {
+                    ui.separator();
+                }
+                let heading = if self.letters_in_use() { "Dial Memories (File A)" } else { "Dial Memories" };
+                ui.label(RichText::new(heading).small().strong().color(tone::weak(ui.visuals())));
+                let every = self.whole_set_note(!self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.compare_menu().is_some());
+                for &section in dial_sets {
+                    let m = Col::a(section);
+                    let live = Col::a(0);
+                    let (label, hover, said) = self.recall_words(section, &every, "");
+                    if ui.button(label).on_hover_text(hover).clicked() {
+                        for (_, _, linked) in self.memory_rows() {
+                            actions.extend(self.copy_row(&linked, m, live));
+                        }
+                        self.pin_families(Some(section), 0, actions);
+                        self.status = said;
+                        ui.close_menu();
+                    }
+                    let (label, hover, said) = self.register_words(section, &every, "");
+                    if ui.button(label).on_hover_text(hover).clicked() {
+                        for (_, _, linked) in self.memory_rows() {
+                            actions.extend(self.copy_row(&linked, live, m));
+                        }
+                        self.pin_families(Some(0), section, actions);
+                        self.status = said;
+                        ui.close_menu();
+                    }
+                }
+            }
+        }).response.on_hover_text("Copy shown rows, entire columns, or recall/register a Dial Memory");
+    }
+
     fn live_modes_matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
         let src = self.effective_live_mode_src();
@@ -530,20 +786,7 @@ impl App {
             }
         }
         let diff_rows: Vec<usize> = shown.iter().enumerate().filter(|(_, e)| e.differs).map(|(i, _)| i).collect();
-        if self.diff_step != 0 && !diff_rows.is_empty() {
-            let pos = match (self.diff_cursor, self.diff_step) {
-                (Some(c), 1) => diff_rows.iter().position(|i| *i > c).unwrap_or(0),
-                (Some(c), _) => diff_rows.iter().rposition(|i| *i < c).unwrap_or(diff_rows.len() - 1),
-                (None, 1) => 0,
-                (None, _) => diff_rows.len() - 1,
-            };
-            self.diff_cursor = Some(diff_rows[pos]);
-            self.scroll_to_row = self.diff_cursor;
-        }
-        self.diff_step = 0;
-        if self.diff_cursor.is_some_and(|c| c >= shown.len()) {
-            self.diff_cursor = None;
-        }
+        self.step_diff_cursor(shown.len(), &diff_rows);
 
         let is_filtered = self.matrix_only_diff || !self.search.trim().is_empty() || self.compare_key() != BarKey::All;
         ui.horizontal_wrapped(|ui| {
@@ -563,73 +806,21 @@ impl App {
                 self.fold_all(false);
             }
             if editable {
-                ui.menu_button("Copy all ▾", |ui| {
-                    ui.set_min_width(240.0);
-                    let set_lbl = set_options.iter().find(|(o, _)| *o == slot).map(|(_, l)| l.as_str()).unwrap_or("Live");
-                    ui.label(RichText::new(format!("Shooting modes · {set_lbl}")).small().strong().color(tone::weak(ui.visuals())));
-                    for from_m in &mode_cols {
-                        for to_m in &mode_cols {
-                            if from_m == to_m {
-                                continue;
-                            }
-                            let lbl = if is_filtered {
-                                format!("Copy shown rows ({}): {from_m} → {to_m}", shown_rows.len())
-                            } else {
-                                format!("Copy all settings ({}): {from_m} → {to_m}", shown_rows.len())
-                            };
-                            if ui.button(lbl).clicked() {
-                                self.copying_over(shown_rows.iter().copied());
-                                let mut n = 0;
-                                for r in &shown_rows {
-                                    let acts = self.copy_live_mode_row(src, &r.2, from_m, to_m, slot);
-                                    if !acts.is_empty() { n += 1; }
-                                    actions.extend(acts);
-                                }
-                                self.status = format!("{n} setting(s) copied from {from_m} into {to_m}");
-                                ui.close_menu();
-                            }
-                            if is_filtered && ui.button(format!("Copy ALL settings: {from_m} → {to_m}")).clicked() {
-                                let all_rows = self.live_mode_union_rows(&BarKey::All, "", &mode_cols, slot);
-                                self.copying_over(all_rows.iter());
-                                let mut n = 0;
-                                for r in &all_rows {
-                                    let acts = self.copy_live_mode_row(src, &r.2, from_m, to_m, slot);
-                                    if !acts.is_empty() { n += 1; }
-                                    actions.extend(acts);
-                                }
-                                self.status = format!("{n} setting(s) copied from {from_m} into {to_m}");
-                                ui.close_menu();
-                            }
-                        }
-                    }
-                }).response.on_hover_text("Copy shown differences or entire mode settings between visible shooting modes");
+                self.live_modes_copy_all_menu_ui(ui, src, slot, &mode_cols, &set_options, &shown_rows, is_filtered, &mut actions);
             }
-            ui.separator();
-            let at = self.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
-            if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() { self.diff_step = -1; }
-            if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text("Next difference (F3 or Alt+Down)").clicked() { self.diff_step = 1; }
-            ui.label(match at {
-                Some(k) => format!("difference {} of {}", k + 1, diff_rows.len()),
-                None => format!("{} differences", diff_rows.len()),
-            });
+            self.diff_nav_buttons_ui(ui, &diff_rows);
         });
+        if self.diff_step != 0 {
+            ui.ctx().request_repaint();
+        }
 
         let cursor_color = ui.visuals().strong_text_color();
-        if let Some(ev) = self.scroll_to_row.and_then(|i| shown.get(i)) {
-            self.matrix_closed.remove(&(ev.tab.clone(), String::new()));
-            self.matrix_closed.remove(&(ev.tab.clone(), ev.group.clone()));
+        if let Some((t, g)) = self.scroll_to_row.and_then(|i| shown.get(i)).map(|ev| (ev.tab.clone(), ev.group.clone())) {
+            self.unfold_scroll_target(&t, &g);
         }
         let scroll_to = self.scroll_to_row.take();
         let cursor = self.diff_cursor;
-        let mut tally: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
-        for ev in &shown {
-            let d = usize::from(ev.differs);
-            for k in [(ev.tab.clone(), String::new()), (ev.tab.clone(), ev.group.clone())] {
-                let e = tally.entry(k).or_default();
-                e.0 += 1;
-                e.1 += d;
-            }
-        }
+        let tally = Self::build_matrix_tally(shown.iter().map(|ev| (ev.tab.as_str(), ev.group.as_str(), ev.differs)));
         let marks: Vec<RowMark> = shown.iter().map(|e| e.mark).collect();
         let mut visible: Option<(usize, usize)> = None;
         let clip = ui.clip_rect();
@@ -993,64 +1184,11 @@ impl App {
         }
         // three-way summary, filter and merge buttons
         if let Some(tc) = three {
-            let (tb, ta, tbb) = tc;
-            let classes: Vec<Three> = rows.iter().map(|r| self.three_way(tc, &r.2[0])).collect();
-            let count = |k: Three| classes.iter().filter(|c| **c == k).count();
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Three-way:").strong().color(Src::Base.tone(ui.visuals())));
-                ui.label(format!("{} changed in A, {} in B, {} the same change, {} conflicts", count(Three::AOnly), count(Three::BOnly), count(Three::Both), count(Three::Conflict)))
-                    .on_hover_text(format!("{} against {} and {}", self.col_name(tb), self.col_name(ta), self.col_name(tbb)));
-                let r = egui::ComboBox::from_id_salt("three_filter").selected_text(self.three_filter.label()).show_ui(ui, |ui| {
-                    for f in [ThreeFilter::All, ThreeFilter::AOnly, ThreeFilter::BOnly, ThreeFilter::Both, ThreeFilter::Conflicts] {
-                        if ui.selectable_value(&mut self.three_filter, f, f.label()).changed() { self.diff_cursor = None; self.cmp_kept = None; }
-                    }
-                });
-                named(r.response, "Rows shown in the three-way compare");
-                if editable_a || editable_b {
-                    let merge_b_to_a = count(Three::BOnly);
-                    let merge_a_to_b = count(Three::AOnly);
-                    let conflicts = count(Three::Conflict);
-                    if editable_a && ui.add_enabled(merge_b_to_a > 0, egui::Button::new(format!("Merge B into A ({merge_b_to_a})"))).on_hover_text("Take every change B made where A kept the base value. Conflicts are left alone.").clicked() {
-                        actions.extend(self.merge_rows_into(&rows, tc, Three::BOnly, tbb, ta).0);
-                        self.status = format!("{merge_b_to_a} of B's changes merged into A; save file A to keep them");
-                    }
-                    if editable_b && ui.add_enabled(merge_a_to_b > 0, egui::Button::new(format!("Merge A into B ({merge_a_to_b})"))).on_hover_text("Take every change A made where B kept the base value. Conflicts are left alone.").clicked() {
-                        actions.extend(self.merge_rows_into(&rows, tc, Three::AOnly, ta, tbb).0);
-                        self.status = format!("{merge_a_to_b} of A's changes merged into B; save file B to keep them");
-                    }
-                    if editable_a && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take B")).on_hover_text("Where A and B changed a setting differently, use B's value in A").clicked() {
-                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, tbb, ta).0);
-                        self.status = format!("{conflicts} conflicts resolved in A with B's values");
-                    }
-                    if editable_b && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts → B: take A")).on_hover_text("Where A and B changed a setting differently, use A's value in B").clicked() {
-                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, ta, tbb).0);
-                        self.status = format!("{conflicts} conflicts resolved in B with A's values");
-                    }
-                    if editable_a && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts: take Base")).on_hover_text("Where A and B changed a setting differently, reset A to the base value").clicked() {
-                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, tb, ta).0);
-                        self.status = format!("{conflicts} conflicts in A reset to the base values");
-                    }
-                    if editable_b && ui.add_enabled(conflicts > 0, egui::Button::new("Conflicts → B: take Base")).on_hover_text("Where A and B changed a setting differently, reset B to the base value").clicked() {
-                        actions.extend(self.merge_rows_into(&rows, tc, Three::Conflict, tb, tbb).0);
-                        self.status = format!("{conflicts} conflicts in B reset to the base values");
-                    }
-                }
-            });
+            self.three_way_bar_ui(ui, &rows, tc, editable_a, editable_b, &mut actions);
         }
         // difference cursor: Next / Previous over the rows shown that differ from the baseline
         let diff_rows: Vec<usize> = shown_info.iter().enumerate().filter(|(_, x)| x.differs).map(|(i, _)| i).collect();
-        if self.diff_step != 0 && !diff_rows.is_empty() {
-            let pos = match (self.diff_cursor, self.diff_step) {
-                (Some(c), 1) => diff_rows.iter().position(|i| *i > c).unwrap_or(0),
-                (Some(c), _) => diff_rows.iter().rposition(|i| *i < c).unwrap_or(diff_rows.len() - 1),
-                (None, 1) => 0,
-                (None, _) => diff_rows.len() - 1,
-            };
-            self.diff_cursor = Some(diff_rows[pos]);
-            self.scroll_to_row = self.diff_cursor;
-        }
-        self.diff_step = 0;
-        if self.diff_cursor.is_some_and(|c| c >= shown.len()) { self.diff_cursor = None; }
+        self.step_diff_cursor(shown.len(), &diff_rows);
         let editable_cols: Vec<bool> = cols.iter().map(|c| c.editable() && self.editable_src(c.src)).collect();
         let is_filtered = self.matrix_only_diff || !self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.three_filter != ThreeFilter::All;
         let dial_sets = if editable_a { self.dial_sets() } else { Vec::new() };
@@ -1069,110 +1207,19 @@ impl App {
             }
             if ui.button("Expand all").on_hover_text(format!("Open every tab and group ({})", keys(&KEY_EXPAND_ALL))).clicked() { self.fold_all(false); }
             if has_copy_all {
-                ui.menu_button("Copy all ▾", |ui| {
-                    ui.set_min_width(240.0);
-                    let mut any_col = false;
-                    for from in &cols {
-                        for (ti, to) in cols.iter().enumerate() {
-                            if !editable_cols[ti] || from == to {
-                                continue;
-                            }
-                            if !any_col {
-                                ui.label(RichText::new("Compare columns").small().strong().color(tone::weak(ui.visuals())));
-                                any_col = true;
-                            }
-                            let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                            let lbl = if is_filtered {
-                                format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len())
-                            } else {
-                                format!("Copy all settings ({}): {fnm} → {tnm}", shown.len())
-                            };
-                            if ui.button(lbl).clicked() {
-                                self.copying_over(shown.iter().copied());
-                                let mut copied_n = 0;
-                                for (_, _, linked) in &shown {
-                                    let r = self.copy_row(linked, *from, *to);
-                                    if !r.is_empty() { copied_n += 1; }
-                                    actions.extend(r);
-                                }
-                                self.pin_families_for((from.src == to.src).then_some(from.section), *to, &mut actions);
-                                self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
-                                ui.close_menu();
-                            }
-                            if is_filtered && ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).clicked() {
-                                let all_rows = self.compare_rows_in(self.compare_menu().as_deref(), &BarKey::All, "", &cols);
-                                self.copying_over(all_rows.iter());
-                                let mut copied_n = 0;
-                                for (_, _, linked) in all_rows.iter() {
-                                    let r = self.copy_row(linked, *from, *to);
-                                    if !r.is_empty() { copied_n += 1; }
-                                    actions.extend(r);
-                                }
-                                self.pin_families_for((from.src == to.src).then_some(from.section), *to, &mut actions);
-                                self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
-                                ui.close_menu();
-                            }
-                        }
-                    }
-                    if !dial_sets.is_empty() {
-                        if any_col {
-                            ui.separator();
-                        }
-                        let heading = if self.letters_in_use() { "Dial Memories (File A)" } else { "Dial Memories" };
-                        ui.label(RichText::new(heading).small().strong().color(tone::weak(ui.visuals())));
-                        let every = self.whole_set_note(!self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.compare_menu().is_some());
-                        for &section in &dial_sets {
-                            let m = Col::a(section);
-                            let live = Col::a(0);
-                            let (label, hover, said) = self.recall_words(section, &every, "");
-                            if ui.button(label).on_hover_text(hover).clicked() {
-                                for (_, _, linked) in self.memory_rows() {
-                                    actions.extend(self.copy_row(&linked, m, live));
-                                }
-                                self.pin_families(Some(section), 0, &mut actions);
-                                self.status = said;
-                                ui.close_menu();
-                            }
-                            let (label, hover, said) = self.register_words(section, &every, "");
-                            if ui.button(label).on_hover_text(hover).clicked() {
-                                for (_, _, linked) in self.memory_rows() {
-                                    actions.extend(self.copy_row(&linked, live, m));
-                                }
-                                self.pin_families(Some(0), section, &mut actions);
-                                self.status = said;
-                                ui.close_menu();
-                            }
-                        }
-                    }
-                }).response.on_hover_text("Copy shown rows, entire columns, or recall/register a Dial Memory");
+                self.copy_all_menu_ui(ui, &cols, &editable_cols, &shown, &dial_sets, is_filtered, &mut actions);
             }
-            ui.separator();
-            let at = self.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
-            if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() { self.diff_step = -1; }
-            if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text("Next difference (F3 or Alt+Down)").clicked() { self.diff_step = 1; }
-            ui.label(match at {
-                Some(k) => format!("difference {} of {}", k + 1, diff_rows.len()),
-                None => format!("{} differences", diff_rows.len()),
-            });
+            self.diff_nav_buttons_ui(ui, &diff_rows);
         });
         if self.diff_step != 0 { ui.ctx().request_repaint(); }
         let cursor_color = ui.visuals().strong_text_color();
-        if let Some((t, g, _)) = self.scroll_to_row.and_then(|i| shown.get(i).copied()) {
-            self.matrix_closed.remove(&(t.clone(), String::new()));
-            self.matrix_closed.remove(&(t.clone(), g.clone()));
+        if let Some((t, g)) = self.scroll_to_row.and_then(|i| shown.get(i).copied()).map(|(t, g, _)| (t.clone(), g.clone())) {
+            self.unfold_scroll_target(&t, &g);
         }
         let scroll_to = self.scroll_to_row.take();
         let cursor = self.diff_cursor;
         // each tab's and group's settings shown, and how many of them differ, for the headings
-        let mut tally: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
-        for ((t, g, _), x) in shown.iter().zip(&shown_info) {
-            let d = usize::from(x.differs);
-            for k in [(t.clone(), String::new()), (t.clone(), g.clone())] {
-                let e = tally.entry(k).or_default();
-                e.0 += 1;
-                e.1 += d;
-            }
-        }
+        let tally = Self::build_matrix_tally(shown.iter().zip(&shown_info).map(|((t, g, _), x)| (t.as_str(), g.as_str(), x.differs)));
         // the change map's marks: every row shown, folded or not
         let marks: Vec<RowMark> = shown_info.iter().map(|x| x.mark).collect();
         let mut visible: Option<(usize, usize)> = None;

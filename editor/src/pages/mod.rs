@@ -2,8 +2,9 @@
 //! the exposure page, and Expert mode's pages.
 
 pub(crate) mod compare;
-pub(crate) mod compare_view;
+pub(crate) mod compare_modes;
 pub(crate) mod detail;
+pub(crate) mod compare_view;
 pub(crate) mod expert;
 pub(crate) mod exposure;
 pub(crate) mod main_page;
@@ -13,6 +14,12 @@ pub(crate) mod menu_view;
 pub(crate) mod mymenu;
 #[cfg(test)]
 pub(crate) mod colcopy_tests;   // acceptance tests for the saved-mode copy design of Compare's columns
+#[cfg(test)]
+pub(crate) mod compare_tests;
+#[cfg(test)]
+pub(crate) mod menu_tests;
+#[cfg(test)]
+pub(crate) mod menu_view_tests;
 
 pub(crate) use compare::*;
 pub(crate) use detail::*;
