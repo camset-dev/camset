@@ -48,6 +48,7 @@ impl App {
     }
 
     /// CSV export for the side-by-side Shooting Modes Compare session across `mode_cols`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn live_modes_csv_text(
         &self,
         src: Src,
@@ -288,7 +289,7 @@ mod tests {
         let (app, dir, user) = crate::test_support::sample_app("csv_menus", Some(crate::test_support::stub_menus));
         let iso = app.schema.settings.iter().find(|s| s.key == "global:0x0334").cloned().unwrap();
         let mode = app.set_mode(0).expect("the sample names the mode it was saved in");
-        let bound = app.schema.settings.iter().find(|s| iso.copies.contains(&s.key) && s.copy_for.iter().any(|m| *m == mode)).cloned().unwrap();
+        let bound = app.schema.settings.iter().find(|s| iso.copies.contains(&s.key) && s.copy_for.contains(&mode)).cloned().unwrap();
         let (text, _) = app.csv_text_in(Some("Movie"), Some((&[Col::a(0), Col::a(1)], false, false)), 0, "", &BarKey::All, false);
         let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().skip(1).collect();
         let rows = app.compare_rows(Some("Movie"), &BarKey::All, "");

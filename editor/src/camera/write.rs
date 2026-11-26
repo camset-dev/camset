@@ -532,7 +532,7 @@ impl App {
     }
 
     fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PathBuf> {
-        let Some((what, issues)) = self.pending.clone() else { return None };
+        let (what, issues) = self.pending.clone()?;
         let sending = what == Review::Send;
         let mut actions = Vec::new();
         let mut go = false;

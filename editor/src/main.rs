@@ -82,6 +82,9 @@ pub(crate) struct UndoEntry {
     pub(crate) snapshot: CamSet,
 }
 
+/// The last edit that the next may join (a value being dragged): file, slots, and timestamp.
+type LastEdit = (Src, Vec<(usize, Slot)>, std::time::Instant);
+
 /// A camera-exact drill-down sub-view opened inside a group column ("Color/Tone" -> PP1/ST parameters
 /// or side-by-side comparison table) in the "As on the camera" layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,7 +205,7 @@ struct App {
     /// (`hold_untick`), until it is answered (`untick_window`).
     untick_pending: Option<UntickPending>,
     /// The last edit that the next may join (a value being dragged): its file, its slots and when, so a drag is one undo step.
-    last_edit: Option<(Src, Vec<(usize, Slot)>, std::time::Instant)>,
+    last_edit: Option<LastEdit>,
     /// When the window's size last changed, while that size is not saved yet (it is once it stays put a second).
     window_changed: Option<std::time::Instant>,
     /// The window's place from the last session, put back on one of the first frames (`restore_place`).

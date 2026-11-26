@@ -495,8 +495,11 @@ def test_the_published_record_names_keep_their_records():
     assert not set(retired) & set(kept.values())
     assert (kept[0x01EA], kept[0x01EE], kept[0x1126]) == ("jpeg_heif_quality", "jpeg_heif_image_size", "unknown_camera_state")
     path = camset_ksy.ids_path(A1).relative_to(ROOT).as_posix()
+    tags_out = subprocess.run(["git", "-C", str(ROOT), "tag", "-l", "v*"], capture_output=True, text=True)
+    tags = [t.strip() for t in tags_out.stdout.splitlines() if t.strip()] if tags_out.returncode == 0 else []
+    refs = list(dict.fromkeys(["origin/main", "github/main", "gitea/main", "v0.2.0", "v0.2.1", *sorted(tags)]))
     read = 0
-    for ref in ("github/main", "gitea/main", "v0.2.0", "v0.2.1"):
+    for ref in refs:
         got = subprocess.run(["git", "-C", str(ROOT), "show", f"{ref}:{path}"], capture_output=True, text=True)
         if got.returncode:
             continue

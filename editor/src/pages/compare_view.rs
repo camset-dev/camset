@@ -307,6 +307,7 @@ impl App {
         ui.separator();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn col_header_menu(
         &mut self,
         ui: &mut egui::Ui,
@@ -376,6 +377,7 @@ impl App {
         ui.add_space(2.0);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn live_mode_col_header_menu(
         &mut self,
         ui: &mut egui::Ui,
@@ -546,12 +548,11 @@ impl App {
         let is_filtered = self.matrix_only_diff || !self.search.trim().is_empty() || self.compare_key() != BarKey::All;
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("{} of {} settings shown", shown.len(), evals.len()));
-            if self.matrix_only_diff && mode_only_count > 0 {
-                if ui.checkbox(&mut self.live_mode_include_only, format!("Include mode-only settings ({mode_only_count})"))
+            if self.matrix_only_diff && mode_only_count > 0
+                && ui.checkbox(&mut self.live_mode_include_only, format!("Include mode-only settings ({mode_only_count})"))
                     .on_hover_text("Also show settings that appear in only some mode menus (shown as — elsewhere)").changed()
-                {
-                    self.diff_cursor = None;
-                }
+            {
+                self.diff_cursor = None;
             }
             let ctx = ui.ctx().clone();
             let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
@@ -775,12 +776,11 @@ impl App {
                                     sw_note.clone(),
                                     (src == Src::A).then(|| "Click to open in Edit".to_string()),
                                 ].into_iter().flatten().collect::<Vec<_>>().join("\n");
-                                let r = if src == Src::A {
+                                if src == Src::A {
                                     as_button(r, &format!("Open {} in Edit", ev.title)).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
                                 } else {
                                     r.on_hover_text(tip)
-                                };
-                                r
+                                }
                             }).inner;
                             name_rect = Some(name_r.rect);
                             if src == Src::A && name_r.clicked() {

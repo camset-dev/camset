@@ -460,6 +460,7 @@ impl App {
     /// top scroll region holds the compact active-value pill grid + status notices; bottom region holds
     /// a sticky `Parameters: [option] [Expand ⤢] [Compare all]` bar above an independently scrollable inline
     /// parameter editor so parameters can be adjusted without losing place in the resting group list.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn hybrid_detail_panel(
         &self,
         ui: &mut egui::Ui,
@@ -762,6 +763,7 @@ impl App {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn inline_param_lines(
         &self,
         ui: &mut egui::Ui,

@@ -571,6 +571,20 @@ def test_the_cpp_guards(tmp_path):
     assert r.returncode == 0, r.stderr
 
 
+def test_the_cpp_camera_net(tmp_path):
+    """kit/common/camera_net_test.cpp built with -Werror and run in its own temporary folder."""
+    import os
+
+    exe = compiled(tmp_path, "camera_net_test")
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {**os.environ, "TMPDIR": str(work), "TMP": str(work), "TEMP": str(work)}
+    r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, env=env)
+    assert r.returncode == 0, r.stderr
+    assert "all checks passed" in r.stdout
+    assert not list(work.iterdir())
+
+
 def test_open_failure_and_close_clean_up_process_and_runs(spaced, monkeypatch):
     import threading
     import time

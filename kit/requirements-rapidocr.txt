@@ -1,0 +1,5 @@
+# Hash-locked RapidOCR wheel installed with --no-deps (opencv-python excluded; opencv-python-headless in
+# kit/requirements.txt provides cv2). Regenerate with:
+#   uv pip compile --generate-hashes --universal --no-deps - <<< "rapidocr_onnxruntime==1.2.3"
+rapidocr-onnxruntime==1.2.3 \
+    --hash=sha256:c707d3a6eb72d13119afe9602d3cc36d8b2a4a4d74e9575cf1b0e67ed6a27819

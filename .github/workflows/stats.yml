@@ -17,7 +17,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   stats:
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,8 +31,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if git ls-remote --exit-code --heads "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" stats >/dev/null; then
-            git fetch --depth=1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" stats:stats
+          AUTH=$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')
+          REMOTE="https://github.com/${GITHUB_REPOSITORY}.git"
+          if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" ls-remote --exit-code --heads "$REMOTE" stats >/dev/null; then
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch --depth=1 "$REMOTE" stats:stats
             git worktree add "$RUNNER_TEMP/stats" stats
           else
             git worktree add --detach "$RUNNER_TEMP/stats"
@@ -55,4 +59,5 @@ jobs:
             exit 0
           fi
           git commit -m "Statistics for $(date -u +%F)"
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" stats
+          AUTH=$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" push "https://github.com/${GITHUB_REPOSITORY}.git" stats

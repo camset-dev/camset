@@ -333,7 +333,8 @@ def test_release_lists_checksums_and_attests_what_it_attaches():
     wf = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
     jobs = wf["jobs"]
     attest, release = jobs["attest"], jobs["release"]
-    assert set(attest) == {"needs", "if", "runs-on", "permissions", "steps"} and set(release) == set(attest)
+    assert set(attest) == {"needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"} and set(release) == set(attest)
+    assert 0 < attest["timeout-minutes"] <= 30 and 0 < release["timeout-minutes"] <= 30
     assert attest["needs"] == "build" and release["needs"] == "attest"
     assert attest["if"] == release["if"] == RELEASE_IF
     assert attest["permissions"] == {"contents": "read", "id-token": "write", "attestations": "write"}
@@ -385,13 +386,13 @@ def test_the_docs_verify_a_download_against_the_release_workflow():
 
 
 def test_the_released_program_is_built_from_the_locked_crates():
-    """Every cargo build, test, clippy, and about invocation of the release workflow, editor CI, packaging scripts,
+    """Every cargo build, test, clippy, about, and check invocation of the release workflow, editor CI, packaging scripts,
     and kit/setup.py takes --locked so Cargo.lock governs all builds."""
     packaging = ROOT / "editor" / "packaging"
     scripts = [RELEASE, EDITOR_CI, packaging / "build_macos_app.sh", packaging / "build_linux.sh"]
     runs = [ln.strip().removeprefix("run: ") for p in scripts for ln in p.read_text(encoding="utf-8").splitlines()
-            if re.match(r"\s*(run: )?cargo (build|test|clippy|about)\b", ln)]
-    assert len(runs) == 9 and all("--locked" in r.split() for r in runs), runs
+            if re.match(r"\s*(run: )?cargo (?:\+\S+ )?(build|test|clippy|about|check)\b", ln)]
+    assert len(runs) == 11 and all("--locked" in r.split() for r in runs), runs
     setup_py = (ROOT / "kit" / "setup.py").read_text(encoding="utf-8")
     assert 'run(["cargo", "build", "--release", "--locked"]' in setup_py
 
@@ -626,9 +627,9 @@ def test_release_builds_the_windows_installer_from_the_zips_folder():
 def test_editor_ci_compiles_the_windows_installer_as_the_release_builds_it():
     """Editor CI compiles the installer on Windows for every pull request and push to main, so a broken script or a
     runner without Inno Setup shows there, not on the day of a release: after the build and the program's details
-    check, before the tests; from a folder staged as the release's zip step stages it (the licences page, which only
-    the release writes, a stand-in); with the release's own lines; and what it made is removed after, so the build
-    cache never holds it."""
+    check, before the tests; from a folder staged as the release's zip step stages it (with the real cargo about
+    licences page); with the release's own lines; and what it made is removed after, so the build cache never holds
+    it."""
     job = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))["jobs"]["editor"]
     names = [s.get("name") or "" for s in job["steps"]]
     ci = step(job, "Windows installer compiles")
@@ -643,11 +644,8 @@ def test_editor_ci_compiles_the_windows_installer_as_the_release_builds_it():
     assert staged[0] == '$dir = "target/dist/camset-editor-$v-windows-x64"'
     folder = ("if (Test-Path $dir)", "New-Item")
     assert [ln for ln in staged if ln.startswith(folder)] == [ln for ln in release if ln.startswith(folder)]
-    page = "Copy-Item target/dist/THIRD_PARTY_LICENSES.html $dir"
-    assert [ln for ln in staged if ln.startswith("Copy-Item")] == [ln for ln in release if ln.startswith("Copy-Item") and ln != page]
-    assert zip_names(staged) | {"THIRD_PARTY_LICENSES.html"} == zip_names(release)
-    assert [ln for ln in staged if ln.startswith("Set-Content")] == [
-        'Set-Content "$dir/THIRD_PARTY_LICENSES.html" "<!doctype html><title>Stand-in</title><p>The release writes this page with cargo about."']
+    assert [ln for ln in staged if ln.startswith("Copy-Item")] == [ln for ln in release if ln.startswith("Copy-Item")]
+    assert zip_names(staged) == zip_names(release)
 
 
 def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
@@ -662,7 +660,8 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
     wf = yaml.safe_load(AUDIT.read_text(encoding="utf-8"))
     on = wf.get("on", wf.get(True))                                   # YAML 1.1 reads the key on as true
     assert set(on) == {"pull_request", "push", "schedule", "workflow_dispatch"} and len(on["schedule"]) == 1
-    paths = ["editor/Cargo.lock", "editor/Cargo.toml", "editor/.cargo/audit.toml", "kit/requirements.txt", ".github/workflows/audit.yml"]
+    paths = ["editor/Cargo.lock", "editor/Cargo.toml", "editor/.cargo/audit.toml", "kit/requirements.txt",
+             "kit/requirements-rapidocr.txt", ".github/workflows/audit.yml"]
     assert on["pull_request"] == {"paths": paths} and on["push"] == {"branches": ["main"], "paths": paths}
     assert all((ROOT / p).is_file() for p in paths)
     assert wf["permissions"] == {"contents": "read"} and set(wf["jobs"]) == {"crates", "packages"}
@@ -688,7 +687,9 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
     assert packages["steps"] == [checkout, {"uses": kit_python["uses"], "with": {"python-version": "${{ matrix.python }}"}},
                                  {"name": "Install pip-audit", "run": install_audit["run"]},
                                  {"name": "Known vulnerabilities in the kit's packages (pip-audit, kit/requirements.txt)",
-                                  "run": "pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off"}]
+                                  "run": "pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off"},
+                                 {"name": "Known vulnerabilities in RapidOCR (pip-audit, kit/requirements-rapidocr.txt)",
+                                  "run": "pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --strict --desc on --progress-spinner off"}]
     bot = yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
     assert bot["version"] == 2
     assert [(u["package-ecosystem"], u["directory"]) for u in bot["updates"]] == [("github-actions", "/"), ("cargo", "/editor"), ("pip", "/kit")]
@@ -706,3 +707,79 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
     assert len(numpy) == 2 and any('python_version < "3.12"' in ln for ln in numpy)
     assert all("dtolnay/rust-toolchain@" not in ln or "the stable branch" in ln
                for p in (ROOT / ".github" / "workflows").glob("*.yml") for ln in p.read_text(encoding="utf-8").splitlines())
+
+
+def test_every_workflow_job_has_a_timeout():
+    """Every job across every workflow sets timeout-minutes within bounds so hung jobs cannot burn 6 hours."""
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+        for name, job in jobs.items():
+            t = job.get("timeout-minutes")
+            assert isinstance(t, int) and 0 < t <= 45, (path.name, name, t)
+
+
+def test_rapidocr_is_hash_locked_everywhere():
+    """kit/requirements-rapidocr.txt carries sha256 hashes and every workflow and kit/setup.py installs it with
+    --no-deps --require-hashes."""
+    req = (ROOT / "kit" / "requirements-rapidocr.txt").read_text(encoding="utf-8")
+    assert "rapidocr-onnxruntime==" in req and "--hash=sha256:" in req
+    kit_jobs = workflow()["jobs"]
+    for name in ("kit", "kit-windows", "kit-macos"):
+        install = step(kit_jobs[name], "Install the kit's Python packages")["run"]
+        assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in install, name
+        assert "node --version" in step(kit_jobs[name], "Check Node.js is available")["run"], name
+    rel_test = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]["test"]
+    assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in step(rel_test, "Install the kit's Python packages")["run"]
+    assert "node --version" in step(rel_test, "Check Node.js is available")["run"]
+    setup_py = (ROOT / "kit" / "setup.py").read_text(encoding="utf-8")
+    assert '"--no-deps", "--require-hashes", "-r", "kit/requirements-rapidocr.txt"' in setup_py
+
+
+def test_release_tag_matches_cargo_toml_and_build_upload_requires_files():
+    """editor-release.yml verifies push tags match vMAJOR.MINOR.PATCH and editor/Cargo.toml before building, and fails
+    if the build artifact upload finds no packages."""
+    wf = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
+    check = wf["jobs"]["test"]["steps"][2]
+    assert check["name"] == "The tag matches editor/Cargo.toml" and check["if"] == "github.event_name == 'push'"
+    assert "^v[0-9]+\\.[0-9]+\\.[0-9]+$" in check["run"] and "editor/Cargo.toml" in check["run"]
+    upload = next(s for s in wf["jobs"]["build"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+def test_cpp_self_tests_run_on_macos_and_windows_and_editor_ci_checks_packaging_and_msrv():
+    """kit-ci.yml compiles and runs all 3 C++ self-tests on macOS and Windows; editor-ci.yml checks cargo about,
+    macOS/Linux packaging, web/app.js syntax, and MSRV check."""
+    jobs = workflow()["jobs"]
+    mac = step(jobs["kit-macos"], "C++ self-check")
+    assert "clang++" in mac["run"] and "-fsanitize=address,undefined" in mac["run"]
+    for t in ("camera_net_test", "guards_test", "lut_file_test"):
+        assert t in mac["run"]
+    win = step(jobs["kit-windows"], "C++ self-check")
+    assert win["shell"] == "pwsh" and "iphlpapi.lib ws2_32.lib" in win["run"]
+    for t in ("camera_net_test.cpp", "guards_test.cpp", "lut_file_test.cpp"):
+        assert t in win["run"]
+
+    ed_jobs = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))["jobs"]
+    ed = ed_jobs["editor"]
+    assert "${{ steps.rust.outputs.ver }}" in step(ed, "Cargo cache")["with"]["key"]
+    assert "cargo about generate --locked" in step(ed, "Third-party licences")["run"]
+    assert "build_macos_app.sh" in step(ed, "macOS app and disk image build")["run"]
+    assert "build_linux.sh" in step(ed, "Linux tarball builds")["run"]
+    assert "node --check web/app.js" in step(ed, "web page script parses")["run"]
+    assert "rust-version" in step(ed_jobs["msrv"], "Check MSRV")["run"]
+
+
+def test_stats_uses_header_auth_and_precommit_matches_kit_ci_schemas():
+    """stats.yml restricts to GitHub and passes credentials via http.extraheader instead of a URL; pre-commit covers
+    pass2-scope, help-guide-menu, and all of kit/camkit/ for docs-site."""
+    stats = yaml.safe_load((ROOT / ".github" / "workflows" / "stats.yml").read_text(encoding="utf-8"))["jobs"]["stats"]
+    assert stats["if"] == "github.server_url == 'https://github.com'"
+    raw_stats = (ROOT / ".github" / "workflows" / "stats.yml").read_text(encoding="utf-8")
+    assert "x-access-token:${GITHUB_TOKEN}@" not in raw_stats and "AUTHORIZATION: basic" in raw_stats
+
+    hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    local = {h["id"]: h for r in hooks["repos"] if r["repo"] == "local" for h in r["hooks"]}
+    assert "pass2-scope.schema.json" in local["pass2-scope-json"]["entry"]
+    assert "check_help_guide_menu.py" in local["help-guide-menu-jsonl"]["entry"]
+    assert "kit/camkit/" in local["docs-site"]["files"]
+    assert "check_help_guide_menu.py" in step(workflow()["jobs"]["kit"], "Help Guide menu list")["run"]

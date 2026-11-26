@@ -36,7 +36,9 @@ jobs:
       - name: Install the kit's Python packages (pinned, kit/requirements.txt)
         run: |
           python -m pip install -r kit/requirements.txt
-          python -m pip install --no-deps rapidocr_onnxruntime==1.2.3    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+          python -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+      - name: Check Node.js is available
+        run: node --version
       # the same check as the pre-commit ruff hook, at the version its rev pins (kit/tests/test_workflows.py checks that
       # the two agree); uv pinned as pip installs it
       - name: ruff over kit/ (the rules in pyproject.toml)
@@ -90,33 +92,7 @@ jobs:
       # schemas/help-guide-menu.schema.json, the shape docs/decisions/0013 keeps (decision 13: the list's tab, group,
       # name and modes and no other text of Sony's)
       - name: Every Help Guide menu list line matches its schema
-        run: |
-          python - <<'PY'
-          import glob, json, sys
-          import jsonschema
-          schema = json.loads(open("schemas/help-guide-menu.schema.json", encoding="utf-8").read())
-          check = jsonschema.Draft202012Validator(schema)
-          files = sorted(glob.glob("data/*/help_guide_menu_*.jsonl"))
-          problems, lines = [], 0
-          for path in files:
-              for n, raw in enumerate(open(path, encoding="utf-8"), 1):
-                  if not raw.strip():
-                      continue
-                  lines += 1
-                  try:
-                      line = json.loads(raw)
-                  except ValueError as e:
-                      problems.append(f"{path}: line {n} is not JSON ({e})")
-                      continue
-                  for e in check.iter_errors(line):
-                      where = "/".join(str(x) for x in e.absolute_path) or "the line"
-                      problems.append(f"{path}: line {n}: {where}: {e.message}")
-          for why in problems[:20]:
-              print(why)
-          if problems:
-              sys.exit(f"{len(problems)} problems in {lines} Help Guide menu lines over {len(files)} files")
-          print(f"ok: {lines} Help Guide menu lines over {len(files)} files")
-          PY
+        run: python kit/tools/check_help_guide_menu.py
 
   # the kit's tests on Windows as well (first run there by hand on 2026-11-12, docs/PORTING.md): only the tests, the
   # guard and the other checks above run on Linux alone. PYTHONUTF8: the kit needs Python's UTF-8 mode on Windows, and
@@ -136,9 +112,32 @@ jobs:
       - name: Install the kit's Python packages (pinned, kit/requirements.txt)
         run: |
           python -m pip install -r kit/requirements.txt
-          python -m pip install --no-deps rapidocr_onnxruntime==1.2.3    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+          python -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+      - name: Check Node.js is available
+        run: node --version
       - name: The kit's tests
         run: python -m pytest -q kit/tests
+      - name: The C++ self-check on Windows (camera_net_test, guards_test, lut_file_test)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio C++ build tools not found" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          $script = @"
+          call "$vcvars" >nul
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /W4 /WX /EHsc /D_CRT_SECURE_NO_WARNINGS /I kit\common /Fe:"$env:RUNNER_TEMP\camera_net_test.exe" /Fo:"$env:RUNNER_TEMP\camera_net_test.obj" kit\common\camera_net_test.cpp iphlpapi.lib ws2_32.lib || exit /b 1
+          "$env:RUNNER_TEMP\camera_net_test.exe" || exit /b 1
+          cl /nologo /std:c++17 /W4 /WX /EHsc /D_CRT_SECURE_NO_WARNINGS /I kit\common /Fe:"$env:RUNNER_TEMP\guards_test.exe" /Fo:"$env:RUNNER_TEMP\guards_test.obj" kit\common\guards_test.cpp || exit /b 1
+          "$env:RUNNER_TEMP\guards_test.exe" || exit /b 1
+          cl /nologo /std:c++17 /W4 /WX /EHsc /D_CRT_SECURE_NO_WARNINGS /I kit\common /Fe:"$env:RUNNER_TEMP\lut_file_test.exe" /Fo:"$env:RUNNER_TEMP\lut_file_test.obj" kit\common\lut_file_test.cpp || exit /b 1
+          "$env:RUNNER_TEMP\lut_file_test.exe" || exit /b 1
+          "@
+          $cmdFile = Join-Path $env:RUNNER_TEMP "run_cpp_tests.cmd"
+          Set-Content -Path $cmdFile -Value $script -Encoding ASCII
+          & cmd.exe /c $cmdFile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   # the kit's tests on macOS as well: only the tests (as on Windows), with a matrix of Python versions.
   # CAMSET_OCR=rapidocr: the Apple Vision OCR helper (kit/ocr/ocr.swift) is not built here; rapidocr is
@@ -163,15 +162,25 @@ jobs:
       - name: Install the kit's Python packages (pinned, kit/requirements.txt)
         run: |
           python -m pip install -r kit/requirements.txt
-          python -m pip install --no-deps rapidocr_onnxruntime==1.2.3    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+          python -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
+      - name: Check Node.js is available
+        run: node --version
       - name: The kit's tests
         run: python -m pytest -q kit/tests
+      - name: The C++ self-check on macOS (camera_net_test, guards_test, lut_file_test)
+        if: matrix.python-version == '3.11'
+        run: |
+          for target in camera_net_test guards_test lut_file_test; do
+            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$RUNNER_TEMP/$target"
+            "$RUNNER_TEMP/$target"
+          done
 
   # whether the push or pull request changed kit/ocr/ or this file: the macOS job below runs only then, or when run by
   # hand (a path filter on the workflow would hold back the Linux job too). A base this clone does not hold (a new
   # branch's first push) counts as changed.
   ocr-changed:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
     steps:
@@ -199,6 +208,7 @@ jobs:
     needs: ocr-changed
     if: needs.ocr-changed.outputs.changed == 'true'
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

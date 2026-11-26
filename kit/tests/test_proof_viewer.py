@@ -32,6 +32,8 @@ from camkit import camset, datafiles, definitions, menu_rows, paths, placement
 import proof_viewer as pv
 
 A1 = "ILCE-1M2_fw4.00"          # the definition's camera (editor/definitions/ILCE-1M2_fw4.00.json)
+IN_CI = os.environ.get("CI") == "true"
+needs_node = pytest.mark.skipif(not IN_CI and shutil.which("node") is None, reason="node is not installed")
 # the placement rests on the proofs' rows (proved.menu), evidence in the mapper's private/evidence/ (camkit.definitions)
 # and the menu tree they hang on, the mapper's own, private whole (camkit.datafiles)
 needs_evidence = pytest.mark.skipif(not definitions.evidence_path(definitions.path(paths.A1II)).exists()
@@ -686,7 +688,7 @@ console.log(JSON.stringify({ caps, lost: proofLost([["b.png", "after OK"], ["a.p
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_page_keeps_a_proofs_captions_and_writes_the_list_it_showed():
     """The page's own functions on a table proof with the list's options: both pictures keep their "1 of 2 · after OK"
     and "2 of 2 · before OK" captions, none is counted missing, and the options are a line of their own."""
@@ -899,7 +901,7 @@ console.log(JSON.stringify({
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_main_tiles_the_help_frames_and_the_setting_at_the_cursor():
     """The page's own functions on made-up records: a Main tile's value as the editor's tile_text gives it (its
     settings' values joined, a number with its unit, a fraction n/d or n" from a memory set, the definition's words
@@ -936,7 +938,7 @@ console.log(JSON.stringify(sets.map((s) => [s.v, s.lead.label, s.others.map((o) 
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_value_proved_again_shows_its_newest_proof():
     """proofSets: of a value's proofs, the lead is the one with both frames kept and from the definition's run, and among
     those the last in the data's order (the proofs file is in the order they were made): a value proved again after a
@@ -962,7 +964,7 @@ console.log(JSON.stringify({
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_every_kind_of_selection_has_its_bytes():
     """Each row of the file layout view's structure chooses bytes, which the map outlines and the hex lights: the
     page's selRange gives every kind its range (the whole file and a section as well, a block of records, a record's
@@ -985,7 +987,7 @@ console.log(JSON.stringify({ shots, none: proofShots([["a.png", "option lit"]], 
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_page_reads_a_proof_after_ok_first():
     """The page's own proofShots: a proof's two pictures with the one after OK first, each caption saying in a plain
     sentence what the orange bar and the round dot show, and a step that is neither of the two keeping its own word.
@@ -1014,7 +1016,7 @@ console.log(JSON.stringify(out));
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_another_file_with_fewer_sections_keeps_the_page_within_them():
     """Opening a file with fewer sections than the one shown or compared with (another body's) left the map and the
     comparison reaching past its last section: fitSections brings them back within it, and the page's drag ends with
@@ -1028,7 +1030,7 @@ def test_another_file_with_fewer_sections_keeps_the_page_within_them():
     assert script.count('window.addEventListener("pointerup"') == 1 and "}, { once: true });" in script
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_the_pages_script_parses(tmp_path):
     """node --check of the page's whole script, as the template holds it: a module (the definition viewer awaits a
     camera's data before the page is drawn)."""
@@ -1685,7 +1687,7 @@ def sample_files(**more) -> dict:
             "utf8": made_file("ILCE-Ä1".encode()), "lossy": made_file(b"ILCE-\xff\xfe"), "bom": made_file(b"\xef\xbb\xbfILCE-1M2"), **more}
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_file_finds_its_definition_as_the_editor_picks_it(viewer):
     """The page's own trial reading (the editor's Definitions::open and pick, editor/src/schema.rs): a file of a
     definition's model and firmware takes it; another firmware of a model the nearest one (3.01: 3.00; 3.50, as near to
@@ -1787,7 +1789,7 @@ def viewer_look(page: Path, files: dict, carried: str = None, open_: tuple = (),
     return json.loads(r.stdout)
 
 
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+# node tests share module-level needs_node (fail rather than silently skip when CI=true)
 
 
 @needs_node
@@ -1929,7 +1931,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(files).map(([k, v])
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@needs_node
 def test_a_refused_files_start_is_a_classic_hex_dump():
     """What a refused file starts with is shown as the classic hex dump a person can paste into a report of the
     problem: the lines `hexdump -Cv` prints for its first 256 bytes, every byte value among them, repeated lines each

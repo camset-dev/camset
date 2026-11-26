@@ -57,6 +57,18 @@ repos:
         language: python
         pass_filenames: false
         files: ^(data/[^/]+/seen_[^/]*_fw[^/]*\.json$|schemas/)
+      - id: pass2-scope-json
+        name: the reviewed scope template matches its JSON Schema
+        entry: python kit/tools/hook.py check-jsonschema --schemafile schemas/pass2-scope.schema.json data/pass2_scope_template.json
+        language: python
+        pass_filenames: false
+        files: ^(data/pass2_scope_template\.json$|schemas/pass2-scope\.schema\.json$)
+      - id: help-guide-menu-jsonl
+        name: every Help Guide menu list line matches its JSON Schema
+        entry: python kit/tools/hook.py python kit/tools/check_help_guide_menu.py
+        language: python
+        pass_filenames: false
+        files: ^(data/[^/]+/help_guide_menu_[^/]*\.jsonl$|schemas/help-guide-menu\.schema\.json$)
       - id: nothing-private
         name: nothing private is published (private/, runs/, the SDK, addresses, the camera's help text)
         entry: python kit/tools/hook.py python kit/tools/check_public.py
@@ -71,7 +83,7 @@ repos:
         # the pages, the snippet the editor's guide takes from the README, the macros and what they import, the
         # definitions and data they render, and the builder's own pin (.github/workflows/docs.yml lists the same paths,
         # and the definition viewer's sources, which the site's build adds; kit/tests/test_proof_viewer.py checks the viewer)
-        files: ^(docs/|mkdocs\.yml$|README\.md$|kit/tools/(docs_macros|build_docs|model_appendix|camset_ksy)\.py$|kit/camkit/(__init__|camset|definitions|paths)\.py$|kit/requirements\.txt$|schemas/|editor/definitions/|data/)
+        files: ^(docs/|mkdocs\.yml$|README\.md$|kit/tools/(docs_macros|build_docs|model_appendix|camset_ksy)\.py$|kit/camkit/|kit/requirements\.txt$|schemas/|editor/definitions/|data/)
   # ruff over kit/ by the rules in pyproject.toml ([tool.ruff]: F, E9, B, UP, SIM on Python 3.11), the same check as
   # uvx ruff check kit. The one hook not run through kit/tools/hook.py: pre-commit installs this pinned ruff for it
   # itself, on every OS. It reports and never rewrites (no --fix); --force-exclude keeps the generated readers out

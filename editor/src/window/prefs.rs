@@ -427,9 +427,7 @@ pub(crate) mod prefs_tests {
         assert!(Prefs::default().search_all_tabs, "the search looks at every tab until told otherwise");
         let old: Prefs = serde_json::from_str("{}").expect("parse empty prefs");
         assert!(old.search_all_tabs, "a preferences file from before the scope keeps every tab");
-        let mut p = Prefs::default();
-        p.search_all_tabs = false;
-        p.search_tab = Some("Shooting".into());
+        let p = Prefs { search_all_tabs: false, search_tab: Some("Shooting".into()), ..Default::default() };
         let back: Prefs = serde_json::from_str(&serde_json::to_string(&p).expect("serialize")).expect("deserialize");
         assert!(!back.search_all_tabs, "the scope choice round-trips through the file");
         assert_eq!(back.search_tab, None, "the tab context is session state, not kept in the file");

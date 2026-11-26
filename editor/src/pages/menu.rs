@@ -175,6 +175,9 @@ pub(crate) type MenuRank = std::rc::Rc<std::collections::HashMap<String, i64>>;
 /// The groups the camera's menus hold, as on the camera, by tab (`placed_groups`).
 pub(crate) type PlacedGroups = std::rc::Rc<std::collections::HashMap<String, std::collections::HashSet<String>>>;
 
+/// Grouped search hits under a menu path label.
+type MenuSearchGroup = (String, Vec<(Setting, Option<String>)>);
+
 impl App {
     /// Edited settings, for the settings of one Menu entry (or all: `in_entry`), in the set and menu the window shows
     /// (`counts_in`, which the bar's entries count by: `edit_entries`).
@@ -1187,8 +1190,8 @@ impl App {
     /// `where_in` words in the menu each hit opens in - under those words, in `search_hits_in`'s order, `tab`
     /// scoping as there. The window's search page draws each group under a heading of its words, and the web
     /// page's search (`web_search`) names its groups by them, so the two cannot drift.
-    pub(crate) fn search_groups_in(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Vec<(String, Vec<(Setting, Option<String>)>)> {
-        let mut groups: Vec<(String, Vec<(Setting, Option<String>)>)> = Vec::new();
+    pub(crate) fn search_groups_in(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Vec<MenuSearchGroup> {
+        let mut groups: Vec<MenuSearchGroup> = Vec::new();
         for (s, m) in self.search_hits_in(target, now, q, tab) {
             let m = m.or_else(|| now.map(str::to_string));
             let at = self.where_in(&s, target, m.as_deref());
@@ -2526,7 +2529,7 @@ pub(crate) mod facts_tests {
             let layout = app.layout_tab(&m).to_string();
             let q = m.name.to_lowercase();
             assert!(app.search_hits_in(0, menu, &q, Some(&layout)).iter().any(|(s, _)| s.key == m.key), "in the layout's entry");
-            if app.menu_tabs().iter().any(|t| *t == m.tab) {
+            if app.menu_tabs().contains(&m.tab) {
                 assert!(!app.search_hits_in(0, menu, &q, Some(&m.tab)).iter().any(|(s, _)| s.key == m.key), "not in the definition's own");
             }
             // the grouping: the same hits in the same order, consecutive ones of a place under its words

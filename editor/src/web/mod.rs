@@ -1562,6 +1562,7 @@ impl App {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn web_normal_group(&self, target: usize, menu: Option<&str>, name: &str, mut rows: Vec<Vec<Setting>>, tab: &str, camera: bool, with_layout: bool) -> Value {
         let group_fams = if camera && with_layout { self.group_families(&rows) } else { Vec::new() };
         let fam_summaries: Vec<Value> = group_fams.iter().map(|(title, pp)| {
@@ -2426,7 +2427,7 @@ impl App {
             sec == target && ids.contains(&rec)
         };
         for o in self.settings_in(target, None) {
-            if (o.inactive_when.as_ref().is_some_and(&hits)
+            if (o.inactive_when.as_ref().is_some_and(hits)
                 || o.inactive_if.as_ref().is_some_and(|r| hits(&r.rule)))
                 && !linked.iter().any(|l| l.key == o.key)
             {
@@ -2882,6 +2883,7 @@ impl App {
     }
 
     /// JSON payload for the side-by-side Live Modes compare session (`session: "live_modes"`).
+    #[allow(clippy::too_many_arguments)]
     fn web_compare_live_modes(
         &self,
         src: Src,
@@ -3097,6 +3099,7 @@ impl App {
     /// The Memories page as the window's (`memories_view`): mode-dial memories, other shooting-mode memory banks,
     /// side-by-side mode comparison, slot summary strip, category filter tabs, and click-to-edit per cell.
     /// When optional parameters (`bank`, `slot`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
+    #[allow(clippy::too_many_arguments)]
     fn web_memories(&self, q: &str, all: Option<bool>, only_diff: Option<bool>, bank: Option<&str>, slot: Option<usize>, tab_filter: Option<&str>, keep: Option<&str>) -> Value {
         let cam = &self.schema.camera;
         let dial = self.dial_sets();

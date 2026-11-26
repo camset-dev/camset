@@ -1211,11 +1211,12 @@ def step_venv(env: Env) -> None:
                 env.add("packages", "DO", newer_python_hint(env, ver), env.move_aside, blocking=True)
             env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
             return
-        # rapidocr_onnxruntime with --no-deps: its opencv-python dependency is excluded (opencv-python-headless provides cv2);
-        # its other deps (pyclipper, onnxruntime, six, shapely) are in kit/requirements.txt with hashes
-        code, out = run([py, "-u", "-m", "pip", "install", "--no-deps", "rapidocr_onnxruntime==1.2.3"], cwd=env.root)
+        # rapidocr_onnxruntime with --no-deps --require-hashes: its opencv-python dependency is excluded
+        # (opencv-python-headless provides cv2); its other deps (pyclipper, onnxruntime, six, shapely) are in
+        # kit/requirements.txt and RapidOCR itself is hash-locked in kit/requirements-rapidocr.txt.
+        code, out = run([py, "-u", "-m", "pip", "install", "--no-deps", "--require-hashes", "-r", "kit/requirements-rapidocr.txt"], cwd=env.root)
         if code:
-            env.add("packages", "FAIL", f"pip install --no-deps rapidocr_onnxruntime failed (exit {code})", "the output above")
+            env.add("packages", "FAIL", f"pip install -r kit/requirements-rapidocr.txt failed (exit {code})", "the output above")
             tail(out)
             env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
             return

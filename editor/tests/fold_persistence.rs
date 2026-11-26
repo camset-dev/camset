@@ -63,8 +63,8 @@
 //! - STALE KEYS: fold keys carry the tab, the group and the labels with their places (`fold_id`'s "label@at",
 //!   editor/src/menu_rows.rs:133), so a key of another definition matches no heading of this one and is inert
 //!   - but keeping the state PER DEFINITION ID makes that explicit, stops prefs.json accumulating dead keys
-//!   of every definition ever opened, and stops a second body's folds of same-named rows leaking into this
-//!   one. `stale_keys_of_another_definition_fold_nothing` pins both halves.
+//!     of every definition ever opened, and stops a second body's folds of same-named rows leaking into this
+//!     one. `stale_keys_of_another_definition_fold_nothing` pins both halves.
 //! - The screen's also-kept section is the one inversion of `folded` (a key present = OPEN,
 //!   editor/src/pages/menu_view.rs:305-306 and :647-649); persisting the set persists that too, which is
 //!   consistent ("as the person left it") and needs no special case. Out of this file's scope: the sibling
@@ -130,7 +130,7 @@ fn the_persisted_fold_key_is_the_key_the_view_folds_by() {
     assert_eq!(fold_key(TAB, GROUP, &["Cont. Shooting Speed".to_string()]),
                "Shooting\u{1f}Drive Mode\u{1f}Cont. Shooting Speed");
     let (_, lines, key) = laid_out();
-    assert_eq!(key, format!("Shooting\u{1f}Drive Mode\u{1f}Drive Mode@3"),
+    assert_eq!(key, "Shooting\u{1f}Drive Mode\u{1f}Drive Mode@3".to_string(),
                "the heading's key: its labels with their places, as fold_id makes them");
     assert!(matches!(lines[0], Line::Heading { .. }));
 }

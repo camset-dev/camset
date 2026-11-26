@@ -324,5 +324,47 @@ Approximate round trip times in milli-seconds:
         let unreach = grade_net_health("192.168.1.50", 3, 0, None, false);
         assert_eq!(unreach.grade, NetGrade::Unreachable);
         assert!(unreach.summary.contains("IP unreachable") && unreach.summary.contains("3/3"));
+
+        let tcp_only = grade_net_health("192.168.1.50", 0, 0, None, true);
+        assert_eq!(tcp_only.grade, NetGrade::Good);
+        assert_eq!(tcp_only.sent, 1);
+        assert!(tcp_only.summary.contains("TCP reachable"));
+
+        let sub_ms = grade_net_health("192.168.1.50", 3, 3, Some(0.4), true);
+        assert_eq!(sub_ms.grade, NetGrade::Good);
+        assert!(sub_ms.summary.contains("0.4 ms"));
+
+        let no_rtt = grade_net_health("192.168.1.50", 3, 3, None, true);
+        assert_eq!(no_rtt.grade, NetGrade::Good);
+        assert!(no_rtt.summary.contains("3/3 replies"));
+
+        assert_eq!(NetGrade::Good.as_str(), "good");
+        assert_eq!(NetGrade::Weak.as_str(), "weak");
+        assert_eq!(NetGrade::ServiceDown.as_str(), "service_down");
+        assert_eq!(NetGrade::Unreachable.as_str(), "unreachable");
+    }
+
+    #[test]
+    fn invalid_ip_fails_fast_and_poll_discards_stale_ip_result() {
+        let bad = probe_net_health("not-an-ip");
+        assert_eq!(bad.grade, NetGrade::Unreachable);
+        assert!(bad.summary.contains("Invalid IP address"));
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.prefs.camera_ip = "192.0.2.10".into();
+        let res = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.10", 3, 3, Some(2.0), true))));
+        app.net_check = Some(NetCheckJob { result: res });
+        app.poll_net_check();
+        assert!(app.net_check.is_none());
+        assert_eq!(app.net_health.as_ref().map(|h| h.ip.as_str()), Some("192.0.2.10"));
+
+        // Stale reply for an older IP must be discarded if prefs.camera_ip moved on.
+        app.net_health = None;
+        app.prefs.camera_ip = "192.0.2.20".into();
+        let stale = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.10", 3, 0, None, false))));
+        app.net_check = Some(NetCheckJob { result: stale });
+        app.poll_net_check();
+        assert!(app.net_check.is_none());
+        assert!(app.net_health.is_none());
     }
 }

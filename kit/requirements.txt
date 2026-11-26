@@ -4,14 +4,15 @@
 # To regenerate (after raising a pin and running the tests):
 #   1. Edit the pins in this file (keep the == format and environment markers).
 #   2. uv pip compile --generate-hashes --universal kit/requirements.txt -o /tmp/locked.txt
-#   3. Remove opencv-python and rapidocr_onnxruntime from /tmp/locked.txt (rapidocr is installed
-#      with --no-deps by setup.py and CI; opencv-python-headless provides cv2).
+#   3. Remove opencv-python and rapidocr_onnxruntime from /tmp/locked.txt (rapidocr is hash-locked
+#      separately in kit/requirements-rapidocr.txt and installed with --no-deps --require-hashes).
 #   4. If uv collapsed the dual numpy pins (python_version markers), restore them manually:
 #      numpy==2.5.4 for >=3.12, numpy==2.4.6 for <3.12, each with its own hashes.
 #   5. Replace this file with /tmp/locked.txt.
 #
 # rapidocr_onnxruntime's other deps (pyclipper, onnxruntime, six, shapely) are listed here with
-# hashes; rapidocr_onnxruntime itself is installed separately with --no-deps (setup.py and CI).
+# hashes; rapidocr_onnxruntime itself is pinned and hash-locked separately in
+# kit/requirements-rapidocr.txt and installed with --no-deps --require-hashes (setup.py and CI).
 # opencv-python-headless (listed) provides cv2; opencv-python is NOT listed and setup.py uninstalls
 # it if present (a prior install may have pulled it in as rapidocr's transitive dep). They share
 # files at the filesystem level, so setup.py uninstalls both and reinstalls headless alone.

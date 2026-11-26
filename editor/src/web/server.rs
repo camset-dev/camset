@@ -518,9 +518,7 @@ fn serve(mut stream: TcpStream, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender
             Ready::Reply(reply) => reply,
             Ready::Api { name } => {
                 if len > 0 && req.header("expect").eq_ignore_ascii_case("100-continue") {
-                    if let Err(e) = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n") {
-                        return Err(e);
-                    }
+                    stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
                 }
                 match read_body(&mut stream, extra, len) {
                     Ok(body) => {

@@ -327,13 +327,8 @@ impl App {
 
         // Determine columns & pairs to show.
         let is_compare = matches!(self.mem_bank, MemBank::CompareModes { .. });
-        let (table_cols, data_sections, summary_baselines, shown_pairs, mode_hint): (
-            Vec<MemTableCol>,
-            Vec<usize>,
-            Vec<usize>,
-            Vec<(usize, usize)>,
-            Option<String>,
-        ) = match &self.mem_bank {
+        type MemBankLayout = (Vec<MemTableCol>, Vec<usize>, Vec<usize>, Vec<(usize, usize)>, Option<String>);
+        let (table_cols, data_sections, summary_baselines, shown_pairs, mode_hint): MemBankLayout = match &self.mem_bank {
             MemBank::CompareModes { left, right, slot } => {
                 let l_secs = banks.iter().find(|b| b.0 == *left).map(|b| b.1.clone()).unwrap_or_default();
                 let r_secs = banks.iter().find(|b| b.0 == *right).map(|b| b.1.clone()).unwrap_or_default();
@@ -900,5 +895,37 @@ impl App {
     /// registering a whole memory copies (the Memories page's buttons, Compare's Whole sets, the page's).
     pub(crate) fn memory_rows(&self) -> Vec<(String, String, Vec<Setting>)> {
         self.matrix_rows_for("", None).into_iter().filter(|r| r.2[0].in_sets).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_banks_cards_and_compare_modes_diff() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+
+        let banks = app.memory_bank_list();
+        assert!(banks.iter().any(|(name, secs, is_dial)| name == "Stills" && *is_dial && secs == &[1, 2, 3]));
+        assert!(banks.iter().any(|(name, secs, is_dial)| name == "Movie" && !*is_dial && secs == &[4, 5, 6]));
+
+        let cards = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
+        assert_eq!(cards.len(), 3);
+        assert!(cards.iter().all(|c| !c.items.is_empty() && c.items.len() <= 5));
+
+        let rows = app.matrix_rows_for("", None);
+        let shared = rows.iter()
+            .find(|r| r.2[0].in_sets && r.2[0].scalar && r.2[0].offered(false).len() >= 2 && app.locked_why(&r.2[0], 1).is_none())
+            .expect("in_sets editable setting");
+        let s = &shared.2[0];
+        let was_4 = app.col_value(Col::a(4), s);
+        let (other, _) = s.offered(false).into_iter().find(|(v, _)| Some(*v) != was_4).unwrap();
+        assert!(!app.mem_cols_differ(1, 4, s) || app.col_value(Col::a(1), s) != was_4);
+        assert!(app.apply(vec![Action::Set(4, s.slot(), other)]).is_none());
+        let now_1 = app.col_value(Col::a(1), s);
+        assert_eq!(app.mem_cols_differ(1, 4, s), now_1 != Some(other));
+        assert!(app.mem_col_edited(Col::a(4), s));
     }
 }

@@ -140,3 +140,31 @@ fn utc_stamp(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1; let mo = if mp < 10 { mp + 3 } else { mp - 9 }; let y = if mo <= 2 { y + 1 } else { y };
     format!("{y:04}{mo:02}{d:02}_{h:02}{m:02}{s:02}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_stamp_handles_epoch_leap_day_and_non_leap_century() {
+        assert_eq!(utc_stamp(0), "19700101_000000");
+        // 2024-02-29 12:34:56 UTC
+        assert_eq!(utc_stamp(1709210096), "20240229_123456");
+        // 2100 is not a leap year: 2100-03-01 00:00:00 UTC
+        assert_eq!(utc_stamp(4107542400), "21000301_000000");
+        // 2026-11-25 18:05:09 UTC
+        assert_eq!(utc_stamp(1795629909), "20261125_180509");
+    }
+
+    #[test]
+    fn words_and_minutes_format_and_reject_malformed_stamps() {
+        assert_eq!(when_words_at("20261125_174400", "20261125_090000"), "17:44");
+        assert_eq!(when_words_at("20261124_080500", "20261125_090000"), "24 Nov 2026 at 08:05");
+        assert_eq!(when_words_at("bad-stamp", "20261125_090000"), "bad-stamp");
+        assert_eq!(duration_words(1), "1 second");
+        assert_eq!(duration_words(120), "two minutes");
+        assert_eq!(minutes_words(1505), "1 day and 1 hour");
+        assert_eq!(stamp_minutes("20261125_000000"), stamp_minutes("20261124_000000").map(|m| m + 1440));
+        assert_eq!(stamp_minutes("short"), None);
+    }
+}

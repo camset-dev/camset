@@ -4,11 +4,19 @@
 //   c++ -std=c++17 -Wall -Wextra -I kit/common kit/common/camera_net_test.cpp -o /tmp/camera_net_test && /tmp/camera_net_test
 #include "camera_net.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { ++failures; std::cerr << __FILE__ << ":" << __LINE__ << ": not true: " #x "\n"; } } while (0)
+
+struct FakeCameraInfo {
+    const char* mac = nullptr;
+    unsigned size = 0;
+    const char* GetMACAddressChar() const { return mac; }
+    unsigned GetMACAddressCharSize() const { return size; }
+};
 
 // The SDK's model list as lanModel reads it, made up here so the test needs none of the SDK.
 namespace fake {
@@ -36,10 +44,37 @@ int main() {
     CHECK(!macBytes("not a mac", mac) && mac[0] == 0 && mac[5] == 0);
     CHECK(trimmed("  ILCE-1M2 \r\n") == "ILCE-1M2" && trimmed(" \t ").empty());
 
-    // the login: the camera's own pair by MAC address, else the default pair
-    const std::string creds = R"({"user": "d", "password": "dp", "cameras": {"00:11:22:33:44:55": {"name": "x", "user": "c", "password": "cp"}}})";
+    // the login: sdkMac > seenMac > envMac > default > none (RFC 7042 documentation MACs)
+    const std::string creds = R"({"user": "d", "password": "dp", "cameras": {"00:11:22:33:44:55": {"name": "x", "user": "c", "password": "cp"}, "00:00:5E:00:53:01": {"user": "s", "password": "sp"}, "00:00:5E:00:53:02": {"user": "e", "password": "ep"}}})";
     CHECK(chooseLogin(creds, "", "", "00:11:22:33:44:55").user == "c");
+    CHECK(chooseLogin(creds, "00:11:22:33:44:55", "00:00:5E:00:53:01", "00:00:5E:00:53:02").under == "sdk_mac");
+    CHECK(chooseLogin(creds, "00:00:5E:00:53:FF", "00:00:5E:00:53:01", "00:00:5E:00:53:02").under == "neighbour_mac");
+    CHECK(chooseLogin(creds, "00:00:5E:00:53:FF", "00:00:5E:00:53:FE", "00:00:5E:00:53:02").under == "CAMSET_MAC");
     CHECK(chooseLogin(creds, "", "", "AA:BB:CC:DD:EE:FF").from == "default");
+    CHECK(chooseLogin("", "00:11:22:33:44:55", "", "").from.empty());
+
+    // narrow() and sdkMacText()
+    const char bounded[5] = {'0', 'A', ':', '1', 'B'};
+    CHECK(narrow(bounded, 5) == "0A:1B");
+    const wchar_t wbuf[] = {L'I', L'L', L'C', 0x00E9, L'2', L'\0'};
+    CHECK(narrow(wbuf) == "ILC?2");
+    CHECK(narrow<char>(nullptr) == "");
+    const char rawMac[6] = {'A', 'A', ':', 'B', 'B', 'X'};
+    const FakeCameraInfo fakeBounded{rawMac, 5}, fakeNul{"00:11:22:33:44:55", 0};
+    CHECK(sdkMacText(&fakeBounded) == "AA:BB");
+    CHECK(sdkMacText(&fakeNul) == "00:11:22:33:44:55");
+    CHECK(sdkMacText<FakeCameraInfo>(nullptr).empty());
+
+    // JSON escapes including surrogate pairs and nesting depth guard (> 16)
+    const Login esc = chooseLogin(R"({"user": "\u0041\uD83D\uDE00", "password": "p"})", "", "", "");
+    CHECK(esc.from == "default" && esc.user == "A\xF0\x9F\x98\x80");
+    {
+        std::map<std::string, std::string> deepOut;
+        std::string deepJson(18, '[');
+        deepJson += std::string(18, ']');
+        size_t pos = 0;
+        CHECK(!creds::value(deepJson, pos, "", deepOut));
+    }
 
     // the kept fingerprints: read, compared, kept, written and read back
     Trusted t = readTrusted(R"({"by_mac": {"00:11:22:33:44:55": "SHA256:first"}, "by_address": {"192.168.1.50": "SHA256:first"}})");
@@ -74,11 +109,13 @@ int main() {
     CHECK(fingerprintText("SHA256:abc\n\0junk", 16) == "SHA256:abc");
     CHECK(fingerprintText("SHA256:abc", 6) == "SHA256");
 
-    // the file: written whole and private, read back
+    // the file: written whole and private, read back (unique temp dir per run)
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "camera_net_test" / "camset";
+    const auto stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const fs::path root = fs::temp_directory_path() / ("camera_net_test_" + stamp);
+    const fs::path dir = root / "camset";
     std::error_code ec;
-    fs::remove_all(dir.parent_path(), ec);
+    fs::remove_all(root, ec);
     CHECK(writePrivateFile(dir / "known_cameras.json", trustedText(t)));
     CHECK(readTrusted(fileText(dir / "known_cameras.json")).byMac == t.byMac);
     CHECK(!fs::exists(dir / ".known_cameras.json.part"));
@@ -89,6 +126,8 @@ int main() {
     CHECK(openToOthers(dir / "known_cameras.json"));
 #endif
     CHECK(!openToOthers(dir / "no_such_file.json"));
+    CHECK(openToOthersText(dir / "network.json").find((dir / "network.json").u8string()) != std::string::npos);
+    CHECK(trustedUnreadableText(dir / "known_cameras.json").find((dir / "known_cameras.json").u8string()) != std::string::npos);
 
     // kept again after a connection: read, the camera added, written back whole
     CHECK(keepTrusted(dir / "kept.json", "SHA256:kept", {"0a:1b:2c:3d:4e:5f"}, "192.168.1.60"));
@@ -108,7 +147,7 @@ int main() {
     CHECK(c1.open && c1.text.empty());
 #endif
     CHECK(readCredentials(fs::path()).text.empty() && readCredentials(dir / "none").text.empty());
-    fs::remove_all(dir.parent_path(), ec);
+    fs::remove_all(root, ec);
 
 #ifndef _WIN32
     // where the files are: under HOME (USERPROFILE is Windows'), none without one
@@ -162,11 +201,11 @@ int main() {
         CHECK(parseTrusted("{\"by_mac\":{\"AA:BB:CC:DD:EE:FF\":\"deadbeef\"},\"by_address\":{\"192.0.2.1\":\"deadbeef\"}}", &parsed));
         CHECK(parsed.byMac.size() == 1 && parsed.byAddress.size() == 1);
 
-        std::error_code ec;
-        std::filesystem::path dir = std::filesystem::temp_directory_path() / "camset_camera_net_trusted_test";
-        std::filesystem::remove_all(dir, ec);
-        std::filesystem::create_directories(dir, ec);
-        std::filesystem::path bad = dir / "known_cameras.json";
+        std::error_code tec;
+        const std::filesystem::path tdir = std::filesystem::temp_directory_path() / ("camset_trusted_test_" + stamp);
+        std::filesystem::remove_all(tdir, tec);
+        std::filesystem::create_directories(tdir, tec);
+        std::filesystem::path bad = tdir / "known_cameras.json";
         for (const std::string& raw : std::vector<std::string>{
                  "", "{corrupt", "[]", "{\"by_mac\":{}} trailing",
                  "{\"by_mac\":{\"AA:BB:CC:DD:EE:FF\":\"deadbeef\",}}"}) {
@@ -182,7 +221,7 @@ int main() {
             std::string after((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             CHECK(after == raw);
         }
-        std::filesystem::remove_all(dir, ec);
+        std::filesystem::remove_all(tdir, tec);
     }
 
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }

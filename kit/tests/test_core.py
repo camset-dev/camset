@@ -4,7 +4,9 @@ Run: .venv/bin/python -m pytest kit/tests -q
 Frames and settings files live under runs/ (not versioned), the a1 II's in runs/ILCE-1M2_fw4.00/ (camkit.paths); tests
 that need them skip when absent.
 """
+import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -2180,6 +2182,28 @@ def test_rapidocr_lines_in_reading_order(monkeypatch):
     lines = ocr._rapidocr(Path("unused.png"))
     assert [ln["text"] for ln in lines] == ["File Format", "XAVC S 4K", "Movie Settings", "Standard"]
     assert lines[0] == {"text": "File Format", "conf": 0.95, "x": 140, "y": 50, "w": 160, "h": 28}
+
+
+def test_rapidocr_reads_synthetic_png_without_mocking(tmp_path):
+    """Real RapidOCR end-to-end check on a rendered PIL PNG with no mock, confirming onnxruntime, cv2 headless, and
+    the rapidocr_onnxruntime models work together (skipped locally only when rapidocr_onnxruntime is absent)."""
+    if os.environ.get("CI") != "true" and importlib.util.find_spec("rapidocr_onnxruntime") is None:
+        pytest.skip("rapidocr_onnxruntime is not installed")
+    from PIL import Image, ImageDraw, ImageFont
+    from camkit import ocr
+
+    img = Image.new("RGB", (360, 100), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.load_default(size=40)
+    except TypeError:
+        font = ImageFont.load_default()
+    draw.text((20, 25), "FOCUS AREA", fill=(0, 0, 0), font=font)
+    png = tmp_path / "rapidocr_synth.png"
+    img.save(png)
+    got = ocr.read([png], eng="rapidocr")
+    joined = " ".join(ln.text for ln in got[png]).upper()
+    assert "FOCUS" in joined or "AREA" in joined, joined
 
 
 def test_capture_input_per_os(monkeypatch):

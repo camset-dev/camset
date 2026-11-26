@@ -16,6 +16,7 @@ it, then runs each test's script in the same context; the tests stub the page's 
 look at the elements the page made. The rows, tabs and menus are made up; nothing talks to the editor or a camera.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -29,7 +30,8 @@ HARNESS = Path(__file__).with_name("page_harness.js")
 
 PAGE = ROOT / "editor" / "web" / "index.html"
 
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+IN_CI = os.environ.get("CI") == "true"
+needs_node = pytest.mark.skipif(not IN_CI and shutil.which("node") is None, reason="node is not installed")
 
 # made-up rows and the page's state for them, shared by the tests below; `act` and the page's drawing are stubbed so
 # nothing is asked of the editor, and every request the page would send is kept in `sent`

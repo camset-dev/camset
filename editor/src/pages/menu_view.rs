@@ -129,9 +129,7 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
         let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
         let Some(hold) = s.row.get(1).cloned() else { continue };
         if let Some(param) = s.name.strip_suffix(": registered") {
-            if registered_pair(s).is_none() {
-                return None;
-            }
+            registered_pair(s)?;
             let hi = hold_index(&mut holds, hold);
             if !param_names.iter().any(|n| n == param) {
                 param_names.push(param.to_string());
@@ -1087,7 +1085,8 @@ impl App {
                     !any_visible
                 };
                 egui::ScrollArea::vertical().id_salt(("items_scroll", active_sub_opt.as_ref().map(|x| x.2.as_str()).unwrap_or(""))).auto_shrink([false, false]).show(ui, |ui| {
-                    let matrix_at = |pos: usize| -> Option<(usize, &str, usize, &[String], &[i64], CustomHoldMatrix)> {
+                    type CustomHoldEntry<'a> = (usize, &'a str, usize, &'a [String], &'a [i64], CustomHoldMatrix);
+                    let matrix_at = |pos: usize| -> Option<CustomHoldEntry<'_>> {
                         if !clean_mode || only_changed {
                             return None;
                         }

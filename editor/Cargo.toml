@@ -19,6 +19,8 @@ rfd = "0.17.2"
 pollster = "1.0"           # waits on a file dialog on its helper thread (rfd's Linux portal backend still takes 0.4: a Linux build has both)
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # Windows only (a Windows computer builds the Windows program): build.rs draws the program's icon from assets/icon.png
