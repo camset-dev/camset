@@ -491,17 +491,17 @@ def test_words_read_across_a_space_are_no_words_run_together(monkeypatch):
 
 
 def test_a_notice_is_judged_as_read_never_with_every_space_taken_out(monkeypatch):
-    """The guards' run-together view (camkit.safety since 2026-11-14) reads ordinary prose across its spaces: "a different
-    screen" holds "ntsc", "You can change" "canc". A notice's text and the phrase naming it are judged in the readings
+    """The guards' run-together view (camkit.safety since 2026-11-14) reads ordinary prose across its spaces: "this side"
+    holds "ssid", "a different screen" holds "ntsc". A notice's text and the phrase naming it are judged in the readings
     spaced as read (safety.plain_view), words run together inside one word alone (runner.joined): such a notice is
     passed, and the parse takes its phrase."""
     import runner
     from camkit import safety
     from proving import screens
-    said = "You can change the setting in a different screen."
+    said = "You can change this side in a different screen."
     assert safety.screen_refused(said) and safety.identity_screen(said)             # the run-together view
     assert not safety.plain_view(safety.screen_refused, said) and not safety.plain_view(safety.identity_screen, said)
-    fake_ocr(monkeypatch, [line("You can change the setting in a", 100), line("different screen.", 140), OK_LINE])
+    fake_ocr(monkeypatch, [line("You can change this side in a", 100), line("different screen.", 140), OK_LINE])
     cam = NoticeCamera()
     cam.press("right")
     phrase = runner.notice_words(said)

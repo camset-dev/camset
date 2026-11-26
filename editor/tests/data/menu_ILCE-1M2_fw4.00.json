@@ -62,7 +62,7 @@
   ]},
   {"entry": "Not in the menus", "groups": [
    {"family":false,"group":"Setup > Setting","lines":[["row",["global:0x04e2"],0]]},
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x0c09"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
+   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]},
  {"menu": "Movie", "mode": "Stills", "entries": [
@@ -126,7 +126,7 @@
   ]},
   {"entry": "Not in the menus", "groups": [
    {"family":false,"group":"Setup > Setting","lines":[["row",["global:0x04e2"],0]]},
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x0c09"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
+   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]},
  {"menu": "S&Q", "mode": "Stills", "entries": [
@@ -190,7 +190,7 @@
   ]},
   {"entry": "Not in the menus", "groups": [
    {"family":false,"group":"Setup > Setting","lines":[["row",["global:0x04e2"],0]]},
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x0c09"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
+   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]}
 ]}

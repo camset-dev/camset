@@ -51,7 +51,7 @@ enums:
         on it proved on the camera.'
     0x0180:
       id: aperture_block
-      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 5 of 5 settings
+      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 7 of 7 settings
         on it proved on the camera.
     0x0182:
       id: different_set_for_still_mv_aperture
@@ -87,7 +87,7 @@ enums:
         1 settings on it proved on the camera.
     0x018c:
       id: memory_1_aperture_block
-      doc: 'Memory 1: Aperture (F-number) [Exposure/Color > Memory exposure (live copy)]. live settings; 51 of 60
+      doc: 'Memory 1: Aperture (F-number) [Exposure/Color > Memory exposure (live copy)]. live settings; 69 of 84
         settings on it proved on the camera.'
     0x019a:
       id: zone_position
@@ -181,6 +181,30 @@ enums:
       id: af_point_position_y_01c8
       doc: AF point position Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
         on the camera.
+    0x01ca:
+      id: af_point_position_x_01ca
+      doc: AF point position X (AF Area Reg., horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x01cc:
+      id: af_point_position_x_01cc
+      doc: AF point position X (AF Area Reg., vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.
+    0x01ce:
+      id: af_point_position_x_01ce
+      doc: AF point position X (AF Area Reg., vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.
+    0x01d0:
+      id: af_point_position_y_01d0
+      doc: AF point position Y (AF Area Reg., horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x01d2:
+      id: af_point_position_y_01d2
+      doc: AF point position Y (AF Area Reg., vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.
+    0x01d4:
+      id: af_point_position_y_01d4
+      doc: AF point position Y (AF Area Reg., vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.
     0x01d7:
       id: display_from_my_menu
       doc: 'Display From My Menu [My Menu > My Menu Setting]: 0 On, 1 Off. live settings; 1 of 1 settings on it
@@ -271,8 +295,8 @@ enums:
         HD, 9 XAVC S-I 4K, 10 XAVC S-I HD. live settings; 1 of 1 settings on it proved on the camera.'
     0x0202:
       id: rec_frame_rate
-      doc: 'Rec Frame Rate (XAVC HS 8K) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p, 5 120p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (XAVC HS 8K) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 3 25p, 4 24p, 5 120p. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x0204:
       id: rec_frame_rate_0204
       doc: 'Rec Frame Rate (XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 4 24p, 5 120p, 6 100p.
@@ -353,24 +377,24 @@ enums:
         it proved on the camera.'
     0x023e:
       id: rec_frame_rate_023e
-      doc: 'Rec Frame Rate (S&Q, XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 4 24p, 5 120p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (S&Q, XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 4 24p, 5 120p, 6 100p.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x0240:
       id: rec_frame_rate_0240
       doc: 'Rec Frame Rate (S&Q, XAVC S 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5
         120p, 6 100p. live settings; 1 of 1 settings on it proved on the camera.'
     0x0242:
       id: rec_frame_rate_0242
-      doc: 'Rec Frame Rate (S&Q, XAVC S HD) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p, 5 120p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (S&Q, XAVC S HD) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5
+        120p, 6 100p. live settings; 1 of 1 settings on it proved on the camera.'
     0x0244:
       id: rec_frame_rate_0244
-      doc: 'Rec Frame Rate (S&Q, XAVC S-I 4K) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (S&Q, XAVC S-I 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x0246:
       id: rec_frame_rate_0246
-      doc: 'Rec Frame Rate (S&Q, XAVC S-I HD) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (S&Q, XAVC S-I HD) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x0248:
       id: s_q_frame_rate
       doc: S&Q Frame Rate [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved on the camera.
@@ -1419,8 +1443,8 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x0494:
       id: r_4k_output_set
-      doc: '4K Output Set. (HDMI Only) [Setup > External Output]: 0 60p 10bit, 2 30p 10bit, 4 24p 10bit. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: '4K Output Set. (HDMI Only) [Setup > External Output]: 0 60p 10bit, 1 50p 10bit, 2 30p 10bit, 3 25p 10bit,
+        4 24p 10bit. live settings; 1 of 1 settings on it proved on the camera.'
     0x0495:
       id: raw_output
       doc: 'RAW Output [Setup > External Output]: 0 On, 1 Off. live settings; 0 of 1 settings on it proved on the
@@ -1929,9 +1953,13 @@ enums:
     0x0c01:
       id: iso_array
       doc: ISO [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+    0x0c05:
+      id: recall_custom_hold_iso_auto_minimum
+      doc: 'Recall Custom hold: ISO AUTO Minimum [Setup > Other settings]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0c09:
-      id: recall_custom_hold_registration_stamp
-      doc: 'Recall Custom hold: registration stamp [Setup > Other settings]. live settings; 0 of 1 settings on it
+      id: recall_custom_hold_iso_auto_maximum
+      doc: 'Recall Custom hold: ISO AUTO Maximum [Setup > Other settings]. live settings; 1 of 1 settings on it
         proved on the camera.'
     0x0c0d:
       id: metering_mode_registered_array
@@ -1940,6 +1968,10 @@ enums:
     0x0c11:
       id: metering_mode_array
       doc: Metering Mode [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+    0x0c15:
+      id: recall_custom_hold_spot_size
+      doc: 'Recall Custom hold: Spot size [Setup > Other settings]: 0 Standard, 1 Large. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0c19:
       id: focus_mode_registered_array
       doc: 'Focus Mode: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
@@ -2057,6 +2089,18 @@ enums:
       id: wb_fine_tune_a_b_0c63
       doc: WB fine-tune A-B (C.Temp./Filter) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
         it proved on the camera.
+    0x0c65:
+      id: wb_fine_tune_a_b_0c65
+      doc: WB fine-tune A-B (Custom 1) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on it proved
+        on the camera.
+    0x0c67:
+      id: wb_fine_tune_a_b_0c67
+      doc: WB fine-tune A-B (Custom 2) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on it proved
+        on the camera.
+    0x0c69:
+      id: wb_fine_tune_a_b_0c69
+      doc: WB fine-tune A-B (Custom 3) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on it proved
+        on the camera.
     0x0c6b:
       id: wb_fine_tune_g_m
       doc: WB fine-tune G-M (AWB) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it proved
@@ -2105,6 +2149,18 @@ enums:
       id: wb_fine_tune_g_m_0c81
       doc: WB fine-tune G-M (C.Temp./Filter) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
         it proved on the camera.
+    0x0c83:
+      id: wb_fine_tune_g_m_0c83
+      doc: WB fine-tune G-M (Custom 1) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on it proved
+        on the camera.
+    0x0c85:
+      id: wb_fine_tune_g_m_0c85
+      doc: WB fine-tune G-M (Custom 2) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on it proved
+        on the camera.
+    0x0c87:
+      id: wb_fine_tune_g_m_0c87
+      doc: WB fine-tune G-M (Custom 3) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on it proved
+        on the camera.
     0x0c89:
       id: brightness
       doc: 'Brightness [Setup > Finder/Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2. live settings; 1 of 1 settings on
@@ -2414,6 +2470,18 @@ enums:
       id: recall_custom_hold_single_bracket_setting
       doc: 'Recall Custom hold: Single Bracket setting [Setup > Other settings]. live settings; 1 of 1 settings
         on it proved on the camera.'
+    0x0e88:
+      id: recall_custom_hold_wb_bracket_setting
+      doc: 'Recall Custom hold: WB Bracket setting [Setup > Other settings]: 0 Hi, 1 Lo. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x0e8c:
+      id: recall_custom_hold_dro_bracket_setting
+      doc: 'Recall Custom hold: DRO Bracket setting [Setup > Other settings]: 0 Hi, 1 Lo. live settings; 1 of 1
+        settings on it proved on the camera.'
+    0x0e90:
+      id: recall_custom_hold_bracket_order
+      doc: 'Recall Custom hold: Bracket Order [Setup > Other settings]: 0 0→-→+, 1 -→0→+. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0e99:
       id: wb_fine_tune_a_b_0e99
       doc: WB fine-tune A-B (AWB, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it
@@ -2502,6 +2570,30 @@ enums:
       id: wb_fine_tune_a_b_0ec3
       doc: WB fine-tune A-B (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
+    0x0ec5:
+      id: wb_fine_tune_a_b_0ec5
+      doc: WB fine-tune A-B (Custom 1, stills) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0ec7:
+      id: wb_fine_tune_a_b_0ec7
+      doc: WB fine-tune A-B (Custom 1, movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0ec9:
+      id: wb_fine_tune_a_b_0ec9
+      doc: WB fine-tune A-B (Custom 2, stills) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0ecb:
+      id: wb_fine_tune_a_b_0ecb
+      doc: WB fine-tune A-B (Custom 2, movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0ecd:
+      id: wb_fine_tune_a_b_0ecd
+      doc: WB fine-tune A-B (Custom 3, stills) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0ecf:
+      id: wb_fine_tune_a_b_0ecf
+      doc: WB fine-tune A-B (Custom 3, movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
     0x0ed1:
       id: wb_fine_tune_g_m_0ed1
       doc: WB fine-tune G-M (AWB, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it
@@ -2590,6 +2682,30 @@ enums:
       id: wb_fine_tune_g_m_0efb
       doc: WB fine-tune G-M (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
+    0x0efd:
+      id: wb_fine_tune_g_m_0efd
+      doc: WB fine-tune G-M (Custom 1, stills) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0eff:
+      id: wb_fine_tune_g_m_0eff
+      doc: WB fine-tune G-M (Custom 1, movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0f01:
+      id: wb_fine_tune_g_m_0f01
+      doc: WB fine-tune G-M (Custom 2, stills) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0f03:
+      id: wb_fine_tune_g_m_0f03
+      doc: WB fine-tune G-M (Custom 2, movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0f05:
+      id: wb_fine_tune_g_m_0f05
+      doc: WB fine-tune G-M (Custom 3, stills) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
+    0x0f07:
+      id: wb_fine_tune_g_m_0f07
+      doc: WB fine-tune G-M (Custom 3, movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings on
+        it proved on the camera.
     0x0f0b:
       id: zone_position_memory
       doc: Zone position memory (grid index) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
@@ -3088,7 +3204,7 @@ enums:
         it proved on the camera.
     0x1135:
       id: rec_frame_rate_1135
-      doc: 'Rec Frame Rate (Time-lapse, XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 4 24p. live settings;
+      doc: 'Rec Frame Rate (Time-lapse, XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 4 24p. live settings;
         1 of 1 settings on it proved on the camera.'
     0x1137:
       id: rec_frame_rate_1137
@@ -3096,16 +3212,16 @@ enums:
         24p. live settings; 1 of 1 settings on it proved on the camera.'
     0x1139:
       id: rec_frame_rate_1139
-      doc: 'Rec Frame Rate (Time-lapse, XAVC S HD) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (Time-lapse, XAVC S HD) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4
+        24p. live settings; 1 of 1 settings on it proved on the camera.'
     0x113b:
       id: rec_frame_rate_113b
-      doc: 'Rec Frame Rate (Time-lapse, XAVC S-I 4K) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (Time-lapse, XAVC S-I 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p,
+        4 24p. live settings; 1 of 1 settings on it proved on the camera.'
     0x113d:
       id: rec_frame_rate_113d
-      doc: 'Rec Frame Rate (Time-lapse, XAVC S-I HD) [Shooting > Image Quality/Rec]: 0 60p, 2 30p, 4 24p. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Rec Frame Rate (Time-lapse, XAVC S-I HD) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p,
+        4 24p. live settings; 1 of 1 settings on it proved on the camera.'
     0x113f:
       id: movie_interval_rec_interval_time
       doc: Movie Interval Rec Interval Time [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
@@ -3582,6 +3698,78 @@ enums:
       id: custom_3_box_position_y_1355
       doc: 'Custom 3 box position: Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
         proved on the camera.'
+    0x1363:
+      id: custom_1_box
+      doc: 'Custom 1 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
+        proved on the camera.'
+    0x1365:
+      id: custom_1_box_1365
+      doc: 'Custom 1 box (AF Area Reg.): X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1367:
+      id: custom_1_box_1367
+      doc: 'Custom 1 box (AF Area Reg.): X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1369:
+      id: custom_1_box_1369
+      doc: 'Custom 1 box (AF Area Reg.): Y (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
+        proved on the camera.'
+    0x136b:
+      id: custom_1_box_136b
+      doc: 'Custom 1 box (AF Area Reg.): Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x136d:
+      id: custom_1_box_136d
+      doc: 'Custom 1 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x136f:
+      id: custom_2_box
+      doc: 'Custom 2 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
+        proved on the camera.'
+    0x1371:
+      id: custom_2_box_1371
+      doc: 'Custom 2 box (AF Area Reg.): X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1373:
+      id: custom_2_box_1373
+      doc: 'Custom 2 box (AF Area Reg.): X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1375:
+      id: custom_2_box_1375
+      doc: 'Custom 2 box (AF Area Reg.): Y (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
+        proved on the camera.'
+    0x1377:
+      id: custom_2_box_1377
+      doc: 'Custom 2 box (AF Area Reg.): Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1379:
+      id: custom_2_box_1379
+      doc: 'Custom 2 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x137b:
+      id: custom_3_box
+      doc: 'Custom 3 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
+        proved on the camera.'
+    0x137d:
+      id: custom_3_box_137d
+      doc: 'Custom 3 box (AF Area Reg.): X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x137f:
+      id: custom_3_box_137f
+      doc: 'Custom 3 box (AF Area Reg.): X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1381:
+      id: custom_3_box_1381
+      doc: 'Custom 3 box (AF Area Reg.): Y (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
+        proved on the camera.'
+    0x1383:
+      id: custom_3_box_1383
+      doc: 'Custom 3 box (AF Area Reg.): Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x1385:
+      id: custom_3_box_1385
+      doc: 'Custom 3 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
     0x1393:
       id: custom_area_remembered_1393
       doc: 'Custom area remembered (horizontal, copy 3) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3.
@@ -3840,6 +4028,54 @@ enums:
       id: custom_3_box_width_x_1000
       doc: 'Custom 3 box: width x 1000 (3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
         on the camera.'
+    0x1498:
+      id: custom_1_box_af_area_reg_height
+      doc: 'Custom 1 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
+        on the camera.'
+    0x149a:
+      id: custom_1_box_af_area_reg_width
+      doc: 'Custom 1 box (AF Area Reg.): width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.'
+    0x149c:
+      id: custom_2_box_af_area_reg_height
+      doc: 'Custom 2 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
+        on the camera.'
+    0x149e:
+      id: custom_2_box_af_area_reg_width
+      doc: 'Custom 2 box (AF Area Reg.): width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.'
+    0x14a0:
+      id: custom_3_box_af_area_reg_height
+      doc: 'Custom 3 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
+        on the camera.'
+    0x14a2:
+      id: custom_3_box_af_area_reg_width
+      doc: 'Custom 3 box (AF Area Reg.): width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.'
+    0x14a4:
+      id: custom_1_box_height_x_1000_14a4
+      doc: 'Custom 1 box: height x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x14a6:
+      id: custom_1_box_width_x_1000_14a6
+      doc: 'Custom 1 box: width x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x14a8:
+      id: custom_2_box_height_x_1000_14a8
+      doc: 'Custom 2 box: height x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x14aa:
+      id: custom_2_box_width_x_1000_14aa
+      doc: 'Custom 2 box: width x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x14ac:
+      id: custom_3_box_height_x_1000_14ac
+      doc: 'Custom 3 box: height x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
+    0x14ae:
+      id: custom_3_box_width_x_1000_14ae
+      doc: 'Custom 3 box: width x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 of 1 settings
+        on it proved on the camera.'
     0x14b0:
       id: custom_box_in_use_height_14b0
       doc: 'Custom box in use: height (copy) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
@@ -4049,8 +4285,8 @@ enums:
         1 settings on it proved on the camera.'
     0x190c:
       id: rec_frame_rate_190c
-      doc: 'Rec Frame Rate [Shooting > Image Quality/Rec]: 1 60p, 3 30p, 5 24p, 7 120p. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Rec Frame Rate [Shooting > Image Quality/Rec]: 1 60p, 2 50p, 3 30p, 4 25p, 5 24p, 7 120p, 8 100p. live
+        settings; 1 of 1 settings on it proved on the camera.'
 -retired-ids:
   sq_recording_frame_rate_setting: 0x0240
   frame_rate: 0x0248
@@ -4061,6 +4297,7 @@ enums:
   movie_hdmi_output_raw: 0x0495
   monitoring_output_display_hdmi: 0x049c
   camera_position_state: 0x04e2
+  recall_custom_hold_registration_stamp: 0x0c09
   movie_interval_rec_frame_rate_setting: 0x1137
   movie_interval_rec_recording_setting: 0x1145
   face_eye_frame_display: 0x117a

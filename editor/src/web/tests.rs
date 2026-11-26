@@ -3711,3 +3711,95 @@ mod odd_file_tests {
         ]);
     }
 }
+
+/// End-to-end Editor + Web integration across PAL frame rates, @272/@274 mirror sync, memory-set Custom WB & AF Area
+/// Reg. settings, and Recall Custom hold rows.
+#[test]
+fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
+    use crate::write::safety_tests::with_video_system;
+    let mut app = App::new(vec![], Prefs::default());
+    let mut pal = with_video_system(1);
+    for (id, v) in [(0x0202u16, 3), (0x023e, 1), (0x1135, 1), (0x0494, 3)] {
+        pal.sections[0].get_mut(id).unwrap().put(None, v).unwrap();
+    }
+    ask_upload(&mut app, "open", &pal.to_bytes(), "pal_new.DAT");
+    ask_upload(&mut app, "open_b", include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT"), "ntsc_ref.DAT");
+
+    let st = ask(&mut app, "state", json!({}));
+    assert!(st["compare"]["video_note"].as_str().is_some_and(|w| w.contains("(A on PAL, B on NTSC)")), "{st}");
+    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let cmp_rows = cmp["rows"].as_array().unwrap();
+    for (k, want) in [
+        ("global:0x0202", "25p"),
+        ("global:0x0494", "25p 10bit"),
+    ] {
+        let row = cmp_rows.iter().find(|r| r["key"] == k).unwrap_or_else(|| panic!("missing compare row {k}"));
+        assert_eq!(row["cells"][0]["text"].as_str(), Some(want), "{k}");
+    }
+
+    // Movie raw stops (@272/@274) stay locked in Stills set 1 (unproved_sets) and sync live copies in Movie set 4.
+    app.prefs.expert = true;
+    app.prefs.expert_unlock_edits = false;
+    app.sync_expert_state();
+
+    let rec_map = ask(&mut app, "compare_records", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let rec_rows = rec_map["rows"].as_array().unwrap();
+    for (rid, want) in [
+        ("0x0202", "25p"),
+        ("0x023e", "50p"),
+        ("0x1135", "50p"),
+        ("0x0494", "25p 10bit"),
+    ] {
+        let row = rec_rows.iter().find(|r| r["id"] == rid).unwrap_or_else(|| panic!("missing record map row {rid}"));
+        assert_eq!(row["cells"][0]["text"].as_str(), Some(want), "{rid}");
+    }
+    let setting = |app: &App, k: &str| app.schema.settings.iter().find(|s| s.key == k).unwrap().clone();
+    let s272 = setting(&app, "set:0x0180@272");
+    let s274 = setting(&app, "set:0x0180@274");
+    let g1232 = setting(&app, "global:0x018c@1232");
+    let g1234 = setting(&app, "global:0x018c@1234");
+    assert!(app.locked_why(&s272, 1).is_some() && app.locked_why(&s274, 1).is_some());
+    assert!(app.locked_why(&s272, 4).is_none() && app.locked_why(&s274, 4).is_none());
+    assert_eq!(answer(&mut app, "set", json!({ "target": 1, "key": "set:0x0180@274", "value": 7424 })).status, 409);
+
+    assert_eq!(answer(&mut app, "set", json!({ "target": 4, "key": "set:0x0180@272", "value": 5546 })).status, 200);
+    assert_eq!(answer(&mut app, "set", json!({ "target": 4, "key": "set:0x0180@274", "value": 7424 })).status, 200);
+    let doc = app.doc.as_ref().unwrap();
+    assert_eq!(doc.value(4, s272.slot()), Some(5546));
+    assert_eq!(doc.value(0, g1232.slot()), Some(5546));
+    assert_eq!(doc.value(4, s274.slot()), Some(7424));
+    assert_eq!(doc.value(0, g1234.slot()), Some(7424));
+
+    // Memory-set Custom WB, AF Area Reg., and Recall Custom holds surface across Compare (memory cols), Memories, and Edit.
+    let mem = ask(&mut app, "memories", json!({ "all": true, "only_diff": false }));
+    assert_eq!(mem["cols"].as_array().map(Vec::len), Some(12), "all 12 memory slots in Memories");
+    assert!(!mem["groups"].as_array().unwrap().is_empty());
+
+    let cmp_mem = ask(&mut app, "compare", json!({ "cols": [["a", 1], ["a", 4]], "only_diff": false }));
+    let cmp_mem_keys: Vec<&str> = cmp_mem["rows"].as_array().unwrap().iter()
+        .filter_map(|r| r["key"].as_str()).collect();
+    for k in ["set:0x01ca", "set:0x1498", "set:0x0180@274"] {
+        assert!(cmp_mem_keys.contains(&k), "missing {k} in memory compare rows");
+    }
+    assert!(cmp_mem_keys.contains(&"set:0x0c65") || cmp_mem_keys.contains(&"set:0x0ec5"), "{cmp_mem_keys:?}");
+
+    let cmp_mv = ask(&mut app, "compare", json!({ "cols": [["a", 1], ["a", 4]], "menu": "Movie", "only_diff": false }));
+    let cmp_mv_keys: Vec<&str> = cmp_mv["rows"].as_array().unwrap().iter()
+        .filter_map(|r| r["key"].as_str()).collect();
+    assert!(cmp_mv_keys.contains(&"set:0x0c65") || cmp_mv_keys.contains(&"set:0x0ec7"), "{cmp_mv_keys:?}");
+
+    let collect_tab_keys = |j: &Value| -> Vec<String> {
+        j["groups"].as_array().unwrap().iter()
+            .flat_map(|g| g["rows"].as_array().unwrap().iter())
+            .filter_map(|r| r["open"]["key"].as_str().or_else(|| r["key"].as_str()).map(str::to_string)).collect()
+    };
+    let wb_hit = collect_tab_keys(&ask(&mut app, "tab", json!({ "target": 1, "q": "WB fine-tune A-B (Custom 1)" })));
+    assert!(wb_hit.contains(&"set:0x0c65".to_string()), "{wb_hit:?}");
+    let af_hit = collect_tab_keys(&ask(&mut app, "tab", json!({ "target": 1, "q": "AF Area Reg." })));
+    assert!(af_hit.contains(&"set:0x01ca".to_string()) && af_hit.contains(&"set:0x1498".to_string()), "{af_hit:?}");
+
+    let holds = collect_tab_keys(&ask(&mut app, "tab", json!({ "target": 0, "q": "Recall Custom hold:" })));
+    for k in ["global:0x0c05", "global:0x0c09", "global:0x0c15", "global:0x0e88", "global:0x0e8c", "global:0x0e90"] {
+        assert!(holds.contains(&k.to_string()), "missing {k} in {holds:?}");
+    }
+}

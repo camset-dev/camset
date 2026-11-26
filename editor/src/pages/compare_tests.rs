@@ -1010,17 +1010,19 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        assert_eq!(mem.len(), 55, "the a1 II's settings only the memories keep, outside Expert mode");
+        assert_eq!(mem.len(), 103, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));
-        let all_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| keys.contains(&s.key));
+        let all_of = |app: &App, m: &str, keys: &std::collections::HashSet<String>| mem.iter()
+            .filter(|s| s.copy_of.is_none())
+            .all(|s| keys.contains(&app.compare_record(s, m).map_or_else(|| s.key.clone(), |r| r.key)));
         let (live, still, movie, mixed) = ([Col::a(0)], [Col::a(0), Col::a(1)], [Col::a(0), Col::a(4)], [Col::a(1), Col::a(4)]);
         assert!(none_of(&got(&app, "Still", &BarKey::All, &live)), "the live settings alone hold none of them");
-        assert!(all_of(&got(&app, "Still", &BarKey::All, &still)), "a Still memory: every one in the Still menu");
+        assert!(all_of(&app, "Still", &got(&app, "Still", &BarKey::All, &still)), "a Still memory: every one in the Still menu");
         assert!(none_of(&got(&app, "Movie", &BarKey::All, &still)), "not in the Movie menu, which a Still memory is not in");
-        assert!(all_of(&got(&app, "Movie", &BarKey::All, &movie)), "a Movie memory: every one in the Movie menu");
+        assert!(all_of(&app, "Movie", &got(&app, "Movie", &BarKey::All, &movie)), "a Movie memory: every one in the Movie menu");
         for m in ["Still", "Movie"] {
-            assert!(all_of(&got(&app, m, &BarKey::All, &mixed)), "a Still and a Movie memory: in the {m} menu");
+            assert!(all_of(&app, m, &got(&app, m, &BarKey::All, &mixed)), "a Still and a Movie memory: in the {m} menu");
         }
         assert!(none_of(&got(&app, "S&Q", &BarKey::All, &mixed)), "and in no other");
         // under Edit's entries and groups for that memory
@@ -1052,7 +1054,7 @@ pub(crate) mod memory_settings_tests {
         app.prefs.expert = false;
         // the window's own columns
         app.cols = still.to_vec();
-        assert!(all_of(&keys_in(&app.compare_rows(Some("Still"), &BarKey::All, ""))), "the window's Compare, by its columns");
+        assert!(all_of(&app, "Still", &keys_in(&app.compare_rows(Some("Still"), &BarKey::All, ""))), "the window's Compare, by its columns");
         app.cols = live.to_vec();
         assert!(none_of(&keys_in(&app.compare_rows(Some("Still"), &BarKey::All, ""))));
         done(&dir, &user);
@@ -1201,7 +1203,8 @@ pub(crate) mod memory_settings_tests {
         let words = note(&app, &[Col::a(0)], "AF point position").expect("a note");
         assert!(words.contains("kept only in the memories"), "{words}");
         assert!(note(&app, &[Col::a(0), Col::a(1)], "AF point position").is_none(), "shown: no note");
-        assert!(note(&app, &[Col::a(0)], "").is_none() && note(&app, &[Col::a(0)], "White Balance").is_none(), "no search, or none of them found: no note");
+        assert!(note(&app, &[Col::a(0)], "").is_none() && note(&app, &[Col::a(0)], "Bluetooth").is_none(), "no search, or none of them found: no note");
+        assert!(note(&app, &[Col::a(0)], "White Balance").is_some_and(|w| w.contains("kept only in the memories")), "White Balance matches memory-set Custom WB records");
         let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "q": "AF point position", "menu": "Movie" })).body).unwrap();
         assert!(j["memory_note"].as_str().is_some_and(|w| w.contains("kept only in the memories")), "the page, in the Movie menu with a Still memory: {}", j["memory_note"]);
         done(&dir, &user);

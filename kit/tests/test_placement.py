@@ -568,7 +568,7 @@ def test_the_a1s_white_balance_fine_tunes_and_creative_looks_sit_under_their_opt
     placed on the Creative Look row under its look (C1-C6 under Custom Look 1-6), stills and movie copies alike."""
     d = definitions.load_public(A1)
     wb = [s for s in d["settings"] if s["name"].startswith("WB fine-tune")]
-    assert len(wb) == 73 and all(s.get("row") == ["White Balance"] for s in wb)
+    assert len(wb) == 91 and all(s.get("row") == ["White Balance"] for s in wb)  # 73 live + 18 memory-set Custom WB
     for s in wb:
         preset = re.search(r"\(([^,)]+(?:: [^,)]+)?)", s["name"])[1]
         assert s["under_option"] == {"AWB": "Auto"}.get(preset, preset), s["name"]
@@ -589,7 +589,7 @@ def test_the_a1s_white_balance_fine_tunes_and_creative_looks_sit_under_their_opt
     tree = datafiles.load_menu_tree(A1)                 # the mapper's own, as fromdata.places reads it
     got = placement.settings(d, tree)
     wb = [s for s in d["settings"] if s["name"].startswith("WB fine-tune")]
-    assert len(wb) == 73 and all(got[s["key"]]["row"] == ["White Balance"] for s in wb)
+    assert len(wb) == 91 and all(got[s["key"]]["row"] == ["White Balance"] for s in wb)  # 73 live + 18 memory-set Custom WB
     for s in wb:
         preset = re.search(r"\(([^,)]+(?:: [^,)]+)?)", s["name"])[1]
         assert got[s["key"]]["under_option"] == {"AWB": "Auto"}.get(preset, preset), s["name"]

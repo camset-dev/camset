@@ -1189,3 +1189,113 @@ fn minimal_setting_null_rewritten_hex_and_mirror_checks() {
     assert_eq!(Mirror { first_section: 1, sections: vec![1, 3], live_record: 10, set_record: 20, element_bytes: Some(4), what: String::new() }.stride_in(&valid_cam), None);
     assert_eq!(Mirror { first_section: 1, sections: vec![1, 2], live_record: 10, set_record: 20, element_bytes: Some(4), what: String::new() }.stride_in(&valid_cam), Some(4));
 }
+
+#[test]
+fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
+    let s = embedded();
+    let by = |k: &str| s.settings.iter().find(|x| x.key == k).unwrap_or_else(|| panic!("missing {k}"));
+
+    // 1. PAL records, labels, and NTSC/PAL classification (0x0494 allows PAL values in NTSC files too).
+    assert_eq!(by("global:0x0202").label_for(3), Some("25p"));
+    assert_eq!(by("global:0x0202").other_system(3, Some("NTSC")), Some("PAL"));
+    assert_eq!(by("global:0x0202").other_system(2, Some("PAL")), Some("NTSC"));
+    for k in [
+        "global:0x023e", "global:0x0242", "global:0x0244", "global:0x0246",
+        "global:0x1135", "global:0x1139", "global:0x113b", "global:0x113d",
+    ] {
+        let rec = by(k);
+        assert_eq!(rec.label_for(1), Some("50p"), "{k}");
+        assert_eq!(rec.other_system(1, Some("NTSC")), Some("PAL"), "{k}");
+    }
+    assert_eq!(by("global:0x190c").label_for(2), Some("50p"));
+    assert_eq!(by("global:0x190c").label_for(4), Some("25p"));
+    assert_eq!(by("global:0x190c").other_system(2, Some("NTSC")), Some("PAL"));
+    assert_eq!(by("global:0x0494").values, vec![
+        (0, "60p 10bit".into()), (1, "50p 10bit".into()), (2, "30p 10bit".into()),
+        (3, "25p 10bit".into()), (4, "24p 10bit".into()),
+    ]);
+    assert_eq!(by("global:0x0494").other_system(1, Some("NTSC")), None);
+
+    // 2. Movie raw stops (@272/@274) and all 12 memory-set live mirror copies (0x018c@272..@3794).
+    for (k, off) in [("set:0x0180@272", 272u16), ("set:0x0180@274", 274u16)] {
+        let rec = by(k);
+        assert!(rec.expert && rec.scalar && rec.area == "set", "{k}");
+        assert_eq!(rec.index, Some(crate::camset::FIELD | off), "{k}");
+        assert_eq!(rec.range, Some((0, 32767)), "{k}");
+        for m in 1..=3 { assert!(rec.unproved_in(m).is_some(), "{k} set {m}"); }
+        for m in 4..=12 { assert!(rec.unproved_in(m).is_none(), "{k} set {m}"); }
+    }
+    for m in 1..=12u16 {
+        for base in [272u16, 274u16] {
+            let off = (m - 1) * 320 + base;
+            let live = by(&format!("global:0x018c@{off}"));
+            assert!(live.expert && live.index == Some(crate::camset::FIELD | off));
+            if m <= 3 {
+                assert!(live.unproved_reason.as_ref().is_some_and(|u| u.kind == "not_on_camera"));
+            } else {
+                assert!(live.proved.is_some() && live.unproved_reason.is_none(), "set {m} @ {off}");
+            }
+        }
+    }
+
+    // 3. Recall Custom holds (0x0c05, 0x0c09, 0x0c15, 0x0e88, 0x0e8c, 0x0e90).
+    for k in ["global:0x0c05", "global:0x0c09"] {
+        let iso = by(k);
+        assert_eq!(iso.values.len(), 34, "{k}");
+        assert_eq!(iso.label_for(4), Some("ISO 100"), "{k}");
+        assert_eq!(iso.label_for(22), Some("ISO 6400"), "{k}");
+        assert_eq!(iso.label_for(25), Some("ISO 12800"), "{k}");
+        assert_eq!(iso.label_for(29), Some("ISO 32000"), "{k}");
+    }
+    assert_eq!(by("global:0x0c09").proved.as_ref().unwrap().values, vec![22, 29]);
+    assert_eq!(by("global:0x0c15").values, vec![(0, "Standard".into()), (1, "Large".into())]);
+    assert_eq!(by("global:0x0e88").values, vec![(0, "Hi".into()), (1, "Lo".into())]);
+    assert_eq!(by("global:0x0e8c").values, vec![(0, "Hi".into()), (1, "Lo".into())]);
+    assert_eq!(by("global:0x0e90").values, vec![(0, "0→-→+".into()), (1, "-→0→+".into())]);
+    for k in ["global:0x0c15", "global:0x0e88", "global:0x0e8c", "global:0x0e90"] {
+        assert!(by(k).proved.as_ref().is_some_and(|p| p.shared), "{k}");
+    }
+
+    // 4. Custom WB 1-3 set: records and AF Area Registration set: records.
+    for (head, stills, movie, val) in [
+        ("set:0x0c65", "set:0x0ec5", "set:0x0ec7", 1000),
+        ("set:0x0c67", "set:0x0ec9", "set:0x0ecb", -500),
+        ("set:0x0c69", "set:0x0ecd", "set:0x0ecf", 500),
+        ("set:0x0c83", "set:0x0efd", "set:0x0eff", 500),
+        ("set:0x0c85", "set:0x0f01", "set:0x0f03", -250),
+        ("set:0x0c87", "set:0x0f05", "set:0x0f07", -250),
+    ] {
+        let h = by(head);
+        assert_eq!((h.area.as_str(), h.scalar, h.range, h.copy_of.as_deref()), ("set", true, Some((-7000, 7000)), None));
+        assert_eq!(h.proved.as_ref().unwrap().values, vec![val], "{head}");
+        for cp in [stills, movie] {
+            let c = by(cp);
+            assert_eq!((c.area.as_str(), c.copy_of.as_deref()), ("set", Some(head)), "{cp}");
+            assert_eq!(c.proved.as_ref().unwrap().values, vec![val], "{cp}");
+        }
+    }
+    for (k, hi) in [
+        ("set:0x01ca", 639), ("set:0x01cc", 639), ("set:0x01ce", 639),
+        ("set:0x01d0", 479), ("set:0x01d2", 479), ("set:0x01d4", 479),
+    ] {
+        let p = by(k);
+        assert_eq!((p.area.as_str(), p.unit.as_str(), p.range), ("set", "px", Some((0, hi))), "{k}");
+    }
+    for k in [
+        "set:0x1363", "set:0x1365", "set:0x1367", "set:0x1369", "set:0x136b", "set:0x136d",
+        "set:0x136f", "set:0x1371", "set:0x1373", "set:0x1375", "set:0x1377", "set:0x1379",
+        "set:0x137b", "set:0x137d", "set:0x137f", "set:0x1381", "set:0x1383", "set:0x1385",
+    ] {
+        assert_eq!((by(k).area.as_str(), by(k).scalar), ("set", true), "{k}");
+    }
+    for (k, r) in [
+        ("set:0x1498", (32, 396)), ("set:0x149a", (28, 548)),
+        ("set:0x149c", (32, 396)), ("set:0x149e", (28, 548)),
+        ("set:0x14a0", (32, 396)), ("set:0x14a2", (28, 548)),
+    ] {
+        assert_eq!((by(k).area.as_str(), by(k).range), ("set", Some(r)), "{k}");
+    }
+    for k in ["set:0x14a4", "set:0x14a6", "set:0x14a8", "set:0x14aa", "set:0x14ac", "set:0x14ae"] {
+        assert!(by(k).expert && by(k).area == "set" && by(k).range == Some((0, 4095000)), "{k}");
+    }
+}

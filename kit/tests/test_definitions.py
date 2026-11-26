@@ -1253,11 +1253,13 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # + 4 Custom 2's and Custom 3's height and width times 1000 (set:0x1490-0x1496), "(3:2 copy)" as Custom 1's two
     #   (set:0x148c, 0x148e), which the 78 held while they were taken for the box in use's, 2026-11-19
     # + 26 the raw stop value fields (2 of the sets' own and 24 of the live copy), 2026-11-25
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2
+    # + 26 the Movie raw stop value fields (2 of the sets' own and 24 of the live copy), 2026-11-26
+    # + 6 AF Area Registration Custom 1-3 3:2 copy size fields (set:0x14a4-0x14ae), 2026-11-26
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
-    assert {"set:0x0180@260", "set:0x0180@262"} <= set(flagged)
+    assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)
     assert all(s.get("scalar") is True for s in DOC["settings"]
                if not s.get("text") and ("@" in s["key"] or ("[" in s["key"] and s.get("size") in (1, 2, 4, 8))))
     assert {s.get("expert") for s in DOC["settings"]} == {True, None}            # true, or no key
@@ -2765,13 +2767,19 @@ SCALES = ["global:0x0b91", "global:0x0b93", "global:0x0b95", "global:0x0346", "g
 
 def test_the_shipped_scales_list_no_proved_value_in_the_public_file():
     """The public file alone: the scales the line rule closes (colour temperature, Exposure Std. Adjust, Aspect Marker
-    Level, Audio Rec Level 0x0018, the 73 White Balance fine-tune grids) are proved as on one line, listing no value
-    (the value each held when its proofs began reaches no one, decision 16), every value of their list offered; and
-    the notes of the scales name no start."""
-    grids = [k for k, s in PUB_BY.items() if s["name"].startswith("WB fine-tune") and s.get("proved")]
+    Level, Audio Rec Level 0x0018, the 73 live White Balance fine-tune grids) are proved as on one line, listing no
+    value (the value each held when its proofs began reaches no one, decision 16), every value of their list offered;
+    the 18 memory-set Custom 1-3 WB fine-tune records each list only their single proved non-zero value; and the notes
+    of the scales name no start."""
+    grids = [k for k, s in PUB_BY.items() if s["area"] == "global" and s["name"].startswith("WB fine-tune") and s.get("proved")]
     assert len(grids) == 73, len(grids)
     for k in SCALES + grids:
         assert PUB_BY[k]["proved"] == {"sampled": {"linear": True}}, (k, PUB_BY[k]["proved"])
+    custom_wb = [k for k, s in PUB_BY.items() if s["area"] == "set" and s["name"].startswith("WB fine-tune")]
+    assert len(custom_wb) == 18, len(custom_wb)
+    for k in custom_wb:
+        p = PUB_BY[k]["proved"]
+        assert len(p["values"]) == 1 and 0 not in p["values"] and "sampled" not in p, (k, p)
     for k in ("global:0x0018", "global:0x0b95", "global:0x1479", "global:0x04e6", "global:0x0e29", "global:0x0f28"):
         note = PUB_BY[k].get("note", "")
         assert "(the start)" not in note and "owner's" not in note and "user's" not in note, (k, note)
@@ -2780,20 +2788,25 @@ def test_the_shipped_scales_list_no_proved_value_in_the_public_file():
 @needs_evidence
 def test_the_shipped_scales_list_no_proved_value():
     """The scales the line rule closes (colour temperature 0x0b91/0x0b93 and Movie's own 0x0b95, Exposure Std. Adjust,
-    Aspect Marker Level, Audio Rec Level 0x0018, every White Balance fine-tune grid) are sampled on a line and list no
-    proved value, so the value each held when its proofs began reaches no one (decision 16); their names are a
-    scale's, every value of their list offered (proved.sampled.linear, which an editor reads). Movie's temperature
-    took both ends in Movie mode on 2026-11-08 (runs/kit2_wbmovie2), beside 6000 K and 5000 K; the notes name no
-    start."""
+    Aspect Marker Level, Audio Rec Level 0x0018, every live White Balance fine-tune grid) are sampled on a line and
+    list no proved value, so the value each held when its proofs began reaches no one (decision 16); their names are a
+    scale's, every value of their list offered (proved.sampled.linear, which an editor reads). The 18 memory-set Custom
+    1-3 WB fine-tune records each prove a single non-zero value with no sampled flag. Movie's temperature took both ends
+    in Movie mode on 2026-11-08 (runs/kit2_wbmovie2), beside 6000 K and 5000 K; the notes name no start."""
     by = {s["key"]: s for s in DOC["settings"]}
     keys = ["global:0x0b91", "global:0x0b93", "global:0x0b95", "global:0x0346", "global:0x0348", "global:0x034a",
             "global:0x034c", "global:0x034e", "global:0x1476", "global:0x0018"]
-    grids = [k for k, s in by.items() if s["name"].startswith("WB fine-tune") and s.get("proved")]
+    grids = [k for k, s in by.items() if s["area"] == "global" and s["name"].startswith("WB fine-tune") and s.get("proved")]
     assert len(grids) == 73, len(grids)
     for k in keys + grids:
         p = by[k]["proved"]
         assert p.get("sampled", {}).get("linear") is True and "values" not in p, (k, p)
         assert set(p.get("names", {}).values()) <= {"sampled", "hand table"}, (k, set(p["names"].values()))
+    custom_wb = [k for k, s in by.items() if s["area"] == "set" and s["name"].startswith("WB fine-tune")]
+    assert len(custom_wb) == 18, len(custom_wb)
+    for k in custom_wb:
+        p = by[k]["proved"]
+        assert len(p["values"]) == 1 and 0 not in p["values"] and "sampled" not in p, (k, p)
     assert by["global:0x0b95"]["proved"]["sampled"]["proofs"] == 4, "2500 K, 5000 K, 6000 K and 9900 K; not the start"
     both = [k for k, s in by.items() if "sampled" in (s.get("proved") or {}) and "values" in s["proved"]]
     assert not both, f"a setting proved by samples lists none of them (one is the start, decision 16): {both[:5]}"
@@ -4179,3 +4192,47 @@ def test_replay_reads_a_registration_mirror_by_what_its_record_holds_after(tmp_p
     assert "2 proofs diffed again, 2 the same" in capsys.readouterr().out
     (side / "proofs.jsonl").write_text(json.dumps(line(one, "00002_one.DAT")) + "\n", encoding="utf-8")
     assert RP.main([str(main), "--quiet"]) == 1, "the record holds another value after the registration"
+
+
+def test_new_records_supports_offset_indexed_and_set_keys(tmp_path, monkeypatch):
+    """NEW_RECORDS accepts @offset, [index], and set: keys, deriving area, scalar, tagged @offset index
+    (0x8000 | offset) with range/unit copied from like, and bare integer index for [index] entries."""
+    import schema_update as S
+    monkeypatch.setitem(S.NEW_RECORDS, "set:0x0180@276", {
+        "like": "set:0x0180@260", "name": "Synthetic Movie @276", "values": [], "note": "", "in_sets": "set_only",
+    })
+    monkeypatch.setitem(S.NEW_RECORDS, "global:0x0e80[1]", {
+        "like": "global:0x0e80", "name": "Synthetic Hold [1]", "values": [], "note": "",
+    })
+    _, by, _ = altered_pass(tmp_path, monkeypatch)
+
+    off = by["set:0x0180@276"]
+    assert off["area"] == "set"
+    assert off["index"] == 0x8000 | 276
+    assert off["scalar"] is True
+    assert off["range"] == by["set:0x0180@260"]["range"]
+    assert off.get("unit") == by["set:0x0180@260"].get("unit")
+
+    idx = by["global:0x0e80[1]"]
+    assert idx["area"] == "global"
+    assert idx["index"] == 1
+    assert idx["scalar"] is True
+    assert "range" not in idx
+
+    # Shipped public definition also carries @offset and set: NEW_RECORDS fields properly.
+    assert PUB_BY["set:0x0180@272"]["area"] == "set" and PUB_BY["set:0x0180@272"]["index"] == (0x8000 | 272)
+    assert PUB_BY["set:0x0180@274"]["range"] == [0, 32767] and PUB_BY["global:0x018c@1234"]["index"] == (0x8000 | 1234)
+
+
+def test_listgaps_held_flattens_multivalue_lists(tmp_path):
+    """listgaps.held flattens list[int] values returned by multi-slot whole records without TypeError."""
+    from writer import listgaps
+    cs = camset.read(SAMPLE)
+    rec = cs.get(0, 0x0c05)
+    assert rec is not None and rec.count == 4
+    f1 = tmp_path / "one.DAT"
+    f2 = tmp_path / "two.DAT"
+    f1.write_bytes(camset.with_values(cs, {(0, 0x0c05): bytes([4, 7, 4, 7])}))
+    f2.write_bytes(camset.with_values(cs, {(0, 0x0c05): bytes([7, 12, 7, 12])}))
+    got = listgaps.held([f1, f2], [PUB_BY["global:0x0c05"]])
+    assert got["global:0x0c05"] == collections.Counter({4: 1, 7: 2, 12: 1})

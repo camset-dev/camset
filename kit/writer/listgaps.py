@@ -82,7 +82,13 @@ def held(files: list, settings: list) -> dict:
             sections = [0] if s.get("area") == "global" else []
             if s.get("area") == "set" or s.get("in_sets"):
                 sections += list(range(1, len(cs.sections)))
-            seen = {value_of(cs, s["key"], si) for si in sections}
+            seen = set()
+            for si in sections:
+                v = value_of(cs, s["key"], si)
+                if isinstance(v, list):
+                    seen.update(v)
+                else:
+                    seen.add(v)
             for v in seen:
                 if isinstance(v, int) and not isinstance(v, bool):
                     out[s["key"]][v] += 1

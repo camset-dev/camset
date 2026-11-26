@@ -171,7 +171,7 @@ from writer.proofs import (NAME_SOURCES, READER_RANK, SCALES, SHOWN_NUMBER, axis
                            with_menu_rows, with_names, with_option_trees, with_scales, with_shown_as, without_held,
                            with_menu_modes, without_observed, without_written_with)
 from writer.offered import check_video_systems, cut_to_walks, not_offered_marks, with_video_systems  # noqa: E402
-from writer.copies import copy_names, with_copies, with_keeps_apart  # noqa: E402
+from writer.copies import KEY, copy_names, with_copies, with_keeps_apart  # noqa: E402
 from writer.limits import with_limit_pairs  # noqa: E402
 from writer.frames import with_frames  # noqa: E402
 from writer.gate import (QUESTION_KINDS, accepted_file, accepts, gate, questions, read_accepted)  # noqa: E402,F401
@@ -1567,13 +1567,19 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
             continue
         if info["like"] not in by_key:
             continue
-        base, rid = by_key[info["like"]], int(k.split("0x")[1], 16)
-        sec = 1 if k.startswith("set:") else 0
+        m = KEY.fullmatch(k)
+        base, area, rid = by_key[info["like"]], m[1], int(m[2], 16)
+        sec = 1 if area == "set" else 0
         rec = latest.get(sec, rid)
-        s = {f: base[f] for f in ("area", "tab", "group", "order", "scalar", "modes") if f in base}
-        s.update(key=k, id=rid, name=info["name"], source="Derived", values=info["values"], note=info["note"],
+        fields = ("tab", "group", "order", "scalar", "modes") + (("range", "unit") if m[4] is not None else ())
+        s = {f: base[f] for f in fields if f in base}
+        s.update(key=k, area=area, id=rid, name=info["name"], source="Derived", values=info["values"], note=info["note"],
                  in_sets=hand_facts.new_in_sets(info, latest, rid), size=rec.size, count=rec.count,
                  scalar="@" in k or "[" in k or rec.count == 1)
+        if m[3] is not None:
+            s["index"] = int(m[3])
+        elif m[4] is not None:
+            s["index"] = 0x8000 | int(m[4])
         doc["settings"].append(s)
         by_key[k] = s
         changed.append((k, s["name"], "new", None, info["values"]))
