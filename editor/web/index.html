@@ -372,6 +372,19 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
 .cmp-tag.a { color: var(--cmp-tag-a); } .cmp-tag.b { color: var(--file-b); } .cmp-tag.both { color: var(--cmp-tag-both); } .cmp-tag.conflict { color: var(--cmp-tag-conflict); }
 .cmp-mono { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.929rem; }
 .cmp-amber { color: var(--unmapped); }
+.cmp-mode-chip, .cmp-sys-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
+.cmp-sys-chip.warn { color: var(--unmapped); border-color: var(--unmapped); }
+.cmp-detail { position: sticky; bottom: 0; z-index: 3; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--sep); border-radius: 6px; background: var(--panel); box-shadow: 0 -2px 10px color-mix(in srgb, #000 18%, transparent); }
+.cmp-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-bottom: 6px; }
+.cmp-detail-grid { width: 100%; border-collapse: collapse; font-size: 0.929rem; }
+.cmp-detail-grid td { padding: 2px 8px 2px 0; vertical-align: top; border-top: 1px solid color-mix(in srgb, var(--sep) 60%, transparent); }
+.cmp-detail-col { white-space: nowrap; font-weight: 600; width: 1%; }
+.cmp-detail-val { user-select: text; -webkit-user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 3px; padding: 1px 4px; }
+.cmp-detail-val.diff { background: var(--cmp-diff); }
+.cmp-detail-val.edited { background: var(--cmp-edited); }
+.cell-pop { position: fixed; z-index: 20; max-width: min(36rem, calc(100vw - 16px)); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--win-line); background: var(--panel); color: var(--text); box-shadow: 0 6px 20px color-mix(in srgb, #000 35%, transparent); display: flex; align-items: flex-start; gap: 8px; }
+.cell-pop-txt { user-select: text; -webkit-user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; flex: 1; }
+.tile-num input[type=number] { width: 100%; max-width: 7rem; }
 .cmp-link { cursor: pointer; }
 .cmp-link:hover { color: var(--strong); text-decoration: underline; }
 .cmp-menu .cmp-menu-label { padding: 2px 4px; }

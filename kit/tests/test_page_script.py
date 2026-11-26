@@ -833,31 +833,35 @@ def test_open_in_edit_marks_the_place_of_my_menu_it_opens(tmp_path):
 
 @needs_node
 def test_mapping_text_reaches_expert_mode_only(tmp_path):
-    """A row and its details: the mapping team's note, the records, the record id beside the name, the proof badge,
-    the stored number and the values no file has held are drawn in Expert mode only,
-    whatever the editor sends; the help comes first, and a setting not on this camera's menu says so in plain words.
-    The refusals a proof run met (menu_blocked) are evidence, in no definition: the page draws none, whatever it is
-    sent."""
+    """A row and its details: the mapping team's note, the records, the record id beside the name, the proof badge
+    and the values no file has held are drawn in Expert mode only, whatever the editor sends (while raw values follow
+    the independent `show_raw` toggle when the editor sends `r.raw`); the help comes first, and a setting not on this
+    camera's menu says so in plain words. The refusals a proof run met (menu_blocked) are evidence, in no definition:
+    the page draws none, whatever it is sent."""
     got = run(tmp_path, """
 const r = row("k:a", "Alpha", { help: "Words.", note: "Seen in pass 2", records: "Record 0x0123 (global)",
   record_hex: "0x0123", record_id: "0x0123", proof: "Proved on the camera (3/3)", proof_kind: "ok", raw: 7,
   hidden: 2, hidden_words: "2 value(s) not checked on the camera yet are hidden (the window's words)", stored: "sets", not_on_camera: true,
   blocked: [{ label: "One", reason: "Tracking is on" }, { label: "Two", reason: "Tracking is on" }, { label: "Three", reason: "in Movie mode" }] });
+const rNoRaw = row("k:b", "Beta", { help: "Words.", note: "Seen in pass 2", records: "Record 0x0124 (global)" });
 const text = () => { const box = drawRow(r); return box.textContent; };
 state.prefs = { expert: false, show_proof: true, show_record_ids: true, show_raw: true };
 const plainRow = text();
+const plainNoRaw = drawRow(rNoRaw).textContent;
 const plainFirst = rowDetail(r)[0].className;
 state.prefs = { expert: true, show_proof: false };
 const expertRow = text();
 state.prefs = { expert: true, show_proof: true };
 const badged = text();
-console.log(JSON.stringify({ plainRow, plainFirst, expertRow, badged }));
+console.log(JSON.stringify({ plainRow, plainNoRaw, plainFirst, expertRow, badged }));
 """)
-    mapping = ["Seen in pass 2", "Record 0x0123", "0x0123", "Proved on the camera", "raw value",
+    mapping = ["Seen in pass 2", "Record 0x0123", "0x0123", "Proved on the camera",
                "not checked on the camera yet"]
     for t in mapping:
         assert t not in got["plainRow"], t
         assert t in got["expertRow"] or t == "Proved on the camera", t
+    assert "raw value: 7" in got["plainRow"]
+    assert "raw value" not in got["plainNoRaw"]
     assert got["plainFirst"] == "help"
     assert "Not on this camera's menu" in got["plainRow"] and "Not on this camera's menu" in got["expertRow"]
     assert "Not on this camera's menu" not in got["badged"] and "Proved on the camera" in got["badged"]
@@ -1112,12 +1116,12 @@ console.log(JSON.stringify({ kinds, rows, buttons, texts, unedited, clear }));
 
 
 def test_every_element_the_script_asks_for_is_in_the_page():
-    """Each `$("id")` in the script names an element of index.html (but the difference cursor's words, which the
-    script makes itself). The windows the script opens by name are checked from the running script, in
-    `test_the_page_loads_whole_and_asks_for_the_access_code`."""
+    """Each `$("id")` in the script names an element of index.html (but dynamically created Compare elements
+    `cmp-at` and `cmp-detail`, which the script makes itself). The windows the script opens by name are checked
+    from the running script, in `test_the_page_loads_whole_and_asks_for_the_access_code`."""
     script, page = app_text(), PAGE.read_text(encoding="utf-8")
     ids = set(re.findall(r'id="([^"]+)"', page))
-    asked = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script)) - {"cmp-at"}
+    asked = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script)) - {"cmp-at", "cmp-detail"}
     assert asked and asked <= ids, sorted(asked - ids)
     # the window "Edit a file from another firmware" is the desktop app's alone: the page has no section for it
     assert "unchecked" not in ids
@@ -3106,9 +3110,9 @@ sent.length = 0;
 
 @needs_node
 def test_granular_expert_toggles_and_memories_overview(tmp_path):
-    """Settings > Editing renders the master + all 11 individual Expert toggles, honors independent
-    `expert_record_pages` and `expert_tech_details` flags (while `{ expert: true }` keeps backward compat),
-    and Memories wraps Slot overview cards cleanly while hiding empty overviews."""
+    """Settings > Editing renders the master + all 10 individual Expert toggles (with `show_raw` in Menu settings),
+    honors independent `expert_record_pages` and `expert_tech_details` flags (while `{ expert: true }` keeps backward
+    compat), and Memories wraps Slot overview cards cleanly while hiding empty overviews."""
     got = run(tmp_path, """
 state.prefs = {
   expert: true,
@@ -3121,7 +3125,9 @@ state.prefs = {
   desktop: ["expert", "expert_mode_copies", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits"],
 };
 const editBox = el("div", {}, ...settingsEditing());
+const appearBox = el("div", {}, ...settingsAppearance());
 const labels = editBox.querySelectorAll("label").map((l) => l.textContent);
+const appearLabels = appearBox.querySelectorAll("label").map((l) => l.textContent);
 const headers = editBox.querySelectorAll(".set-indent > .small.strong").map((h) => h.textContent);
 
 // Side bar & detail behavior with record_pages=false, tech_details=false
@@ -3157,13 +3163,14 @@ const memEmptySummary = el("div", {}, ...drawMemories({
   groups: [],
 }));
 console.log(JSON.stringify({
-  labelsCount: labels.length, headers, sideHidden, detailOff, sideWithPages, detailPagesOnly, sideCompat, detailCompat,
+  labelsCount: labels.length, appearLabels, headers, sideHidden, detailOff, sideWithPages, detailPagesOnly, sideCompat, detailCompat,
   hasOverview: !!memWithCards.querySelector("details.mem-overview > summary"),
   overviewSummary: memWithCards.querySelector("details.mem-overview > summary")?.textContent || "",
   emptyOverviewOmitted: !memEmptySummary.querySelector("details.mem-overview"),
 }));
 """)
-    assert got["labelsCount"] == 14
+    assert got["labelsCount"] == 13
+    assert any("Show raw values" in s for s in got["appearLabels"])
     assert got["headers"] == ["Layout & data", "Mapping & diagnostics", "Editing overrides (use with care)"]
     assert "Unmapped records" not in got["sideHidden"] and "known settings" not in got["sideHidden"]
     assert "Mapping note" not in got["detailOff"] and "Show in record map" not in got["detailOff"]

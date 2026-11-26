@@ -124,15 +124,20 @@ impl App {
     /// the window's picker: [set, short name, name]) and the dial memories for the Whole sets row.
     pub(super) fn web_compare_frame(&self, cols: &[Col], menu: Option<&str>) -> Value {
         let sets = self.picker_sets(menu, cols);
-        let cols: Vec<Value> = cols.iter().map(|c| json!({
-            "src": Self::web_src(c.src), "section": c.section, "name": self.col_name(*c), "letter": c.src.letter(),
-            "short": self.schema.camera.short_name(c.section), "editable": c.editable() && self.editable_src(c.src),
-        })).collect();
+        let cols: Vec<Value> = cols.iter().map(|c| {
+            let sys = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n));
+            json!({
+                "src": Self::web_src(c.src), "section": c.section, "name": self.col_name(*c), "letter": c.src.letter(),
+                "short": self.schema.camera.short_name(c.section), "editable": c.editable() && self.editable_src(c.src),
+                "system": sys,
+            })
+        }).collect();
         let sections: Vec<Value> = sets.into_iter()
             .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
         let dial: Vec<Value> = self.dial_sets().into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
         json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "dial": dial,
+            "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
             "whole_sets": self.web_whole_sets(false) })
     }
@@ -274,6 +279,14 @@ impl App {
                     .chain(self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| st && c.src == Src::A).map(|(w, _)| w)).collect();
                 if !why.is_empty() {
                     cell["why"] = json!(why.join("\n\n"));
+                }
+                if self.video_systems_note().is_some() {
+                    if let Some(other) = st.then(|| v.and_then(|vv| {
+                        let sys = self.set_for(c.src)?.video_system()?.1?;
+                        s.other_system(vv, Some(&sys)).map(str::to_string)
+                    })).flatten() {
+                        cell["other_system"] = json!(other);
+                    }
                 }
                 cell
             }).collect();
@@ -555,7 +568,7 @@ impl App {
             };
             let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
             let include_only = body["include_mode_only"].as_bool().unwrap_or(self.live_mode_include_only);
-            let raw = self.prefs.expert && body["raw"].as_bool().unwrap_or(self.show_raw);
+            let raw = body["raw"].as_bool().unwrap_or(self.show_raw);
             let entry = Self::web_entry(body);
             let (text, n) = self.live_modes_csv_text(src, &modes, slot, &entry, q, only_diff, include_only, raw);
             let stem = self.doc_for(src).and_then(|d| d.path.file_stem()).map_or_else(|| "CAMSET".into(), |s| s.to_string_lossy().to_string());
@@ -575,7 +588,7 @@ impl App {
         if compare && cols.len() < 2 {
             return WebReply::error(400, "Show at least two columns to export a comparison.");
         }
-        let (only_diff, raw) = (body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff), self.prefs.expert && body["raw"].as_bool().unwrap_or(self.show_raw));
+        let (only_diff, raw) = (body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff), body["raw"].as_bool().unwrap_or(self.show_raw));
         // the rows the page's Compare shows, as the window exports its own (`csv_text_in`): its entry of the Menu
         // (`entry`) in its camera's menu (`menu`)
         let entry = Self::web_entry(body);

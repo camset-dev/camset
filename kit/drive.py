@@ -1506,17 +1506,18 @@ GRIPS = {"down": -1, "up": 1}
 
 
 def screen_text(cam, grip: str | None) -> str:
-    """The screen's text; held vertically, the text of the frame turned upright follows it. A blanked row's frame (an
-    owner row whose values are withheld, cam.blank) is never read, nor turned and saved upright: ""."""
+    """The screen's text; held vertically, the text of the frame made upright follows it (keeping an OSD frame
+    unturned via camkit.frames.upright_image and rotating HDMI frames). A blanked row's frame (an owner row whose
+    values are withheld, cam.blank) is never read, nor turned and saved upright: ""."""
     if getattr(cam, "blank", False):
         return ""
     t = text_of(cam)
     if grip:
-        import numpy as np
+        from camkit.frames import upright_image
         from PIL import Image
         f = cam.frame
         path = f.path.with_name(f"{f.path.stem}_upright.png")
-        Image.fromarray(np.ascontiguousarray(np.rot90(f.image, GRIPS[grip]))).save(path)
+        Image.fromarray(upright_image(f, GRIPS[grip])).save(path)
         t += " || " + ocr.text_in(ocr.read([path])[path], (0, 0, 480, 640)).strip()
     return t
 

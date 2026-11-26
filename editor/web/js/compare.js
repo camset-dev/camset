@@ -293,9 +293,9 @@ function drawCompareBar(s, f) {
   $("cmp-records").checked = cmp.records;
   const recBox = $("cmp-records").closest("label");
   if (recBox) recBox.hidden = !recPages;
-  // the stored numbers likewise, as the window shows that switch in Expert mode only
+  // the raw numbers switch stays accessible regardless of Expert mode
   const rawBox = $("cmp-raw").closest("label");
-  if (rawBox) rawBox.hidden = !expert;
+  if (rawBox) rawBox.hidden = false;
 }
 
 /** The column picker (the window's `column_picker`): a row per open file, a toggle per set, named with its file's
@@ -593,8 +593,10 @@ function cmpLiveRow(j, r, i) {
     const title = !cell.present ? missingNote
       : [cell.text_full, cell.why, cell.was !== undefined ? `was ${cell.was || "(empty)"}` : null, sharedNote,
         cell.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
-    const td = el("td", { class: "cmp-v" + (cell.edited ? " edited" : cell.differs ? " diff" : "") + (cell.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci },
-      el("span", { class: cell.present ? null : "weak", title }, cell.text));
+    const span = el("span", { class: cell.present ? null : "weak", title }, cell.text);
+    if (cell.text_full) span.dataset.full = cell.text_full;
+    const td = el("td", { class: "cmp-v" + (cell.edited ? " edited" : cell.differs ? " diff" : "") + (cell.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci }, span);
+    td.addEventListener("click", () => cmpSelectCursor(j, i));
     if (cell.editable) {
       pressable(td, () => cmpLivePick(j, r, ci, td));
       td.setAttribute("aria-label", `${r.name}, ${modeName}: ${cell.text}. Change`);
@@ -602,6 +604,92 @@ function cmpLiveRow(j, r, i) {
     tr.append(td);
   });
   return tr;
+}
+
+let _cmpPop = null, _cmpPopAnchor = null, _cmpPopTimer = null;
+function hideCmpPop() {
+  clearTimeout(_cmpPopTimer);
+  if (_cmpPop) { _cmpPop.remove(); _cmpPop = null; }
+  _cmpPopAnchor = null;
+}
+function showCmpPop(span, fullText) {
+  if (_cmpPop && _cmpPopAnchor === span) return;
+  hideCmpPop();
+  _cmpPopAnchor = span;
+  const copyBtn = el("button", { class: "small", type: "button", onclick: async () => {
+    try { await navigator.clipboard.writeText(fullText); copyBtn.textContent = "Copied"; } catch {}
+  } }, "Copy");
+  const pop = el("div", { class: "cell-pop", role: "tooltip" }, el("div", { class: "cell-pop-txt" }, fullText), copyBtn);
+  pop.addEventListener("mouseenter", () => clearTimeout(_cmpPopTimer));
+  pop.addEventListener("mouseleave", () => { _cmpPopTimer = setTimeout(hideCmpPop, 120); });
+  document.body.append(pop);
+  const r = span.getBoundingClientRect();
+  placeAt(pop, r.left, r.bottom + 4);
+  _cmpPop = pop;
+}
+function wireCmpOverflowPop(table) {
+  table.addEventListener("mouseover", (e) => {
+    const span = e.target.closest(".cmp-v > span");
+    if (!span) return;
+    const full = span.dataset.full || span.textContent;
+    if (span.scrollWidth > span.clientWidth + 1 || (span.dataset.full && span.dataset.full !== span.textContent)) {
+      clearTimeout(_cmpPopTimer);
+      showCmpPop(span, full);
+    }
+  });
+  table.addEventListener("mouseout", (e) => {
+    if (e.target.closest(".cmp-v > span")) _cmpPopTimer = setTimeout(hideCmpPop, 150);
+  });
+}
+
+function cmpDetailNode(j) {
+  const rows = (j && j.rows) || [];
+  if (!rows.length) return null;
+  const i = (cmp.cursor !== null && cmp.cursor >= 0 && cmp.cursor < rows.length) ? cmp.cursor : 0;
+  const r = rows[i];
+  const cols = j.cols || [];
+  const txtOf = (c) => (c.text_full || c.text || "");
+  const copyRowBtn = el("button", { class: "small", type: "button", onclick: async () => {
+    const summary = `${r.name}\n` + cols.map((c, ci) => `${c.name}: ${txtOf(r.cells[ci] || {})}`).join("\n");
+    try { await navigator.clipboard.writeText(summary); copyRowBtn.textContent = "Copied row"; } catch {}
+  } }, "Copy row");
+  const grid = el("table", { class: "cmp-detail-grid" }, ...cols.map((c, ci) => {
+    const cell = r.cells[ci] || {};
+    const valText = txtOf(cell);
+    const hasVal = cell.stored !== false && cell.present !== false;
+    const cls = "cmp-detail-val" + (cell.edited ? " edited" : cell.differs ? " diff" : "") + (hasVal ? "" : " weak");
+    const cBtn = hasVal ? el("button", { class: "small", type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(valText); cBtn.textContent = "Copied"; } catch {}
+    } }, "Copy") : null;
+    return el("tr", {},
+      el("td", { class: "cmp-detail-col " + (c.src ? "cmp-src-" + c.src : (j.src ? "cmp-src-" + j.src : "")) }, c.name),
+      el("td", {}, el("div", { class: cls }, valText)),
+      el("td", { style: { width: "1%" } }, cBtn));
+  }));
+  return el("section", { id: "cmp-detail", class: "cmp-detail", "aria-label": "Selected row details" },
+    el("div", { class: "cmp-detail-head" },
+      el("strong", {}, r.name),
+      r.mode ? el("span", { class: "cmp-mode-chip" }, r.mode) : null,
+      el("span", { class: "small weak" }, `${r.tab} › ${r.group}`),
+      r.record ? el("span", { class: "small weak cmp-mono" }, r.record) : null,
+      copyRowBtn),
+    grid);
+}
+function refreshCmpDetail() {
+  const cur = $("cmp-detail");
+  if (!cur || !cmp.last) return;
+  const fresh = cmpDetailNode(cmp.last);
+  if (fresh) cur.replaceWith(fresh);
+}
+function cmpSelectCursor(j, i) {
+  cmp.cursor = i;
+  for (const x of document.querySelectorAll("#content tr.cmp-cursor")) x.classList.remove("cmp-cursor");
+  const tr = document.querySelector(`#content tr[data-i="${i}"]`);
+  if (tr) tr.classList.add("cmp-cursor");
+  const at = $("cmp-at");
+  if (at) setText(at, cmpAtText());
+  cmpMapCursor();
+  refreshCmpDetail();
 }
 
 /** Draw the side-by-side Live Modes Compare session. */
@@ -684,6 +772,9 @@ function drawLiveModesCompare(j) {
     cellMenu: (r, c) => cmpLiveCellMenu(j, r, c),
   });
   out.push(el("div", { class: "cmp-scroll" }, table));
+  const detailNode = cmpDetailNode(j);
+  if (detailNode) out.push(detailNode);
+  wireCmpOverflowPop(table);
   cmpMap(marks);
   cmpWatch(table);
   return out;
@@ -732,6 +823,9 @@ function drawCompare() {
     el("span", { id: "cmp-at" }, cmpAtText())));
   const { table, marks } = cmpTable(j);
   out.push(el("div", { class: "cmp-scroll" }, table));
+  const detailNode = cmpDetailNode(j);
+  if (detailNode) out.push(detailNode);
+  wireCmpOverflowPop(table);
   cmpMap(marks);
   cmpWatch(table);
   return out;
@@ -892,15 +986,19 @@ function cmpRow(j, r, i) {
   // the setting's key and each cell's column (`data-ctl`) let the keyboard's place be found again once the compare is
   // drawn anew with the cell's new value (its words, which name the value, change)
   const tr = el("tr", { "data-i": String(i), "data-key": r.key, class: cmp.cursor === i ? "cmp-cursor" : null },
-    el("td", { class: "cmp-name" }, canOpenEdit ? pressable(link, () => cmpOpenInEdit(r, section)) : link),
+    el("td", { class: "cmp-name" }, canOpenEdit ? pressable(link, () => cmpOpenInEdit(r, section)) : link, r.mode ? el("span", { class: "cmp-mode-chip", title: "Which shooting mode's copy this row shows" }, r.mode) : null),
     j.three ? el("td", {}, tag ? el("span", { class: "cmp-tag " + r.three, title: tag[1] }, tag[0]) : null) : null);
   r.cells.forEach((c, ci) => {
     if (ci > 0) tr.append(cmpGap(j, r, ci));
     // the full text of a value cut short, and why a number has no name yet (`why`), on hover
     // an edit says what it was; a value of A or B that can change says a click changes it (`editable`)
-    const title = [c.text_full, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
+    const otherSysNote = c.other_system ? `Value belongs to ${c.other_system}, not this column's video system` : null;
+    const title = [c.text_full, otherSysNote, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
+    const span = el("span", { class: c.stored ? null : "weak", title }, c.text);
+    if (c.text_full) span.dataset.full = c.text_full;
     const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci },
-      el("span", { class: c.stored ? null : "weak", title }, c.text));
+      span, c.other_system ? el("span", { class: "cmp-sys-chip warn", title: otherSysNote }, c.other_system) : null);
+    td.addEventListener("click", () => cmpSelectCursor(j, i));
     if (c.editable) {
       pressable(td, () => cmpPick(j, r, ci, td));
       td.setAttribute("aria-label", `${r.name}, ${j.cols[ci].name}: ${c.text}. Change`);
@@ -1129,7 +1227,7 @@ function cmpHead(j, c, i, on) {
   const ro = c.src === "base" ? ", read-only" : ", view only";
   const b = el("button", { class: "cmp-head", tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
     "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${c.editable ? "" : ro}: ${count}` },
-  el("span", { class: "cmp-src-" + c.src }, c.name), cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
+  el("span", { class: "cmp-src-" + c.src }, c.name), (j.mixed_systems && c.system) ? el("span", { class: "cmp-sys-chip", title: "Video system this file was saved under" }, c.system) : null, cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
   b.addEventListener("click", () => cmpHeadOpen(j, i, b));
   b.addEventListener("keydown", (e) => cmpHeadKey(e, b));
   // a header that takes the focus any other way (a right-click, a screen reader's cursor) takes the stop with it, so
@@ -1244,6 +1342,7 @@ function cmpJump(i) {
     const at = $("cmp-at");
     if (at) setText(at, cmpAtText());
     cmpMapCursor();
+    refreshCmpDetail();
   }
   const tr = document.querySelector(`#content tr[data-i="${i}"]`);
   if (tr) tr.scrollIntoView({ block: "center", inline: "nearest" });

@@ -2455,3 +2455,73 @@ def test_partial_array_record_status_and_validity_colliding_indices(tmp_path):
     checks = led.proof_checks
     assert len(checks) == 4
     assert all(not c["c"] and "c" in c["missing"] for c in checks)
+
+
+def test_playback_view_look_resolves_action_and_sibling_subbox_clamping_skipped(tmp_path):
+    """A no-setting row whose look opened the playback view (e.g. Voice Memo) resolves to
+    'action, nothing to map', and sibling sub-box clamping across shared-list slots is not
+    flagged as a contradiction when each slot owns a distinct deeper leaf path."""
+    dpath = tmp_path / f"{CAM}.json"
+    ddir = tmp_path / "data"
+    ddir.mkdir()
+    iso_vals = [(10, "ISO 100"), (11, "ISO 125"), (12, "ISO 160")]
+    doc = {
+        "camera_model": "TEST-CAM",
+        "firmware": "9.99",
+        "formats": [{"size": 16, "sections": [1, 1]}],
+        "layouts": [{"signature": "0" * 16, "model": "TEST-CAM", "firmware": "9.99"}],
+        "settings": [
+            setting("global:0x0210", "ISO Min", row=["Reg. Custom Shoot Set"], values=iso_vals,
+                    proved={"values": [10, 11, 12], "names": {"10": "two readers", "11": "two readers", "12": "two readers"}},
+                    tab="Shooting", group="G1"),
+            setting("global:0x0212", "ISO Max", row=["Reg. Custom Shoot Set"], values=iso_vals,
+                    proved={"values": [10, 11, 12], "names": {"10": "two readers", "11": "two readers", "12": "two readers"}},
+                    tab="Shooting", group="G1"),
+        ],
+        "menu": [
+            {"tab": "Playback", "group": "P1", "label": "Voice Memo", "order": 0},
+            {"tab": "Shooting", "group": "G1", "label": "Reg. Custom Shoot Set", "order": 1},
+        ],
+        "camera": {
+            "model": "TEST-CAM",
+            "section_counts": [1, 1],
+            "tab_colors": {},
+            "menus": [{"name": "Still", "tabs": [{"tab": "Playback", "groups": ["P1"]}, {"tab": "Shooting", "groups": ["G1"]}]}],
+        },
+    }
+    dpath.write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / f"{CAM}.evidence.json").write_text(json.dumps({"settings": {}}), encoding="utf-8")
+    (ddir / f"camera_{CAM}.json").write_text(json.dumps(doc["camera"]), encoding="utf-8")
+    (ddir / f"hand_tables_{CAM}.json").write_text(json.dumps({}), encoding="utf-8")
+    looks = tmp_path / "looks.jsonl"
+    looks.write_text(json.dumps({
+        "t": "2026-11-26T10:00:00", "by": "crawl", "did": "open", "path": ["Voice Memo"],
+        "mode": "Stills", "tab": "Playback", "group": "P1",
+        "result": "looked", "screen": "playback", "note": "opened playback image",
+    }) + "\n", encoding="utf-8")
+
+    src = coverage.load_sources(
+        CAM, public=False, definition=dpath, data_dir=ddir, looks=looks,
+        runs_root=tmp_path / "no_runs", records={"global:0x0210": (1, 1), "global:0x0212": (1, 1)},
+    )
+    src.proofs = [
+        # Direct agreeing proofs establishing each slot owns a distinct deeper leaf
+        ("r1", 1, {"path": ["Reg. Custom Shoot Set", "ISO Range Min"], "label": "ISO 100",
+                   "changes": [{"key": "global:0x0210", "after": 10}], "shown": "ISO 100", "vlm": "ISO 100"}),
+        ("r1", 2, {"path": ["Reg. Custom Shoot Set", "ISO Range Max"], "label": "ISO 125",
+                   "changes": [{"key": "global:0x0212", "after": 11}], "shown": "ISO 125", "vlm": "ISO 125"}),
+        # Clamping alone on sibling leaf: ISO Range Max pushed ISO Min up to ISO 125 while label read ISO 160 -> skipped
+        ("r1", 3, {"path": ["Reg. Custom Shoot Set", "ISO Range Max"], "label": "ISO 160",
+                   "changes": [{"key": "global:0x0210", "after": 11}],
+                   "shown": "ISO 160", "vlm": "ISO 160"}),
+        # Genuine contradiction on own leaf: ISO Range Min wrote ISO 100 while readers read ISO 160 -> still flagged!
+        ("r1", 4, {"path": ["Reg. Custom Shoot Set", "ISO Range Min"], "label": "ISO 160",
+                   "changes": [{"key": "global:0x0210", "after": 10}],
+                   "shown": "ISO 160", "vlm": "ISO 160"}),
+    ]
+    led = coverage.build(CAM, src=src)
+    voice_row = next(e for e in led.rows if e["path"] == ["Voice Memo"])
+    assert voice_row["status"] == "action, nothing to map"
+    shared = next(x for x in coverage.shared_lists(led) if "global:0x0210" in x["keys"])
+    assert len(shared["contradictions"]) == 1
+    assert shared["contradictions"][0]["proof"] == 4 and shared["contradictions"][0]["wrote"] == 10

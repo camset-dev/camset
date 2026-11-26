@@ -382,7 +382,7 @@ impl App {
         // no definition until a file picks one (`use_definition`)
         let schema = Schema::default();
         let first_tab = schema.tabs.first().cloned().unwrap_or_default();
-        let show_raw = prefs.expert && prefs.show_raw;
+        let show_raw = prefs.show_raw;
         let allow_raw_edits = prefs.expert && prefs.allow_raw_edits;
         let allow_unobserved = prefs.expert && prefs.allow_unobserved;
         let matrix_only_diff = prefs.matrix_only_diff;

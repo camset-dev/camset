@@ -434,3 +434,19 @@ def test_the_start_download_finds_the_portrait_shooting_screen_with_no_menu_pres
     link = SimpleNamespace(press=lambda key, **kw: pressed.append(key), in_playback=lambda: False)
     to_shooting(link, SimpleNamespace(grab=lambda save=True: f), "the start download")
     assert pressed == []
+
+
+def test_for_viewfinder_shooting_screen_is_the_shooting_screen():
+    """Monitor DISP 'For viewfinder' places the battery icon at the bottom-left (BATTERY_V['battery_for_vf']):
+    with that icon where it draws it a frame reads as shooting, and a blank frame does not."""
+    from PIL import Image
+    assert screen.classify(screen.features(np.zeros((480, 640, 3), np.uint8))) != "shooting"
+    icon = np.asarray(Image.open(Path(screen.__file__).parent / "glyphs" / "battery_for_vf.png").convert("L"))
+    a = np.zeros((480, 640, 3), np.uint8)
+    x0, y0 = screen.BATTERY_V["battery_for_vf"][:2]
+    a[y0:y0 + icon.shape[0], x0:x0 + icon.shape[1]] = icon[..., None]
+    f = screen.features(a)
+    assert f["battery_v"] > 0.85 and screen.classify(f) == "shooting"
+    vf = A1 / "kit2_probe_dispmode_stills2_1126" / "shots" / "for_viewfinder_osd.png"
+    if vf.exists():
+        assert read(vf).kind == "shooting"

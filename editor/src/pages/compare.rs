@@ -610,6 +610,9 @@ impl App {
     /// Numeric range offered for editing `s`: the setting's own `range`, or when `Expert mode + Allow raw edits` is on
     /// and it is a mapped scalar with fewer than two named options, its record's integer bounds (`Setting::raw_bounds`).
     pub(crate) fn edit_range(&self, s: &Setting) -> Option<(i64, i64)> {
+        if s.prefers_named_values() {
+            return None;
+        }
         s.range.or_else(|| (s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits).then(|| s.raw_bounds()).flatten())
     }
 

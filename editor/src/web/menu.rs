@@ -179,19 +179,24 @@ impl App {
     /// each row titled as the camera draws it there, showing the record for that menu (`listed`).
     pub(super) fn web_layout_json(&self, target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
         lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })).then(|| {
-            lines.iter().map(|l| match l {
+            lines.iter().enumerate().map(|(li, l)| match l {
                 Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
                 Line::Row { index, depth } => {
                     let s = &rows[*index][0];
+                    let fold_id = menu_rows::own_row_fold_id(lines, rows, li);
                     if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) && self.is_internal_mode_row(s, target) {
-                        json!({
+                        let mut obj = json!({
                             "key": s.key, "depth": depth,
                             "open_memories": true,
                             "menu_label": s.row[0],
                             "open_label": format!("Open {} ›", self.memories_title()),
-                        })
+                        });
+                        if let Some(id) = fold_id { obj["fold_id"] = json!(id); }
+                        obj
                     } else {
-                        json!({ "key": s.key, "depth": depth })
+                        let mut obj = json!({ "key": s.key, "depth": depth });
+                        if let Some(id) = fold_id { obj["fold_id"] = json!(id); }
+                        obj
                     }
                 }
                 Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),

@@ -26,7 +26,7 @@ function focusTile(caption) {
 /** The values of a number setting, for a list on its tile (none when there are too many). */
 function rangeOptions(e) {
   const step = Math.max(1, e.step || 1);
-  if ((e.hi - e.lo) / step > 400) return null;
+  if ((e.hi - e.lo) / step > 30) return null;
   const out = [];
   for (let v = e.lo; v <= e.hi; v += step) out.push([v, e.unit ? `${shownNumber(e, v)} ${e.unit}` : shownNumber(e, v)]);
   return out;
@@ -37,8 +37,9 @@ function drawTile(t) {
   // a value not checked on the camera is marked, as the window draws it in italics, but not the value held now, which
   // the window draws as the current value (its hover says why)
   const options = !e ? null : e.kind === "choice" ? e.options.map(([v, label, seen]) => [v, seen === false && v !== e.value ? `${label} (not checked)` : label]) : rangeOptions(e);
-  const tile = el("div", { class: "tile" + (t.changed ? " changed" : "") + (options ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
-    "data-caption": t.caption, "data-key": options ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
+  const canRangeInput = !!(e && e.kind === "range" && !options && e.editable);
+  const tile = el("div", { class: "tile" + (t.changed ? " changed" : "") + (options || canRangeInput ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
+    "data-caption": t.caption, "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
   el("div", { class: "cap" }, t.caption, t.changed ? el("span", { class: "edited" }, "  · edited") : null),
   el("div", { class: "val" }, t.text));
   if (options) {
@@ -48,6 +49,10 @@ function drawTile(t) {
     ...options.map(([v, label]) => el("option", { value: String(v) }, label)));
     sel.value = String(e.value);
     tile.append(sel);
+  } else if (canRangeInput) {
+    const input = numberInput(e, t.caption, (v) => setSetting(e, { value: v }));
+    input.addEventListener("focus", () => focusTile(t.caption));
+    tile.append(el("div", { class: "drag tile-num", onclick: (ev) => ev.stopPropagation() }, input));
   }
   tile._tile = t;
   return tile;
@@ -288,7 +293,7 @@ function groupRows(g, where) {
       }
       idx += 1;
     }
-    const holdOrder = [], byHoldParam = new Map(), paramNames = [];
+    const holdOrder = [], byHoldParam = new Map(), paramNames = [], used = new Set();
     let curHold = "";
     for (const m of lines.slice(startIdx + 1, endIdx)) {
       if ("head" in m && m.depth === headDepth + 1) curHold = m.head;
@@ -299,6 +304,7 @@ function groupRows(g, where) {
         if (!holdOrder.includes(curHold)) holdOrder.push(curHold);
         const param = r.name.slice(0, -": registered".length);
         if (!paramNames.includes(param)) paramNames.push(param);
+        used.add(m.key);
         byHoldParam.set(`${curHold}\u0000${param}`, { reg: r, val: null });
       }
     }
@@ -310,10 +316,13 @@ function groupRows(g, where) {
         const canon = r ? (r.full_name || r.name) : "";
         if (!r || canon.endsWith(": registered")) continue;
         const cell = byHoldParam.get(`${curHold}\u0000${canon}`);
-        if (cell) cell.val = r;
+        if (cell) { cell.val = r; used.add(m.key); }
       }
     }
     if (holdOrder.length < 2 || paramNames.length < 2) return null;
+    const extraNodes = lines.slice(startIdx + 1, endIdx)
+      .filter((m) => "key" in m && !used.has(m.key) && !hiddenInternal(m.key))
+      .map((m) => drawRow({ ...byKey.get(m.key), depth: m.depth }));
     const shortTitles = shortHoldTitles(holdOrder);
     const tbl = el("table", { class: "egrid hold-matrix" },
       el("thead", {}, el("tr", {}, el("th", {}, "Setting"), ...holdOrder.map((h, hi) => el("th", { title: h }, shortTitles[hi])))),
@@ -339,6 +348,8 @@ function groupRows(g, where) {
                 onchange: () => setHold(val, { value: Number(sel.value) }) }, ...optionList(val, val.options));
               sel.value = String(val.value);
               ctl = el("span", { class: "combo narrow" + (val.editable ? "" : " off") }, sel);
+            } else if (val.kind === "range") {
+              ctl = el("div", { class: "drag" }, numberInput(val, `${h}: ${param}`, (v) => setHold(val, { value: v })));
             } else {
               ctl = el("span", { class: "shown" }, val.label);
             }
@@ -351,7 +362,7 @@ function groupRows(g, where) {
           return el("td", {}, el("div", { class: "hold-cell" + (checked ? "" : " off") + (changed ? " changed" : "") },
             box, ctl, revBtn));
         })))));
-    return { endIdx, node: el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl) };
+    return { endIdx, nodes: [el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl), ...extraNodes] };
   };
   const out = [];
   if (famStrip) out.push(famStrip);
@@ -370,7 +381,34 @@ function groupRows(g, where) {
           out.push(noRecordRow({ no_record: l.menu_label, depth: l.depth, open_memories: true, open_label: l.open_label }));
         }
       } else {
-        out.push(drawRow({ ...byKey.get(l.key), depth: l.depth }));
+        const rowNode = drawRow({ ...byKey.get(l.key), depth: l.depth });
+        if (l.fold_id) {
+          const fk = JSON.stringify([where, g.name, l.fold_id]);
+          const folded = xp.rowFolds.has(fk);
+          rowNode.classList.add("rowownfold");
+          if (folded) rowNode.classList.add("folded");
+          rowNode.dataset.fold = fk;
+          const nameEl = rowNode.querySelector(".name");
+          if (nameEl) {
+            const caret = el("button", {
+              class: "small caret-btn",
+              type: "button",
+              "aria-expanded": String(!folded),
+              title: "Click to fold or show the settings under this row",
+              onclick: (ev) => {
+                ev.stopPropagation();
+                if (xp.rowFolds.has(fk)) xp.rowFolds.delete(fk); else xp.rowFolds.add(fk);
+                const nowFolded = xp.rowFolds.has(fk);
+                rowNode.classList.toggle("folded", nowFolded);
+                caret.textContent = nowFolded ? "⏵" : "⏷";
+                caret.setAttribute("aria-expanded", String(!nowFolded));
+                foldRows(rowNode.parentElement);
+              },
+            }, folded ? "⏵" : "⏷");
+            nameEl.prepend(caret, " ");
+          }
+        }
+        out.push(rowNode);
       }
     }
     else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey));
@@ -381,7 +419,7 @@ function groupRows(g, where) {
       if (cleanMode && !view.only) {
         const m = drawHoldMatrix(i);
         if (m) {
-          out.push(m.node);
+          out.push(...m.nodes);
           skipUntil = m.endIdx;
         }
       }
@@ -541,7 +579,7 @@ function foldRows(body) {
     const d = Number(n.dataset.depth || 0);
     if (under !== null && (d <= under || n.classList.contains("rowmore"))) under = null;
     n.hidden = under !== null;
-    if (under === null && n.classList.contains("rowhead") && n.classList.contains("folded")) under = d;
+    if (under === null && (n.classList.contains("rowhead") || n.classList.contains("rowownfold")) && n.classList.contains("folded")) under = d;
   }
 }
 
@@ -741,7 +779,7 @@ function drawRow(r) {
   // a setting whose proofs disagree says so in place of the proof line (the editor sends it in Expert mode only)
   if (r.disputed && expert && tech) more.push(el("span", { class: "proof no", title: "The proofs of this setting disagree: what the editor shows is not counted as proved" }, r.disputed));
   else if (r.proof && expert) more.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
-  if (expert && r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
+  if (r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
   const under = [];
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in

@@ -606,16 +606,16 @@ pub(crate) mod prefs_tests {
         }
     }
 
-    /// The mapping team's switches, turned on earlier, draw nothing while Expert mode is off, and come back with it.
+    /// `show_raw` works independently of Expert mode.
     #[test]
-    fn raw_numbers_only_in_expert_mode() {
+    fn raw_numbers_independent_of_expert_mode() {
         let app = App::new(vec![], Prefs { show_raw: true, expert: false, ..Default::default() });
-        assert!(!app.show_raw, "kept off from the start");
+        assert!(app.show_raw, "show_raw works with Expert mode off");
         let mut app = App::new(vec![], Prefs { show_raw: true, expert: true, ..Default::default() });
         assert!(app.show_raw);
         app.prefs.expert = false;
         app.expert_off();
-        assert!(!app.show_raw && app.prefs.show_raw, "off while Expert mode is, still asked for");
+        assert!(app.show_raw && app.prefs.show_raw, "stays enabled when Expert mode is turned off");
     }
 
     /// `shown_as`: a number shown divided, with its decimals and unit, everywhere the stored number is shown; typed in
@@ -636,7 +636,7 @@ pub(crate) mod prefs_tests {
         s.unit.clear();
         assert_eq!((App::describe(&s, Some(3)).trim(), s.shown_value(3)), ("0.3", "0.3".to_string()));
         assert_eq!((s.stored_number("0.3"), s.stored_number("0,3"), s.stored_number("-1.5")), (Some(3), Some(3), Some(-15)));
-        assert_eq!(range_words(&s, -50, 50, 1), "-5.0 – 5.0 , in steps of 0.1");
+        assert_eq!(range_words(&s, -50, 50, 1), "-5.0 – 5.0, in steps of 0.1");
         // no shown_as: the number as stored, the step only when more than one
         s.shown_as = None;
         s.unit = "ms".into();

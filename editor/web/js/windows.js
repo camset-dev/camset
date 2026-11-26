@@ -323,6 +323,8 @@ function settingsAppearance() {
         + `${{ system: "Follow the system", light: "Light", dark: "Dark" }[p.theme] || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
     setCard("Menu",
       state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
+      prefBox("show_raw", "Show raw values (number stored beside each value's name)",
+        { title: "Display the raw integer stored in the settings file next to the camera's value" }),
       prefBox("show_no_record", "Show rows the file does not hold",
         { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
   ];
@@ -348,7 +350,6 @@ function settingsEditing() {
         prefBox("expert_tech_details", "Show mapping notes, record addresses, Open with…, and diagnostic logs", { disabled: off }),
         prefBox("show_record_ids", "Show each setting's record number beside its name (for mapping work)", { disabled: off }),
         prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))", { disabled: off }),
-        prefBox("show_raw", "Show the number the camera stores beside each value's name", { disabled: off }),
         el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
         prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
         prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),

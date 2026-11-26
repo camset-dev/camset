@@ -47,8 +47,14 @@ def public_records(doc) -> list:
         opts = {v: t for v, t in s.get("option_help") or [] if t}
         if opts:
             r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
+        if s.get("shown_as"):
+            r["sa"] = s["shown_as"]
         if s.get("range"):
             r["rg"], r["u"] = True, s.get("unit") or ""          # a number's unit, as the editor writes one (the Main tiles)
+        elif s.get("unit"):
+            r["u"] = s["unit"]
+        if s.get("video_system_values"):
+            r["vsv"] = s["video_system_values"]
         if s.get("text"):
             r["txt"] = True
         if s.get("expert"):

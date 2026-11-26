@@ -39,6 +39,7 @@ class Frame:
     path: Path | None = None     # saved evidence
     source: str = ""
     small: np.ndarray | None = None   # 80x60 thumbnail, kept by sources that compare every frame
+    native: np.ndarray | None = None  # unresized portrait frame (shape W x H x 3) kept before canonical resize
 
     def save(self, path: Path, withheld: bool = False) -> Path:
         """The frame written to `path` as evidence; `withheld` (the eyes' withheld: a row whose values an owner decision
@@ -56,14 +57,34 @@ def keep(f: Frame, path: Path, withheld: bool = False) -> Path:
 
 def load(path: Path, source="file") -> Frame:
     """OSD images are RGBA with live view left transparent: composite onto black, which is what
-    HDMI shows with the lens cap on, so both sources look alike to the screen reader."""
+    HDMI shows with the lens cap on, so both sources look alike to the screen reader.
+
+    A portrait frame (such as an SDK portrait OSD image at 480x640) keeps its composited unresized array
+    on ``Frame.native`` before resizing into the canonical 640x480 ``Frame.image``, avoiding a lossy
+    round-trip stretch when readers restore it upright."""
     with Image.open(path) as opened:
         img = opened.convert("RGBA") if opened.mode in ("RGBA", "LA", "P") else opened.convert("RGB")
     if img.mode == "RGBA":
         img = Image.alpha_composite(Image.new("RGBA", img.size, (0, 0, 0, 255)), img).convert("RGB")
+    native = None
     if img.size != (W, H):
+        if img.size == (H, W):
+            native = np.asarray(img)
         img = img.resize((W, H), Image.LANCZOS)
-    return Frame(np.asarray(img), time.monotonic(), Path(path), source)
+    return Frame(np.asarray(img), time.monotonic(), Path(path), source, native=native)
+
+
+def upright_image(f, k: int) -> np.ndarray:
+    """Return the portrait (480x640, numpy shape (640, 480, 3)) upright image for frame `f`.
+
+    Uses the unresized native array on ``f.native`` when present (zero resampling), otherwise resizes a
+    legacy squeezed 640x480 OSD frame back to 480x640, and rotates HDMI frames by ``k``."""
+    native = getattr(f, "native", None)
+    if native is not None and native.shape[:2] == (W, H):
+        return np.ascontiguousarray(native)
+    if getattr(f, "source", "") == "osd":
+        return np.asarray(Image.fromarray(f.image).resize((H, W), Image.LANCZOS))
+    return np.ascontiguousarray(np.rot90(f.image, k))
 
 
 # ------------------------------------------------------------------ comparing frames

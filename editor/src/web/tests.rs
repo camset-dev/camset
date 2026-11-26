@@ -203,7 +203,7 @@ fn compare_rows_as_the_window_has_them() {
     assert_eq!((j["counts"][1].as_u64(), j["diffs"].as_u64()), (Some(rows.len() as u64), Some(rows.len() as u64)));
     let raw = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true, "raw": true }));
     let r = raw["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap();
-    assert_eq!(r["cells"][1]["text"], App::describe(&s, Some(other)).as_str(), "the stored number outside Expert mode");
+    assert_eq!(r["cells"][1]["text"], format!("{}  [{other}]", App::describe(&s, Some(other))).as_str(), "Show raw values works outside Expert mode");
     app.prefs.expert = true;
     let raw = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true, "raw": true }));
     let r = raw["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap();
@@ -2241,8 +2241,7 @@ fn a_note_in_expert_mode_only() {
     assert_eq!(s.note_shown(false), "");
 }
 
-/// The page's switches of the mapping team's lines follow the window's rule: set while Expert mode is off, they are
-/// kept for it and draw nothing; Expert mode turned on in the desktop app brings them back as they were.
+/// Record IDs and proof lines need Expert mode, while `show_raw` works independently.
 #[test]
 fn page_display_prefs_need_expert_mode() {
     let mut app = App::new(vec![], Prefs::default());
@@ -2251,15 +2250,15 @@ fn page_display_prefs_need_expert_mode() {
     for name in ["show_record_ids", "show_proof", "show_raw"] {
         assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": true })).status, 200, "{name}");
     }
-    assert!(app.prefs.show_raw && app.prefs.show_record_ids && app.prefs.show_proof, "kept for Expert mode");
-    assert!(!app.show_raw && !app.shows_proof() && !app.shows_record_ids(), "drawn with Expert mode off");
+    assert!(app.prefs.show_raw && app.prefs.show_record_ids && app.prefs.show_proof);
+    assert!(app.show_raw && !app.shows_proof() && !app.shows_record_ids(), "show_raw works without Expert mode");
     let s = app.schema.settings.iter().find(|s| !s.expert && s.area == "global" && s.text.is_none() && !app.web_row(0, std::slice::from_ref(*s)).is_null()).cloned().unwrap();
     let row = app.web_row(0, std::slice::from_ref(&s));
-    for f in ["raw", "record_id", "proof", "proof_kind"] {
+    assert!(row.get("raw").is_some(), "raw sent even with Expert mode off");
+    for f in ["record_id", "proof", "proof_kind"] {
         assert!(row.get(f).is_none(), "{f} sent outside Expert mode");
     }
-    app.prefs.expert = true;   // set in the desktop app, which brings the raw numbers back
-    app.show_raw = app.prefs.show_raw;
+    app.prefs.expert = true;   // set in the desktop app, which brings record IDs and proofs back
     let row = app.web_row(0, std::slice::from_ref(&s));
     for f in ["raw", "record_id", "proof"] {
         assert!(row.get(f).is_some(), "{f} missing in Expert mode");

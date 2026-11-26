@@ -240,9 +240,8 @@ impl App {
                 "Whether each setting was proved"
             }
             "show_raw" => {
-                // kept for Expert mode, drawn only in it, as the window's switch is (`expert_off`)
                 self.prefs.show_raw = v;
-                self.show_raw = v && self.prefs.expert;
+                self.show_raw = v;
                 "Raw numeric codes"
             }
             "flat_list" => {

@@ -1247,7 +1247,9 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
         assert_eq!(iso.label_for(25), Some("ISO 12800"), "{k}");
         assert_eq!(iso.label_for(29), Some("ISO 32000"), "{k}");
     }
-    assert_eq!(by("global:0x0c09").proved.as_ref().unwrap().values, vec![22, 29]);
+    assert_eq!(by("global:0x04e5").proved.as_ref().unwrap().values, vec![0, 1, 2, 3, 4]);
+    assert_eq!(by("global:0x0c05").proved.as_ref().unwrap().values, vec![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    assert_eq!(by("global:0x0c09").proved.as_ref().unwrap().values, vec![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 22, 29]);
     assert_eq!(by("global:0x0c15").values, vec![(0, "Standard".into()), (1, "Large".into())]);
     assert_eq!(by("global:0x0e88").values, vec![(0, "Hi".into()), (1, "Lo".into())]);
     assert_eq!(by("global:0x0e8c").values, vec![(0, "Hi".into()), (1, "Lo".into())]);
@@ -1256,22 +1258,26 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
         assert!(by(k).proved.as_ref().is_some_and(|p| p.shared), "{k}");
     }
 
-    // 4. Custom WB 1-3 set: records and AF Area Registration set: records.
-    for (head, stills, movie, val) in [
-        ("set:0x0c65", "set:0x0ec5", "set:0x0ec7", 1000),
-        ("set:0x0c67", "set:0x0ec9", "set:0x0ecb", -500),
-        ("set:0x0c69", "set:0x0ecd", "set:0x0ecf", 500),
-        ("set:0x0c83", "set:0x0efd", "set:0x0eff", 500),
-        ("set:0x0c85", "set:0x0f01", "set:0x0f03", -250),
-        ("set:0x0c87", "set:0x0f05", "set:0x0f07", -250),
+    // 4. Custom WB 1-3 set: records (linearized across -7000..7000) and AF Area Registration set: records.
+    for (head, stills, movie) in [
+        ("set:0x0c65", "set:0x0ec5", "set:0x0ec7"),
+        ("set:0x0c67", "set:0x0ec9", "set:0x0ecb"),
+        ("set:0x0c69", "set:0x0ecd", "set:0x0ecf"),
+        ("set:0x0c83", "set:0x0efd", "set:0x0eff"),
+        ("set:0x0c85", "set:0x0f01", "set:0x0f03"),
+        ("set:0x0c87", "set:0x0f05", "set:0x0f07"),
     ] {
         let h = by(head);
         assert_eq!((h.area.as_str(), h.scalar, h.range, h.copy_of.as_deref()), ("set", true, Some((-7000, 7000)), None));
-        assert_eq!(h.proved.as_ref().unwrap().values, vec![val], "{head}");
+        let hp = h.proved.as_ref().unwrap();
+        assert!(hp.values.is_empty(), "{head}");
+        assert_eq!(hp.sampled.as_ref().and_then(|x| x.linear), Some(true), "{head}");
         for cp in [stills, movie] {
             let c = by(cp);
             assert_eq!((c.area.as_str(), c.copy_of.as_deref()), ("set", Some(head)), "{cp}");
-            assert_eq!(c.proved.as_ref().unwrap().values, vec![val], "{cp}");
+            let cp_p = c.proved.as_ref().unwrap();
+            assert!(cp_p.values.is_empty(), "{cp}");
+            assert_eq!(cp_p.sampled.as_ref().and_then(|x| x.linear), Some(true), "{cp}");
         }
     }
     for (k, hi) in [
@@ -1298,4 +1304,20 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
     for k in ["set:0x14a4", "set:0x14a6", "set:0x14a8", "set:0x14aa", "set:0x14ac", "set:0x14ae"] {
         assert!(by(k).expert && by(k).area == "set" && by(k).range == Some((0, 4095000)), "{k}");
     }
+}
+
+#[test]
+fn prefers_named_values_only_for_named_option_ranges() {
+    let schema = embedded();
+    let by = |key: &str| schema.settings.iter().find(|s| s.key == key).unwrap_or_else(|| panic!("missing {key}"));
+    // Named option ranges should prefer option pickers rather than raw numeric boxes
+    assert!(by("global:0x0e99").prefers_named_values(), "WB A-B fine-tune (B7..A7)");
+    assert!(by("global:0x0ed5").prefers_named_values(), "WB G-M fine-tune (M7..G7)");
+    assert!(by("global:0x0a53[0]").prefers_named_values(), "PP Detail Adjust BW Balance (Type1..Type5)");
+    assert!(by("global:0x0de4").prefers_named_values(), "Zebra Custom 1 Range (±1..±10)");
+    assert!(by("global:0x0de0").prefers_named_values(), "Zebra Custom 1 Lower Limit (50+..109+)");
+    // Pure numeric ranges must remain numeric controls
+    assert!(!by("global:0x0de2").prefers_named_values(), "Zebra Custom 1 Standard (0..109)");
+    assert!(!by("global:0x0c3f").prefers_named_values(), "Interval Rec Shots (1..9999)");
+    assert!(!by("global:0x04e9[0]").prefers_named_values(), "PP Black Level (-15..15)");
 }

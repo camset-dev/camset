@@ -492,6 +492,7 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
                 return fx[k]
         return None
     path_t = tuple(e["path"])
+    playback_look = [c for c in fx.get("looked") or [] if c.get("screen") == "playback"]
     status = None
     if ss and all(x == "proved" for x in states):
         status = "proved"
@@ -522,9 +523,9 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
             e["fields"] = list(dict.fromkeys(x for c in fx["info"] for x in c.get("fields") or []))
         else:
             e["inferred"] = "class"
-    elif not ss and (rule in ("action", "card action") or acts or fx.get("acted")):
+    elif not ss and (rule in ("action", "card action") or acts or fx.get("acted") or playback_look):
         status = "action, nothing to map"
-        cites = fx.get("acted") or []
+        cites = fx.get("acted") or playback_look
         if not cites:
             e["inferred"] = "class"
     elif first_of("choose_nochange", "proof_nochange") and not first_of("changed", "proof_changed"):
@@ -897,6 +898,8 @@ def _list_proofs(led: Ledger, lists: list) -> None:
     by_value = {}
     for c in lines:
         by_value.setdefault((id(member[c["key"]]), c["value"]), []).append(c)
+    direct_leaves = {}
+    pending = []
     for c in lines:
         x = member[c["key"]]
         held = c["value"] in {v for v, _ in x["values"]}
@@ -905,9 +908,26 @@ def _list_proofs(led: Ledger, lists: list) -> None:
         if held and (any(_same(t, n) for t in c["texts"] for n in named)
                      or any(_same(t, o) for t in c["texts"] for o in others)):
             x["own"][c["key"]]["proofs"].append({"proof": c["proof"], "run": c["run"], "value": c["value"]})
+            base_len = len((x["row"] or {}).get("path") or ())
+            p_path = c["p"].get("path") or ()
+            if base_len and len(p_path) > base_len:
+                direct_leaves.setdefault((id(x), c["key"]), set()).add(p_path[-1])
             continue
-        if not c["alone"]:
-            continue
+        if c["alone"]:
+            pending.append(c)
+    for c in pending:
+        x = member[c["key"]]
+        base_len = len((x["row"] or {}).get("path") or ())
+        p_path = c["p"].get("path") or ()
+        if base_len and len(p_path) > base_len:
+            leaf = p_path[-1]
+            own_leaves = direct_leaves.get((id(x), c["key"]), set())
+            if own_leaves and leaf not in own_leaves and any(
+                sk != c["key"] and leaf in direct_leaves.get((id(x), sk), ()) for sk in x["keys"]
+            ):
+                continue
+        held = c["value"] in {v for v, _ in x["values"]}
+        named = x["_names"].get(c["value"], set())
         reads_as = None
         if held:
             indep = readings(c["p"])

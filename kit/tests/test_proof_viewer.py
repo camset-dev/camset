@@ -30,6 +30,7 @@ from PIL import Image
 from camkit import camset, datafiles, definitions, menu_rows, paths, placement
 
 import proof_viewer as pv
+import viewer_public as vp
 
 A1 = "ILCE-1M2_fw4.00"          # the definition's camera (editor/definitions/ILCE-1M2_fw4.00.json)
 IN_CI = os.environ.get("CI") == "true"
@@ -1056,7 +1057,7 @@ TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors",
 # no switcher, so nothing to send. Either way nothing outside these reaches the public page (decision 16).
 TOP_MAY = TOP_KEYS | {"menus", "live_mode"}
 RECORD_KEYS = {"k", "n", "g", "vals", "pv", "menu", "sampled", "proved", "why", "us", "is", "note", "ev", "help"}
-RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x", "txt"}
+RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x", "txt", "sa", "vsv"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
 # which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
 # is the index the editor's own layout gave a two-pane screen's row (menu_rows.lay_out), which only a definition that
@@ -1188,8 +1189,14 @@ def projection(s: dict) -> dict:
     opts = {v: t for v, t in s.get("option_help") or [] if t}
     if opts:
         r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
+    if s.get("shown_as"):
+        r["sa"] = s["shown_as"]
     if s.get("range"):
         r.update(rg=True, u=s.get("unit") or "")
+    elif s.get("unit"):
+        r["u"] = s["unit"]
+    if s.get("video_system_values"):
+        r["vsv"] = s["video_system_values"]
     if s.get("text"):
         r["txt"] = True
     if s.get("expert"):
@@ -2712,3 +2719,118 @@ console.log(JSON.stringify({ noLfMsg, badSumMsg, resetAfterErr, screenElCheck })
     assert "Open a settings file first" in res["noLfMsg"]
     assert "checksum mismatch" in res["badSumMsg"] and res["resetAfterErr"] == ""
     assert res["screenElCheck"] is True
+
+
+def test_upright_frame_preferred_and_edges_events_respect_held(runs, monkeypatch):
+    """frame() prefers upright/ over shots/, and from_edges / from_events collect edge & event frames while
+    leaving out any run marked held (NO_READER_MARKER)."""
+    from camkit.vlm import NO_READER_MARKER
+    run = runs / "kit2_a"
+    (run / "upright").mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (6, 8), (0, 255, 0)).save(run / "upright" / "0001.png")
+    (run / "edges.jsonl").write_text(json.dumps({
+        "area": "Spot: M",
+        "frames": {"low": ["0001.png"]},
+        "values": {"low": {"set1:0x0003": 80}},
+    }) + "\n", encoding="utf-8")
+    (run / "events.jsonl").write_text(json.dumps({
+        "kind": "note_check",
+        "frame": "0001.png",
+        "changes": [{"key": "global:0x0001", "before": 0, "after": 1}],
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setattr(pv, "RUN_ROOT", runs)
+    assert pv.frame(run, "0001.png", runs / "_viewer") == "../kit2_a/upright/0001.png"
+
+    keys = pv.Keys([{"key": "global:0x0001"}, {"key": "set:0x0003"}])
+    ev = collections.defaultdict(list)
+    pv.from_edges(run, keys, runs / "_viewer", ev)
+    pv.from_events(run, keys, runs / "_viewer", ev)
+    assert ev["set:0x0003"][0]["how"] == "edge" and ev["set:0x0003"][0]["v"] == 80
+    assert ev["set:0x0003"][0]["frames"] == [["../kit2_a/upright/0001.png", "low"]]
+    assert ev["global:0x0001"][0]["how"] == "event" and ev["global:0x0001"][0]["v"] == 1
+
+    (run / NO_READER_MARKER).write_text("held\n", encoding="utf-8")
+    ev_held = collections.defaultdict(list)
+    pv.from_edges(run, keys, runs / "_viewer", ev_held)
+    pv.from_events(run, keys, runs / "_viewer", ev_held)
+    assert ev_held == {}
+
+
+def test_records_and_public_records_export_shown_as_unit_and_vsv():
+    """Both local records() and public_records() carry sa (shown_as), u (unit), and vsv (video_system_values)
+    when present on the setting."""
+    doc = {
+        "camera": {"file": {"magic": {"at": "0x00", "bytes": "S"}}},
+        "settings": [{
+            "key": "global:0x0001",
+            "name": "Percent Value",
+            "group": "Exposure",
+            "values": [],
+            "range": [0, 10000],
+            "unit": "%",
+            "shown_as": {"divide": 100, "decimals": 0},
+            "video_system_values": {"NTSC": [0], "PAL": [1]},
+        }],
+    }
+    loc = pv.records(doc, {})[0]
+    pub = vp.public_records(doc)[0]
+    for rec in (loc, pub):
+        assert rec["sa"] == {"divide": 100, "decimals": 0}
+        assert rec["u"] == "%"
+        assert rec["vsv"] == {"NTSC": [0], "PAL": [1]}
+
+
+@needs_node
+def test_proof_viewer_helpers_and_ui_elements(viewer):
+    """Proof Viewer JS helpers format shown_as + raw codes together (fmtWithRaw), flag other-system values
+    via vsv, route edge evidence cleanly, and the page carries #lay-detail, .cell-pop, and .main-tiles."""
+    code = (
+        "".join(page_function(n) for n in ("own", "shownNumber", "label", "otherSystemOf", "fmtWithRaw", "tileKeys", "describeV", "tileText", "galleryParts"))
+        + page_line("HOW")
+        + "\nconst known = (v) => v !== null && v !== undefined;\n"
+        + """
+const rPct = { k: "k1", vals: [], rg: true, sa: { divide: 100, decimals: 0 }, u: "%" };
+const rList = { k: "k2", vals: [[0, "AWB"], [1, "Daylight"]] };
+const rVsv = { k: "k3", vals: [[1, "24p"], [2, "25p"]], vsv: { NTSC: [1], PAL: [2] } };
+const parts = galleryParts({ k: "k1", ev: [{ v: 80, how: "edge", frames: [] }, { v: 1, how: "proof", frames: [] }] }, undefined);
+console.log(JSON.stringify({
+  shown: shownNumber(rPct, 9250),
+  fmtPct: fmtWithRaw(rPct, 9250),
+  fmtList: fmtWithRaw(rList, 0),
+  otherPal: otherSystemOf(rVsv, 2, "NTSC"),
+  sameNtsc: otherSystemOf(rVsv, 1, "NTSC"),
+  edgeHow: HOW.edge,
+  edgeCount: parts.edge.length,
+  proofCount: parts.proofs.length,
+}));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got == {
+        "shown": "92.5 %",
+        "fmtPct": "92.5 % [9250]",
+        "fmtList": "AWB [0]",
+        "otherPal": "PAL",
+        "sameNtsc": None,
+        "edgeHow": "edge check",
+        "edgeCount": 1,
+        "proofCount": 1,
+    }
+    html = (pv.ROOT / "kit" / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert 'id="lay-detail"' in html and ".cell-pop" in html and ".main-tiles" in html
+    assert "r.help ||" in html and "r.note ||" in html and "aspect-ratio: 4 / 3" not in html
+    # Full-page node check via viewer_look verifies video system badge on #file and help/note search in r.text
+    res = viewer_look(viewer / "site" / "index.html", sample_files(), look="""
+openInViewer(Uint8Array.from(atob(FILES.sample), (c) => c.charCodeAt(0)).buffer, "sample.DAT");
+setCompare(0, 1);
+draw();
+const cmpHtml = $("ilist").children.length;
+const fileTxt = $("file").textContent;
+const anyWithHelp = Object.values(R).find((x) => x.help);
+const helpInText = !anyWithHelp || anyWithHelp.text.includes(anyWithHelp.help.toLowerCase().slice(0, 12));
+console.log(JSON.stringify({ fileTxt, helpInText, hasLayDetail: !!$("lay-detail"), cmpOk: cmpHtml > 0 }));
+""")
+    assert ("NTSC" in res["fileTxt"] or "PAL" in res["fileTxt"]), res
+    assert res["helpInText"] is True and res["hasLayDetail"] is True and res["cmpOk"] is True

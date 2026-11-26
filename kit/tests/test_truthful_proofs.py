@@ -500,3 +500,38 @@ def test_at_offset_fields_decode_signed_int16_across_copies_listgaps_offered_and
     assert R.base_value("ntsc_neg.DAT", gkey) == -500
     assert R.base_value("ntsc_neg.DAT", f"set1:0x{rid:04x}@2") == -500
     assert R.base_value("ntsc_neg.DAT", oob_key) is None
+
+
+def test_sampled_hand_linear_accepts_stepped_and_range_endpoints_only():
+    """hand_facts._sampled_hand_linear recognizes integer ranges and uniformly stepped value lists
+    only when >= 3 values including both endpoints are proved, while leaving incomplete or
+    non-uniform scales unlinearized."""
+    from writer import hand_facts
+
+    # 1. Stepless integer range (e.g. Custom WB fine-tune -7000..+7000)
+    s_range = {"key": "global:0x1006", "range": [-7000, 7000], "values": []}
+    assert hand_facts._sampled_hand_linear(s_range, [-7000, 0, 7000]) is True
+    assert hand_facts._sampled_hand_linear(s_range, [-7000, 7000]) is False
+    assert hand_facts._sampled_hand_linear(s_range, [-6500, 0, 7000]) is False
+    assert hand_facts._sampled_hand_linear(s_range, [-7000, 0, 8000]) is False
+
+    # Already complete integer range -> full proof, not sampled
+    s_tiny = {"key": "global:0x0002", "range": [10, 12], "values": []}
+    assert hand_facts._sampled_hand_linear(s_tiny, [10, 11, 12]) is False
+
+    # 2. Uniformly stepped values list with and without explicit matching range
+    vals = [[10, "A"], [12, "B"], [14, "C"], [16, "D"], [18, "E"]]
+    s_step = {"key": "global:0x0003", "values": vals}
+    assert hand_facts._sampled_hand_linear(s_step, [10, 14, 18]) is True
+    assert hand_facts._sampled_hand_linear(s_step, [10, 12, 14, 16, 18]) is False
+    assert hand_facts._sampled_hand_linear(s_step, [10, 15, 18]) is False
+
+    s_step_range = {"key": "global:0x0004", "range": [10, 18], "values": vals}
+    assert hand_facts._sampled_hand_linear(s_step_range, [10, 14, 18]) is True
+    assert hand_facts._sampled_hand_linear(s_step_range, [10, 15, 18]) is False
+
+    # 3. Non-uniform step -> rejected
+    s_nonuni = {"key": "global:0x0005", "values": [[10, "A"], [11, "B"], [13, "C"], [16, "D"]]}
+    assert hand_facts._sampled_hand_linear(s_nonuni, [10, 11, 16]) is False
+    s_nonuni_rg = {"key": "global:0x0006", "range": [10, 16], "values": [[10, "A"], [11, "B"], [13, "C"], [16, "D"]]}
+    assert hand_facts._sampled_hand_linear(s_nonuni_rg, [10, 11, 16]) is False

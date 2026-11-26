@@ -180,7 +180,7 @@ def frame(run: Path, name, here: Path):
     the top of a run's folder (camkit.runs.POLL_LEFT), a frame of whatever was polled last, never evidence."""
     if not name or held(run) or Path(str(name)).name in POLL_LEFT:
         return None
-    for sub in ("shots", "upright", "."):
+    for sub in ("upright", "shots", "."):
         p = run / sub / name
         if p.exists():
             return (Path("..") / p.relative_to(RUN_ROOT)).as_posix() if in_viewer(here, RUN_ROOT) else p.as_posix()
@@ -339,6 +339,62 @@ def place(doc) -> tuple:
                             f"Run the kit on the camera (docs/QUICKSTART.md), then run this again. {public}")
 
 
+def from_edges(run: Path, keys: Keys, here: Path, ev):
+    """Edge-check frames and values from an --edges run (edges.jsonl), left out when held(run)."""
+    ep = run / "edges.jsonl"
+    if held(run) or not ep.exists():
+        return
+    for r in read_log(ep):
+        area = r.get("area") or ""
+        row = f"Reg. Custom Shoot Set ({area})" if area else "Reg. Custom Shoot Set"
+        frames = r.get("frames") if isinstance(r.get("frames"), dict) else {}
+        values = r.get("values") if isinstance(r.get("values"), dict) else {}
+        for tag, vals in values.items():
+            if not isinstance(vals, dict):
+                continue
+            raw_frames = frames.get(tag)
+            names = raw_frames if isinstance(raw_frames, list) else ([raw_frames] if isinstance(raw_frames, str) else [])
+            if not names and tag == "base":
+                names = [n for n in (frames.get("after_ok"), frames.get("chosen")) if isinstance(n, str)]
+            shots = [[p, str(tag)] for fn in names for p in [frame(run, fn, here)] if p]
+            if not shots:
+                continue
+            for k_raw, v in vals.items():
+                for sk, sv in keys.of(k_raw, None, v):
+                    ev[sk].append({"v": sv, "how": "edge", "run": run.name, "row": row, "label": str(tag), "frames": shots})
+
+
+def from_events(run: Path, keys: Keys, here: Path, ev):
+    """Changes paired with frames in events.jsonl, left out when held(run)."""
+    ep = run / "events.jsonl"
+    if held(run) or not ep.exists():
+        return
+    try:
+        if '"changes"' not in ep.read_text(encoding="utf-8", errors="replace"):
+            return
+    except OSError:
+        return
+    for r in read_log(ep):
+        if not r.get("changes"):
+            continue
+        raw = []
+        if isinstance(r.get("frame"), str):
+            raw.append((r["frame"], r.get("kind") or "event"))
+        if isinstance(r.get("frames"), list):
+            for s in r["frames"]:
+                fn = s.get("frame") if isinstance(s, dict) else (s if isinstance(s, str) else None)
+                cap = (s.get("kind") or s.get("after") or r.get("kind") or "event") if isinstance(s, dict) else (r.get("kind") or "event")
+                if fn:
+                    raw.append((fn, cap))
+        shots = [[p, cap] for fn, cap in raw for p in [frame(run, fn, here)] if p]
+        if not shots:
+            continue
+        row = " > ".join(r["path"]) if isinstance(r.get("path"), list) else (r.get("row") or r.get("kind") or "event")
+        for c in r["changes"]:
+            for sk, v in keys.of(c["key"], c.get("before"), c.get("after")):
+                ev[sk].append({"v": v, "how": "event", "run": run.name, "row": row, "label": r.get("note") or r.get("kind") or "", "frames": shots})
+
+
 def collect(settings, here: Path) -> dict:
     """The evidence of every setting, from the kit's runs; a run that opened a row an owner decision names (held) is
     left out whole: neither its frames nor its steps reach the page."""
@@ -351,6 +407,8 @@ def collect(settings, here: Path) -> dict:
         for log in ("drive.jsonl", "hand.jsonl"):
             if (run / log).exists():
                 from_steps(run, log, keys, here, ev)
+        from_edges(run, keys, here, ev)
+        from_events(run, keys, here, ev)
     return ev
 
 
@@ -422,6 +480,9 @@ def records(doc, ev) -> list:
                     "proved": bool(p), "why": s.get("unproved_reason"), "us": s.get("unproved_sets"), "is": bool(s.get("in_sets")),
                     "note": s.get("note") or "", "rp": s.get("row") or [], "uo": s.get("under_option"),
                     **({"txt": True} if s.get("text") else {}),
+                    **({"sa": s["shown_as"]} if s.get("shown_as") else {}),
+                    **({"u": s["unit"]} if s.get("unit") else {}),
+                    **({"vsv": s["video_system_values"]} if s.get("video_system_values") else {}),
                     "ev": ev.get(s["key"], []), **place.of(s)})
     place.families(out, [f for f in (doc.get("camera") or {}).get("families", []) if f.get("prefix")])
     for r in out:

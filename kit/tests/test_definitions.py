@@ -829,20 +829,22 @@ def test_keeps_apart_is_checked_against_the_cameras_downloads(tmp_path, capsys):
 
 
 def test_the_shipped_hand_tables_keep_apart_only_what_was_proved():
-    """The a1 II's KEEPS_APART names the three Different Set for Still/Mv boxes whose effect on the copies was proved
+    """The a1 II's KEEPS_APART names the five Different Set for Still/Mv boxes whose effect on the copies was proved
     (White Balance's and Picture Profile's, each keeping its COPIES family apart while ticked and unticking to 0, and
-    Exposure Comp.'s, apart while ticked, its untick not proved, 2026-11-18); with the hand evidence (made up here)
-    with_keeps_apart takes all three onto a copy of the shipped definition as they stand, and without it none: the other
-    four boxes get nothing."""
+    Exposure Comp.'s, ISO's and Metering Mode's, each apart while ticked, their untick not proved); with the hand
+    evidence (made up here) with_keeps_apart takes all five onto a copy of the shipped definition as they stand, and
+    without it none: the other two boxes get nothing."""
     from writer.copies import with_keeps_apart
     public = hand_tables.load(A1, evidence=False).KEEPS_APART
     assert public == {"global:0x0187": [{"setting": "global:0x0367", "apart": [1], "untick_sets": 0}],
                       "global:0x0188": [{"setting": "global:0x0053", "apart": [1], "untick_sets": 0}],
-                      "global:0x0185": [{"setting": "global:0x0340", "apart": [1]}]}
+                      "global:0x0185": [{"setting": "global:0x0340", "apart": [1]}],
+                      "global:0x0184": [{"setting": "global:0x0334", "apart": [1]}],
+                      "global:0x0186": [{"setting": "global:0x0350", "apart": [1]}]}
     doc = json.loads(json.dumps(DOC))
     assert with_keeps_apart(doc, public) == 0
     proved = {k: [{**e, **PROVED} for e in es] for k, es in public.items()}
-    assert with_keeps_apart(doc, proved) == 3
+    assert with_keeps_apart(doc, proved) == 5
     assert {s["key"]: s["keeps_apart"] for s in doc["settings"] if "keeps_apart" in s} == public
 
 
@@ -2767,19 +2769,15 @@ SCALES = ["global:0x0b91", "global:0x0b93", "global:0x0b95", "global:0x0346", "g
 
 def test_the_shipped_scales_list_no_proved_value_in_the_public_file():
     """The public file alone: the scales the line rule closes (colour temperature, Exposure Std. Adjust, Aspect Marker
-    Level, Audio Rec Level 0x0018, the 73 live White Balance fine-tune grids) are proved as on one line, listing no
-    value (the value each held when its proofs began reaches no one, decision 16), every value of their list offered;
-    the 18 memory-set Custom 1-3 WB fine-tune records each list only their single proved non-zero value; and the notes
-    of the scales name no start."""
+    Level, Audio Rec Level 0x0018, the 73 live White Balance fine-tune grids, and the 18 memory-set Custom 1-3 WB
+    fine-tune records) are proved as on one line, listing no value (the value each held when its proofs began reaches no
+    one, decision 16), every value of their list offered; and the notes of the scales name no start."""
     grids = [k for k, s in PUB_BY.items() if s["area"] == "global" and s["name"].startswith("WB fine-tune") and s.get("proved")]
     assert len(grids) == 73, len(grids)
-    for k in SCALES + grids:
-        assert PUB_BY[k]["proved"] == {"sampled": {"linear": True}}, (k, PUB_BY[k]["proved"])
     custom_wb = [k for k, s in PUB_BY.items() if s["area"] == "set" and s["name"].startswith("WB fine-tune")]
     assert len(custom_wb) == 18, len(custom_wb)
-    for k in custom_wb:
-        p = PUB_BY[k]["proved"]
-        assert len(p["values"]) == 1 and 0 not in p["values"] and "sampled" not in p, (k, p)
+    for k in SCALES + grids + custom_wb:
+        assert PUB_BY[k]["proved"] == {"sampled": {"linear": True}}, (k, PUB_BY[k]["proved"])
     for k in ("global:0x0018", "global:0x0b95", "global:0x1479", "global:0x04e6", "global:0x0e29", "global:0x0f28"):
         note = PUB_BY[k].get("note", "")
         assert "(the start)" not in note and "owner's" not in note and "user's" not in note, (k, note)
@@ -2788,25 +2786,24 @@ def test_the_shipped_scales_list_no_proved_value_in_the_public_file():
 @needs_evidence
 def test_the_shipped_scales_list_no_proved_value():
     """The scales the line rule closes (colour temperature 0x0b91/0x0b93 and Movie's own 0x0b95, Exposure Std. Adjust,
-    Aspect Marker Level, Audio Rec Level 0x0018, every live White Balance fine-tune grid) are sampled on a line and
-    list no proved value, so the value each held when its proofs began reaches no one (decision 16); their names are a
-    scale's, every value of their list offered (proved.sampled.linear, which an editor reads). The 18 memory-set Custom
-    1-3 WB fine-tune records each prove a single non-zero value with no sampled flag. Movie's temperature took both ends
-    in Movie mode on 2026-11-08 (runs/kit2_wbmovie2), beside 6000 K and 5000 K; the notes name no start."""
+    Aspect Marker Level, Audio Rec Level 0x0018, every live White Balance fine-tune grid, and the 18 memory-set Custom
+    1-3 WB fine-tune records) are sampled on a line and list no proved value, so the value each held when its proofs
+    began reaches no one (decision 16); their names are a scale's, every value of their list offered
+    (proved.sampled.linear, which an editor reads). Movie's temperature took both ends in Movie mode on 2026-11-08
+    (runs/kit2_wbmovie2), beside 6000 K and 5000 K; the notes name no start."""
     by = {s["key"]: s for s in DOC["settings"]}
     keys = ["global:0x0b91", "global:0x0b93", "global:0x0b95", "global:0x0346", "global:0x0348", "global:0x034a",
             "global:0x034c", "global:0x034e", "global:0x1476", "global:0x0018"]
     grids = [k for k, s in by.items() if s["area"] == "global" and s["name"].startswith("WB fine-tune") and s.get("proved")]
     assert len(grids) == 73, len(grids)
-    for k in keys + grids:
+    custom_wb = [k for k, s in by.items() if s["area"] == "set" and s["name"].startswith("WB fine-tune")]
+    assert len(custom_wb) == 18, len(custom_wb)
+    for k in keys + grids + custom_wb:
         p = by[k]["proved"]
         assert p.get("sampled", {}).get("linear") is True and "values" not in p, (k, p)
         assert set(p.get("names", {}).values()) <= {"sampled", "hand table"}, (k, set(p["names"].values()))
-    custom_wb = [k for k, s in by.items() if s["area"] == "set" and s["name"].startswith("WB fine-tune")]
-    assert len(custom_wb) == 18, len(custom_wb)
     for k in custom_wb:
-        p = by[k]["proved"]
-        assert len(p["values"]) == 1 and 0 not in p["values"] and "sampled" not in p, (k, p)
+        assert by[k]["proved"]["sampled"]["proofs"] == 3, (k, by[k]["proved"])
     assert by["global:0x0b95"]["proved"]["sampled"]["proofs"] == 4, "2500 K, 5000 K, 6000 K and 9900 K; not the start"
     both = [k for k, s in by.items() if "sampled" in (s.get("proved") or {}) and "values" in s["proved"]]
     assert not both, f"a setting proved by samples lists none of them (one is the start, decision 16): {both[:5]}"

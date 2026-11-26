@@ -627,6 +627,34 @@ impl Setting {
         }
     }
 
+    /// True when a setting carries `range` purely as an editing grid bound, while every stepped
+    /// value in that range already has a human-readable non-numeric option label in `values`.
+    pub fn prefers_named_values(&self) -> bool {
+        let Some((lo, hi)) = self.range else { return false; };
+        if hi < lo || self.values.len() < 2 {
+            return false;
+        }
+        let step = self.step.unwrap_or(1).max(1);
+        if ((hi - lo) / step) + 1 > 256 {
+            return false;
+        }
+        let mut has_non_numeric = false;
+        let mut v = lo;
+        loop {
+            let Some(lab) = self.label_for(v) else {
+                return false;
+            };
+            if lab != v.to_string() && lab != self.shown_number(v) {
+                has_non_numeric = true;
+            }
+            if v > hi - step {
+                break;
+            }
+            v += step;
+        }
+        has_non_numeric
+    }
+
     /// Whether the camera's menu has no row for it (`unproved_reason.kind` "not_on_camera").
     pub fn not_on_camera(&self) -> bool {
         self.unproved_reason.as_ref().is_some_and(|u| u.kind == "not_on_camera")

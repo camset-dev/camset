@@ -1769,9 +1769,9 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
         menu = fp["menu"]                          # the hand evidence names each hand proof's row, run and day (gaps)
         proof = {"run": fp["run"], "date": fp["date"], "menu": sorted(menu) if isinstance(menu, list) else [menu]}
         if "proved" in fp and fp.get("linear"):
-            # a scale whose proofs lie on a line, both ends among them (sampled_scale: Audio Rec Level), is sampled: its
-            # values between are inferred, and the proofs are not listed (the level put back is the camera's own)
-            if sampled_scale(s, fp["proved"]):
+            # a scale whose proofs lie on a line, both ends among them (sampled_scale or linear range/stepped list),
+            # is sampled: its values between are inferred, and the proofs are not listed (the level put back is the camera's own)
+            if hand_facts._sampled_hand_linear(s, fp["proved"]):
                 proof["sampled"] = {"proofs": len(fp["proved"]), "linear": True}
             else:
                 print(f"  frame proofs  {k}: said to lie on a line, but its proofs do not (both ends, every proof on the "

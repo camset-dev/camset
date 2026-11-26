@@ -561,6 +561,41 @@ def extra_values(by_key: dict, tables, over: dict, changed: list) -> None:
             by_key[k]["values"] = sorted((by_key[k].get("values") or []) + [[v, lab]])
 
 
+def _sampled_hand_linear(s: dict, codes) -> bool:
+    """Linearity check for hand-proved scales: delegates to sampled_scale first, and also accepts settings
+    whose codes span an evenly stepped value list or integer range with both endpoints proved."""
+    if sampled_scale(s, codes):
+        return True
+    proved_set = {v for v in codes if isinstance(v, int) and not isinstance(v, bool)}
+    if len(proved_set) < 3:
+        return False
+    vals = sorted({v for v, _ in (s.get("values") or []) if isinstance(v, int) and not isinstance(v, bool)})
+    rg = s.get("range")
+    if isinstance(rg, list) and len(rg) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in rg):
+        lo, hi = rg
+        if lo >= hi or not ({lo, hi} <= proved_set) or any(not (lo <= v <= hi) for v in proved_set):
+            return False
+        if len(vals) >= 3 and vals[0] == lo and vals[-1] == hi:
+            steps = {vals[i + 1] - vals[i] for i in range(len(vals) - 1)}
+            if len(steps) != 1:
+                return False
+            step = next(iter(steps))
+            if step <= 0 or any((v - lo) % step != 0 for v in proved_set):
+                return False
+            return len(proved_set) < len(vals)
+        return len(proved_set) < (hi - lo + 1)
+    if len(vals) >= 3:
+        lo, hi = vals[0], vals[-1]
+        steps = {vals[i + 1] - vals[i] for i in range(len(vals) - 1)}
+        if len(steps) != 1:
+            return False
+        step = next(iter(steps))
+        if step <= 0 or not ({lo, hi} <= proved_set) or any(v not in vals for v in proved_set):
+            return False
+        return len(proved_set) < len(vals)
+    return False
+
+
 def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, registered: dict, allowed: dict) -> None:
     """FRAME_PROOFS: what a record holds (its note, word for word; the note's evidence and the owner's word for a
     never-open row, from the hand evidence, into note_evidence alone, hand_note) and its values' names ("hand table",
@@ -612,9 +647,9 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
         menu = hp["menu"]
         proof = {"run": hp["run"], "date": hp["date"], "menu": sorted(menu) if isinstance(menu, list) else [menu]}
         if "proved" in hp and hp.get("linear"):
-            # a scale whose proofs lie on a line, both ends among them (sampled_scale), is sampled: its values between
-            # are inferred, and the proofs are not listed (the level put back is the camera's own)
-            if sampled_scale(s, hp["proved"]):
+            # a scale whose proofs lie on a line, both ends among them (sampled_scale or linear range/stepped list),
+            # is sampled: its values between are inferred, and the proofs are not listed
+            if _sampled_hand_linear(s, hp["proved"]):
                 proof["sampled"] = {"proofs": len(hp["proved"]), "linear": True}
             else:
                 print(f"  frame proofs  {k}: said to lie on a line, but its proofs do not (both ends, every proof on the "

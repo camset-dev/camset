@@ -28,6 +28,7 @@ pub(crate) struct CustomHoldRow {
 pub(crate) struct CustomHoldMatrix {
     pub(crate) holds: Vec<String>,
     pub(crate) rows: Vec<CustomHoldRow>,
+    pub(crate) extra_rows: Vec<(usize, usize)>,
 }
 
 /// Dynamically resolve `(registered_value, not_registered_value)` from a toggle's value labels so
@@ -121,6 +122,7 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
     let mut holds: Vec<String> = Vec::new();
     let mut param_names: Vec<String> = Vec::new();
     let mut by_hold_param: std::collections::HashMap<(usize, String), CustomHoldCell> = Default::default();
+    let mut used: std::collections::HashSet<usize> = Default::default();
     let hold_index = |holds: &mut Vec<String>, name: String| -> usize {
         if let Some(p) = holds.iter().position(|h| h == &name) { p } else { holds.push(name); holds.len() - 1 }
     };
@@ -134,6 +136,7 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
             if !param_names.iter().any(|n| n == param) {
                 param_names.push(param.to_string());
             }
+            used.insert(*index);
             by_hold_param.entry((hi, param.to_string()))
                 .and_modify(|c| c.reg_idx = *index)
                 .or_insert(CustomHoldCell { reg_idx: *index, val_idx: None });
@@ -148,16 +151,24 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
         let Some(hi) = holds.iter().position(|h| h == hold) else { continue };
         if let Some(cell) = by_hold_param.get_mut(&(hi, canon.to_string())) {
             cell.val_idx = Some(*index);
+            used.insert(*index);
         }
     }
     if holds.len() < 2 || param_names.len() < 2 {
         return None;
     }
+    let extra_rows = lines[(start_li + 1)..end_li]
+        .iter()
+        .filter_map(|l| match l {
+            Line::Row { index, depth } if !used.contains(index) => Some((*index, *depth)),
+            _ => None,
+        })
+        .collect();
     let rows_out = param_names.into_iter().map(|name| {
         let cells = (0..holds.len()).map(|hi| by_hold_param.remove(&(hi, name.clone()))).collect();
         CustomHoldRow { name, cells }
     }).collect();
-    Some((end_li, CustomHoldMatrix { holds, rows: rows_out }))
+    Some((end_li, CustomHoldMatrix { holds, rows: rows_out, extra_rows }))
 }
 
 impl App {
@@ -482,10 +493,10 @@ impl App {
             return doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
         }
         let v = doc.value(target, s.slot());
-        // a number shown other than as stored (`shown_as`) with the number the camera stores, when Expert mode asks
-        match v.filter(|v| self.show_raw && s.shown_as.is_some() && s.label_for(*v).is_none()) {
-            Some(raw) => format!("{}  [{raw}]", Self::describe(s, v)),
-            None => Self::describe(s, v),
+        let desc = Self::describe(s, v);
+        match v.filter(|raw| self.show_raw && s.text.is_none() && desc != raw.to_string()) {
+            Some(raw) => format!("{desc}  [{raw}]"),
+            None => desc,
         }
     }
 
@@ -918,10 +929,42 @@ impl App {
                             }
                         });
                     }
-                    ui.end_row();
+                ui.end_row();
                 }
             });
         });
+        if !matrix.extra_rows.is_empty() {
+            egui::Grid::new(("custom_hold_extra", self.target)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                for &(index, row_depth) in &matrix.extra_rows {
+                    let row = &active_rows[index];
+                    let s = &row[0];
+                    let edited = row.iter().any(|l| self.changed(l));
+                    let selected = Some(index) == current;
+                    ui.horizontal(|ui| {
+                        ui.add_space(ROW_INDENT * row_depth as f32);
+                        let label_txt = self.setting_title(s);
+                        let mut txt = RichText::new(if edited { format!("{EDIT_MARK} {label_txt}") } else { label_txt });
+                        if foreign && !selected {
+                            txt = txt.weak();
+                        } else if edited {
+                            txt = txt.color(tone::edit(ui.visuals())).strong();
+                        }
+                        if ui.selectable_label(selected, txt).clicked() {
+                            *pick_item = Some((s.name.clone(), s.key.clone()));
+                            self.focus = Focus::Items;
+                        }
+                    });
+                    let mut vtxt = RichText::new(self.row_value(s));
+                    if foreign && !selected {
+                        vtxt = vtxt.weak();
+                    } else if edited {
+                        vtxt = vtxt.color(tone::edit(ui.visuals())).strong();
+                    }
+                    ui.label(vtxt);
+                    ui.end_row();
+                }
+            });
+        }
         ui.add_space(4.0);
     }
 

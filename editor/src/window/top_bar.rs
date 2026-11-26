@@ -329,15 +329,13 @@ impl App {
                     self.prefs.matrix_only_diff = self.matrix_only_diff;
                     self.prefs.save();
                 }
-                if self.prefs.expert {
-                    if ui.checkbox(&mut self.show_raw, "Show raw values").changed() {
-                        self.prefs.show_raw = self.show_raw;
-                        self.prefs.save();
-                    }
-                    if self.expert_record_pages() {
-                        ui.checkbox(&mut self.compare_records, "Record map")
-                            .on_hover_text("Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours");
-                    }
+                if ui.checkbox(&mut self.show_raw, "Show raw values").changed() {
+                    self.prefs.show_raw = self.show_raw;
+                    self.prefs.save();
+                }
+                if self.expert_record_pages() {
+                    ui.checkbox(&mut self.compare_records, "Record map")
+                        .on_hover_text("Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours");
                 }
             }
         });

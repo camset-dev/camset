@@ -3129,3 +3129,52 @@ def test_slot_records_includes_set_extra_and_single_axis_put_back_pushes_measure
                            {"label": "Custom 1", "code": 109}, (), a, {}, None, src, m)
     assert line["back"]["same"] is True
     assert pushed[0] == [["ms_right", 40]]
+
+
+def test_native_portrait_osd_frame_avoids_double_stretch_in_orient_and_drive(monkeypatch, tmp_path):
+    """A native 480x640 portrait SDK OSD PNG keeps its unresized RGB array on Frame.native when loaded, so both
+    orient_run.upright and drive.screen_text save an exact pixel-identical upright image without double Lanczos blur
+    or sideways rotation; legacy 640x480 OSD frames still resize unturned and HDMI frames still rotate."""
+    import drive
+    import orient_run
+    from PIL import Image
+    from camkit import frames, ocr
+
+    portrait_rgba = np.zeros((640, 480, 4), dtype=np.uint8)
+    portrait_rgba[10:50, 20:200] = (255, 128, 0, 255)
+    portrait_rgba[60:90, 10:120] = (0, 200, 255, 255)
+    src_path = tmp_path / "00010_right.png"
+    Image.fromarray(portrait_rgba, "RGBA").save(src_path)
+
+    loaded = frames.load(src_path, "osd")
+    assert loaded.image.shape == (480, 640, 3)
+    assert loaded.native is not None and loaded.native.shape == (640, 480, 3)
+    assert np.array_equal(loaded.native, portrait_rgba[..., :3])
+
+    monkeypatch.setattr(ocr, "read", lambda paths: {p: [] for p in paths})
+    monkeypatch.setattr(drive, "text_of", lambda cam: "level")
+
+    # orient_run.upright uses Frame.native with zero resampling error
+    up_dir = tmp_path / "upright"
+    up_dir.mkdir()
+    orient_run.upright(SimpleNamespace(frame=loaded), orient_run.GRIPS["down"], up_dir)
+    saved_orient = np.asarray(Image.open(up_dir / "00010_right_upright.png").convert("RGB"))
+    assert saved_orient.shape == (640, 480, 3) and np.array_equal(saved_orient, portrait_rgba[..., :3])
+
+    # drive.screen_text on native OSD preserves upright pixels instead of rotating 90 deg
+    drive.screen_text(SimpleNamespace(frame=loaded, blank=False), "down")
+    saved_drive = np.asarray(Image.open(tmp_path / "00010_right_upright.png").convert("RGB"))
+    assert saved_drive.shape == (640, 480, 3) and np.array_equal(saved_drive, portrait_rgba[..., :3])
+
+    # Legacy 640x480 squeezed OSD without native still resizes unturned in drive.screen_text
+    legacy = frames.Frame(loaded.image.copy(), 0.0, tmp_path / "00011_legacy.png", "osd")
+    drive.screen_text(SimpleNamespace(frame=legacy, blank=False), "down")
+    saved_legacy = np.asarray(Image.open(tmp_path / "00011_legacy_upright.png").convert("RGB"))
+    assert saved_legacy.shape == (640, 480, 3) and saved_legacy[25, 100, 0] > 180
+
+    # HDMI frame still rotates by GRIPS[grip]
+    hdmi_img = np.ascontiguousarray(np.rot90(portrait_rgba[..., :3], 1))
+    hdmi_f = frames.Frame(hdmi_img, 0.0, tmp_path / "00012_hdmi.png", "hdmi")
+    drive.screen_text(SimpleNamespace(frame=hdmi_f, blank=False), "down")
+    saved_hdmi = np.asarray(Image.open(tmp_path / "00012_hdmi_upright.png").convert("RGB"))
+    assert np.array_equal(saved_hdmi, portrait_rgba[..., :3])

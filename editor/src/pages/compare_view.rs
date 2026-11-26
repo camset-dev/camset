@@ -158,6 +158,12 @@ impl App {
     pub(crate) fn col_title(&self, ui: &mut egui::Ui, c: Col) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.col_name(c)).strong().color(c.src.tone(ui.visuals())));
+            if self.video_systems_note().is_some() {
+                if let Some(sys) = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n)) {
+                    ui.label(RichText::new(sys).small().color(tone::note(ui.visuals())))
+                        .on_hover_text("Video system this file was saved under");
+                }
+            }
             if c.src == Src::Base {
                 ui.label(RichText::new("🔒").small().color(tone::weak(ui.visuals()))).on_hover_text("Base file is read-only");
             } else if !self.editable_src(c.src) {
@@ -1346,6 +1352,7 @@ impl App {
                         }
                         let on_cursor = cursor == Some(ri);
                         let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
+                        let mode_chip = self.compare_mode_label(s, self.compare_menu().as_deref());
                         let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
                         // the name is a link, underlined under the pointer: a click opens the setting in Edit, in the first
                         // column of file A that keeps it (else the live settings)
@@ -1355,6 +1362,10 @@ impl App {
                             tr.col(|ui| {
                                 let name_r = ui.horizontal(|ui| {
                                     ui.set_width(ui.max_rect().width());
+                                    if let Some(ref m) = mode_chip {
+                                        ui.label(RichText::new(format!("[{m}]")).small().color(tone::weak(ui.visuals())))
+                                            .on_hover_text("Which shooting mode's copy this row shows");
+                                    }
                                     let r = ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::click()));
                                     if r.hovered() {
                                         ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(1.0_f32, ui.visuals().text_color()));
@@ -1403,8 +1414,21 @@ impl App {
                                     // one line per cell: long values are cut short, the full text is on hover
                                     let w = ui.max_rect().width();
                                     let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
+                                    if r.clicked() {
+                                        self.diff_cursor = Some(ri);
+                                    }
                                     drawn_h = drawn_h.max(r.rect.height());
                                     if !stored { return; }
+                                    let other_sys = if self.video_systems_note().is_some() {
+                                        v.and_then(|vv| self.set_for(c.src)?.video_system()?.1.as_deref().and_then(|sys| s.other_system(vv, Some(sys))))
+                                    } else {
+                                        None
+                                    };
+                                    let r = if let Some(osys) = other_sys {
+                                        r.on_hover_text(format!("This value is offered under {osys}, not this file's video system"))
+                                    } else {
+                                        r
+                                    };
                                     // a number with no name yet says why on hover
                                     let r = match self.unnamed_why(s, v) { Some(why) => r.on_hover_text(why), None => r };
                                     // an edit says what it was on hover, as Edit's row does
@@ -1500,6 +1524,68 @@ impl App {
         if drawn_h > 0.0 { self.matrix_row_h.set(drawn_h); }
         self.mm_rows = marks;
         self.mm_visible = visible;
+        // Beyond Compare–style docked bottom Detail strip for the selected / cursor row
+        let detail_idx = self.diff_cursor.filter(|&i| i < shown.len()).or_else(|| (!shown.is_empty()).then_some(0));
+        if let Some(ri) = detail_idx {
+            let (tab, group, linked) = shown[ri];
+            let x = &shown_info[ri];
+            let s = &linked[0];
+            let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
+            let mode_chip = self.compare_mode_label(s, self.compare_menu().as_deref());
+            let frac = self.combined_fraction(s);
+            ui.add_space(4.0);
+            egui::Frame::group(ui.style()).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(&title);
+                    if let Some(ref m) = mode_chip {
+                        ui.label(RichText::new(format!("[{m}]")).small().color(tone::weak(ui.visuals())));
+                    }
+                    ui.label(RichText::new(format!("{tab} > {group}")).small().color(tone::weak(ui.visuals())));
+                    if self.shows_record_ids() {
+                        ui.label(RichText::new(s.record_id_hex()).small().monospace().color(tone::weak(ui.visuals())));
+                    }
+                });
+                egui::Grid::new(("cmp_dock_detail", ri, s.key.as_str())).num_columns(3).spacing([12.0, 3.0]).show(ui, |ui| {
+                    for (i, c) in cols.iter().enumerate() {
+                        let (v, stored, edited) = (x.vals[i], x.stored[i], x.edited[i]);
+                        let mut val_str = if !stored {
+                            "—".to_string()
+                        } else if let Some((n, d, _)) = &frac {
+                            Self::format_fraction(self.col_value(*c, n), self.col_value(*c, d))
+                        } else if s.text.is_some() {
+                            self.col_text(*c, s).unwrap_or_default()
+                        } else {
+                            Self::describe(s, v)
+                        };
+                        if stored && self.show_raw && s.text.is_none() && frac.is_none() {
+                            if let Some(rv) = v {
+                                val_str = format!("{val_str}  [{rv}]");
+                            }
+                        }
+                        ui.label(RichText::new(self.col_name(*c)).small().strong().color(c.src.tone(ui.visuals())));
+                        let differs_here = x.differs_at(i);
+                        let mut rtxt = RichText::new(&val_str);
+                        if !stored {
+                            rtxt = rtxt.weak();
+                        } else if edited {
+                            rtxt = rtxt.color(tone::edit(ui.visuals())).strong();
+                        } else if differs_here {
+                            rtxt = rtxt.color(tone::note(ui.visuals())).strong();
+                        }
+                        ui.add(egui::Label::new(rtxt).wrap().selectable(true));
+                        if stored {
+                            if ui.small_button("Copy").clicked() {
+                                ui.ctx().copy_text(val_str);
+                            }
+                        } else {
+                            ui.label("");
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
+        }
         if let Some((s, section)) = open_edit {
             self.open_in_edit_from_compare(&s, section);
         }

@@ -34,10 +34,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # camkit before any other package, as in every kit program: a Python without the kit's packages is told so (camkit/start.py)
 from camkit import camset, live, ocr, safety  # noqa: E402
-from camkit.frames import eyes_from_config  # noqa: E402
+from camkit.frames import eyes_from_config, upright_image  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to  # noqa: E402
-import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 from pass3_run import labels_of  # noqa: E402
 from prove_run import (AXES, Failed, enter_any, main_name, option_key, to_shooting,  # noqa: E402
@@ -73,13 +72,10 @@ def squeezed(f) -> bool:
 def upright(cam, k: int, shots: Path) -> list:
     """OCR lines of the frame on screen made upright, the 480 x 640 portrait picture TITLE and LABEL are measured on
     (saved beside the evidence, not numbered): HDMI's turned back a quarter (np.rot90 by k, GRIPS), the SDK's picture
-    resized, never turned (squeezed)."""
+    taken from its native 480 x 640 array where kept, else resized, never turned (squeezed)."""
     f = cam.frame
     path = shots / f"{f.path.stem}_upright.png"
-    if squeezed(f):
-        Image.fromarray(f.image).resize((480, 640), Image.LANCZOS).save(path)
-    else:
-        Image.fromarray(np.ascontiguousarray(np.rot90(f.image, k))).save(path)
+    Image.fromarray(upright_image(f, k)).save(path)
     return ocr.read([path])[path]
 
 

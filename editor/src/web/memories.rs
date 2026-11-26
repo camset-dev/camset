@@ -73,7 +73,14 @@ impl App {
 
         let bank_choices: Vec<Value> = banks_list.iter().map(|(m, secs, is_dial)| {
             let id = if *is_dial { "dial".to_string() } else { format!("mode:{m}") };
-            let lbl = if secs.len() > 1 { format!("{m} (M1–M{})", secs.len()) } else { m.clone() };
+            let lbl = match (secs.first(), secs.last()) {
+                (Some(first), Some(last)) if secs.len() > 1 => {
+                    let s0 = self.schema.camera.short_name(*first);
+                    let s1 = self.schema.camera.short_name(*last);
+                    format!("{m} ({s0}–{s1})")
+                }
+                _ => m.clone(),
+            };
             json!({ "id": id, "mode": m, "label": lbl, "active": !is_compare && active_bank == id, "is_dial": is_dial, "sections": secs })
         }).collect();
 

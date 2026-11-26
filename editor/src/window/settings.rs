@@ -311,7 +311,6 @@ impl App {
         }
         self.allow_unobserved = self.prefs.allow_unobserved;
         self.allow_raw_edits = self.prefs.allow_raw_edits;
-        self.show_raw = self.prefs.show_raw;
         if !self.expert_record_pages() {
             if matches!(self.view, View::Unmapped | View::Records) {
                 self.view = View::Main;
@@ -343,8 +342,6 @@ impl App {
         self.cols.retain(|c| c.section == 0 || cam.is_dial(c.section));
         self.allow_unobserved = false;
         self.allow_raw_edits = false;
-        // the mapping team's switches draw nothing with Expert mode off; they come back with it as they were
-        self.show_raw = false;
     }
 
     pub(crate) fn settings_card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -503,6 +500,13 @@ impl App {
                                 });
 
                                 Self::settings_card(ui, "Menu", |ui| {
+                                    if ui.checkbox(&mut self.prefs.show_raw, "Show raw values (number stored beside each value's name)")
+                                        .on_hover_text("Display the raw integer stored in the settings file next to the camera's value")
+                                        .changed()
+                                    {
+                                        self.show_raw = self.prefs.show_raw;
+                                        changed = true;
+                                    }
                                     if ui.checkbox(&mut self.prefs.show_no_record, "Show rows the file does not hold").on_hover_text("The camera's menu rows a settings file does not store, shown in camera order and marked Camera only").changed() {
                                         changed = true;
                                     }
@@ -574,7 +578,6 @@ impl App {
                                                 self.prefs.expert_unlock_edits = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
-                                                self.prefs.show_raw = false;
                                                 self.prefs.allow_unobserved = false;
                                                 self.prefs.allow_raw_edits = false;
                                                 self.sync_expert_state();
@@ -592,7 +595,6 @@ impl App {
                                                 self.prefs.expert_unlock_edits = true;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
-                                                self.prefs.show_raw = false;
                                                 self.prefs.allow_unobserved = false;
                                                 self.prefs.allow_raw_edits = false;
                                                 self.sync_expert_state();
@@ -629,10 +631,6 @@ impl App {
                                                 changed = true;
                                             }
                                             if ui.checkbox(&mut self.prefs.show_proof, "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))").changed() {
-                                                changed = true;
-                                            }
-                                            if ui.checkbox(&mut self.prefs.show_raw, "Show the number the camera stores beside each value's name").changed() {
-                                                self.show_raw = self.prefs.expert && self.prefs.show_raw;
                                                 changed = true;
                                             }
                                             ui.add_space(4.0);

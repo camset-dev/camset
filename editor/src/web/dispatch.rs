@@ -301,7 +301,7 @@ impl App {
                 let cols = match self.web_cols(body) { Ok(c) => c, Err(e) => return e };
                 let q = body["q"].as_str().unwrap_or("").trim();
                 let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
-                let raw = self.prefs.expert && body["raw"].as_bool().unwrap_or(self.show_raw);
+                let raw = body["raw"].as_bool().unwrap_or(self.show_raw);
                 if action == "compare_records" {
                     return WebReply::json(self.web_compare_records(&cols, q, only_diff, raw, menu));
                 }
@@ -338,7 +338,7 @@ impl App {
                 let entry = Self::web_entry(body);
                 let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
                 let include_only = body["include_mode_only"].as_bool().unwrap_or(self.live_mode_include_only);
-                let raw = self.prefs.expert && body["raw"].as_bool().unwrap_or(self.show_raw);
+                let raw = body["raw"].as_bool().unwrap_or(self.show_raw);
                 let keep = body["keep"].as_str().filter(|k| !k.is_empty());
                 WebReply::json(self.web_compare_live_modes(src, &modes, slot, q, &entry, (only_diff, include_only, keep), raw))
             }

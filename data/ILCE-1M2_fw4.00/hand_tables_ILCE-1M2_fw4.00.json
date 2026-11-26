@@ -135,6 +135,14 @@
       "name": "Different Set for Still/Mv: Exposure Comp.",
       "note": "One checkbox of this menu row. Ticked, Exposure Comp. is kept apart for stills and movies: a value set writes the one in use (0x0340) and only the copy of the mode it is set in, the stills copy (0x0e16) in Stills mode, the movie copy (0x0e18) in Movie mode. Not ticked, a value set in either mode writes the one in use and both copies. On the camera, ticking the box writes nothing but the box. Not proved yet: what unticking the box sets with the two copies apart; S&Q and Time-lapse; and what the camera does on loading a file whose box was changed."
     },
+    "global:0x0184": {
+      "name": "Different Set for Still/Mv: ISO",
+      "note": "One checkbox of this menu row. Ticked, ISO is kept apart for stills and movies: a choice writes the one in use (0x0334) and only the copy of the mode it is set in, the stills copy (0x0df2) in Stills mode, the movie copy (0x0df4) in Movie mode. Not ticked, a choice writes the one in use and both copies. What unticking the box sets with the two copies apart, S&Q/Time-lapse untick, and what the camera does on loading a file whose box was changed are not proved yet."
+    },
+    "global:0x0186": {
+      "name": "Different Set for Still/Mv: Metering Mode",
+      "note": "One checkbox of this menu row. Ticked, Metering Mode is kept apart for stills and movies: a choice writes the one in use (0x0350) and only the copy of the mode it is set in, the stills copy (0x0e06) in Stills mode, the movie copy (0x0e08) in Movie mode. Not ticked, a choice writes the one in use and both copies. What unticking the box sets with the two copies apart, S&Q/Time-lapse untick, and what the camera does on loading a file whose box was changed are not proved yet."
+    },
     "global:0x073b[0]": {
       "name": "Color Mode",
       "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
@@ -8424,7 +8432,7 @@
       "note": "Focus Bracket's Number of Shots, 2 to 299, stored as the number: three digit boxes under Focus Bracket, in Drive Mode and in Bracket Type (Bracket Settings), one record for both. A number below 2 is kept as 2; the hundreds box goes no higher than 2."
     },
     "global:0x04e5": {
-      "note": "The DISP display mode on the monitor: Display All Info 0, No Disp. Info 1, Histogram 2, Level 3 (the SDK's 2-5; For Viewfinder 4 was not offered in Movie mode). A settings file does not restore it.",
+      "note": "The DISP display mode on the monitor: Display All Info 0, No Disp. Info 1, Histogram 2, Level 3, For Viewfinder 4 (For Viewfinder is offered in Stills mode only). A settings file does not restore it.",
       "values": [
         [
           0,
@@ -17701,6 +17709,22 @@
     "global:0x0185": [
       {
         "setting": "global:0x0340",
+        "apart": [
+          1
+        ]
+      }
+    ],
+    "global:0x0184": [
+      {
+        "setting": "global:0x0334",
+        "apart": [
+          1
+        ]
+      }
+    ],
+    "global:0x0186": [
+      {
+        "setting": "global:0x0350",
         "apart": [
           1
         ]

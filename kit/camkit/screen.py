@@ -161,8 +161,10 @@ BATTERY = (556, 0, 640, 40)            # shooting screen: battery icon (template
 # with the USB plug drawn, the cut at x 551, y 3). Its place allows a digit's width or the plug's either way, never seen.
 # Measured 2026-11-16: 120,000 random saved frames of every run (the two holding network names left out) and all
 # 11,174 of that day's runs score 0.691 at most (portrait_battery tells this layout from the others)
+# Monitor DISP "For viewfinder" puts the battery icon at the bottom-left (17, 447, 30, 476: cap + left border, no digits)
 BATTERY_V = {"battery_gripdown": (5, 56, 33, 66), "battery_gripup": (607, 414, 635, 424),
-             "battery_finder": (588, 0, 596, 26), "battery_portrait": (535, 0, 583, 30)}
+             "battery_finder": (588, 0, 596, 26), "battery_portrait": (535, 0, 583, 30),
+             "battery_for_vf": (17, 447, 30, 476)}
 LIST_ROW_TOP, LIST_ROW_PITCH, LIST_ROWS = 95, 50, 6   # list popup rows (orange bar 48 px tall)
 LIST_RADIO_X = 102                     # radio circle centre x; centre y = row top + 23
 LIST_SCROLL = (563, 568, 95, 394)      # scrollbar x0, x1, track y0, y1: thumb grey ~221 on track ~102

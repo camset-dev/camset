@@ -49,7 +49,12 @@ pub(crate) fn number_box<'a>(s: &'a Setting, v: &'a mut i64, lo: i64, hi: i64, s
 /// is more than one stored unit, or shown other than as stored ("in steps of 0.1").
 pub(crate) fn range_words(s: &Setting, lo: i64, hi: i64, step: i64) -> String {
     let (a, b) = (s.shown_number(lo), s.shown_number(hi));
-    if step > 1 || s.shown_as.is_some() { format!("{a} – {b} {}, in steps of {}", s.unit, s.shown_number(step)) } else { format!("{a} – {b} {}", s.unit) }
+    let unit_part = if s.unit.is_empty() { String::new() } else { format!(" {}", s.unit) };
+    if step > 1 || s.shown_as.is_some() {
+        format!("{a} – {b}{unit_part}, in steps of {}", s.shown_number(step))
+    } else {
+        format!("{a} – {b}{unit_part}")
+    }
 }
 
 /// The hover of a proved setting's proof line, the window's and the page's: what a proof is. How, when and in which run
@@ -417,7 +422,7 @@ impl App {
                                                 let cell = ui.add_enabled_ui(can_edit, |ui| {
                                                     if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
                                                         let step = s.step.unwrap_or(1).max(1);
-                                                        named(ui.add(egui::DragValue::new(&mut v).range(lo..=hi).speed(0.2 * step as f64)), &spoken);
+                                                        named(ui.add(number_box(s, &mut v, lo, hi, step)), &spoken);
                                                         chosen = Some(snap_to_step(v, lo, hi, step));
                                                     } else {
                                                         let r = egui::ComboBox::from_id_salt((s.key.as_str(), self.target)).width(110.0)
@@ -1253,12 +1258,29 @@ impl App {
         };
         let sys = self.system_in(section);
         let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
+        let offered_total = s.values.iter().filter(|(v, _)| shown(*v)).count();
+        let opt_query = if offered_total > 20 {
+            let filter_id = egui::Id::new(("detail_opt_filter", s.key.as_str()));
+            let mut filt = ui.ctx().data_mut(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut filt).hint_text("Filter options…").desired_width(180.0));
+                if !filt.is_empty() && ui.small_button("×").on_hover_text("Clear option filter").clicked() {
+                    filt.clear();
+                }
+            });
+            ui.ctx().data_mut(|d| d.insert_temp(filter_id, filt.clone()));
+            filt.trim().to_ascii_lowercase()
+        } else {
+            String::new()
+        };
+        let matches_opt = |v: i64, lab: &str| opt_query.is_empty() || Some(v) == cur || lab.to_ascii_lowercase().contains(&opt_query);
         if let Some(tree) = s.option_tree() {
             // as the camera lays them out: the main options, and under the one the value belongs to, its choices
             let offered: Vec<i64> = s.values.iter().map(|(v, _)| *v).filter(|&v| shown(v)).collect();
             for node in tree {
                 if let Some(v) = node.value {
-                    if shown(v) && option_line(ui, v, s.label_for(v).unwrap_or(&node.label)) {
+                    let lab = s.label_for(v).unwrap_or(&node.label);
+                    if shown(v) && matches_opt(v, lab) && option_line(ui, v, lab) {
                         pick = Some((v, true));
                     }
                     continue;
@@ -1268,6 +1290,11 @@ impl App {
                     continue;
                 }
                 let here = cur.is_some_and(|c| node.holds(c));
+                let node_match = opt_query.is_empty() || here || node.label.to_ascii_lowercase().contains(&opt_query)
+                    || subs.iter().any(|(v, l)| matches_opt(*v, l));
+                if !node_match {
+                    continue;
+                }
                 let mut text = RichText::new(&node.label);
                 if here {
                     text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
@@ -1287,7 +1314,7 @@ impl App {
                 if here {
                     ui.indent(("option_tree", &node.label), |ui| {
                         for (v, label) in &subs {
-                            if option_line(ui, *v, label) {
+                            if matches_opt(*v, label) && option_line(ui, *v, label) {
                                 pick = Some((*v, true));
                             }
                         }
@@ -1296,7 +1323,7 @@ impl App {
             }
         } else {
             for (v, label) in &s.values {
-                if shown(*v) && option_line(ui, *v, label) {
+                if shown(*v) && matches_opt(*v, label) && option_line(ui, *v, label) {
                     pick = Some((*v, true));
                 }
             }
