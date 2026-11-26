@@ -3972,7 +3972,7 @@ def altered_pass(tmp: Path, mp) -> tuple:
             s["values"] = [[v, f"x{v}"] for v, _ in s["values"]]
     by["global:0x04e2"]["range"] = [0, 255]
     by["global:0x1672"]["unproved_reason"]["date"] = "2026-01-02"
-    by["set:0x0180@260"]["unproved_sets"]["date"] = "2026-01-03"
+    by["set:0x0180@262"]["unproved_sets"]["date"] = "2026-01-03"
     public, evidence = definitions.split(doc)
     target.write_text(json.dumps(public, indent=1, ensure_ascii=False), encoding="utf-8")
     definitions.evidence_path(target).write_text(json.dumps(evidence, indent=1), encoding="utf-8")
@@ -4029,10 +4029,10 @@ def test_a_reason_whose_day_the_hand_evidence_does_not_give_is_written_without_o
     set's reason likewise."""
     said, by, ev = altered_a1_run
     assert "  unproved  global:0x1672: its day taken out, the hand evidence no longer gives one" in said
-    assert "  unproved  set:0x0180@260: the memory sets' day taken out" in said
+    assert "  unproved  set:0x0180@262: the memory sets' day taken out" in said
     evidence = json.loads(ev)["settings"]
     assert "unproved_reason" not in evidence.get("global:0x1672", {})
-    assert "unproved_sets" not in evidence.get("set:0x0180@260", {})
+    assert "unproved_sets" not in evidence.get("set:0x0180@262", {})
     assert by["global:0x1672"]["unproved_reason"] == {"kind": "state", "why": PUB_BY["global:0x1672"]["unproved_reason"]["why"]}
     assert '"date": null' not in ev and not [k for k, e in evidence.items()
                                              for f in ("unproved_reason", "unproved_sets") if f in e and not e[f].get("date")]

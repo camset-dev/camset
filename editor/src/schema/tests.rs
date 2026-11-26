@@ -551,7 +551,9 @@ fn the_users_folder_overrides_the_shipped_set() {
 #[test]
 fn a_set_setting_says_where_no_proof_reaches_it() {
     let s = embedded();
-    let raw = s.settings.iter().find(|x| x.key == "set:0x0180@260").unwrap();
+    let raw_ap = s.settings.iter().find(|x| x.key == "set:0x0180@260").unwrap();
+    assert!(raw_ap.unproved_in(4).is_none());
+    let raw = s.settings.iter().find(|x| x.key == "set:0x0180@262").unwrap();
     assert_eq!(raw.proof_badge_in(4).0, "Not on this camera in this memory set");
     assert_eq!(raw.proof_badge_in(1).0, raw.proof_badge().0);
     assert!(raw.unproved_in(0).is_none());

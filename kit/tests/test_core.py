@@ -3589,11 +3589,12 @@ def test_check_public_refuses_another_cameras_help_file(tmp_path, monkeypatch, c
 
 def test_raw_stops_cannot_be_proved_in_the_movie_sq_and_time_lapse_memories():
     """One schema key covers a field in all twelve memory sets; where the live copy says no proof can reach a set's
-    field, the set field says so for those sets (2026-11-03), and the live copy is named by the memories."""
+    field, the set field says so for those sets (2026-11-03), and the live copy is named by the memories. Raw aperture
+    stops are proved across all twelve sets; raw shutter stops in sets 4-12 remain unproved."""
     doc = json.loads(Path(DEFINITION).read_text(encoding="utf-8"))
     by = {s["key"]: s for s in doc["settings"]}
-    for off in (260, 262):
-        assert by[f"set:0x0180@{off}"]["unproved_sets"]["sets"] == list(range(4, 13))
+    assert "unproved_sets" not in by["set:0x0180@260"]
+    assert by["set:0x0180@262"]["unproved_sets"]["sets"] == list(range(4, 13))
     assert "unproved_sets" not in by["set:0x0180@288"]
     assert by["global:0x018c@1248"]["name"].startswith("Movie Memory 1: ")
 

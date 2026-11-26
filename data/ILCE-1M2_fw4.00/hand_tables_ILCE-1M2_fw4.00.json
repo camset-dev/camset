@@ -402,49 +402,49 @@
       "note": "Base look of a custom Creative Look (C1-C6). Choosing a base gives the look that base's parameters; the panel's Reset (the trash button, \"Reset the current look? All parameters are reset.\", Cancel lit) puts the parameters back to the base's and keeps the base. Written the same in Stills, Movie, S&Q and Time-lapse."
     },
     "global:0x0e99": {"name": "WB fine-tune A-B (AWB, stills)"},
-    "global:0x0e9b": {"name": "WB fine-tune A-B (AWB, movie)"},
+    "global:0x0e9b": {"name": "WB fine-tune A-B (AWB, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0e9d": {"name": "WB fine-tune A-B (Daylight, stills)"},
-    "global:0x0e9f": {"name": "WB fine-tune A-B (Daylight, movie)"},
+    "global:0x0e9f": {"name": "WB fine-tune A-B (Daylight, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ea1": {"name": "WB fine-tune A-B (Shade, stills)"},
-    "global:0x0ea3": {"name": "WB fine-tune A-B (Shade, movie)"},
+    "global:0x0ea3": {"name": "WB fine-tune A-B (Shade, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ea5": {"name": "WB fine-tune A-B (Cloudy, stills)"},
-    "global:0x0ea7": {"name": "WB fine-tune A-B (Cloudy, movie)"},
+    "global:0x0ea7": {"name": "WB fine-tune A-B (Cloudy, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ea9": {"name": "WB fine-tune A-B (Incandescent, stills)"},
-    "global:0x0eab": {"name": "WB fine-tune A-B (Incandescent, movie)"},
+    "global:0x0eab": {"name": "WB fine-tune A-B (Incandescent, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ead": {"name": "WB fine-tune A-B (Fluor.: Warm White, stills)"},
-    "global:0x0eaf": {"name": "WB fine-tune A-B (Fluor.: Warm White, movie)"},
+    "global:0x0eaf": {"name": "WB fine-tune A-B (Fluor.: Warm White, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0eb1": {"name": "WB fine-tune A-B (Fluor.: Cool White, stills)"},
-    "global:0x0eb3": {"name": "WB fine-tune A-B (Fluor.: Cool White, movie)"},
+    "global:0x0eb3": {"name": "WB fine-tune A-B (Fluor.: Cool White, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0eb5": {"name": "WB fine-tune A-B (Fluor.: Day White, stills)"},
-    "global:0x0eb7": {"name": "WB fine-tune A-B (Fluor.: Day White, movie)"},
+    "global:0x0eb7": {"name": "WB fine-tune A-B (Fluor.: Day White, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0eb9": {"name": "WB fine-tune A-B (Fluor.: Daylight, stills)"},
-    "global:0x0ebb": {"name": "WB fine-tune A-B (Fluor.: Daylight, movie)"},
-    "global:0x0ebd": {"name": "WB fine-tune A-B (Underwater Auto, stills)"},
-    "global:0x0ebf": {"name": "WB fine-tune A-B (Underwater Auto, movie)"},
+    "global:0x0ebb": {"name": "WB fine-tune A-B (Fluor.: Daylight, movie)", "tab": "Exposure/Color", "group": "White Balance"},
+    "global:0x0ebd": {"name": "WB fine-tune A-B (Underwater Auto, stills)", "tab": "Exposure/Color", "group": "White Balance"},
+    "global:0x0ebf": {"name": "WB fine-tune A-B (Underwater Auto, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ec1": {"name": "WB fine-tune A-B (C.Temp./Filter, stills)"},
-    "global:0x0ec3": {"name": "WB fine-tune A-B (C.Temp./Filter, movie)"},
+    "global:0x0ec3": {"name": "WB fine-tune A-B (C.Temp./Filter, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ed1": {"name": "WB fine-tune G-M (AWB, stills)"},
-    "global:0x0ed3": {"name": "WB fine-tune G-M (AWB, movie)"},
+    "global:0x0ed3": {"name": "WB fine-tune G-M (AWB, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ed5": {"name": "WB fine-tune G-M (Daylight, stills)"},
-    "global:0x0ed7": {"name": "WB fine-tune G-M (Daylight, movie)"},
+    "global:0x0ed7": {"name": "WB fine-tune G-M (Daylight, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ed9": {"name": "WB fine-tune G-M (Shade, stills)"},
-    "global:0x0edb": {"name": "WB fine-tune G-M (Shade, movie)"},
+    "global:0x0edb": {"name": "WB fine-tune G-M (Shade, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0edd": {"name": "WB fine-tune G-M (Cloudy, stills)"},
-    "global:0x0edf": {"name": "WB fine-tune G-M (Cloudy, movie)"},
+    "global:0x0edf": {"name": "WB fine-tune G-M (Cloudy, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ee1": {"name": "WB fine-tune G-M (Incandescent, stills)"},
-    "global:0x0ee3": {"name": "WB fine-tune G-M (Incandescent, movie)"},
+    "global:0x0ee3": {"name": "WB fine-tune G-M (Incandescent, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ee5": {"name": "WB fine-tune G-M (Fluor.: Warm White, stills)"},
-    "global:0x0ee7": {"name": "WB fine-tune G-M (Fluor.: Warm White, movie)"},
+    "global:0x0ee7": {"name": "WB fine-tune G-M (Fluor.: Warm White, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ee9": {"name": "WB fine-tune G-M (Fluor.: Cool White, stills)"},
-    "global:0x0eeb": {"name": "WB fine-tune G-M (Fluor.: Cool White, movie)"},
+    "global:0x0eeb": {"name": "WB fine-tune G-M (Fluor.: Cool White, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0eed": {"name": "WB fine-tune G-M (Fluor.: Day White, stills)"},
-    "global:0x0eef": {"name": "WB fine-tune G-M (Fluor.: Day White, movie)"},
+    "global:0x0eef": {"name": "WB fine-tune G-M (Fluor.: Day White, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ef1": {"name": "WB fine-tune G-M (Fluor.: Daylight, stills)"},
-    "global:0x0ef3": {"name": "WB fine-tune G-M (Fluor.: Daylight, movie)"},
-    "global:0x0ef5": {"name": "WB fine-tune G-M (Underwater Auto, stills)"},
-    "global:0x0ef7": {"name": "WB fine-tune G-M (Underwater Auto, movie)"},
+    "global:0x0ef3": {"name": "WB fine-tune G-M (Fluor.: Daylight, movie)", "tab": "Exposure/Color", "group": "White Balance"},
+    "global:0x0ef5": {"name": "WB fine-tune G-M (Underwater Auto, stills)", "tab": "Exposure/Color", "group": "White Balance"},
+    "global:0x0ef7": {"name": "WB fine-tune G-M (Underwater Auto, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0ef9": {"name": "WB fine-tune G-M (C.Temp./Filter, stills)"},
-    "global:0x0efb": {"name": "WB fine-tune G-M (C.Temp./Filter, movie)"},
+    "global:0x0efb": {"name": "WB fine-tune G-M (C.Temp./Filter, movie)", "tab": "Exposure/Color", "group": "White Balance"},
     "global:0x0436": {
       "name": "Custom Key (Movie): AEL Button",
       "note": "Offers the 128 functions this key's picker lists."
@@ -1864,12 +1864,18 @@
     "set:0x14ca": {
       "note": "Custom 3's default width, as 0x14c0. Kept only in the memory sets: a slot holds the sizes it was registered with."
     },
+    "global:0x018c@1220": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when Movie slot 1 (memory set 4) is registered."
+    },
     "global:0x018c@1248": {"note": "F-number x 100. Written when Movie slot 1 (memory set 4) is registered."},
     "global:0x018c@1250": {
       "note": "The shutter speed's numerator. Written when Movie slot 1 (memory set 4) is registered."
     },
     "global:0x018c@1252": {
       "note": "The shutter speed's denominator. Written when Movie slot 1 (memory set 4) is registered."
+    },
+    "global:0x018c@1540": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when Movie slot 2 (memory set 5) is registered."
     },
     "global:0x018c@1568": {"note": "F-number x 100. Written when Movie slot 2 (memory set 5) is registered."},
     "global:0x018c@1570": {
@@ -1878,12 +1884,18 @@
     "global:0x018c@1572": {
       "note": "The shutter speed's denominator. Written when Movie slot 2 (memory set 5) is registered."
     },
+    "global:0x018c@1860": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when Movie slot 3 (memory set 6) is registered."
+    },
     "global:0x018c@1888": {"note": "F-number x 100. Written when Movie slot 3 (memory set 6) is registered."},
     "global:0x018c@1890": {
       "note": "The shutter speed's numerator. Written when Movie slot 3 (memory set 6) is registered."
     },
     "global:0x018c@1892": {
       "note": "The shutter speed's denominator. Written when Movie slot 3 (memory set 6) is registered."
+    },
+    "global:0x018c@2180": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when S&Q Motion slot 1 (memory set 7) is registered."
     },
     "global:0x018c@2208": {"note": "F-number x 100. Written when S&Q Motion slot 1 (memory set 7) is registered."},
     "global:0x018c@2210": {
@@ -1892,12 +1904,18 @@
     "global:0x018c@2212": {
       "note": "The shutter speed's denominator. Written when S&Q Motion slot 1 (memory set 7) is registered."
     },
+    "global:0x018c@2500": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when S&Q Motion slot 2 (memory set 8) is registered."
+    },
     "global:0x018c@2528": {"note": "F-number x 100. Written when S&Q Motion slot 2 (memory set 8) is registered."},
     "global:0x018c@2530": {
       "note": "The shutter speed's numerator. Written when S&Q Motion slot 2 (memory set 8) is registered."
     },
     "global:0x018c@2532": {
       "note": "The shutter speed's denominator. Written when S&Q Motion slot 2 (memory set 8) is registered."
+    },
+    "global:0x018c@2820": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when S&Q Motion slot 3 (memory set 9) is registered."
     },
     "global:0x018c@2848": {"note": "F-number x 100. Written when S&Q Motion slot 3 (memory set 9) is registered."},
     "global:0x018c@2850": {
@@ -1906,6 +1924,9 @@
     "global:0x018c@2852": {
       "note": "The shutter speed's denominator. Written when S&Q Motion slot 3 (memory set 9) is registered."
     },
+    "global:0x018c@3140": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when Time-lapse slot 1 (memory set 10) is registered."
+    },
     "global:0x018c@3168": {"note": "F-number x 100. Written when Time-lapse slot 1 (memory set 10) is registered."},
     "global:0x018c@3170": {
       "note": "The shutter speed's numerator. Written when Time-lapse slot 1 (memory set 10) is registered."
@@ -1913,12 +1934,18 @@
     "global:0x018c@3172": {
       "note": "The shutter speed's denominator. Written when Time-lapse slot 1 (memory set 10) is registered."
     },
+    "global:0x018c@3460": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when Time-lapse slot 2 (memory set 11) is registered."
+    },
     "global:0x018c@3488": {"note": "F-number x 100. Written when Time-lapse slot 2 (memory set 11) is registered."},
     "global:0x018c@3490": {
       "note": "The shutter speed's numerator. Written when Time-lapse slot 2 (memory set 11) is registered."
     },
     "global:0x018c@3492": {
       "note": "The shutter speed's denominator. Written when Time-lapse slot 2 (memory set 11) is registered."
+    },
+    "global:0x018c@3780": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. 0 when the aperture had not been set since the file was loaded. Written when Time-lapse slot 3 (memory set 12) is registered."
     },
     "global:0x018c@3808": {"note": "F-number x 100. Written when Time-lapse slot 3 (memory set 12) is registered."},
     "global:0x018c@3810": {
@@ -3095,7 +3122,161 @@
     ["global:0x12e7[9]", 2577, "FTP (crown icon) Trans. (This Img.)"],
     ["global:0x12e7[10]", 2577, "FTP (crown icon) Trans. (This Img.)"],
     ["global:0x12e7[11]", 2577, "FTP (crown icon) Trans. (This Img.)"],
-    ["global:0x02ed", 1, "On"]
+    ["global:0x02ed", 1, "On"],
+    ["global:0x040f", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x040f", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x040f", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x040f", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0410", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0410", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0410", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0410", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0411", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0411", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0411", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0411", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0412", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0412", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0412", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0412", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0413", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0413", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0413", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0413", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0417", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0417", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0417", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0417", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0418", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0418", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0418", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0418", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0419", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0419", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0419", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0419", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x041a", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x041a", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x041a", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x041a", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x041b", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x041b", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x041b", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x041b", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x041c", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x041c", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x041c", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x041c", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x041d", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x041d", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x041d", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x041d", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x041e", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x041e", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x041e", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x041e", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x041f", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x041f", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x041f", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x041f", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0429", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0429", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0429", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0429", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x042a", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x042a", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x042a", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x042a", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x042b", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x042b", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x042b", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x042b", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x042c", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x042c", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x042c", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x042c", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x042d", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x042d", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x042d", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x042d", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0431", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0431", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0431", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0431", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0432", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0432", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0432", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0432", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0433", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0433", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0433", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0433", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0434", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0434", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0434", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0434", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0435", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0435", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0435", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0435", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0436", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0436", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0436", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0436", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0437", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0437", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0437", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0437", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0438", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0438", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0438", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0438", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0439", 222, "Custom Key Zoom: Fixed Speed STBY"],
+    ["global:0x0439", 223, "Custom Key Zoom: Fixed Speed REC"],
+    ["global:0x0439", 227, "Remote Zoom: Fixed Speed STBY"],
+    ["global:0x0439", 228, "Remote Zoom: Fixed Speed REC"],
+    ["global:0x0429", 765, "Movie Record Setting"],
+    ["global:0x0429", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0429", 1174, "Time-lapse Record Setting"],
+    ["global:0x042a", 765, "Movie Record Setting"],
+    ["global:0x042a", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x042a", 1174, "Time-lapse Record Setting"],
+    ["global:0x042b", 765, "Movie Record Setting"],
+    ["global:0x042b", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x042b", 1174, "Time-lapse Record Setting"],
+    ["global:0x042c", 765, "Movie Record Setting"],
+    ["global:0x042c", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x042c", 1174, "Time-lapse Record Setting"],
+    ["global:0x042d", 765, "Movie Record Setting"],
+    ["global:0x042d", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x042d", 1174, "Time-lapse Record Setting"],
+    ["global:0x0431", 765, "Movie Record Setting"],
+    ["global:0x0431", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0431", 1174, "Time-lapse Record Setting"],
+    ["global:0x0432", 765, "Movie Record Setting"],
+    ["global:0x0432", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0432", 1174, "Time-lapse Record Setting"],
+    ["global:0x0433", 765, "Movie Record Setting"],
+    ["global:0x0433", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0433", 1174, "Time-lapse Record Setting"],
+    ["global:0x0434", 765, "Movie Record Setting"],
+    ["global:0x0434", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0434", 1174, "Time-lapse Record Setting"],
+    ["global:0x0435", 765, "Movie Record Setting"],
+    ["global:0x0435", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0435", 1174, "Time-lapse Record Setting"],
+    ["global:0x0436", 765, "Movie Record Setting"],
+    ["global:0x0436", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0436", 1174, "Time-lapse Record Setting"],
+    ["global:0x0437", 765, "Movie Record Setting"],
+    ["global:0x0437", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0437", 1174, "Time-lapse Record Setting"],
+    ["global:0x0438", 765, "Movie Record Setting"],
+    ["global:0x0438", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0438", 1174, "Time-lapse Record Setting"],
+    ["global:0x0439", 765, "Movie Record Setting"],
+    ["global:0x0439", 1172, "Time-lapse Frame Rate Settings"],
+    ["global:0x0439", 1174, "Time-lapse Record Setting"]
   ],
   "PP7_VALUES": [
     ["global:0x052b[6]", 15, "S-Log2 (the first a1's PP7; not offered on this body)"],
@@ -4489,17 +4670,7 @@
       null,
       "Every menu choice tried left it as it was: Focus Area's every area, in Stills and in Movie mode. What writes it is not known."
     ],
-    "global:0x018c@1220": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
     "global:0x018c@1222": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
-    "global:0x018c@1540": [
       "not_on_camera",
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
@@ -4509,17 +4680,7 @@
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
     ],
-    "global:0x018c@1860": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
     "global:0x018c@1862": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
-    "global:0x018c@2180": [
       "not_on_camera",
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
@@ -4529,17 +4690,7 @@
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
     ],
-    "global:0x018c@2500": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
     "global:0x018c@2502": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
-    "global:0x018c@2820": [
       "not_on_camera",
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
@@ -4549,27 +4700,12 @@
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
     ],
-    "global:0x018c@3140": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
     "global:0x018c@3142": [
       "not_on_camera",
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
     ],
-    "global:0x018c@3460": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
     "global:0x018c@3462": [
-      "not_on_camera",
-      null,
-      "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."
-    ],
-    "global:0x018c@3780": [
       "not_on_camera",
       null,
       "Never written on this camera: sets 4-12 are the Movie, S&Q and Time-lapse memories (1-3 each), and registering them leaves the raw stop values as they were; only Stills memories write them. Their F-number and shutter are proved."

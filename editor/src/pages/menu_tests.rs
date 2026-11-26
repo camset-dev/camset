@@ -1847,13 +1847,18 @@ pub(crate) mod facts_tests {
     }
 
     /// Review finding 1: a copy shown in its setting's row in a menu sits where the setting sits, in its tab and group,
-    /// whatever the copy's own tab and group say: White Balance's fine-tune movie copy (its own place Shooting > Other
-    /// settings) in the Movie menu of a file saved in Stills is the choice beside White Balance's option, in
-    /// Exposure/Color > White Balance, and no row of a group of its own.
+    /// whatever the copy's own tab and group say: White Balance's fine-tune movie copy (global:0x0ec3, moved to Shooting >
+    /// Other settings in memory here) in the Movie menu of a file saved in Stills is the choice beside White Balance's
+    /// option, in Exposure/Color > White Balance, and no row of a group of its own.
     #[test]
     fn a_copy_in_its_settings_row_sits_in_its_settings_tab_and_group() {
-        let (app, dir, user) = sample_app("menus_copy_place", Some(crate::test_support::stub_menus));
+        let (mut app, dir, user) = sample_app("menus_copy_place", Some(crate::test_support::stub_menus));
         let main = setting(&app, "global:0x0c63");
+        let copy_key = app.copy_for_menu(&main, "Movie").unwrap().key.clone();
+        let moved = app.schema.settings.iter_mut().find(|s| s.key == copy_key).unwrap();
+        moved.tab = "Shooting".into();
+        moved.group = "Other settings".into();
+        app.schema_gen += 1;
         let copy = app.copy_for_menu(&main, "Movie").cloned().unwrap();
         assert!(copy.tab != main.tab || copy.group != main.group, "the case: the copy's own tab and group are other");
         assert_ne!(app.opening_menu(0).as_deref(), Some("Movie"), "a file saved in another mode than Movie's");

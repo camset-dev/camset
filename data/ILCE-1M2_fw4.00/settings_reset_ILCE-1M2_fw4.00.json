@@ -1779,13 +1779,13 @@
   },
   "global:0x0ebd": {
    "name": "WB fine-tune A-B (Underwater Auto, stills)",
-   "tab": "Setup",
+   "tab": "Exposure/Color",
    "result": "resets",
    "initialize": "resets"
   },
   "global:0x0ef5": {
    "name": "WB fine-tune G-M (Underwater Auto, stills)",
-   "tab": "Setup",
+   "tab": "Exposure/Color",
    "result": "resets",
    "initialize": "resets"
   },

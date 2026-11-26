@@ -87,7 +87,7 @@ enums:
         1 settings on it proved on the camera.
     0x018c:
       id: memory_1_aperture_block
-      doc: 'Memory 1: Aperture (F-number) [Exposure/Color > Memory exposure (live copy)]. live settings; 42 of 60
+      doc: 'Memory 1: Aperture (F-number) [Exposure/Color > Memory exposure (live copy)]. live settings; 51 of 60
         settings on it proved on the camera.'
     0x019a:
       id: zone_position
@@ -2420,7 +2420,7 @@ enums:
         proved on the camera.
     0x0e9b:
       id: wb_fine_tune_a_b_0e9b
-      doc: WB fine-tune A-B (AWB, movie) [Exposure/Color > Other settings]. live settings; 1 of 1 settings on it
+      doc: WB fine-tune A-B (AWB, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it
         proved on the camera.
     0x0e9d:
       id: wb_fine_tune_a_b_0e9d
@@ -2428,71 +2428,71 @@ enums:
         on it proved on the camera.
     0x0e9f:
       id: wb_fine_tune_a_b_0e9f
-      doc: WB fine-tune A-B (Daylight, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: WB fine-tune A-B (Daylight, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0ea1:
       id: wb_fine_tune_a_b_0ea1
       doc: WB fine-tune A-B (Shade, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
         it proved on the camera.
     0x0ea3:
       id: wb_fine_tune_a_b_0ea3
-      doc: WB fine-tune A-B (Shade, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: WB fine-tune A-B (Shade, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it
+        proved on the camera.
     0x0ea5:
       id: wb_fine_tune_a_b_0ea5
       doc: WB fine-tune A-B (Cloudy, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
         it proved on the camera.
     0x0ea7:
       id: wb_fine_tune_a_b_0ea7
-      doc: WB fine-tune A-B (Cloudy, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: WB fine-tune A-B (Cloudy, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0ea9:
       id: wb_fine_tune_a_b_0ea9
       doc: WB fine-tune A-B (Incandescent, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0eab:
       id: wb_fine_tune_a_b_0eab
-      doc: WB fine-tune A-B (Incandescent, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: WB fine-tune A-B (Incandescent, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0ead:
       id: wb_fine_tune_a_b_0ead
       doc: 'WB fine-tune A-B (Fluor.: Warm White, stills) [Exposure/Color > White Balance]. live settings; 1 of
         1 settings on it proved on the camera.'
     0x0eaf:
       id: wb_fine_tune_a_b_0eaf
-      doc: 'WB fine-tune A-B (Fluor.: Warm White, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'WB fine-tune A-B (Fluor.: Warm White, movie) [Exposure/Color > White Balance]. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0eb1:
       id: wb_fine_tune_a_b_0eb1
       doc: 'WB fine-tune A-B (Fluor.: Cool White, stills) [Exposure/Color > White Balance]. live settings; 1 of
         1 settings on it proved on the camera.'
     0x0eb3:
       id: wb_fine_tune_a_b_0eb3
-      doc: 'WB fine-tune A-B (Fluor.: Cool White, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'WB fine-tune A-B (Fluor.: Cool White, movie) [Exposure/Color > White Balance]. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0eb5:
       id: wb_fine_tune_a_b_0eb5
       doc: 'WB fine-tune A-B (Fluor.: Day White, stills) [Exposure/Color > White Balance]. live settings; 1 of 1
         settings on it proved on the camera.'
     0x0eb7:
       id: wb_fine_tune_a_b_0eb7
-      doc: 'WB fine-tune A-B (Fluor.: Day White, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'WB fine-tune A-B (Fluor.: Day White, movie) [Exposure/Color > White Balance]. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0eb9:
       id: wb_fine_tune_a_b_0eb9
       doc: 'WB fine-tune A-B (Fluor.: Daylight, stills) [Exposure/Color > White Balance]. live settings; 1 of 1
         settings on it proved on the camera.'
     0x0ebb:
       id: wb_fine_tune_a_b_0ebb
-      doc: 'WB fine-tune A-B (Fluor.: Daylight, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
+      doc: 'WB fine-tune A-B (Fluor.: Daylight, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x0ebd:
       id: wb_fine_tune_a_b_0ebd
-      doc: WB fine-tune A-B (Underwater Auto, stills) [Setup > Other settings]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: WB fine-tune A-B (Underwater Auto, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0ebf:
       id: wb_fine_tune_a_b_0ebf
-      doc: WB fine-tune A-B (Underwater Auto, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
+      doc: WB fine-tune A-B (Underwater Auto, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0ec1:
       id: wb_fine_tune_a_b_0ec1
@@ -2500,7 +2500,7 @@ enums:
         on it proved on the camera.
     0x0ec3:
       id: wb_fine_tune_a_b_0ec3
-      doc: WB fine-tune A-B (C.Temp./Filter, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
+      doc: WB fine-tune A-B (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0ed1:
       id: wb_fine_tune_g_m_0ed1
@@ -2508,7 +2508,7 @@ enums:
         proved on the camera.
     0x0ed3:
       id: wb_fine_tune_g_m_0ed3
-      doc: WB fine-tune G-M (AWB, movie) [Exposure/Color > Other settings]. live settings; 1 of 1 settings on it
+      doc: WB fine-tune G-M (AWB, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it
         proved on the camera.
     0x0ed5:
       id: wb_fine_tune_g_m_0ed5
@@ -2516,71 +2516,71 @@ enums:
         on it proved on the camera.
     0x0ed7:
       id: wb_fine_tune_g_m_0ed7
-      doc: WB fine-tune G-M (Daylight, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: WB fine-tune G-M (Daylight, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0ed9:
       id: wb_fine_tune_g_m_0ed9
       doc: WB fine-tune G-M (Shade, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
         it proved on the camera.
     0x0edb:
       id: wb_fine_tune_g_m_0edb
-      doc: WB fine-tune G-M (Shade, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: WB fine-tune G-M (Shade, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it
+        proved on the camera.
     0x0edd:
       id: wb_fine_tune_g_m_0edd
       doc: WB fine-tune G-M (Cloudy, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
         it proved on the camera.
     0x0edf:
       id: wb_fine_tune_g_m_0edf
-      doc: WB fine-tune G-M (Cloudy, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: WB fine-tune G-M (Cloudy, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0ee1:
       id: wb_fine_tune_g_m_0ee1
       doc: WB fine-tune G-M (Incandescent, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0ee3:
       id: wb_fine_tune_g_m_0ee3
-      doc: WB fine-tune G-M (Incandescent, movie) [Shooting > Other settings]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: WB fine-tune G-M (Incandescent, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0ee5:
       id: wb_fine_tune_g_m_0ee5
       doc: 'WB fine-tune G-M (Fluor.: Warm White, stills) [Exposure/Color > White Balance]. live settings; 1 of
         1 settings on it proved on the camera.'
     0x0ee7:
       id: wb_fine_tune_g_m_0ee7
-      doc: 'WB fine-tune G-M (Fluor.: Warm White, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'WB fine-tune G-M (Fluor.: Warm White, movie) [Exposure/Color > White Balance]. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0ee9:
       id: wb_fine_tune_g_m_0ee9
       doc: 'WB fine-tune G-M (Fluor.: Cool White, stills) [Exposure/Color > White Balance]. live settings; 1 of
         1 settings on it proved on the camera.'
     0x0eeb:
       id: wb_fine_tune_g_m_0eeb
-      doc: 'WB fine-tune G-M (Fluor.: Cool White, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'WB fine-tune G-M (Fluor.: Cool White, movie) [Exposure/Color > White Balance]. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0eed:
       id: wb_fine_tune_g_m_0eed
       doc: 'WB fine-tune G-M (Fluor.: Day White, stills) [Exposure/Color > White Balance]. live settings; 1 of 1
         settings on it proved on the camera.'
     0x0eef:
       id: wb_fine_tune_g_m_0eef
-      doc: 'WB fine-tune G-M (Fluor.: Day White, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'WB fine-tune G-M (Fluor.: Day White, movie) [Exposure/Color > White Balance]. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0ef1:
       id: wb_fine_tune_g_m_0ef1
       doc: 'WB fine-tune G-M (Fluor.: Daylight, stills) [Exposure/Color > White Balance]. live settings; 1 of 1
         settings on it proved on the camera.'
     0x0ef3:
       id: wb_fine_tune_g_m_0ef3
-      doc: 'WB fine-tune G-M (Fluor.: Daylight, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
+      doc: 'WB fine-tune G-M (Fluor.: Daylight, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x0ef5:
       id: wb_fine_tune_g_m_0ef5
-      doc: WB fine-tune G-M (Underwater Auto, stills) [Setup > Other settings]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: WB fine-tune G-M (Underwater Auto, stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0ef7:
       id: wb_fine_tune_g_m_0ef7
-      doc: WB fine-tune G-M (Underwater Auto, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
+      doc: WB fine-tune G-M (Underwater Auto, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0ef9:
       id: wb_fine_tune_g_m_0ef9
@@ -2588,7 +2588,7 @@ enums:
         on it proved on the camera.
     0x0efb:
       id: wb_fine_tune_g_m_0efb
-      doc: WB fine-tune G-M (C.Temp./Filter, movie) [Shooting > Other settings]. live settings; 1 of 1 settings
+      doc: WB fine-tune G-M (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0f0b:
       id: zone_position_memory
