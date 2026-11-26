@@ -1,0 +1,765 @@
+// --- Write… ---
+
+async function openSend(src = "a") {
+  if (xp.sending) return;
+  xp.sending = true;
+  try {
+    await checkSend(src);
+  } finally {
+    xp.sending = false;
+  }
+}
+
+/** The Write window closed. */
+function closeSend() {
+  const box = $("send");
+  box.hidden = true;
+  box.replaceChildren();
+  setDialog(box, false);
+}
+
+/** The check behind Write…; it ends, asking nothing more, once its window is closed or the login takes the page's
+ *  place (`xp.sendRound`): behind the login a request would carry no code, which the editor counts as a wrong one. */
+async function checkSend(src = "a") {
+  const box = $("send");
+  const round = xp.sendRound;
+  let closed = false;
+  const gone = () => closed || round !== xp.sendRound || $("app").hidden;
+  const title = src === "b" ? "Write File B to camera" : "Write to camera";
+  let j;
+  try { j = await api("send_check", { read: true, src }); } catch (e) { failed(e); await refresh(); return; }
+  if (gone()) return;
+  if (j.reading) {
+    const close = () => {
+      closed = true;
+      closeSend();
+      // the read goes on (a camera action is never cut short), but nobody waits for it any more
+      api("send_cancel").catch(() => {});
+    };
+    box.classList.remove("alarm");
+    showWindow(box, title, close,
+      el("div", { class: "set-row" }, el("span", { class: "spinner" }), el("strong", {}, "Reading the camera, to list what this write changes…")),
+      el("p", { class: "small weak" }, `${state && state.read_time ? `Usually about ${state.read_time}. ` : ""}Nothing is written until you press Write to camera.`),
+      el("div", { class: "buttons" },
+        el("button", { disabled: true, title: "The camera is read first, so the window can list what the write changes" }, "Write to camera"),
+        el("button", { onclick: close }, "Cancel")));
+    // the editor is busy with the camera while it reads: the state names the job (asked every second meanwhile)
+    const until = Date.now() + 180000;
+    await refresh();
+    while (!gone() && state && state.job && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 1000));
+      await refresh();
+    }
+    if (gone()) return;
+    try { j = await api("send_check", { src }); } catch (e) {
+      if (gone()) return;
+      closeSend();
+      await refresh();
+      // a read that failed: the Camera link report says why, so the toast does not say it twice
+      if (!(e instanceof Refused && state && state.report)) failed(e);
+      return;
+    }
+    if (gone()) return;
+    if (j.reading) {
+      closeSend();
+      toast("The camera is still being read. Press Write again in a moment.");
+      return;
+    }
+  }
+  drawSend(j);
+}
+
+/** The values the Write window lists (`issues`), under what each is (`kind`, its line on hover and under it), in the
+ *  editor's order, as the window lists them. */
+function issueGroups(issues) {
+  const out = [];
+  for (const i of issues) {
+    const last = out[out.length - 1];
+    if (last && last.kind === i.kind) last.rows.push(i);
+    else out.push({ kind: i.kind, line: i.kind_line, rows: [i] });
+  }
+  return out.flatMap((g) => [
+    el("p", { class: "strong issue-kind", title: g.line || undefined }, g.kind),
+    g.line ? el("p", { class: "small weak" }, g.line) : null,
+    el("div", { class: "scrollx" }, el("table", { class: "egrid" }, el("tbody", {}, ...g.rows.map((i) =>
+      el("tr", {}, el("td", {}, i.name), el("td", {}, el("strong", {}, i.value)), el("td", { class: "small" }, i.reason)))))),
+  ]).filter(Boolean);
+}
+
+/** The Write window's check: what the write changes, how long to leave the camera on, a write that would turn the
+ *  link off (Write anyway, once a box says it is understood), and the values the camera is not known to take, under
+ *  what each is; the all-clear only when the editor sends no value, in its words (every changed one checked on the
+ *  camera, or one of a list proved partly on another setting, which it says). With
+ *  values listed, the button says it writes them anyway. */
+function drawSend(j) {
+  const box = $("send");
+  const close = closeSend;
+  const src = j.src || "a";
+  const title = src === "b" ? "Write File B to camera" : "Write to camera";
+  // a file that would turn off the link the editor uses: sending it may leave the camera out of reach
+  const risky = j.warnings.length > 0;
+  const words = j.words || {};
+  // what only the camera's copy shows (`camera_only`) is no flagged value, though it keeps the all-clear away
+  const flagged = j.issues.filter((i) => !i.camera_only).length;
+  const theirs = j.issues.length - flagged;
+  // the file the check was made for (`rev`): the editor writes nothing if the file changed meanwhile
+  const label = flagged ? `Write anyway, with ${flagged} flagged` : risky || theirs ? "Write anyway" : "Write to camera";
+  const go = el("button", { disabled: risky, onclick: async () => { close(); await act("send", j.rev ? { rev: j.rev, src } : { src }); } }, label);
+  const sure = risky ? el("input", { type: "checkbox", onchange: (e) => { go.disabled = !e.target.checked; } }) : null;
+  const again = async () => {
+    await act("revert_flagged", { src });
+    try { drawSend(await api("send_check", { src })); } catch (e) { failed(e); }
+  };
+  box.classList.toggle("alarm", risky);
+  showWindow(box, title, close,
+    el("div", {}, ...j.summary.map(([t, warn]) => el("p", { class: warn ? "edit" : "" }, plain(t)))),
+    el("p", { class: "small weak" }, "The whole file is written and the camera restarts; memories, custom keys and everything else in the file are replaced by what the file holds."),
+    // how long to leave the camera on: its restart, then the check (the window's words)
+    j.leave_on ? el("p", {}, plain(j.leave_on)) : null,
+    ...j.warnings.map((w) => el("p", { class: "edit" }, plain(w))),
+    risky ? el("label", { class: "check", style: { "white-space": "normal" } }, sure, " I understand the camera may drop off the network, and that someone has to reach it to turn the link back on.") : null,
+    j.issues.length
+      ? el("div", { class: "issues" },
+          flagged ? el("p", { class: "warn" }, words.issues || `${flagged} value(s) the camera is not known to take as written.`) : null,
+          flagged && words.todo ? el("p", { class: "small" }, words.todo) : null,
+          theirs && words.camera_only ? el("p", { class: "warn", "data-camera-only": "" }, words.camera_only) : null,
+          ...issueGroups(j.issues),
+          j.issues.some((i) => i.edited !== false && !i.camera_only) ? el("div", { class: "buttons" }, el("button", { onclick: again }, "Revert all flagged")) : null)
+      : el("p", { class: "ok" }, plain(words.all_clear || "✔ Every changed value was checked on the camera and is one it takes.")),
+    el("div", { class: "buttons" }, go, el("button", { onclick: close }, "Cancel")));
+}
+
+// --- the windows: Settings (About is its last tab), Connect to the camera, Backups, Edit history and Changes, stacked
+// from the top by when they were opened, the newest first (`toFront`) ---
+
+// Settings' About tab, the last: its place in the editor's `SettingsTab::ALL`, whose labels come as `settings_tabs`
+// (a test of the editor's holds the two together)
+const SETTINGS_ABOUT = 5;
+
+// the windows a question, Write and the Camera link report float in: they keep their place at the top of the stack
+const FIXED_WINDOWS = ["ask", "send", "report"];
+
+/** Put a window at the front of the stack, under the questions (`FIXED_WINDOWS`), and on top of `dialogs`, so that
+ *  Escape closes it first. #windows does not scroll and each window is as tall as the screen at most, so the windows
+ *  stack by when they were opened or asked for, the newest first: one opened later never lands out of sight below
+ *  another. Moved in the page itself, not only in its look, so Tab and a screen reader meet the windows as they are
+ *  seen; the focus stays where it was, and where it goes back to when the window closes is unchanged. */
+function toFront(box) {
+  const stack = $("windows");
+  const first = [...stack.children].find((n) => n.tagName === "SECTION" && !FIXED_WINDOWS.includes(n.id));
+  if (first && first !== box) {
+    const had = document.activeElement;
+    stack.insertBefore(box, first);
+    if (had && box.contains(had) && document.activeElement !== had) had.focus({ preventScroll: true });
+  }
+  const i = dialogs.findIndex((d) => d.box === box);
+  if (i >= 0 && !dialogs[i].modal) {
+    const [d] = dialogs.splice(i, 1);
+    const modal = dialogs.findIndex((x) => x.modal);
+    dialogs.splice(modal < 0 ? dialogs.length : modal, 0, d);
+  }
+}
+
+/** Open one of the windows (`xp.windows`), with what it shows asked for afresh, at the front of the stack (`toFront`):
+ *  a window open already comes to the front too. */
+function openWindow(name) {
+  xp.windows[name] = true;
+  xp.keys[name] = null;
+  toFront($(name));
+  if (name === "connect" || (name === "settings" && xp.settingsTab === 1)) loadCameraCards();
+  if (name === "backups") loadBackups();
+  if (name === "history") xp.historyRev = null;
+  if (name === "changelog") loadChangelog();
+  drawWindows();
+}
+
+/** Open Settings on one of its tabs (an index into `settings_tabs`), or turn the open Settings to it: drawn here, as
+ *  its tab buttons draw it, since `drawWindows` leaves a window alone while one of its text fields has the focus. */
+function openSettings(tab) {
+  xp.settingsTab = tab;
+  openWindow("settings");
+  drawSettings();
+}
+
+function closeWindow(name) {
+  xp.windows[name] = false;
+  xp.keys[name] = null;
+  $(name).hidden = true;
+  $(name).replaceChildren();
+  setDialog($(name), false);
+}
+
+function toggleWindow(name) {
+  if (xp.windows[name]) closeWindow(name); else openWindow(name);
+}
+
+/** Fill one of the windows (Settings, Connect to the camera, Backups, Edit history): a title bar with its ✖, then its
+ *  contents; what was scrolled stays scrolled. They float over the page as the window's do, not modal. */
+function fillWindow(name, title, ...kids) {
+  const box = $(name);
+  const top = box.scrollTop;
+  refill(box,
+    el("div", { class: "title wtitle" }, el("span", {}, plain(title)),
+      el("button", { class: "small sel", title: "Close", "aria-label": "Close", onclick: () => closeWindow(name) }, plain("✖"))),
+    el("div", { class: "wbody" }, ...kids));
+  box.hidden = false;
+  box.scrollTop = top;
+  setDialog(box, true, { close: () => closeWindow(name) });
+}
+
+/** True when the window was last drawn for `key` (nothing to do); else it is drawn now, for this key. */
+function drawnFor(name, key) {
+  if (xp.keys[name] === key) return true;
+  xp.keys[name] = key;
+  return false;
+}
+
+/** The open windows, drawn again when what they show changed, but not under the cursor of one of their fields. */
+function drawWindows() {
+  if (!state) return;
+  const ck = JSON.stringify(state.camera || null);
+  if (ck !== xp.cameraKey) {
+    xp.cameraKey = ck;
+    if (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1)) loadCameraCards();
+  }
+  const draw = { backups: drawBackups, history: drawHistory, settings: drawSettings, connect: drawConnect, changelog: drawChangelog };
+  for (const name of Object.keys(xp.windows)) {
+    const box = $(name);
+    if (!xp.windows[name]) {
+      if (!box.hidden) closeWindow(name);
+      continue;
+    }
+    const a = document.activeElement;
+    if (a && box.contains(a) && a.tagName === "INPUT" && a.type !== "checkbox" && a.type !== "radio") continue;
+    draw[name]();
+  }
+}
+
+/** A frame of the window's Settings and camera cards, with its title. */
+function setCard(title, ...kids) {
+  return el("div", { class: "set-card" }, el("div", { class: "ct" }, title), ...kids);
+}
+
+/** A card that folds, as the window's setup steps; whether it is open is kept while the page is open. */
+function folding(id, title, ...kids) {
+  const d = el("details", { class: "grp", open: xp.folds.has(id) }, el("summary", {}, title), ...kids);
+  d.addEventListener("toggle", () => { if (d.open) xp.folds.add(id); else xp.folds.delete(id); });
+  return d;
+}
+
+/** egui's selectable label. */
+function selButton(on, label, onclick, title) {
+  return el("button", { class: "sel" + (on ? " on" : ""), onclick, title }, label);
+}
+
+/** Whether one of the editor's switches is the desktop app's only (`prefs.desktop`, or not in `prefs.page_sets`). */
+function deskOnly(name) {
+  const p = (state && state.prefs) || {};
+  return (Array.isArray(p.desktop) && p.desktop.includes(name)) || (Array.isArray(p.page_sets) && !p.page_sets.includes(name));
+}
+
+/** A checkbox for one of the editor's own switches: the change goes to the editor, which keeps it; one the desktop
+ *  app keeps to itself is shown as it stands. */
+function prefBox(name, label, opts = {}) {
+  if (deskOnly(name)) return deskBox(state.prefs[name], label);
+  const box = el("input", { type: "checkbox", disabled: opts.disabled });
+  box.checked = !!state.prefs[name];
+  box.addEventListener("change", () => act("prefs", { name, value: box.checked }));
+  return el("div", { class: "set-row" }, el("label", { class: "check wrap", title: opts.title }, box, label));
+}
+
+/** A switch of the window's own, shown as it stands: it is set in the desktop app. */
+function deskBox(on, label) {
+  const box = el("input", { type: "checkbox", disabled: true });
+  box.checked = !!on;
+  return el("div", { class: "set-row" }, el("label", { class: "check wrap", title: "Set in the desktop app" }, box, label,
+    el("span", { class: "small weak" }, "(set in the desktop app)")));
+}
+
+/** A control the page cannot offer (a dialog on the editor's computer), greyed out with where it is. */
+function deskButton(label, where) {
+  return el("span", { title: where }, el("button", { disabled: true }, label));
+}
+
+/** Settings, as the window's: its six tabs, each with its subtitle and cards, About the last (`SETTINGS_ABOUT`). */
+function drawSettings() {
+  const s = state;
+  const tabs = s.settings_tabs || [];
+  const key = JSON.stringify([xp.settingsTab, s.prefs, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url, pageTheme(), pageDensity(), getFontScale(), session.token,
+    s.version, s.version_short, s.build, s.works_with, s.not_sony, s.about]);
+  if (drawnFor("settings", key)) return;
+  const tab = Math.max(0, Math.min(xp.settingsTab, tabs.length - 1));
+  const draw = [settingsAppearance, () => cameraCards("settings"), settingsEditing, settingsFiles, settingsDefinitions, settingsAbout][tab] || (() => []);
+  fillWindow("settings", "Settings",
+    el("div", { class: "set-tabs" }, ...tabs.map(([label], i) => selButton(i === tab, plain(label), () => { xp.settingsTab = i; if (i === 1) loadCameraCards(); drawSettings(); }))),
+    el("hr"),
+    el("div", { class: "small weak set-row" }, tabs[tab] ? tabs[tab][1] : ""),
+    el("div", {}, ...draw()),
+    el("hr"),
+    // where the settings are kept; the version, the not-affiliated line and Changes are the About tab's alone, as in
+    // the window
+    el("div", { class: "set-foot small weak" },
+      el("span", { title: `Preferences file: ${s.prefs.prefs_path}` }, plain("⚙ Preferences"))));
+}
+
+function settingsAppearance() {
+  const p = state.prefs;
+  const [theme, density, scale] = [pageTheme(), pageDensity(), getFontScale()];
+  const again = () => drawSettings();
+  const spacing = ["Compact", "Comfortable", "Spacious"];
+  return [
+    setCard("Theme and text size",
+      el("div", { class: "set-row" }, "Theme:",
+        ...[["system", "Follow the system"], ["dark", "Dark"], ["light", "Light"]].map(([t, label]) =>
+          selButton(theme === t, label, () => { setPageTheme(t); again(); }, t === "system" ? "As this browser or phone is set" : undefined))),
+      el("div", { class: "set-row" }, "Text size:",
+        ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"]].map(([v, label]) =>
+          selButton(Math.abs(scale - v) < 0.02, label, () => { setFontScale(v); again(); })),
+        el("button", { title: "Smaller text (Cmd/Ctrl −)", "aria-label": "Smaller text", onclick: () => { setFontScale(getFontScale() - 0.1); again(); } }, "−"),
+        el("button", { title: "Larger text (Cmd/Ctrl +)", "aria-label": "Larger text", onclick: () => { setFontScale(getFontScale() + 0.1); again(); } }, "+")),
+      el("div", { class: "small weak" }, "Shortcut: Cmd/Ctrl + and −, or Cmd/Ctrl 0 for 100%."),
+      el("div", { class: "set-row" }, "Row spacing:", ...spacing.map((label, i) => selButton(density === i, label, () => { setPageDensity(i); again(); }))),
+      el("div", { class: "small weak" }, `These three are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
+        + `${{ system: "Follow the system", light: "Light", dark: "Dark" }[p.theme] || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
+    setCard("Menu",
+      state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
+      prefBox("show_no_record", "Show rows the file does not hold",
+        { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
+  ];
+}
+
+function settingsEditing() {
+  const p = state.prefs;
+  const off = !p.expert;
+  return [
+    setCard("Compare and Memories",
+      prefBox("matrix_only_diff", "Compare starts with only the rows that differ"),
+      prefBox("all_memory_cols", "Compare starts with a second shooting mode's memories too")),
+    setCard("Expert mode",
+      prefBox("expert", "Expert mode (master switch for advanced and mapping options)",
+        { title: "Master switch for advanced and mapping options. Individual toggles can be changed below on the desktop app or here for display options." }),
+      el("div", { class: "set-indent" },
+        el("div", { class: "small strong weak set-row" }, "Layout & data"),
+        prefBox("expert_mode_copies", "Separate shooting-mode copies (show and edit each mode's copy independently)", { disabled: off }),
+        prefBox("expert_all_memories", "Show every memory set in Editing and Compare", { disabled: off }),
+        prefBox("expert_hidden_settings", "Show internal, derived, and split settings", { disabled: off }),
+        prefBox("expert_record_pages", "Show Unmapped records and Record map pages", { disabled: off }),
+        el("div", { class: "small strong weak set-row" }, "Mapping & diagnostics"),
+        prefBox("expert_tech_details", "Show mapping notes, record addresses, Open with…, and diagnostic logs", { disabled: off }),
+        prefBox("show_record_ids", "Show each setting's record number beside its name (for mapping work)", { disabled: off }),
+        prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))", { disabled: off }),
+        prefBox("show_raw", "Show the number the camera stores beside each value's name", { disabled: off }),
+        el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
+        prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
+        prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),
+        prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }))),
+    el("div", { class: "small weak" }, "Display switches update the editor window too. Master Expert mode and switches that can change mode copies or unproved records are set in the desktop app."),
+  ];
+}
+
+function settingsFiles() {
+  const s = state;
+  const d = s.dirs || {};
+  const recent = s.recent || [];
+  return [
+    setCard("Copies kept",
+      el("div", { class: "small weak" }, `Kept copies: files as first opened in ${d.originals}, the camera's settings in ${d.camera}`),
+      prefBox("backup_on_save", "Keep a copy of a file before Save As replaces it"),
+      el("div", { class: "set-row" },
+        el("button", { onclick: () => openWindow("backups") }, "📂 View backups…"),
+        deskButton("Open backups folder", "The folder is on the editor's computer: opened from the desktop app"))),
+    setCard("Start-up and recent files",
+      deskBox(s.prefs.reopen_last, "Reopen the last files, mode and page at start"),
+      el("div", { class: "strong" }, "Recent files:"),
+      recent.length ? null : el("div", { class: "weak" }, "none yet"),
+      ...recent.map((r, i) => el("div", { class: "set-row" },
+        el("button", { class: "small", onclick: () => { closeWindow("settings"); openRecent(i); } }, "Open"), el("span", { class: "mono" }, r.path))),
+      recent.length ? el("div", { class: "set-row" }, el("button", { class: "small", onclick: () => act("clear_recent") }, "Clear list")) : null),
+  ];
+}
+
+function settingsDefinitions() {
+  const s = state;
+  const p = s.prefs;
+  return [
+    setCard("Camera definitions",
+      el("div", { class: "small weak" }, "A camera definition tells the editor what every record of one camera model and firmware means. The built-in ones come with the editor; your own, added in the desktop app, are used in place of a built-in one of the same model and firmware."),
+      el("div", { class: "set-row" },
+        deskButton("Add definition…", "A file on the editor's computer: added in the desktop app"),
+        el("button", { onclick: () => act("reload_schemas") }, "Reload")),
+      el("div", { class: "mono" }, `Yours: ${p.definitions_dir || ""}`),
+      (() => { const t = el("table", { class: "egrid" },
+        el("thead", {}, el("tr", {}, ...["Model", "Firmware", "Settings", "File"].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...(s.schemas || []).map((d) => el("tr", { class: d.active ? "ok" : "" },
+          el("td", {}, d.model), el("td", {}, d.firmwares), el("td", {}, String(d.settings)),
+          el("td", { title: d.active ? "in use for the opened file" : undefined }, d.src)))));
+        wireTableGrips(t, "definitions", [160, 100, 80, 200]); return el("div", { class: "scrollx" }, t); })(),
+      // the camera's own help text in use, by its file name, as the window's; and a help file of a definition's name
+      // that is another camera's (or not a help file): not used, and why
+      s.help_src ? el("div", { class: "small weak" }, `The camera's own help text: ${s.help_src}`) : null,
+      ...(s.schemas || []).flatMap((d) => d.help_refused || []).map((t) => el("div", { class: "small warn" }, t))),
+    s.proof_viewer ? setCard("Proof viewer",
+      el("div", { class: "small weak" }, s.proof_viewer.ready
+        ? `Shows ${s.proof_viewer.camera}'s settings beside the camera screens recorded by the mapping kit.`
+        : `Kit runs found for ${s.proof_viewer.camera}, but the proof viewer page has not been built yet.`),
+      s.proof_viewer.ready
+        ? el("div", { class: "set-row" }, deskButton("Open proof viewer", "A local file on the editor's computer: opened in the desktop app"))
+        : el("div", { class: "mono small weak" }, "Build it with: python3 kit/tools/proof_viewer.py --open")) : null,
+    setCard("Web page for a phone or tablet",
+      el("div", { class: "small weak" }, "Use this editor from a browser on another computer, a tablet or a phone: read the camera, change settings and send them. For a camera far away on a network, run the editor on a computer on that network and open the page from wherever you are. The page works on the file open here, so edits show in both."),
+      deskBox(true, `Web page on, port ${p.web_port}, ${p.web_local_only ? "this computer only" : "from the network"}`),
+      el("div", { class: "set-row" }, "Open", el("strong", { class: "mono" }, s.web_url || location.origin), "and enter the access code shown in the desktop app."),
+      el("div", { class: "small weak" }, "The port, who may connect, the access code and turning the page off are set in the desktop app: changed from here, they would cut this page off."),
+      el("div", { class: "small http-warn" }, "Anyone who can reach this computer and has the code can change the camera's settings and send them. The page is plain HTTP, so the code and the settings cross the network unencrypted: on a network you do not trust, or across the internet, use a VPN or an SSH tunnel, and do not open the port on a router."),
+      el("div", { class: "set-row" },
+        el("button", { onclick: signOut, title: "This browser forgets the access code and its session; the page asks for the code again" }, "Sign out"),
+        el("span", { class: "small weak" }, session.token
+          ? `This browser keeps a session, not the code; it ends after ${Math.round(session.idle / 3600e3)} hours unused. New code in the desktop app signs every browser out.`
+          : "This browser keeps the access code until you sign out here or New code is pressed in the desktop app.")),
+      deskBox(p.web_at_start, "Turn the web page on when the editor starts")),
+  ].filter(Boolean);
+}
+
+/** The camera cards, the same in Connect to the camera and Settings > Camera link: the link and the search, the
+ *  setup steps (their fold and ticks are the editor's, shared with its window), the known cameras, the address
+ *  and where the login is entered (network only) and the helper. `where` keeps the two windows' radio buttons apart. */
+function cameraCards(where) {
+  const s = state;
+  const c = camData();
+  if (!c) return [el("p", { class: "weak" }, "Asking the editor for the camera details…")];
+  const busy = !!s.job;
+  const net = c.link === "network";
+  const link = (value, label) => {
+    const r = el("input", { type: "radio", name: `${where}-link` });
+    r.checked = (value === "network") === net;
+    // as the window's radio buttons: a click sets the link, also the one shown when none was chosen yet
+    r.addEventListener("click", () => { if (c.link !== value) act("camera_link", { link: value }); });
+    return el("label", { class: "check" }, r, label);
+  };
+  const found = c.found || [];
+  const ipNow = String(c.ip || "").trim();
+  const netChecking = !!c.net_checking;
+  if (netChecking && !cameraCards._netPoll) {
+    cameraCards._netPoll = setTimeout(() => {
+      cameraCards._netPoll = null;
+      if (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1)) loadCameraCards();
+    }, 450);
+  }
+  const health = net && c.net_health && c.net_health.ip === ipNow ? c.net_health : null;
+  const cards = [setCard("Connection",
+    el("div", { class: "set-row" }, "Connection method:", link("usb", "USB cable"), link("network", "Network (wired LAN or Wi-Fi)")),
+    el("div", { class: "set-row" },
+      el("button", { disabled: busy, onclick: () => act("camera_search"),
+        title: c.search_tip || "Looks for every camera this computer can reach: USB ones in PC Remote mode and network ones with remote control on" }, "🔍 Search for cameras"),
+      net ? el("button", { disabled: netChecking || !ipNow, onclick: () => act("camera_net_check"),
+        title: !ipNow ? "Enter the camera IP address in the desktop app first" : "Check Wi-Fi/LAN ping latency, packet loss, and whether the camera remote control port answers (without changing any setting)" }, "Check Wi-Fi / LAN") : null,
+      netChecking ? el("span", { class: "spinner", title: "Checking Wi-Fi / LAN link…" }) : null,
+      busy ? el("span", { class: "spinner" }) : null),
+    health ? el("div", { class: "net-health " + (health.grade || "") },
+      el("div", { class: "net-health-sum" }, plain(health.summary || "")),
+      health.detail ? el("div", { class: "small weak" }, plain(health.detail)) : null) : null,
+    c.msg ? el("div", { class: "small weak" }, plain(c.msg)) : null,
+    c.detail ? el("pre", { class: "small weak" }, c.detail) : null,
+    c.detail_note ? el("div", { class: "small weak" }, plain(c.detail_note)) : null,
+    found.length ? foundTable(c, found) : null,
+    found.length ? el("div", { class: "ok" }, c.found_line) : null,
+    c.text ? folding(`${where}-text`, "Details from the camera link", el("pre", { class: "small weak" }, c.text)) : null)];
+
+  const steps = el("details", { class: "set-card grp", open: c.steps_open },
+    el("summary", {}, "Set the camera up like this"),
+    ...c.steps.map((t, i) => {
+      const b = el("input", { type: "checkbox" });
+      b.checked = !!c.checks[i];
+      b.addEventListener("change", () => act("camera_check", { index: i, value: b.checked }));
+      return el("div", { class: "set-row" }, el("label", { class: "check wrap" }, b, t));
+    }),
+    c.steps_note ? el("div", { class: "small weak" }, c.steps_note) : null);
+  steps.addEventListener("toggle", () => { if (steps.open !== c.steps_open) act("camera_steps", { open: steps.open }); });
+  cards.push(steps);
+
+  cards.push(setCard("Known cameras", ...(!c.known.length
+    ? [el("div", { class: "small weak" }, "None yet. The editor remembers a camera when you pick it after a search, or when it connects to it.")]
+    : [el("div", { class: "small weak" }, "Give each camera a name of your own. Each camera's user name and password are kept separately, under its MAC address."),
+      (() => { const t = el("table", { class: "egrid conn-table" },
+        el("thead", {}, el("tr", {}, ...["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...c.known.map((k) => el("tr", {},
+          el("td", {}, nameField(k.name, false, (name) => act("camera_name", { known: k.index, name }))),
+          el("td", {}, k.model), el("td", {}, idCell(k.serial, c.learned)), el("td", {}, idCell(k.mac, c.learned)),
+          el("td", {}, k.link), el("td", {}, k.last_seen),
+          el("td", {}, el("button", { class: "small", title: "Take this camera off the list. Its user name and password, and the trust in it, stay on the editor's computer until Forget in the desktop app",
+            onclick: () => act("camera_forget", { index: k.index }) }, "Forget"))))));
+        wireTableGrips(t, "known_cameras", [160, 120, 120, 140, 120, 100, 80]); return el("div", { class: "scrollx" }, t); })()])));
+
+  if (net) {
+    // the page picks among the addresses the editor has met a camera at; a new one is typed in the desktop app, or
+    // found with Search, so the page cannot send the camera's login to an address of its choosing
+    const met = [...new Set([c.ip, ...(c.addresses || []), ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
+    let ip;
+    if (met.length > 1) {
+      ip = el("select", { "aria-label": "Camera IP address", onchange: () => act("camera_link", { link: "network", ip: ip.value }) }, ...met.map((a) => el("option", { value: a }, a)));
+      ip.value = String(c.ip || "").trim();
+      ip = el("span", { class: "combo narrow" }, ip);
+    } else ip = el("strong", { class: "mono" }, String(c.ip || "").trim() || "none yet");
+    // the user name and password are typed in the desktop app only: the page is plain HTTP and never sends them
+    cards.push(setCard("Network address and camera login",
+      el("div", { class: "set-row" }, "Camera IP address:", ip, c.address_hint ? el("span", { class: "small weak" }, `(${c.address_hint})`) : null),
+      el("div", { class: "small weak" }, "A new address is typed in the desktop app, or found with 🔍 Search for cameras."),
+      el("div", { class: "set-row" }, "Camera login:", el("span", {}, [loginKept(c), `The camera's user name and password are entered in the desktop app (${DESK_LOGIN}); they never cross the network from this page.`].filter(Boolean).join(" ")))));
+  }
+
+  cards.push(setCard("Camera link program",
+    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe)."),
+    el("div", { class: "set-row" }, "Program:", deskButton("Choose…", "A program on the editor's computer: chosen in the desktop app")),
+    el("div", { class: "mono" }, c.helper)));
+  return cards;
+}
+
+/** Whether the editor's computer keeps a login for the chosen camera, in the page's words: `login_saved`, and from the
+ *  editor's note whether that is the default pair (the note's own words are not shown). */
+function loginKept(c) {
+  if (String(c.credentials_note || "").toLowerCase().includes("default pair")) return "This camera uses the default login; none of its own is saved yet.";
+  if (c.login_saved === true) return "A login is saved for this camera.";
+  if (c.login_saved === false) return "No login is saved for this camera yet.";
+  return "";
+}
+
+/** The camera cards' details: the last `camera_cards` answer, with the state's link, busy and button (which the
+ *  state carries every few seconds); null until it has come. */
+function camData() {
+  return xp.camera ? { ...xp.camera, ...((state && state.camera) || {}) } : null;
+}
+
+/** An answer carrying the camera cards (`camera`, as every camera request's does): kept for the windows. */
+function keepCamera(j) {
+  if (j && j.camera && typeof j.camera === "object" && Array.isArray(j.camera.steps)) {
+    xp.camera = j.camera;
+    xp.keys.connect = xp.keys.settings = null;
+  }
+}
+
+/** Ask the editor for the camera cards (the state carries only the link, busy and the button). */
+async function loadCameraCards() {
+  try { keepCamera(await api("camera_cards")); } catch (e) { failed(e); }
+  drawWindows();
+}
+
+/** A serial number or MAC address cell: the value, or a weak "not yet known" that says why on hover. */
+function idCell(value, why) {
+  return value ? el("span", { class: "mono" }, value) : el("span", { class: "small weak", title: why }, "not yet known");
+}
+
+/** The person's own name for a camera, saved when the field is left. */
+function nameField(value, disabled, save) {
+  const f = el("input", { type: "text", class: "conn-name", maxlength: 60, placeholder: "e.g. Studio camera", value, disabled,
+    autocomplete: "off", spellcheck: "false", "aria-label": "Your name for this camera" });
+  f.addEventListener("change", () => save(f.value));
+  return f;
+}
+
+/** The "Cameras found" table of the last search, as the window's: "Use this one" first, so it shows on any screen
+ *  without scrolling (and stays in place while a narrow screen scrolls the table sideways). */
+function foundTable(c, found) {
+  const head = [[""], ["Model"], ["Link"], ["Your name", "Your own name for this camera; the editor names it so wherever it names the camera"],
+    ["Serial", "The body's serial number: a USB camera sends it, a network camera tells it when the editor first connects"],
+    ["MAC address", "The camera's network card: the search sends it, or for a camera answered at its address, this computer's network table. Each camera's user name and password are kept under it"]];
+  const t = el("table", { class: "egrid conn-table conn-found" },
+    el("thead", {}, el("tr", {}, ...head.map(([h, t]) => el("th", { title: t }, h)))),
+    el("tbody", {}, ...found.map((d) => el("tr", {},
+      el("td", {}, el("button", { onclick: () => act("camera_use", { index: d.index }) }, "Use this one")),
+      el("td", { title: d.own_name ? `The camera's own name for itself: ${d.own_name}` : undefined }, d.model),
+      el("td", { title: d.link_hover }, d.link, d.link_note ? el("div", { class: "small weak" }, d.link_note) : null),
+      el("td", {}, nameField(d.name, !d.can_name, (name) => act("camera_name", { found: d.index, name }))),
+      el("td", {}, idCell(d.serial, d.serial_why)),
+      el("td", {}, idCell(d.mac, d.mac_why))))));
+  wireTableGrips(t, "found_cameras", [120, 100, 210, 160, 110, 140]);
+  return el("div", { class: "scrollx" }, t);
+}
+
+/** Connect to the camera: the camera cards and a button that connects and reads. */
+function drawConnect() {
+  const s = state;
+  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details")]))) return;
+  fillWindow("connect", "Connect to the camera", ...cameraCards("connect"),
+    el("hr"),
+    el("div", { class: "set-row" },
+      el("button", { disabled: !!s.job, onclick: () => { closeWindow("connect"); $("b-read").click(); } }, "Connect and read from camera"),
+      el("span", { class: "small weak" }, "A Camera link window then reports what happened.")));
+}
+
+/** Ask the editor for the copies it keeps, for Backups. */
+async function loadBackups() {
+  try {
+    xp.backups = await api("backups");
+  } catch (e) {
+    failed(e);
+  }
+  drawWindows();
+}
+
+/** Backups: every copy the editor keeps, newest first, each one opened by request. */
+function drawBackups() {
+  const b = xp.backups;
+  if (drawnFor("backups", JSON.stringify([b, state.file ? state.file.changes : 0]))) return;
+  const d = (b && b.dirs) || state.dirs || {};
+  const list = b ? b.list : [];
+  // a copy by its folder and name; not opened (a copy no longer kept, say), the list is fetched again as it is now
+  const open = (x) => async () => {
+    if (!(await replaceAct("open_backup", { folder: x.folder, name: x.name }, null, "Open a kept copy", opening(x.name), "Open anyway")) && pageInUse()) loadBackups();
+  };
+  fillWindow("backups", "Backups",
+    el("p", { class: "small" }, "The editor never writes into a file it opened. It keeps every settings file as first opened (and any file a Save As replaces), and the camera's settings at every read, just before every write and after it. To go back, open a copy and write it to the camera or Save As."),
+    el("p", { class: "small weak", style: { "white-space": "pre-wrap" } }, `Originals: ${d.originals}\nCamera: ${d.camera}`),
+    el("button", { class: "small", onclick: loadBackups }, "Refresh"),
+    b && !list.length ? el("p", {}, "Nothing kept yet.") : null,
+    list.length ? el("div", { class: "scrollx" }, el("table", { class: "egrid" }, el("tbody", {}, ...list.map((x) => el("tr", {},
+      el("td", {}, x.when), el("td", {}, x.kind), el("td", { class: "small" }, x.name),
+      el("td", {}, el("button", { class: "small", onclick: open(x), title: "Open this copy; edits go to a new file with Save As, so the copy stays as it is" }, "Open"))))))) : null);
+}
+
+/** Ask the editor for the session's edits, for Edit history. Two edits in a row ask twice: the answer to the older
+ *  request, should it come last, is dropped, so it cannot show the list as it was before the newer edit. */
+async function loadHistory() {
+  const n = ++xp.historyAsked;
+  let h = null;
+  const hasAny = !!(state.file || (state.compare && state.compare.b));
+  try {
+    h = hasAny ? await api("history") : null;
+  } catch (e) {
+    if (n === xp.historyAsked) failed(e);
+  }
+  if (n !== xp.historyAsked) return;
+  xp.history = h;
+  drawWindows();
+}
+
+/** Edit history: every edit of the session with its before and after, setting by setting, each revertable alone. */
+function drawHistory() {
+  const s = state;
+  if (xp.historyRev !== s.rev) {
+    xp.historyRev = s.rev;
+    loadHistory();
+  }
+  const hasAny = !!(s.file || (s.compare && s.compare.b));
+  const h = xp.history;
+  if (drawnFor("history", JSON.stringify([h, hasAny, s.history]))) return;
+  let body = [];
+  if (!hasAny) body = [el("p", {}, "No file open.")];
+  else if (!s.history) body = [el("p", {}, "No edits yet in this session.")];
+  else if (h) {
+    const histTable = el("table", { class: "egrid" },
+      el("thead", {}, el("tr", {}, ...["#", "File", "Setting", "Before", "After", ""].map((x) => el("th", {}, x)))),
+      el("tbody", {}, ...h.steps.map((x) => {
+        const src = x.src || "a";
+        return el("tr", {},
+          el("td", {}, String(x.step + 1)),
+          el("td", {}, el("strong", { class: "cmp-src-" + src }, x.file || (src === "b" ? "B" : "A"))),
+          el("td", {}, x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
+          el("td", {}, x.revert === false ? null : el("button", { class: "small", title: x.revert_words || "Put this setting back to its value before this edit",
+            onclick: () => act("revert_history", { step: x.step, section: x.section, id: x.id, key: x.key }) }, "Revert")));
+      })));
+    wireTableGrips(histTable, "history", [45, 45, 190, 140, 140, 80]);
+    body = [el("p", { class: "small weak" }, "Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list."),
+      el("div", { class: "scrollx" }, histTable)];
+  }
+  fillWindow("history", "Edit history", ...body);
+}
+
+/** The status bar's version, at its right end, as the window's: the editor's name and short version (the version alone
+ *  on a phone), the whole version on hover; a click or a tap opens Settings on its About tab. */
+function drawVersion(s) {
+  const b = $("foot-version");
+  const short = s.version_short || s.version || "";
+  if (b.dataset.key === `${short}|${s.version}`) return;
+  b.dataset.key = `${short}|${s.version}`;
+  b.replaceChildren(el("span", { class: "vname" }, "Camset Editor "), short);
+  b.title = `Camset Editor ${s.version || short}\nClick for Settings > About`;
+  b.setAttribute("aria-label", `Camset Editor ${short}`);
+}
+
+/** Settings > About, as the window's: which editor this is (its version, and the commit of a build made from the
+ *  repository), the system the editor runs on, the cameras it works with, whether the camera link program is there,
+ *  the licence, the project's pages, and the ways to what changed, to the licences (a page on the editor's computer,
+ *  which the desktop app opens) and to a copy of the details for a message about a problem. All of it is the editor's
+ *  (`state.about`, `web_about`), so the page and the window say the same. */
+function settingsAbout() {
+  const s = state;
+  const a = s.about || {};
+  return [
+    setCard("Camset Editor",
+      el("p", {}, `Version ${s.version_short || s.version || ""}`),
+      s.build ? el("p", { title: "The commit it was built from, in the project's repository" }, `Build ${s.build}`) : null,
+      a.system ? el("p", { title: "The computer the editor runs on, and the processor the program was built for" }, a.system) : null,
+      s.works_with && s.works_with.length ? el("p", { class: "weak", title: "The cameras and firmware the editor has a definition for: built in, or added in Settings > Camera support & web page" }, `Works with: ${s.works_with.join(", ")}`) : null,
+      a.helper ? el("p", { class: "weak", title: "The program that reads and writes a camera over USB or the network; without it the editor opens files only" }, a.helper) : null,
+      el("div", { class: "buttons" },
+        a.details ? el("button", { title: `Copies these lines, to paste into a message about a problem:\n${a.details}`,
+          onclick: async () => toast(await copyText(a.details) ? "About's details copied, to paste into a message about a problem"
+            : "This browser did not let the page copy: select the lines above and copy them") }, "Copy details") : null,
+        el("button", { title: "What changed, release by release", onclick: () => openWindow("changelog") }, "Changes"))),
+    // in a new tab, and the project's pages are not told which page sent the reader there
+    setCard("The project's pages",
+      el("div", { class: "buttons about-links" }, ...(a.links || []).map((l) =>
+        el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", title: `${l.title}\n${l.url}` }, l.text)))),
+    setCard("Licence",
+      a.licence ? el("p", { class: "weak" }, a.licence) : null,
+      el("p", { class: "weak" }, s.not_sony),
+      el("div", { class: "buttons" },
+        deskButton("Third-party licences", "In the desktop app: Settings > About opens the licences page on the editor's computer"))),
+  ];
+}
+
+/** Put a text on the clipboard of the device the page is on: with the Clipboard API where the browser offers it (on a
+ *  secure page only: localhost or https), else with the older copy command, which also works on the page's plain
+ *  http address on the network. False when neither did; the text box it copies from is always taken away again, and
+ *  the focus goes back where it was. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) { /* no Clipboard API on an http address: the copy command below */ }
+  const back = document.activeElement;
+  const t = el("textarea", { readonly: true, "aria-hidden": "true", tabindex: "-1", style: { position: "fixed", top: "0", left: "0", opacity: "0" } });
+  t.value = text;
+  try {
+    document.body.append(t);
+    t.select();
+    t.setSelectionRange(0, text.length);   // iOS selects nothing with select() alone
+    return document.execCommand("copy") === true;
+  } catch (e) {
+    return false;
+  } finally {
+    t.remove();
+    if (back && back.focus) back.focus();
+  }
+}
+
+/** Ask the editor for the changelog built into it, for Changes, each time the window opens: a request that failed
+ *  leaves nothing kept, so opening Changes again asks again. */
+async function loadChangelog() {
+  xp.changelog = null;
+  xp.changelogFailed = false;
+  try {
+    xp.changelog = (await api("changelog")).blocks || [];
+  } catch (e) {
+    xp.changelogFailed = true;
+    failed(e);
+  }
+  drawWindows();
+}
+
+/** Changes, as the window's: the changelog built into this editor, release by release (kind 2 a release, 3 a part,
+ *  1 a point, 0 a paragraph; `changelog_blocks`). */
+function drawChangelog() {
+  const b = xp.changelog;
+  if (drawnFor("changelog", JSON.stringify([b, xp.changelogFailed, state.version]))) return;
+  const block = ([kind, text]) => kind === 2 ? el("h1", { style: { "margin-top": "10px" } }, text)
+    : kind === 3 ? el("div", { class: "strong", style: { "margin-top": "6px" } }, text)
+    : kind === 1 ? el("div", { class: "set-row", style: { "align-items": "flex-start" } }, el("span", {}, "•"), el("span", {}, text))
+    : el("p", {}, text);
+  fillWindow("changelog", "Changes",
+    el("p", { class: "weak" }, `Camset Editor ${state.version || ""}`),
+    b ? el("div", {}, ...b.map(block))
+      : xp.changelogFailed ? el("p", { class: "warn" }, "The editor could not be asked for what changed. Close Changes and open it again to try again.")
+      : el("p", { class: "weak" }, "Asking the editor…"));
+}
+

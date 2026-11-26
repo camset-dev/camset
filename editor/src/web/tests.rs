@@ -2,6 +2,10 @@ use super::*;
 use super::server::*;
 use camset_editor::schema::{UNMAPPED_PAGE_WORDS, UNMAPPED_WORDS};
 
+fn page_script() -> String {
+    SCRIPTS.iter().map(|(_, s)| *s).collect::<Vec<_>>().join("\n")
+}
+
 /// What the page asks the editor (`api` in app.js), answered as a request from the page is,
 /// whatever the answer's status: for a request that should be refused.
 pub(crate) fn answer(app: &mut App, name: &str, body: Value) -> WebReply {
@@ -306,7 +310,7 @@ fn the_page_changes_a_value_of_file_a_in_compare() {
     ask(&mut app, "revert", json!({ "target": 0, "key": s.key }));
     assert!(linked.iter().all(|l| { let d = app.doc.as_ref().unwrap(); d.value(0, l.slot()) == d.original_value(0, l.slot()) }));
     // the script: a cell of A or B that can change opens the picker, and its change carries the cell's column
-    assert!(SCRIPT.contains("c.editable ? \" take\"") && SCRIPT.contains("api(\"compare_cell\"") && SCRIPT.contains("col: r.col"));
+    assert!(page_script().contains("c.editable ? \" take\"") && page_script().contains("api(\"compare_cell\"") && page_script().contains("col: r.col"));
 }
 
 /// A number a setting has no name for says why wherever the page shows it (a compare cell, a row of a tab, the
@@ -931,9 +935,9 @@ fn unmapped_says_what_it_means_on_every_page_that_lists_one() {
     assert_eq!(ask(&mut app, "unmapped", json!({ "target": 0 }))["about"], json!(UNMAPPED_PAGE_WORDS));
     assert_eq!(ask(&mut app, "records", json!({ "target": 0 }))["unmapped_words"], json!(UNMAPPED_WORDS));
     assert_eq!(ask(&mut app, "compare_records", json!({ "cols": [["a", 0]], "only_diff": false }))["unmapped_words"], json!(UNMAPPED_WORDS));
-    assert!(SCRIPT.contains(r#"el("span", { class: "um-warn" }, j.about)"#));
-    assert_eq!(SCRIPT.matches("title: j.unmapped_words }, \"— unmapped —\"").count(), 2, "the record map and Compare's");
-    assert!(!SCRIPT.contains("Raw values have unknown meaning"), "the page's old words, gone with the window's");
+    assert!(page_script().contains(r#"el("span", { class: "um-warn" }, j.about)"#));
+    assert_eq!(page_script().matches("title: j.unmapped_words }, \"— unmapped —\"").count(), 2, "the record map and Compare's");
+    assert!(!page_script().contains("Raw values have unknown meaning"), "the page's old words, gone with the window's");
 }
 
 /// The record map: every record in file order from the first after the header (0x3c, then the set's count),
@@ -1190,9 +1194,9 @@ fn shown_as_and_disputed_in_the_row() {
     for k in ["names", "stored_proof", "evidence", "blocked"] {
         assert!(c.get(k).is_none(), "{k}");
     }
-    assert!(SCRIPT.contains("r.disputed && expert"));
+    assert!(page_script().contains("r.disputed && expert"));
     for gone in ["r.names", "r.stored_proof", "r.evidence", "r.blocked"] {
-        assert!(!SCRIPT.contains(gone), "the page still reads {gone}");
+        assert!(!page_script().contains(gone), "the page still reads {gone}");
     }
 }
 
@@ -1726,7 +1730,7 @@ fn mymenu_places_take_any_item_from_the_page() {
     let slot_tab = app.schema.settings.iter().find(|s| s.area == "global" && s.id == mm.records[0]).unwrap().tab.clone();
     assert!(s["tab_info"].as_array().unwrap().iter().all(|t| t["edited"] == 0), "{slot_tab} counts no place");
     // the page's picker asks for it so, and draws the places the editor gives the picker
-    assert!(SCRIPT.contains(r#"do: "set", to: code"#) && SCRIPT.contains("x.pick ?") && SCRIPT.contains("j.items.filter"));
+    assert!(page_script().contains(r#"do: "set", to: code"#) && page_script().contains("x.pick ?") && page_script().contains("j.items.filter"));
 }
 
 /// The entry for the settings the camera's menus do not hold, on the page as in the window: listed after the tabs
@@ -1765,7 +1769,7 @@ fn off_menu_entry_on_the_page() {
     assert!(tab_rows(&mut app, &one.tab).iter().any(|r| r["key"] == one.key.as_str()));
     assert_eq!(app.entry_of(&one), one.tab);
     // the page's links go by `open_tab`, and the entry's hover is drawn
-    assert!(SCRIPT.contains("menuPlace(s.open_tab || s.tab)") && SCRIPT.contains("t.title || undefined"));
+    assert!(page_script().contains("menuPlace(s.open_tab || s.tab)") && page_script().contains("t.title || undefined"));
 }
 
 /// Unified camera-style drill-down for family options (Picture Profiles & Creative Looks): resting Color/Tone
@@ -1820,7 +1824,7 @@ fn an_option_opens_its_page_on_the_page() {
         let unplaced_place = app.web_place(&unplaced, 0, Some("Still"));
         assert_eq!(unplaced_place["open_sub"]["kind"], json!("table"));
     }
-    assert!(SCRIPT.contains("function pageLinks(r)") && SCRIPT.contains("function drawSubOption(j)") && SCRIPT.contains("function drawSubTable(j)"));
+    assert!(page_script().contains("function pageLinks(r)") && page_script().contains("function drawSubOption(j)") && page_script().contains("function drawSubTable(j)"));
 }
 
 /// Picture Profiles and Creative Looks as tables: standalone `family: true` sidebar groups appear in Flat list
@@ -2044,12 +2048,12 @@ fn values_the_menus_never_offer_are_left_out_and_said() {
     assert_eq!(o[2], Value::Null, "neither established nor not: the menus never offer it");
     assert!(o[3].as_str().unwrap().contains("The camera's menus never offer this value: Not on its list."), "{o}");
     assert!(!o[3].as_str().unwrap().contains(UNPROVED_HOVER), "its hover gives the menus' reason, not the gate's: {o}");
-    assert!(SCRIPT.contains("optionWords(r, v, label, seen === false && v !== r.value, help)")
-        && SCRIPT.contains("seen === false && v !== e.value ? `${label} (not checked)` : label"),
+    assert!(page_script().contains("optionWords(r, v, label, seen === false && v !== r.value, help)")
+        && page_script().contains("seen === false && v !== e.value ? `${label} (not checked)` : label"),
         "the page marks only a value not checked on the camera that is not the value held now, so a null (never offered) gets no mark");
     app.prefs.expert = true;
     assert_eq!(row(&mut app)["not_offered"][0]["title"], json!("In Some Menu"), "what showed it is the mapping's evidence, in no definition");
-    assert!(SCRIPT.contains("r.not_offered || []") && SCRIPT.contains("j.row.not_offered || []"), "the page shows them in the detail and in Compare's choice");
+    assert!(page_script().contains("r.not_offered || []") && page_script().contains("j.row.not_offered || []"), "the page shows them in the detail and in Compare's choice");
 }
 
 /// The page's gate outside Expert mode is the window's (`Setting::established`, read from the proofs): on every list
@@ -2095,7 +2099,7 @@ fn the_page_offers_what_a_proof_established_as_the_window_does() {
         }
     }
     assert!(held_back > 0 && unproved_rows > 0, "the sample has both kinds ({held_back} held back)");
-    assert!(SCRIPT.contains("out.push(el(\"div\", { class: \"weak\" }, r.hidden_words))") && SCRIPT.contains("j.row.hidden_words"),
+    assert!(page_script().contains("out.push(el(\"div\", { class: \"weak\" }, r.hidden_words))") && page_script().contains("j.row.hidden_words"),
         "the page draws the window's line under the setting and in Compare's in-place choice");
 }
 
@@ -2201,11 +2205,11 @@ fn the_page_has_the_windows_words() {
     assert_eq!(st["about"]["details"], app.about_details().as_str());
     assert_eq!(st["about"]["licence"], licence_words().as_str());
     assert_eq!(st["about"]["links"][2]["url"], ISSUES_URL);
-    assert!(SCRIPT.contains("const a = s.about || {};") && SCRIPT.contains("(a.links || []).map") && SCRIPT.contains("copyText(a.details)"));
-    assert!(SCRIPT.contains("rel: \"noopener noreferrer\""), "the project's pages open in a new tab, told nothing of the page");
+    assert!(page_script().contains("const a = s.about || {};") && page_script().contains("(a.links || []).map") && page_script().contains("copyText(a.details)"));
+    assert!(page_script().contains("rel: \"noopener noreferrer\""), "the project's pages open in a new tab, told nothing of the page");
     // the tabs the page draws, in the window's order, About the last; the page's SETTINGS_ABOUT is its place (read
     // with LF line ends, as git checks the script out with CRLF on Windows)
-    let script = SCRIPT.replace("\r\n", "\n");
+    let script = page_script().replace("\r\n", "\n");
     let tabs: Vec<(String, String)> = serde_json::from_value(st["settings_tabs"].clone()).unwrap();
     assert_eq!(tabs, SettingsTab::ALL.iter().map(|t| (t.label().to_string(), t.subtitle().to_string())).collect::<Vec<_>>());
     let about = SettingsTab::ALL.iter().position(|t| *t == SettingsTab::About).unwrap();

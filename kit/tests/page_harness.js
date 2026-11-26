@@ -258,11 +258,15 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 vm.createContext(sandbox);
 
-const [app, test] = process.argv.slice(2);
-// the tag of each element of index.html (beside the script), by id
-const pageFile = require("path").join(require("path").dirname(app), "index.html");
-for (const m of (fs.existsSync(pageFile) ? fs.readFileSync(pageFile, "utf8") : "").matchAll(/<([a-zA-Z][\w-]*)\b[^>]*?\sid="([^"]+)"/g)) pageTags.set(m[2], m[1]);
-vm.runInContext(fs.readFileSync(app, "utf8"), sandbox, { filename: app });
+const args = process.argv.slice(2);
+const test = args.pop();
+const apps = args;
+const path = require("path");
+// the tag of each element of index.html (beside the script, or its parent), by id
+const firstDir = path.dirname(apps[0]);
+const pageFile = [path.join(firstDir, "index.html"), path.join(path.dirname(firstDir), "index.html")].find((p) => fs.existsSync(p));
+for (const m of (pageFile ? fs.readFileSync(pageFile, "utf8") : "").matchAll(/<([a-zA-Z][\w-]*)\b[^>]*?\sid="([^"]+)"/g)) pageTags.set(m[2], m[1]);
+for (const app of apps) vm.runInContext(fs.readFileSync(app, "utf8"), sandbox, { filename: app });
 const done = vm.runInContext(fs.readFileSync(test, "utf8"), sandbox, { filename: test });
 // a test that awaits returns its promise; the process ends when it settles, whatever timers the page left
 Promise.resolve(done).then(() => process.exit(0), (e) => { console.error(e && e.stack || e); process.exit(1); });

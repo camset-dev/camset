@@ -1,0 +1,490 @@
+// --- the toolbar: what does not fit folds into More ---
+
+// the top bar keeps one row: the buttons that do not fit fold into More, the lowest data-fold first (the text size,
+// Recent, Export CSV, Backups, History, Download, Settings, Redo, Open, the camera, then Edit/Compare), so on a phone
+// Undo, Read, Write and More stay; the row wraps only when even those do not fit
+const bar1 = $("bar1");
+function fitBar() {
+  const items = [...bar1.querySelectorAll("[data-fold]")];
+  const before = items.filter((x) => x.classList.contains("folded")).map((x) => x.id).join();
+  bar1.classList.remove("fold", "wrap");
+  for (const x of items) x.classList.remove("folded");
+  const over = () => bar1.scrollWidth > bar1.clientWidth + 1;
+  loneSeparators();
+  if (over()) {
+    bar1.classList.add("fold");
+    const can = items.filter((x) => !x.hidden && getComputedStyle(x).display !== "none").sort((a, b) => a.dataset.fold - b.dataset.fold);
+    for (const x of can) {
+      x.classList.add("folded");
+      loneSeparators();
+      if (!over()) break;
+    }
+    if (!can.length) bar1.classList.remove("fold");
+    if (over()) bar1.classList.add("wrap");
+  }
+  const after = items.filter((x) => x.classList.contains("folded")).map((x) => x.id).join();
+  if (!$("moremenu").hidden && after !== before) openMore(false);
+}
+
+/** The bar fitted once the page has settled: a resize, or a button shown, hidden or relabelled. */
+let fitQueued = false;
+function queueFit() {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => { fitQueued = false; fitBar(); });
+}
+
+/** A separator with nothing shown on one side of it is not drawn. */
+function loneSeparators() {
+  for (const row of [bar1, bar1.querySelector(".right")]) {
+    let last = null;
+    for (const x of row.children) {
+      if (x.classList.contains("vsep")) {
+        x.classList.remove("lone");
+        if (!last || last.classList.contains("vsep")) x.classList.add("lone");
+        else last = x;
+      } else if (!x.hidden && !x.classList.contains("folded") && getComputedStyle(x).display !== "none") last = x;
+    }
+    if (last && last.classList.contains("vsep")) last.classList.add("lone");
+  }
+}
+
+/** What More offers: each button folded out of the bar, in the bar's order, as it stands (greyed out where the button
+ *  is: one greyed out with a reason, `greyOut`, stays reachable and says it when chosen); Recent as its files, the
+ *  text size as its two steps, Edit/Compare as the mode not shown. */
+function moreItems() {
+  const out = [];
+  const off = (b) => b.classList.contains("off");
+  for (const x of bar1.querySelectorAll(".folded")) {
+    if (x.hidden) continue;
+    if (x.id === "mode") {
+      const to = view.mode === "compare" ? $("b-edit") : $("b-compare");
+      out.push([to.textContent, to.title, () => to.click()]);
+    } else if (x.id === "b-recent-box") {
+      (state.recent || []).forEach((r, i) => out.push([`Recent: ${r.name}`, "Open a file opened before", () => openRecent(i)]));
+    } else if (x.id === "font-scale") {
+      out.push(["A− Smaller text", $("b-font-dec").title, () => $("b-font-dec").click(), $("b-font-dec").disabled, off($("b-font-dec"))],
+        ["A+ Larger text", $("b-font-inc").title, () => $("b-font-inc").click(), $("b-font-inc").disabled, off($("b-font-inc"))]);
+    } else if (x.tagName === "BUTTON") {
+      out.push([x.textContent.trim(), x.title, () => x.click(), x.disabled, off(x)]);
+    }
+  }
+  return out;
+}
+
+/** More's menu under its button, open until a choice, a tap elsewhere or Escape; the page's polls leave it open. */
+function openMore(focus = true) {
+  const box = $("moremenu"), btn = $("b-more");
+  const items = moreItems();
+  if (!items.length) { closeMore(false); return; }
+  const at = box.contains(document.activeElement) ? [...box.children].indexOf(document.activeElement) : -1;
+  box.replaceChildren(...items.map(([label, title, run, disabled, off]) =>
+    el("button", { role: "menuitem", title, disabled, class: off ? "off" : null, "aria-disabled": off ? "true" : null, onclick: () => { closeMore(true); run(); } }, plain(label))));
+  box.hidden = false;
+  btn.setAttribute("aria-expanded", "true");
+  const r = btn.getBoundingClientRect();
+  placeAt(box, r.left, r.bottom + 2);
+  const enabled = [...box.querySelectorAll("button:not(:disabled)")];
+  if (at >= 0 && box.children[at]) box.children[at].focus();
+  else if (focus && enabled.length) enabled[0].focus();
+}
+
+/** The pop-ups open placed again inside the window once its size changes (a phone turned): More, My Menu and the
+ *  compare's picker. (A compare cell's menu closes instead.) */
+function placePopups() {
+  if (!$("moremenu").hidden) openMore(false);
+  if (!$("mymenu").hidden && myMenuAt) placeAt($("mymenu"), myMenuAt.x, myMenuAt.y);
+  if (cmp.pick) placeAt(cmp.pick.box, cmp.pick.x, cmp.pick.y);
+}
+
+/** More's menu closed; `focusBack`: the focus goes back to its button. */
+function closeMore(focusBack) {
+  const box = $("moremenu");
+  if (box.hidden) return;
+  box.hidden = true;
+  box.replaceChildren();
+  $("b-more").setAttribute("aria-expanded", "false");
+  if (focusBack) $("b-more").focus();
+}
+
+// --- the keyboard ---
+
+/** Whether the page is in use: shown (not the login), the editor in reach, and no question, Write window or Camera
+ *  link report over it. */
+function pageInUse() {
+  return !!state && !$("app").hidden && !$("app").inert && !away.since;
+}
+
+/** Collapse all and Expand all, as the window's: Cmd+Shift+↑ / ↓ on a Mac, Ctrl+Shift+↑ / ↓ elsewhere, in words and as
+ *  `aria-keyshortcuts`. */
+let onMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+const FOLD_KEYS = onMac ? ["⌘⇧↑", "⌘⇧↓"] : ["Ctrl+Shift+↑", "Ctrl+Shift+↓"];
+const FOLD_ARIA = onMac ? ["Meta+Shift+ArrowUp", "Meta+Shift+ArrowDown"] : ["Control+Shift+ArrowUp", "Control+Shift+ArrowDown"];
+
+/** A right-click menu, the My Menu pop-up or Compare's value picker open: the fold keys are left to it, as the
+ *  window leaves them to its own. */
+function popupOpen() {
+  const mm = $("mymenu");
+  return !!cmpMenuBox || !!cmp.pick || (!mm.hidden && mm.childElementCount > 0);
+}
+
+/** Collapse all and Expand all over what folds in the view in front (`foldAll`), each saying what it does (`fold`,
+ *  `open`) and its keys, in words and as `aria-keyshortcuts`. */
+function foldButtons(fold, open) {
+  return el("span", { class: "fold-all" },
+    el("button", { class: "small", title: `${fold} (${FOLD_KEYS[0]})`, "aria-keyshortcuts": FOLD_ARIA[0], onclick: () => foldAll(true) }, "Collapse all"),
+    el("button", { class: "small", title: `${open} (${FOLD_KEYS[1]})`, "aria-keyshortcuts": FOLD_ARIA[1], onclick: () => foldAll(false) }, "Expand all"));
+}
+
+/** `foldButtons` over groups of settings: every group `where` says ("of this tab", "of the results", "below"). */
+function groupFolds(where) {
+  return foldButtons(`Fold every group ${where} and every row of the camera's menu that holds others`, `Open every group ${where} and every row of the camera's menu`);
+}
+
+/** Collapse all (`collapse`) or expand all, by the buttons or the keys, as the window's (`fold_all`): in Compare its
+ *  tabs and groups (`cmp.folded`, as its Collapse all and Expand all have always done); in Edit every group of the view
+ *  in front, whichever it is (a tab, the search results, My Menu's tab: `openGroups`), and the camera's rows that hold
+ *  others in them (`xp.rowFolds`), and the exposure page's "What decides" sections (`exOpen`); the window draws the
+ *  search results and My Menu as lists, with nothing to fold. The
+ *  page keeps them as it keeps any fold, while it is open. A control with the keyboard in a group a fold closes gives
+ *  it to that group's head. False where nothing folds, so the browser keeps the keys there. */
+function foldAll(collapse) {
+  if (view.mode === "compare") {
+    if (cmp.records || !cmp.last || !cmp.last.rows) return false;
+    // the row with the keyboard: if the fold takes it out of sight, its tab's heading takes the keyboard
+    const a = document.activeElement;
+    const holder = a && a.closest && $("content").contains(a) ? a.closest("tr[data-key]") : null;
+    const held = holder && cmp.last.rows.find((r) => r.key === holder.dataset.key);
+    if (collapse) for (const r of cmp.last.rows) for (const k of foldKeys(r)) cmp.folded.add(k);
+    else cmp.folded.clear();
+    redrawCompare();
+    if (held && !$("content").contains(document.activeElement)) {
+      const head = [...$("content").querySelectorAll(".cmp-fold")].find((h) => h.dataset.fold === foldKeys(held)[0]);
+      if (head) head.focus({ preventScroll: true });
+    }
+    return true;
+  }
+  // the Memories page: every group folded or open; a row with the keyboard that a fold hides gives it to its heading
+  if (pageName() === "memories") {
+    const heads = $("content").querySelectorAll("tr.mem-head");
+    if (!heads.length) return false;
+    const a = document.activeElement;
+    const row = a && a.closest ? a.closest("tr") : null;
+    for (const h of heads) {
+      if (collapse) memView.closed.add(h.dataset.fold); else memView.closed.delete(h.dataset.fold);
+      h._show();
+    }
+    if (row && row.hidden) {
+      let p = row.previousElementSibling;
+      while (p && !p.classList.contains("mem-head")) p = p.previousElementSibling;
+      if (p) p.querySelector(".mem-fold").focus({ preventScroll: true });
+    }
+    return true;
+  }
+  // the record map: every record's bytes folded, or those of the records listed shown (the editor sends them)
+  if (pageName() === "records") {
+    const big = (xp.rm.rows || []).filter((r) => r.big);
+    if (!big.length) return false;
+    if (collapse) xp.rm.open.clear(); else for (const r of big) xp.rm.open.add(r.id);
+    redraw();
+    return true;
+  }
+  const groups = [...$("content").querySelectorAll("details.grp")].filter((d) => d._where !== undefined);
+  const sections = [...$("content").querySelectorAll("details.ex")].filter((d) => d._side !== undefined);
+  if (!groups.length && !sections.length) {
+    const subHeads = [...$("content").querySelectorAll(".rowhead[data-fold]")];
+    if (!subHeads.length) return false;
+    for (const h of subHeads) {
+      const k = h.dataset.fold;
+      if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+      if (h._show) h._show();
+    }
+    foldRows($("content").querySelector(".grid"));
+    return true;
+  }
+  for (const d of sections) {
+    if (collapse) exOpen.delete(d._side); else exOpen.add(d._side);
+    d.open = !collapse;
+  }
+  for (const d of groups) {
+    if (!openGroups.has(d._where)) openGroups.set(d._where, new Set());
+    const open = openGroups.get(d._where);
+    if (collapse) open.delete(d.dataset.group); else open.add(d.dataset.group);
+    d.open = !collapse;
+    // every heading and screen also-kept sub-folder of its layout, its rows made or not yet (a group's rows are made when it is first opened)
+    let alsoChanged = false;
+    for (const l of (d._group && d._group.layout) || []) {
+      if ("head" in l) {
+        const k = rowFoldKey(d._where, d._group.name, l);
+        if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+      } else if ("screen" in l && (l.also || []).length) {
+        const alsoId = JSON.stringify([d._where, d._group.name, l.screen, "also"]);
+        const had = xp.screenAlso.has(alsoId);
+        if (collapse) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+        if (had !== xp.screenAlso.has(alsoId)) alsoChanged = true;
+      }
+    }
+    if (alsoChanged && d._body && d._body.childElementCount) {
+      d._body.replaceChildren(...groupRows(d._group, d._where));
+    }
+  }
+  for (const h of $("content").querySelectorAll(".rowhead[data-fold]")) if (h._show) h._show();
+  for (const d of groups) if (d._body) foldRows(d._body);
+  // Collapse all closes the rows' own details too, those of every row the groups hold, drawn or not; Expand all opens
+  // none: a row's details are one setting's own (its help, its proof), as the window shows one setting's at a time
+  if (collapse) {
+    for (const d of groups) for (const r of (d._group && d._group.rows) || []) xp.detail.delete(r.key);
+    for (const row of $("content").querySelectorAll(".row")) if (row._show && row.dataset.key) row._show(xp.detail.has(row.dataset.key));
+  }
+  // the keyboard where it can still be seen: a group closed over it gives it to that group's head
+  const a = document.activeElement;
+  const shut = a && a.closest && a.closest("details.grp");
+  if (shut && !shut.open && !shut.firstChild.contains(a)) shut.firstChild.focus();
+  return true;
+}
+
+/** A text field with the caret in it (`a`, the focused element): a box to type in, not a tick box, a radio button or a
+ *  slider, which leave the shortcuts to the page as any other control does. */
+function textBox(a) {
+  if (!a) return false;
+  if (a.tagName === "TEXTAREA" || a.isContentEditable) return true;
+  const type = (a.getAttribute && a.getAttribute("type")) || a.type || "text";
+  return a.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit", "reset", "color", "file"].includes(type.toLowerCase());
+}
+
+/** The shortcuts, unless a text field has the keyboard: the text size (Cmd/Ctrl +, − and 0), and Undo and Redo
+ *  (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y) only while the page is in use, so a key on the login sends no request
+ *  (one without the code counts as a wrong code) and none undoes an edit behind the window that is about it. Until
+ *  the editor has answered an Undo or Redo, whatever the answer, the page is drawn again under a list of the settings
+ *  that has the keyboard, so the list shows the value put back (`undoKeys`). True when the key was taken. */
+function shortcut(e) {
+  const a = document.activeElement;
+  if (textBox(a)) return false;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  // Collapse all / Expand all (`foldAll`), as the window takes them: Cmd+Shift on a Mac, Ctrl+Shift elsewhere, never
+  // with Alt (refused above); a list with the keyboard keeps its arrows, an open menu or the picker the keys
+  if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    if (onMac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return false;
+    if ((a && a.tagName === "SELECT") || popupOpen()) return false;
+    if (!foldAll(e.key === "ArrowUp")) return false;
+  } else if (k === "=" || k === "+") setFontScale(getFontScale() + 0.1);
+  else if (k === "-" || k === "_") setFontScale(getFontScale() - 0.1);
+  else if (k === "0") setFontScale(1.0);
+  else if ((k === "z" || (k === "y" && !e.shiftKey)) && pageInUse()) {
+    // `act` is async: a failure inside it ends its promise too, so the count always comes down again
+    undoKeys += 1;
+    act(k === "z" && !e.shiftKey ? "undo" : "redo").finally(() => { undoKeys -= 1; });
+  } else return false;
+  e.preventDefault();
+  return true;
+}
+
+/** Tab stays within the window on top while the focus is in it (in a modal one, always). */
+function keepTabInWindow(e) {
+  const top = dialogs[dialogs.length - 1];
+  if (!top || !(top.modal || top.box.contains(document.activeElement))) return;
+  const all = [...top.box.querySelectorAll(FOCUSABLE)].filter((x) => x.getClientRects().length);
+  if (!all.length) return;
+  const i = all.indexOf(document.activeElement);
+  if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
+  else if (!e.shiftKey && (i === all.length - 1 || i < 0)) { e.preventDefault(); all[0].focus(); }
+}
+
+// --- the controls of the frame, wired once ---
+
+/** A file input: the file chosen handed to `use`, and the input emptied, so the same file can be chosen again. */
+function onFile(id, use) {
+  $(id).addEventListener("change", () => {
+    const f = $(id).files[0];
+    $(id).value = "";
+    if (f) use(f);
+  });
+}
+
+$("login-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  code = $("code").value.trim();
+  if (code) {
+    session.forget();
+    connect();
+  }
+});
+
+// the toolbar
+$("b-edit").addEventListener("click", () => cmpSetMode("edit"));
+$("b-compare").addEventListener("click", () => cmpSetMode("compare"));
+$("b-open").addEventListener("click", () => $("f-open").click());
+$("b-cmp-menu").addEventListener("click", () => openCmpTriggerMenu($("b-cmp-menu"), cmpTopMenuItems()));
+$("b-menu-base").addEventListener("click", () => openCmpTriggerMenu($("b-menu-base"), cmpBaseMenuItems()));
+$("b-menu-a").addEventListener("click", () => openCmpTriggerMenu($("b-menu-a"), cmpSlotMenuItems("a")));
+$("b-menu-b").addEventListener("click", () => openCmpTriggerMenu($("b-menu-b"), cmpSlotMenuItems("b")));
+onFile("f-open", (f) => replaceAct("open", {}, f, "Open a settings file", opening(f.name), "Open anyway"));
+$("b-download").addEventListener("click", () => { if (!saysWhy($("b-download"))) downloadFile(); });
+$("b-recent").addEventListener("change", () => {
+  const sel = $("b-recent");
+  const i = sel.value === "" ? -1 : Number(sel.value);
+  sel.value = "";
+  if (i >= 0) openRecent(i);
+});
+$("b-csv").addEventListener("click", () => downloadAnswer("csv", { target: view.target, q: view.q, only: view.only }, "settings.csv"));
+$("b-backups").addEventListener("click", () => toggleWindow("backups"));
+// a button greyed out says why when pressed (`greyOut`), Write's among them
+$("b-undo").addEventListener("click", () => { if (!saysWhy($("b-undo"))) act("undo"); });
+$("b-redo").addEventListener("click", () => { if (!saysWhy($("b-redo"))) act("redo"); });
+$("b-history").addEventListener("click", () => { if (!saysWhy($("b-history"))) toggleWindow("history"); });
+$("b-camera").addEventListener("click", () => openWindow("connect"));
+$("b-read").addEventListener("click", () => { if (!saysWhy($("b-read"))) replaceAct("read", {}, null, "Read from camera", reading, "Read anyway"); });
+$("b-send").addEventListener("click", () => { if (!saysWhy($("b-send"))) openSend(); });
+$("b-more").addEventListener("click", () => { if ($("moremenu").hidden) openMore(true); else closeMore(true); });
+menuKeys($("moremenu"), closeMore);
+$("b-settings").addEventListener("click", () => toggleWindow("settings"));
+$("b-font-dec").addEventListener("click", () => { if (!saysWhy($("b-font-dec"))) setFontScale(getFontScale() - 0.1); });
+$("b-font-inc").addEventListener("click", () => { if (!saysWhy($("b-font-inc"))) setFontScale(getFontScale() + 0.1); });
+new ResizeObserver(queueFit).observe($("top"));
+new MutationObserver(queueFit).observe(bar1, { subtree: true, attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true });
+
+// the Editing row
+$("search").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  $("b-clear").hidden = !$("search").value;
+  searchTimer = setTimeout(() => {
+    view.q = $("search").value.trim();
+    hits = null;
+    drawSide();
+    maybeDraw();
+  }, 300);
+});
+// clearing the search box shows every row again; on the Memories page it also drops the words the page was opened
+// with, so the page is drawn anew
+$("b-clear").addEventListener("click", () => {
+  if (view.page === "memories" && memView.q) {
+    memView.q = "";
+    drawn = null;
+  }
+  clearSearch();
+  drawSide();
+  maybeDraw();
+});
+$("only").addEventListener("change", () => {
+  view.only = $("only").checked;
+  drawSide();
+  maybeDraw();
+});
+
+// the Compare bar
+onFile("f-open-a", (f) => replaceAct("open", {}, f, "Open a settings file", opening(`${f.name} as file A`), "Open anyway"));
+onFile("f-open-b", (f) => replaceActFor("b", "open_b", {}, f, "Open file B", opening(`${f.name} as file B`), "Open anyway"));
+onFile("f-open-base", (f) => act("open_base", {}, f));
+$("b-swap").addEventListener("click", () => { if (!saysWhy($("b-swap"))) act("swap_ab"); });
+$("b-csv-cmp").addEventListener("click", () => {
+  if (saysWhy($("b-csv-cmp"))) return;
+  const csv = cmpCsvPayload();
+  downloadAnswer("csv", csv.body, csv.name);
+});
+$("cmp-q").addEventListener("input", () => {
+  clearTimeout(cmpSearchTimer);
+  cmpSearchTimer = setTimeout(() => { cmp.q = $("cmp-q").value.trim(); maybeDraw(); }, 300);
+});
+$("cmp-only").addEventListener("change", () => { cmp.only = $("cmp-only").checked; cmp.kept = null; maybeDraw(); });
+$("cmp-raw").addEventListener("change", () => { cmp.raw = $("cmp-raw").checked; maybeDraw(); });
+$("cmp-records").addEventListener("change", () => { cmp.records = $("cmp-records").checked; render(); });
+$("cmp-map").addEventListener("pointerdown", (e) => { e.preventDefault(); $("cmp-map").setPointerCapture(e.pointerId); cmpMapAt(e); });
+$("cmp-map").addEventListener("pointermove", (e) => { if ($("cmp-map").hasPointerCapture(e.pointerId)) cmpMapAt(e); });
+
+// the editor-closed notice, the Menu strip (a phone) and the status bar, which a phone cuts to one line: a tap shows
+// all of it, the open file's name first
+$("b-retry").addEventListener("click", () => {
+  $("offline-why").textContent = "Trying again…";
+  refresh();
+});
+$("side").addEventListener("scroll", stripEdges, { passive: true });
+$("statusbar").addEventListener("click", () => {
+  if (matchMedia("(max-width: 699px)").matches) $("statusbar").classList.toggle("open");
+});
+// the status bar's version opens Settings on its About tab, and leaves the status bar as it was
+$("foot-version").addEventListener("click", (e) => {
+  e.stopPropagation();
+  openSettings(SETTINGS_ABOUT);
+});
+
+// how the focus is reached (`focusOrigin`): the last key or tap before it moved. A tap or a click elsewhere also ends
+// keyboard use (Safari focuses no clicked button, so the focus would stay on a list reached with the keys), and a key
+// that moves within a control (an arrow on a list clicked open) starts it; Enter and the text keys do not, so a phone's
+// Go still lets go of a number box tapped into
+const NAVIGATION_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+document.addEventListener("keydown", (e) => {
+  focusOrigin.last = "key";
+  if (NAVIGATION_KEYS.has(e.key)) focusOrigin.keys = true;
+}, true);
+document.addEventListener("pointerdown", () => {
+  focusOrigin.last = "pointer";
+  focusOrigin.keys = false;
+}, true);
+document.addEventListener("focusin", () => { focusOrigin.keys = focusOrigin.last === "key"; }, true);
+
+// the keyboard: Compare's keys first; Escape closes the My Menu pop-up, else the window on top; Tab stays in the
+// window on top; then the shortcuts
+document.addEventListener("keydown", (e) => {
+  if (cmpKey(e) || e.defaultPrevented) return;
+  if (e.key === "Escape") {
+    const top = dialogs[dialogs.length - 1];
+    if (!$("mymenu").hidden) hideMyMenu(true);
+    else if (top && top.close) {
+      e.preventDefault();
+      top.close();
+    } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
+      e.preventDefault();
+      exitSubView(view.sub.owner_key || null);
+    }
+  } else if (e.key === "Tab") keepTabInWindow(e);
+  else shortcut(e);
+});
+
+// a tap or a click elsewhere closes the menus and the picker floating over the page
+document.addEventListener("pointerdown", (e) => {
+  const t = e.target;
+  // (not a press on the column header the menu was opened from, which closes it itself)
+  if (cmpMenuBox && !cmpMenuBox.contains(t) && !(cmpMenuFrom && cmpMenuFrom.classList && (cmpMenuFrom.classList.contains("cmp-head") || cmpMenuFrom.classList.contains("cmp-slot-btn")) && cmpMenuFrom.contains(t))) cmpHideMenu();
+  // the compare's picker too, unless the click is on its own cell (which closes it itself) or in a menu opened from it
+  if (cmp.pick && !cmp.pick.box.contains(t) && !t.closest("td.cmp-v.take") && !(cmpMenuBox && cmpMenuBox.contains(t))) cmpPickClose();
+  if (!$("mymenu").contains(t)) hideMyMenu(false);
+  if (!$("moremenu").contains(t) && !$("b-more").contains(t)) closeMore(false);
+}, true);
+// a compare cell's menu closes when the page scrolls under it (not when the menu itself scrolls) or the window is
+// resized; the change map, the toolbar and the Menu strip follow the window's size
+document.addEventListener("scroll", (e) => {
+  if (!(cmpMenuBox && cmpMenuBox.contains(e.target))) cmpHideMenu();
+  cmpPlaceMap();
+}, true);
+window.addEventListener("resize", () => {
+  cmpHideMenu();
+  cmpPlaceMap();
+  queueFit();
+  stripEdges();
+  placePopups();
+});
+
+// a file dropped on the page: opened with no file open, else compared as file B (the window's drop)
+document.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+document.addEventListener("drop", (e) => {
+  if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  if (!$("app").hidden && state) cmpDrop([...e.dataTransfer.files]);
+});
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) refresh(); });
+
+// --- start ---
+
+setPageTheme(pageTheme());
+setPageDensity(pageDensity());
+setFontScale(getFontScale());
+$("login-where").textContent = WEB_SETTINGS;
+// a link with the code after # fills it in; the code is then taken out of the address
+const fromLink = /[#&]code=([A-Za-z0-9-]+)/.exec(location.hash);
+if (fromLink) history.replaceState(null, "", location.pathname + location.search);
+session.load();
+code = fromLink ? fromLink[1] : session.token ? null : store.get("code");
+if (fromLink) session.forget();
+if (code || session.token) connect(); else showLogin("");

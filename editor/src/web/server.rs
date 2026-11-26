@@ -11,7 +11,16 @@ use std::sync::{Arc, Mutex};
 
 pub(crate) const DEFAULT_PORT: u16 = 8642;
 pub(crate) const PAGE: &str = include_str!("../../web/index.html");
-pub(crate) const SCRIPT: &str = include_str!("../../web/app.js");
+pub(crate) const SCRIPTS: &[(&str, &str)] = &[
+    ("/js/state.js", include_str!("../../web/js/state.js")),
+    ("/js/api.js", include_str!("../../web/js/api.js")),
+    ("/js/frame.js", include_str!("../../web/js/frame.js")),
+    ("/js/menu.js", include_str!("../../web/js/menu.js")),
+    ("/js/pages.js", include_str!("../../web/js/pages.js")),
+    ("/js/compare.js", include_str!("../../web/js/compare.js")),
+    ("/js/windows.js", include_str!("../../web/js/windows.js")),
+    ("/js/boot.js", include_str!("../../web/js/boot.js")),
+];
 const ICON: &[u8] = include_bytes!("../../assets/icon.png");
 /// The largest request taken (settings files are far smaller).
 const MAX_BODY: usize = 4 << 20;
@@ -649,7 +658,10 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
         }
         _ if small => Ready::Reply(WebReply::error(413, "request too large")),
         ("GET", "/" | "/index.html") => Ready::Reply(WebReply::fixed("text/html; charset=utf-8", PAGE.as_bytes())),
-        ("GET", "/app.js") => Ready::Reply(WebReply::fixed("text/javascript; charset=utf-8", SCRIPT.as_bytes())),
+        ("GET", p) if SCRIPTS.iter().any(|(path, _)| *path == p) => {
+            let body = SCRIPTS.iter().find(|(path, _)| *path == p).expect("checked").1;
+            Ready::Reply(WebReply::fixed("text/javascript; charset=utf-8", body.as_bytes()))
+        }
         ("GET", "/icon.png") => Ready::Reply(WebReply::fixed("image/png", ICON)),
         ("GET", "/font-ubuntu.ttf") => Ready::Reply(WebReply::font("Ubuntu-Light")),
         ("GET", "/font-hack.ttf") => Ready::Reply(WebReply::font("Hack")),
@@ -959,7 +971,9 @@ mod tests {
             assert_eq!((r.status, r.content_type, r.keep, r.body.len()), (200, "font/ttf", true, font.len()));
         }
         assert!(!get("/").keep);
-        assert!(!get("/app.js").keep);
+        for (path, _) in SCRIPTS {
+            assert!(!get(path).keep, "{path}");
+        }
         assert_eq!(get("/font-other.ttf").status, 404);
     }
 

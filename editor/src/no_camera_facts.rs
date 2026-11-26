@@ -439,10 +439,15 @@ fn the_editor_names_no_camera() {
     for f in sources.iter().filter(|f| f.file_name().is_some_and(|n| n != "test_support.rs") && !tests.contains(f)) {
         check(f, outside_tests(rust_lines(&std::fs::read_to_string(f).unwrap())));
     }
-    for e in std::fs::read_dir(root.join("web")).unwrap().flatten() {
-        let p = e.path();
-        if p.extension().is_some_and(|x| x == "js" || x == "html") {
-            check(&p, web_lines(&std::fs::read_to_string(&p).unwrap()));
+    let mut web_dirs = vec![root.join("web")];
+    while let Some(dir) = web_dirs.pop() {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                web_dirs.push(p);
+            } else if p.extension().is_some_and(|x| x == "js" || x == "html") {
+                check(&p, web_lines(&std::fs::read_to_string(&p).unwrap()));
+            }
         }
     }
     assert!(found.is_empty(), "the editor's code names a camera's records, models or definition files (decision 20); take them from the definition:\n{}", found.join("\n"));

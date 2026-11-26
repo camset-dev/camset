@@ -120,7 +120,7 @@ jobs:
           rm -rf target/dist
       - name: The web page script parses cleanly
         if: runner.os == 'Linux'
-        run: node --version && node --check web/app.js
+        run: node --version && for f in web/js/*.js; do node --check "$f"; done
       - name: Test
         run: cargo test --release --locked
       - name: Clippy

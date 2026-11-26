@@ -748,7 +748,7 @@ def test_release_tag_matches_cargo_toml_and_build_upload_requires_files():
 
 def test_cpp_self_tests_run_on_macos_and_windows_and_editor_ci_checks_packaging_and_msrv():
     """kit-ci.yml compiles and runs all 3 C++ self-tests on macOS and Windows; editor-ci.yml checks cargo about,
-    macOS/Linux packaging, web/app.js syntax, and MSRV check."""
+    macOS/Linux packaging, web/js/*.js syntax, and MSRV check."""
     jobs = workflow()["jobs"]
     mac = step(jobs["kit-macos"], "C++ self-check")
     assert "clang++" in mac["run"] and "-fsanitize=address,undefined" in mac["run"]
@@ -765,7 +765,7 @@ def test_cpp_self_tests_run_on_macos_and_windows_and_editor_ci_checks_packaging_
     assert "cargo about generate --locked" in step(ed, "Third-party licences")["run"]
     assert "build_macos_app.sh" in step(ed, "macOS app and disk image build")["run"]
     assert "build_linux.sh" in step(ed, "Linux tarball builds")["run"]
-    assert "node --check web/app.js" in step(ed, "web page script parses")["run"]
+    assert 'for f in web/js/*.js; do node --check "$f"; done' in step(ed, "web page script parses")["run"]
     assert "rust-version" in step(ed_jobs["msrv"], "Check MSRV")["run"]
 
 

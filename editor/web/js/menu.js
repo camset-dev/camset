@@ -1,0 +1,1326 @@
+// --- Main: its tiles and rows ---
+
+/** The Main page: its pages (Stills, Movie, …), the tiles, then every setting they show as rows. */
+function drawMain(j) {
+  // the tile set picked with Main's own buttons; a camera menu's own tiles (no buttons: `sets` empty) leave that choice
+  // for a menu without tiles of its own, as the window keeps its `main_set`
+  if (j.sets.length) view.set = j.set;
+  // its pages' buttons say which is shown (`aria-pressed`); none in a camera's menu that names its tiles (`sets` empty)
+  const head = el("div", { class: "head" }, el("h1", {}, "Main"),
+    ...j.sets.map((n, i) => el("button", { class: "sel" + (i === j.set ? " on" : ""), "aria-pressed": String(i === j.set), onclick: () => { view.set = i; maybeDraw(); } }, n)));
+  if (!j.tiles.length) return [head, el("p", {}, "The editor has no Main page tiles for this camera. The settings are in the tabs on the left.")];
+  return [head,
+    el("div", { class: "tiles" }, ...j.tiles.map(drawTile)),
+    el("hr", { style: { "margin-top": "10px" } }),
+    el("div", { class: "strong sub" }, "All Main settings"),
+    el("div", { class: "grid" }, ...j.rows.map(drawRow))];
+}
+
+/** The tile last clicked, and its rows, as the window marks them. */
+function focusTile(caption) {
+  view.focus = caption;
+  for (const t of document.querySelectorAll(".tile")) t.classList.toggle("focus", t.dataset.caption === caption);
+  for (const r of document.querySelectorAll(".row[data-caption]")) r.classList.toggle("focus", r.dataset.caption === caption);
+}
+
+/** The values of a number setting, for a list on its tile (none when there are too many). */
+function rangeOptions(e) {
+  const step = Math.max(1, e.step || 1);
+  if ((e.hi - e.lo) / step > 400) return null;
+  const out = [];
+  for (let v = e.lo; v <= e.hi; v += step) out.push([v, e.unit ? `${shownNumber(e, v)} ${e.unit}` : shownNumber(e, v)]);
+  return out;
+}
+
+function drawTile(t) {
+  const e = t.edit;
+  // a value not checked on the camera is marked, as the window draws it in italics, but not the value held now, which
+  // the window draws as the current value (its hover says why)
+  const options = !e ? null : e.kind === "choice" ? e.options.map(([v, label, seen]) => [v, seen === false && v !== e.value ? `${label} (not checked)` : label]) : rangeOptions(e);
+  const tile = el("div", { class: "tile" + (t.changed ? " changed" : "") + (options ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
+    "data-caption": t.caption, "data-key": options ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
+  el("div", { class: "cap" }, t.caption, t.changed ? el("span", { class: "edited" }, "  · edited") : null),
+  el("div", { class: "val" }, t.text));
+  if (options) {
+    // the whole tile opens the list, as a click on it opens the window's
+    const sel = el("select", { "aria-label": t.caption, "data-ctl": "value", onfocus: () => focusTile(t.caption),
+      onchange: () => setSetting(e, { value: Number(sel.value) }) },
+    ...options.map(([v, label]) => el("option", { value: String(v) }, label)));
+    sel.value = String(e.value);
+    tile.append(sel);
+  }
+  tile._tile = t;
+  return tile;
+}
+
+// --- a tab: its groups, a setting's row and what its details say, the family tables ---
+
+/** The settings with edits only, when Only edited is ticked. */
+function onlyEdited(groups) {
+  if (!view.only) return groups;
+  return groups.map((g) => ({
+    ...g,
+    rows: g.rows.filter((r) => r.changed || (g.beside && r.subs && r.subs.edited) || (r.pages && r.pages.some((p) => p.edited > 0))),
+  })).filter((g) => g.rows.length || g.drill_edited > 0);
+}
+
+/** A tab: its name (and the layout switch when the definition says where its settings sit on the camera), then its
+ *  groups as the window's collapsing headers in the tab's colour. */
+function drawTab(groups, j = {}) {
+  const t = (state.tab_info || []).find((x) => x.name === view.tab);
+  groups = onlyEdited(groups);
+  const head = el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null, j.places ? layoutSwitch(j.flat) : null);
+  if (!groups.length) return [head, el("p", {}, "No settings match.")];
+  return [head, ...drawGroups(groups, view.tab, view.only)];
+}
+
+/** Exit a drilled-in sub-view back to the resting group view, keeping scroll/reveal on the owner row if provided. */
+function exitSubView(revealKey = null) {
+  view.sub = null;
+  if (revealKey) xp.reveal = revealKey;
+  maybeDraw();
+}
+
+/** Open an option's drilled-in sub-page in Edit mode without altering the setting's active value. */
+function openSubOption(p) {
+  const tab = p.open_tab || view.tab;
+  const group = p.open_group || p.group;
+  const sub = { kind: "option", group, owner_key: p.owner_key, owner_name: p.owner_name, option: p.option };
+  if (view.page !== "tab" || view.q || (tab && tab !== view.tab)) {
+    openSetting({ ...p, tab, open_sub: sub });
+  } else {
+    view.sub = { ...sub, tab };
+    maybeDraw();
+  }
+}
+
+/** Open a side-by-side comparison table hosted inside a group without leaving the group's breadcrumb flow. */
+function openSubTable(tab, group, familyTitle, rowKey = null) {
+  const sub = { kind: "table", group, family_title: familyTitle };
+  if (view.page !== "tab" || view.q || (tab && tab !== view.tab)) {
+    openSetting({ open_tab: tab, open_group: group, key: rowKey || "", open_sub: sub });
+  } else {
+    view.sub = { ...sub, tab };
+    maybeDraw();
+  }
+}
+
+/** Drilled-in parameter sub-page (`option_page`) inside a camera group (`Color/Tone > Creative Look > ST`, `Picture Profile > PP1`). */
+function drawSubOption(j) {
+  const hasHeads = Array.isArray(j.layout) && j.layout.some((l) => "head" in l);
+  const sel = el("select", { "aria-label": `${j.owner_name} parameter page`, onchange: () => {
+    view.sub = { kind: "option", tab: j.tab, group: j.group, owner_key: j.owner_key, owner_name: j.owner_name, option: sel.value };
+    maybeDraw();
+  } }, ...(j.options || []).map((o) => el("option", { value: o.option }, o.edited ? `${o.option} (${o.edited} edited)` : o.option)));
+  sel.value = j.option;
+  const head = el("div", { class: "head sub-bar" },
+    cmpBackButton(),
+    el("button", { class: "small", title: `Back to ${j.group} (Esc)`, onclick: () => exitSubView(j.owner_key) }, `← ${j.group}`),
+    el("span", { class: "sub-crumb", style: { color: j.color } }, `${j.owner_name}  ›`),
+    el("span", { class: "combo narrow" }, sel),
+    j.family_title ? el("button", { class: "small", title: `Compare all columns side by side in ${j.family_title}`,
+      onclick: () => { view.sub = { kind: "table", tab: j.tab, group: j.group, family_title: j.family_title }; maybeDraw(); } }, "Compare all in table") : null,
+    hasHeads ? foldButtons("Fold every heading on this page", "Open every heading on this page") : null,
+    j.places ? layoutSwitch(j.flat) : null);
+  const body = el("div", { class: "grid" }, ...groupRows({ name: j.group, rows: j.rows, layout: j.layout }, `sub:${j.tab}:${j.group}:${j.option}`));
+  foldRows(body);
+  return [head, body];
+}
+
+/** Drilled-in comparison table (`family_table`) opened from its hosting camera group. */
+function drawSubTable(j) {
+  const head = el("div", { class: "head sub-bar" },
+    cmpBackButton(),
+    el("button", { class: "small", title: `Back to ${j.group} (Esc)`, onclick: () => exitSubView() }, `← ${j.group}`),
+    el("h1", { style: { color: j.color } }, j.title),
+    ...((j.families && j.families.length > 1) ? j.families.map((f) => el("button", {
+      class: "sel" + (f.title === j.title ? " on" : ""),
+      "aria-pressed": String(f.title === j.title),
+      onclick: () => { if (f.title !== j.title) { view.sub = { kind: "table", tab: j.tab, group: j.group, family_title: f.title }; maybeDraw(); } },
+    }, f.edited ? `${f.title} (${f.edited})` : f.title)) : []),
+    j.places ? layoutSwitch(j.flat) : null);
+  return [head, drawFamily(j.family, new Set([j.family.name]), true)];
+}
+
+function drawSearch(groups, j = {}) {
+  hits = groups.reduce((n, g) => n + g.rows.length, 0);
+  const head = el("div", { class: "head" }, el("h1", {}, `Search: "${view.q}"`), scopeSwitch(j));
+  const note = j.memory_note ? el("p", { class: "small weak" }, j.memory_note) : null;
+  if (!hits) return [head, el("p", {}, j.scope_tab ? `Nothing matches in the ${j.scope_tab} tab. The search looks at setting names, groups, value labels and the camera's rows as drawn.` : "Nothing matches. The search looks at setting names, groups, value labels and the camera's rows as drawn."), note].filter(Boolean);
+  groups = onlyEdited(groups);
+  if (!groups.length) return [head, el("p", {}, `No edited settings match: none of the ${hits} setting(s) that match is edited.`), note].filter(Boolean);
+  head.append(groupFolds("of the results"));
+  return [head, el("p", { class: "small weak" }, `${hits} setting(s)${view.only ? ", the edited ones shown" : ""}`),
+    note, ...drawGroups(groups, "?", true)].filter(Boolean);
+}
+
+/** The search's scope switch, the window's ("Search (c)"): both of its states shown, the current one marked
+ *  (`aria-pressed`); "This tab" restricts the hits to the entry the page shows (`view.tab`, sent with the search;
+ *  with no entry to scope to the editor falls back to every tab). The editor keeps the choice, for its window too. */
+/** The entry the search's "This tab" scopes to, as the window keeps it (`search_tab_context`): the tab whose page is
+ *  shown (the search overlays it), and null on any other page - so "This tab" is offered only with a tab to scope to,
+ *  and a search with no tab context falls back to every tab, on the page as in the window. */
+function searchTabCtx() {
+  return view.page === "tab" ? view.tab : null;
+}
+
+function scopeSwitch(j) {
+  const all = j.all_tabs !== false;
+  const ctx = searchTabCtx();
+  const pick = (on) => () => { if (all !== on) act("prefs", { name: "search_all_tabs", value: on }); };
+  const pressed = (b, on) => { b.setAttribute("aria-pressed", String(on)); return b; };
+  const thisBtn = selButton(!all, "This tab", pick(false), ctx ? `The search lists the hits of the ${ctx} tab only` : "The search lists the hits of the tab shown only; with no tab shown it falls back to every tab");
+  if (!ctx) { thisBtn.disabled = true; thisBtn.title = "Open a tab to scope the search to it"; }
+  return el("span", { class: "layout-switch" },
+    pressed(selButton(all, "All tabs", pick(true), "The search lists the hits of every tab"), all),
+    pressed(thisBtn, !all));
+}
+
+/** The window's switch above the rows: as on the camera (the camera's order, a submenu's rows under it) or one flat
+ *  list. The editor keeps the choice, for its window too. */
+function layoutSwitch(flat) {
+  const pick = (on) => () => { if (flat !== on) { view.sub = null; act("prefs", { name: "flat_list", value: on }); } };
+  // each button says whether it is the layout shown (`aria-pressed`)
+  const pressed = (b, on) => { b.setAttribute("aria-pressed", String(on)); return b; };
+  return el("span", { class: "layout-switch" },
+    pressed(selButton(!flat, "As on the camera", pick(false), "The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them"), !flat),
+    pressed(selButton(flat, "Flat list", pick(true), "Every setting of the group in one list"), flat));
+}
+
+/** A tab's groups as the window's collapsing headers, open as they were left (all of them for a search); Picture
+ *  Profiles and Creative Looks as one table per family where the window has one - the flat list and Expert mode, as
+ *  on the camera a family's settings are the rows under the row whose option opens them. A group's rows are made
+ *  when it is first opened: a tab can hold a thousand settings. */
+function drawGroups(groups, where, allOpen) {
+  if (!openGroups.has(where)) openGroups.set(where, new Set(groups.length ? [groups[0].name] : []));
+  const open = openGroups.get(where);
+  return groups.map((g) => {
+    if (g.family) return Object.assign(drawFamily(g, open, allOpen), { _where: where });
+    const body = el("div", { class: "grid" });
+    const d = el("details", { class: "grp", open: allOpen || open.has(g.name), "data-group": g.name },
+      el("summary", { style: { "--c": g.color } }, ...groupHead(g)), body);
+    // what Collapse all and Expand all need (`foldAll`): the view the group is in, its rows' box
+    Object.assign(d, { _group: g, _where: where, _body: body });
+    const fill = () => { if (!body.childElementCount) { body.append(...groupRows(d._group, where)); foldRows(body); } };
+    if (d.open) fill();
+    d.addEventListener("toggle", () => {
+      if (d.open) { open.add(g.name); fill(); } else open.delete(g.name);
+    });
+    return d;
+  });
+}
+
+/** A group's rows as drawn: as on the camera when the editor lays them out so (`layout`: the camera's rows that are
+ *  headings, each setting's depth, the rows only another shooting mode's menu has under that mode's name ("In Movie
+ *  mode"), the settings its definition does not place under "More settings in this group"), else the flat list. With
+ *  Only edited, a heading stays only with a row still under it. */
+function groupRows(g, where) {
+  const famStrip = (g.group_families && g.group_families.length && !view.q)
+    ? el("div", { class: "fam-strip" },
+        el("span", { class: "small weak" }, "Compare in table:"),
+        ...g.group_families.map((f) => el("button", {
+          class: "small" + (f.edited ? " changed" : ""),
+          title: `View and edit all columns of ${f.title} side by side`,
+          onclick: () => openSubTable(g.tab || where, g.name, f.title),
+        }, f.edited ? `${f.title} (${f.edited})` : f.title)))
+    : null;
+  if (!g.layout) return famStrip ? [famStrip, ...g.rows.map(drawRow)] : g.rows.map(drawRow);
+  const byKey = new Map(g.rows.map((r) => [r.key, r]));
+  const lines = g.layout.filter((l) => !("key" in l) && !("screen" in l) || byKey.has(l.key || l.screen));
+  const cleanMode = !!g.clean_mode && !expOpt(state.prefs, "expert_hidden_settings");
+  const hiddenInternal = (key) => {
+    const r = byKey.get(key);
+    return !!(cleanMode && r && r.internal && !r.changed);
+  };
+  const holds = (i) => {
+    const l = lines[i];
+    for (const m of lines.slice(i + 1)) {
+      if ("more" in l) { if ("key" in m || "screen" in m) return !hiddenInternal(m.key); continue; }
+      if ("mode" in l) { if ("key" in m || "screen" in m) return !hiddenInternal(m.key); if ("more" in m || "mode" in m) return false; continue; }
+      if ("more" in m || "mode" in m || m.depth <= l.depth) return false;
+      if (("key" in m && !hiddenInternal(m.key)) || "screen" in m) return true;
+    }
+    return false;
+  };
+  const regPair = (regRow) => {
+    const opts = regRow.options || [];
+    const find = (re) => opts.find(([, label]) => re.test(String(label || "").trim().toLowerCase()));
+    const r = find(/^(registered|on)$/), u = find(/^(not registered|off)$/);
+    return (r && u) ? [r[0], u[0]] : null;
+  };
+  const shortHoldTitles = (holdList) => {
+    const split = holdList.map((h) => String(h).trim().split(/\s+/));
+    const minWords = Math.min(...split.map((w) => w.length));
+    let prefix = 0;
+    while (prefix + 1 < minWords) {
+      const word = split[0][prefix].toLowerCase();
+      if (split.every((w) => w[prefix].toLowerCase() === word)) prefix += 1;
+      else break;
+    }
+    if (prefix >= 2 && split.every((w) => w.length - prefix === 1 && /^\d+$/.test(w[prefix]))) prefix -= 1;
+    return split.map((w) => {
+      const rest = w.slice(prefix).join(" ");
+      return rest ? rest.replace(/^[a-z]/, (c) => c.toUpperCase()) : "";
+    });
+  };
+  const drawHoldMatrix = (startIdx) => {
+    const headDepth = lines[startIdx].depth;
+    let endIdx = startIdx + 1;
+    while (endIdx < lines.length) {
+      const m = lines[endIdx];
+      if ("more" in m || "mode" in m || m.depth <= headDepth) break;
+      endIdx += 1;
+    }
+    // Stop before a child sub-heading that contains no `: registered` toggles (e.g. Cont./Single Bracket).
+    let idx = startIdx + 1;
+    while (idx < endIdx) {
+      const m = lines[idx];
+      if ("head" in m && m.depth === headDepth + 1) {
+        let subEnd = idx + 1;
+        while (subEnd < endIdx) {
+          if ("head" in lines[subEnd] && lines[subEnd].depth <= headDepth + 1) break;
+          subEnd += 1;
+        }
+        const hasReg = lines.slice(idx + 1, subEnd).some((x) => "key" in x && byKey.get(x.key)?.name.endsWith(": registered"));
+        if (!hasReg) { endIdx = idx; break; }
+        idx = subEnd;
+        continue;
+      }
+      idx += 1;
+    }
+    const holdOrder = [], byHoldParam = new Map(), paramNames = [];
+    let curHold = "";
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if ("head" in m && m.depth === headDepth + 1) curHold = m.head;
+      else if ("key" in m && curHold) {
+        const r = byKey.get(m.key);
+        if (!r || !r.name.endsWith(": registered")) continue;
+        if (!regPair(r)) return null;
+        if (!holdOrder.includes(curHold)) holdOrder.push(curHold);
+        const param = r.name.slice(0, -": registered".length);
+        if (!paramNames.includes(param)) paramNames.push(param);
+        byHoldParam.set(`${curHold}\u0000${param}`, { reg: r, val: null });
+      }
+    }
+    curHold = "";
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if ("head" in m && m.depth === headDepth + 1) curHold = m.head;
+      else if ("key" in m && curHold) {
+        const r = byKey.get(m.key);
+        const canon = r ? (r.full_name || r.name) : "";
+        if (!r || canon.endsWith(": registered")) continue;
+        const cell = byHoldParam.get(`${curHold}\u0000${canon}`);
+        if (cell) cell.val = r;
+      }
+    }
+    if (holdOrder.length < 2 || paramNames.length < 2) return null;
+    const shortTitles = shortHoldTitles(holdOrder);
+    const tbl = el("table", { class: "egrid hold-matrix" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Setting"), ...holdOrder.map((h, hi) => el("th", { title: h }, shortTitles[hi])))),
+      el("tbody", {}, ...paramNames.map((param) => el("tr", {},
+        el("td", {}, param),
+        ...holdOrder.map((h) => {
+          const cell = byHoldParam.get(`${h}\u0000${param}`);
+          if (!cell) return el("td", { class: "weak" }, "—");
+          const { reg, val } = cell;
+          const pair = regPair(reg);
+          if (!pair) return el("td", { class: "weak" }, "—");
+          const [regV, unregV] = pair;
+          const checked = reg.value === regV;
+          const setHold = (row, body) => act("set", { target: rowTarget(row), key: row.key, ...body });
+          const box = el("input", { type: "checkbox", "aria-label": `${h}: ${param} registered`,
+            title: "Include this setting when recalling this Custom Hold",
+            disabled: !reg.editable, onchange: () => setHold(reg, { value: box.checked ? regV : unregV }) });
+          box.checked = checked;
+          let ctl = null;
+          if (val) {
+            if (val.kind === "choice") {
+              const sel = el("select", { "aria-label": `${h}: ${param}`, disabled: !val.editable, "data-ctl": "value",
+                onchange: () => setHold(val, { value: Number(sel.value) }) }, ...optionList(val, val.options));
+              sel.value = String(val.value);
+              ctl = el("span", { class: "combo narrow" + (val.editable ? "" : " off") }, sel);
+            } else {
+              ctl = el("span", { class: "shown" }, val.label);
+            }
+          }
+          const changed = !!(reg.changed || (val && val.changed));
+          const revBtn = changed ? el("button", { class: "small", title: "Revert hold setting", onclick: async () => {
+            if (val && val.changed) await act("revert", { target: rowTarget(val), key: val.key });
+            if (reg.changed) await act("revert", { target: rowTarget(reg), key: reg.key });
+          } }, "↺") : null;
+          return el("td", {}, el("div", { class: "hold-cell" + (checked ? "" : " off") + (changed ? " changed" : "") },
+            box, ctl, revBtn));
+        })))));
+    return { endIdx, node: el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl) };
+  };
+  const out = [];
+  if (famStrip) out.push(famStrip);
+  if (cleanMode && g.memories_banner && state.memories) {
+    out.push(el("div", { class: "shooting-links" },
+      el("span", { class: "small weak" }, g.memories_banner.text || ""),
+      el("button", { class: "small", title: g.memories_banner.hover || `Open ${state.memories}`,
+        onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); } }, g.memories_banner.button || `Open ${state.memories}`)));
+  }
+  let skipUntil = 0;
+  lines.forEach((l, i) => {
+    if (i < skipUntil) return;
+    if ("key" in l) {
+      if (hiddenInternal(l.key)) {
+        if (l.open_memories && l.menu_label) {
+          out.push(noRecordRow({ no_record: l.menu_label, depth: l.depth, open_memories: true, open_label: l.open_label }));
+        }
+      } else {
+        out.push(drawRow({ ...byKey.get(l.key), depth: l.depth }));
+      }
+    }
+    else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey));
+    else if ("no_record" in l) out.push(noRecordRow(l));
+    else if (!holds(i)) return;
+    else if ("head" in l) {
+      out.push(rowHead(l, g, where));
+      if (cleanMode && !view.only) {
+        const m = drawHoldMatrix(i);
+        if (m) {
+          out.push(m.node);
+          skipUntil = m.endIdx;
+        }
+      }
+    }
+    else if ("mode" in l) out.push(el("div", { class: "row rowmore rowmode", "data-depth": 0, title: `The rows below are in the camera's menu in ${l.name} mode only` }, el("div", { class: "name" }, l.mode)));
+    else out.push(el("div", { class: "row rowmore", "data-depth": 0, title: "The settings whose row in the camera's menu is not known yet" }, el("div", { class: "name" }, l.more)));
+  });
+  return out;
+}
+
+/** A row of the camera's menu a settings file does not hold (`Line::NoRecord`, the window's dimmed static line):
+ *  its camera label with the "Camera only" chip, the window's hover, nothing to open, edit or compare. */
+function noRecordRow(l) {
+  if (l.open_memories && state && state.memories) {
+    return el("div", { class: "row", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) },
+      title: `Opens ${state.memories} side by side so you can adjust every slot item directly.` },
+      el("div", { class: "name" }, el("strong", {}, l.no_record)),
+      el("div", { class: "ctl" }, el("button", {
+        title: `Open ${state.memories} to view, edit and compare every stored setting`,
+        onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); },
+      }, l.open_label || `Open ${state.memories} ›`)));
+  }
+  const title = "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared.";
+  return el("div", { class: "row rowmore rownorec", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) }, title },
+    el("div", { class: "name" }, l.no_record, el("span", { class: "norec-chip" }, "Camera only")));
+}
+
+/** A two-pane screen of the camera, as the window's split view (`Line::Screen`): the master record's row (a click
+ *  opens its details, the master's own edit path: the rail's choice is a value of that record), then a left rail of
+ *  the panes' labels (role=listbox, Up/Down move it, Right enters the pane) with the chosen pane's records beside it
+ *  (role=group, Left goes back to the rail), then the "Also kept on this screen (n)" section, folded until opened,
+ *  with the records of the screen's row that no pane claims. `l` is the layout line (`web_screen_line`), `byKey` the
+ *  group's rows by key: a record the answer left out (Only edited) draws nowhere here, as a row the layout drops. */
+function screenBlock(l, g, where, byKey) {
+  const out = [];
+  const master = byKey.get(l.screen);
+  if (!master) return out;
+  out.push(drawRow({ ...master, depth: l.depth }));
+  const panes = (l.panes || []).map((p) => ({ label: p.label, rows: (p.rows || []).filter((k) => byKey.has(k)) }))
+    .filter((p) => p.rows.length);
+  const also = (l.also || []).filter((k) => byKey.has(k));
+  const d = l.depth + 1;
+  const id = JSON.stringify([where, g.name, l.screen]);
+  if (!panes.length && !also.length) return out;
+  if (panes.length) {
+    let label = xp.screenRail.get(id);
+    if (!panes.some((p) => p.label === label)) label = panes[0].label;
+    // the pane's rows are a grid of their own (the page's `.grid` class, so its rows keep their subgrid columns and
+    // the narrow-screen rules); the rail is the split view's first column
+    const listBox = el("div", { class: "grid screenpane", role: "group", style: { gridColumn: "2 / -1", minWidth: 0 } });
+    const rail = el("div", { class: "screenrail", role: "listbox", tabindex: "0",
+      "aria-label": "The screen's rail: each entry opens its own pane of records",
+      title: "The camera's left rail: Up and Down move it, Right shows the pane's records, a click picks one",
+      style: { gridColumn: "1", alignSelf: "start", justifySelf: "stretch", paddingLeft: `calc(14px * ${d})` } });
+    const opts = panes.map((p) => el("div", { class: "screenrail-opt", role: "option", tabindex: "-1",
+      "aria-selected": "false", "data-label": p.label,
+      style: { padding: "3px 8px", borderRadius: "6px", cursor: "pointer" },
+      onclick: () => { pick(p.label); rail.focus(); } }, p.label));
+    const pick = (label2, focusPane) => {
+      label = label2;
+      xp.screenRail.set(id, label);
+      for (const o of opts) {
+        const on = o.dataset.label === label;
+        o.setAttribute("aria-selected", String(on));
+        o.style.fontWeight = on ? "600" : "";
+        o.style.background = on ? "rgba(127,127,127,0.22)" : "transparent";
+      }
+      const pane = panes.find((p) => p.label === label) || { rows: [] };
+      listBox.replaceChildren(...pane.rows.map((k) => drawRow({ ...byKey.get(k), depth: 0 })));
+      listBox.setAttribute("aria-label", `The records the ${label} pane shows`);
+      if (focusPane) {
+        const first = listBox.querySelector("select, input, button, [tabindex]");
+        if (first) first.focus();
+      }
+    };
+    rail.append(...opts);
+    // the camera's keys on the rail: Up/Down move the choice, Right enters the pane, Left (in the pane) comes back
+    rail.addEventListener("keydown", (e) => {
+      const at = opts.findIndex((o) => o.dataset.label === label);
+      if (e.key === "ArrowDown" && at + 1 < opts.length) { e.preventDefault(); pick(opts[at + 1].dataset.label); }
+      else if (e.key === "ArrowUp" && at > 0) { e.preventDefault(); pick(opts[at - 1].dataset.label); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); pick(label, true); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(label, true); }
+    });
+    listBox.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); rail.focus(); const o = opts.find((x) => x.dataset.label === label); if (o) o.focus(); }
+    });
+    pick(label);
+    // the split view: one row of the group's grid spanning its columns, subgrid so the rail takes the name column
+    // and the pane the rest (where subgrid is not read the declaration drops and the rail stacks above the pane)
+    out.push(el("div", { class: "screensplit", "data-depth": d,
+      style: { gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "subgrid", alignItems: "start" } },
+    rail, listBox));
+  }
+  if (also.length) {
+    const alsoId = JSON.stringify([where, g.name, l.screen, "also"]);
+    for (const k of also) xp.alsoReg.set(k, alsoId);
+    const head = el("div", { class: "row rowhead", "data-depth": d, "data-also": alsoId, style: { "--depth": String(d) } },
+      el("div", { class: "name", title: "The records this screen's row keeps that no rail entry's pane shows: click to show or hide them" },
+        `${l.also_words} (${also.length})`));
+    const name = head.querySelector(".name");
+    const rerender = () => {
+      const body = head.parentElement;
+      if (!body) return;
+      body.replaceChildren(...groupRows(g, where));
+      foldRows(body);
+    };
+    const show = () => {
+      const open = xp.screenAlso.has(alsoId);
+      name.textContent = `${open ? "⏷" : "⏵"} ${l.also_words} (${also.length})`;
+      name.setAttribute("aria-expanded", String(open));
+    };
+    pressable(name, () => {
+      if (xp.screenAlso.has(alsoId)) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+      rerender();
+    });
+    show();
+    out.push(head);
+    if (xp.screenAlso.has(alsoId)) out.push(...also.map((k) => drawRow({ ...byKey.get(k), depth: d })));
+  }
+  return out;
+}
+
+/** What names a heading of the camera's layout for folding in group `group` of view `where`: its labels and their
+ *  places (`at`, the window's `fold_id`), so two rows of one label (told apart on the camera by an icon alone) fold
+ *  apart. */
+function rowFoldKey(where, group, l) {
+  return JSON.stringify(l.at && l.at.length ? [where, group, l.path, l.at] : [where, group, l.path]);
+}
+
+/** A row of the camera's menu that holds no setting of its own here: a heading that folds the rows under it, kept
+ *  folded while the page is open, as the window keeps its own. */
+function rowHead(l, g, where) {
+  const key = rowFoldKey(where, g.name, l);
+  const name = el("div", { class: "name", title: "A row of the camera's menu: click to fold or show the settings under it" }, l.head);
+  const head = el("div", { class: "row rowhead", "data-depth": l.depth, "data-fold": key, style: { "--depth": String(l.depth) } }, name);
+  const show = () => {
+    const folded = xp.rowFolds.has(key);
+    head.classList.toggle("folded", folded);
+    name.setAttribute("aria-expanded", String(!folded));
+  };
+  head._show = show;
+  pressable(name, () => {
+    if (xp.rowFolds.has(key)) xp.rowFolds.delete(key); else xp.rowFolds.add(key);
+    show();
+    foldRows(head.parentElement);
+  });
+  show();
+  return head;
+}
+
+/** Hide the rows a folded heading of the camera's layout holds, down to the next line as shallow. */
+function foldRows(body) {
+  if (!body) return;
+  let under = null;
+  for (const n of body.children) {
+    const d = Number(n.dataset.depth || 0);
+    if (under !== null && (d <= under || n.classList.contains("rowmore"))) under = null;
+    n.hidden = under !== null;
+    if (under === null && n.classList.contains("rowhead") && n.classList.contains("folded")) under = d;
+  }
+}
+
+/** A setting's row drawn again in place: how deep the camera's layout put it and whether a folded heading hides it
+ *  stay as they were. */
+function redrawRow(node, r) {
+  const was = node._row || {};
+  const fresh = drawRow(was.depth !== undefined ? { ...r, depth: was.depth } : r);
+  fresh.hidden = node.hidden;
+  swapNode(node, fresh);
+}
+
+/** A group's head: its name and count, and how many of its settings are edited. */
+function groupHead(g) {
+  const edited = g.rows.filter((r) => r.changed).length
+    + (g.beside ? g.rows.reduce((n, r) => n + ownSubs(r).filter((x) => x.changed).length, 0) : 0)
+    + (g.drill_edited || 0);
+  // the page an option opens (`page`), marked as the window's group column marks it
+  return [el("span", { style: { "white-space": "pre-wrap" }, title: g.page ? "A page of settings an option opens on the camera (Right on it)" : undefined }, `${g.page ? "› " : ""}${g.name}  (${groupCount(g)})`),
+    edited ? el("span", { class: "badge", title: "settings edited in this group" }, String(edited)) : null].filter(Boolean);
+}
+
+/** How many settings a group shows, as the window counts them: its rows, and as on the camera the sub-choices beside
+ *  their owners' options (`beside`), which are no rows (with Only edited, the edited ones), plus placed drill-down rows. */
+function groupCount(g) {
+  const drill = view.only ? (g.drill_edited || 0) : (g.drill_count || 0);
+  if (!g.beside) return g.rows.length + drill;
+  return g.rows.reduce((n, r) => n + 1 + ownSubs(r).filter((x) => !view.only || x.changed).length, 0) + drill;
+}
+
+/** A row's sub-choices this group counts: a family's (a look's parameters) are counted once, in the family's table. */
+function ownSubs(r) {
+  return ((r.subs && r.subs.rows) || []).filter((x) => !x.family);
+}
+
+/** A stored number as shown (`shown_as`, as the window's `Setting::shown_number`): divided by `divide`, with
+ *  `decimals` decimals (7500 by 100 is "75", 3 by 10 with one decimal "0.3"), more when those would round it (9250
+ *  by 100 is "92.5"); the number itself without one. */
+function shownNumber(r, v) {
+  const a = r && r.shown_as;
+  if (!a || !(a.divide > 0)) return String(v);
+  let d = Math.min(a.decimals || 0, 9);
+  while (d < 9 && (v * 10 ** d) % a.divide !== 0) d += 1;
+  return (v / a.divide).toFixed(d);
+}
+
+/** The number stored for a shown one ("75", "0,3"): multiplied back by `shown_as`'s divide and rounded; null when it
+ *  is no number. */
+function storedNumber(r, text) {
+  const x = Number(String(text).trim().replace(",", "."));
+  if (String(text).trim() === "" || !Number.isFinite(x)) return null;
+  const a = r && r.shown_as;
+  return Math.round(x * (a && a.divide > 0 ? a.divide : 1));
+}
+
+/** A number's range in the terms it is shown in, as the window's: "%, 0 to 100 in steps of 5". */
+function rangeWords(r) {
+  const steps = r.step > 1 || r.shown_as ? " in steps of " + shownNumber(r, r.step) : "";
+  return `${r.unit ? r.unit + ", " : ""}${shownNumber(r, r.lo)} to ${shownNumber(r, r.hi)}${steps}`;
+}
+
+/** A typed number put on the setting's steps and into its range, as the window's number box does (`snap_to_step`):
+ *  the nearest step from the bottom of the range, at most the last step under its top. */
+function snapToStep(v, lo, hi, step) {
+  step = Math.max(1, step || 1);
+  const top = Math.max(lo, hi - (hi - lo) % step);
+  return Math.min(top, Math.max(lo, lo + Math.round((v - lo) / step) * step));
+}
+
+/** A number box for a range row, shown and typed in the terms `shown_as` gives. What is typed is put on the
+ *  setting's steps and into its range before it is sent, as the window does (else the editor would refuse it); a
+ *  box left empty, or holding no number, shows the value again. */
+function numberInput(r, label, set) {
+  const s = (v) => shownNumber(r, v);
+  const input = el("input", { type: "number", min: s(r.lo), max: s(r.hi), step: s(r.step), value: s(r.value), disabled: !r.editable, "aria-label": label, "data-ctl": "value" });
+  input.addEventListener("change", () => {
+    const typed = storedNumber(r, input.value);
+    const v = typed === null ? r.value : snapToStep(typed, r.lo, r.hi, r.step);
+    input.value = s(v);
+    if (v !== r.value) set(v);
+  });
+  return input;
+}
+
+/** An option of a row's list in words, and its hover: "(not checked)" after a value not checked on the camera yet
+ *  (`unseen`, the window's italics; the callers leave the value held now unmarked, as the window draws it as the
+ *  current value), "(refused by the camera)" after one the camera refuses (`refused`, with the window's hover); its
+ *  help on hover, which says why for either. A value the menus never offer (seen null: listed only while the file
+ *  holds it) has no mark, its help saying why, as the window draws it. */
+function optionWords(r, v, label, unseen, help) {
+  const refused = !!r.refused && r.refused.includes(v);
+  // an option that opens a whole page of rows on the camera (`pages`: Picture Profile's PP1), marked "›" as in the window
+  const page = (r.pages || []).find((p) => p.option === label);
+  const named = label + (page ? "  ›" : "");
+  const text = refused ? `${named} (refused by the camera)` : unseen ? `${named} (not checked)` : named;
+  const title = [help, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera (Right on it).` : null].filter(Boolean).join("\n\n") || undefined;
+  return [text, title];
+}
+
+/** A row's list of values as options of a list box, in words (`optionWords`). */
+function optionList(r, options) {
+  return options.map(([v, label, seen, help]) => {
+    const [text, title] = optionWords(r, v, label, seen === false && v !== r.value, help);
+    return el("option", { value: String(v), title }, text);
+  });
+}
+
+/** The main option of a row's option tree that holds its value, or -1 (then the row shows its flat list). */
+function treeAt(r) {
+  return (r.tree || []).findIndex((n) => n.value === r.value || (n.options || []).some(([v]) => v === r.value));
+}
+
+/** What choosing a main option of the tree stores, as the window's detail panel: the value held now when it is one
+ *  of the option's, else its one value, else its first choice. */
+function treePick(node, value) {
+  if (node.options) return node.options.some(([v]) => v === value) ? value : node.options[0][0];
+  return node.value;
+}
+
+/** A setting's options as the camera lays them out (`tree`, from the definition's option_tree): a list of its main
+ *  options, and under it, when the value belongs to an option with a choice of its own, the list of that choice. The
+ *  stored value is still one of the flat list's; each option's help and "not checked" come with it. */
+function treeControls(r, set) {
+  const at = treeAt(r);
+  const flat = new Map(r.options.map((o) => [o[0], o]));
+  const main = el("select", { disabled: !r.editable, "aria-label": r.name, "data-ctl": "value", onchange: () => {
+    const v = treePick(r.tree[Number(main.value)], r.value);
+    if (v !== r.value) set({ value: v });
+  } }, ...r.tree.map((n, i) => {
+    if (n.options) return el("option", { value: String(i), title: `Has a choice of its own: ${n.options.map(([, l]) => l).join(", ")}` }, n.label);
+    const [, , seen, help] = flat.get(n.value) || [];
+    const [text, title] = optionWords(r, n.value, n.label, seen === false && n.value !== r.value, help);
+    return el("option", { value: String(i), title }, text);
+  }));
+  main.value = String(at);
+  const out = [el("span", { class: "combo" + (r.editable ? "" : " off") }, main)];
+  const node = r.tree[at];
+  if (node.options) {
+    const sub = el("select", { disabled: !r.editable, "aria-label": `${r.name}: ${node.label}`, onchange: () => set({ value: Number(sub.value) }) },
+      ...optionList(r, node.options));
+    sub.value = String(r.value);
+    out.push(el("span", { class: "combo sub" + (r.editable ? "" : " off") }, sub));
+  }
+  return out;
+}
+
+/** One setting: its name (the record id beside it when Settings asks; a click unfolds the window's detail panel), its
+ *  control, what it was, the proof line, the raw value, its notes, and why it is greyed out on the camera. */
+function drawRow(r) {
+  const set = (body) => setSetting(r, body);
+  const ctl = el("div", { class: "ctl" });
+  const more = [];
+  if (r.kind === "choice" && treeAt(r) >= 0) {
+    ctl.append(...treeControls(r, set));
+  } else if (r.kind === "choice") {
+    const sel = el("select", { disabled: !r.editable, "aria-label": r.name, "data-ctl": "value", onchange: () => set({ value: Number(sel.value) }) }, ...optionList(r, r.options));
+    sel.value = String(r.value);
+    ctl.append(el("span", { class: "combo" + (r.editable ? "" : " off") }, sel));
+  } else if (r.kind === "range") {
+    const input = numberInput(r, r.name, (v) => set({ value: v }));
+    const nudge = (d) => () => set({ value: r.value + d * r.step });
+    ctl.append(el("div", { class: "drag" },
+      el("button", { class: "small", disabled: !r.editable || r.value - r.step < r.lo, onclick: nudge(-1), "aria-label": `${r.name}: one step down` }, "−"),
+      input,
+      el("button", { class: "small", disabled: !r.editable || r.value + r.step > r.hi, onclick: nudge(1), "aria-label": `${r.name}: one step up` }, "+")));
+    more.push(el("span", { class: "weak" }, rangeWords(r)));
+  } else if (r.kind === "text") {
+    const input = el("input", { type: "text", maxlength: r.max_len, value: r.label, disabled: !r.editable, spellcheck: "false", autocomplete: "off", "aria-label": r.name, "data-ctl": "value" });
+    const apply = () => set({ text: input.value });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+    ctl.append(el("div", { class: "textset" }, input, el("button", { class: "small", disabled: !r.editable, onclick: apply }, "Apply")));
+  } else {
+    ctl.append(el("span", { class: "shown" }, r.label));
+  }
+  // a number with no name yet says why on hover (the row's details say it too)
+  if (r.unnamed) ctl.title = r.unnamed;
+  const drillPages = (r.pages || []).filter((p) => p.drill);
+  if (drillPages.length && !r.col) {
+    const active = drillPages.find((p) => p.option === r.label) || drillPages[0];
+    const edSum = drillPages.reduce((n, p) => n + (p.edited || 0), 0);
+    more.push(el("button", {
+      class: "small",
+      title: `Edit ${active.option} parameters (${active.count} settings) without changing the active selection`,
+      onclick: () => openSubOption(active),
+    }, edSum ? `Edit ${active.option} › (${edSum})` : `Edit ${active.option} ›`));
+  }
+  if (r.changed) {
+    // a copy in step with its setting takes the setting back along, as its note says (the editor's Revert)
+    more.push(el("span", { class: "weak" }, "was " + (r.original || "(empty)")),
+      el("button", { class: "small", onclick: () => act("revert", { target: rowTarget(r), key: r.key, ...(r.col ? { src: r.col[0] } : {}) }) }, "Revert"));
+  }
+  // where the plain Revert changes nothing: a value a Save As kept put back to what the camera wrote, or a copy put back
+  // in step with its setting (`put_back`, in the editor's words, with what it does on hover)
+  if (r.put_back) more.push(el("button", { class: "small", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key, ...(r.col ? { src: r.col[0] } : {}) }) }, r.put_back));
+  const expert = !!(state.prefs && state.prefs.expert);
+  const tech = expOpt(state.prefs, "expert_tech_details");
+  // a setting whose proofs disagree says so in place of the proof line (the editor sends it in Expert mode only)
+  if (r.disputed && expert && tech) more.push(el("span", { class: "proof no", title: "The proofs of this setting disagree: what the editor shows is not counted as proved" }, r.disputed));
+  else if (r.proof && expert) more.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
+  if (expert && r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
+  const under = [];
+  if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
+  // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
+  // the window's words, the definition's own reason on hover
+  if (r.locked) under.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
+  // a value the camera keeps in more than one record: compact badge + ⓘ full details + optional inline share toggle
+  if (r.copy_badge && r.copy_badge.kind !== "out_of_step") {
+    let infoOpen = false;
+    const fullNote = el("div", { class: "note copy-full", "data-copy-note": "", hidden: true, title: r.copy_note_why || undefined }, plain(r.copy_note || ""));
+    const infoBtn = el("button", {
+      class: "small copy-info-btn",
+      "aria-expanded": "false",
+      title: r.copy_note || r.copy_note_why || "Details",
+      onclick: () => {
+        infoOpen = !infoOpen;
+        fullNote.hidden = !infoOpen;
+        infoBtn.setAttribute("aria-expanded", String(infoOpen));
+      },
+    }, "ⓘ");
+    let swEl = null;
+    if (r.share_switch) {
+      const sw = r.share_switch;
+      const box = el("input", {
+        type: "checkbox",
+        checked: !!sw.separate,
+        disabled: !sw.editable,
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+          undo: () => { box.checked = !!sw.separate; },
+        }),
+      });
+      swEl = el("label", {
+        class: "check share-toggle",
+        title: sw.editable ? `${sw.name}: ${sw.now_label} (click to set ${sw.next_label})` : `${sw.name}: view only outside Expert mode`,
+      }, box, " Separate per mode");
+    }
+    under.push(el("div", { class: "copy-bar" },
+      el("span", { class: "copy-chip", title: r.copy_note ? `${r.copy_note}${r.copy_note_why ? `\n\n${r.copy_note_why}` : ""}` : (r.copy_note_why || undefined) }, plain(r.copy_badge.short)),
+      infoBtn,
+      swEl));
+    if (r.copy_note) under.push(fullNote);
+  } else {
+    if (r.copy_note) under.push(el("div", { class: "note" + (r.copy_badge && r.copy_badge.kind === "out_of_step" ? " warn" : ""), "data-copy-note": "", title: r.copy_note_why || undefined }, plain(r.copy_note)));
+    if (r.share_switch) {
+      const sw = r.share_switch;
+      const box = el("input", {
+        type: "checkbox",
+        checked: !!sw.separate,
+        disabled: !sw.editable,
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+          undo: () => { box.checked = !!sw.separate; },
+        }),
+      });
+      under.push(el("div", { class: "copy-bar" }, el("label", {
+        class: "check share-toggle",
+        title: sw.editable ? `${sw.name}: ${sw.now_label} (click to set ${sw.next_label})` : `${sw.name}: view only outside Expert mode`,
+      }, box, " Separate per mode")));
+    }
+  }
+  if (r.inactive) {
+    under.push(el("div", { class: "weak" }, r.inactive.text, " ",
+      r.inactive.unlock ? el("button", { class: "small", onclick: () => act("activate", { target: rowTarget(r), key: r.key, ...(r.inactive.menu ? { menu: r.inactive.menu } : {}) }) }, r.inactive.unlock) : null,
+      // a rule of modes none of this menu's: no Activate, and why
+      r.inactive.muted ? el("span", { class: "small", "data-muted": "" }, " " + r.inactive.muted) : null,
+      // a rule that needs a device on the HDMI socket: the cable is the owner's
+      r.inactive.cable ? el("span", { class: "small" }, " " + r.inactive.cable) : null));
+  }
+  // greyed on the camera in only some of the modes this menu stands for, or with an HDMI device: as usual, the words
+  // beside it (`grey`, the window's)
+  if (r.grey_note) more.push(el("span", { class: "weak", "data-grey": "" }, r.grey_note));
+  // the record id beside the name, as Settings asks (the Main page's rows keep their tile's caption)
+  const name = el("div", { class: "name", "data-ctl": "name" }, r.name, expert && r.record_id && !r.caption ? `\u00a0\u00a0${r.record_id}` : null);
+  // dimmed where the camera greys it in every mode the menu stands for (`dim`; an older answer: where it is greyed)
+  const dim = "dim" in r ? r.dim : !!r.inactive;
+  const row = el("div", { class: "row" + (r.changed ? " changed" : "") + (dim ? " inactive" : "") + (r.caption && r.caption === view.focus ? " focus" : ""),
+    "data-caption": r.caption, "data-key": r.key, "data-depth": r.depth, style: r.depth ? { "--depth": String(r.depth) } : undefined },
+  name, ctl, el("div", { class: "more" }, ...more),
+  under.length ? el("div", { class: "under" }, ...under) : null);
+  const lines = rowDetail(r);
+  if (lines.length) {
+    const box = el("div", { class: "detail" }, ...lines);
+    const show = (on) => {
+      row.classList.toggle("open", on);
+      box.hidden = !on;
+      name.setAttribute("aria-expanded", String(on));
+      if (on) {
+        const wrap = box.querySelector(".page-drill-wrap");
+        if (wrap && wrap._loadInline) wrap._loadInline(false);
+      }
+    };
+    name.classList.add("dt");
+    name.title = "Click for more about this setting";
+    pressable(name, () => {
+      const on = !xp.detail.has(r.key);
+      if (on) xp.detail.add(r.key); else xp.detail.delete(r.key);
+      show(on);
+    });
+    show(xp.detail.has(r.key));
+    row._show = show;
+    row.append(box);
+  }
+  // where it sits on the camera, as the window's hover says
+  if (r.place) name.title = [r.place, name.title || null].filter(Boolean).join("\n");
+  if (r.mymenu_on) name.addEventListener("contextmenu", (e) => { e.preventDefault(); showMyMenu(r, e.clientX, e.clientY); });
+  row._row = r;
+  return row;
+}
+
+/** The links to the pages a row's options open on the camera (`pages`), as the window's option list has them: the
+ *  chosen option's ("Open the PP1 page"), then the others, each opening its page's group where it is shown. */
+function pageLinks(r) {
+  const drill = (r.pages || []).filter((p) => p.drill);
+  if (drill.length) {
+    const saved = xp.inspectOpt.get(r.key);
+    let inspected = drill.find((p) => p.option === saved) || drill.find((p) => p.option === r.label) || drill[0];
+    const famTitle = inspected.family_title || drill[0].family_title;
+    const tab = inspected.open_tab || view.tab;
+    const group = inspected.open_group || inspected.group;
+
+    const pillBtns = drill.map((p) => {
+      const b = el("button", {
+        class: "small page-pill" + (p.option === r.label ? " cur" : "") + (p.option === inspected.option ? " inspecting" : "") + (p.edited ? " edited" : ""),
+        title: `Inspect ${p.option} parameters (${p.count} settings) below without changing the active selection`,
+        onclick: () => {
+          xp.inspectOpt.set(r.key, p.option);
+          sel.value = p.option;
+          syncPills(p.option);
+          loadInline(p.option, false);
+        },
+      }, p.edited ? `${p.option} › (${p.edited})` : `${p.option} ›`);
+      b._opt = p.option;
+      return b;
+    });
+    const pillsEl = el("div", { class: "page-pills" }, ...pillBtns);
+    const syncPills = (opt) => {
+      for (const b of pillBtns) b.classList.toggle("inspecting", b._opt === opt);
+      const chosen = drill.find((p) => p.option === opt);
+      if (chosen) inspected = chosen;
+    };
+
+    const sel = el("select", {
+      "aria-label": `${r.name} inspected parameters`,
+      onchange: () => {
+        xp.inspectOpt.set(r.key, sel.value);
+        syncPills(sel.value);
+        loadInline(sel.value, false);
+      },
+    }, ...drill.map((p) => el("option", { value: p.option }, p.edited ? `${p.option} (${p.edited} edited)` : p.option)));
+    sel.value = inspected.option;
+
+    const paramsBox = el("div", { class: "grid inline-params" });
+    let loadedKey = null;
+    let reqSeq = 0;
+    const loadInline = async (opt, force = false) => {
+      if (r.col) return;
+      const key = `${state ? state.rev : 0}|${view.target}|${curMenu() || ""}|${r.key}|${opt}`;
+      if (!force && loadedKey === key) return;
+      const seq = ++reqSeq;
+      let j = !force ? xp.inlineCache.get(key) : null;
+      if (!j) {
+        if (!paramsBox.childElementCount) {
+          paramsBox.replaceChildren(el("div", { class: "small weak", style: { gridColumn: "1 / -1" } }, "Loading parameters…"));
+        }
+        try {
+          j = await api("option_page", {
+            target: view.target,
+            tab,
+            group,
+            owner_key: r.key,
+            owner_name: r.name,
+            option: opt,
+          });
+        } catch {
+          if (seq === reqSeq) paramsBox.replaceChildren();
+          return;
+        }
+      }
+      if (seq !== reqSeq || !j || !Array.isArray(j.rows)) return;
+      xp.inlineCache.set(key, j);
+      loadedKey = key;
+      paramsBox.replaceChildren(...groupRows({ name: j.group || group, rows: j.rows, layout: j.layout }, `inline:${tab}:${group}:${opt}`));
+      foldRows(paramsBox);
+    };
+
+    const inspectorEl = el("div", { class: "inline-inspector" },
+      el("div", { class: "inline-inspector-head" },
+        el("span", { class: "small weak" }, "Parameters:"),
+        el("span", { class: "combo narrow" }, sel),
+        el("button", {
+          class: "small",
+          title: "Open all parameters in the main list with full help text",
+          onclick: () => openSubOption(drill.find((p) => p.option === sel.value) || inspected),
+        }, "Expand ⤢"),
+        famTitle ? el("button", {
+          class: "small",
+          title: `Compare all columns side by side in ${famTitle}`,
+          onclick: () => openSubTable(tab, group, famTitle, r.key),
+        }, "Compare all in table") : null),
+      paramsBox);
+
+    const grip = el("div", {
+      class: "split-grip",
+      role: "separator",
+      "aria-orientation": "horizontal",
+      tabindex: "0",
+      "aria-label": "Resize options and parameters split",
+      title: "Drag to resize; double-click to reset",
+    });
+    const setH = (next) => {
+      const h = Math.max(36, Math.min(280, Math.round(next)));
+      pillsEl.style.height = h + "px";
+      pillsEl.classList.add("sized");
+      store.set("drill_split", String(h));
+    };
+    const resetH = () => {
+      pillsEl.style.height = "";
+      pillsEl.classList.remove("sized");
+      store.set("drill_split", "");
+    };
+    const savedH = Number(store.get("drill_split") || "");
+    if (Number.isFinite(savedH) && savedH >= 36) setH(savedH);
+    const curHeight = () => parseInt(pillsEl.style.height, 10)
+      || (pillsEl.getBoundingClientRect ? Math.round(pillsEl.getBoundingClientRect().height) : 0)
+      || pillsEl.offsetHeight || 80;
+    grip.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startY = e.clientY;
+      const startH = curHeight();
+      grip.classList.add("drag");
+      if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+      const onMove = (ev) => setH(startH + (ev.clientY - startY));
+      const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); };
+      grip.addEventListener("pointermove", onMove);
+      grip.addEventListener("pointerup", onUp, { once: true });
+      grip.addEventListener("pointercancel", onUp, { once: true });
+    });
+    grip.addEventListener("dblclick", resetH);
+    grip.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); setH(curHeight() + 16); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setH(curHeight() - 16); }
+    });
+
+    const wrap = el("div", { class: "page-drill-wrap" }, pillsEl, grip, inspectorEl);
+    wrap._loadInline = (force) => loadInline(sel.value, force);
+    return wrap;
+  }
+  const link = (p, words) => el("a", { href: "#", "data-page": p.option, title: `The ${p.count} settings the camera lists on the page ${p.option} opens`,
+    onclick: (e) => { e.preventDefault(); openSetting({ ...p, tab: p.open_tab }); } }, words);
+  const now = r.pages.find((p) => p.option === r.label);
+  const others = r.pages.filter((p) => p !== now);
+  return el("div", { class: "small pages" }, now ? link(now, now.words) : null,
+    others.length ? el("span", { class: "weak" }, now ? "  · Other pages: " : "Pages: ") : null,
+    ...others.flatMap((p, i) => [i ? " · " : "", link(p, p.option)]));
+}
+
+/** The detail panel's lines the row does not show already. */
+function rowDetail(r) {
+  const h = state.row_hovers || {};
+  const expert = !!(state.prefs && state.prefs.expert);
+  const tech = expOpt(state.prefs, "expert_tech_details");
+  const recPages = expOpt(state.prefs, "expert_record_pages");
+  const out = [];
+  // in a camera's menu a row is titled as the camera draws it there: the setting's full name heads its details
+  if (r.full_name) out.push(el("div", { class: "strong", title: "The setting's full name" }, r.full_name));
+  // a search's hit in a camera's menu: where it is, and a way there (that menu shown, its tab and group open)
+  if (r.open && r.open.where) {
+    out.push(el("div", { class: "small" }, el("a", { href: "#", "data-open": "", title: "Show the camera menu that has this setting, with the setting open",
+      onclick: (e) => { e.preventDefault(); openSetting(r.open); } }, `Open in ${r.open.where}`)));
+  }
+  // the photographer's line first: whose words the help is, as the window's hover says, the camera's own (a help file
+  // on that computer) or Camset's
+  if (r.help) out.push(el("div", { class: "help", title: r.help_from_file ? h.help : h.help_own }, r.help));
+  // a setting this camera's menu does not have, said in plain words where the proof badge does not say it
+  if (r.not_on_camera && !(expert && state.prefs.show_proof)) out.push(el("div", { class: "small weak" }, "Not on this camera's menu"));
+  // as under the window's option list: the options with a choice of their own (named in Expert mode), and the choice
+  // of the one chosen now, changed as on its own row
+  if (r.subs) {
+    const box = el("div", { class: "subs" },
+      tech ? el("div", { class: "weak" }, `These options have a choice of their own on the camera: ${r.subs.options.join(", ")}`) : null);
+    // every choice of the option chosen now, in the definition's order, and any other edited or opened from elsewhere
+    const flat = !!(state.prefs && state.prefs.flat_list);
+    for (const s of (r.subs.rows || []).filter((x) => x.option === r.subs.now || x.changed || x.key === xp.subFocus)) {
+      const title = s.option !== r.subs.now ? `The camera shows this choice beside ${s.option} when ${s.option} is chosen; it is shown here as it is edited or was opened.`
+        : flat ? "The choice the camera shows beside this option. It is also a row of its own in this group." : "The choice the camera shows beside this option (Right opens it on the camera).";
+      const one = el("div", { class: "grid" + (s.key === xp.subFocus ? " focus" : "") }, drawRow(s));
+      box.append(el("div", { class: "strong", title }, `For ${s.option}:`), one);
+    }
+    out.push(box);
+  }
+  // the pages its options open (Picture Profile's PP1…): the chosen option's link first, the others after it
+  if (r.pages) out.push(pageLinks(r));
+  // a sub-choice listed by a search: as on the camera it is beside its row's option, which this opens
+  if (r.beside) {
+    out.push(el("div", { class: "small" }, el("a", { href: "#", title: `As on the camera it is beside ${r.beside.option} of ${r.beside.name}`,
+      onclick: (e) => { e.preventDefault(); openSetting({ ...r.beside, key: r.key }); } }, `Open beside ${r.beside.name} > ${r.beside.option}`)));
+  }
+  // the mapping team's note, and the records and what is written with them: Expert tech details only
+  if (tech && r.note) out.push(el("div", { class: "note" }, r.note));
+  if (r.unnamed) out.push(el("div", { class: "note" }, r.unnamed));
+  const meta = [];
+  if (r.modes) meta.push(el("span", { class: "modes", title: h.modes }, `Applies in: ${r.modes}`));
+  // where the camera greys it whatever the file holds (`grey_in`)
+  if (r.grey_in) meta.push(el("span", { class: "modes", "data-grey-in": "" }, r.grey_in));
+  if (r.stored === "sets") meta.push(el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, "Kept in the memories too"));
+  if (r.stored === "live" && tech) meta.push(el("span", { class: "weak", title: h.live }, "Live settings only"));
+  if (r.record && tech) meta.push(el("span", { class: "weak", title: h.record }, r.record));
+  if (meta.length) out.push(el("div", { class: "meta" }, ...meta));
+  // the values its menus never offer, and a factory value the camera writes itself, in the window's words (not_offered_lines)
+  for (const n of r.not_offered || []) out.push(el("div", { class: "note", title: n.title || undefined }, n.text));
+  if (r.display_rule) out.push(el("div", { class: "weak" }, `Shown differently on the camera: ${r.display_rule}`));
+  // the values the gate holds back, in the window's words (hidden_words), as its detail panel says them
+  if (r.hidden_words && tech) out.push(el("div", { class: "weak" }, r.hidden_words));
+  if (r.kind === "fixed") out.push(el("div", { class: "weak" }, "Only one value is known for this setting, so it cannot be changed here."));
+  if (r.compare_text !== undefined) out.push(el("div", {}, el("span", { class: "weak" }, "Compare file: "), el("span", { class: "cmpval" }, r.compare_text)));
+  if ((tech && r.records) || (recPages && r.record_hex)) {
+    out.push(el("div", { class: "meta" },
+      tech && r.records ? el("span", { class: "weak" }, r.records) : null,
+      recPages && r.record_hex ? el("button", { class: "small", title: h.record_map, onclick: () => showInMap(r.record_hex) }, "Show in record map") : null));
+  }
+  if (r.mymenu_on) out.push(el("div", { class: "meta" }, ...myMenuItems(r)));
+  return out;
+}
+
+// --- Resizable table columns ---
+
+/** Make a `<table>`'s columns drag-resizable, replicating the proof viewer's structure-tree grip pattern.
+ *  A grip at each header cell's right edge (except the last resizable column, and any column whose `<th>`
+ *  carries `skipClass`) can be dragged to resize; double-click resets to default; ArrowLeft/ArrowRight
+ *  resize by 1rem (16 px). Widths persist in localStorage under `camset_cw_<key>`. The table gets
+ *  `table-layout: fixed` and a `<colgroup>` of `<col>` elements whose widths the drag updates. */
+function wireTableGrips(table, key, defaults, skipClass) {
+  const ths = [...table.querySelectorAll("thead > tr > th")];
+  const n = ths.length;
+  if (n < 2) return;
+  let stored = null;
+  try { stored = JSON.parse(store.get("cw_" + key) || "null"); } catch {}
+  const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : defaults.slice();
+  while (widths.length < n) widths.push(120);
+  table.style.tableLayout = "fixed";
+  const syncTableW = () => { table.style.width = widths.reduce((a, b) => a + b, 0) + "px"; };
+  syncTableW();
+  const cg = el("colgroup");
+  const cols = [];
+  for (let i = 0; i < n; i++) { const c = el("col", { style: { width: widths[i] + "px" } }); cols.push(c); cg.append(c); }
+  table.prepend(cg);
+  for (let i = 0; i < n; i++) {
+    if (skipClass && ths[i].classList.contains(skipClass)) continue;
+    const grip = el("span", { class: "colgrip", role: "separator", tabindex: "0",
+      "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
+    ths[i].append(grip);
+  }
+  const save = () => store.set("cw_" + key, JSON.stringify(widths));
+  table.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !table.contains(grip)) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
+    grip.classList.add("drag");
+    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); cols[i].style.width = widths[i] + "px"; syncTableW(); };
+    const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
+    grip.addEventListener("pointermove", onMove);
+    grip.addEventListener("pointerup", onUp, { once: true });
+    grip.addEventListener("pointercancel", onUp, { once: true });
+  });
+  table.addEventListener("dblclick", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !table.contains(grip)) return;
+    const i = +grip.dataset.col;
+    widths[i] = defaults[i] || 120; cols[i].style.width = widths[i] + "px"; syncTableW(); save();
+  });
+  // a grip's click must not reach a header button beneath it (the compare matrix's column menu)
+  table.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".colgrip")) e.stopPropagation(); }, true);
+  table.addEventListener("keydown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !table.contains(grip)) return;
+    const step = 16; let delta = 0;
+    if (e.key === "ArrowLeft") delta = -step; else if (e.key === "ArrowRight") delta = step; else return;
+    e.preventDefault();
+    const i = +grip.dataset.col;
+    widths[i] = Math.max(36, widths[i] + delta); cols[i].style.width = widths[i] + "px"; syncTableW(); save();
+  });
+}
+
+/** Same mechanism for a CSS-grid container (the Exposure page): each data column's width is a CSS variable,
+ *  the first (label) column stays `max-content`, and grips sit in the column-header cells (`.ex-colname`). */
+function wireGridGrips(grid, key, defaultW) {
+  const headers = [...grid.querySelectorAll(".ex-colname")];
+  const n = headers.length;
+  if (!n) return;
+  let stored = null;
+  try { stored = JSON.parse(store.get("cw_" + key) || "null"); } catch {}
+  const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : Array(n).fill(defaultW || 240);
+  const apply = () => { grid.style.gridTemplateColumns = `max-content ${widths.map((w) => w + "px").join(" ")}`; };
+  apply();
+  headers.forEach((h, i) => {
+    const grip = el("span", { class: "colgrip", role: "separator", tabindex: "0",
+      "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
+    h.append(grip);
+  });
+  const save = () => store.set("cw_" + key, JSON.stringify(widths));
+  grid.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !grid.contains(grip)) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
+    grip.classList.add("drag");
+    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); apply(); };
+    const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
+    grip.addEventListener("pointermove", onMove);
+    grip.addEventListener("pointerup", onUp, { once: true });
+    grip.addEventListener("pointercancel", onUp, { once: true });
+  });
+  grid.addEventListener("dblclick", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !grid.contains(grip)) return;
+    widths[+grip.dataset.col] = defaultW || 240; apply(); save();
+  });
+  grid.addEventListener("keydown", (e) => {
+    const grip = e.target.closest && e.target.closest(".colgrip");
+    if (!grip || !grid.contains(grip)) return;
+    const step = 16; let delta = 0;
+    if (e.key === "ArrowLeft") delta = -step; else if (e.key === "ArrowRight") delta = step; else return;
+    e.preventDefault();
+    const i = +grip.dataset.col;
+    widths[i] = Math.max(36, widths[i] + delta); apply(); save();
+  });
+}
+
+/** A family (Picture Profiles, Creative Looks) as the window's table: a row per parameter, a column per profile, its
+ *  cells made when the group is first opened. */
+function drawFamily(g, open, allOpen) {
+  const body = el("div", { class: "fam" });
+  const d = el("details", { class: "grp", open: allOpen || open.has(g.name) || g.rows.some((r) => r.key === xp.reveal), "data-group": g.name },
+    el("summary", { style: { "--c": g.color } }, ...groupHead(g)), body);
+  d._group = g;
+  const fill = () => {
+    if (body.childElementCount) return;
+    // the group as it is now (patchGroups keeps it up to date while folded); Only edited keeps the changed cells, as
+    // the window's table keeps only the edited settings
+    const now = d._group;
+    const byKey = new Map(now.rows.map((r) => [r.key, r]));
+    const lines = now.params.map((p, i) => [p, now.cells[i].map((k) => (k && byKey.get(k)) || null)]).filter(([, cells]) => cells.some(Boolean));
+    const famTable = el("table", { class: "egrid" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Parameter"), ...now.profiles.map((p) => el("th", {}, p)))),
+      el("tbody", {}, ...lines.map(([name, cells]) => el("tr", {}, el("td", {}, name), ...cells.map(familyCell)))));
+    wireTableGrips(famTable, "family", [200, ...now.profiles.map(() => 200)]);
+    body.append(el("div", { class: "small weak" }, now.note),
+      el("div", { class: "scrollx" }, famTable));
+  };
+  if (d.open) fill();
+  d.addEventListener("toggle", () => {
+    if (d.open) { open.add(g.name); fill(); } else open.delete(g.name);
+  });
+  return d;
+}
+
+/** One cell of a family's table: the setting's control, named by its place (`cell_title`). */
+function familyCell(r) {
+  if (!r) return el("td", {});
+  const set = (value) => setSetting(r, { value });
+  let ctl;
+  if (r.kind === "choice") {
+    // the values in words as a row's list has them, the ones the camera refuses marked (choosing one makes the camera
+    // reject the whole file)
+    const sel = el("select", { disabled: !r.editable, "aria-label": r.cell_title, "data-ctl": "value", onchange: () => set(Number(sel.value)) },
+      ...optionList(r, r.options));
+    sel.value = String(r.value);
+    ctl = el("span", { class: "combo" + (r.editable ? "" : " off") }, sel);
+  } else if (r.kind === "range") {
+    ctl = el("div", { class: "drag" }, numberInput(r, r.cell_title, set));
+  } else {
+    ctl = el("span", {}, r.label);
+  }
+  // its place, and why a number has no name yet, on hover (the window's table cell)
+  const title = [r.cell_title, r.unnamed].filter(Boolean).join("\n\n") || undefined;
+  const td = el("td", { class: r.changed ? "fam-changed" : undefined, title, "data-key": r.key }, ctl);
+  td._row = r;
+  return td;
+}
+
+/** Where the Menu shows the settings of a tab, as the window has it (`shown_view`): the tab's own entry, or for a tab
+ *  with none the editor's route (`routes`): the My Menu page, or Other. */
+function menuPlace(tab) {
+  const r = (state.routes || {})[tab];
+  return r ? { page: r.page, tab: r.tab || null } : { page: "tab", tab };
+}
+
+/** Open a setting in its tab (or where the Menu shows it: `open_tab`, the entry for what the camera's menus do not
+ *  hold as on the camera, else where the Menu shows its tab: `menuPlace`), with its group and details unfolded, and
+ *  bring it into view. Its group is the one that shows it in the layout in use, as the editor names it
+ *  (`open_group`: as on the camera, the camera group whose page holds its row), else its own. Where the definition
+ *  lists the camera's menus, the editor names the menu that shows it (`open_menu`, as the window's jump picks it), which
+ *  the page then shows, and the row there that shows it where that is another's (`open_key`: a copy in its setting's
+ *  row). Answers the row (or the sub-choice's box) brought into view, if any. */
+async function openSetting(s) {
+  const menu = s.open_menu && s.open_menu !== curMenu() ? s.open_menu : null;
+  if (menu) view.menu = menu;
+  const place = menuPlace(s.open_tab || s.tab);
+  view.page = place.page;
+  if (place.tab) view.tab = place.tab;
+  view.sub = (s.open_sub && place.page === "tab") ? { ...s.open_sub, tab: place.tab } : null;
+  clearSearch();
+  const where = place.page === "tab" ? place.tab : place.page;
+  if (!openGroups.has(where)) openGroups.set(where, new Set());
+  openGroups.get(where).add(s.open_group || s.group);
+  const shown = s.open_key || s.key;
+  xp.detail.add(shown);
+  xp.reveal = shown;
+  xp.subFocus = shown;
+  drawSide();
+  await drawContent(contentKey());
+  // another menu: its Menu column follows once the page is drawn (asked before, the state's answer would race the
+  // page's own request and could have it dropped)
+  if (menu) refresh();
+  // its own row of the group, not its copy in another row's details (a choice shown under its option)
+  const key = CSS.escape(shown);
+  let at = document.querySelector(`details.grp > .grid > [data-key="${key}"]`);
+  if (!at) {
+    // as on the camera a sub-choice is no row: its owner's row opens, its details showing it beside the option, marked
+    const owner = [...document.querySelectorAll("details.grp > .grid > .row")].find((n) => n._row && n._row.subs && (n._row.subs.rows || []).some((x) => x.key === shown));
+    if (owner) {
+      xp.detail.add(owner._row.key);
+      if (owner.hidden) unfoldTo(owner);
+      redrawRow(owner, owner._row);
+      const fresh = document.querySelector(`details.grp > .grid > [data-key="${CSS.escape(owner._row.key)}"]`);
+      at = (fresh && fresh.querySelector(`.subs [data-key="${key}"]`)) || fresh;
+    }
+  }
+  if (!at && xp.alsoReg.has(shown)) {
+    // a record a screen's also-kept section holds: the section opens, then the row is there to find
+    const alsoId = xp.alsoReg.get(shown);
+    const head = document.querySelector(`[data-also="${CSS.escape(alsoId)}"]`);
+    if (head && !xp.screenAlso.has(alsoId)) head.querySelector(".name").click();
+  }
+  at = at || document.querySelector(`[data-key="${key}"]`);
+  if (at && at.hidden) unfoldTo(at);
+  if (at) at.scrollIntoView({ block: "center" });
+  xp.reveal = null;
+  return at;
+}
+
+/** Show a row a folded heading of the camera's layout hides: the headings above it unfold, the nearest first. */
+function unfoldTo(node) {
+  let depth = Number(node.dataset.depth || 0);
+  for (let n = node.previousElementSibling; n && depth > 0; n = n.previousElementSibling) {
+    const d = Number(n.dataset.depth || 0);
+    if (d >= depth) continue;
+    if (n.classList.contains("rowhead") && n.classList.contains("folded")) n.querySelector(".name").click();
+    depth = d;
+  }
+}
+
+/** "Show in record map": the record map, searched for the record, as the window's button does. */
+function showInMap(hex) {
+  view.page = "records";
+  view.q = hex;
+  hits = null;
+  $("search").value = hex;
+  $("b-clear").hidden = false;
+  drawSide();
+  drawContent(contentKey());
+}
+
+/** A value whose label is its own number ("30 [30]") shown once, as one without a label is. */
+const sameNumber = (t) => String(t ?? "").replace(/^([+-]?\d+(?:\.\d+)?)\s*\[\1\]$/, "$1");
+
+/** Every edit: where, which setting, what it was and is, as the window's All edits; Revert puts back that setting
+ *  alone (by its key), or bytes no setting covers by their record. */
+function drawChanges(list) {
+  const head = el("div", { class: "head" }, el("h1", {}, "All edits"));
+  if (!list.length) return [head, el("p", {}, "No edits yet.")];
+  const t = el("table", { class: "egrid" },
+    el("thead", {}, el("tr", {}, el("th", {}, "Where"), el("th", {}, "Setting"), el("th", {}, "Was"), el("th", {}, "Now"), el("th", {}, ""))),
+    el("tbody", {}, ...list.map((c) => el("tr", {},
+      el("td", {}, c.where), el("td", {}, c.name), el("td", {}, sameNumber(c.was)), el("td", { class: "now" }, sameNumber(c.now)),
+      el("td", {}, el("button", { class: "small", title: c.revert_words || undefined, onclick: () => (c.key ? act("revert", { target: c.section, key: c.key }) : act("revert_record", { section: c.section, id: c.id })) }, "Revert"))))));
+  wireTableGrips(t, "edits", [160, 200, 120, 120, 80]);
+  return [head, el("div", { class: "scrollx" }, t)];
+}
+

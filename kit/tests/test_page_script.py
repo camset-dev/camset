@@ -25,8 +25,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "editor" / "web" / "app.js"
+WEB_JS = ROOT / "editor" / "web" / "js"
+APP_SCRIPTS = [WEB_JS / f"{name}.js" for name in ("state", "api", "frame", "menu", "pages", "compare", "windows", "boot")]
 HARNESS = Path(__file__).with_name("page_harness.js")
+
+
+def app_text() -> str:
+    return "\n".join(p.read_text(encoding="utf-8") for p in APP_SCRIPTS)
 
 PAGE = ROOT / "editor" / "web" / "index.html"
 
@@ -60,16 +65,17 @@ def run(tmp_path, code):
     in a block, so none of them hides a name of the page's (a script's top-level const would, for the page too)."""
     test = tmp_path / "test.js"
     test.write_text("{" + COMMON + code + "}\n", encoding="utf-8")
-    r = subprocess.run(["node", str(HARNESS), str(APP), str(test)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", str(HARNESS), *(str(p) for p in APP_SCRIPTS), str(test)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
 
 @needs_node
 def test_the_pages_script_parses():
-    """node --check of the page's whole script, as the editor serves it."""
-    r = subprocess.run(["node", "--check", str(APP)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
+    """node --check of each script the editor serves."""
+    for p in APP_SCRIPTS:
+        r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, (p.name, r.stderr)
 
 
 @needs_node
@@ -1109,7 +1115,7 @@ def test_every_element_the_script_asks_for_is_in_the_page():
     """Each `$("id")` in the script names an element of index.html (but the difference cursor's words, which the
     script makes itself). The windows the script opens by name are checked from the running script, in
     `test_the_page_loads_whole_and_asks_for_the_access_code`."""
-    script, page = APP.read_text(encoding="utf-8"), PAGE.read_text(encoding="utf-8")
+    script, page = app_text(), PAGE.read_text(encoding="utf-8")
     ids = set(re.findall(r'id="([^"]+)"', page))
     asked = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script)) - {"cmp-at"}
     assert asked and asked <= ids, sorted(asked - ids)
@@ -2054,7 +2060,7 @@ def test_only_the_status_bar_and_the_toast_speak_and_each_open_is_named():
     notice: the toolbar's spinner says nothing to a screen reader (the status bar says in words what the camera is
     doing), the change map is for the pointer only, and the script makes no live region of its own. The Compare bar's
     three file menu buttons are told apart by their file."""
-    page, script = PAGE.read_text(encoding="utf-8"), APP.read_text(encoding="utf-8")
+    page, script = PAGE.read_text(encoding="utf-8"), app_text()
     speaking = re.findall(r'<[^>]*\bid="([^"]+)"[^>]*(?:role="(?:status|alert)"|aria-live=)', page)
     assert sorted(speaking) == ["edits", "offline", "status", "toast"]
     busy = re.search(r'<span id="busy"[^>]*>', page).group(0)
@@ -2519,7 +2525,7 @@ def test_the_compare_bar_has_no_tab_list_and_the_toggles_say_so():
     """The Compare bar's tab list is gone (the Menu column's entries do its work) and the Menu column shows in Compare;
     the page's toggles say whether they are on: the camera's menus, Main's own tile pages and the layout switch
     (`aria-pressed`)."""
-    page, script = PAGE.read_text(encoding="utf-8"), APP.read_text(encoding="utf-8")
+    page, script = PAGE.read_text(encoding="utf-8"), app_text()
     assert 'id="cmp-tab"' not in page and '"cmp-tab"' not in script and "cmp.tab" not in script
     assert "#app.compare #side" not in page, "the Menu column shows in Compare"
     assert '"aria-pressed": String(on), "data-menu"' in script

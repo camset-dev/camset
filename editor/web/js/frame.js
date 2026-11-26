@@ -1,0 +1,746 @@
+// --- the page's own look: text size, theme and row spacing, kept in this browser ---
+
+// The text size (90 % to 140 %, in steps of 5 %), the page's own; 1 is egui's 14 px body text, so it
+// scales the page as the editor's zoom scales the window.
+const BASE_PX = 14;
+function getFontScale() {
+  const v = parseFloat(store.get("font_scale"));
+  return Number.isFinite(v) && v >= 0.85 && v <= 1.45 ? v : 1.0;
+}
+
+function setFontScale(scale) {
+  const v = Math.round(Math.min(1.4, Math.max(0.9, scale)) * 20) / 20;
+  store.set("font_scale", v.toFixed(2));
+  document.documentElement.style.fontSize = `${BASE_PX * v}px`;
+  $("font-scale-pct").textContent = `${Math.round(v * 100)}%`;
+  greyOut($("b-font-dec"), v <= 0.9 ? "The text is at its smallest size (90 %)." : "");
+  greyOut($("b-font-inc"), v >= 1.4 ? "The text is at its largest size (140 %)." : "");
+}
+
+/** The page's own theme, chosen in its Settings: "system" follows the browser, "light" and "dark" override it. */
+function pageTheme() {
+  const t = store.get("theme");
+  return t === "light" || t === "dark" ? t : "system";
+}
+function setPageTheme(t) {
+  store.set("theme", t);
+  document.documentElement.classList.toggle("theme-light", t === "light");
+  document.documentElement.classList.toggle("theme-dark", t === "dark");
+}
+
+/** The page's own row spacing, as the window's: 0 compact, 1 comfortable, 2 spacious. */
+function pageDensity() {
+  const d = store.get("density");
+  return d === "0" ? 0 : d === "2" ? 2 : 1;
+}
+function setPageDensity(d) {
+  store.set("density", String(d));
+  for (const i of [0, 1, 2]) document.body.classList.toggle("density-" + i, i === d);
+}
+
+// --- the frame: the toolbar, the Editing row, the Menu column and the status bar ---
+
+/** The set, page and tab the page shows, kept to what the state has: the live settings for a set the file does not
+ *  show; a tab with no entry of its own where the Menu shows its settings (My Menu's page, or Other); a page the file
+ *  or its definition does not have (another camera's file opened meanwhile) given up for Main, so it is not asked
+ *  for, and refused, at every poll. */
+function keepViewValid(s) {
+  if (!s.targets.some(([i]) => i === view.target)) view.target = 0;
+  if (view.page === "tab" && view.tab && !s.tabs.includes(view.tab)) Object.assign(view, menuPlace(view.tab));
+  if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories) || (view.page === "exposure" && !s.exposure)) view.page = "main";
+  if (!view.tab || !s.tabs.includes(view.tab)) view.tab = s.tabs[0] || null;
+  if (view.page === "tab" && !view.tab) view.page = "main";
+  if (view.page !== "tab" || (view.sub && view.sub.tab && view.sub.tab !== view.tab)) view.sub = null;
+}
+
+/** The frame drawn from the state (after each poll and each request): the toolbar, the Editing row, a camera job,
+ *  the Camera link report, the Menu column, the status bar and the open windows; then the content, if it changed. */
+function render() {
+  const s = state;
+  const f = s.file;
+  const cmpB = s.compare && s.compare.b;
+  const hasAny = !!(f || cmpB);
+  const busy = !!s.job;
+  if (!f && cmpB && view.mode !== "compare") view.mode = "compare";
+  cmpRender(s, f);
+  $("app").classList.toggle("nofile", !hasAny);
+  keepViewValid(s);
+
+  // the toolbar
+  const up = s.link.up === true ? "up" : s.link.up === false ? "down" : "";
+  const link = `${s.link.text} · ${s.link.state}`;
+  if ($("link").dataset.key !== up + link) {
+    $("link").dataset.key = up + link;
+    $("link").replaceChildren(el("span", { class: "dot " + up }), link);
+    $("link").title = `Camera: ${link}`;
+  }
+  greyOut($("b-edit"), !f && cmpB ? "File A is closed. Open a file as A to use Edit mode." : "");
+  // a greyed-out button of the toolbar stays in the Tab order and says why when pressed (`greyOut`), as Write does
+  greyOut($("b-read"), busy ? "The camera link is busy: wait for the camera action under way to finish, then read." : "");
+  // how long a read usually takes, as this computer has timed it (the window's hover)
+  $("b-read").title = s.read_tip || "Read the camera's current settings over USB or the network";
+  // Write greyed out says why when tapped (a touch screen shows no hover text)
+  const why = !f ? "Read the camera or open a file first: there is nothing to write yet."
+    : f.source === "sample" ? "The sample is not your camera's file, so it cannot be written to a camera."
+      : !f.editable ? `${f.view_only || "This file is view only."} It is not written to a camera.`
+        : busy ? "The camera link is busy." : "";
+  greyOut($("b-send"), why);
+  $("b-send").title = why || "Write this file to the camera after an acceptance check. The camera's settings are read and kept first; the camera restarts";
+  setText($("b-send"), plain(s.edits ? `⬆ Write (${s.edits})…` : "⬆ Write…"));
+  $("busy").hidden = !busy;
+  greyOut($("b-undo"), s.can_undo ? "" : "There is no edit to undo.");
+  greyOut($("b-redo"), s.can_redo ? "" : "There is nothing to redo: Redo puts back an edit that Undo took away.");
+  greyOut($("b-download"), f ? "" : "Read the camera or open a file first: there is nothing to download yet.");
+
+  // the Editing row: the sets, the search, the file and its firmware
+  $("bar2").hidden = !f;
+  drawTargets();
+  drawFile(f);
+  const memory = f && view.target !== 0 ? (s.targets.find(([i]) => i === view.target) || [])[1] : null;
+  $("memnote").hidden = !memory;
+  if (memory) setText($("memnote"), `${memory} is a memory set: changes here apply when that memory is recalled, not to the live settings.`);
+
+  const job = s.job;
+  $("job").hidden = !job;
+  if (job) {
+    $("job").replaceChildren(
+      el("div", { class: "jt" }, el("span", { class: "spinner" }), job.title),
+      typeof job.progress === "number"
+        ? el("div", { class: "pbar" }, el("i", { style: { width: `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%` } }), el("span", {}, job.line))
+        : el("div", { class: "weak" }, job.line));
+  }
+  drawReport(s.report, busy);
+  drawSide();
+
+  // the status bar, in the editor's words: "N unsaved edit(s)", or "N edit(s) on the camera, not saved to …"
+  const totalEdits = s.total_edits ?? (s.edits || 0);
+  setText($("edits"), totalEdits ? s.edits_text : "No edits");
+  $("edits").className = totalEdits ? "edit" : "";
+  setText($("status"), s.status || "");
+  $("status").title = s.status || "";
+  drawVersion(s);
+  drawMore(s, f);
+  maybeDraw();
+}
+
+/** One button per set (the live settings and the dial memories), the others in a list (expert mode). */
+function drawTargets() {
+  const key = JSON.stringify(state.targets) + "|" + view.target;
+  if ($("targets").dataset.key === key) return;
+  $("targets").dataset.key = key;
+  // another set edited opens on its own camera menu, as in the window
+  const pick = (i) => {
+    if (i === view.target) return;
+    view.target = i;
+    view.menu = null;
+    drawTargets();
+    refresh();
+  };
+  const own = state.targets.filter((t) => t[2] !== false);
+  const others = state.targets.filter((t) => t[2] === false);
+  const kids = own.map(([i, n]) => el("button", { class: "sel" + (i === view.target ? " on" : ""), onclick: () => pick(i) }, n));
+  if (others.length) {
+    const cur = others.find(([i]) => i === view.target);
+    const sel = el("select", { "aria-label": "Other sets", onchange: () => pick(Number(sel.value)) },
+      el("option", { value: "", disabled: true }, "Other sets"),
+      ...others.map(([i, n]) => el("option", { value: String(i) }, n)));
+    sel.value = cur ? String(cur[0]) : "";
+    kids.push(el("span", { class: "combo narrow" }, sel));
+  }
+  // a phone: every set in one list
+  const all = el("select", { "aria-label": "The set you edit", onchange: () => pick(Number(all.value)) },
+    ...state.targets.map(([i, n]) => el("option", { value: String(i) }, n)));
+  all.value = String(view.target);
+  kids.push(el("span", { class: "combo narrow tsel" }, all));
+  $("targets").replaceChildren(...kids);
+}
+
+/** The file's name and the firmware badge, at the right of the Editing row. */
+function drawFile(f) {
+  const key = f ? JSON.stringify([f.name, f.source, f.link, f.read_at, f.model, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop]) : "";
+  if ($("file").dataset.key === key) return;
+  $("file").dataset.key = key;
+  $("file").classList.toggle("warn", !!(f && f.badge && f.badge.kind !== "ok"));
+  // the definition the file is read with, named beside it (model, firmware, built-in or yours)
+  const def = f && f.definition;
+  $("foot-file").textContent = f ? f.name : "";
+  $("foot-file").title = f ? (def ? `${f.name}\n${def.tip}` : f.name) : "";
+  if (!f) { $("file").replaceChildren(); return; }
+  const where = f.source === "camera" ? `Read over ${f.link} at ${f.read_at}`
+    : f.source === "sample" ? "Built-in sample file" : "Opened from a file";
+  const badge = f.badge || { kind: "ok", text: f.firmware ? `✔ firmware ${f.firmware}` : "", tip: "" };
+  $("file").replaceChildren(...[
+    el("strong", { title: `${where}\n${f.model}${f.saved ? " · saved " + f.saved : ""}${def ? "\n" + def.tip : ""}` }, f.name),
+    def ? el("span", { class: "small weak", title: def.tip }, def.text) : null,
+    firmwareBadge(badge),
+    // Describe for support… for a firmware not checked; Edit anyway, which the desktop app turns on, for one of this model
+    f.badge && f.badge.kind !== "ok" ? describeButton("a") : null,
+    f.edit_anyway_in_desktop ? editAnywayInDesktop() : null].filter(Boolean));
+}
+
+/** A file's firmware badge, its details on a tap too (a touch screen shows no hover text); `who` names the file to a
+ *  screen reader where several files show one (the Compare bar: "file B"). */
+function firmwareBadge(b, who = null) {
+  const shown = el("span", { class: b.kind + " tip", title: b.tip, "aria-label": who ? `${plain(b.text)} (${who})` : null }, plain(b.text));
+  return b.tip ? pressable(shown, () => toast(b.tip)) : shown;
+}
+
+/** Describe for support… beside a file whose firmware is not checked (file A, B or the base); `who` as the badge's. */
+function describeButton(src, who = null) {
+  return el("button", { class: "small", onclick: () => downloadLayout(src), "aria-label": who ? `Describe for support… (${who})` : null,
+    title: "Save a description of how this file is laid out, without any settings values, so support for this firmware can be added" }, "Describe for support…");
+}
+
+/** Edit anyway… for a file of another firmware, which only the desktop app turns on. */
+function editAnywayInDesktop() {
+  const why = "Editing a file of a firmware not checked yet is turned on in the desktop app (Edit anyway… beside the file's name); the page then edits it too.";
+  return pressable(el("span", { class: "small weak tip", title: why }, "Edit anyway: in the desktop app"), () => toast(why));
+}
+
+/** The Camera link window: what happened, the link's own words (Expert mode only, asked for when unfolded; else a
+ *  note saying where they are), how often it retried, and the ways on the window offers: Change connection, Switch to
+ *  USB and read, Try again, Put the camera back. What only the desktop app does (enter the camera's login) the
+ *  editor says in a line of its own (`in_desktop`), with no button. */
+function drawReport(rep, busy) {
+  const box = $("report");
+  box.hidden = !rep;
+  if (!rep) { box.dataset.key = ""; setDialog(box, false); return; }
+  const key = JSON.stringify(rep) + busy;
+  if (box.dataset.key === key) return;  // redrawn only when it changes, so open details stay open
+  box.dataset.key = key;
+  const changeConnection = async () => { await act("dismiss"); openWindow("connect"); };
+  showWindow(box, "Camera link", () => act("dismiss"),
+    el("div", { class: "big " + (rep.ok ? "ok" : "bad") }, plain(rep.title)),
+    el("div", {}, ...rep.lines.map(([t, warn]) => el("p", { class: warn ? "edit" : "" }, plain(t)))),
+    rep.retries ? el("p", { class: "small weak" }, `The link retried ${rep.retries} time(s) before connecting; that is normal when the computer's own camera service grabs the camera first.`) : null,
+    rep.has_probe ? probeDetails() : null,
+    rep.note ? el("p", { class: "small weak" }, plain(rep.note)) : null,
+    el("div", { class: "buttons" },
+      el("button", { onclick: () => act("dismiss") }, "Close"),
+      rep.retry ? el("button", { disabled: busy, onclick: () => act("retry") }, "Try again") : null,
+      !rep.ok && !rep.in_desktop ? el("button", { onclick: changeConnection, title: "Open Connect to the camera: choose USB or network and find the camera" }, "Change connection") : null,
+      rep.offer_usb ? el("button", { disabled: busy, onclick: () => replaceAct("switch_usb", {}, null, "Switch to USB and read", reading, "Read anyway"),
+        title: "Set the link to USB (camera in PC Remote) and read the camera" }, "Switch to USB and read") : null,
+      rep.put_back ? el("button", { disabled: busy, title: `Write the camera's settings read at ${rep.put_back}, just before the last write; the camera restarts`,
+        onclick: () => act("put_back") }, plain(`↩ Put the camera back as it was at ${rep.put_back}`)) : null));
+}
+
+/** The camera link's own words, asked for when unfolded (Expert mode: they name the camera's address and serial). */
+function probeDetails() {
+  const pre = el("pre", {}, "…");
+  const d = el("details", { class: "grp" }, el("summary", {}, "Details from the camera link"), pre);
+  d.addEventListener("toggle", async () => {
+    if (!d.open || d.dataset.got) return;
+    d.dataset.got = "1";
+    try { pre.textContent = (await api("camera_report")).probe || "(nothing)"; } catch (e) { pre.textContent = e.message; }
+  });
+  return d;
+}
+
+/** The camera's menus to pick one of, heading the Menu column (the window's selector): its words, then a button per
+ *  menu in the definition's order, the one shown pressed, each with its hover (the file's own menu says it was saved
+ *  in it); in Compare each also says how many of its rows differ. Only where the definition lists two or more and the
+ *  rows are laid out as on the camera (the editor sends `menus` then). */
+function menuSelector() {
+  const s = state;
+  if (!s.menus || s.menus.length < 2) return null;
+  const cur = curMenu();
+  const counts = view.mode === "compare" && cmp.last && cmp.last.menus ? new Map(cmp.last.menus.map((m) => [m.name, m.differ])) : null;
+  const label = s.menus_label || "Camera menu:";
+  return el("div", { class: "menus", role: "group", "aria-label": label.replace(/:\s*$/, ""), title: s.menus_hover || undefined },
+    el("span", { class: "menus-label", "aria-hidden": "true" }, label),
+    ...s.menus.map((m) => {
+      const on = m.name === cur;
+      const n = counts ? counts.get(m.name) : undefined;
+      // its hover the definition's words for it, else the selector's, and its badge's the window's words (`data-ctl` names
+      // it, so the focus finds it again when the column is drawn anew)
+      return el("button", { class: "sel" + (on ? " on" : ""), "aria-pressed": String(on), "data-menu": m.name, "data-ctl": "menu:" + m.name,
+        title: m.title || s.menus_hover || undefined, onclick: () => pickMenu(m.name) },
+      m.name, n ? el("span", { class: "badge", title: `rows that differ in the ${m.name} menu` }, String(n)) : null);
+    }));
+}
+
+/** Whether Expert mode and individual sub-toggle `name` are active (`undefined` defaults to `true` for older payloads). */
+function expOpt(p, name) {
+  return !!(p && p.expert && p[name] !== false);
+}
+
+/** The Menu column: the camera's menus to pick one of, then in Edit Main, the tabs with their colours and counts and the
+ *  other pages; in Compare the same entries as the window's Compare bar (`entries`: All settings, Main, My Menu, the
+ *  tabs), each saying how many of its rows differ, a click showing its rows. */
+function drawSide() {
+  const s = state;
+  const compare = view.mode === "compare";
+  const recPages = expOpt(s.prefs, "expert_record_pages");
+  const tech = expOpt(s.prefs, "expert_tech_details");
+  const key = JSON.stringify([s.tab_info, s.my_menu, s.edits, s.memories, s.exposure, s.known, s.definition, s.help_src, s.help_refused,
+    recPages, tech,
+    view.page, view.tab, view.q, view.only, hits, s.menus, s.menu, s.menus_label, s.menus_hover, view.menu, compare,
+    compare ? [cmp.entry, cmp.session, cmpOnly(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
+  if ($("side").dataset.key === key) return;
+  $("side").dataset.key = key;
+  const go = (page, tab) => () => {
+    view.page = page;
+    view.sub = null;
+    if (tab) view.tab = tab;
+    clearSearch();
+    drawSide();
+    maybeDraw();
+  };
+  const searching = !!view.q;
+  // the page shown, unless a search's results are shown over it
+  const showing = (page) => !searching && view.page === page;
+  // one entry, as the window's selectable label: a mark in its colour (the tabs), how many of its settings are edited
+  // (`ctl` names it for the focus, as its words hold a count)
+  const item = ({ label, on, onclick, color, edited, title, badgeTitle, ctl }) => el("div", { class: "mi" },
+    color ? el("span", { class: "mark", style: { background: color } }) : null,
+    el("button", { class: "sel" + (on ? " on" : ""), "aria-current": on ? "page" : null, title, onclick, "data-ctl": ctl || null }, label,
+      edited ? el("span", { class: "badge", title: badgeTitle || "settings edited in this tab" }, String(edited)) : null));
+  const side = $("side"), was = side.dataset.at, left = side.scrollLeft;
+  // the column is drawn anew: the keyboard stays on the button it was on (a menu, an entry), as the window keeps it
+  const mark = focusMark(side);
+  side.dataset.at = JSON.stringify([view.page, view.tab, searching, compare, cmp.entry]);
+  const mm = s.my_menu;
+  // the foot: what the editor knows of this camera, Expert tech details only, as the window's side bar has it
+  const foot = el("div", { class: "foot" }, ...(!tech ? [] : [
+    el("div", { class: "small", title: "The settings the editor can name for this camera. Where they come from: ⚙ Settings > Camera support & web page" }, `${s.known} known settings`),
+    // the definition and the help file in Expert mode only, as the window's side bar has them
+    el("div", { class: "small weak", title: s.definition }, `definition: ${fileName(s.definition)}`),
+    s.help_src ? el("div", { class: "small weak", title: s.help_src }, `help: ${fileName(s.help_src)}`) : null,
+    // a help file of the definition's name that is another camera's: not used, said by its name, why in the hover
+    ...(s.help_refused || []).map((r) => el("div", { class: "small warn", title: r.text }, `help: ${r.file} not used`))]));
+  // Compare's bar: a click filters Compare to that entry; the badge is how many of its rows differ
+  const pickEntry = (k) => () => { if (cmp.entry === k) return; cmp.entry = k; cmp.cursor = null; drawSide(); maybeDraw(); };
+  // each as the window's Compare bar draws it: its words, how many rows it lists, a badge of how many differ (in the
+  // window's words)
+  const entries = () => ((cmp.last && cmp.last.entries) || []).map((e) => item({ label: `${e.name}  (${e.count})`,
+    color: e.color || (e.key === "main" ? "var(--main-mark)" : null), on: cmp.entry === e.key, onclick: pickEntry(e.key),
+    edited: e.differ, title: e.title || undefined, badgeTitle: "rows that differ between the columns", ctl: "entry:" + e.key }));
+  const hideMenuSel = compare && cmp.session === "live_modes" && (s.menus || []).length >= 2;
+  side.replaceChildren(...(compare ? [hideMenuSel ? null : menuSelector(), el("h1", { class: "menu-title" }, "Menu"), ...entries(), el("hr"), foot] : [
+    menuSelector(),
+    el("h1", { class: "menu-title" }, "Menu"),
+    item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }),
+    // My Menu, a tab of its own on the camera, under Main as in the window
+    mm ? item({ label: mm.label, color: mm.color, on: showing("mymenu"), onclick: go("mymenu"), edited: mm.edited, title: mm.title,
+      badgeTitle: `places and settings edited in ${mm.name}`, ctl: "page:mymenu" }) : null,
+    ...(s.tab_info || []).map((t) => item({ label: `${t.name}  (${view.only ? t.edited : t.count})`, color: t.color,
+      on: showing("tab") && view.tab === t.name, onclick: go("tab", t.name), edited: t.edited, title: t.title || undefined, ctl: "tab:" + t.name })),
+    el("hr"),
+    searching ? item({ label: `Search results${hits === null ? "" : ` (${hits})`}`, on: true }) : null,
+    s.memories ? item({ label: s.memories, on: showing("memories"), onclick: memOpen, ctl: "page:memories",
+      title: "The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one" }) : null,
+    s.exposure ? item({ label: s.exposure, on: showing("exposure"), onclick: go("exposure"), ctl: "page:exposure",
+      title: "Aperture, shutter speed and ISO for the live settings and each memory: who sets each in that exposure mode, and the limits on what the camera may choose" }) : null,
+    item({ label: `All edits (${s.edit_lines ?? s.edits ?? 0})`, on: showing("edits"), onclick: go("edits"), ctl: "page:edits" }),
+    // the Expert record pages stay shown under a search, which filters them
+    recPages ? item({ label: "Unmapped records", on: view.page === "unmapped", onclick: go("unmapped"), ctl: "page:unmapped" }) : null,
+    recPages ? item({ label: "Record map", on: view.page === "records", onclick: go("records"), ctl: "page:records",
+      title: "Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours" }) : null,
+    el("hr"),
+    foot,
+  ]).filter(Boolean));
+  focusAgain(side, mark);
+  // the Menu as a strip (a phone): where it was, or the page now shown brought into view (an entry's, not the camera
+  // menu's pressed button, which heads the strip)
+  const on = side.querySelector(".mi button.on");
+  if (was === side.dataset.at || !on) side.scrollLeft = left;
+  else if (side.scrollWidth > side.clientWidth) side.scrollLeft = Math.max(0, on.offsetLeft - side.offsetLeft - side.clientWidth / 3);
+  stripEdges();
+}
+
+/** The Menu strip fades at an edge with more of it off that side. */
+function stripEdges() {
+  const side = $("side");
+  const can = side.scrollWidth > side.clientWidth + 1;
+  side.classList.toggle("more-left", can && side.scrollLeft > 2);
+  side.classList.toggle("more-right", can && side.scrollLeft + side.clientWidth < side.scrollWidth - 2);
+}
+
+/** What the rest of the page leaves to this part, at the end of each render: the bar's Recent, Export CSV,
+ *  History and camera buttons, what the Expert switch changes, and the open windows. */
+function drawMore(s, f) {
+  const recent = s.recent || [];
+  const sel = $("b-recent");
+  const rk = JSON.stringify(recent);
+  if (sel.dataset.key !== rk) {
+    sel.dataset.key = rk;
+    sel.replaceChildren(el("option", { value: "" }, "Recent"), ...recent.map((r, i) => el("option", { value: String(i), title: r.path }, r.name)));
+    sel.value = "";
+  }
+  $("b-recent-box").hidden = !recent.length;
+  $("b-csv").hidden = !f;
+  const hist = $("b-history");
+  hist.hidden = !f;
+  greyOut(hist, s.history || s.can_redo || s.edits ? "" : "No edits in this session yet: Edit history lists each one once it is made.");
+  setText(hist, s.edits ? `🕓 History (${s.edits})` : "🕓 History");
+  const cam = s.camera && s.camera.button;
+  // the camera button carries the link and its state; the link's own text only stands in without it
+  $("link").hidden = !!cam;
+  if (cam) {
+    const b = $("b-camera");
+    setText(b, cam.text);
+    b.title = cam.tip;
+    b.classList.toggle("ok", cam.up === true);
+    b.classList.toggle("bad", cam.up === false);
+  }
+  // Expert off leaves the Expert pages, as the window does; the Menu column gains or loses them
+  const recPages = expOpt(s.prefs, "expert_record_pages");
+  const expertKey = JSON.stringify([!!(s.prefs && s.prefs.expert), recPages, expOpt(s.prefs, "expert_tech_details")]);
+  if (xp.expert !== expertKey) {
+    xp.expert = expertKey;
+    if (!recPages && (view.page === "unmapped" || view.page === "records")) {
+      view.page = "main";
+      clearSearch();
+    }
+    $("side").dataset.key = "";
+    drawSide();
+  }
+  drawWindows();
+}
+
+function clearSearch() {
+  clearTimeout(searchTimer);
+  view.q = "";
+  hits = null;
+  $("search").value = "";
+  $("b-clear").hidden = true;
+}
+
+// --- the page's content: which page is shown, fetched and drawn, and changes patched in place ---
+
+/** What the page's content is drawn for: it is fetched and drawn again when this changes. */
+function contentKey() {
+  // a search scoped to "This tab" is fetched again for another entry shown (the scope switch itself changes `state.rev`)
+  const subKey = view.page === "tab" && !view.q && view.sub && view.sub.tab === view.tab ? "|sub:" + JSON.stringify(view.sub) : "";
+  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false && searchTabCtx() ? "@" + searchTabCtx() : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab + subKey : "*" + view.page;
+  // the camera's menu the page shows, picked or the editor's (a change that moves the set edited into another mode
+  // moves its menu too, and the rows are fetched again for it)
+  const menu = curMenu();
+  return [state.rev, view.target, what, view.only, extraKey()].join("|") + (menu ? "|" + menu : "");
+}
+
+/** More that a page's content depends on beyond `view`: Compare is fetched again when its columns or filters change
+ *  (its folds and cursor are drawn from the last answer). */
+function extraKey() {
+  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpOnly(), cmpRaw(), cmp.three, cmp.session, cmp.liveModes, cmp.liveSrc, cmp.liveSlot, cmp.liveIncludeOnly]);
+  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.slot, memView.tab, memView.all, memView.only, memView.q]);
+  return "";
+}
+
+/** How many Undo and Redo pressed on the keyboard the editor has not answered yet (`shortcut`). The key came to the
+ *  page, so no list was open under the person's hand (an open list takes the keys): the page is drawn again with the
+ *  value put back even while a list of the settings has the focus, and the focus stays on that list (`drawContent`).
+ *  A count, not a yes or no: with the key held down several presses are on their way at once, and the first one
+ *  answered must not keep the last one from being drawn. */
+let undoKeys = 0;
+
+/** Typing in a field of the settings, or a list of values open: they are not drawn again under the person's hand. A
+ *  list focused while an Undo or Redo from the keyboard is on its way is not open, and is drawn again (`undoKeys`). */
+function typing() {
+  const a = document.activeElement;
+  return !!a && $("content").contains(a) && ((a.tagName === "SELECT" && !undoKeys) || (a.tagName === "INPUT" && a.type !== "checkbox" && a.type !== "radio"));
+}
+
+function maybeDraw() {
+  const hasAny = !!(state.file || (view.mode === "compare" && state.compare && state.compare.b));
+  if (!hasAny) {
+    if (drawn !== "welcome") $("content").replaceChildren(welcome());
+    drawn = "welcome";
+    return;
+  }
+  const key = contentKey();
+  if (key !== drawn && !typing()) drawContent(key);
+}
+
+/** The pages by name (`pageName`): how each is fetched from the editor and drawn from its answer, and for the pages
+ *  of settings how a newer answer is patched in (false when its rows are not the same ones: the page is drawn anew). */
+// the pages that list rows or link to them ask in the camera's menu the page shows, as every request does (`placed`)
+const pages = {
+  main: { load: () => api("main", { target: view.target, set: view.set }), draw: (j) => drawMain(j), patch: patchMain },
+  tab: {
+    load: () => {
+      if (view.sub && view.sub.tab === view.tab) {
+        if (view.sub.kind === "option") {
+          return api("option_page", { target: view.target, tab: view.tab, group: view.sub.group, owner_key: view.sub.owner_key, owner_name: view.sub.owner_name, option: view.sub.option });
+        }
+        if (view.sub.kind === "table") {
+          return api("family_table", { target: view.target, tab: view.tab, group: view.sub.group, title: view.sub.family_title });
+        }
+      }
+      return api("tab", { target: view.target, tab: view.tab });
+    },
+    draw: (j) => {
+      if (j.sub_kind === "option") return drawSubOption(j);
+      if (j.sub_kind === "table") return drawSubTable(j);
+      if (view.sub) view.sub = null;
+      return drawTab(j.groups, j);
+    },
+    patch: (a, b) => !a.sub_kind && !b.sub_kind && patchGroups(a.groups, b.groups),
+  },
+  search: { load: () => api("tab", { target: view.target, tab: searchTabCtx(), q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
+  edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
+  memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }),
+    ...(memView.bank === null ? {} : { bank: memView.bank }), ...(memView.slot === null ? {} : { slot: memView.slot }), ...(memView.tab === null ? {} : { tab: memView.tab }),
+    ...(memView.kept ? { keep: memView.kept } : {}) }),
+    draw: (j) => drawMemories(j) },
+  exposure: { load: () => api("exposure"), draw: (j) => drawExposure(j) },
+  mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: (j) => drawMyMenu(j) },
+  unmapped: { load: () => api("unmapped", { target: view.target, q: view.q, only: view.only }), draw: (j) => drawUnmapped(j) },
+  records: { load: () => api("records", { target: view.target, q: view.q, only_unmapped: xp.rm.unmapped, only_edited: xp.rm.edited, open: [...xp.rm.open] }),
+    draw: (j) => drawRecords(j) },
+  compare: {
+    load: () => {
+      if (cmp.session === "live_modes" && state && (state.menus || []).length >= 2) {
+        const modes = cmp.liveModes && cmp.liveModes.length ? cmp.liveModes : (state.menus || []).map((m) => m.name);
+        return api("compare_live_modes", {
+          src: cmp.liveSrc,
+          slot: cmp.liveSlot,
+          modes,
+          q: cmp.q,
+          entry: cmp.entry,
+          only_diff: cmpOnly(),
+          include_mode_only: cmp.liveIncludeOnly,
+          raw: cmpRaw(),
+          keep: cmp.kept,
+        });
+      }
+      return api("compare", cmpBody());
+    },
+    draw: (j) => drawCompareAnswer(j),
+  },
+  compare_records: { load: () => api("compare_records", cmpBody()), draw: (j) => { cmp.last = j; return drawCompareRecords(); } },
+};
+
+/** The page shown: a search's results over any page but the Expert ones, which a search filters, as in the window. */
+function pageName() {
+  if (view.q && view.page !== "unmapped" && view.page !== "records") return "search";
+  return pages[view.page] ? view.page : "tab";
+}
+
+let shownPage = null;   // the page drawn and the answer it was drawn from: { name, data }
+
+/** The page's content for `key`, fetched from the editor. The same page again (after an edit, here, in another
+ *  browser or in the window) has the rows that changed drawn in place when its rows are the same ones, else is drawn
+ *  anew where it was scrolled to, sideways too; another page starts at its top. `whole` draws it anew in any case.
+ *  A page the editor refuses says why in its place, once (not again at every poll); one that could not be asked
+ *  for at all is asked for again when the editor answers. The same page drawn anew keeps the focus on the same
+ *  control (`focusMark`), and so does Compare drawn for other columns or filters. */
+async function drawContent(key, whole = false) {
+  const n = ++loading;
+  const name = pageName(), page = pages[name];
+  try {
+    const data = await page.load();
+    if (n !== loading) return;
+    const of = (k) => (k || "").split("|").slice(1).join("|");
+    const same = !!shownPage && shownPage.name === name && of(drawn) === of(key);
+    // Compare keeps the focus also when it is drawn for other columns or filters: a column moved or removed from its
+    // header's menu, a column picked, the three-way list; the keyboard stays on the control that changed them
+    const held = same || (!!shownPage && shownPage.name === name && name === "compare");
+    if (!(same && !whole && page.patch && page.patch(shownPage.data, data))) {
+      const keep = same ? keepScroll() : null;
+      const mark = held ? focusMark($("content")) : null;
+      $("content").replaceChildren(...page.draw(data));
+      if (keep) keep();
+      else {
+        $("central").scrollTop = 0;
+        const top = $("central").getBoundingClientRect().top + window.scrollY;
+        if (window.scrollY > top) window.scrollTo(window.scrollX, top);
+      }
+      focusAgain($("content"), mark);
+      if (name === "compare") cmpHeadGone(mark);
+      // drawn from its top, the control that kept the focus is brought into view
+      const a = document.activeElement;
+      if (mark && !keep && a && $("content").contains(a)) a.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    shownPage = { name, data };
+    drawn = key;
+    // "← Back to Compare" is gone for good once the person goes elsewhere on their own
+    if (cmp.from && !cmpFromHere()) cmp.from = null;
+    drawSide();
+  } catch (e) {
+    if (n !== loading) return;
+    if (e instanceof Refused) {
+      $("content").replaceChildren(el("p", { class: "bad" }, e.message));
+      shownPage = null;
+      drawn = key;
+    } else if (e instanceof CodeError) lostAccess(e);
+    // out of reach: counted as a failed poll is (the notice comes after two in a row, not at one Wi-Fi blip)
+    else if (e instanceof Offline) goneAway(e, false);
+    else toast(e.message);
+  }
+}
+
+/** The page drawn anew now, where it was scrolled to, for a change of its own view rather than of the file. */
+function redraw() {
+  drawContent(contentKey(), true);
+}
+
+/** Draw `fresh` in place of `node`; a focus in `node` moves to the same control in `fresh` (`focusMark`), so a
+ *  keyboard user's place survives the redraw. */
+function swapNode(node, fresh) {
+  const mark = focusMark(node);
+  node.replaceWith(fresh);
+  focusAgain(fresh, mark);
+}
+
+/** Main again with the same tiles and rows: the ones that changed drawn in place. Its rows are the grid's own (a row's
+ *  details hold grids of sub-choices too, which are not Main's rows). */
+function patchMain(a, b) {
+  const plan = (j) => JSON.stringify([j.set, j.sets, j.tiles.map((t) => [t.caption, t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption])]);
+  if (plan(a) !== plan(b)) return false;
+  const grid = [...$("content").children].find((c) => c.classList.contains("grid"));
+  const tiles = $("content").querySelectorAll(".tiles > .tile"), rows = grid ? [...grid.children] : [];
+  if (tiles.length !== b.tiles.length || rows.length !== b.rows.length) return false;
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  b.tiles.forEach((t, i) => { if (!same(t, a.tiles[i])) swapNode(tiles[i], drawTile(t)); });
+  b.rows.forEach((r, i) => { if (!same(r, a.rows[i])) swapNode(rows[i], drawRow(r)); });
+  return true;
+}
+
+/** A tab or a search again with the same groups and rows (as Only edited shows them): each group's head and the rows
+ *  and cells that changed drawn in place; a group still folded draws its rows as they are now when it opens. */
+function patchGroups(a, b) {
+  const [da, db] = [onlyEdited(a), onlyEdited(b)];
+  const plan = (gs) => JSON.stringify(gs.map((g) => [g.name, g.family ? [g.profiles, g.params, g.cells] : 0, g.rows.map((r) => r.key), g.layout || 0]));
+  if (plan(da) !== plan(db)) return false;
+  const boxes = $("content").querySelectorAll("details.grp[data-group]");
+  if (boxes.length !== db.length) return false;
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  db.forEach((g, i) => {
+    const d = boxes[i], was = da[i];
+    d._group = g;
+    if (same(was, g)) return;
+    d.querySelector(":scope > summary").replaceChildren(...groupHead(g));
+    const before = new Map(was.rows.map((r) => [r.key, r]));
+    for (const r of g.rows) {
+      if (same(before.get(r.key), r)) continue;
+      for (const node of d.querySelectorAll(`[data-key="${CSS.escape(r.key)}"]`)) {
+        if (node.tagName === "TD") swapNode(node, familyCell(r));
+        else redrawRow(node, r);
+      }
+    }
+  });
+  return true;
+}
+
+/** Where the page is scrolled (down, and sideways in each wide table), to put back after it is drawn again. */
+function keepScroll() {
+  const boxes = () => document.querySelectorAll("#content .scrollx, #content .cmp-scroll");
+  const left = [...boxes()].map((b) => b.scrollLeft), top = $("central").scrollTop, y = window.scrollY;
+  return () => {
+    boxes().forEach((b, i) => { if (left[i]) b.scrollLeft = left[i]; });
+    $("central").scrollTop = top;
+    if (window.scrollY !== y) window.scrollTo(window.scrollX, y);
+  };
+}
+
+/** The set a row shows and changes: the one it was drawn for (the My Menu page's rows are the live settings'), else
+ *  the set the page edits. */
+const rowTarget = (r) => r.target ?? view.target;
+
+/** The rows an answer carries: `rows`, or the one `row`. */
+const replyRows = (j) => (!j ? [] : Array.isArray(j.rows) ? j.rows.filter(Boolean) : j.row ? [j.row] : []);
+
+/** Change a setting from its row, its Main tile or its Picture Profile cell. The rows the editor answers with are
+ *  drawn in place at once, and the rest of the page follows when it is fetched again; a change the editor did not
+ *  take puts the setting's real value back: the one the refusal carries, else the one shown before. */
+function setSetting(r, body) {
+  // from the compare's picker: the cell's column goes with it, and the compare, not a page of rows, shows the answer
+  if (r.col) return cmpPickSet(r, body);
+  // the rows the editor answers with are drawn as the page's camera menu shows them (`placed`)
+  return act("set", { target: rowTarget(r), key: r.key, ...body }, null, {
+    done: (j) => {
+      xp.inlineCache.clear();
+      const rows = replyRows(j);
+      if (r.pages && r.pages.some((p) => p.drill) && "value" in body && rows[0]) {
+        const chosenLbl = rows[0].label;
+        if (r.pages.some((p) => p.drill && p.option === chosenLbl)) xp.inspectOpt.set(r.key, chosenLbl);
+      }
+      patchRows(rows, r.key);
+      noteRows(rows, r.key);
+      // another record of the setting with no value of that name, left as it was: the editor's words (`message`)
+      if (j && j.message) toast(j.message);
+      // the editor names every row the change touched (`rows`, those it greys out or brings back included) and the
+      // new `rev`, so a tab or a search is left as it is now drawn: it is not fetched again for this change (each
+      // group's head is drawn again for its count of edits)
+      if (typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "search") && !view.only) {
+        drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");
+        for (const d of $("content").querySelectorAll("details.grp[data-group]")) if (d._group) d.querySelector(":scope > summary").replaceChildren(...groupHead(d._group));
+      }
+    },
+    undo: (e) => {
+      const b = (e && e.body) || {};
+      const rows = replyRows(b);
+      if (rows.length) patchRows(rows, r.key);
+      else if ("value" in b) patchRows([{ ...r, value: b.value }], r.key);
+      else patchRows([r], r.key);
+    },
+  });
+}
+
+/** Draw these rows again wherever the page shows them: a setting's row, its Picture Profile or Creative Look cell,
+ *  its Main tile. The first is also drawn for `asKey`, the setting changed, which the editor may answer for under
+ *  the key of another of its records. */
+function patchRows(rows, asKey) {
+  rows.forEach((r, i) => {
+    const keys = new Set([r.key]);
+    if (i === 0 && asKey) keys.add(asKey);
+    for (const k of keys) {
+      for (const node of document.querySelectorAll(`#content [data-key="${CSS.escape(k)}"]`)) {
+        const was = node._row || {}, row = { ...r, key: k };
+        if (node.classList.contains("tile")) swapNode(node, drawTile({ ...node._tile, edit: row, text: row.label, changed: row.changed }));
+        else if (node.tagName === "TD") swapNode(node, familyCell({ ...row, cell_title: was.cell_title }));
+        // a Main row is named by its tile
+        else redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
+      }
+    }
+  });
+}
+
+/** The answer the page was drawn from, brought up to date with the rows of a change, so the next answer is compared
+ *  with what is shown (a Main row keeps its tile's name, a table cell its title). */
+function noteRows(rows, asKey) {
+  if (!shownPage || !shownPage.data || !rows.length) return;
+  const by = new Map(rows.map((r) => [r.key, r]));
+  if (asKey && !by.has(asKey)) by.set(asKey, { ...rows[0], key: asKey });
+  const fix = (r) => {
+    const n = r && by.get(r.key);
+    if (!n) return r;
+    return { ...n, ...(r.caption ? { name: r.name, caption: r.caption, editable: r.editable && n.editable } : {}), ...(r.cell_title ? { cell_title: r.cell_title } : {}) };
+  };
+  const d = shownPage.data;
+  if (Array.isArray(d.rows)) d.rows = d.rows.map(fix);
+  if (d.family && Array.isArray(d.family.rows)) d.family.rows = d.family.rows.map(fix);
+  if (Array.isArray(d.tiles)) d.tiles = d.tiles.map((t) => (t.edit && by.has(t.edit.key) ? { ...t, edit: fix(t.edit), text: by.get(t.edit.key).label, changed: by.get(t.edit.key).changed } : t));
+  if (Array.isArray(d.groups)) for (const g of d.groups) g.rows = g.rows.map(fix);
+}
+
+// --- the welcome page, before a file is open ---
+
+/** A text with a place to break the line after each "/", so a path on the card (PRIVATE/SONY/…) wraps at its folders. */
+const slashBreaks = (t) => t.split("/").flatMap((part, i) => (i ? ["/", el("wbr"), part] : [part]));
+
+/** What the window shows before a file is open: the ways in (Read names the camera it reads, or opens Connect to the
+ *  camera while no link is chosen; a file; the sample), then the recent files. */
+function welcome() {
+  const s = state;
+  const recent = s.recent || [];
+  const card = (title, sub, onclick) => el("button", { class: "card", onclick }, el("span", { class: "ct" }, plain(title)), el("span", { class: "weak" }, sub));
+  return el("div", { class: "welcome" },
+    el("h1", {}, "Camset Editor"),
+    el("p", { class: "lead" }, "See and change your Sony camera's settings in plain words, compare setups, and write them back to the camera."),
+    el("div", { class: "cards" },
+      card("⬇ Read from camera", s.read_sub || "Over USB or the network.",
+        () => { if (s.camera && !s.camera.link) openWindow("connect"); else $("b-read").click(); }),
+      card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
+      s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
+        () => replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample")) : null),
+    s.works_with && s.works_with.length ? el("p", { class: "weak" }, `Works with: ${s.works_with.join(", ")}`) : null,
+    el("p", { class: "small weak" }, s.not_sony),
+    // which editor this is: the status bar's version (a tap opens Settings > About), alone
+    recent.length ? el("div", { class: "strong", style: { "margin-top": "24px" } }, "Recent files") : null,
+    ...recent.map((r, i) => el("div", { style: { margin: "4px 0" } },
+      el("a", { href: "#", title: r.path || r.name, style: { color: "var(--link)" }, onclick: (e) => { e.preventDefault(); openRecent(i); } }, r.name))));
+}
+
