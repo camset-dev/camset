@@ -1250,7 +1250,10 @@ def _once(frame, where: Region, expect: str, stakes: str, choices: tuple, second
 
     def read_ocr2():
         if other and not any(v.eye == "ocr2" for v in votes):
-            raw["ocr2"] = " ".join(ln.text for ln in _ocr_lines(frame, other) if ln.inside(box)).strip()
+            try:
+                raw["ocr2"] = " ".join(ln.text for ln in _ocr_lines(frame, other) if ln.inside(box)).strip()
+            except (OSError, RuntimeError, ValueError):
+                return
             votes.append(Vote("ocr2", f"ocr:{other}", as_judged(raw["ocr2"]), name))
 
     if stakes == "guard":

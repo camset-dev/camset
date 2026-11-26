@@ -1019,15 +1019,6 @@ def _checkboxes(g, o, x0=0) -> list:
     return sorted(out, key=lambda t: t[1])
 
 
-def _slider_buttons(g):
-    """x of the slider's − box (_slider_boxes), else of the − alone (_bare_signs), else None."""
-    x = _slider_boxes(g)
-    if x is not None:
-        return x
-    signs = _bare_signs(g)
-    return None if signs is None else signs[0]
-
-
 def _slider_boxes(g):
     """x of the slider's − box when it and the mirrored + box are both drawn: vertical light edges
     92 px apart (x, x+90) over y 320-375, mirrored about x 320."""

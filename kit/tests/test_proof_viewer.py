@@ -1052,14 +1052,14 @@ TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors",
 # and the one key that may be there: one row set per camera menu for the switcher (decision 28), the editor's own key
 # for it (editor/src/web/mod.rs's out["menus"]). A may, not an always: a definition listing fewer than two menus has
 # no switcher, so nothing to send. Either way nothing outside these reaches the public page (decision 16).
-TOP_MAY = TOP_KEYS | {"menus"}
+TOP_MAY = TOP_KEYS | {"menus", "live_mode"}
 RECORD_KEYS = {"k", "n", "g", "vals", "pv", "menu", "sampled", "proved", "why", "us", "is", "note", "ev", "help"}
 RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x", "txt"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
 # which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
 # is the index the editor's own layout gave a two-pane screen's row (menu_rows.lay_out), which only a definition that
-# places one has
-NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode", "icon", "screen"}
+# places one has; "single" marks a row holding a single setting whose children sit beneath it
+NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode", "icon", "screen", "single"}
 CAMERA_KEYS = {"key", "model", "firmware", "name", "file", "sample"}
 
 
@@ -1812,7 +1812,7 @@ def test_the_viewer_starts_on_the_first_camera_with_its_sample_and_the_editors_m
     menus = [m["menu"] for m in golden.get("menus") or []]
     if menus:
         assert first["mtitle"] == f"{menus[0]} menu" and first["mnote"] == (
-            f"The camera's {menus[0]} menu. Settings only its {' and '.join(menus[1:])} menus list are under Expert.")
+            "" if len(menus) >= 2 else f"The camera's {menus[0]} menu. Settings only its {' and '.join(menus[1:])} menus list are under Expert.")
         assert first["mnote_expert"] == ""
     else:
         assert first["mtitle"] == "Menu" and first["mnote"] == ""
@@ -2466,3 +2466,246 @@ console.log(JSON.stringify({ val: valueIn(f, 0, "global:0x0b5b"), recVal: recVal
 """)
     assert not view.get("failed"), view.get("failed")
     assert view["val"] == "TAL" and view["recVal"] == '"TAL"' and view["hasTal"] and not view["hasDec"]
+
+
+def test_keys_at_offset_split_menus_kids_pack_plan_symlink_and_public_menu_features(tmp_path):
+    """Items 17/18/20: Keys handles 2-byte @offset fields, split_menus recursively filters kids preserving leaf
+    identity across menus, pack_plan resolves symlinked runs/, and public_menu/public_data export single & default live_mode."""
+    ks = pv.Keys([{"key": "global:0x0010@2"}])
+    assert ks.of("global:0x0010", [0, 0, 1, 0, 7], [0, 0, 2, 0, 7]) == [("global:0x0010@2", None)]
+    assert ks.of("global:0x0010", [0, 0, 1, 0, 7], [0, 0, 1, 5, 7]) == [("global:0x0010@2", None)]
+    assert ks.of("global:0x0010", [0, 0, 1, 0, 7], [0, 0, 1, 0, 9]) == []
+
+    shared_leaf = {"id": "leaf_shared", "l": "Shared", "recs": ["global:0x0001"], "kids": [], "subs": []}
+    still_leaf = {"id": "leaf_still", "l": "StillOnly", "recs": ["global:0x0002"], "kids": [], "subs": []}
+    movie_leaf = {"id": "leaf_movie", "l": "MovieOnly", "mode": "Movie", "recs": ["global:0x0003"], "kids": [], "subs": []}
+    parent = {"id": "parent", "l": "Submenu", "recs": [], "subs": [], "kids": [shared_leaf, still_leaf, movie_leaf]}
+    tabs = [{"tab": "Shooting", "groups": [{"name": "G1", "rows": [parent], "extra": []}]}]
+    doc = {
+        "camera_model": "TEST-CAM", "firmware": "9.99",
+        "settings": [
+            {"key": "global:0x0001", "name": "Shared", "area": "global", "id": 1, "tab": "Shooting",
+             "group": "G1", "order": 1, "row": ["Submenu", "Shared"], "row_at": [1, 0],
+             "row_menus": ["Still", "Movie"], "in_sets": False, "modes": ""},
+            {"key": "global:0x0002", "name": "StillOnly", "area": "global", "id": 2, "tab": "Shooting",
+             "group": "G1", "order": 2, "row": ["Submenu", "StillOnly"], "row_at": [1, 1],
+             "row_menus": ["Still"], "in_sets": False, "modes": ""},
+            {"key": "global:0x0003", "name": "MovieOnly", "area": "global", "id": 3, "tab": "Shooting",
+             "group": "G1", "order": 3, "row": ["Submenu", "MovieOnly"], "row_at": [1, 2],
+             "row_mode": "Movie", "row_menus": ["Movie"], "in_sets": False, "modes": ""},
+        ],
+        "camera": {
+            "model": "TEST-CAM", "section_counts": [1, 1], "tab_colors": {},
+            "live_mode": {"key": "global:0x0001[0]", "modes": {"0": "Still", "1": "Movie"}},
+            "menus": [
+                {"name": "Still", "modes": ["Still"], "tabs": [{"tab": "Shooting", "groups": ["G1"]}]},
+                {"name": "Movie", "modes": ["Movie"], "tabs": [{"tab": "Shooting", "groups": ["G1"]}]},
+            ],
+        },
+        "menu": [{"tab": "Shooting", "group": "G1", "label": "Submenu", "order": 0}],
+        "layouts": [{"signature": "0" * 16, "model": "TEST-CAM", "firmware": "9.99"}],
+        "formats": [{"size": 16, "sections": [1, 1]}],
+    }
+    sets = pv.split_menus(doc, tabs, doc["camera"]["menus"])
+    still_kids = sets[0]["tabs"][0]["groups"][0]["rows"][0]["kids"]
+    movie_kids = sets[1]["tabs"][0]["groups"][0]["rows"][0]["kids"]
+    assert [k["id"] for k in still_kids] == ["leaf_shared", "leaf_still"]
+    assert [k["id"] for k in movie_kids] == ["leaf_shared", "leaf_movie"]
+    assert still_kids[0] is shared_leaf and movie_kids[0] is shared_leaf
+
+    real_runs = tmp_path / "real_runs"
+    frame = real_runs / "kit2_a" / "shots" / "0001.png"
+    frame.parent.mkdir(parents=True)
+    Image.new("RGB", (4, 4), (1, 2, 3)).save(frame)
+    sym_runs = tmp_path / "sym_runs"
+    sym_runs.symlink_to(real_runs)
+    viewer_dir = sym_runs / "_viewer"
+    viewer_dir.mkdir()
+    plan = pv.pack_plan({"../kit2_a/shots/0001.png"}, viewer_dir, sym_runs)
+    assert plan == {"../kit2_a/shots/0001.png": (frame.resolve(), "frames/kit2_a/shots/0001.jpg")}
+
+    pm_doc = {
+        **doc,
+        "menu": [{"tab": "Shooting", "group": "G1", "label": "Focus Area", "order": 0}],
+        "settings": [
+            {"key": "global:0x0001", "name": "Focus Area", "area": "global", "id": 1, "tab": "Shooting",
+             "group": "G1", "order": 1, "row": ["Focus Area"], "row_at": [1], "in_sets": False, "modes": "",
+             "values": [[0, "Wide"]]},
+            {"key": "global:0x0002", "name": "Area Limit", "area": "global", "id": 2, "tab": "Shooting",
+             "group": "G1", "order": 2, "row": ["Focus Area"], "row_at": [1], "under_option": "Wide",
+             "in_sets": False, "modes": "", "values": [[0, "Off"]]},
+        ],
+    }
+    pm = pv.public_menu(pm_doc, cam_menu=doc["camera"]["menus"][0])
+    assert pm[0]["groups"][0]["rows"][0].get("single") is True
+
+    pub_a1 = pv.public_data(definitions.load_public(paths.A1II), definitions.path(paths.A1II))
+    assert pub_a1["live_mode"]["default"] == "Stills"
+
+
+@needs_node
+def test_js_viewer_helpers_rail_bounds_checksum_errors_and_notices(viewer):
+    """M2-M8, L1-L2, and 2-byte @offset bounds checks in proof_viewer.html."""
+    c0 = PAGE.index("const color = ")
+    color_js = PAGE[c0:PAGE.index("\n};\n", c0) + 4]
+    script = (
+        page_function("isSingleNode")
+        + color_js
+        + page_function("coverage")
+        + page_function("classes")
+        + page_function("keyAt")
+        + page_function("locateIn")
+        + page_function("fileNotice")
+        + page_function("menuTitle")
+        + page_function("showInLayout")
+        + page_function("screenEl")
+        + """
+const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+const R = {
+  "global:0x0001": { k: "global:0x0001", n: "Focus Area", vals: [[0, "Wide"]] },
+  "global:0x0002": { k: "global:0x0002", n: "Rail Pane Setting", vals: [[0, "On"]] },
+  "global:0x0003": { k: "global:0x0003", n: "Also Kept Setting", vals: [[0, "Off"]] },
+  "global:0x0010@2": { k: "global:0x0010@2", n: "Packed", vals: [[0, "A"]] },
+};
+const rowsOf = (rs) => rs.map((r) => [r]);
+const recsOf = (n) => (n.recs || []).map((k) => R[k]).filter(Boolean);
+const keepNode = () => true;
+const keepRec = () => true;
+const railOf = (n) => ({
+  panes: [{ opt: 0, label: "Wide", node: { kids: n.kids }, rs: [{ k: "global:0x0002" }] }],
+  also: { id: "scr:also", kids: [{ id: "achild", l: "Also", recs: ["global:0x0003"], subs: [], kids: [] }] },
+});
+const DATA = { colors: { Good: [10, 20, 30], BadLen: [10, 20], BadRange: [0, 256, 0], __proto__: [1, 2, 3] },
+               foreign: null, menu_names: ["Still", "Movie"], menu_name: "Still",
+               live_mode: { key: "global:0x0001", default: "Still", modes: { "0": "Stills", "1": "Movie" } } };
+const VIEWER = { docs: "https://example.test/" };
+const DEF_FW = "";
+let MENU_NAMES = ["Still", "Movie"], MENU_NOW = "Still", EXPERT_SET = true;
+const firmware = () => "4.00";
+const cameraWords = (m, f) => `${m} ${f}`;
+let modeCode = 1;
+const valueIn = () => modeCode;
+const fit = () => {};
+const els = new Map();
+const $ = (id) => {
+  if (!els.has(id)) els.set(id, { textContent: "", title: "", hidden: false, classList: { remove() {} },
+                                   children: [], replaceChildren(...a) { this.children = a; }, querySelector() { return null; } });
+  return els.get(id);
+};
+const el = (tag, props = {}, ...children) => ({ tag, props, children, addEventListener() {} });
+const CLS = ["structure", "proved", "inferred", "other", "unmapped", "partly"];
+const CLS_COLOR = ["#888", "#0a0", "#08a", "#a80", "#444", "#aa0"];
+const DIFF = "#e83ad8";
+const cmpLegend = () => "differs";
+const keysFor = (sec, id) => (id === 0x10 ? ["global:0x0010@2"] : []);
+const statusOfKeys = () => 1;
+const elemKey = (r, i) => `elem:${i}`;
+let L = { f: { size: 8, sections: [{ index: 0, recs: [] }] }, open: new Set() };
+coverage();
+const covText = JSON.stringify($("cov").children);
+
+// Bounds guard in classes/keyAt for short @offset record (bytes 0..2 inside, byte 3 past r.end)
+const shortRec = { off: 0, end: 8 + 3, id: 0x10, sec: 0, size: 1 };
+const clsArr = classes({ size: 20, sections: [{ index: 0, recs: [shortRec] }] });
+const kAt = [keyAt(shortRec, 8), keyAt(shortRec, 10), keyAt(shortRec, 11)];
+
+// Two-pane locateIn + isSingleNode + screenEl rail button never calls show("detail")
+const screenNode = {
+  id: "scr", l: "Focus Area", single: true, screen: 0, recs: ["global:0x0001"], subs: [],
+  kids: [{ id: "pchild", l: "Rail", recs: ["global:0x0002"], subs: [], kids: [] }],
+};
+const tabs = [{ tab: "Focus", groups: [{ name: "G0", rows: [screenNode], extra: [] }], others: [] }];
+const hitPane = locateIn(tabs, "global:0x0002");
+const hitAlso = locateIn(tabs, "global:0x0003");
+const singleCheck = [isSingleNode(screenNode), isSingleNode({ ...screenNode, subs: [{ name: "S", keys: ["global:0x0002"] }] })];
+
+const state = { pane: {}, item: null };
+let showedDetail = false;
+const show = (what) => { if (what === "detail") showedDetail = true; };
+const draw = () => {};
+const refocusRail = () => {};
+const drawnLabel = (n) => n.l;
+const RAIL_TIP = "";
+const colGrip = () => el("span");
+const itemEl = (x) => el("li", {}, x.id);
+const scrWrap = screenEl({ split: { node: screenNode, panes: railOf(screenNode).panes, sel: railOf(screenNode).panes[0], sid: "s" } }, [], false);
+const railUl = scrWrap.children.find((c) => c.tag === "ul");
+railUl.children[0].children[0].props.onclick();
+
+// fileNotice mode mismatch warning vs Stills/Still equivalence + menuTitle #mnote
+fileNotice({ model: "ILCE-1M2", firmware: "4.00" }, "clip.DAT");
+const msgMovie = JSON.stringify($("notice").children);
+const noticeShownMovie = !$("notice").hidden;
+modeCode = 0;
+fileNotice({ model: "ILCE-1M2", firmware: "4.00" }, "stills.DAT");
+const noticeHiddenStills = $("notice").hidden;
+
+menuTitle(false);
+const mnoteWithSwitcher = $("mnote").textContent;
+MENU_NAMES = [];
+menuTitle(false);
+const mnoteNoSwitcher = $("mnote").textContent;
+
+// showInLayout tolerating SecurityError from history.replaceState/pushState
+const history = {
+  replaceState() { throw new Error("SecurityError"); },
+  pushState() { throw new Error("SecurityError"); },
+};
+let modeSet = null;
+const spotOf = () => ({ kind: "rec", rec: { off: 16, end: 24, sec: 0 }, part: [0, 2] });
+const reveal = () => {};
+const setMode = (m) => { modeSet = m; };
+const intoView = () => {};
+const C = { cursor: 0, mark: null };
+showInLayout("global:0x0010@2", false);
+
+console.log(JSON.stringify({
+  colors: [color("Good"), color("BadLen"), color("BadRange"), color("__proto__")],
+  covNaN: covText.includes("NaN"),
+  clsShortInBounds: clsArr[10] === 1 && clsArr[11] === 0,
+  kAt,
+  hitPane, hitAlso, singleCheck,
+  railPaneState: [state.pane.scr, state.item, showedDetail],
+  movieWarn: msgMovie.includes("Movie") && noticeShownMovie,
+  noticeHiddenStills,
+  mnoteWithSwitcher, mnoteNoSwitcher,
+  modeSetAfterSecErr: modeSet,
+}));
+"""
+    )
+    r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["colors"] == ["rgb(10,20,30)", "var(--muted)", "var(--muted)", "var(--muted)"]
+    assert not got["covNaN"]
+    assert got["clsShortInBounds"] is True and got["kAt"] == ["elem:0", "global:0x0010@2", None]
+    assert got["hitPane"] == {"state": {"tab": "Focus", "group": "g:G0", "item": "pchild"}, "pane": ["scr", "Wide"]}
+    assert got["hitAlso"] == {"state": {"tab": "Focus", "group": "g:G0", "item": "achild"}, "open": "scr:also"}
+    assert got["singleCheck"] == [True, False]
+    assert got["railPaneState"] == ["Wide", "scr", False]
+    assert got["movieWarn"] is True and got["noticeHiddenStills"] is True
+    assert got["mnoteWithSwitcher"] == "" and "Movie" in got["mnoteNoSwitcher"]
+    assert got["modeSetAfterSecErr"] == "layout"
+
+    # Full-page node check via viewer_look: screen rail click stays in menu mode, #other without L.f errors cleanly, #other bad checksum resets input
+    good = SAMPLE.read_bytes()
+    bad = good[:-1] + bytes([good[-1] ^ 0xFF])
+    look_js = """
+const toBuf = (k) => Uint8Array.from(atob(FILES[k]), (c) => c.charCodeAt(0)).buffer;
+L.f = null;
+const fakeOther = { files: [{ name: "bad.DAT", arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }], value: "x" };
+await $("other").listeners.change[0]({ target: fakeOther });
+const noLfMsg = $("othermsg").textContent;
+openInViewer(toBuf("sample"), "sample.DAT");
+const badTarget = { files: [{ name: "bad.DAT", arrayBuffer: async () => toBuf("bad") }], value: "bad.DAT" };
+await $("other").listeners.change[0]({ target: badTarget });
+const badSumMsg = $("othermsg").textContent;
+const resetAfterErr = badTarget.value;
+const screenElCheck = typeof screenEl === "function";
+console.log(JSON.stringify({ noLfMsg, badSumMsg, resetAfterErr, screenElCheck }));
+"""
+    res = viewer_look(viewer / "site" / "index.html", {"sample": good, "bad": bad}, look=look_js)
+    assert "noLfMsg" in res, res
+    assert "Open a settings file first" in res["noLfMsg"]
+    assert "checksum mismatch" in res["badSumMsg"] and res["resetAfterErr"] == ""
+    assert res["screenElCheck"] is True

@@ -407,7 +407,7 @@ def file_mode(doc: dict | None, cs) -> str | None:
     r = cs.get(sec, rid) if sec < len(cs.sections) else None
     if r is None or not r.raw:
         return None
-    return (lm.get("modes") or {}).get(str(int.from_bytes(r.raw[:r.size], "little")))
+    return (lm.get("modes") or {}).get(str(int.from_bytes(r.raw[:r.size], "little", signed=True)))
 
 
 COPIES = ("live", "stills", "movie")
@@ -1092,6 +1092,10 @@ def write_replacing(path: Path, data: bytes):
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+        if os.name != "nt":
+            u = os.umask(0o022)
+            os.umask(u)
+            os.chmod(tmp, 0o666 & ~u)
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -1161,7 +1165,7 @@ def main(argv=None):
                 changes[(si, rid)] = default
                 zeroed.append((si, rid, len(r.raw), f"{rules.defaults[rid][1] or 'personal record'}: set to the "
                                                     "camera's default", True))
-            elif why:
+            elif why and rid not in rules.defaults:
                 changes[(si, rid)] = bytes(len(r.raw))
                 zeroed.append((si, rid, len(r.raw), why, rid in rules.zeroed))
     b = cs.block

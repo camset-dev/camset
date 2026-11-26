@@ -31,6 +31,7 @@ for that alone: proving.greyed).
 import base64
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -1539,8 +1540,15 @@ def _ask_role(name: str, image: bytes, prompt: str, timeout: float) -> dict:
         asked(name, cfg, t, False)
         failing(cfg, e, timeout, name)
         # one of several third readers gets no stand-in: the one taking its place would be a reader already voting
-        if (not isinstance(e, urllib.error.URLError) or standing_in(name) is not None
-                or (voter_index(name) is not None and several_voters()) or stand_in(name, role(name)) is None):
+        if (not isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException))
+                or standing_in(name) is not None
+                or (voter_index(name) is not None and several_voters())):
+            raise
+        try:
+            stood = stand_in(name, cfg)
+        except NoReader:
+            stood = None
+        if stood is None:
             raise
     cfg = playing(name)
     local_only(cfg, name)
@@ -1585,7 +1593,10 @@ def ask_named_reader(cfg: dict, image: bytes, prompt: str, cache, timeout: float
             return answer
     if not ask:
         return None
-    return keep(key, reader.answer(image, prompt), cache)
+    answer = reader.answer(image, prompt)
+    actual = cache_key(image, prompt, answered_model(getattr(reader, "model", None) or cfg.get("model"),
+                                                       getattr(reader, "served", None)))
+    return keep(actual, answer, cache)
 
 
 BUSY_WAITS = (2, 5, 10, 15, 20, 25, 30, 30, 30, None)  # s between a run's tries at a busy gateway (>=150 s for cold loads/swaps)
@@ -1648,6 +1659,7 @@ class Reader:
                 {"type": "text", "text": prompt}]}],
         }
         req = urllib.request.Request(self.url + "/chat/completions", json.dumps(body).encode(), self.headers())
+        deadline = (time.monotonic() + max(float(self.timeout), 1.0) * 2) if waits is BUSY_WAITS else None
         with self.slots:
             for wait in waits:
                 try:
@@ -1658,7 +1670,13 @@ class Reader:
                     # 502/503/504: the gateway is busy or swapping models (2026-10-28); retry, then give up
                     if e.code not in (502, 503, 504) or wait is None:
                         raise
-                    time.sleep(wait)
+                    if deadline is not None:
+                        rem = deadline - time.monotonic()
+                        if rem <= 0:
+                            raise
+                        time.sleep(min(wait, rem))
+                    else:
+                        time.sleep(wait)
         self.served = reply.get("model") if isinstance(reply, dict) else None     # the model the server says answered
         # a reasoning server can answer with no content at all ("content": null): that is no JSON, asked again
         return parse_json(reply["choices"][0]["message"].get("content") or "")
@@ -1683,12 +1701,20 @@ def answered_by() -> str | None:
 
 
 def parse_json(text: str) -> dict:
-    """The JSON object in a model's answer (tolerates ``` fences and surrounding prose)."""
+    """The JSON object in a model's answer (tolerates ``` fences, <think> prose, and stray braces)."""
     text = text or ""
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        return {"_unparsed": text}
-    try:
-        return json.loads(m.group(0))
-    except ValueError:
-        return {"_unparsed": text}
+    dec = json.JSONDecoder()
+    found, i = None, 0
+    while i < len(text):
+        pos = text.find("{", i)
+        if pos < 0:
+            break
+        try:
+            obj, end = dec.raw_decode(text, pos)
+        except ValueError:
+            i = pos + 1
+            continue
+        if isinstance(obj, dict):
+            found = obj
+        i = end
+    return found if found is not None else {"_unparsed": text}

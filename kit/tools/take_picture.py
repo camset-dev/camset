@@ -247,7 +247,7 @@ def picture(link, eyes, camera: str, live: dict, defn: dict, scope: dict, scope_
     now = facts(link, defn, camset.read(again))
     if callable(log):
         log("picture_facts", download=Path(again).name, read=now["read"], stated=now["stated"])
-    if refused(now) or any(now[w] != f[w] for w in NEEDS):
+    if refused(now) or now["silent"] != f["silent"] or any(now[w] != f[w] for w in NEEDS):
         return f"what one press would do has changed since the question ({refused(now) or 'a reading changed'})"
     time.sleep(5)
     if not shooting_now(link, eyes):

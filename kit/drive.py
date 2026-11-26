@@ -692,15 +692,18 @@ def opening_place_refused(kind: str, text: str, path: list, place: list) -> str:
     return title_refused(kind, text, path[-2], [*place[:2], *path[:-2]])
 
 
-def typed_word(label: str, place: list, what: str, camera: str, read=None, tty=None) -> str:
+def typed_word(label: str, place: list, what: str, camera: str, read=None, tty=None, env=None) -> str:
     """Why the person at the terminal did not let the run make its armed press in the owner row `label`, or "": the run
     prints the row's whole place, what the press does and the camera, and the person types the row's last label; the
     prompt asks for the row's name and never prints it as the answer to type. Only a real terminal answers (`tty`,
-    sys.stdin.isatty() unless given); no flag or environment variable does (2026-11-14, a fourth review). It stops a
-    careless agent, not a determined one: a program driving a pseudo-terminal can answer it, so the owner types the
-    answer themselves (a fifth review). `read`: input, unless given. The terminal is read as the owner's statements
-    are (camkit.statements.typed)."""
-    from camkit.statements import typed
+    sys.stdin.isatty() unless given); no flag or environment variable does (2026-11-14, a fourth review), and an
+    agent-started shell (statements.agent_shell) is refused before anything is prompted. `read`: input, unless given.
+    The terminal is read as the owner's statements are (camkit.statements.typed)."""
+    from camkit.statements import agent_shell, typed
+    marker = agent_shell(env)
+    if marker:
+        return (f"this shell says an agent started it ({marker} is set): its armed press needs the camera's owner at "
+                "a terminal of their own: nothing was sent")
     got = typed(f"the owner row {' > '.join(place)!r} on the camera {camera}: the run's last press may {what}. The owner "
                 "types the row's name, the last label of its place, to go on (anything else stops the run):",
                 read or input, tty)

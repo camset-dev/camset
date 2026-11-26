@@ -1038,7 +1038,8 @@ class Stream(io.StringIO):
         return self.tty
 
 
-def test_a_terminal_gets_one_line_rewritten_and_a_pipe_plain_lines():
+def test_a_terminal_gets_one_line_rewritten_and_a_pipe_plain_lines(monkeypatch):
+    monkeypatch.delenv("TERM", raising=False)
     assert kitsetup.live_line(Stream(True), {}) and not kitsetup.live_line(Stream(False), {})
     assert not kitsetup.live_line(Stream(True), {"TERM": "dumb"})
     assert not kitsetup.live_line(object(), {})                       # no isatty at all
@@ -1103,9 +1104,10 @@ def test_the_long_steps_say_how_long_before_they_start(tmp_path, monkeypatch, ca
     assert env.rows[-1].what == "2132 passed"
 
 
-def test_a_narrow_terminal_gets_a_line_one_column_short_of_its_width():
+def test_a_narrow_terminal_gets_a_line_one_column_short_of_its_width(monkeypatch):
     """A line as wide as the terminal, or wider, wraps, and the carriage return then rewrites only its last part: the
     line is cut to the width asked at each tick, less one, so a window narrowed while a step runs stays clean."""
+    monkeypatch.delenv("TERM", raising=False)
     term, cols = Stream(True), [30]
     t = kitsetup.Progress("the kit's tests", "minutes", 600, "python3 kit/setup.py", stream=term,
                           columns=lambda: cols[0])

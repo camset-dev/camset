@@ -2807,3 +2807,55 @@ def test_reading_ask_rejects_error_and_forget_clears_memo(eyes, monkeypatch):
     assert second.answer == {"selected": "Single"} and len(reading._MEMO) == 1
     vlm.forget()
     assert reading._MEMO == {}
+
+
+def test_ocr_unknown_engine_page_model_option_voting_and_read_ocr2_exception(tmp_path, monkeypatch):
+    """Track 4: unknown OCR engine raises ValueError cleanly; page_model.same_option never merges digits/Cyrillic look-alikes;
+    page_model.vote collapses same-family votes and picks largest clique; read_ocr2 abstains cleanly on OCR failure."""
+    import numpy as np
+    import page_model
+    from camkit import ocr
+    from camkit.frames import Frame
+    from camkit.reading import Region
+
+    monkeypatch.setenv("CAMSET_OCR", "nonexistent-engine")
+    with pytest.raises(ValueError, match="the kit knows only 'apple' and 'rapidocr'"):
+        ocr.engine()
+    with pytest.raises(ValueError, match="the kit knows only 'apple' and 'rapidocr'"):
+        ocr.read([], eng="nonexistent-engine")
+
+    assert not page_model.same_option("10", "Lo")
+    assert not page_model.same_option(f"{CYR_ES_CAP}1", "1")
+
+    # Same-family quorum collapse: two qwen votes collapse to one and tie 1-1 with claude
+    tied, _ = page_model.vote(
+        {"q1": "Auto", "q2": "Auto", "c1": "Manual"},
+        families={"q1": "qwen", "q2": "qwen", "c1": "claude"},
+    )
+    assert tied is None
+
+    # Distinct families or ungrouped readers: largest clique wins
+    won, _ = page_model.vote({"r1": "Auto", "r2": "Daylight", "r3": "Auto"})
+    assert won == "Auto"
+
+    # read_ocr2 exception handling in reading.read(stakes="guard")
+    monkeypatch.delenv("CAMSET_OCR", raising=False)
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "second", lambda: "rapidocr")
+
+    seen_engs = []
+
+    def boom_ocr(frame, eng=None):
+        seen_engs.append(eng)
+        if eng == "rapidocr":
+            raise RuntimeError("rapidocr crashed")
+        return [ocr.Line("Auto", 0.99, 10, 10, 40, 20)]
+
+    monkeypatch.setattr(reading, "_ocr_lines", boom_ocr)
+    monkeypatch.setattr(vlm, "ask_role", lambda *a, **kw: None)
+    p = tmp_path / "f.png"
+    p.write_bytes(b"png")
+    img = np.full((480, 640, 3), 240, dtype=np.uint8)
+    got = reading.read(Frame(img, 0.0, path=p), Region("test", (0, 0, 100, 40), "lit.v2", lambda a: a.get("text")),
+                       "label", "guard")
+    assert "rapidocr" in seen_engs and got.raw["ocr"] == "Auto" and got.raw["ocr2"] is None

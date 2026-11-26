@@ -415,9 +415,9 @@ def with_names(s: dict, readers: dict, over: dict, derived: dict) -> None:
         return
     old = {v: src for v, src in (p.get("names") or {}).items() if src in NAME_SOURCES and src not in RULE_SOURCES}
     seen = set(p.get("values") or ())
-    # a scale's samples name its values between "sampled"; a sample stepped from the option the camera held (a picker's
-    # three, "from_start") names nothing, its values named by the slot proved in full or not at all
-    line = "sampled" in p and not p["sampled"].get("from_start")
+    # a scale's samples name its values between "sampled" unless off-line (linear False) or stepped from the held
+    # option (a picker's three, "from_start")
+    line = "sampled" in p and (p["sampled"] or {}).get("linear") is not False and not (p["sampled"] or {}).get("from_start")
     out = {}
     for v in sorted(seen | {v for v, _ in s.get("values") or [] if not isinstance(v, (list, dict))}, key=value_order):
         if v in seen:
@@ -425,7 +425,7 @@ def with_names(s: dict, readers: dict, over: dict, derived: dict) -> None:
                 or derived.get(v) or "one reader"
         else:
             src = over.get(v) or derived.get(v) or ("sampled" if line else None) \
-                or (old.get(str(v)) if old.get(str(v)) in ("sampled", "schema kept") else None)
+                or (old.get(str(v)) if old.get(str(v)) == "schema kept" else None)
         if src:
             out[str(v)] = src
     p.pop("names", None)

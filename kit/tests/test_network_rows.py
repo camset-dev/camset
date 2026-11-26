@@ -1787,7 +1787,8 @@ def test_tiebreak_asks_a_local_third_reader_only_and_never_about_an_identity_row
     with pytest.raises(SystemExit, match="not a local reader"):
         tiebreak.main()
     assert names == [] and vlm.LOCAL_ONLY is True and not (folder / "tiebreak.jsonl").exists()
-    write([LOCAL, {**LOCAL, "name": "lan", "url": "http://192.168.1.50/v1"}], {"second": "local", "third": "lan"})
+    write([LOCAL, {**LOCAL, "name": "lan", "model": "m2", "url": "http://192.168.1.50/v1"}],
+          {"second": "local", "third": "lan"})
     tiebreak.main()
     done = [json.loads(x)["frame"] for x in (folder / "tiebreak.jsonl").read_text(encoding="utf-8").splitlines()]
     assert names == ["lan"] and done == ["00002_down.png", "00007_down.png"]

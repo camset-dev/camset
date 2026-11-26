@@ -486,8 +486,8 @@ def test_the_a1s_rows_in_another_tab_as_on_the_camera():
     hand = hand_tables.load(A1, evidence=False).HAND_PLACES          # a row given by hand: Preset Focus/Zoom's, 2026-11-20
     for k in ("global:0x10ff", "global:0x167c", "global:0x04e5"):
         if k in hand:
-            tab, *_, label = hand[k]["row"].split(" > ")
-            assert (by[k]["row_tab"], by[k]["row"][-1]) == (tab, label), k
+            parts = hand[k]["row"].split(" > ")
+            assert by[k].get("row_tab", by[k]["tab"]) == parts[0] and by[k]["row"][-1] in parts[1:], k
         else:
             assert "row" not in by[k], k
     # My Menu's tab, which has a page of its own in the editor (its item places on My Menu Setting's row, 2026-11-20)

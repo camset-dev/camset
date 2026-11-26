@@ -1699,3 +1699,45 @@ def test_first_opens_seen_judgement_stays_mode_blind_whatever_mode_a_retraction_
     assert not seen(look("Movie", "looked", 1), look("S&Q", "retract", 2))
     assert not seen(look("S&Q", "retract", 1), look("Movie", "looked", 2))
     assert seen(look(None, "retract", 1), look("Movie", "looked", 2))
+
+
+def test_take_picture_aborts_on_silent_state_drift(tmp_path, monkeypatch):
+    """take_picture.picture aborts before shutter release if `silent` changes between prompt and final check."""
+    import sys
+    sys.path.insert(0, str(ROOT / "kit" / "tools"))
+    import take_picture
+
+    dat1 = tmp_path / "before.DAT"
+    dat2 = tmp_path / "again.DAT"
+    dat1.write_bytes(b"1")
+    dat2.write_bytes(b"2")
+    released = []
+
+    class FakeLink:
+        run = None
+
+        def download(self, tag):
+            return dat2
+
+        def release(self, **kw):
+            released.append(kw)
+
+    reads = iter([
+        {"silent": True, "exposure": "M", "read": "silent", "stated": "silent"},
+        {"silent": False, "exposure": "M", "read": "audible", "stated": "audible"},
+    ])
+    monkeypatch.setattr(take_picture, "mode_of", lambda live, p: "Stills")
+    monkeypatch.setattr(take_picture, "facts", lambda link, defn, cs: next(reads))
+    monkeypatch.setattr(take_picture, "refused", lambda f: "")
+    monkeypatch.setattr(take_picture, "shooting_now", lambda link, eyes: True)
+    monkeypatch.setattr(take_picture, "NEEDS", ())
+    monkeypatch.setattr(take_picture.camset, "read", lambda p: SimpleNamespace(path=p))
+    monkeypatch.setattr(take_picture.statements, "ask", lambda q, what: "")
+    monkeypatch.setattr(take_picture.statements, "add", lambda *a: None)
+    monkeypatch.setattr(take_picture.time, "sleep", lambda s: None)
+
+    scope_file = tmp_path / "scope.json"
+    scope_file.write_text(json.dumps({"decisions": []}), encoding="utf-8")
+    msg = take_picture.picture(FakeLink(), None, TEST_CAMERA, {}, {}, {"decisions": []}, scope_file, dat1)
+    assert "has changed since the question" in msg
+    assert not released

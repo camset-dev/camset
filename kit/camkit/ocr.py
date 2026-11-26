@@ -16,12 +16,15 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import KIT, built, config
 
 OCR_BIN = built(KIT / "ocr" / "build", "ocr")
+ENGINES = ("apple", "rapidocr")
+APPLE_BATCH = 200          # frames per Apple Vision subprocess invocation
 CACHE_MAX = 4096           # frames whose readings the process keeps (a few KB each)
 
 
@@ -47,11 +50,21 @@ class Recent(collections.OrderedDict):
 
 _cache: Recent = Recent(CACHE_MAX)
 _rapid = None
+_CACHE_LOCK = threading.Lock()
+_RAPID_LOCK = threading.Lock()
+
+
+def _checked(eng: str) -> str:
+    eng = str(eng).strip().lower()
+    if eng not in ENGINES:
+        raise ValueError(f"OCR engine {eng!r} (CAMSET_OCR or private/config.json \"ocr\"): the kit knows only "
+                         "'apple' and 'rapidocr'")
+    return eng
 
 
 def engine() -> str:
-    return (os.environ.get("CAMSET_OCR") or config(required=False).get("ocr")
-            or ("apple" if sys.platform == "darwin" else "rapidocr"))
+    return _checked(os.environ.get("CAMSET_OCR") or config(required=False).get("ocr")
+                    or ("apple" if sys.platform == "darwin" else "rapidocr"))
 
 
 def available() -> list[str]:
@@ -93,10 +106,11 @@ def _key(path: Path, eng: str) -> str:
 def _rapidocr(path: Path) -> list[dict]:
     """One image through RapidOCR, in the Apple helper's shape and reading order."""
     global _rapid
-    if _rapid is None:
-        from rapidocr_onnxruntime import RapidOCR
-        _rapid = RapidOCR()
-    found, _ = _rapid(str(path))
+    with _RAPID_LOCK:
+        if _rapid is None:
+            from rapidocr_onnxruntime import RapidOCR
+            _rapid = RapidOCR()
+        found, _ = _rapid(str(path))
     lines = []
     for box, text, score in found or []:
         xs, ys = [int(round(p[0])) for p in box], [int(round(p[1])) for p in box]
@@ -113,21 +127,27 @@ def _rapidocr(path: Path) -> list[dict]:
 
 def read(paths, eng: str | None = None) -> dict[Path, list[Line]]:
     paths = [Path(p) for p in paths]
-    eng = eng or engine()
+    eng = engine() if eng is None else _checked(eng)
     keys = {p: _key(p, eng) for p in paths}
-    have = {keys[p]: _cache[keys[p]] for p in paths if keys[p] in _cache}     # this call's, whatever the cache drops
+    with _CACHE_LOCK:
+        have = {keys[p]: _cache[keys[p]] for p in paths if keys[p] in _cache}     # this call's, whatever the cache drops
     todo = [p for p in paths if keys[p] not in have]
     if todo and eng == "rapidocr":
         for p in todo:
-            have[keys[p]] = _cache[keys[p]] = _rapidocr(p)
+            lines = _rapidocr(p)
+            with _CACHE_LOCK:
+                have[keys[p]] = _cache[keys[p]] = lines
     elif todo:
-        out = subprocess.run([str(OCR_BIN), *map(str, todo)], capture_output=True, text=True,
-                             encoding="utf-8", check=True).stdout
-        found, failed = _apple_lines(out, todo)
-        for p, lines in found.items():
-            have[keys[p]] = _cache[keys[p]] = lines
-        if failed:
-            raise RuntimeError(failed)
+        for i in range(0, len(todo), APPLE_BATCH):
+            chunk = todo[i:i + APPLE_BATCH]
+            out = subprocess.run([str(OCR_BIN), *map(str, chunk)], capture_output=True, text=True,
+                                 encoding="utf-8", timeout=max(30, 5 * len(chunk)), check=True).stdout
+            found, failed = _apple_lines(out, chunk)
+            with _CACHE_LOCK:
+                for p, lines in found.items():
+                    have[keys[p]] = _cache[keys[p]] = lines
+            if failed:
+                raise RuntimeError(failed)
     return {p: [Line(**ln) for ln in have[keys[p]]] for p in paths}
 
 

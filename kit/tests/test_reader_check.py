@@ -800,3 +800,21 @@ def test_make_reader_shares_slots_and_reader_served_is_thread_local(tmp_path, mo
     with pytest.raises(vlm.ReaderDown):
         vlm.ask_role("second", png, "p", 5)
     vlm.forget()
+
+
+def test_claude_reader_load_timeout_kwarg_and_ask_named_reader_caches_answered_model(tmp_path, monkeypatch):
+    """ClaudeReader accepts extra config kwargs like load_timeout, and ask_named_reader caches under answered_model."""
+    from camkit.claude_reader import ClaudeReader
+
+    c = ClaudeReader("c", load_timeout=60)
+    assert c.name == "c"
+
+    sent = []
+    monkeypatch.setattr(urllib.request, "urlopen", server({8001: ({"text": "MENU"}, "actual-served-v2")}, sent))
+    img = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    cache = tmp_path / "cache"
+    cfg = local("r", 8001, "requested-v1")
+    ans = vlm.ask_named_reader(cfg, img, "What is lit?", cache)
+    assert ans == {"text": "MENU"}
+    assert vlm.cached(vlm.cache_key(img, "What is lit?", "actual-served-v2"), cache) == {"text": "MENU"}
+    assert vlm.cached(vlm.cache_key(img, "What is lit?", "requested-v1"), cache) is None

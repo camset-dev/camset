@@ -1328,3 +1328,62 @@ def test_chain_clear_stale_switches_clears_only_fresh_compatible_switches(tmp_pa
     saved = json.loads(cleared[0].read_text(encoding="utf-8"))
     assert saved["forgotten"]["shows"] == "Stills" and "end file" in saved["forgotten"]["said"]
     assert any("unreadable mode_switch.json" in line for line in logs)
+
+
+def test_make_sample_signed_file_mode_umask_defaults_and_camset_ksy_shared_count(tmp_path, monkeypatch):
+    """make_sample decodes signed file_mode, respects umask on POSIX write_replacing, never zeroes rules.defaults,
+    and camset_ksy.record_names counts both global and set settings per rid."""
+    import os
+    import struct
+    sys.path.insert(0, str(ROOT / "kit" / "tools"))
+    import camset_ksy
+    import make_sample
+    from camkit import camset, definitions, paths
+
+    # 1. Signed file_mode
+    class FakeCs:
+        def __init__(self, sections):
+            self.sections = sections
+
+        def get(self, sec, rid):
+            return self.sections[sec].get(rid)
+
+    fake_cs = FakeCs([{0x1234: SimpleNamespace(raw=struct.pack("<h", -1), size=2)}])
+    fake_doc = {"camera": {"live_mode": {"key": "global:0x1234[0]", "modes": {"-1": "CustomNeg"}}}}
+    assert make_sample.file_mode(fake_doc, fake_cs) == "CustomNeg"
+
+    # 2. POSIX umask honored by write_replacing
+    out_p = tmp_path / "sample_out.DAT"
+    old_u = os.umask(0o027)
+    try:
+        make_sample.write_replacing(out_p, b"hello")
+    finally:
+        os.umask(old_u)
+    if os.name != "nt":
+        assert (out_p.stat().st_mode & 0o777) == (0o666 & ~0o027)
+
+    # 3. rules.defaults record is not zeroed even if default_due is None and personal triggers
+    doc_pub = definitions.load_public(paths.A1II)
+    sample = definitions.sample(doc_pub)
+    cs = camset.read(sample)
+    rid = next(iter(cs.sections[0]))
+    r0 = cs.get(0, rid)
+    src_dat = tmp_path / "src.DAT"
+    raw_ascii = (b"OWNER" * ((len(r0.raw) // 5) + 1))[:len(r0.raw)]
+    src_dat.write_bytes(cs.block.sealed(camset.with_values(cs, {(0, rid): raw_ascii})))
+    rules = make_sample.Personal(
+        zeroed={}, defaults={rid: (b"X" * (len(r0.raw) + 1), "wrong len")},
+        not_text=frozenset(), keep_text=frozenset(),
+    )
+    monkeypatch.setattr(make_sample, "camera_rules", lambda _cs: rules)
+    scrubbed = tmp_path / "scrubbed.DAT"
+    make_sample.main([str(src_dat), "--out", str(scrubbed)])
+    assert camset.read(scrubbed).get(0, rid).raw == raw_ascii
+
+    # 4. camset_ksy.record_names counts both global and set settings for a shared record id
+    kdoc = {"settings": [
+        {"key": "global:0x023c", "name": "Live", "tab": "Shooting", "group": "G", "values": [[0, "A"]], "proved": {"values": [0]}},
+        {"key": "set:0x023c", "name": "Mem", "tab": "Shooting", "group": "G", "values": [[0, "A"]], "proved": {"values": [0]}},
+    ]}
+    names = camset_ksy.record_names(kdoc)
+    assert "2 of 2 settings on it proved on the camera." in names[0x023C][1]

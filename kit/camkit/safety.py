@@ -1084,7 +1084,7 @@ def approved_rows(scope: dict) -> set:
     out."""
     out = set()
     for d in scope.get("decisions") or []:
-        if isinstance(d, dict) and "lifts" not in d and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d.get("date", ""))):
+        if isinstance(d, dict) and "lifts" not in d and _valid_day(d.get("date")):
             out |= {str(r) for r in d.get("rows") or []}
     return out
 
@@ -3470,12 +3470,6 @@ def waives_question(d, places=None) -> bool:
         return places is None or not owner_row_refused(entry, places)[0]
     return d.get("link_loss") is True and isinstance(options, dict) and any(
         isinstance(e, str) and waivable(e) for e in options)
-
-
-def owner_allowance(rows) -> str:
-    """The words a run's log carries for the owner rows it was given ({entry: info})."""
-    return "; ".join(f"the owner decided on {info['date']} that the kit may open {entry} remotely ({owner_said(info)})"
-                     for entry, info in rows.items())
 
 
 if __name__ == "__main__":

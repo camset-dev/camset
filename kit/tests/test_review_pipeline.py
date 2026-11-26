@@ -829,3 +829,11 @@ def test_page_model_folds_no_two_options_of_one_setting_together():
                  ("1 / 2 This Image", "This Image")):
         assert not P.same_text(a, b) and not P.same_option(a, b), (a, b)
     assert not P.same_option("Tv Auto/Manual Switch", "Auto/Manual Switch")
+
+
+def test_vlm_parse_json_skips_think_and_finds_outer_object():
+    """camkit.vlm.parse_json ignores malformed braces in <think> reasoning and extracts the outer JSON object."""
+    from camkit import vlm
+
+    raw = '<think>considering {broken json [1, 2</think>\nHere is the answer: {"ok": true, "rows": [{"label": "Menu"}]} trailing.'
+    assert vlm.parse_json(raw) == {"ok": True, "rows": [{"label": "Menu"}]}

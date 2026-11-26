@@ -430,3 +430,35 @@ def test_a_familys_settings_are_rows_of_the_group_the_camera_reaches_them_from()
     table = flat.groups("Exposure/Color", mr.shown(bare))[0]
     assert table[1] is not None and table[0] == "Picture Profiles (PP1\u2013PP11)", table[0]
     assert {0, 6, 10} <= {s.get("index") for s in table[2][0]}, "a column per profile, PP1's, PP7's and PP11's"
+
+
+def test_folding_hides_a_headings_rows_and_two_rows_of_one_label_fold_apart():
+    """Item 19: _heading_fold_id slices row_at matching the heading tail so folding hides a heading's children and
+    distinct headings sharing a label under different parents keep independent fold ids."""
+    r = rows(
+        s("a1", "Alpha A", ["Group A", "Alpha"], [10, 0]),
+        s("a2", "Beta A", ["Group A", "Beta"], [10, 1]),
+        s("b1", "Alpha B", ["Group B", "Alpha"], [20, 0]),
+        s("c1", "Shared Sub", ["Parent One", "Common", "Item 1"], [30, 0, 0]),
+        s("c2", "Shared Sub 2", ["Parent Two", "Common", "Item 2"], [40, 0, 0]),
+    )
+    lines = mr.lay_out(r)
+    heads = [(idx, ln[1], ln[3]) for idx, ln in enumerate(lines) if ln[0] == "heading"]
+    assert any(lab == "Group A" for _, lab, _ in heads)
+    assert any(lab == "Group B" for _, lab, _ in heads)
+    ga_idx = next(idx for idx, lab, _ in heads if lab == "Group A")
+    ga_fid = mr._heading_fold_id(lines, r, ga_idx)
+    assert ga_fid == ["Group A@10"]
+
+    vis = mr.hidden(lines, r, lambda fid: fid == ga_fid)
+    row_vis = [(ln[1], v) for ln, v in zip(lines, vis, strict=True) if ln[0] == "row"]
+    # Group A's two rows (0, 1) hidden; Group B (2) and Parent One/Two (3, 4) remain visible
+    assert row_vis == [(0, True), (1, True), (2, False), (3, False), (4, False)]
+
+    common_heads = [idx for idx, lab, _ in heads if lab == "Common"]
+    assert len(common_heads) == 2
+    fid1 = mr._heading_fold_id(lines, r, common_heads[0])
+    fid2 = mr._heading_fold_id(lines, r, common_heads[1])
+    assert fid1 == ["Parent One@30", "Common@0"]
+    assert fid2 == ["Parent Two@40", "Common@0"]
+    assert fid1 != fid2

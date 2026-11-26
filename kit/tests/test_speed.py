@@ -3088,6 +3088,7 @@ def test_a_refused_press_in_a_pass3_switch_is_restored_as_a_failed_one(monkeypat
     monkeypatch.setattr(pass3_run.time, "sleep", lambda s: None)
     monkeypatch.setattr(pass3_run.camset, "read", lambda p: SimpleNamespace(model=models.A1II, get=lambda *a: None))
     monkeypatch.setattr(pass3_run, "enter_state", refused)
+    monkeypatch.setattr(pass3_run, "to_shooting", lambda *a: None)
     monkeypatch.setattr(pass3_run, "walk_and_prove", lambda b, log: pytest.fail("walked after a refused switch"))
     monkeypatch.setattr(pass3_run, "restore", lambda run, start: restored.append(start.name) or 0)
     blocker = {"row": ["Shutter Type"], "to": "Mechanical Shutter", "walk": "Long Exposure NR"}

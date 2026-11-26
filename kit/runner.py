@@ -1154,7 +1154,11 @@ def osd_picture(link):
     """(the camera's own picture of its screen, its reading), fetched as camkit.session.osd_shooting fetches it into a
     file in the run's own folder (owner-only on a --network or --owner run) taken away after with camlink's .part, or
     (None, None) when it cannot be fetched or read."""
-    path = Path(link.run.dir) / f"_restore_osd_{os.getpid()}.png"
+    run = getattr(link, "run", None)
+    run_dir = getattr(run, "dir", None)
+    if not run_dir:
+        return None, None
+    path = Path(run_dir) / f"_restore_osd_{os.getpid()}.png"
     try:
         f = load(link.osd(path))
         return f, screen.read(f)

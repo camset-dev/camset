@@ -45,7 +45,7 @@ def _clear_slots() -> None:
 
 class ClaudeReader:
     def __init__(self, name, model="claude-opus-5-5", parallel=4, timeout=120, effort="medium", kind="anthropic",
-                 url=None):
+                 url=None, **_):
         del kind, url                                   # the config's own fields, not the SDK's
         self.name, self.model, self.effort = name, model, effort
         self.slots = _claude_slots(model, parallel)

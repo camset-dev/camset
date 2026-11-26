@@ -15,7 +15,7 @@ from pathlib import Path
 
 from camkit import placement
 
-KEY = re.compile(r"(global|set):0x([0-9a-f]{4})(?:\[(\d+)\])?")
+KEY = re.compile(r"(global|set):0x([0-9a-f]{4})(?:\[(\d+)\]|@(\d+))?")
 # how many of the camera's downloads (runs/<model>_fw<fw>/downloads.jsonl) a write reads, spread evenly over the list:
 # the full check over every download was made once by hand, and a write reads a sample of it again
 SAMPLE = 200
@@ -42,6 +42,9 @@ def value_of(cs, key: str, section: int = 0):
     rec = cs.get(section, int(m[2], 16))
     if rec is None:
         return None
+    if m[4] is not None:
+        off = int(m[4])
+        return int.from_bytes(rec.raw[off:off + 2], "little", signed=True) if off + 2 <= len(rec.raw) else None
     v = rec.value()
     if m[3] is None:
         return v

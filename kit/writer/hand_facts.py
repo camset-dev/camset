@@ -725,7 +725,7 @@ def named_not_proved(doc: dict, over: dict, derived: dict | None = None) -> int:
             continue
         p = s.get("proved") or {}
         seen = set(p.get("values") or ())
-        if "sampled" in p and not (p["sampled"] or {}).get("from_start"):
+        if "sampled" in p and (p["sampled"] or {}).get("linear") is not False and not (p["sampled"] or {}).get("from_start"):
             seen |= {v for v, _ in s.get("values") or [] if not isinstance(v, (list, dict))}
         held = {m["value"] for m in s.get("not_offered") or [] if m.get("held")}
         lent = (derived or {}).get(s["key"]) or {}

@@ -36,6 +36,9 @@ def test_a_proof_whose_list_holds_a_value_named_from_another_setting_is_marked()
     assert lean({"values": [0], "names": {"0": "one reader", "5": "hand table"}}) == {"values": [0, 5]}
     sample = {"sampled": {"proofs": 3, "linear": None}, "names": {"0": "sampled", "10": "sampled"}}
     assert lean(sample) == {"values": [0, 10], "sampled": {"linear": None}} and definitions.inferred(sample) == set()
+    assert lean({"sampled": {"proofs": 3, "linear": False}, "names": {"0": "sampled"}}) == {"sampled": {"linear": False}}
+    assert lean({"sampled": {"proofs": 3, "linear": None, "from_start": True},
+                 "names": {"0": "sampled"}}) == {"sampled": {"linear": None}}
     picker = {"sampled": {"proofs": 3, "linear": None, "from_start": True}, "names": {"7": "derived", "8": "derived"}}
     assert lean(picker) == {"values": [7, 8], "shared": True, "sampled": {"linear": None}}
     assert lean({"sampled": {"proofs": 2, "linear": True}, "names": {"7": "derived"}}) == {"sampled": {"linear": True}}
@@ -345,8 +348,9 @@ def test_the_writers_inference_stands_where_the_lists_own_lines_do_not_bear_it_o
 
 def test_a_sample_is_sampled_in_both_forms(camera):  # noqa: F811 (the fixture)
     """A scale proved by samples off its line: its values between are "sampled" in the private form, read from the
-    whole proof's names, as in the public one, read from its lean values (review 2026-11-18, B4: the whole proof of a
-    sample lists no values, so the private form gave none of its values "sampled")."""
+    whole proof's names, as in the public one, read from its lean values (review 2026-11-18, B4); and "sampled" is not
+    settled."""
+    assert "sampled" not in coverage.SETTLED
     k = "global:0x0102"
     i = next(n for n, x in enumerate(SETTINGS) if x["key"] == k)
     whole = {"run": "kit2_pass2", "sampled": {"proofs": 3, "linear": None}, "names": {"0": "sampled", "10": "sampled"}}
@@ -365,3 +369,127 @@ def test_a_status_list_names_the_new_public_status_once():
     assert coverage.PROVED_OR_SHARED in schema["$defs"]["option_status"]["enum"]
     assert coverage.INFERRED in coverage.NEVER_PUBLIC and coverage.PROVED_OR_SHARED not in coverage.NEVER_PUBLIC
     assert {coverage.PROVED_OR_SHARED, coverage.INFERRED, "proved"} <= coverage.SETTLED
+
+
+def test_non_linear_and_from_start_sampled_never_claim_unproved_values():
+    """Decision 16 / truthful proofs: an off-line (linear: False) or from_start sample never marks unproved values
+    settled, never keeps/writes 'sampled' in names, and lets hand-table values be counted unless proved."""
+    import copy
+    from camkit import coverage, definitions
+    from writer import hand_facts, proofs
+
+    assert "sampled" not in coverage.SETTLED
+
+    raw = {"values": [1], "names": {"1": "two readers", "2": "sampled"}, "sampled": {"linear": False}}
+    assert definitions.lean_proof(raw) == {"values": [1], "sampled": {"linear": False}}
+    from_start = {"values": [1], "names": {"1": "two readers", "2": "sampled"},
+                  "sampled": {"linear": True, "from_start": True}}
+    assert definitions.lean_proof(from_start) == {"values": [1], "sampled": {"linear": None}}
+    assert definitions.lean_proof(definitions.lean_proof(from_start)) == {"values": [1], "sampled": {"linear": None}}
+    linear = {"values": [1], "names": {"1": "two readers", "2": "sampled"}, "sampled": {"linear": True}}
+    assert definitions.lean_proof(linear) == {"sampled": {"linear": True}}
+    # Shipped Aperture (F-number) proofs carry linear: None with values=[1, 2]
+    linear_none = {"values": [1], "names": {"1": "two readers", "2": "sampled"}, "sampled": {"linear": None}}
+    assert definitions.lean_proof(linear_none) == {"values": [1, 2], "sampled": {"linear": None}}
+
+    base_s = {"key": "global:0x0001", "values": [[1, "One"], [2, "Two"]], "proved": copy.deepcopy(raw)}
+    s_nonlin = copy.deepcopy(base_s)
+    proofs.with_names(s_nonlin, {1: "two readers"}, {}, {})
+    assert "2" not in s_nonlin["proved"].get("names", {})
+
+    s_start = copy.deepcopy(base_s)
+    s_start["proved"] = copy.deepcopy(from_start)
+    proofs.with_names(s_start, {1: "two readers"}, {}, {})
+    assert "2" not in s_start["proved"].get("names", {})
+
+    s_lin = copy.deepcopy(base_s)
+    s_lin["proved"] = {"values": [1], "sampled": {"linear": True}}
+    proofs.with_names(s_lin, {1: "two readers"}, {}, {})
+    assert s_lin["proved"]["names"] == {"1": "two readers", "2": "sampled"}
+
+    for bad_sampled in ({"linear": False}, {"linear": True, "from_start": True}):
+        s_count = {"key": "global:0x0001", "values": [[1, "One"], [2, "Two"]],
+                   "proved": {"values": [1], "sampled": bad_sampled}}
+        doc = {"settings": [s_count]}
+        over = {"global:0x0001": {1: "two readers", 2: "hand table"}}
+        assert hand_facts.named_not_proved(doc, over, {}) == 1
+        assert over["global:0x0001"][2] == "counted"
+
+    s_ok = {"key": "global:0x0001", "values": [[1, "One"], [2, "Two"]],
+            "proved": {"values": [1], "sampled": {"linear": True}}}
+    assert hand_facts.named_not_proved({"settings": [s_ok]}, {"global:0x0001": {1: "two readers", 2: "hand table"}}, {}) == 0
+
+
+def test_at_offset_fields_decode_signed_int16_across_copies_listgaps_offered_and_pass2_report(tmp_path, monkeypatch):
+    """@offset packed 16-bit signed LE fields decode identically in copies, listgaps, offered, and pass2_report."""
+    import json
+    import struct
+    import pass2_report as R
+    from camkit import camset, definitions, paths
+    from writer import copies, listgaps, offered
+
+    doc_pub = definitions.load_public(paths.A1II)
+    sample = definitions.sample(doc_pub)
+    cs = camset.read(sample)
+    blk = camset.block_of(paths.A1II)
+    rid = 0x0101
+    r0 = cs.get(0, rid)
+    r1 = cs.get(1, rid)
+    assert r0 is not None and len(r0.raw) >= 4 and r1 is not None and len(r1.raw) >= 4
+
+    def write_variant(name: str, video: int, val: int) -> Path:
+        raw0 = bytearray(r0.raw)
+        raw0[2:4] = struct.pack("<h", val)
+        raw1 = bytearray(r1.raw)
+        raw1[2:4] = struct.pack("<h", val)
+        data = bytearray(camset.with_values(cs, {(0, rid): bytes(raw0), (1, rid): bytes(raw1)}))
+        data[blk.video_system[0].n] = video
+        p = tmp_path / name
+        p.write_bytes(blk.sealed(bytes(data)))
+        return p
+
+    f_ntsc = write_variant("ntsc_neg.DAT", 0, -500)
+    f_pal = write_variant("pal_pos.DAT", 1, 1200)
+    cs_neg = camset.read(f_ntsc)
+
+    gkey = f"global:0x{rid:04x}@2"
+    skey = f"set:0x{rid:04x}@2"
+    oob_key = f"global:0x{rid:04x}@9999"
+
+    assert copies.value_of(cs_neg, gkey, 0) == -500
+    assert copies.value_of(cs_neg, oob_key, 0) is None
+    assert copies.value_of(cs_neg, skey, 0) is None
+    assert copies.value_of(cs_neg, skey, 1) == -500
+
+    assert listgaps.held([f_ntsc, f_pal], [{"key": gkey, "area": "global", "in_sets": False}]) == {
+        gkey: {-500: 1, 1200: 1}
+    }
+
+    assert offered.live_values(cs_neg, [gkey, oob_key]) == {gkey: -500}
+    assert offered.held_in(tmp_path, ["ntsc_neg.DAT"], gkey, -500) is True
+    assert offered.held_in(tmp_path, ["ntsc_neg.DAT"], gkey, 1200) is False
+
+    run_root = tmp_path / "runs" / paths.A1II
+    dat_dir = run_root / "kit2_pass1" / "dat"
+    dat_dir.mkdir(parents=True)
+    (dat_dir / "ntsc_neg.DAT").write_bytes(f_ntsc.read_bytes())
+    (dat_dir / "pal_pos.DAT").write_bytes(f_pal.read_bytes())
+    (run_root / "downloads.jsonl").write_text(
+        json.dumps({"path": "kit2_pass1/dat/ntsc_neg.DAT"}) + "\n"
+        + json.dumps({"path": "kit2_pass1/dat/pal_pos.DAT"}) + "\n",
+        encoding="utf-8",
+    )
+
+    vdoc = {"settings": [{"key": gkey, "name": "Packed Field", "video_system_values": {"PAL": [-500]}}]}
+    with pytest.raises(SystemExit):
+        offered.check_video_systems(vdoc, run_root)
+
+    vdoc_ok = {"settings": [{"key": gkey, "name": "Packed Field", "video_system_values": {"NTSC": [-500], "PAL": [1200]}}]}
+    assert offered.check_video_systems(vdoc_ok, run_root) == (2, 0)
+
+    monkeypatch.setattr(R, "_BASE_DIRS", [tmp_path])
+    monkeypatch.setattr(R, "_RUNS_ROOT", None)
+    monkeypatch.setattr(R, "_BASE_CACHE", {})
+    assert R.base_value("ntsc_neg.DAT", gkey) == -500
+    assert R.base_value("ntsc_neg.DAT", f"set1:0x{rid:04x}@2") == -500
+    assert R.base_value("ntsc_neg.DAT", oob_key) is None

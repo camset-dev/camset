@@ -32,12 +32,13 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camkit import config, match, ocr, paths, row_names, safety  # noqa: E402
+from camkit import config, match, ocr, paths, reading, row_names, safety, vlm  # noqa: E402
 from camkit.runs import private_if_marked  # noqa: E402
 from camkit.screen import MENU_ROW_PITCH, MENU_ROW_TOP  # noqa: E402
 from camkit.vlm import PROMPTS, NoReader, cache_key, cached, local_only_runs, make_reader, readers, role  # noqa: E402
@@ -46,15 +47,21 @@ from runner import (SCAN_MODES, OcrUnavailable, read_frames, read_json, record_m
 
 
 def alive(cfg) -> bool:
-    body = {"model": cfg["model"], "max_tokens": 3, "messages": [{"role": "user", "content": "OK"}],
+    reader = make_reader(cfg, timeout=50)
+    body = {"model": reader.model, "max_tokens": 3, "messages": [{"role": "user", "content": "OK"}],
             "chat_template_kwargs": {"enable_thinking": False}}
-    req = urllib.request.Request(cfg["url"] + "/chat/completions", json.dumps(body).encode(),
-                                 {"Content-Type": "application/json"})
+    req = urllib.request.Request(reader.url + "/chat/completions", json.dumps(body).encode(), reader.headers())
     try:
-        urllib.request.urlopen(req, timeout=50).read()
+        with urllib.request.urlopen(req, timeout=50) as r:
+            r.read()
         return True
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            sys.exit(f"{cfg.get('name', 'reader')}: HTTP {e.code} from {reader.url}: {vlm.scrub(str(e))}")
+        print(time.strftime("%H:%M:%S"), "not yet:", vlm.scrub(str(e))[:80], flush=True)
+        return False
     except Exception as e:
-        print(time.strftime("%H:%M:%S"), "not yet:", str(e)[:80], flush=True)
+        print(time.strftime("%H:%M:%S"), "not yet:", vlm.scrub(str(e))[:80], flush=True)
         return False
 
 
@@ -68,7 +75,7 @@ def vlm_read_pages(root: Path, reader_name: str | None = None):
     # a run folder a --network run marked: local readers only, refused before even the first "alive" request
     local_only_runs(root)
     try:
-        reader = make_reader(cfg)
+        reader = make_reader(cfg, timeout=50)
     except NoReader as e:
         sys.exit(f"{e}: name a local reader with --reader; nothing asked")
     for _ in range(40):
@@ -87,11 +94,13 @@ def vlm_read_pages(root: Path, reader_name: str | None = None):
             reader.ask((root / "shots" / rec["frame"]).read_bytes(), PROMPTS["menu"])
             return "ok"
         except Exception as e:
-            return f"error {e}"
+            return f"error {vlm.scrub(str(e))}"
     t = time.monotonic()
     with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(one, firsts.values()))
-    print(f"read {sum(r == 'ok' for r in res)}/{len(res)} pages in {time.monotonic() - t:.0f} s", flush=True)
+    errs = [r for r in res if r != "ok"]
+    print(f"read {len(res) - len(errs)}/{len(res)} pages in {time.monotonic() - t:.0f} s"
+          + (f" ({len(errs)} errors; first: {errs[0][:120]})" if errs else ""), flush=True)
 
 
 def cached_vlm(image: bytes, kind: str) -> dict:
@@ -114,7 +123,7 @@ def cached_vlm(image: bytes, kind: str) -> dict:
 # of one or two characters on purpose, and merged +0.3 EV with -0.3 EV, "1 Sec" with "2 Sec" and Av with Tv (review,
 # finding 13). An icon read as a digit or as a capital and a small letter ("8 Exposure Comp.", "Px Proxy Settings")
 # cannot be told from a word of the label's own: such a reading is a doubt, which each caller asks the reader about
-_ICON_MARKS = re.compile(r"^(?:(?![+\-±‡]\d)[^A-Za-z0-9(])+")
+_ICON_MARKS = re.compile(r"^(?:(?![+\-±‡]\d)[^\w(]|_)+")
 _ICON_WORD = re.compile(r"^(?:[A-Za-z]|[A-Z]{2}|[a-z]{2})\s+(?=[A-Z(])|^[a-z](?=[A-Z])")
 _DASHES = str.maketrans(dict.fromkeys("−–—‐‑﹣－", "-"))
 # a sign before a lone zero is the plus-minus the camera draws there, however it is read ("+0.0", "-0", "+-0", OCR's
@@ -124,7 +133,7 @@ _SIGN_ZERO = re.compile(r"^(?:\+-|-\+|[+\-±‡])\s*(?=0(?:\.0+)?(?![\d.]))")
 
 def icon_cut(s) -> str:
     """A label or a reading without the icon OCR read in front of it (_ICON_MARKS, then _ICON_WORD), every dash a
-    hyphen first. Case kept."""
+    hyphen. Case kept."""
     t = _ICON_MARKS.sub("", str(s or "").strip().translate(_DASHES))
     return _ICON_WORD.sub("", t).strip()
 
@@ -132,7 +141,8 @@ def icon_cut(s) -> str:
 def _key(t: str) -> str:
     t = _SIGN_ZERO.sub("±", t.strip()).lower().replace("›", ">").replace("’", "'")
     t = re.sub(r"(?<=\d)\.(?=\d)", "p", t)                  # a decimal point between digits stays
-    return re.sub(r"[\s.]+", "", t.translate(str.maketrans("l1|0", "iiio")))    # OCR look-alikes
+    t = re.sub(r"(?<=[a-z]{3})1(?![\d.])", "i", t)          # word-embedded OCR 1->l ("Leve1") without digit confusion
+    return re.sub(r"[\s.]+", "", t.translate(str.maketrans("l|", "ii")))
 
 
 def key_text(s) -> str:
@@ -224,17 +234,43 @@ def _glued(text, other: str) -> bool:
     return False
 
 
-def vote(readings: dict) -> tuple:
-    """(value, agreed_by): the cleanest reading another source matches (VLM before OCR, shorter
-    before longer, then the shorter raw text: one OCR engine keeps an icon read as "•" that the
-    other drops, 2026-10-30), else (None, [])."""
-    names = sorted(readings, key=lambda n: (n in ("ocr", "ocr2"), len(key_text(readings[n])),
-                                            len(str(readings[n] or ""))))
-    for a in names:
-        same = [b for b in names if b != a and same_text(readings[a], readings[b])]
-        if same:
-            return readings[a], sorted([a] + same)
-    return None, []
+def vote(readings: dict, *, compare=same_text, families: dict | None = None) -> tuple:
+    """(value, agreed_by): the cleanest reading in the largest agreeing clique (size >= 2; VLM before OCR, shorter
+    before longer, then shorter raw text), collapsing readers of the same model family into one vote (and dropping a
+    disagreeing family per ADR 0022), else (None, [])."""
+    pool = dict(readings)
+    aliases = {n: [n] for n in pool}
+    if families:
+        by_fam = {}
+        for n in sorted(pool):
+            by_fam.setdefault(families.get(n, n), []).append(n)
+        pool, aliases = {}, {}
+        for members in by_fam.values():
+            if any(not compare(readings[u], readings[v])
+                   for i, u in enumerate(members) for v in members[i + 1:]):
+                continue
+            rep = min(members, key=lambda n: (n in ("ocr", "ocr2"), len(key_text(readings[n])),
+                                              len(str(readings[n] or "")), n))
+            pool[rep] = readings[rep]
+            aliases[rep] = members
+    rank = lambda n: (n in ("ocr", "ocr2"), len(key_text(pool[n])), len(str(pool[n] or "")), n)
+    names = sorted(pool, key=rank)
+    adj = {a: {b for b in names if b != a and compare(pool[a], pool[b])} for a in names}
+    cliques = []
+
+    def walk(clique, cand):
+        if not cand:
+            if len(clique) >= 2:
+                cliques.append(clique)
+            return
+        for i, u in enumerate(cand):
+            walk([*clique, u], [v for v in cand[i + 1:] if v in adj[u]])
+    walk([], names)
+    if not cliques:
+        return None, []
+    best = min(cliques, key=lambda c: (-len(c), min(rank(n) for n in c)))
+    winner = min(best, key=rank)
+    return pool[winner], sorted(m for c in best for m in aliases[c])
 
 
 # An icon the camera draws before a row's label (camkit.screen.label_icons): OCR reads the row again with every icon of
@@ -335,7 +371,7 @@ def _lead_ok(lead: str, icons: int) -> bool:
     return 0 < len(re.sub(r"\s", "", lead)) <= ICON_LEAD * max(1, icons)
 
 
-def icon_vote(labels: dict, covered: dict, label, by: list, icons) -> tuple:
+def icon_vote(labels: dict, covered: dict, label, by: list, icons, *, families: dict | None = None) -> tuple:
     """(label, agreed_by, record) of a page row whose label starts after icons (`icons`, camkit.screen.label_icons'
     boxes), from its readings (`labels`: {source: text}), OCR's readings right of the icons (`covered`: {source: text},
     covered_readings) and the label voted before (`label`, `by`: vote's). Each OCR engine's reading is its reading right
@@ -357,7 +393,7 @@ def icon_vote(labels: dict, covered: dict, label, by: list, icons) -> tuple:
             cut[name], left_out[name] = got[0], got[1]
         else:
             cut[name] = text
-    new, nby = vote(cut)
+    new, nby = vote(cut, families=families)
     record = {"icons": [list(b) for b in icons], "covered": dict(covered), "left_out": left_out}
     before = icon_lead(label, new) if label and new else None
     if not new:
@@ -371,7 +407,7 @@ def icon_vote(labels: dict, covered: dict, label, by: list, icons) -> tuple:
     return label, by, {**record, "kept": why}
 
 
-def page_labels(readings: list, icons: dict, covered: dict) -> list:
+def page_labels(readings: list, icons: dict, covered: dict, *, families: dict | None = None) -> list:
     """[(label, agreed_by, icon)] of a page's rows, from each row's readings ({source: text}, in row order): vote's,
     and on a row whose label starts after icons (`icons`: {row: (band, boxes, text_x)}, page_icons) icon_vote's, with
     OCR's readings right of them (`covered`: {row: {source: text}}, covered_readings); icon is that row's record, else
@@ -380,11 +416,11 @@ def page_labels(readings: list, icons: dict, covered: dict) -> list:
     before)."""
     out, before = [], {}
     for i, labels in enumerate(readings):
-        label, by = vote(labels)
+        label, by = vote(labels, families=families)
         icon = None
         if i in icons:
             before[i] = (label, by)
-            label, by, icon = icon_vote(labels, covered.get(i, {}), label, by, icons[i][1])
+            label, by, icon = icon_vote(labels, covered.get(i, {}), label, by, icons[i][1], families=families)
         out.append((label, by, icon))
     for i, (label, _, icon) in enumerate(out):
         old = before.get(i)
@@ -462,6 +498,12 @@ def main():
     # a frame the OCR helper cannot read (a torn PNG) is named and left unread, never taken for a page without text:
     # its OCR readings stay out of the vote, which the other readers decide (runner.read_frames)
     try:
+        reading.check_engines()
+    except (ValueError, OcrUnavailable) as e:
+        sys.exit(f"page_model: {e}")
+    families = {r["name"]: reading.model_id(r.get("model") or r["name"])
+                for r in config(required=False).get("readers") or [] if isinstance(r, dict) and r.get("name")}
+    try:
         ocr_lines, unread = read_frames([shots / r["frame"] for r in firsts])
     except OcrUnavailable as e:                     # the engine, not a frame: model.json left as it is
         sys.exit(f"{e}; no page model made, {run / 'model.json'} left as it is")
@@ -490,7 +532,10 @@ def main():
         path = shots / first["frame"]
         lines = ocr_lines.get(path)               # None: the frame was not read (unread), not a page without text
         lines2 = ocr2_lines.get(path) if eng2 else None
-        vlm = cached_vlm(path.read_bytes(), "menu")
+        try:
+            vlm = cached_vlm(path.read_bytes(), "menu")
+        except OSError:
+            vlm = {}
         n = max(r["rows"] or 0 for r in rs)
         states = {}
         for r in rs:
@@ -503,7 +548,7 @@ def main():
             crumb[name], counter[name] = a.get("breadcrumb"), a.get("page")
         # the page's n/N, by OCR; on a page OCR did not read, the vision readers' (agreed, else the first given), so
         # the owner's labels for it (user_labels.json, checked_labels.json) still reach the vote
-        page_no = (counter["ocr"] if "ocr" in counter else vote(counter)[0]
+        page_no = (counter["ocr"] if "ocr" in counter else vote(counter, families=families)[0]
                    or next((str(v) for v in counter.values() if v), "") or "").replace(" ", "")
         rows = []
         for i in range(n):
@@ -525,11 +570,11 @@ def main():
                 labels["user"] = user[page_no][str(i)]["label"]
             if str(i) in eye.get(page_no, {}):
                 labels["eye"] = eye[page_no][str(i)]["label"]
-            value, vby = vote(values)
+            value, vby = vote(values, compare=same_option, families=families)
             rows.append({"slot": i, "value": value, "value_by": vby,
                          "greyed": states.get(i) == "greyed" if i in states else None,
                          "vlm_greyed": vgrey, "readings": {"label": labels, "value": values}})
-        voted = page_labels([r["readings"]["label"] for r in rows], icons[path][1], covered[path])
+        voted = page_labels([r["readings"]["label"] for r in rows], icons[path][1], covered[path], families=families)
         for row, (label, by, icon) in zip(rows, voted, strict=True):
             labels = row["readings"]["label"]
             row.update({"label": label, "label_by": by, **({"icon": icon} if icon else {}),
@@ -541,7 +586,8 @@ def main():
             if not by:
                 disagreements.append((first["frame"], row["slot"], labels))
         vlm_rows = {name: len(a.get("rows") or []) for name, a in vlm.items()}
-        model.append({"page": vote(counter)[0] or counter.get("ocr"), "breadcrumb": vote(crumb)[0] or crumb.get("ocr"),
+        model.append({"page": vote(counter, families=families)[0] or counter.get("ocr"),
+                      "breadcrumb": vote(crumb, families=families)[0] or crumb.get("ocr"),
                       "key": key, "frame": first["frame"], "down_from_start": first["n"], "rows": rows,
                       "vlm_row_counts": vlm_rows, "readers": sorted(vlm),
                       **({"ocr_unread": unread[path]} if path in unread else {}),

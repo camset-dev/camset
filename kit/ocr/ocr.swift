@@ -18,13 +18,19 @@ struct Line {
     var json: [String: Any] { ["text": text, "conf": conf, "x": x, "y": y, "w": w, "h": h] }
 }
 
-// Reading order as the kit's runs were made with: two lines more than 8 px apart in height by their top edges, else
-// by their left edges. That comparison is no strict ordering (of lines with tops at 0, 6 and 12 px, the first two and
-// the last two go by left edge, the first and last by top), so where tops chain like that the order is the sort's,
-// and kit/camkit/ocr.py's RapidOCR path, which groups rows by their first line, can order them otherwise. It is kept
-// as it was, since the a1 II's frames were read with it.
+// Reading order matching kit/camkit/ocr.py (_rapidocr): sort by top edge (strict weak order), group lines whose top
+// edges lie within 8 px of the row's first line, and sort each row left-to-right.
 func readingOrder(_ lines: [Line]) -> [Line] {
-    lines.sorted { a, b in abs(a.y - b.y) > 8 ? a.y < b.y : a.x < b.x }
+    var rows: [[Line]] = []
+    for line in lines.sorted(by: { $0.y < $1.y }) {
+        if var last = rows.last, let first = last.first, abs(first.y - line.y) <= 8 {
+            last.append(line)
+            rows[rows.count - 1] = last
+        } else {
+            rows.append([line])
+        }
+    }
+    return rows.flatMap { $0.sorted(by: { $0.x < $1.x }) }
 }
 
 // The image's text lines, or why there are none to give.

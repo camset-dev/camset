@@ -105,6 +105,10 @@ def camera(tmp_path, monkeypatch):
            "camera": {"model": "TEST-CAM", "section_counts": [1, 1], "tab_colors": {}}}
     (ddir / f"{CAM}.json").write_text(json.dumps(doc), encoding="utf-8")
     (ddir / f"{CAM}.evidence.json").write_text(json.dumps({"settings": BASE_EVIDENCE}), encoding="utf-8")
+    (ddir / f"{CAM}.hand.json").write_text(json.dumps({
+        "hand_format": 2, "camera": CAM, "tables": {"FRAME_PROOFS": {
+            "global:0x0101": {"proved": [0, 1], "run": "kit2_hand", "date": "2026-11-12", "menu": "Bravo"}}}}),
+        encoding="utf-8")
     data = tmp_path / "data" / CAM
     data.mkdir(parents=True)
     (data / f"camera_{CAM}.json").write_text(json.dumps({
@@ -2336,3 +2340,118 @@ def test_ungreyed_handles_except_inactive_if_grey_in_and_mode_facts(camera, monk
     priv = coverage.build(CAM, src=src)
     assert row(priv, "SQOnly")["status"] == "greyed in state"
     assert row(priv, "Mike")["status"] == "not yet tried"
+
+
+def test_public_frame_proofs_without_hand_evidence_never_claim_proved_by_hand(tmp_path):
+    """Item 14: FRAME_PROOFS in public hand_tables never marks a row or values 'proved by hand' without private .hand.json."""
+    dpath = tmp_path / f"{CAM}.json"
+    ddir = tmp_path / "data"
+    ddir.mkdir()
+    doc = {"camera_model": "TEST-CAM", "firmware": "9.99", "formats": [{"size": 16, "sections": [1, 1]}],
+           "layouts": [{"signature": "0" * 16, "model": "TEST-CAM", "firmware": "9.99"}],
+           "settings": [setting("global:0x0101", "Bravo", row=["Bravo"], values=ONOFF)],
+           "menu": [{"tab": "Shooting", "group": "G1", "label": "Bravo", "order": 0}],
+           "camera": {"model": "TEST-CAM", "section_counts": [1, 1], "tab_colors": {},
+                      "menus": [{"name": "Still", "tabs": [{"tab": "Shooting", "groups": ["G1"]}]}]}}
+    dpath.write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / f"{CAM}.evidence.json").write_text(json.dumps({"settings": {}}), encoding="utf-8")
+    (ddir / f"camera_{CAM}.json").write_text(json.dumps(doc["camera"]), encoding="utf-8")
+    (ddir / f"hand_tables_{CAM}.json").write_text(json.dumps({
+        "FRAME_PROOFS": {"global:0x0101": {"values": [0, 1], "menu": "Bravo"}}
+    }), encoding="utf-8")
+    looks = tmp_path / "looks.jsonl"
+    looks.write_text("", encoding="utf-8")
+
+    # Without <cam>.hand.json: neither private nor public marks Bravo proved by hand
+    src_priv = coverage.load_sources(CAM, public=False, definition=dpath, data_dir=ddir, looks=looks,
+                                    runs_root=tmp_path / "no_runs", records={"global:0x0101": (1, 1)})
+    assert not src_priv.hand_proved
+    led_priv = coverage.build(CAM, src=src_priv)
+    assert next(e for e in led_priv.rows if e["path"] == ["Bravo"])["status"] != "proved by hand"
+
+    src_pub = coverage.load_sources(CAM, public=True, definition=dpath, data_dir=ddir, allowed=[],
+                                   records={"global:0x0101": (1, 1)})
+    led_pub = coverage.build(CAM, public=True, src=src_pub)
+    assert next(e for e in led_pub.rows if e["path"] == ["Bravo"])["status"] != "proved by hand"
+
+    # Private .hand.json marks only its listed proved values
+    (tmp_path / f"{CAM}.hand.json").write_text(json.dumps({
+        "hand_format": 2, "camera": CAM,
+        "tables": {"FRAME_PROOFS": {"global:0x0101": {"proved": [0], "menu": "Bravo", "date": "2026-11-12"}}}
+    }), encoding="utf-8")
+    src_with_hand = coverage.load_sources(CAM, public=False, definition=dpath, data_dir=ddir, looks=looks,
+                                         runs_root=tmp_path / "no_runs", records={"global:0x0101": (1, 1)})
+    assert src_with_hand.hand_proved == {"global:0x0101": {0}}
+    led_hand = coverage.build(CAM, src=src_with_hand)
+    assert next(e for e in led_hand.rows if e["path"] == ["Bravo"])["status"] == "proved by hand"
+
+
+def test_allowed_from_looks_emits_confirmed_for_excluded_no_change(tmp_path):
+    """allowed_from_looks uses excluded_under so excluded parent paths with no_change become confirmed facts."""
+    dpath = tmp_path / f"{CAM}.json"
+    ddir = tmp_path / "data"
+    ddir.mkdir()
+    doc = {"camera_model": "TEST-CAM", "firmware": "9.99", "formats": [{"size": 16, "sections": [1, 1]}],
+           "layouts": [{"signature": "0" * 16, "model": "TEST-CAM", "firmware": "9.99"}],
+           "settings": [],
+           "menu": [{"tab": "Setup", "group": "Area/Date", "label": "Area/Date/Time Setting", "order": 0},
+                    {"tab": "Setup", "group": "Area/Date", "label": "Date Format", "order": 1}],
+           "camera": {"model": "TEST-CAM", "section_counts": [1, 1], "tab_colors": {},
+                      "save_load_excluded": {"rows": [{"row": "Area/Date/Time Setting", "note": "not in file"}],
+                                             "header_rows": []},
+                      "menus": [{"name": "Still", "tabs": [{"tab": "Setup", "groups": ["Area/Date"]}]}]}}
+    dpath.write_text(json.dumps(doc), encoding="utf-8")
+    (ddir / f"camera_{CAM}.json").write_text(json.dumps(doc["camera"]), encoding="utf-8")
+    (ddir / f"hand_tables_{CAM}.json").write_text(json.dumps({}), encoding="utf-8")
+    src = coverage.load_sources(CAM, public=True, definition=dpath, data_dir=ddir, allowed=[], records={})
+    looks = [(1, {"t": "2026-11-15T10:00:00", "by": "crawl", "did": "open", "mode": "Stills", "tab": "Setup",
+                  "group": "Area/Date", "path": ["Area/Date/Time Setting", "Date Format"], "result": "no_change"})]
+    out = coverage.allowed_from_looks(looks, src)
+    assert out == [{"kind": "confirmed", "path": ["Area/Date/Time Setting", "Date Format"],
+                    "mode": "Stills", "tab": "Setup", "group": "Area/Date"}]
+
+
+def test_partial_array_record_status_and_validity_colliding_indices(tmp_path):
+    """Partial [i] elements mark a record 'partly named' with named_bytes, and _validity never overwrites duplicate/None indices."""
+    dpath = tmp_path / f"{CAM}.json"
+    ddir = tmp_path / "data"
+    ddir.mkdir()
+    doc = {"camera_model": "TEST-CAM", "firmware": "9.99", "formats": [{"size": 16, "sections": [1, 1]}],
+           "layouts": [{"signature": "0" * 16, "model": "TEST-CAM", "firmware": "9.99"}],
+           "settings": [
+               setting("global:0x0200[0]", "Elem Zero", row=["Elem Zero"], size=2,
+                       proved={"values": [0], "names": {"0": "two readers"}}),
+               setting("global:0x0200[2]", "Elem Two", row=["Elem Two"], size=2,
+                       proved={"values": [1], "names": {"1": "two readers"}}),
+           ],
+           "menu": [{"tab": "Shooting", "group": "G1", "label": "Elem Zero", "order": 0},
+                    {"tab": "Shooting", "group": "G1", "label": "Elem Two", "order": 1}],
+           "camera": {"model": "TEST-CAM", "section_counts": [1, 1], "tab_colors": {},
+                      "menus": [{"name": "Still", "tabs": [{"tab": "Shooting", "groups": ["G1"]}]}]}}
+    dpath.write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / f"{CAM}.evidence.json").write_text(json.dumps({"settings": {}}), encoding="utf-8")
+    (ddir / f"camera_{CAM}.json").write_text(json.dumps(doc["camera"]), encoding="utf-8")
+    (ddir / f"hand_tables_{CAM}.json").write_text(json.dumps({}), encoding="utf-8")
+    looks = tmp_path / "looks.jsonl"
+    looks.write_text("", encoding="utf-8")
+
+    src = coverage.load_sources(CAM, public=False, definition=dpath, data_dir=ddir, looks=looks,
+                                runs_root=tmp_path / "no_runs", records={"global:0x0200": (2, 4)})
+    # Case 1: two proofs with index=None on same (path, context, run) with colliding signatures
+    src.proofs = [
+        ("r1", 1, {"path": ["Elem Zero"], "context": "Stills", "index": None, "label": "Off",
+                   "changes": [{"key": "global:0x0200[0]", "after": 0}], "readings": {"q": "Off", "c": "Off"}}),
+        ("r1", 2, {"path": ["Elem Zero"], "context": "Stills", "index": None, "label": "On",
+                   "changes": [{"key": "global:0x0200[0]", "after": 0}], "readings": {"q": "On", "c": "On"}}),
+        # Case 2: same index=1 appearing twice with conflicting changes
+        ("r2", 1, {"path": ["Elem Two"], "context": "Stills", "index": 1, "label": "A",
+                   "changes": [{"key": "global:0x0200[2]", "after": 1}], "readings": {"q": "A", "c": "A"}}),
+        ("r2", 2, {"path": ["Elem Two"], "context": "Stills", "index": 1, "label": "A",
+                   "changes": [{"key": "global:0x0200[2]", "after": 2}], "readings": {"q": "A", "c": "A"}}),
+    ]
+    led = coverage.build(CAM, src=src, validity=True)
+    rec = next(r for r in led.records if r["key"] == "global:0x0200")
+    assert rec["status"] == "partly named" and rec["named_bytes"] == 4 and rec["bytes"] == 8
+    checks = led.proof_checks
+    assert len(checks) == 4
+    assert all(not c["c"] and "c" in c["missing"] for c in checks)

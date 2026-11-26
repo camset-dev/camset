@@ -584,7 +584,9 @@ async function boot(V) {
     if (OPENED && !OPENED.cam) return foreignData(OPENED);
     if (OPENED) cam = OPENED.cam;
   }
-  if (cam.key !== ask && (ask || OPENED)) history.replaceState(null, "", `?camera=${encodeURIComponent(cam.key)}${location.hash}`);
+  if (cam.key !== ask && (ask || OPENED)) {
+    try { history.replaceState(null, "", `?camera=${encodeURIComponent(cam.key)}${location.hash}`); } catch { /* opaque origin */ }
+  }
   try {
     return await cameraData(cam, V);
   } catch (e) {
@@ -619,7 +621,10 @@ for (const r of Object.values(R)) {
   r.pics = r.ev.reduce((n, e) => n + e.frames.length, 0);
   r.text = [r.n, r.k, r.g, ...r.menu, ...r.vals.map((v) => v[1])].join(" ").toLowerCase();
 }
-const color = (tab) => { const c = own(DATA.colors, tab); return Array.isArray(c) ? `rgb(${c.join(",")})` : "var(--muted)"; };
+const color = (tab) => {
+  const c = own(DATA.colors, tab);
+  return Array.isArray(c) && c.length === 3 && c.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? `rgb(${c.join(",")})` : "var(--muted)";
+};
 // the Main entry at the top of the Menu column (camera.main_tiles: each mode a group, its tiles the rows) and My Menu
 // made whole (camera.my_menu: the file's pages and the item names by code, beside its stray settings); a definition
 // without either has neither
@@ -660,12 +665,15 @@ const EXPERT = "camset-viewer-expert";
 function menuTitle(on) {
   const names = MENU_NAMES.length ? MENU_NAMES : (DATA.menu_names || []);
   const name = !on && (MENU_NOW || DATA.menu_name), others = names.filter((m) => m !== name);
+  const switcher = MENU_NAMES.length >= 2;
   $("mtitle").textContent = name ? `${name} menu` : "Menu";
   $("mtitle").title = name ? `The camera's ${name} menu, as the editor lays it out` +
-    (others.length ? (EXPERT_SET ? `; the editor shows its ${others.join(" and ")} menus too, and Expert lists every setting`
-      : `; the switcher above shows its ${others.join(" and ")}`) : "") : "";
-  // said where it is seen, not only on hover: a setting only another menu lists is not missing, it is under Expert
-  $("mnote").textContent = name && others.length && EXPERT_SET ? `The camera's ${name} menu. Settings only its ${others.join(" and ")} menus list are under Expert.` : "";
+    (others.length ? (switcher
+      ? `; the switcher above shows its ${others.join(" and ")} menus${EXPERT_SET ? ", and Expert lists every setting" : ""}`
+      : EXPERT_SET ? `; the editor shows its ${others.join(" and ")} menus too, and Expert lists every setting`
+        : `; the switcher above shows its ${others.join(" and ")}`) : "") : "";
+  // said where it is seen only when no switcher sits above: a setting only another menu lists is under Expert
+  $("mnote").textContent = !switcher && name && others.length && EXPERT_SET ? `The camera's ${name} menu. Settings only its ${others.join(" and ")} menus list are under Expert.` : "";
   $("mnote").hidden = !$("mnote").textContent;
 }
 // the camera's menus to pick one of (docs/decisions/0028), as the editor's menuSelector draws them (editor/web/app.js):
@@ -957,13 +965,20 @@ function railOf(node) {
 // camera menu shown: another of the camera's menus has a row set of its own, which the switcher picks
 // (docs/decisions/0028), so no shooting mode's heading is spliced in among them. It touches no page but through
 // keepNode and keepRec, so a check runs it on its own (node).
+function isSingleNode(node) {
+  const own = (node.recs || []).map((k) => R[k]).filter(Boolean);
+  if (!own.length || (node.subs && node.subs.length)) return false;
+  if (rowsOf(own).length !== 1) return false;
+  return !node.kids.length || node.screen !== undefined || !!node.single || own.every((r) => r.n.toLowerCase() === node.l.toLowerCase());
+}
+
 function linesOf(group) {
   const lines = [];
   const walk = (node, depth, inside) => {
     if (!keepNode(node)) return;
     const own = node.recs.map((k) => R[k]).filter(Boolean);
     // the row is its setting (one record, or copies of one name): one line, as in the editor
-    const single = own.length > 0 && !node.subs.length && own.every((r) => r.n.toLowerCase() === node.l.toLowerCase());
+    const single = isSingleNode(node);
     lines.push({ inside, id: node.id, node, depth, rec: single ? own[0] : null, same: single ? own : null, rs: recsOf(node), parent: node.kids.length > 0 || node.subs.length > 0 || (own.length > 0 && !single) });
     if (!single) for (const row of rowsOf(own.filter(keepRec))) lines.push({ inside, id: row[0].k, rec: row[0], same: row, under: node, depth: depth + 1, rs: row });
     for (const s of node.subs) {
@@ -1080,7 +1095,7 @@ function screenEl(it, lines, cmpOn) {
   const rail = el("ul", { class: "list rail", "data-node": node.id, "aria-label": `${drawnLabel(node)}: the screen's rail` },
     ...panes.map((p) => el("li", {}, el("button", { class: "sel", "data-k": `${node.id}|${p.label}`,
       "aria-current": String(sel === p), title: RAIL_TIP,
-      onclick: () => { state.pane[node.id] = p.label; state.item = node.id; show("detail"); draw(); refocusRail(`${node.id}|${p.label}`); } },
+      onclick: () => { state.pane[node.id] = p.label; state.item = node.id; draw(); refocusRail(`${node.id}|${p.label}`); } },
       el("span", { class: "rl" }, p.label), el("span", { class: "n" }, `(${p.rs.filter(keepRec).length})`)))));
   rail.addEventListener("keydown", (e) => railKeys(e, node.id));
   return el("div", { class: "screenview" },
@@ -1808,7 +1823,7 @@ function classes(f) {
         for (const k of named) {
           if (k.includes("@")) {
             const off = +k.split("@")[1];
-            const sz = R[k].size || 2;
+            const sz = 2;
             const st = statusOfKeys([k], s.index);
             const a = r.off + 8 + off;
             c.fill(st, a, Math.min(r.end, a + sz));
@@ -1897,9 +1912,9 @@ function coverage() {
       for (let p = r.off + 8; p < r.end; p++)
         n[cls[p]]++;
   const total = n.slice(1).reduce((a, b) => a + b, 0);
-  const pct = (x) => `${(100 * x / total).toFixed(1)}%`;
+  const pct = (x) => total ? `${(100 * x / total).toFixed(1)}%` : "0.0%";
   $("cov").replaceChildren(
-    el("div", { class: "covbar", title: "value bytes of the live settings and one memory set" }, [1, 2, 3, 5, 4].map((c) => el("i", { style: `background:${CLS_COLOR[c]};width:${100 * n[c] / total}%` }))),
+    el("div", { class: "covbar", title: "value bytes of the live settings and one memory set" }, [1, 2, 3, 5, 4].map((c) => el("i", { style: `background:${CLS_COLOR[c]};width:${total ? 100 * n[c] / total : 0}%` }))),
     ...[1, 2, 3, 5, 4].map((c) => el("span", {}, el("i", { style: `background:${CLS_COLOR[c]}` }), `${CLS[c]} `, el("b", {}, pct(n[c])))),
     el("span", {}, el("i", { style: `background:${CLS_COLOR[0]}` }), "structure"),
     el("span", {}, el("i", { style: `background:${DIFF}` }), cmpLegend()));
@@ -2324,8 +2339,10 @@ function drawTree() {
         sel: { kind: "rec", rec: r, part: [i * r.size, (i + 1) * r.size] } });
       // a structured element's fields as the schema names them (a 16-bit field at byte n of the values: "@n")
       if (open) for (const fk of fields.sort((p, q) => +p.split("@")[1] - +q.split("@")[1])) {
-        const n = +fk.split("@")[1], fv = f.dv.getInt16(r.off + 8 + n, true);
-        row(d + 1, { name: `@${n}`, off: r.off + 8 + n, size: 2, type: "s2", value: `${fv}${R[fk].vals.length ? ` = ${label(R[fk], fv)}` : ""}`,
+        const n = +fk.split("@")[1], inBounds = r.off + 8 + n + 2 <= r.end && r.off + 8 + n + 2 <= f.size;
+        const fv = inBounds ? f.dv.getInt16(r.off + 8 + n, true) : null;
+        row(d + 1, { name: `@${n}`, off: r.off + 8 + n, size: 2, type: "s2",
+          value: fv === null ? "—" : `${fv}${R[fk].vals.length ? ` = ${label(R[fk], fv)}` : ""}`,
           cls: cantIn(fk, r.sec) || (!R[fk].proved && R[fk].why) ? 5 : R[fk].proved ? 1 : 3, set: R[fk].n, sel: { kind: "rec", rec: r, part: [n, n + 2], key: fk } });
       }
     };
@@ -2604,7 +2621,7 @@ function drawHex() {
   }
   const from = part && R[sel.key] ? R[sel.key] : null;
   const fv = !from ? null : from.txt ? JSON.stringify(decodeText(f, pa, pb))
-    : sel.key.includes("@") ? f.dv.getInt16(pa, true) : pb - pa === r.size ? elem(f, pa, r.size) : null;
+    : sel.key.includes("@") ? (pa + 2 <= r.end && pa + 2 <= f.size ? f.dv.getInt16(pa, true) : null) : pb - pa === r.size ? elem(f, pa, r.size) : null;
   const hk = (from && sel.key) || (part && pb - pa <= r.size ? keyAt(r, pa) : null) || (real.length === 1 ? real[0] : null);
   body.replaceChildren(...[
     el("div", { class: "title" }, nameOf(r.sec, r.id) || `Record 0x${hex4(r.id)}`),
@@ -2813,7 +2830,7 @@ function drawData() {
 function keyAt(r, p) {
   if (p < r.off + 8 || p >= r.end) return null;
   const at = p - r.off - 8, base = (keysFor(r.sec, r.id)[0] || "").split("@")[0].split("[")[0];
-  const field = base && Object.keys(R).find((k) => k.startsWith(`${base}@`) && at >= +k.split("@")[1] && at < +k.split("@")[1] + (R[k].size || 2));
+  const field = base && Object.keys(R).find((k) => k.startsWith(`${base}@`) && at >= +k.split("@")[1] && at < +k.split("@")[1] + 2);
   return field || elemKey(r, Math.floor(at / Math.max(1, r.size)));
 }
 function drawLayout(goto = true) {
@@ -2825,7 +2842,9 @@ $("other").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
+    if (!L.f) { $("othermsg").textContent = "Open a settings file first before comparing another file."; return; }
     const o = parseCamset(await file.arrayBuffer());
+    if (o.bodySum.stored !== o.bodySum.computed) throw new Error(`checksum mismatch (stored ${sumHex(o.bodySum, o.bodySum.stored)}, computed ${sumHex(o.bodySum, o.bodySum.computed)})`);
     if (!sameLayout(L.f, o)) { $("othermsg").textContent = `${file.name}: another record layout (${o.model}, ${o.size.toLocaleString()} bytes); nothing to compare byte for byte`; return; }
     L.other = o; L.otherName = file.name; L.diff = new Uint8Array(L.f.size);
     L.diffRecs = [];
@@ -2838,6 +2857,7 @@ $("other").addEventListener("change", async (e) => {
     CMP.with = "other"; L.mask = null; C.diffKey = ""; cmpOptions(); chips(); draw(); drawLayout();
     L.open.add("diffs"); drawLayout();
   } catch (err) { $("othermsg").textContent = `${file.name}: ${err.message}`; }
+  finally { e.target.value = ""; }
 });
 // where a setting's bytes are, for the menu view's link to the layout view: its record (the live section, or the
 // memory set the layout view shows) and its bytes in the record's values (an element "[i]", a 16-bit field "@n", or all)
@@ -2860,7 +2880,7 @@ function showInLayout(key, push = true) {
   L.sel = Object.assign(sel, { menu: true }); L.scrollMap = true; L.pick = null; C.cursor = sel.rec.off + 8 + sel.part[0]; C.mark = null;
   if (sel.rec.sec) L.set = sel.rec.sec;
   reveal(sel.rec, sel.part[0] > 0 || sel.part[1] < sel.rec.end - sel.rec.off - 8 ? sel.part : null);
-  history[push ? "pushState" : "replaceState"](null, "", "#" + encodeURIComponent("layout|" + key));
+  try { history[push ? "pushState" : "replaceState"](null, "", "#" + encodeURIComponent("layout|" + key)); } catch { /* opaque origin */ }
   setMode("layout");
   intoView("tree", "center");
   // the columns scroll on their own when side by side; stacked (under 1100 px), the page goes to the bytes
@@ -2876,7 +2896,11 @@ function openInMenu(key) {
   }
   if (!spot && EXPERT_SET && !expertOn) { setExpert(true); spot = locate(key); }          // only the Expert set lists it
   setMode("menu");
-  if (spot) { Object.assign(state, spot.state); if (spot.open) state.open.add(spot.open); }
+  if (spot) {
+    Object.assign(state, spot.state);
+    if (spot.open) state.open.add(spot.open);
+    if (spot.pane) state.pane[spot.pane[0]] = spot.pane[1];
+  }
   first = true; draw();
 }
 // where a record sits in the menu view: its tab, group and line
@@ -2887,9 +2911,22 @@ function locateIn(tabs, key) {
     const hit = (g, gid) => {
       const seek = (nodes) => {
         for (const n of nodes) {
-          if (n.recs.includes(key)) return { state: { tab: t.tab, group: gid, item: n.recs.every((k) => R[k] && R[k].n.toLowerCase() === n.l.toLowerCase()) ? n.id : key } };
+          if (n.recs.includes(key)) return { state: { tab: t.tab, group: gid, item: isSingleNode(n) ? n.id : key } };
           for (const s of n.subs) if (s.keys.includes(key)) return { state: { tab: t.tab, group: gid, item: key }, open: n.id + ":" + s.name };
-          const x = seek(n.kids); if (x) return x;
+          if (n.screen !== undefined && n.kids.length) {
+            const { panes, also } = railOf(n);
+            for (const p of panes) {
+              const found = seek(p.node.kids);
+              if (found) return { ...found, pane: [n.id, p.label] };
+            }
+            if (also) {
+              const found = seek(also.kids);
+              if (found) return { ...found, open: also.id };
+            }
+          } else {
+            const x = seek(n.kids);
+            if (x) return x;
+          }
         }
         return null;
       };
@@ -2962,10 +2999,19 @@ function fileNotice(f, name) {
   if (!VIEWER) return;
   const docs = (path, words) => el("a", { href: `${VIEWER.docs}${path}`, target: "_blank", rel: "noopener" }, words);
   const via = DATA.foreign && DATA.foreign.via, fw = firmware(f);
-  const words = DATA.foreign ? [`This camera (${cameraWords(f.model, fw)}) is not supported yet: no camera definition describes it, so its settings cannot be named. `
+  let words = DATA.foreign ? [`This camera (${cameraWords(f.model, fw)}) is not supported yet: no camera definition describes it, so its settings cannot be named. `
       + `Its file's structure is read with the ${viaWords(via)} file layout, which fits this file. `, docs("QUICKSTART/", "How a camera gets mapped")]
     : DEF_FW && fw !== DEF_FW ? [`${name} is read with the ${DATA.model} firmware ${DEF_FW} definition, the nearest this viewer has: the file says firmware ${fw}, so some settings may be named wrongly or be missing.`]
       : null;
+  if (!DATA.foreign && DATA.live_mode && DATA.live_mode.key && DATA.live_mode.modes && MENU_NAMES.length >= 2) {
+    const v = valueIn(f, 0, DATA.live_mode.key);
+    const mode = v !== null && v !== undefined ? own(DATA.live_mode.modes, String(v)) : null;
+    const expected = DATA.live_mode.default || MENU_NAMES[0];
+    if (mode && mode !== expected && !(mode === "Stills" && expected === "Still")) {
+      const warn = `${name} was saved in ${mode} mode; this definition viewer binds per-mode copies as in ${expected} mode (use the Camset Editor for live mode-bound viewing).`;
+      words = words ? [...words, " ", warn] : [warn];
+    }
+  }
   $("notice").replaceChildren(...(words || []));
   $("notice").classList.remove("intro");
   $("notice").hidden = !words;
@@ -3060,7 +3106,7 @@ function becomeForeign(got, name) {
   SETS[""] = DATA.menu;
   MENU_NAMES = []; MENU_NOW = "";
   menuTitle(false); drawMenuPicker();
-  history.replaceState(null, "", location.pathname + location.search);          // no #layout|<key> of the camera before
+  try { history.replaceState(null, "", location.pathname + location.search); } catch { /* opaque origin */ }          // no #layout|<key> of the camera before
   $("expert").hidden = true;
   const find = document.querySelector(".find");
   if (find) find.style.display = "none";
@@ -3082,7 +3128,11 @@ $("mainfile").addEventListener("change", async (e) => {
   try {
     const buf = await file.arrayBuffer();
     if (!buf.byteLength) throw new Error(`${file.name} is empty (0 bytes): if it was picked straight from the camera over USB, copy it to this computer first`);
-    if (VIEWER) openInViewer(buf, file.name); else { initLayout(); useFile(parseCamset(buf), file.name); }
+    if (VIEWER) openInViewer(buf, file.name); else {
+      const f = parseCamset(buf);
+      if (f.bodySum.stored !== f.bodySum.computed) throw new Error(`checksum mismatch (stored ${sumHex(f.bodySum, f.bodySum.stored)}, computed ${sumHex(f.bodySum, f.bodySum.computed)})`);
+      initLayout(); useFile(f, file.name);
+    }
   } catch (err) {
     $("mainmsg").textContent = err.message.startsWith(file.name) ? err.message : `${file.name}: ${err.message}`;
   }

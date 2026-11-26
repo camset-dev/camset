@@ -186,7 +186,8 @@ def record_names(doc, kept: dict | None = None, retired: dict | None = None) -> 
             stays[rid] = back[0]
     out, used = {}, set(kept.values()) | set(retired)
     for rid in sorted(first):
-        area, s, all_ = first[rid]
+        area, s, _ = first[rid]
+        all_ = every[rid]
         proved = sum(1 for x in all_ if x.get("proved"))
         vals = s.get("values") or []
         line = f"{s.get('name')}" + (f" [{s.get('tab')} > {s.get('group')}]" if s.get("tab") else "")

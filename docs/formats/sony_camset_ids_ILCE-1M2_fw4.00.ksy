@@ -349,7 +349,7 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x023c:
       id: memory_slot_filled
-      doc: 'Unknown (follows NTSC/PAL) [Setup > Other settings]: 3 PAL, 4 NTSC. live settings; 0 of 1 settings on
+      doc: 'Unknown (follows NTSC/PAL) [Setup > Other settings]: 3 PAL, 4 NTSC. live settings; 1 of 2 settings on
         it proved on the camera.'
     0x023e:
       id: rec_frame_rate_023e

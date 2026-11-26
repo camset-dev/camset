@@ -17,8 +17,8 @@ from pass2_report import alike, element_changes, row_name, strip_icon
 
 # a report row's context, after its menu path and cell ("... / Still Upper / 1 [Movie mode]")
 CONTEXT = re.compile(r" \[[^\]]*\]$")
-# a setting key the sample is read by: a live record, whole or one element of it
-LIVE_KEY = re.compile(r"global:0x([0-9a-f]{4})(?:\[(\d+)\])?")
+# a setting key the sample is read by: a live record, whole, one element, or an @offset field of it
+LIVE_KEY = re.compile(r"global:0x([0-9a-f]{4})(?:\[(\d+)\]|@(\d+))?")
 
 
 def walk_matches(pattern: str, row: str) -> bool:
@@ -44,12 +44,17 @@ def sample_values(path, keys) -> dict | None:
 
 def live_values(cs, keys) -> dict:
     """{key: the value a settings file (`cs`, camkit.camset's) holds in its live settings} for each of `keys` a live
-    record of it holds: a whole record's value, or one element's."""
+    record of it holds: a whole record's value, one element's, or an @offset field's."""
     out = {}
     for k in keys:
         m = LIVE_KEY.fullmatch(k)
         rec = cs.get(0, int(m[1], 16)) if m else None
         if rec is None:
+            continue
+        if m[3] is not None:
+            off = int(m[3])
+            if off + 2 <= len(rec.raw):
+                out[k] = int.from_bytes(rec.raw[off:off + 2], "little", signed=True)
             continue
         got = rec.values()
         if m[2] is None and rec.count == 1 and len(got) == 1:
@@ -658,15 +663,14 @@ def twin_walks(report: list, key: str, pattern: str, tables: dict, proofs: list 
 
 
 def held_in(run_root: Path, files: list, key: str, value: int) -> bool:
-    """Whether each download (a path in the camera's runs) holds `value` in the record `key` ("global:0x0dfa")."""
+    """Whether each download (a path in the camera's runs) holds `value` in the live setting `key` (whole, `[i]`, or `@offset`)."""
     from camkit import camset
-    m = re.fullmatch(r"global:0x([0-9a-f]{4})", key)
-    if not m or not files:
+    from .copies import value_of
+    if not LIVE_KEY.fullmatch(key) or not files:
         return False
     for f in files:
         path = run_root / f
-        rec = camset.read(path).get(0, int(m[1], 16)) if path.exists() else None
-        if rec is None or rec.value() != value:
+        if not path.exists() or value_of(camset.read(path), key, 0) != value:
             return False
     return True
 
@@ -907,11 +911,11 @@ def check_video_systems(doc: dict, run_root: Path, most: int = SYSTEM_SAMPLE) ->
                 unread += 1
                 continue
             read += 1
+            from .copies import value_of
             for s in marked:
                 other = [v for vs, vals in s["video_system_values"].items() if vs != system for v in vals]
-                m = re.fullmatch(r"global:0x([0-9a-f]{4})", s["key"])
-                rec = cs.get(0, int(m[1], 16)) if m else None
-                if rec is not None and rec.value() in other:
+                val = value_of(cs, s["key"], 0) if LIVE_KEY.fullmatch(s["key"]) else None
+                if val is not None and val in other:
                     sys.exit(f"video systems: {s['key']} ({s['name']}) lists a value as another system's only, but "
                              f"{f.relative_to(run_root)}, a {system} download, holds it: the proofs or the hand table "
                              "(VIDEO_SYSTEM_VALUES) are wrong for this camera; nothing written")

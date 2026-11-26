@@ -159,7 +159,7 @@ PROVED_OR_SHARED = "proved or named from a shared list"
 SHARED_OWN = 2
 # what settled() counts settled (a run given --skip-settled leaves it out): an answer that holds whatever the camera's
 # state, on a row with no value still to try (values_left)
-SETTLED = frozenset(("proved", PROVED_OR_SHARED, "proved by hand", "sampled", "not offered",
+SETTLED = frozenset(("proved", PROVED_OR_SHARED, "proved by hand", "not offered",
                      "not in the settings file (Sony)", "information screen", "action, nothing to map",
                      "tested, no record changes", "no proof possible", INFERRED))
 # what kit/tools/coverage.py --todo lists, with the next step each needs (and every row with values_left)
@@ -173,7 +173,8 @@ NEVER_PUBLIC = ("tested, no record changes", "kit cannot read", INFERRED)
 RECORD_STATUSES = (
     ("proved", "Every setting on the record is proved (an element no proof can reach, with its unproved_reason, "
                "aside)."),
-    ("partly named", "Byte fields of the record are named (key@offset), fewer bytes than the record holds."),
+    ("partly named", "Byte fields (key@offset) or array elements (key[i]) of the record are named, fewer bytes than the "
+                     "record holds."),
     ("named, no proof possible", "Every setting on it carries an unproved_reason (its kind is kept)."),
     ("named, not proved", "A setting on it has neither a proof nor a reason."),
     ("changed, no row attributed", "Private: no setting covers it, and the camera's downloads were seen to change it "
@@ -517,6 +518,7 @@ class Sources:
         self.camera = camera
         self.definition = {}
         self.hand = {}
+        self.hand_proved = {}       # FRAME_PROOFS private proved values per key: {key: set[int]}
         self.camera_file = {}
         self.help_rows = []
         self.looks = []             # [(line, look)]
@@ -588,6 +590,21 @@ def load_sources(camera: str, *, public: bool = False, definition: Path = None, 
         src.allowed = list(allowed) if allowed is not None else read_seen(camera, ddir)
     else:
         src.private = True
+        hand_p = definitions.evidence_path(dpath).with_name(f"{camera}.hand.json")
+        if not hand_p.exists():
+            alt = definitions.EVIDENCE_DIR / f"{camera}.hand.json"
+            if alt.exists():
+                hand_p = alt
+        src.fingerprints["hand_evidence"] = _fingerprint(hand_p)
+        src.paths["hand_evidence"] = hand_p
+        if hand_p.exists():
+            he = _read_json(hand_p)
+            if isinstance(he, dict) and he.get("camera") == camera:
+                fp_ev = (he.get("tables") or {}).get("FRAME_PROOFS") or {}
+                public_fp = src.hand.get("FRAME_PROOFS") or {}
+                for k, entry in fp_ev.items():
+                    if k in public_fp and isinstance(entry, dict) and isinstance(entry.get("proved"), list) and entry["proved"]:
+                        src.hand_proved[k] = set(entry["proved"])
         lpath = Path(looks) if looks is not None else looks_file(camera)
         src.looks_present = lpath.exists()
         src.looks = read_looks(path=lpath)
@@ -1362,7 +1379,7 @@ def allowed_from_looks(looks: list, src: Sources) -> list:
         elif lk.get("by") == "hand" and (res == "changed" or changed):
             out.append({"kind": "hand_changed", **place,
                         **({"option": lk["option"]} if isinstance(lk.get("option"), str) else {})})
-        if res == "no_change" and (tuple(path) in sony or tuple(path) in header):
+        if res == "no_change" and excluded_under(tuple(path), sony, header):
             out.append({"kind": "confirmed", **place})
     return out
 
@@ -1762,14 +1779,13 @@ def _row_statuses(led: Ledger, facts: Facts, by_key: dict, src: Sources) -> None
     _tie_unplaced(led, list(by_key.values()), src)
     _tie_through(led, list(by_key.values()))
     sony, header = save_load(src.camera_file)
-    frame = src.hand.get("FRAME_PROOFS") or {}
     firsts = {}
     for e in led.rows:
         if len(e["path"]) == 1:
             firsts.setdefault((e["mode"], e["tab"], plain(e["path"][0])), e)
     covered = set(records_covered(list(by_key.values())))
     for e in led.rows:
-        _one_row(e, facts.of(e), by_key, sony, header, frame, covered)
+        _one_row(e, facts.of(e), by_key, sony, header, src.hand_proved, covered)
     for e in led.rows:                # a label the menu repeats in a tab: the first one holds the settings
         first = firsts.get((e["mode"], e["tab"], plain(e["path"][0])))
         if len(e["path"]) == 1 and e["nth"] and first is not None and _row_settings(led, first) \
@@ -1780,7 +1796,7 @@ def _row_statuses(led: Ledger, facts: Facts, by_key: dict, src: Sources) -> None
             e.pop("cites", None)
 
 
-def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, frame: dict, covered: set = None) -> None:
+def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_proved: dict, covered: set = None) -> None:
     """The row's status from its settings and facts (the first of STATUSES that applies), and what the private form
     cites: among them the records a look saw change that no setting covers (`covered`, records_covered's keys; a
     record a setting maps is no lead)."""
@@ -1817,7 +1833,7 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, frame: di
     status = None
     if ss and all(x == "proved" for x in states):
         status = "proved"
-    elif fx.get("hand_changed") or any(s["key"] in frame and setting_state(s) is None for s in ss):
+    elif fx.get("hand_changed") or any(bool(hand_proved.get(s["key"])) and setting_state(s) is None for s in ss):
         status = "proved by hand"
         cites = fx.get("hand_changed") or []
     elif ss and all(x in ("proved", "sampled") for x in states):
@@ -1912,7 +1928,6 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, frame: di
 
 def _option_statuses(led: Ledger, settings: list, facts: Facts, src: Sources) -> None:
     sony, _header = save_load(src.camera_file)
-    frame = src.hand.get("FRAME_PROOFS") or {}
     reasons = src.hand.get("UNPROVED") or {}
     follows = readout_follows(settings) if src.private else {}      # INFERRED is the private form's alone
     for s in settings:
@@ -1920,8 +1935,7 @@ def _option_statuses(led: Ledger, settings: list, facts: Facts, src: Sources) ->
         linear = bool(p and (p.get("sampled") or {}).get("linear") is True)
         proved, by_sample, inferred, either = proof_values(p)
         offered_not = {x.get("value") for x in s.get("not_offered") or [] if isinstance(x, dict)}
-        hand = {v for v, _ in (frame.get(s["key"]) or {}).get("values") or []} if isinstance(frame.get(s["key"]), dict) \
-            else set()
+        hand = src.hand_proved.get(s["key"], set())
         state = setting_state(s)
         # a reason the hand tables give a setting a proof reached: no menu choice proves the values that proof does not
         # cover (the a1 II's Base Look copies, which only Camera Settings Reset writes): a fact of the model, by data
@@ -2024,6 +2038,8 @@ def proof_values(p: dict | None) -> tuple:
         chosen = set(p.get("values") or [])
         by_sample = {int(v) for v, src in p["names"].items() if src == "sampled"} - chosen
         inferred = definitions.inferred(p)
+        if off_line:
+            return set(), listed - inferred, inferred, set()
         return listed - by_sample - inferred, by_sample, inferred, set()
     if p.get("shared"):
         return set(), set(), set(), listed
@@ -2338,10 +2354,15 @@ def _record_statuses(led: Ledger, settings: list, src: Sources, facts: Facts) ->
         if size is not None:
             entry["bytes"] = size * count
         fields = [s for s in ss if "@" in s["key"]]
+        mapped = {int(m.group(1)) for s in ss if (m := re.search(r"\[(\d+)\]$", s["key"]))}
+        whole_rec = any("@" not in s["key"] and "[" not in s["key"] for s in ss)
         states = [setting_state(s) for s in ss]
         if fields and size is not None and FIELD_BYTES * len(fields) < size * count:
             entry["status"] = "partly named"
             entry["named_bytes"] = FIELD_BYTES * len(fields)
+        elif mapped and size is not None and count and count > 1 and not fields and not whole_rec and len(mapped) < count:
+            entry["status"] = "partly named"
+            entry["named_bytes"] = size * len(mapped)
         elif ss and all(x is not None for x in states) and any(x in ("proved", "sampled") for x in states):
             entry["status"] = "proved"
         elif ss and all(x in ("needs equipment", "no proof possible") for x in states):
@@ -2467,13 +2488,22 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
         sig = "start" if not own else json.dumps(own)
         g = (tuple(path), p.get("context"), run)
         idx = json.dumps(p.get("index"))
-        groups.setdefault(g, {})[idx] = sig
+        groups.setdefault(g, []).append((idx, sig))
         checked.append({"run": run, "line": line, "path": path, "context": p.get("context"), "index": idx,
                         "option": p.get("label"), "a": a, "b": agree, "one_reading": n < 2, "inferred": inferred,
                         "d": p.get("attempt") in src.attempts if p.get("attempt") else None, "group": g, "p": p})
     for c in checked:
-        sigs = groups[c["group"]]
-        distinct = len(set(sigs.values())) == len(sigs)
+        entries = groups[c["group"]]
+        by_idx = {}
+        sigs = []
+        for idx, sig in entries:
+            if idx == "null":
+                sigs.append(sig)
+            else:
+                if idx not in by_idx:
+                    sigs.append(sig)
+                by_idx.setdefault(idx, set()).add(sig)
+        distinct = all(len(s) == 1 for s in by_idx.values()) and len(set(sigs)) == len(sigs)
         walked = src.maps.get(tuple(c["path"]))
         c["c"] = distinct and (walked is None or len(sigs) == walked)
         c["walked"] = walked

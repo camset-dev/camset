@@ -146,15 +146,17 @@ def lean_proof(proved: dict) -> dict:
     option the camera held: two owners mapping the same camera completely get the same lean proof. A lean proof gives
     itself back, its mark with it."""
     names = proved.get("names") or {}
-    checked = set(proved.get("values") or ()) | {int(v) for v, src in names.items() if src in ESTABLISHING}
     sampled = proved.get("sampled")
+    allow_sampled = isinstance(sampled, dict) and sampled.get("linear") is not False and not sampled.get("from_start")
+    est = ESTABLISHING if allow_sampled else tuple(x for x in ESTABLISHING if x != "sampled")
+    checked = set(proved.get("values") or ()) | {int(v) for v, src in names.items() if src in est}
     out = {}
-    if sampled is None or (sampled.get("linear") is not True and checked):
+    if sampled is None or (not (allow_sampled and sampled.get("linear") is True) and checked):
         out["values"] = sorted(checked)
         if proved.get("shared") is True or inferred(proved) & checked:
             out["shared"] = True
     if sampled is not None:
-        out["sampled"] = {"linear": sampled.get("linear")}
+        out["sampled"] = {"linear": None if sampled.get("from_start") else sampled.get("linear")}
     return out
 
 

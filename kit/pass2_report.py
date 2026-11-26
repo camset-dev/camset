@@ -2039,7 +2039,7 @@ def base_value(base: str | None, key: str):
     Still Fnct Menu" credited with the October session's 935 instead of its own 882) must read its base."""
     if not base or not (_BASE_DIRS or _RUNS_ROOT):
         return None
-    m = re.fullmatch(r"(global|set(\d+)):0x([0-9a-f]{4})(?:\[(\d+)\])?", key)
+    m = re.fullmatch(r"(global|set(\d+)):0x([0-9a-f]{4})(?:\[(\d+)\]|@(\d+))?", key)
     if not m:
         return None
     path = base_file(base)
@@ -2054,6 +2054,9 @@ def base_value(base: str | None, key: str):
     r = cs.get(0 if m.group(1) == "global" else int(m.group(2)), int(m.group(3), 16))
     if r is None:
         return None
+    if m.group(5) is not None:
+        off = int(m.group(5))
+        return int.from_bytes(r.raw[off:off + 2], "little", signed=True) if off + 2 <= len(r.raw) else None
     v = r.value()
     if m.group(4) is None:
         return v

@@ -2591,3 +2591,23 @@ def test_the_walk_refuses_a_right_that_left_the_page_where_it_was(monkeypatch):
     moves[("top", "right")] = "top2"
     monkeypatch.setattr(D, "same_position", cannot)
     assert "same position" in D.owner_walk(cam, ["Playback Filter Condition", "Protect"], None, PB)
+
+
+def test_drive_typed_word_refuses_agent_shell_and_approved_rows_requires_valid_past_day():
+    """drive.typed_word refuses agent-started shells before reading; safety.approved_rows rejects invalid/future dates."""
+    import drive
+
+    prompted = []
+    refusal = drive.typed_word(
+        "Format", ["Shooting", "Media", "Format"], "format card", TEST_CAMERA,
+        read=lambda *_: prompted.append(True) or "Format", tty=True, env={"AI_AGENT": "1"},
+    )
+    assert "AI_AGENT" in refusal and not prompted
+
+    scope = {"decisions": [
+        {"date": "not-a-date", "rows": ["BadDate"]},
+        {"date": "2099-01-01", "rows": ["FutureRow"]},
+        {"date": "2026-11-13", "rows": ["ValidRow"], "why": "ok"},
+        {"date": "2026-11-13", "lifts": "owner", "rows": ["NetworkLift"], "why": "lifted"},
+    ]}
+    assert safety.approved_rows(scope) == {"ValidRow"}

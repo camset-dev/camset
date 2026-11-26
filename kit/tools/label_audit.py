@@ -296,7 +296,11 @@ def items_for(root: Path, proofs: list, names: list, on_key: dict) -> dict:
             n.why = no_item(n.line)
             continue
         if n.frame not in dark:
-            dark[n.frame] = black(load(n.frame))
+            try:
+                dark[n.frame] = black(load(n.frame))
+            except (OSError, ValueError):
+                n.why = "frame could not be read"
+                continue
         if dark[n.frame]:
             n.why = "a black frame"
             continue

@@ -507,7 +507,12 @@ def _heading_fold_id(lines: list, rows: list, at: int):
             s = rows[l[1]][0]
             lead = 1 if labels and labels[0] == s.get("row_mode") else 0
             n = len(labels) - lead
-            return fold_id(labels, s["row_at"][len(s["row_at"]) - n:] if n else [])
+            if n <= 0:
+                return fold_id(labels, [])
+            want = labels[lead:]
+            row = s.get("row") or []
+            start = next((k for k in range(len(row) - n + 1) if row[k:k + n] == want), 0)
+            return fold_id(labels, s["row_at"][start:start + n])
     return None
 
 

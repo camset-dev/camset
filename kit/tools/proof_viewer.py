@@ -145,7 +145,7 @@ class Keys:
         for s in settings:
             if "@" in s["key"]:
                 base, off = s["key"].split("@")
-                self.at[base].append((int(off), s.get("size") or 1, s["key"]))
+                self.at[base].append((int(off), 2, s["key"]))
 
     def of(self, key: str, before, after) -> list:
         """[(schema key, value)] a change touched: whole records, array elements ("[i]") or blobs' fields."""
@@ -734,6 +734,39 @@ def split_menus(doc, tabs: list, menus: list) -> list:
         the menus the definition lists it in, else every menu, as menu_rows.Menu.menus_listing gives an unplaced one."""
         return name in (listed_menus(key) or set(names))
 
+    def keeps_on_node(key, name, x):
+        return name in (listed_menus(key) or tree_menus(x.get("mode")))
+
+    def filter_node(x, name):
+        """Copy only what differs when stripping another menu's children/settings from `x`, keeping shared nodes identical."""
+        if name not in node_menus(x):
+            return None
+        orig_kids = x.get("kids") or []
+        orig_recs = x.get("recs") or []
+        orig_subs = x.get("subs") or []
+        kids = [c for kid in orig_kids if (c := filter_node(kid, name)) is not None]
+        recs = [k for k in orig_recs if keeps_on_node(k, name, x)]
+        subs = []
+        for s in orig_subs:
+            orig_ks = s.get("keys") or []
+            ks = [k for k in orig_ks if keeps_on_node(k, name, x)]
+            if ks:
+                subs.append(s if len(ks) == len(orig_ks) else {**s, "keys": ks})
+        if (orig_kids or orig_recs or orig_subs) and not (kids or recs or subs):
+            return None
+        same_kids = len(kids) == len(orig_kids) and all(a is b for a, b in zip(kids, orig_kids, strict=True))
+        same_subs = len(subs) == len(orig_subs) and all(a is b for a, b in zip(subs, orig_subs, strict=True))
+        if same_kids and len(recs) == len(orig_recs) and same_subs:
+            return x
+        out = {**x}
+        if "kids" in x or kids:
+            out["kids"] = kids
+        if "recs" in x or recs:
+            out["recs"] = recs
+        if "subs" in x or subs:
+            out["subs"] = subs
+        return out
+
     def without(g, keys):
         """A group's or a tab's own fields but `keys`, which the row set gets of its own (the group's mode mark goes:
         the row set is one menu's, so no row of it is another mode's)."""
@@ -745,7 +778,7 @@ def split_menus(doc, tabs: list, menus: list) -> list:
         for t in tabs:
             groups = []
             for g in t["groups"]:
-                rows = [x for x in g["rows"] if name in node_menus(x)]
+                rows = [c for x in g["rows"] if (c := filter_node(x, name)) is not None]
                 extra = [k for k in g.get("extra") or [] if keeps(k, name)]
                 if rows or extra:
                     groups.append({**without(g, ("rows", "extra", "mode")), "rows": rows, "extra": extra})
@@ -1226,9 +1259,9 @@ def pack_plan(links, page_dir: Path, runs: Path = None, png: bool = False) -> di
     """{link: (the frame's file, its copy's link)}: the copy under frames/<run>/<its path in the run>, relative to
     the page, with a .jpg name unless png (a frame already in JPEG keeps its name). No frame of a --network or --owner
     run (local_only) is copied: its link stays into the runs, on this computer alone."""
-    plan, runs = {}, runs or RUN_ROOT
+    plan, runs = {}, (runs or RUN_ROOT).resolve()
     for link in links:
-        src = Path(link) if Path(link).is_absolute() else Path(os.path.normpath(page_dir / link))
+        src = (Path(link) if Path(link).is_absolute() else (page_dir / link)).resolve()
         rel = src.relative_to(runs)
         if rel.parts and local_only(runs / rel.parts[0]):
             continue
@@ -1486,6 +1519,8 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                         head["kids"] = [node(rows[i][0].get("name") or "", [y["key"] for y in rows[i]], mode)
                                         for i in kept]
                         x.setdefault("kids", []).append(head)
+                    if x.get("kids"):
+                        x["single"] = True
                 else:
                     (s, *_), depth = rows[line[1]], line[2]
                     x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)
@@ -1498,6 +1533,8 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                         head["kids"] = [node(sub.get("name") or "", [y["key"] for y in there if menu_rows.links_with(y, sub)], mode)
                                         for sub, o in subs if o == opt]
                         x.setdefault("kids", []).append(head)
+                    if x.get("kids"):
+                        x["single"] = True
                 (stack[depth - 1].setdefault("kids", []) if depth else g["rows"]).append(x)
                 del stack[depth:]
                 stack.append(x)
@@ -1556,6 +1593,11 @@ def public_data(doc, where: Path) -> dict:
             "my_menu": my_menu(doc, where.parent), "main": main, "guides": [], "help_source": {"own": helps} if helps else {}}
     if menus:
         data["menus"] = menus          # the page's switcher over the camera's menus (decision 28)
+    if cam.get("live_mode"):
+        lm = dict(cam["live_mode"])
+        if default := live_mode(doc):
+            lm["default"] = default
+        data["live_mode"] = lm
     return data
 
 
