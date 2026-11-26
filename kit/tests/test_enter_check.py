@@ -1659,7 +1659,7 @@ def test_only_boxsize_run_gives_the_reset_consent_and_only_the_camera_names_the_
         if re.search(r"\bBoxReset\(", text):
             assert rel in ("camkit/live.py", "provers/boxsize_run.py"), rel
         if re.search(r"C4_BOX_EDITOR|[\"']boxeditor[\"']", text):
-            assert rel in ("camkit/safety.py", "camkit/live.py"), rel
+            assert rel in ("camkit/safety/__init__.py", "camkit/safety/inputs.py", "camkit/live.py"), rel
 
 
 # ---------------------------------------------------------------- a row's own two-box screen, its OK (2026-11-17)

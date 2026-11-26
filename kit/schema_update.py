@@ -143,6 +143,7 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, datafiles, definitions, help_files, jsonl, models, option_tree, paths, placement, row_names  # noqa: E402,F401
@@ -915,7 +916,8 @@ def proof_shapes(proofs: list) -> tuple:
     return kinds, pickers, axes
 
 
-def main():
+
+def _parse_args():
     ap = argparse.ArgumentParser()
     # writing is asked for, never the default: a run meant as a look wrote the schema (2026-10-29)
     ap.add_argument("--write", action="store_true",
@@ -946,17 +948,17 @@ def main():
                          "was writing, the evidence file's proofs' lean forms put in, written only when it is the one "
                          "the marker names (the stop that finds the marker names this)")
     a = ap.parse_args()
-    if a.from_data:
-        refresh_from_data(a.write and not a.dry_run, a.accept_stale, a.accept_lost_menus)
-        return
-    target = definitions.path(RUN_ROOT.name) if paths.KEY.match(RUN_ROOT.name) else definitions.active()
+    return a
+
+
+def _handle_mode_flags(a, target: Path) -> bool:
     if a.drop_stale:
         drop_stale(target, a.write and not a.dry_run)
-        return
+        return True
     if a.finish_write:
         _keys, said = definitions.finish_write(target)
         print(said)
-        return
+        return True
     if a.write and not a.dry_run:
         # the mapper's menu tree, accepted rulings and record shapes, if still at their old place in data/
         datafiles.stop_if_left(target.stem, "kit/schema_update.py --write")
@@ -971,11 +973,15 @@ def main():
             write_definition(target, doc, a.accept_stale, reset=False)
             print(f"wrote {target}")
             say_stale(target)
-        return
+        return True
     if target.stem != paths.A1II:
         generic_main(target, RUN, a.write and not a.dry_run, a.force, a.accept_stale,   # any other camera: the plain pass
                      accept_lost=a.accept_lost_menus)
-        return
+        return True
+    return False
+
+
+def _load_pass_state(a, target: Path) -> SimpleNamespace:
     _hand()
     # the hand tables' evidence (writer/hand_evidence.py) is the mapper's, in the private overlay: without it the tables
     # give no hand proofs, and a definition written so would lose every one of them (the plain pass refuses alike)
@@ -1069,6 +1075,28 @@ def main():
     by_row = written_by_row(all_proofs, cut_short, {e["row"] for e in report}, modes)
     still = still_values(all_proofs, cut_short, report, modes=modes)    # values a walk chose with nothing to show
     written = written_values(all_proofs, cut_short, by_row=by_row)
+    return SimpleNamespace(
+        doc=doc, rebuild=rebuild, mirror=mirror, by_key=by_key, report=report, fa_names=fa_names,
+        subs=subs, all_proofs=all_proofs, cut_short=cut_short, kinds=kinds, pickers=pickers,
+        axes=axes, menus=menus, proved=proved, came=came, sampled=sampled, from_start=from_start,
+        start_only=start_only, with_=with_, changed=changed, review=review, shared=shared,
+        corrected=corrected, readers=readers, over=over, derived=derived, unresolved=unresolved,
+        disputed=disputed, allowed=allowed, mirrors=mirrors, registered=registered,
+        assigned=assigned, prefixes=prefixes, spelled=spelled, vocabulary=vocabulary, family=family,
+        axis_rows=axis_rows, modes=modes, by_row=by_row, still=still, written=written,
+    )
+
+
+def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNamespace) -> dict:
+    kinds, pickers, axes = ctx.kinds, ctx.pickers, ctx.axes
+    menus, proved, came, sampled = ctx.menus, ctx.proved, ctx.came, ctx.sampled
+    from_start, start_only, with_ = ctx.from_start, ctx.start_only, ctx.with_
+    changed, review, shared, corrected = ctx.changed, ctx.review, ctx.shared, ctx.corrected
+    readers, over, derived = ctx.readers, ctx.over, ctx.derived
+    unresolved, disputed, allowed = ctx.unresolved, ctx.disputed, ctx.allowed
+    assigned, prefixes, axis_rows = ctx.assigned, ctx.prefixes, ctx.axis_rows
+    by_row, still, written, subs = ctx.by_row, ctx.still, ctx.written, ctx.subs
+    vocabulary, family, fa_names = ctx.vocabulary, ctx.family, ctx.fa_names
     for e in report:
         row = re.sub(r" \[field \d+\]$", "", e["row"])
         if row.startswith(MY_MENU_ROW):
@@ -1460,6 +1488,16 @@ def main():
                 derived[x["key"]][pair[0]] = "derived"
                 if over[x["key"]].get(pair[0]) == "schema kept":
                     over[x["key"]][pair[0]] = "derived"     # the schema's name is gone: as the family pass says it
+    return kept_old
+
+
+def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: list,
+                                 ctx: SimpleNamespace) -> tuple[dict, set, dict]:
+    mirror, pickers, all_proofs, cut_short = ctx.mirror, ctx.pickers, ctx.all_proofs, ctx.cut_short
+    proved, derived, over, changed = ctx.proved, ctx.derived, ctx.over, ctx.changed
+    shared, registered, readers = ctx.shared, ctx.registered, ctx.readers
+    review, disputed, axis_rows, spelled = ctx.review, ctx.disputed, ctx.axis_rows, ctx.spelled
+    sampled, mirrors, allowed = ctx.sampled, ctx.mirrors, ctx.allowed
     # a key or tile proved in full lends the codes it proved to the slots sampled against it
     proved_codes = collections.defaultdict(set)
     for e in report:
@@ -1915,6 +1953,13 @@ def main():
           f"({', '.join(sorted({m['run'] for m in mirrors.values()})) or 'none'}); allowances: {took} settings took the "
           f"owner's word for a never-open row from proof lines into their evidence; {carry} carry one (proof lines and "
           "hand tables)")
+    return by_key, taken_out, frame_proofs
+
+
+def _finalize_and_write(a, target: Path, doc: dict, by_key: dict, report: list,
+                        kept_old: dict, taken_out: set, frame_proofs: dict, ctx: SimpleNamespace) -> None:
+    unresolved, changed, proved, with_ = ctx.unresolved, ctx.changed, ctx.proved, ctx.with_
+    review, all_proofs, cut_short, rebuild = ctx.review, ctx.all_proofs, ctx.cut_short, ctx.rebuild
     open_ones = questions(report, unresolved, frozenset(by_key))
     print(f"{len(proved)} records marked proved; {len(changed)} labels changed or added; "
           f"{sum(1 for k in proved if with_.get(k))} written with other records (the report's); "
@@ -1964,6 +2009,22 @@ def main():
         print(f"wrote {private}")
         say_stale(target)
 
+
+
+def main():
+    a = _parse_args()
+    if a.from_data:
+        refresh_from_data(a.write and not a.dry_run, a.accept_stale, a.accept_lost_menus)
+        return
+    target = definitions.path(RUN_ROOT.name) if paths.KEY.match(RUN_ROOT.name) else definitions.active()
+    if _handle_mode_flags(a, target):
+        return
+    ctx = _load_pass_state(a, target)
+    doc, by_key, report = ctx.doc, ctx.by_key, ctx.report
+    kept_old = _apply_report_proofs(doc, by_key, report, ctx)
+    by_key, taken_out, frame_proofs = _apply_hand_tables_and_fixes(target, doc, by_key, report, ctx)
+    ctx.by_key = by_key
+    _finalize_and_write(a, target, doc, by_key, report, kept_old, taken_out, frame_proofs, ctx)
 
 def drop_stale(target: Path, write: bool) -> None:
     """--drop-stale: the evidence file's "stale" section listed, by setting key (or layout signature) and field only,

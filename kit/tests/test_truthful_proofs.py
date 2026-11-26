@@ -122,9 +122,12 @@ def test_both_passes_set_the_names_one_way():
     proved (review 2026-11-18, finding 19)."""
     import schema_update as S
     from writer import generic
-    for f in (S.main, generic.generic):
+    assert "_apply_hand_tables_and_fixes(" in inspect.getsource(S.main)
+    for f in (S._apply_hand_tables_and_fixes, generic.generic):
         src = inspect.getsource(f)
         assert "hand_facts.name_sources(" in src and "with_names(" not in src, f.__name__
+    for f in (S.main, S._finalize_and_write):
+        assert "with_names(" not in inspect.getsource(f), f.__name__
 
 
 def dial(option: str, y: int, x: int = 448, path=("My Dial Settings",)) -> dict:
@@ -191,10 +194,12 @@ def test_both_passes_name_a_copys_values_from_its_setting():
     in its list (decision 16)."""
     import schema_update as S
     from writer import generic
-    for f in (S.main, generic.plain):
+    assert "_apply_hand_tables_and_fixes(" in inspect.getsource(S.main)
+    for f in (S._apply_hand_tables_and_fixes, generic.plain):
         src = inspect.getsource(f)
         assert "copy_names(" in src and src.index("with_copies(") < src.index("copy_names("), f.__name__
-    assert inspect.getsource(S.main).index("hand_facts.name_sources(") < inspect.getsource(S.main).index("copy_names(")
+    src = inspect.getsource(S._apply_hand_tables_and_fixes)
+    assert src.index("hand_facts.name_sources(") < src.index("copy_names(")
 
 
 def gap_doc() -> dict:
@@ -270,7 +275,9 @@ def test_both_passes_check_their_lists_one_value_short(tmp_path, monkeypatch, ca
     assert "global:0x01d8" in said and "1 lists one value short" in said, said
     with pytest.raises(gaps.OneShort):
         c.write(capsys)
-    src = inspect.getsource(S.main)
+    main_src = inspect.getsource(S.main)
+    assert main_src.index("_apply_hand_tables_and_fixes(") < main_src.index("_finalize_and_write(")
+    src = inspect.getsource(S._finalize_and_write)
     assert "listgaps.questions(" in src and src.index("listgaps.questions(") < src.index("gate(open_ones")
 
 

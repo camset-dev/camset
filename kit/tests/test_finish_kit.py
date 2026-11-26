@@ -1502,7 +1502,7 @@ def test_no_comment_says_the_playbooks_rules_hold_a_default():
     decision 24's; the playbook's section 1, rules 1-4, holds how an owner allows more."""
     import re
     kit = Path(__file__).resolve().parents[1]
-    for f in (kit / "camkit" / "safety.py", kit / "tests" / "test_guards.py"):
+    for f in (*sorted((kit / "camkit" / "safety").glob("*.py")), kit / "tests" / "test_guards.py"):
         text = " ".join(f.read_text(encoding="utf-8").replace("#", " ").split())
         assert not re.search(r"playbook's rules? (?:3|1-4)\b(?! how)", text), f.name
 

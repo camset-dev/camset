@@ -113,16 +113,14 @@ import datetime
 import functools
 import html
 import json
-import os
 import re
-import shutil
 import sys
-import tempfile
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, camset, datafiles, definitions, help_files, jsonl, menu_rows, paths, placement  # noqa: E402
 from camkit import row_names  # noqa: E402
 from camkit.placement import norm  # noqa: E402
@@ -1220,562 +1218,42 @@ def extras_line(data) -> str:
     return format_table(("Count", "Total", "Description"), extras_rows(data))
 
 
-# ---------------------------------------------------------------- --pack: the page and its frames in one folder
 
-def frame_lists(data):
-    """Every [[frame, caption]] list the page shows: each record's evidence, each menu row's pass 1 walk (a row two of
-    the camera's menus share once), each guide a help text was read from, My Menu's pages read back and each mode's
-    Main page."""
-    for r in (data.get("records") or {}).values():
-        for e in r.get("ev") or []:
-            yield e["frames"]
-    for g in data.get("guides") or []:
-        yield g["frames"]
-    for p in (data.get("my_menu") or {}).get("read") or []:
-        yield p["frames"]
-    for m in (data.get("main") or {}).get("modes") or []:
-        yield m["frames"]
-    for x, _ in every_node(data):
-        yield x.get("walk") or []
-
-
-def linked_frames(data) -> set:
-    """The frame paths the page links, as frame() wrote them."""
-    return {shot[0] for shots in frame_lists(data) for shot in shots}
-
-
-def relink(data, new: dict) -> int:
-    """Point every frame link that new names at new[link], in place (a list several records share is mended
-    once); the number of links changed."""
-    n = 0
-    for shots in frame_lists(data):
-        for shot in shots:
-            if shot[0] in new:
-                shot[0], n = new[shot[0]], n + 1
-    return n
-
-
-def pack_plan(links, page_dir: Path, runs: Path = None, png: bool = False) -> dict:
-    """{link: (the frame's file, its copy's link)}: the copy under frames/<run>/<its path in the run>, relative to
-    the page, with a .jpg name unless png (a frame already in JPEG keeps its name). No frame of a --network or --owner
-    run (local_only) is copied: its link stays into the runs, on this computer alone."""
-    plan, runs = {}, (runs or RUN_ROOT).resolve()
-    for link in links:
-        src = (Path(link) if Path(link).is_absolute() else (page_dir / link)).resolve()
-        rel = src.relative_to(runs)
-        if rel.parts and local_only(runs / rel.parts[0]):
-            continue
-        if not png and src.suffix.lower() not in (".jpg", ".jpeg"):
-            rel = rel.with_suffix(".jpg")
-        plan[link] = (src, (Path(FRAMES) / rel).as_posix())
-    return plan
+from viewer_pack import (  # noqa: E402, F401
+    frame_lists,
+    linked_frames,
+    pack,
+    pack_frames,
+    pack_one,
+    pack_plan,
+    page_json,
+    prune,
+    relink,
+    size_text,
+)
+from viewer_public import (  # noqa: E402, F401
+    SINGLE_NAME,
+    VIEWER_DATA,
+    VIEWER_GLOBAL,
+    data_script,
+    first_menu,
+    live_mode,
+    only,
+    out_refused,
+    public_data,
+    public_key,
+    public_main,
+    public_menu,
+    public_records,
+    public_sample,
+    site_url,
+    viewer_camera,
+    viewer_page,
+    write_new,
+)
 
 
-def pack_one(src: Path, dst: Path) -> str:
-    """Copy one frame, converted to JPEG when dst is a .jpg and src is not; "skipped" when dst is there and as new
-    as src, else "converted" or "copied". Written beside dst and then renamed, so a stopped pack leaves no half
-    file that a later one would take for done."""
-    if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
-        return "skipped"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    part = dst.with_name(dst.name + ".part")
-    if dst.suffix.lower() == ".jpg" and src.suffix.lower() not in (".jpg", ".jpeg"):
-        from PIL import Image
-        with Image.open(src) as im:
-            im.convert("RGB").save(part, "JPEG", quality=85, optimize=True)
-        part.replace(dst)
-        return "converted"
-    shutil.copy2(src, part)          # keeps the source's time, so the next pack skips it
-    part.replace(dst)
-    return "copied"
-
-
-def pack_frames(jobs: dict, workers: int | None = None, say=print):
-    """Copy or convert every frame (jobs: {source: copy}) on threads, Pillow letting go of the GIL while it
-    decodes and encodes; (a Counter of "converted", "copied" and "skipped", {source: error} for those that failed).
-    Says how far it is every 1000 frames."""
-    done, failed = collections.Counter(), {}
-    pool = ThreadPoolExecutor(max_workers=workers or os.cpu_count() or 4)
-    try:
-        futures = {pool.submit(pack_one, src, dst): src for src, dst in jobs.items()}
-        for i, f in enumerate(as_completed(futures), 1):
-            try:
-                done[f.result()] += 1
-            except Exception as e:          # one unreadable frame does not stop the other 16,000
-                failed[futures[f]] = e
-            if i % 1000 == 0:
-                say(f"  {i} / {len(jobs)} frames")
-    finally:
-        pool.shutdown(cancel_futures=True)          # Ctrl-C stops at once, not after the queue
-    return done, failed
-
-
-def prune(frames_dir: Path, keep) -> int:
-    """Remove the files under frames_dir that keep does not name, then the folders that leaves empty; the number
-    of files removed. Only a folder named frames/, and nothing outside it."""
-    if frames_dir.name != FRAMES:
-        raise ValueError(f"{frames_dir} is not a {FRAMES}/ folder")
-    if not frames_dir.is_dir():
-        return 0
-    keep = {Path(os.path.normpath(p)) for p in keep}
-    n = 0
-    for d, _, files in os.walk(frames_dir, topdown=False):
-        for f in files:
-            if Path(os.path.normpath(Path(d) / f)) not in keep:
-                (Path(d) / f).unlink()
-                n += 1
-        if Path(d) != frames_dir and not os.listdir(d):
-            os.rmdir(d)
-    return n
-
-
-def size_text(n: int) -> str:
-    return f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
-
-
-def pack(data, page_dir: Path, runs: Path = None, png: bool = False, workers: int | None = None, say=print) -> str:
-    """Copy every frame data links into page_dir/frames/, point the links at the copies (in place) and remove the
-    copies no longer linked; the summary line. A frame that could not be copied keeps its link into the runs
-    (runs: the camera's run root the links point into, by default the one the page reads)."""
-    links = linked_frames(data)
-    plan = pack_plan(links, page_dir, runs, png)
-    local = len(links) - len(plan)          # frames of --network or --owner runs: never copied (pack_plan)
-    jobs = {src: page_dir / new for src, new in plan.values()}
-    done, failed = pack_frames(jobs, workers, say)
-    for src, e in list(failed.items())[:5]:
-        say(f"  could not pack {src}: {e}")
-    removed = prune(page_dir / FRAMES, jobs.values())
-    relink(data, {link: new for link, (src, new) in plan.items() if src not in failed})
-    size = sum(p.stat().st_size for p in (page_dir / FRAMES).rglob("*") if p.is_file())
-    try:
-        where = page_dir.relative_to(ROOT).as_posix()
-    except ValueError:
-        where = str(page_dir)
-    line = (f"packed {len(jobs) - len(failed)} frames: {done['converted']} converted to JPEG, {done['copied']} copied, "
-            f"{done['skipped']} skipped (already there), {removed} removed (no longer linked); "
-            f"{FRAMES}/ holds {size_text(size)}")
-    if local:
-        line += (f"; {local} frames of --network or --owner runs were not copied: they stay on this computer and still "
-                 "link into runs/")
-    if failed:
-        return line + f"; {len(failed)} could not be packed and still link into runs/, so {where}/ is not self-contained"
-    if local:
-        return line + f", so {where}/ is not self-contained"
-    return line + f". {where}/ is now self-contained: copy or zip the folder"
-
-
-def page_json(data) -> str:
-    """The page's DATA as its script holds it: JSON with every <, > and & written as \\u003c, \\u003e, \\u0026 (the
-    same strings to the script), so no text in it, a guide read off the screen or a note, can end the script or, with
-    "<!--" and "<script", keep the page's own </script> from ending it."""
-    return (json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
-
-
-# ---------------------------------------------------------------- --public: the definition viewer, from public files only
-
-VIEWER_GLOBAL = "CAMSET_VIEWER_DATA"          # what each camera's data script fills: window[VIEWER_GLOBAL][<model>_fw<fw>]
-VIEWER_DATA = "data/"                         # the cameras' data scripts, beside the page (data/<model>_fw<fw>.js)
-SINGLE_NAME = "camset-viewer.html"            # what --single is called in the help and the docs
-
-
-def only(d, keys) -> dict | None:
-    """The fields `keys` of a definition's part, None when it is not one."""
-    return {k: d[k] for k in keys if k in d} if isinstance(d, dict) else None
-
-
-def public_records(doc) -> list:
-    """Each setting of the public definition as the page's records: its name, group and values; its proof as the lean
-    definition says it (which values a proof checked, or that a sampled scale lies on one line: never a run, a day or a
-    menu path, docs/decisions/0016); why no proof can reach it (kind and words, no date); its note; the project's own
-    help words, the definition's help fields (never the camera's In-Camera Guide, decision 13). No value of anyone's
-    camera (no "cur"), no evidence ("ev" empty), and only the fields the page reads."""
-    out = []
-    for s in doc["settings"]:
-        p = s.get("proved") or {}
-        r = {"k": s["key"], "n": s.get("name") or "", "g": s.get("group") or "", "vals": s.get("values") or [],
-             "pv": p.get("values"), "menu": [], "sampled": bool(p.get("sampled")), "proved": bool(p),
-             "why": only(s.get("unproved_reason"), ("kind", "why")), "us": only(s.get("unproved_sets"), ("kind", "why", "sets")),
-             "is": bool(s.get("in_sets")), "note": s.get("note") or "", "ev": [], "help": s.get("help") or ""}
-        if r["help"]:
-            r["hs"], r["hg"] = "own", []
-        opts = {v: t for v, t in s.get("option_help") or [] if t}
-        if opts:
-            r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
-        if s.get("range"):
-            r["rg"], r["u"] = True, s.get("unit") or ""          # a number's unit, as the editor writes one (the Main tiles)
-        if s.get("text"):
-            r["txt"] = True
-        if s.get("expert"):
-            r["x"] = True          # the definition's own mark: Expert mode's in the editor (a working copy, a flag, ...)
-        out.append(r)
-    return out
-
-
-def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
-    """The page's menu from the definition alone, as the editor lays it out "As on the camera" (camkit.menu_rows: its
-    entries, a tab's groups in the camera's order, a group's rows from each setting's place, the same entries, groups
-    and rows, which kit/tests/test_menu_rows.py checks against the editor's own), for the settings its Menu lists by
-    default (the live settings without the Expert ones), or with `expert` for every setting (the page's Expert switch).
-    In the page's shape: each camera row a node with the records on it, a submenu's rows its kids, a setting alone on
-    its row that row under its own name, a row of the camera's that is a two-pane screen (Focus Area) marked with the
-    index menu_rows.lay_out laid it out at ("screen", index, depth) and holding its rail's panes and its also-kept
-    records under it, a row only another shooting mode's menu has marked with that mode (the Expert
-    set alone holds every menu's rows at once: decision 28 gives each menu a set of its own, which carries no such
-    mark), and the settings the definition does not place in the group's
-    "extra" (the page's "More settings in this group"). Where the editor shows a setting's sub-choices beside its
-    options in its detail panel (Drive Mode's continuous speed, a Creative Look's parameters: menu_rows.Menu.beside),
-    the page has them under that setting's own row, a heading per option over its choices. A family's settings (Picture Profiles, Creative Looks) are one
-    group first in their tab, as the editor's table, each profile or look a subsection; a profile's page an option
-    opens is its own group too, as in the editor. No numbers (the editor shows none), no walk frames and no row states
-    (the camera's runs have them, not the definition); a node carries only what it has (the page gives the rest its
-    empty value). Every setting listed is on at least one row. Where the definition lists the camera's menus
-    (camera.menus, menu_rows.menu_list), `cam_menu` names the one to lay out and the default is the first of them (the
-    a1 II's Still menu, first_menu), as the editor lays it out for the live settings saved in its first mode
-    (menu_rows.Menu.listed, a row titled as the camera draws it); the Expert one stays every menu's rows at once.
-    Both trees hold the camera's menu rows a settings file does not hold (menu_rows.lay_out's ("no_record", ...)
-    lines, each a record-less node badged "Camera only"), as the editor's golden Menu, the parity tests'
-    reference, lays them out (decision 28)."""
-    menu, n = menu_rows.Menu(doc), [0]
-    first = None if expert else (cam_menu or first_menu(doc))
-    if first is None:
-        listed, in_menu = menu_rows.shown(doc, expert), False
-    else:
-        listed = [s for s in menu.listed(first["name"], live_mode(doc)) if s.get("area") == "global"
-                  and not s.get("expert")]
-        in_menu = True
-    near = collections.defaultdict(list)          # (tab as shown, camera group) -> the settings listed there: beside()'s
-    for o in listed:
-        near[(menu.layout_tab(o), menu_rows.camera_group(o))].append(o)
-
-    def node(label, keys=(), mode=None) -> dict:
-        n[0] += 1
-        x = {"id": f"p{n[0]}", "l": label}
-        if keys:
-            x["recs"] = list(keys)
-        if mode:
-            x["mode"] = mode
-        return x
-    tabs = []
-    for entry, settings in menu.entries(listed, in_menu=in_menu):
-        t = {"tab": entry, "groups": [], "others": []}
-        for name, fam, rows in menu.groups(entry, settings):
-            g = {"name": name, "num": "", "rows": [], "extra": []}
-            t["groups"].append(g)
-            if fam:          # its profiles or looks as subsections, in the definition's order of them
-                cut = fam["prefix"].rfind(" ") + 1
-                subs = collections.defaultdict(list)
-                for s in sorted(rows[0], key=lambda s: s.get("order", 0)):
-                    subs[s.get("group", "")[cut:] or s.get("group", "")].append(s["key"])
-                head = node(fam["prefix"][:cut].strip() or name)
-                head["subs"] = [{"name": k, "keys": v} for k, v in subs.items()]
-                g["rows"].append(head)
-                continue
-            stack, mode, more = [], None, False
-            # the group's camera menu rows (the definition's "menu" array, Schema::menu): its rows no placed
-            # setting claims come out as ("no_record", ...) lines, in the default tree as in the Expert one, as
-            # the editor's golden Menu the parity tests hold this page to lays them out (its golden_entries pass
-            # the same rows, and kit/tests/test_menu_rows.py's golden_shape regenerates them; decision 28).
-            lead = next((r[0] for r in rows if menu_rows.placed(r[0])), None)
-            gm = [m for m in doc.get("menu") or []
-                  if lead is not None and m.get("tab") == menu_rows.camera_tab(lead) and m.get("group") == menu_rows.camera_group(lead)]
-            for line in menu_rows.lay_out(rows, menu=gm):
-                if line[0] == "no_record":
-                    # a row of the camera's menu a settings file does not hold: a node with no records, so the page
-                    # opens nothing on it and edits nothing (its label badged with the words the page already draws
-                    # beside a node's, "Camera only"; menu_rows.CAMERA_ONLY, the editor's chip)
-                    x = node(line[1])
-                    x["icon"] = menu_rows.CAMERA_ONLY
-                    g["rows"].append(x)
-                    continue
-                if line[0] == "mode":
-                    mode = line[1]
-                    continue
-                if line[0] == "more" or more:
-                    more = True
-                    g["extra"] += [s["key"] for s in rows[line[1]]] if line[0] == "row" else []
-                    continue
-                if line[0] == "heading":
-                    x, depth = node(line[1], (), mode), line[2]
-                elif line[0] == "screen":
-                    # a two-pane screen of the camera (menu_rows.lay_out): the master record's row, its rail's panes
-                    # and its also-kept section under it as kids, so every record of the row stays reachable. The row
-                    # keeps the index lay_out gave it (its ("screen", index, depth) line: the editor is the reference,
-                    # decision 28), so the page tells a screen's row from an ordinary one and draws it master-detail,
-                    # and the row set reads as the editor's own layout of the same rows does
-                    (s, *_), depth = rows[line[1]], line[2]
-                    x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)
-                    x["screen"] = line[1]
-                    for label, idxs in menu_rows.screen_panes(s, rows):
-                        if not idxs:
-                            continue
-                        pane = node(label, (), mode)
-                        pane["kids"] = [node(rows[i][0].get("name") or "", [y["key"] for y in rows[i]], mode)
-                                        for i in idxs]
-                        x.setdefault("kids", []).append(pane)
-                    kept = menu_rows.also_kept(s, rows)
-                    if kept:
-                        head = node(f"{menu_rows.ALSO_KEPT} ({len(kept)})", (), mode)
-                        head["kids"] = [node(rows[i][0].get("name") or "", [y["key"] for y in rows[i]], mode)
-                                        for i in kept]
-                        x.setdefault("kids", []).append(head)
-                    if x.get("kids"):
-                        x["single"] = True
-                else:
-                    (s, *_), depth = rows[line[1]], line[2]
-                    x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)
-                    # beside its options in the editor's detail panel (menu_rows.Menu.beside, its candidates found once
-                    # above): here a heading per option, its choices under it
-                    there = near[(menu.layout_tab(s), menu_rows.camera_group(s))]
-                    subs = menu_rows.sub_choices(s, there) if menu_rows.is_own(s) else []
-                    for opt in dict.fromkeys(o for _, o in subs):
-                        head = node(opt, (), mode)
-                        head["kids"] = [node(sub.get("name") or "", [y["key"] for y in there if menu_rows.links_with(y, sub)], mode)
-                                        for sub, o in subs if o == opt]
-                        x.setdefault("kids", []).append(head)
-                    if x.get("kids"):
-                        x["single"] = True
-                (stack[depth - 1].setdefault("kids", []) if depth else g["rows"]).append(x)
-                del stack[depth:]
-                stack.append(x)
-            shown = {k for x, _ in menu_nodes([{"groups": [g]}]) for k in x.get("recs", ())} | set(g["extra"])
-            g["extra"] += [s["key"] for r in rows for s in r if s["key"] not in shown]          # none, as the editor lays it out
-        tabs.append(t)
-    return tabs
-
-
-def first_menu(doc) -> dict | None:
-    """The camera's menu the definition viewer shows by default: the first the definition lists (camera.menus, where it
-    lists two or more: menu_rows.menu_list), None where it lists none. The page names it over its Menu column."""
-    menus = menu_rows.menu_list(doc)
-    return menus[0] if menus else None
-
-
-def live_mode(doc) -> str | None:
-    """The shooting mode the live settings the page shows were saved in, as the editor's bind_for takes it from the
-    file it holds (pages/menu.rs): a menu whose modes do not hold it shows each setting's copy for that menu
-    (menu_rows.Menu.row_record), as the editor does. The page's row sets are built once, from the definition alone, so
-    it takes the first mode the camera's first menu serves ("Stills" on the a1 II), the mode a sample is saved in
-    (make_sample.py) and the mode the editor's own menu was written for."""
-    first = first_menu(doc)
-    return (first.get("modes") or [None])[0] if first else None
-
-
-def public_data(doc, where: Path) -> dict:
-    """One camera's data for the definition viewer, from its public definition (`doc`, read from `where` with
-    definitions.load_public) and its sample, when the definition names one beside it (a file the camera wrote after
-    Initialize, its personal text removed: make_sample.py; the only settings file check_public.py lets be published):
-    the page shows the sample's values until a file is opened, one row set per camera menu where the definition lists
-    them ("menus", the page's switcher, decision 28) and the first of them as the set it starts on ("menu"). Nothing of
-    a camera's runs, the mapper's evidence, the help read off the camera or private/ (docs/decisions/0013, 0016,
-    0018)."""
-    global RUN_ROOT
-    RUN_ROOT = None          # no camera's runs: My Menu and the Main page from the definition alone
-    recs = public_records(doc)
-    cam = doc.get("camera") or {}
-    sample = public_sample(doc, where)
-    main = main_page(doc, where.parent)
-    for m in (main or {}).get("modes") or []:
-        m.pop("run", None)          # no page scan's run: a mode's frames stay empty
-    helps = sum(1 for r in recs if r["help"])
-    # one row set per camera menu where the definition lists them, the first of them the set the page starts on
-    menus = [menu_block(m, public_menu(doc, cam_menu=m)) for m in menu_rows.menu_list(doc)]
-    data = {"public": True, "model": doc.get("model"), "camera": public_key(doc, where), "pictures": 0,
-            "file": {"name": sample.name, "b64": base64.b64encode(sample.read_bytes()).decode()} if sample else None,
-            "values": sample.name if sample else "",
-            "colors": cam.get("tab_colors") or {}, "format": cam.get("file"),
-            "memory_names": (cam.get("memory_sets") or {}).get("names") or {},
-            "memory_modes": (cam.get("memory_sets") or {}).get("modes") or {},
-            "menu": menus[0]["tabs"] if menus else public_menu(doc),
-            "menu_expert": public_menu(doc, expert=True), "records": {r["k"]: r for r in recs},
-            # the camera menu the default Menu is (the first), and every menu's name, which the page says
-            "menu_name": (first_menu(doc) or {}).get("name"), "menu_names": [m["name"] for m in menu_rows.menu_list(doc)],
-            "my_menu": my_menu(doc, where.parent), "main": main, "guides": [], "help_source": {"own": helps} if helps else {}}
-    if menus:
-        data["menus"] = menus          # the page's switcher over the camera's menus (decision 28)
-    if cam.get("live_mode"):
-        lm = dict(cam["live_mode"])
-        if default := live_mode(doc):
-            lm["default"] = default
-        data["live_mode"] = lm
-    return data
-
-
-def public_sample(doc, where: Path) -> Path | None:
-    """The definition's sample, a file beside it that its camera section names by a bare file name (as the editor
-    takes one, Definitions::samples), else None when it names none or the file is not there. A name that reaches out
-    of the definition's folder ("../x", a folder, an absolute path) is refused: the page publishes the file."""
-    name = (doc.get("camera") or {}).get("sample")
-    if not name:
-        return None
-    p = Path(where).parent / str(name)
-    if Path(str(name)).name != name or p.resolve().parent != Path(where).parent.resolve():
-        raise SystemExit(f"{Path(where).name}: its camera section names its sample {name!r}, which is not a file beside it: a "
-                         "definition names its sample by a bare file name in its own folder (kit/tools/make_sample.py). "
-                         "Nothing was written.")
-    return p if p.is_file() else None
-
-
-def public_key(doc, where: Path) -> str:
-    """The camera a definition is (<model>_fw<fw> of its layouts), checked to be a camera's key: it names the camera's
-    data script."""
-    try:
-        return paths.checked(definitions.key(doc), f"{Path(where).name} (its layouts' model and firmware)")
-    except paths.NoCamera as e:
-        raise SystemExit(f"{e}. Nothing was written.") from None
-
-
-def viewer_camera(doc, data) -> dict:
-    """What the viewer's page knows of a camera before its data is loaded: its key, model, firmware and name, and its
-    container block, with which a file opened finds its definition (as the editor's Definitions::open)."""
-    cam = doc.get("camera") or {}
-    model = doc.get("model") or ""
-    return {"key": data["camera"], "model": model, "firmware": ((doc.get("layouts") or [{}])[0]).get("firmware") or "",
-            "name": f"{model} · {cam['display_name']}" if cam.get("display_name") else model,
-            "file": cam.get("file"), "sample": bool(data["file"])}
-
-
-def site_url() -> str:
-    """The docs site's address (mkdocs.yml's site_url): the page links how a camera gets mapped there."""
-    m = re.search(r"^site_url:\s*(\S+)\s*$", (ROOT / "mkdocs.yml").read_text(encoding="utf-8"), re.M)
-    return m.group(1) if m else ""
-
-
-def data_script(key: str, data) -> str:
-    """A camera's data as a script that fills window[VIEWER_GLOBAL], which the page loads with a <script> tag (from a
-    site or from disk alike) or holds inline (--single)."""
-    return (f"window.{VIEWER_GLOBAL} = window.{VIEWER_GLOBAL} || {{}};\n"
-            f"window.{VIEWER_GLOBAL}[{page_json(key)}] = {page_json(data)};\n")
-
-
-def viewer_page(cams: list, inline: dict = None) -> str:
-    """The definition viewer's page: the template with the cameras it knows and, for --single, every camera's data in
-    the page, before its script."""
-    page = (Path(__file__).with_name("proof_viewer.html").read_text(encoding="utf-8")
-            .replace("<title>Proof Viewer</title>", "<title>Definition viewer</title>", 1)
-            .replace("<h1>Proof Viewer</h1>", "<h1>Definition viewer</h1>", 1)
-            .replace("/*DATA*/null", page_json({"viewer": {"cameras": cams, "docs": site_url(), "global": VIEWER_GLOBAL,
-                                                           "data": VIEWER_DATA}}), 1))
-    if inline:
-        at = page.index('<script type="module">')
-        page = page[:at] + "".join(f"<script>\n{data_script(k, d)}</script>\n" for k, d in inline.items()) + page[at:]
-    return page
-
-
-def write_new(path: Path, text: str) -> None:
-    """A file written whole: into a new file beside it, then moved over it, so a reader never sees half a page, and a
-    link at its place is replaced, never followed to a file elsewhere."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        mask = os.umask(0)
-        os.umask(mask)
-        os.chmod(tmp, 0o666 & ~mask)          # as a file written the usual way (mkstemp's is the owner's alone): a site serves it
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
-def out_refused(out: str, single: bool) -> str | None:
-    """Why --out cannot take the definition viewer, in words, or None: a file where a folder goes or a folder where
-    the single file goes; the repository itself or a place in it but under site/ (the docs site's build, git-ignored),
-    so a build never writes into the clone's own data/ or removes a file there; site/ itself (the docs site's own
-    page). A place outside the clone is fine. Folders are told apart by what they are on disk, not by how a path spells
-    them (another case on a disk that ignores it, a link to the clone, macOS's /System/Volumes/Data/ spelling): from
-    the first folder of the path that is there, each folder up to the disk's top is compared with the clone and its
-    site/ (os.path.samefile); the rest of the path, not made yet, by its names, "site" exactly as .gitignore spells
-    it. site/ is the exception only where it is a folder of its own: a site/ that is a link into the clone (to data/,
-    to the clone itself) is the folder it points at, and a link out of the clone is a place outside it."""
-    p = Path(out)
-    if not single and p.exists() and not p.is_dir():
-        return f"--out {out} is a file: --public writes a folder (the page and its data/); with --single, one file"
-    if single and p.is_dir():
-        return f"--out {out} is a folder: --single writes one file ({SINGLE_NAME}); without --single, a folder"
-
-    def same(a: Path, b: Path) -> bool:
-        try:
-            return os.path.samefile(a, b)
-        except OSError:
-            return False
-
-    def first_there(at: Path) -> Path:
-        while not at.exists() and at != at.parent:
-            at = at.parent
-        return at
-
-    def in_clone(at: Path) -> bool:
-        there = first_there(at)
-        return any(same(folder, ROOT) for folder in [there, *there.parents])
-    site = ROOT / "site"
-    # the docs site's folder, where it is one of the clone's own (not a link back into the clone)
-    site_ok = site.exists() and not (site.is_symlink() and in_clone(site.resolve()))
-    at = p.resolve()
-    there = first_there(at)
-    rest = at.relative_to(there).parts
-    site_itself = (f"--out {out} is the docs site's own folder: give a folder inside site/, such as site/viewer (or "
-                   f"site/{SINGLE_NAME} with --single)")
-    inside = (f"--out {out} is inside the repository: write the viewer under site/ (site/viewer, site/{SINGLE_NAME}: "
-              "git-ignored), or anywhere outside the clone")
-    for i, folder in enumerate([there, *there.parents]):
-        if site_ok and same(folder, site):
-            return site_itself if i == 0 and not rest else None
-        if same(folder, ROOT):
-            if i == 0 and rest and rest[0] == "site" and not site.exists() and not site.is_symlink():          # site/ not made yet
-                return None if len(rest) > 1 else site_itself
-            if i == 0 and rest and rest[0].casefold() == "site" and rest[0] != "site":
-                return f"{inside}: spell it site/, in lower case, as .gitignore does"
-            return inside
-    return None
-
-
-def public_main(out: str, single: bool) -> None:
-    """--public: the definition viewer, every definition in editor/definitions/ read alone (definitions.every with
-    evidence=False), each camera's data beside the page in out/data/ (out/index.html), or with --single all in the one
-    page `out`. Reads no camera, no runs/ and nothing in private/; the same files give the same bytes. A data script of
-    a camera no longer among the definitions is removed from out/data/ (only files named as the build names them)."""
-    found = definitions.every(evidence=False)
-    if not found:
-        raise SystemExit(f"no definition in {paths.shown(definitions.DIR)}: nothing to show")
-    datas, cams = {}, []
-    for p, doc in found:
-        data = public_data(doc, p)
-        if data["camera"] in datas:
-            raise SystemExit(f"two definitions are of {data['camera']} ({p.name} and another): keep one. Nothing was written.")
-        datas[data["camera"]] = data
-        cams.append(viewer_camera(doc, data))
-    out = Path(out)
-    if single:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        write_new(out, viewer_page(cams, datas))
-        page, sizes = out, {}
-    else:
-        folder = out / VIEWER_DATA
-        if folder.is_symlink():
-            raise SystemExit(f"{paths.shown(folder)} is a link: the viewer's data goes in a folder of its own there. Nothing was written.")
-        folder.mkdir(parents=True, exist_ok=True)
-        sizes = {}
-        for key, data in datas.items():
-            write_new(folder / f"{key}.js", data_script(key, data))
-            sizes[key] = (folder / f"{key}.js").stat().st_size
-        for f in folder.glob("*.js"):          # a camera no longer among the definitions: its file, or a link, alone
-            if f.stem not in datas and paths.KEY.match(f.stem) and (f.is_symlink() or f.is_file()):
-                f.unlink()
-        page = out / "index.html"
-        write_new(page, viewer_page(cams))
-    table_rows = []
-    for c in cams:
-        recs = list(datas[c["key"]]["records"].values())
-        extra = ("sample" if c["sample"] else "no sample") + (f", data {size_text(sizes[c['key']])}" if c["key"] in sizes else "")
-        table_rows.append((f"{sum(1 for r in recs if r['proved']):,}", f"{len(recs):,}", f"{c['key']} ({extra})"))
-    print(f"Definition viewer: {len(cams)} camera(s), page {size_text(page.stat().st_size)}")
-    print(format_table(("Proved", "Total", "Camera"), table_rows))
-    print(page.resolve())          # always the last line, as the proof viewer's
-
-
-def main():
-    global RUN_ROOT
+def _parse_args() -> tuple:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=None, help="the page (default: runs/<model>_fw<fw>/_viewer/index.html, the "
                                                 "definition's camera's folder)")
@@ -1792,34 +1270,10 @@ def main():
                     "--out names its folder (the page, index.html, and each camera's data in data/)")
     ap.add_argument("--single", action="store_true", help=f"with --public: one page with every camera's data in it, "
                     f"which opens from disk with nothing beside it; --out names the file (site/{SINGLE_NAME})")
-    a = ap.parse_args()
-    if a.single and not a.public:
-        ap.error("--single goes with --public")
-    if a.public:
-        mixed = [f"--{n}" for n in ("values", "pack", "png", "open", "definition") if getattr(a, n)]
-        if mixed:
-            ap.error(f"--public reads public files only and shows every definition: {', '.join(mixed)} not with it")
-        if not a.out:
-            ap.error(f"--public needs --out: a folder (site/viewer), or with --single a file (site/{SINGLE_NAME})")
-        why = out_refused(a.out, a.single)
-        if why:
-            ap.error(why)
-        public_main(a.out, a.single)
-        return
-    if a.png and not a.pack:
-        ap.error("--png goes with --pack")
-    if a.pack and a.out:
-        ap.error("--pack packs the page's own _viewer/ only (it removes old copies under its frames/): leave --out "
-                 "at its default")
-    doc = definitions.load(Path(SCHEMA or pick_definition(a.definition)))      # whole: the evidence put back
-    DAMAGED.clear()
-    folder, RUN_ROOT, why = place(doc)
-    if not the_runs():          # no page without the camera's own runs (2026-11-06, the owner): nothing is written
-        print(why, file=sys.stderr)
-        sys.exit(NO_RUNS)
-    out = Path(a.out).resolve() if a.out else (folder / "_viewer" / "index.html").resolve()
-    out.parent.mkdir(parents=True, exist_ok=True)
-    values = Path(a.values) if a.values else newest_start()
+    return ap, ap.parse_args()
+
+
+def _build_local_data(doc: dict, values: Path | None, out: Path) -> tuple[dict, list, int]:
     raw = unmapped(doc, values)
     full = dict(doc, settings=doc["settings"] + raw)       # the unmapped records get their frames too
     ev = collect(full["settings"], out.parent)
@@ -1855,6 +1309,10 @@ def main():
     attach_row_help(data, guides, told)
     data["guides"], data["help_source"] = used_guides(data, guides), dict(told)          # the top bar says where help comes from
     data["damaged"] = sum(DAMAGED.values())          # the top bar says how many damaged log lines were left out
+    return data, recs, links
+
+
+def _write_local_page(a, out: Path, values: Path | None, data: dict, recs: list, links: int) -> None:
     packed = pack(data, out.parent, RUN_ROOT, a.png) if a.pack else None
     page = (Path(__file__).with_name("proof_viewer.html").read_text(encoding="utf-8")
             .replace("<title>Proof Viewer</title>", f"<title>Proof Viewer: {html.escape(data['camera'])}</title>", 1)
@@ -1879,6 +1337,40 @@ def main():
     if a.open and not webbrowser.open(out.as_uri()):
         print("no browser could be opened: open the page below by hand")
     print(out)          # always the last line: kit/setup.py reports it
+
+
+def main():
+    global RUN_ROOT
+    ap, a = _parse_args()
+    if a.single and not a.public:
+        ap.error("--single goes with --public")
+    if a.public:
+        mixed = [f"--{n}" for n in ("values", "pack", "png", "open", "definition") if getattr(a, n)]
+        if mixed:
+            ap.error(f"--public reads public files only and shows every definition: {', '.join(mixed)} not with it")
+        if not a.out:
+            ap.error(f"--public needs --out: a folder (site/viewer), or with --single a file (site/{SINGLE_NAME})")
+        why = out_refused(a.out, a.single)
+        if why:
+            ap.error(why)
+        public_main(a.out, a.single)
+        return
+    if a.png and not a.pack:
+        ap.error("--png goes with --pack")
+    if a.pack and a.out:
+        ap.error("--pack packs the page's own _viewer/ only (it removes old copies under its frames/): leave --out "
+                 "at its default")
+    doc = definitions.load(Path(SCHEMA or pick_definition(a.definition)))      # whole: the evidence put back
+    DAMAGED.clear()
+    folder, RUN_ROOT, why = place(doc)
+    if not the_runs():          # no page without the camera's own runs (2026-11-06, the owner): nothing is written
+        print(why, file=sys.stderr)
+        sys.exit(NO_RUNS)
+    out = Path(a.out).resolve() if a.out else (folder / "_viewer" / "index.html").resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    values = Path(a.values) if a.values else newest_start()
+    data, recs, links = _build_local_data(doc, values, out)
+    _write_local_page(a, out, values, data, recs, links)
 
 
 if __name__ == "__main__":

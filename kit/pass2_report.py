@@ -91,6 +91,7 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, camset, datafiles, definitions, jsonl, live_modes, match, models, paths, placement, row_names, runs  # noqa: E402
@@ -2362,7 +2363,8 @@ def own_records(rows: dict, name: str, opts: dict) -> dict | None:
             and o.get("applied") is not False for c in element_changes(o)}
 
 
-def main():
+
+def _parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("run", nargs="?", default="kit2_pass2", type=paths.run_arg,
                     help="the proofs' run (a run in the camera's runs/<model>_fw<fw>/, or a path)")
@@ -2374,6 +2376,10 @@ def main():
                          f"stays as it is); by default the main run ({MAIN_RUN}) is reported with the camera's other "
                          f"proof runs (those marked {runs.PROOF_RUN}; proof_runs)")
     a = ap.parse_args()
+    return a
+
+
+def _load_run_context(a) -> SimpleNamespace:
     run = Path(a.run)
     runs.private_if_marked(run)                    # a --network or --owner run's folder: the report 0600 in it too
     if not (run / "proofs.jsonl").exists():        # never an empty report over the one before
@@ -2404,7 +2410,6 @@ def main():
     if not cam or cam[0] != models.A1II:
         DISP_MODES.clear()                     # the ILCE-1M2's own record ids (TODO decisions 19, 20)
         WRITTEN_BY.clear()
-    report, counts = [], collections.Counter()
     proofs, skip, blocked, failed, reread = report_proofs(run, a.alone)
     cut = sorted({row_name(proofs[i]) for i in skip})
     if cut:
@@ -2426,117 +2431,148 @@ def main():
     carried, not_credited, kept_over, owners = credit_inputs(proofs, skip, rows, hand)
     moves = session_moves(proofs, skip)
     lines = grid_lines([r for i, r in enumerate(proofs) if i not in skip])
-    name_disputes, twins, samples = [], [], 0
-    for name, opts in rows.items():
-        recs, inferred, sources, disputes, held_back = row_values(rows, name, opts, schema, owners, not_credited,
-                                                                  kept_over, readouts, moves.get(name))
-        notices = [o["notice"]["text"] for o in opts.values() if o.get("notice")]
-        # the kinds of proof the row holds (list, axis, wbgrid...): the writer takes a grid's records as sampled scales
-        from_start = sampled_from_start(opts)
-        samples += from_start
-        crossed = option_fields_sampled(opts)     # a carousel option's fields: the records that would tell the pair held
-        # the options proved: a line the camera refused, or an option drawn grey never tried, is none (credited); they
-        # are listed apart, greyed or refused, with what named the blocker
-        not_applied = [o for o in opts.values() if not credited(o)]
-        entry = {"row": name, "options": proved_options(opts), "kinds": sorted({o["kind"] for o in opts.values()}),
-                 "records": {}, "notices": notices,
-                 **({"not_applied": [not_applied_entry(o) for o in not_applied]} if not_applied else {})}
-        if name in UNWALKED_CELLS:
-            entry["cell_name"] = f"its own reading, with its place: {UNWALKED_CELLS[name]}"
-        boxes = box_row(opts)
-        if boxes:
-            entry["boxes"] = True       # its numbers read as the boxes draw them (num), here and in kit/schema_update.py
-        screens = screen_records(opts, kept_over)
-        for c in carried:
-            if c["row"] == name and c["key"] in screens:
-                c["own_screen"] = True          # a copy of a function's own screen's record: no question of the key's
-        kept = [{k: v for k, v in c.items() if k != "row"} for c in carried if c["row"] == name
-                and not c.get("own_screen")]
-        if kept:
-            entry["carried_over"] = kept
-        kinds = {o["kind"] for o in opts.values()}
-        shared = two_labels_one_value(opts, recs)
-        label_of = picker_names(opts)
-        twins += [(name, lab) for lab in label_of.values() if re.search(r" \(\d+\)$", lab)]
-        fallback = "carousel" if "axis" in kinds else "box" if "checklist" in kinds else \
-            "grid readout" if "wbgrid" in kinds else None
-        # a row found by its lit letter alone (proving.screens.lit_letter: "row_by" on its lines): its move of a record
-        # another row's proofs own is no setting of its own, but a question for a person (2026-11-21)
-        lit = [o for o in opts.values() if o.get("row_by") == "lit letter"]
-        owned = frozenset(k for row, keys in owners.items() if base_row(row) != base_row(name) for k in keys)
-        others = owned if lit else frozenset()
-        plain = not any(o["kind"] == "checklist" or o.get("opens") == "picker" for o in opts.values())
-        for key, vals in sorted(recs.items()):
-            s = schema.get(key)
-            mixed = not_one_to_one(proofs, name, key, vals, kinds, not_credited, label_of)
-            if key in shared:
-                mixed.append({"value": None, "camera": ", ".join(shared[key]), "schema": None, "kind": "not one to one",
-                              "why": "two options of a one-record list wrote one value"})
-            if key in others and any(c["key"] == key for o in lit for c in o.get("changes") or []):
-                mixed.append({"value": None, "camera": name.split(" > ")[-1], "schema": None, "kind": "not one to one",
-                              "why": "a row found by its lit letter alone moved a record another row's proofs own"})
-            if not mixed and plain and s is not None and not s.get("range") and \
-                    "view only" not in (s.get("note") or "").lower() and moved_by_the_state(key, vals, owned, s):
-                mixed.append({"value": None, "camera": ", ".join(sorted(map(str, vals))), "schema": None,
-                              "kind": "not one to one", "why": "every option of the row credited one value of a record "
-                              "another row's proofs own: the state the row's choice put the camera in, not the choice"})
-            if mixed:
-                verdict, notes = "conflict", mixed
-            elif s is None:
-                verdict, notes = "new", []
-            elif "view only" in (s.get("note") or "").lower():
-                verdict, notes = "readout", []         # a live value (ISO in use), not a setting
-            elif any(o["kind"] == "checklist" for o in opts.values()) and \
-                    any(lab.endswith((": ticked", ": unticked")) for lab in vals):
-                verdict, notes = judge_ticks(vals, {v: lab for v, lab in s.get("values") or []})
-            elif s.get("range") and (any(o["kind"] == "fields" for o in opts.values()) or
-                                     all(num(lab, boxes) is not None for lab in vals)):
-                # a number: its listed values are only samples; every stored value must be in range
-                lo, hi = s["range"]
-                out_of = [v for v in vals.values() if not lo <= v <= hi]
-                verdict = "agrees" if not out_of else "conflict"
-                notes = [{"value": v, "camera": None, "schema": f"range {lo}..{hi}", "kind": "conflict"} for v in out_of]
-            elif any(o.get("opens") == "picker" for o in opts.values()):
-                verdict, notes = judge_functions(vals, {v: lab for v, lab in s.get("values") or []})
-            else:
-                verdict, notes = judge(vals, {v: lab for v, lab in s.get("values") or []})
-            entry["records"][key] = {"verdict": verdict, "schema_name": s["name"] if s else None,
-                                     "proved": {lab: v for lab, v in vals.items()}, "notes": notes,
-                                     # the line rule over every point read, a start line's too: a scale lists none
-                                     "linear": scale_verdict(opts, kinds, key, {**held_back.get(key, {}), **vals}, s,
-                                                             lines),
-                                     "schema": {str(v): lab for v, lab in (s.get("values") or [])} if s else None}
-            if key in inferred:
-                # the labels taken from "nothing changed" (values_of), for a person reading this report (it stays in
-                # the camera's runs/): kit/schema_update.py writes nothing of them, as one is the row's start
-                entry["records"][key]["inferred"] = inferred[key]
-            if from_start or key in crossed:
-                entry["records"][key]["sampled_from_start"] = True     # a count in the definition, never these values
-                # how many proofs: the lines that chose an option for its own sake, never a put-back ("planned": false; a
-                # carousel option's field's "final")
-                entry["records"][key]["sample_proofs"] = sum(1 for o in opts.values() if o.get("planned") is not False
-                                                             and not (o.get("via") == OPTION_FIELDS and o.get("final"))
-                                                             and credited(o))
-            if held_back.get(key):
-                # what a start line would have credited (start_lines), for a person reading this report: the writer
-                # keeps none of these values from an older definition unless a line proves it
-                entry["records"][key]["start_only"] = {str(lab): v for lab, v in held_back[key].items()}
-            came = record_runs(opts, vals, label_of, run.name, run.parent)
-            if set(came) != {run.name}:
-                entry["records"][key]["runs"] = came     # proofs of other runs, each its latest day (latest_run)
-            allowed = record_allowances(opts, vals, label_of)
-            if allowed:
-                entry["records"][key]["allowances"] = allowed    # the owner's word for a never-open row (the note's evidence)
-            # which readers back each name (name_of), a value taken from "nothing changed" as any other: a mark of its
-            # own would tell the definition which value the record held when the row began (docs/decisions/0016)
-            entry["records"][key]["names"] = {str(lab): (sources.get(key) or {}).get(lab, fallback) for lab in vals}
-            argued = [{"row": name, "key": key, "value": v, **disputes[(key, lab)]}
-                      for lab, v in vals.items() if (key, lab) in disputes]
-            if argued:
-                entry["records"][key]["name_disputes"] = [{k: d[k] for k in d if k not in ("row", "key")}
-                                                          for d in argued]
-                name_disputes += argued
-        report.append(entry)
+    return SimpleNamespace(
+        run=run, doc=doc, schema=schema, cam=cam, proofs=proofs, skip=skip, blocked=blocked,
+        failed=failed, reread=reread, cut=cut, hand=hand, readouts=readouts, rows=rows,
+        carried=carried, not_credited=not_credited, kept_over=kept_over, owners=owners,
+        moves=moves, lines=lines,
+    )
+
+
+def _judge_record(key: str, vals: dict, name: str, opts: dict, ctx: SimpleNamespace,
+                  kinds: set, lit: list, others: frozenset, plain: bool, fallback: str | None,
+                  boxes: bool, shared: dict, label_of: dict, inferred: dict, sources: dict,
+                  disputes: dict, held_back: dict, from_start: int, crossed: set,
+                  owned: frozenset) -> tuple[dict, list]:
+    schema, proofs, not_credited, lines = ctx.schema, ctx.proofs, ctx.not_credited, ctx.lines
+    run = ctx.run
+    s = schema.get(key)
+    mixed = not_one_to_one(proofs, name, key, vals, kinds, not_credited, label_of)
+    if key in shared:
+        mixed.append({"value": None, "camera": ", ".join(shared[key]), "schema": None, "kind": "not one to one",
+                      "why": "two options of a one-record list wrote one value"})
+    if key in others and any(c["key"] == key for o in lit for c in o.get("changes") or []):
+        mixed.append({"value": None, "camera": name.split(" > ")[-1], "schema": None, "kind": "not one to one",
+                      "why": "a row found by its lit letter alone moved a record another row's proofs own"})
+    if not mixed and plain and s is not None and not s.get("range") and \
+            "view only" not in (s.get("note") or "").lower() and moved_by_the_state(key, vals, owned, s):
+        mixed.append({"value": None, "camera": ", ".join(sorted(map(str, vals))), "schema": None,
+                      "kind": "not one to one", "why": "every option of the row credited one value of a record "
+                      "another row's proofs own: the state the row's choice put the camera in, not the choice"})
+    if mixed:
+        verdict, notes = "conflict", mixed
+    elif s is None:
+        verdict, notes = "new", []
+    elif "view only" in (s.get("note") or "").lower():
+        verdict, notes = "readout", []         # a live value (ISO in use), not a setting
+    elif any(o["kind"] == "checklist" for o in opts.values()) and \
+            any(lab.endswith((": ticked", ": unticked")) for lab in vals):
+        verdict, notes = judge_ticks(vals, {v: lab for v, lab in s.get("values") or []})
+    elif s.get("range") and (any(o["kind"] == "fields" for o in opts.values()) or
+                             all(num(lab, boxes) is not None for lab in vals)):
+        # a number: its listed values are only samples; every stored value must be in range
+        lo, hi = s["range"]
+        out_of = [v for v in vals.values() if not lo <= v <= hi]
+        verdict = "agrees" if not out_of else "conflict"
+        notes = [{"value": v, "camera": None, "schema": f"range {lo}..{hi}", "kind": "conflict"} for v in out_of]
+    elif any(o.get("opens") == "picker" for o in opts.values()):
+        verdict, notes = judge_functions(vals, {v: lab for v, lab in s.get("values") or []})
+    else:
+        verdict, notes = judge(vals, {v: lab for v, lab in s.get("values") or []})
+    rec_out = {"verdict": verdict, "schema_name": s["name"] if s else None,
+                             "proved": {lab: v for lab, v in vals.items()}, "notes": notes,
+                             # the line rule over every point read, a start line's too: a scale lists none
+                             "linear": scale_verdict(opts, kinds, key, {**held_back.get(key, {}), **vals}, s,
+                                                     lines),
+                             "schema": {str(v): lab for v, lab in (s.get("values") or [])} if s else None}
+    if key in inferred:
+        # the labels taken from "nothing changed" (values_of), for a person reading this report (it stays in
+        # the camera's runs/): kit/schema_update.py writes nothing of them, as one is the row's start
+        rec_out["inferred"] = inferred[key]
+    if from_start or key in crossed:
+        rec_out["sampled_from_start"] = True     # a count in the definition, never these values
+        # how many proofs: the lines that chose an option for its own sake, never a put-back ("planned": false; a
+        # carousel option's field's "final")
+        rec_out["sample_proofs"] = sum(1 for o in opts.values() if o.get("planned") is not False
+                                                     and not (o.get("via") == OPTION_FIELDS and o.get("final"))
+                                                     and credited(o))
+    if held_back.get(key):
+        # what a start line would have credited (start_lines), for a person reading this report: the writer
+        # keeps none of these values from an older definition unless a line proves it
+        rec_out["start_only"] = {str(lab): v for lab, v in held_back[key].items()}
+    came = record_runs(opts, vals, label_of, run.name, run.parent)
+    if set(came) != {run.name}:
+        rec_out["runs"] = came     # proofs of other runs, each its latest day (latest_run)
+    allowed = record_allowances(opts, vals, label_of)
+    if allowed:
+        rec_out["allowances"] = allowed    # the owner's word for a never-open row (the note's evidence)
+    # which readers back each name (name_of), a value taken from "nothing changed" as any other: a mark of its
+    # own would tell the definition which value the record held when the row began (docs/decisions/0016)
+    rec_out["names"] = {str(lab): (sources.get(key) or {}).get(lab, fallback) for lab in vals}
+    argued = [{"row": name, "key": key, "value": v, **disputes[(key, lab)]}
+              for lab, v in vals.items() if (key, lab) in disputes]
+    if argued:
+        rec_out["name_disputes"] = [{k: d[k] for k in d if k not in ("row", "key")}
+                                                  for d in argued]
+        return rec_out, argued
+    return rec_out, []
+
+
+def _build_row_entry(name: str, opts: dict, ctx: SimpleNamespace) -> tuple[dict, list, list, int]:
+    rows, schema, owners, not_credited = ctx.rows, ctx.schema, ctx.owners, ctx.not_credited
+    kept_over, readouts, moves, carried = ctx.kept_over, ctx.readouts, ctx.moves, ctx.carried
+    recs, inferred, sources, disputes, held_back = row_values(rows, name, opts, schema, owners, not_credited,
+                                                              kept_over, readouts, moves.get(name))
+    notices = [o["notice"]["text"] for o in opts.values() if o.get("notice")]
+    # the kinds of proof the row holds (list, axis, wbgrid...): the writer takes a grid's records as sampled scales
+    from_start = sampled_from_start(opts)
+    crossed = option_fields_sampled(opts)     # a carousel option's fields: the records that would tell the pair held
+    # the options proved: a line the camera refused, or an option drawn grey never tried, is none (credited); they
+    # are listed apart, greyed or refused, with what named the blocker
+    not_applied = [o for o in opts.values() if not credited(o)]
+    entry = {"row": name, "options": proved_options(opts), "kinds": sorted({o["kind"] for o in opts.values()}),
+             "records": {}, "notices": notices,
+             **({"not_applied": [not_applied_entry(o) for o in not_applied]} if not_applied else {})}
+    if name in UNWALKED_CELLS:
+        entry["cell_name"] = f"its own reading, with its place: {UNWALKED_CELLS[name]}"
+    boxes = box_row(opts)
+    if boxes:
+        entry["boxes"] = True       # its numbers read as the boxes draw them (num), here and in kit/schema_update.py
+    screens = screen_records(opts, kept_over)
+    for c in carried:
+        if c["row"] == name and c["key"] in screens:
+            c["own_screen"] = True          # a copy of a function's own screen's record: no question of the key's
+    kept = [{k: v for k, v in c.items() if k != "row"} for c in carried if c["row"] == name
+            and not c.get("own_screen")]
+    if kept:
+        entry["carried_over"] = kept
+    kinds = {o["kind"] for o in opts.values()}
+    shared = two_labels_one_value(opts, recs)
+    label_of = picker_names(opts)
+    twins = [(name, lab) for lab in label_of.values() if re.search(r" \(\d+\)$", lab)]
+    fallback = "carousel" if "axis" in kinds else "box" if "checklist" in kinds else \
+        "grid readout" if "wbgrid" in kinds else None
+    # a row found by its lit letter alone (proving.screens.lit_letter: "row_by" on its lines): its move of a record
+    # another row's proofs own is no setting of its own, but a question for a person (2026-11-21)
+    lit = [o for o in opts.values() if o.get("row_by") == "lit letter"]
+    owned = frozenset(k for row, keys in owners.items() if base_row(row) != base_row(name) for k in keys)
+    others = owned if lit else frozenset()
+    plain = not any(o["kind"] == "checklist" or o.get("opens") == "picker" for o in opts.values())
+    row_disputes = []
+    for key, vals in sorted(recs.items()):
+        rec_out, argued = _judge_record(
+            key, vals, name, opts, ctx, kinds, lit, others, plain, fallback, boxes,
+            shared, label_of, inferred, sources, disputes, held_back, from_start, crossed, owned,
+        )
+        entry["records"][key] = rec_out
+        row_disputes += argued
+    return entry, row_disputes, twins, from_start
+
+
+def _print_report_summary(a, ctx: SimpleNamespace, report: list, name_disputes: list,
+                          twins: list, samples: int) -> None:
+    run, carried, cut, reread = ctx.run, ctx.carried, ctx.cut, ctx.reread
+    proofs, rows, blocked, failed = ctx.proofs, ctx.rows, ctx.blocked, ctx.failed
     seen = {}                                       # a record proved from several rows counts once
     for e in report:
         for k, r in e["records"].items():
@@ -2663,6 +2699,19 @@ def main():
         for row, why in sorted(failed.items()):
             print(f"  {row[:60]:60s} {why[:110]}")
 
+
+
+def main():
+    a = _parse_args()
+    ctx = _load_run_context(a)
+    report, name_disputes, twins, samples = [], [], [], 0
+    for name, opts in ctx.rows.items():
+        entry, row_disputes, row_twins, from_start = _build_row_entry(name, opts, ctx)
+        name_disputes += row_disputes
+        twins += row_twins
+        samples += from_start
+        report.append(entry)
+    _print_report_summary(a, ctx, report, name_disputes, twins, samples)
 
 def attach_readings(run: Path, proofs: list, prefix: str = "") -> int:
     """A proof with no vision reading of its own takes kit/tools/reread_proofs.py's of its chosen frame

@@ -1477,7 +1477,7 @@ def test_only_rows_seen_opened_over_the_link_are_liftable():
         assert len(named) == 1, (rx, named)
     assert {label for label in IDENTITY_SEEN if safety.identity_liftable(label)} == set(IDENTITY_SEEN)
     assert all(safety.lift_class(label) == safety.LIFT_IDENTITY for label in IDENTITY_SEEN)
-    source = inspect.getsource(safety)
+    source = inspect.getsource(safety.rows)
     block = source[source.index("\n_IDENTITY_LIFTABLE = [") + 1:]
     block = block[:block.index("\n]")]
     entries = [line for line in block.splitlines()[1:] if line.strip() and not line.strip().startswith("#")]

@@ -487,9 +487,12 @@ function peekText(d, part) {
   const end = v.indexOf(0);
   return new TextDecoder("utf-8", { ignoreBOM: true }).decode(end < 0 ? v : v.subarray(0, end));
 }
+function decodeFirmware(bytes, decode) {
+  const mm = decode === "major_minor";
+  return bytes && bytes.length >= (mm ? 2 : 3) ? `${bytes[0]}.${String(mm ? bytes[1] : bytes[1] * 10 + bytes[2]).padStart(2, "0")}` : null;
+}
 function peekFirmware(d, B) {
-  const v = peekRange(d, B.firmware.at, B.firmware.to), mm = B.firmware.decode === "major_minor";
-  return v && v.length >= (mm ? 2 : 3) ? `${v[0]}.${String(mm ? v[1] : v[1] * 10 + v[2]).padStart(2, "0")}` : null;
+  return decodeFirmware(peekRange(d, B.firmware.at, B.firmware.to), B.firmware.decode);
 }
 function magicMatches(d, B) {
   if (B.magic.at.startsWith("end-")) return false;
@@ -1737,8 +1740,7 @@ const hex2 = (n) => n.toString(16).padStart(2, "0"), hex4 = (n) => n.toString(16
 const hexOff = (n) => n.toString(16).padStart(8, "0");
 // the firmware that saved a file, from the block's firmware bytes, as the editor reads it: major_minor 04 00 is 4.00,
 // major_minor3 04 00 00 is 4.00 too (the ILCE-1M2's reading until its third byte proved to be the video system)
-const firmware = (f) => `${f.u8[f.fw[0]]}.${String(FMT.firmware.decode === "major_minor" ? f.u8[f.fw[0] + 1]
-  : f.u8[f.fw[0] + 1] * 10 + f.u8[f.fw[0] + 2]).padStart(2, "0")}`;
+const firmware = (f) => decodeFirmware(f.u8.subarray(f.fw[0], f.fw[0] + 3), FMT.firmware.decode);
 // the video system the camera was set to, where the block says where it is: its name, or the value the block names
 // nothing for, said so; "" when the block does not say
 const videoSystem = (f) => (f.vs === null ? "" : (own(FMT.video_system.names, String(f.u8[f.vs]))

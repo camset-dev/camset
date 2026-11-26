@@ -389,8 +389,8 @@ def test_chain_stops_after_a_failed_upload(tmp_path):
 
 def test_every_definition_is_named_by_its_camera_and_has_its_data():
     """A definition's file is <model>_fw<firmware>.json of its one layout, with its data/ folder, its model page and
-    its sample beside it; its format is the one the editor reads (DEFINITION_FORMAT in editor/src/schema.rs)."""
-    rs = (ROOT / "editor" / "src" / "schema.rs").read_text(encoding="utf-8")
+    its sample beside it; its format is the one the editor reads (DEFINITION_FORMAT in editor/src/schema/load.rs)."""
+    rs = (ROOT / "editor" / "src" / "schema" / "load.rs").read_text(encoding="utf-8")
     editor_format = int(re.search(r"pub const DEFINITION_FORMAT: u32 = (\d+);", rs).group(1))
     assert editor_format == definitions.FORMAT
     found = definitions.every()
@@ -2106,7 +2106,7 @@ def test_the_name_sources_are_one_list():
     import schema_update as S
     assert set(S.NAME_SOURCES) == set(definitions.ESTABLISHING) | {"schema kept", "counted"}
     assert not set(definitions.ESTABLISHING) & ({"schema kept", "counted"} | RETIRED_SOURCES)
-    rs = (ROOT / "editor" / "src" / "schema.rs").read_text(encoding="utf-8")
+    rs = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "editor" / "src" / "schema").glob("*.rs")))
     assert "CAMERA_SOURCES" not in rs and "name_source_words" not in rs
     schema = (ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8")
     assert '"names"' not in json.dumps(json.loads(schema)["$defs"]["setting"])
@@ -3521,17 +3521,17 @@ def test_every_setting_no_proof_can_reach_says_why_in_a_kind_the_schema_knows():
     with_reason = [s for s in DOC["settings"] if s.get("unproved_reason")]
     assert with_reason and not [s["key"] for s in with_reason if s.get("proved")]
     assert {s["unproved_reason"]["kind"] for s in with_reason} <= set(kinds)
-    rust = (ROOT / "editor" / "src" / "schema.rs").read_text(encoding="utf-8")
+    rust = (ROOT / "editor" / "src" / "schema" / "setting.rs").read_text(encoding="utf-8")
     assert all(f'"{kind}" =>' in rust for kind in kinds), "the editor's words (unproved_words) for every kind"
 
 
 def test_the_proof_viewer_says_each_reason_in_the_editors_words():
     """The proof viewer (kit/tools/proof_viewer.html, WHY) names each kind of reason no proof can reach a setting with
-    the words the editor shows for it (editor/src/schema.rs, unproved_words; decision 14: one wording), for every kind
+    the words the editor shows for it (editor/src/schema/setting.rs, unproved_words; decision 14: one wording), for every kind
     the definition schema lists, and no kind the schema does not."""
     schema = json.loads((ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
     kinds = schema["$defs"]["setting"]["properties"]["unproved_reason"]["properties"]["kind"]["enum"]
-    rust = (ROOT / "editor" / "src" / "schema.rs").read_text(encoding="utf-8")
+    rust = (ROOT / "editor" / "src" / "schema" / "setting.rs").read_text(encoding="utf-8")
     body = rust[rust.index("pub fn unproved_words"):]
     body = body[:body.index("\n}\n")]
     editor = dict(re.findall(r'"(\w+)" => \("([^"]+)", "[^"]+"\)', body))

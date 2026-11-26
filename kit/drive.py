@@ -1572,7 +1572,8 @@ def unfinished_line(a, ok: bool, before: Path, network=None, address=None, owner
             **({"marker": marker.name} if marker else {})}
 
 
-def main():
+
+def _parse_args():
     budget.main_started()       # the start's phases, timed into events.jsonl as the link opens (camkit.budget)
     ap = argparse.ArgumentParser()
     ap.add_argument("--path", action="append", required=True, help="top-level row label, then submenu labels")
@@ -1602,6 +1603,10 @@ def main():
     add_network_argument(ap)
     add_owner_argument(ap)
     a = ap.parse_args()
+    return a
+
+
+def _validate_run_plan(a) -> SimpleNamespace:
     # --confirm: with --owner the owner route's flag (typed row name, armed last press); without it the one screen whose
     # Enter the run may send past the shape check, named by its whole text, once, never past the confirmation words
     confirm_phrase = None
@@ -1687,31 +1692,20 @@ def main():
     # was opened from, "closing": whether a MENU or an Enter on a named option has gone out since, "suspect": the row's
     # own screen when it read as the shooting screen before any closing key}
     inside = None
+    return SimpleNamespace(
+        confirm_phrase=confirm_phrase, named_notes=named_notes, network=network, options=options,
+        lifted=lifted, address=address, look=look, scan=scan, owner_entry=owner_entry,
+        owner_info=owner_info, owner_cam=owner_cam, owner_label=owner_label, owner_place=owner_place,
+        seen=seen, first_label=first_label, on_shooting=on_shooting, cam_network=cam_network, inside=inside,
+    )
 
-    def say(message: str) -> str:
-        """A refusal or an error as printed: its quoted texts withheld on a --network or --owner run (a row's bar can
-        carry an identity value) and on an address run."""
-        return withheld(message) if address or a.network or a.owner else message
 
-    def kind_now() -> str:
-        """The screen's kind as the network checks judge it: inside a row whose own screen read as the shooting screen
-        before any closing key went out ("suspect"), a frame read as the shooting screen is of no known kind (MENU
-        alone, its field names only: safety.inside_menu_only); the link still judges it as the shooting screen."""
-        kind = cam.read().kind
-        return "unknown" if kind == "shooting" and inside and inside.get("suspect") is not None else kind
-
-    def shown(t: str) -> tuple:
-        """(console, record) of a screen whose text is t (network_shown): on a --network or --owner run, every screen
-        from the run's start to its end as safety.kept_screen keeps it, never a line that is a value the kit knows nor
-        which option is current; inside the owner row, its text kept in drive.jsonl alone where the decision logs
-        values."""
-        kind = kind_now()
-        hide = network_shown(kind, t, inside, bool(address), a.network or a.owner)
-        logged = bool(inside and inside.get("owner") and inside.get("logged"))
-        names = defined.get(inside["row"], ()) if inside else ()       # the definition's option names for the row
-        # a line of a letter or two is kept only as a row label of the scan page shown, never inside a row
-        here = page_labels(cam.read(), cycle, model) if hide and not inside else []
-        return shown_screen(cam, a.grip, t, hide, labels, told, logged, kind, names, by_row, here)
+def _build_session_context(a, plan: SimpleNamespace) -> SimpleNamespace:
+    scan, owner_info, owner_entry = plan.scan, plan.owner_info, plan.owner_entry
+    owner_label, owner_place, owner_cam = plan.owner_label, plan.owner_place, plan.owner_cam
+    seen, address, network, cam_network = plan.seen, plan.address, plan.network, plan.cam_network
+    on_shooting, options = plan.on_shooting, plan.options
+    confirm_phrase = plan.confirm_phrase
     cycle, model = scan if scan is not None else load_scan(a.scan)
     # what the coverage ledger says of the --path, built from here on a thread of its own (after the page scan, whose
     # reading it would only slow: one thread runs at a time) and printed once the link is open (DriveGate.say); drive.py
@@ -1798,563 +1792,614 @@ def main():
     # the marker then stays where any record differs at the end, and what the owner does is said in its own words
     first_went = False
     unreached = None        # the --path label the scan did not reach (NotReached): the run exits EXIT_INCOMPLETE
+    return SimpleNamespace(
+        cycle=cycle, model=model, ledger=ledger, known_rows=known_rows, row_vals=row_vals,
+        full_names=full_names, values=values, readings=readings, known=known, labels=labels,
+        told=told, defined=defined, by_row=by_row, run=run, private=private, keep_values=keep_values,
+        confirm_left=confirm_left, hdmi=hdmi, log=log, c4_allowed=c4_allowed, ending=ending,
+        byhand=byhand, marker=marker, question=question, stuck=stuck, unfinished=unfinished,
+        why_by_hand=why_by_hand, first_went=first_went, unreached=unreached,
+    )
+
+
+def _execute_press_sequence(cam, before: Path, a, plan: SimpleNamespace, ctx: SimpleNamespace) -> SimpleNamespace:
+    inside = plan.inside
+    address, owner_info, owner_cam = plan.address, plan.owner_info, plan.owner_cam
+    owner_label, owner_place, owner_entry = plan.owner_label, plan.owner_place, plan.owner_entry
+    look, cam_network, options, first_label = plan.look, plan.cam_network, plan.options, plan.first_label
+    on_shooting, seen = plan.on_shooting, plan.seen
+    confirm_phrase, named_notes = plan.confirm_phrase, plan.named_notes
+    private, run, cycle, model = ctx.private, ctx.run, ctx.cycle, ctx.model
+    known_rows, row_vals, full_names = ctx.known_rows, ctx.row_vals, ctx.full_names
+    values, readings, known, labels = ctx.values, ctx.readings, ctx.known, ctx.labels
+    told, defined, by_row = ctx.told, ctx.defined, ctx.by_row
+    confirm_left = ctx.confirm_left
+    byhand, marker, question, stuck = ctx.byhand, ctx.marker, ctx.question, ctx.stuck
+    why_by_hand, first_went, unreached = ctx.why_by_hand, ctx.first_went, ctx.unreached
+    def say(message: str) -> str:
+        """A refusal or an error as printed: its quoted texts withheld on a --network or --owner run (a row's bar can
+        carry an identity value) and on an address run."""
+        return withheld(message) if address or a.network or a.owner else message
+
+    def kind_now() -> str:
+        """The screen's kind as the network checks judge it: inside a row whose own screen read as the shooting screen
+        before any closing key went out ("suspect"), a frame read as the shooting screen is of no known kind (MENU
+        alone, its field names only: safety.inside_menu_only); the link still judges it as the shooting screen."""
+        kind = cam.read().kind
+        return "unknown" if kind == "shooting" and inside and inside.get("suspect") is not None else kind
+
+    def shown(t: str) -> tuple:
+        """(console, record) of a screen whose text is t (network_shown): on a --network or --owner run, every screen
+        from the run's start to its end as safety.kept_screen keeps it, never a line that is a value the kit knows nor
+        which option is current; inside the owner row, its text kept in drive.jsonl alone where the decision logs
+        values."""
+        kind = kind_now()
+        hide = network_shown(kind, t, inside, bool(address), a.network or a.owner)
+        logged = bool(inside and inside.get("owner") and inside.get("logged"))
+        names = defined.get(inside["row"], ()) if inside else ()       # the definition's option names for the row
+        # a line of a letter or two is kept only as a row label of the scan page shown, never inside a row
+        here = page_labels(cam.read(), cycle, model) if hide and not inside else []
+        return shown_screen(cam, a.grip, t, hide, labels, told, logged, kind, names, by_row, here)
+    screens, ok = [], True
+    stepped = False         # --stepped: a press stepped the --path's row's value as drive.py saw it
+    opened = None           # on an address run, the frame a press opened a row on: from then MENU only
+    owner_opened = False    # the owner row was opened once: never again this run
     try:
-        with Link(run) as link:
-            why = first_open.other_body(link, run.root.name)
+        # its one MENU through the one helper, and no second: drive.py sends what it is asked, and a menu that
+        # did not open fails closed at find_position
+        menu_from_shooting(cam, tries=0)
+        j = find_position(cam, cycle, model)
+        # the owner row's top-level row is gone to in the decision's own tab and group, and the page shown is
+        # checked to be there before anything goes further (owner_place)
+        there = {"place": owner_place[:2]} if owner_info else {}
+        at = go_to(cam, cycle, model, j, a.path[0], **there) if j is not None else None
+        if at is None:
+            raise NotReached(a.path[0])
+        # the page model's row the scan went to, where it is the --path's one row, on an ordinary run: its
+        # readings may tie a lit bar read with the row's icon as a letter or two to it, before any other press
+        # (lit_refused, icon_reading)
+        gone_to = scan_row(cycle, model, at) if (seen is not None and not a.network and not owner_info
+                                                 and len(a.path) == 1) else None
+        gone_to = (gone_to, other_names(model, a.path[0])) if gone_to else None
+        if owner_info:
+            why = place_refused(screen_text(cam, a.grip), *owner_place[:2])
             if why:
-                sys.exit(f"{why}: nothing was sent to the camera")
-            hdmi.attach(link)
-            ledger.say()            # the ledger's word, built while the link opened
-            budget.report(run)      # and what waiting for it took (camkit.budget)
-            # the session's start, as prover_session's and prove_run's (runner.session_start): a menu page closed with
-            # one MENU, then the shooting screen waited for (runner.close_menu_and_wait on this module's screen reader
-            # and wait_for, whose grace covers the menu closing: no second slept), the start download, and the menu's
-            # lock after it from the download's reply (camkit.session.wait_lock on LOCK_CLOCK)
-            before = session_start(link, hdmi, "the settings download", reach=functools.partial(
-                close_menu_and_wait, read=screen.read, wait=wait_for), say=False,
-                lock=lambda eyes, since: wait_lock(since, eyes, clock=LOCK_CLOCK), clock=LOCK_CLOCK)
-            cam = LiveCamera(link, hdmi, run, may_open=a.allow, network=cam_network, screens=bool(address),
-                             options=options, values=values, readings=readings, labels=known, look=look,
-                             **({"owner": owner_cam} if owner_cam else {}))
-            screens, ok = [], True
-            stepped = False         # --stepped: a press stepped the --path's row's value as drive.py saw it
-            opened = None           # on an address run, the frame a press opened a row on: from then MENU only
-            owner_opened = False    # the owner row was opened once: never again this run
-            try:
-                # its one MENU through the one helper, and no second: drive.py sends what it is asked, and a menu that
-                # did not open fails closed at find_position
-                menu_from_shooting(cam, tries=0)
-                j = find_position(cam, cycle, model)
-                # the owner row's top-level row is gone to in the decision's own tab and group, and the page shown is
-                # checked to be there before anything goes further (owner_place)
-                there = {"place": owner_place[:2]} if owner_info else {}
-                at = go_to(cam, cycle, model, j, a.path[0], **there) if j is not None else None
-                if at is None:
-                    raise NotReached(a.path[0])
-                # the page model's row the scan went to, where it is the --path's one row, on an ordinary run: its
-                # readings may tie a lit bar read with the row's icon as a letter or two to it, before any other press
-                # (lit_refused, icon_reading)
-                gone_to = scan_row(cycle, model, at) if (seen is not None and not a.network and not owner_info
-                                                         and len(a.path) == 1) else None
-                gone_to = (gone_to, other_names(model, a.path[0])) if gone_to else None
-                if owner_info:
-                    why = place_refused(screen_text(cam, a.grip), *owner_place[:2])
-                    if why:
-                        raise RuntimeError(f"--owner: {why}: nothing is opened (docs/decisions/0008)")
-                if owner_info and len(a.path) > 1:
-                    # each parent read before its Right, the page it opens read after it (owner_walk)
-                    why = owner_walk(cam, a.path, a.grip, owner_place)
-                    if why:
-                        raise RuntimeError(f"--owner: {why}: nothing is opened (docs/decisions/0008)")
-                else:
-                    enter_any(cam, a.path, 0)
-                if owner_info:
-                    # from here the camera opens no row but the owner row, and takes no Enter outside it
-                    # (LiveCamera.owner_only), whatever its lit text reads as
-                    cam.owner_only = True
-                depth = list(a.path[:-1])       # the labels above the menu page shown (next_depth)
-                # --stepped: whether the --path's own row is open, opened by a press of this run and its screen not left
-                # since (a press inside it that stepped its value: stepped, stepped_press)
-                row_open = False
-                for i, p in enumerate(a.press):
-                    # the key as the guards judge it and as it is sent (canonical_key; press_args_refused saw that
-                    # every key is one)
-                    key, y, want = parse_press(p)
-                    last = i == len(a.press) - 1
-                    later_enter = any(parse_press(q)[0] in ENTERS for q in a.press[i + 1:])
-                    if opened and key != "menu":
-                        # the address screen is open, whatever it reads as: nothing on it is chosen or scrolled
-                        print(f"{key} refused: a row was opened on this address run ({opened}): no key but MENU goes "
-                              "out on it (docs/decisions/0008); cancelling", flush=True)
-                        run.log("press_refused", key=key, frame=cam.frame.path.name,
-                                why="an address screen is open: no key but MENU")
-                        ok = False
-                        break
-                    if inside and inside.get("owner") and y is not None:
-                        print(f"{key} refused: inside the owner row no key@y is sent, only up, down, MENU and Enter; "
-                              "cancelling", flush=True)
-                        ok = False
-                        break
-                    if owner_info and not owner_opened and not inside and press_name(key) not in ("up", "down", "right"):
-                        # between the walk to the owner row and its opening the page must stay the row's own place,
-                        # which was read: Up and Down move the cursor, and Right, judged below, opens the row
-                        print(f"{key} refused: between the walk to the owner row and its opening only Up and Down go "
-                              "out, and Right opens it (docs/decisions/0008); cancelling", flush=True)
-                        run.log("press_refused", key=key, frame=cam.frame.path.name,
-                                why="before the owner row is opened, only up, down and its opening")
-                        ok = False
-                        break
-                    if inside and not inside.get("owner"):
-                        # a row a network decision opened is open, whatever its screen reads as: look only
-                        why = inside_refused(key, cam, inside, options)
-                        if why:
-                            print(f"{key} refused: {say(why)}; cancelling", flush=True)
-                            run.log("press_refused", key=key, frame=cam.frame.path.name, why=say(why))
-                            ok = False
-                            break
-                    if y is not None:
-                        t = screen_text(cam, a.grip) if want else ""
-                        if want and not re.search(want, t, re.I):
-                            print(f"the screen does not match {want!r}: {shown(t)[0]}; cancelling", flush=True)
-                            ok = False
-                            break
-                        refused = ""
-                        for _ in range(8):              # a cursor move only: press_args_refused saw to that
-                            if bar_at(cam, int(y)):
-                                break
-                            # each press of the loop judged on its own screen: one may land on the shooting screen
-                            refused = shooting_press_refused(key, cam.read().kind, on_shooting)
-                            if refused:
-                                break
-                            press(cam, key, **shooting_word(cam, run, key, on_shooting))
-                        if refused:
-                            print(f"{key} refused: {refused}; cancelling", flush=True)
-                            ok = False
-                            break
-                        if not bar_at(cam, int(y)):
-                            print(f"the cursor bar never reached y={y}; cancelling", flush=True)
-                            ok = False
-                            break
-                        print(f"{p:32s} -> bar at y={y}  {cam.frame.path.name}", flush=True)
-                        continue
-                    t = screen_text(cam, a.grip)
-                    t_before = t                        # the screen's text before this press (--stepped)
-                    if want and not re.search(want, t, re.I):
-                        print(f"the screen does not match {want!r}: {shown(t)[0]}; cancelling", flush=True)
-                        ok = False
-                        break
-                    why = shooting_press_refused(key, cam.read().kind, on_shooting)
-                    if why:
-                        print(f"{key} refused: {why}; cancelling", flush=True)
-                        ok = False
-                        break
-                    # marked "on_shooting" only when --on-shooting named the key and it goes out on the shooting screen
-                    shooting = cam.read().kind == "shooting" and press_name(key) in on_shooting
-                    lit = highlighted(cam.frame.image, cam.frame.path) if key in ENTERS + RIGHTS else ""
-                    if key == "c4set":
-                        why = c4set_refused(cam.read().kind, t)
-                        if why:
-                            print(f"C4 (SET) refused: {why}; cancelling", flush=True)
-                            ok = False
-                            break
-                    if key == "c4reset":
-                        why = c4reset_refused(cam.read().kind, t)
-                        if why:
-                            print(f"C4 (Reset) refused: {why}; cancelling", flush=True)
-                            ok = False
-                            break
-                    if key == "help":
-                        why = help_refused(cam.read().kind, cam.frame.image)
-                        if why:
-                            print(f"Help (C4) refused: {why}; cancelling", flush=True)
-                            ok = False
-                            break
-                    if key in ENTERS and cam.read().kind == "helppop" and not re.search(r"in-?camera guide", lit, re.I):
-                        # the popup's other entry, Add to My Menu, writes the file
-                        print(f"Enter refused on the help popup: the cursor is on {say(repr(lit))}; cancelling", flush=True)
-                        ok = False
-                        break
-                    # the owner row (--owner): what this press is there, judged here on this reading before the camera
-                    # judges it on its own (LiveCamera): its opening, or a press inside it
-                    owner_what, owner_opens, opening_row, kind_before = "", None, None, cam.read().kind
-                    live_labels = []        # the page's labels read live for lit_refused (shown_labels), its bar among them
-                    if owner_info and inside and inside.get("owner"):
-                        why, owner_what = owner_press_decision(key, inside, owner_info,
-                                                               lit if key in ENTERS else "", t, kind_now(), last,
-                                                               a.confirm, later_enter)
-                    elif owner_info and not inside and key in ENTERS + RIGHTS and lit and \
-                            safety.owner_lifted_row(lit, owner_cam, values) is not None:
-                        why, owner_what = owner_open_decision(key, lit, cam.read().kind, owner_label, owner_info, last,
-                                                              a.confirm, owner_opened)
-                        if not why:
-                            # the page shown is the row's own place: its tab and group, or its parent's page
-                            why = opening_place_refused(cam.read().kind, t, a.path, owner_place)
-                        owner_opens = owner_label if not why else None
-                    elif owner_info and key in ENTERS + RIGHTS:
-                        # in an --owner run no Right or Enter goes that is not judged as the owner row's opening or a
-                        # press inside it: a lit row misread ("Formal") is no ordinary row to open (2026-11-14, a review)
-                        why = ("in an --owner run no Right or Enter goes out but the opening of the owner row and the "
-                               f"presses inside it, and the lit row does not read as {owner_label!r} (docs/decisions/0008)")
-                    elif not inside and key in OPENERS and cam.read().kind in ROW_PAGES_OPENED and seen is not None:
-                        # a press that opens the lit row of a menu page: a row this camera has not been seen to open
-                        # opens only as the --path's own last row (first_open_or_exit), never reached by the presses
-                        decided = (safety.network_lifted_row(lit, cam_network, bool(address), values, readings, known)
-                                   if a.network and lit else None)
-                        live_labels = shown_labels(cam, cycle, model)
-                        why, opening_row = lit_refused(lit, depth, a.path, seen, known_rows | set(live_labels), decided,
-                                                       row_vals, gone_to if i == 0 else None, names=full_names)
-                    else:
-                        why = ""
-                    if why:
-                        print(f"{key} refused: {say(why)}; cancelling", flush=True)
-                        run.log("press_refused", key=key, frame=cam.frame.path.name, why=say(why))
-                        ok = False
-                        break
-                    armed = owner_what in ARMED
-                    # the owner route's --confirm covers only a press the owner gates judged a step or its armed press;
-                    # without --owner nothing lifts every check
-                    confirm_now = a.confirm and owner_what in ("step", *ARMED) if owner_info else False
-                    # the text above the footer, where a question mark is judged (held vertically, or where it cannot be
-                    # read alone, the whole text: the stricter)
-                    body = None
-                    if key in ENTERS and not a.grip:
-                        try:
-                            body = "" if getattr(cam, "blank", False) else body_of(cam)
-                        except Exception:
-                            body = None
-                    # --confirm "SCREEN TEXT" (no --owner): one Enter, on that screen alone, past the shape check;
-                    # --info-ok "ROW=PHRASE": the notice it names, its OK alone (enter_ways)
-                    consent, notice_row, lone = enter_ways(cam, key, confirm_phrase if confirm_left else None,
-                                                           named_notes, words=not private)
-                    # this press is the --path's own first open on this body (first_open_or_exit), its RESTORE_BY_HAND
-                    # written just before it goes: a look lap opens that never-open row under the procedure
-                    first_intent = bool(first_label) and key in RIGHTS and not inside and reads_row_spaced(lit, first_label)
-                    # on a look lap the camera is told the row a press opens only where it is the --path's last row:
-                    # its label, whether its whole path is seen opened, whether its first open is under way
-                    # (camkit.live.bar_is_row), seen judged on the labels the camera draws now (first_open.drawn); any
-                    # other opening press names no row (docs/decisions/0024)
-                    judged = first_open.drawn(seen)
-                    target = ({"expected": (a.path[-1],), "seen": bool(judged is not None and judged(a.path)),
-                               "first": first_intent}
-                              if look and key in OPENERS and opening_row is not None
-                              and list(opening_row) == list(a.path) else None)
-                    opening = {"row": target} if target else {}
-                    why, vouched = press_decision(p, key, lit, t, cam.read().kind, confirm_now, a.allow, on_shooting,
-                                                  network=cam_network, screens=bool(address), values=values,
-                                                  readings=readings, owner=owner_cam,
-                                                  armed_row=owner_label if armed else "", labels=known, body=body,
-                                                  consent=consent,
-                                                  notice_way=f"--info-ok {notice_row}" if notice_row else "", lone=lone,
-                                                  look=look, row=target)
-                    why = why or slow_choice_refused(definition(), a.path, key, lit)
-                    if vouched:
-                        print(f"Enter vouched by the operator on {shown(t)[0]}", flush=True)
-                    if why:
-                        # on a notice (or a first-time screen) no --info-ok names: the flag that would, its text
-                        # withheld on a --network or --owner run (live.info_ok_hint, which logs it in events.jsonl)
-                        kind_now = cam.read().kind
-                        hint = (f"; {info_ok_hint(cam, a.path[-1], cam.frame.path.name, info_ok_text(cam), not private)}"
-                                if key in ENTERS and not notice_row and a.path
-                                and (kind_now == "notice" or safety.first_time_screen(kind_now, t)) else "")
-                        print(f"{key} refused: {say(why)}{hint}; cancelling", flush=True)
-                        run.log("press_refused", key=key, frame=cam.frame.path.name, why=say(why))
-                        ok = False
-                        break
-                    # the row this press opens, when a network decision opens it: from then on it is looked at only,
-                    # until a MENU or an Enter on a named option (closes) brings back the page it is opened from now
-                    opens = (safety.network_lifted_row(lit, cam_network, bool(address), values, readings, known)
-                             if key in ENTERS + RIGHTS and lit and not inside and not owner_opens else None)
-                    # a row a look lap opens, no decision naming it: looked at as a decided row with no option named,
-                    # as the camera judges it (camkit.live.look_row); its bar as read ends the lock
-                    look_bar = (look_row(lit, values, known, target)
-                                if look and not opens and key in ENTERS + RIGHTS and lit and not inside
-                                and not owner_opens and kind_before in ROW_PAGES_OPENED else None)
-                    opened_from = cam.read() if opens or owner_opens or look_bar else None
-                    closes = bool(inside) and key in CLOSES          # inside_refused let it through above
-                    if owner_what in ("step", *ARMED):
-                        # the camera presses it only with this word, for this row and this press (LiveCamera.permit)
-                        cam.permit = {"row": owner_label, "what": owner_what}
-                        print(f"   {key} inside {owner_label!r} as {owner_what}: the owner's decision and --confirm"
-                              + (", as the run's last press" if armed else ""), flush=True)
-                        run.log("owner_press", key=key, frame=cam.frame.path.name, row=owner_label, what=owner_what)
-                    # a row's first open on this body (first_open_or_exit): its Right, on that very row, goes as an armed
-                    # press that may drop the link
-                    first_now = bool(first_label) and key in RIGHTS and not inside
-                    # the bar read with the row's icon as a letter or two, which lit_refused tied to the --path's row
-                    # (icon_reading), is that row too; and so is a submenu row's bar lit_refused tied to it by the page
-                    # read live on the bar's own frame (first_open_tied: submenu_tied, kit2_fin_look_varsh)
-                    tied = (bool(gone_to) and i == 0 and opening_row is not None and list(opening_row) == list(a.path)) \
-                        or first_open_tied(lit, depth, a.path, live_labels, opening_row)
-                    if first_now and not (owner_opens or opens or look_bar or reads_row_spaced(lit, first_label) or tied):
-                        print(f"{key} refused: the lit row does not read {first_label!r}, whose first open this run makes; "
-                              "cancelling", flush=True)
-                        run.log("press_refused", key=key, frame=cam.frame.path.name, why="not the first open's row")
-                        ok = False
-                        break
-                    if armed or first_now:
-                        # a press that may drop the link (its decision's link_loss: safety.loses_link; a row's first
-                        # open on this body): RESTORE_BY_HAND is written first (a), taken away when the press is refused
-                        # before it goes (b), kept when anything else goes wrong (c), and then the screen read once
-                        # decides (d, e, f)
-                        may_lose = first_now or safety.loses_link(owner_label, owner_what)
-                        handed = getattr(cam, "handed", 0)
-                        if may_lose:
-                            marker = intend_by_hand(run, before, owner_label, owner_entry, why=(
-                                f"the first open of {' > '.join(a.path)!r} on this body may drop the link or act"
-                                if first_now and not armed else ""))
-                            byhand, first_went = "pending", first_now and not armed
-                        try:
-                            cam.press(key, **opening)          # once: no retry of an armed press
-                        except (safety.Refused, StopRequested, CameraRefused):
-                            if may_lose:            # (b) refused before it went, or "not accepted": nothing done
-                                clear_restore_by_hand(run.root)
-                                byhand, first_went = None, False
-                            raise
-                        except Exception as e:
-                            if may_lose:            # (c) it may have gone: the marker stays, nothing more is pressed
-                                byhand = "lost"
-                                went = getattr(cam, "handed", 0) > handed
-                                why_by_hand = (f"the press raised {type(e).__name__} after it was "
-                                               f"{'handed to the link' if went else 'given to the camera'}")
-                            raise
-                        if inside:
-                            inside["done"] = owner_what     # the run's one armed press went: MENU alone from here
-                        if may_lose:
-                            # a row's first open reads the option screens MENU leaves too; the owner route's armed
-                            # press, SHOWN_KINDS alone
-                            kind_after, t, why_not = after_armed(cam, a.grip, safety.FIRST_OPEN_KINDS
-                                                                 if first_now and not armed else safety.SHOWN_KINDS)
-                            frame_now = getattr(getattr(cam.frame, "path", None), "name", None)
-                            entry = {"after": p, "frame": frame_now, "kind": kind_after,
-                                     **({"armed": owner_what} if armed else {}),
-                                     **({"first_open": True} if first_now else {})}
-                            # kept as every screen of the owner row is, its opening's included: its field names and
-                            # row labels, its text in drive.jsonl only where the decision logs values (owner_kept)
-                            if why_not:
-                                # (d) nothing after it can be judged: the marker stays, nothing more is pressed
-                                byhand, why_by_hand = "lost", why_not
-                                print(f"{p:32s} -> sent; {why_not}: nothing more is read or pressed", flush=True)
-                            elif owner_info and safety.own_question(kind_after, t, owner_label):
-                                # (e) the row's own question: nothing was done yet. MENU alone cancels it (never
-                                # Enter); then the run restores as ever, and says nothing was confirmed
-                                question = frame_now
-                                entry.update(owner_kept(cam, a.grip, t, labels, told, owner_info, kind_after,
-                                                        defined.get(owner_label, ()), by_row)[1])
-                                print(f"{p:32s} -> {kind_after:9s} {frame_now}  the row's own question: nothing was "
-                                      "confirmed; cancelling it with MENU, never Enter", flush=True)
-                                run.log("armed_question", key=key, frame=frame_now, row=owner_label)
-                                if cancel_question(cam, a.grip, owner_label):
-                                    byhand = "question"
-                                else:
-                                    byhand, stuck = "lost", True
-                                    why_by_hand = "its question was not seen gone after three MENUs"
-                            else:
-                                # (f) the link answered with another screen: MENU alone back to the shooting screen
-                                # and the remote restore, the marker taken away only when the restore checks out
-                                byhand = "answered"
-                                console, kept = (owner_kept(cam, a.grip, t, labels, told, owner_info, kind_after,
-                                                            defined.get(owner_label, ()), by_row)
-                                                 if owner_info else shown(t))
-                                entry.update(kept)
-                                print(f"{p:32s} -> {kind_after:9s} {frame_now}  {console}", flush=True)
-                            screens.append(entry)
-                            break
-                    elif key.startswith("dial."):
-                        # "dial.NAME.STEPS:regex": turn a dial, only on the screen the regex names
-                        # (on the shooting screen a dial changes the live exposure, which no file holds)
-                        _, dname, steps = key.split(".")
-                        cam.dial(dname, int(steps), **shooting_word(cam, run, dname, on_shooting))
-                    elif key in C4_PRESSES:
-                        if key in C4_OWNER_PRESSES:         # c4_presses_refused saw that --c4-press names it
-                            print(f"   C4 as {C4_OWNER_PRESSES[key]}: the owner's word (--c4-press {key})", flush=True)
-                            run.log("c4_press", key=key, frame=cam.frame.path.name)
-                        cam.press("c4", allow={"c4"})
-                    else:
-                        # an Enter judged here as the owner route's step or armed press: the camera's own check is lifted
-                        # for it; one judged on the screen --confirm names: its shape check alone (answer), once; one on
-                        # the notice --info-ok names: that notice's OK alone (notice_ok)
-                        press(cam, key, confirm=bool(confirm_now and key in ENTERS), answer=consent or None,
-                              **({"notice_ok": notice_row} if notice_row else {}),
-                              **shooting_word(cam, run, key, on_shooting), **opening)
-                        if consent:
-                            confirm_left = 0            # --confirm lifts one Enter only
-                            run.log("confirm_used", key=key, frame=cam.frame.path.name)
-                        # on the help popup a Down can go unanswered: the cursor stayed on Add to My
-                        # Menu in 4 of 8 drives (S&Q, 2026-11-02), 0.3 s or 1.3 s after C4 alike.
-                        # Down again while the lit entry still reads Add to My Menu, at most twice
-                        for _ in range(2):
-                            if key != "down" or cam.read().kind != "helppop" or \
-                                    not re.search(r"my menu", highlighted(cam.frame.image, cam.frame.path), re.I):
-                                break
-                            print("   the popup's cursor did not move: Down again", flush=True)
-                            press(cam, "down")
-                    if address and key in ENTERS + RIGHTS and not opened:
-                        # whatever the screen it opened reads as (an address screen reads as no known kind)
-                        opened = cam.frame.path.name
-                        run.log("address_screen_opened", key=key, frame=opened)
-                    t = screen_text(cam, a.grip)
-                    depth = next_depth(depth, key, kind_before, opening_row, cam.read().kind)
-                    # --stepped: this press stepped the --path's open row's value as drive.py can see it; the row opens
-                    # with the press lit_refused judged its own opening, and is left with MENU, any later opener, or a
-                    # menu page or the shooting screen after a press
-                    kind_after = cam.read().kind
-                    stepped_now = bool(a.stepped and row_open and stepped_press(key, y, kind_before, kind_after, t_before, t))
-                    if stepped_now:
-                        stepped = True
-                        run.log("stepped", key=key, frame=cam.frame.path.name)
-                        print(f"   {key} stepped the row's value: its screen reads otherwise after it (--stepped)", flush=True)
-                    if key in OPENERS and opening_row is not None and list(opening_row) == list(a.path) and not row_open:
-                        row_open = kind_after not in (*ROW_PAGES_OPENED, "tiles", "shooting")
-                    elif row_open and (key in OPENERS or canonical_key(key) == "menu"
-                                       or kind_after in (*ROW_PAGES_OPENED, "tiles", "shooting")):
-                        row_open = False
-                    if closes:
-                        inside["closing"] = True
-                    if owner_opens:
-                        # the owner row: looked at from here (owner_press_decision), MENU alone from its opening where
-                        # its values are withheld (blanked) or it is an address or serial number screen
-                        cls = owner_info["class"]
-                        blank = safety.blanked(cls, owner_info["logged"])
-                        owner_opened = True
-                        inside = {"row": owner_label, "class": cls, "address": cls == safety.LIFT_ADDRESS,
-                                  "identity": blank or cls in (safety.LIFT_ADDRESS, safety.LIFT_SERIAL),
-                                  "from": opened_from, "closing": False, "owner": True, "logged": owner_info["logged"],
-                                  "blank": blank, "done": owner_what == "open"}
-                        run.log("owner_row_opened", key=key, frame=cam.frame.path.name, row=owner_label,
-                                lifted_from=cls, blank=blank)
-                    elif opens:
-                        cls = safety.lift_class(lit)
-                        inside = {"row": opens, "class": cls, "address": cls == safety.LIFT_ADDRESS, "identity": False,
-                                  "from": opened_from, "closing": False, "suspect": None}
-                        run.log("network_row_opened", key=key, frame=cam.frame.path.name, row=opens, lifted_from=cls)
-                    elif look_bar:
-                        # named withheld in the logs: its bar can carry the row's value, the owner's; a credentials row
-                        # is blanked from its opening, as the camera blanks it (safety.look_blank)
-                        cls = safety.look_class(lit)
-                        blank = any(safety.look_blank(x) for x in (lit, *safety.row_judged(lit, values, known)))
-                        inside = {"row": WITHHELD_ROW, "bar": look_bar, "class": cls, "look": True, "blank": blank,
-                                  "address": cls == safety.LIFT_ADDRESS, "identity": blank, "from": opened_from,
-                                  "closing": False, "suspect": None}
-                        run.log("network_row_opened", key=key, frame=cam.frame.path.name, row=WITHHELD_ROW,
-                                lifted_from=cls, look=True, blank=blank)
-                    elif inside:
-                        # judged on this read alone, right after the closing key: the evidence is spent either way
-                        if network_left(cam.read(), inside["from"], inside["closing"],
-                                        highlighted(cam.frame.image, cam.frame.path) if inside["closing"] else "",
-                                        inside.get("bar") or inside["row"], inside.get("suspect"),
-                                        # the camera's own picture, into its own folder while a withheld row is open
-                                        lambda: (cam.osd_seen() if hasattr(cam, "osd_seen")
-                                                 else osd_kind(getattr(cam, "link", None))), readings, known):
-                            run.log("network_row_left", key=key, frame=cam.frame.path.name, row=inside["row"])
-                            inside = None
-                        else:
-                            inside["closing"] = False
-                    if inside and cam.read().kind == "shooting" and inside.get("suspect") is None:
-                        # the row still open and its screen read as the shooting screen: right after a MENU or a
-                        # closing Enter, network_left would have ended the row on it, so no closing key has gone out
-                        # since the row opened, and this is its own screen misread (Manage Paired Device's list,
-                        # 2026-11-13). No key but MENU from here (kind_now)
-                        inside["suspect"] = cam.read()
-                        run.log("shooting_inside", key=key, frame=cam.frame.path.name, row=inside["row"])
-                    if inside and not inside["identity"] and menu_only(inside, kind_now(), t):
-                        # a pairing screen, a keyboard, credentials: MENU alone from here, its text never shown
-                        inside["identity"] = True
-                        run.log("identity_screen", key=key, frame=cam.frame.path.name)
-                    console, kept = shown(t)
-                    screens.append({"after": p, "frame": cam.frame.path.name, "kind": cam.read().kind, **kept,
-                                    **({"vouched": True} if vouched else {}),
-                                    **({"stepped": True} if stepped_now else {}),
-                                    **({"on_shooting": True} if shooting else {}),
-                                    **({"armed": inside["done"]} if armed and inside and inside.get("done") else {}),
-                                    **({"c4_allowed": True} if key in C4_OWNER_PRESSES else {})})
-                    print(f"{p:32s} -> {cam.read().kind:9s} {cam.frame.path.name}  {console}", flush=True)
-                if a.stepped and not stepped:
-                    print("--stepped: no press stepped the --path's row as drive.py can see it (after the press that "
-                          "opened it and before its screen was left, a key that is no opener, MENU or key@y, on a "
-                          "screen whose Up and Down move no cursor, its text reading otherwise after it): the look is "
-                          "written as the presses say", flush=True)
-                if ok and not byhand:
-                    time.sleep(a.wait)
-                    cam.refresh("after-presses")
-                    t = screen_text(cam, a.grip)
-                    if inside and cam.read().kind == "shooting" and inside.get("suspect") is None:
-                        # the row still open, whatever the last press was: failing closed, its field names alone
-                        inside["suspect"] = cam.read()
-                        run.log("shooting_inside", key="wait", frame=cam.frame.path.name, row=inside["row"])
-                    if inside and not inside["identity"] and menu_only(inside, kind_now(), t):
-                        inside["identity"] = True
-                        run.log("identity_screen", key="wait", frame=cam.frame.path.name)
-                    console, kept = shown(t)
-                    screens.append({"after": "wait", "frame": cam.frame.path.name, "kind": cam.read().kind, **kept})
-                    print(f"{'(after ' + str(a.wait) + ' s)':32s} -> {cam.read().kind:9s} {cam.frame.path.name}  {console}",
-                          flush=True)
-            except NotReached as e:
-                # the row's name is the run's own argument: said as given, on every run; nothing read off the screen in
-                # it (go_to's and find_position's own lines withhold what they read: crawl_run.said)
-                print(f"error: {e}; cancelling", flush=True)
-                ok, unreached = False, e.label
-            except Exception as e:
-                print(f"error: {say(f'{type(e).__name__}: {e}')}; cancelling", flush=True)
+                raise RuntimeError(f"--owner: {why}: nothing is opened (docs/decisions/0008)")
+        if owner_info and len(a.path) > 1:
+            # each parent read before its Right, the page it opens read after it (owner_walk)
+            why = owner_walk(cam, a.path, a.grip, owner_place)
+            if why:
+                raise RuntimeError(f"--owner: {why}: nothing is opened (docs/decisions/0008)")
+        else:
+            enter_any(cam, a.path, 0)
+        if owner_info:
+            # from here the camera opens no row but the owner row, and takes no Enter outside it
+            # (LiveCamera.owner_only), whatever its lit text reads as
+            cam.owner_only = True
+        depth = list(a.path[:-1])       # the labels above the menu page shown (next_depth)
+        # --stepped: whether the --path's own row is open, opened by a press of this run and its screen not left
+        # since (a press inside it that stepped its value: stepped, stepped_press)
+        row_open = False
+        for i, p in enumerate(a.press):
+            # the key as the guards judge it and as it is sent (canonical_key; press_args_refused saw that
+            # every key is one)
+            key, y, want = parse_press(p)
+            last = i == len(a.press) - 1
+            later_enter = any(parse_press(q)[0] in ENTERS for q in a.press[i + 1:])
+            if opened and key != "menu":
+                # the address screen is open, whatever it reads as: nothing on it is chosen or scrolled
+                print(f"{key} refused: a row was opened on this address run ({opened}): no key but MENU goes "
+                      "out on it (docs/decisions/0008); cancelling", flush=True)
+                run.log("press_refused", key=key, frame=cam.frame.path.name,
+                        why="an address screen is open: no key but MENU")
                 ok = False
-            if byhand and byhand not in ("question", "answered"):
-                # the run's last press, an owner decision's "link_loss", may have gone and nothing after it can be
-                # judged, or its question is still open: no cleanup press and no remote restore over it; the start file
-                # goes back by hand, and no link opens before that (camkit.runs RESTORE_BY_HAND, docs/decisions/0015)
-                log.write(json.dumps({"path": a.path, "presses": a.press, "note": a.note, "completed": ok,
-                                      **({"owner": {owner_entry: {k: v for k, v in owner_info.items() if k != "why"}}}
-                                         if owner_info else {}),
-                                      **({"first_open": True} if first_label else {}),
-                                      **({"network": dict(network)} if a.network else {}),
-                                      "screens": screens, "before": before.name, "restore": "by hand",
-                                      "outcome": ("question left open" if stuck else why_by_hand or "may have gone"),
-                                      **({"question_frame": question} if question else {}),
-                                      "marker": marker.name}) + "\n")
-                log.flush()
-                run.log("restore_by_hand", before=before.name, marker=str(marker), why=why_by_hand)
+                break
+            if inside and inside.get("owner") and y is not None:
+                print(f"{key} refused: inside the owner row no key@y is sent, only up, down, MENU and Enter; "
+                      "cancelling", flush=True)
+                ok = False
+                break
+            if owner_info and not owner_opened and not inside and press_name(key) not in ("up", "down", "right"):
+                # between the walk to the owner row and its opening the page must stay the row's own place,
+                # which was read: Up and Down move the cursor, and Right, judged below, opens the row
+                print(f"{key} refused: between the walk to the owner row and its opening only Up and Down go "
+                      "out, and Right opens it (docs/decisions/0008); cancelling", flush=True)
+                run.log("press_refused", key=key, frame=cam.frame.path.name,
+                        why="before the owner row is opened, only up, down and its opening")
+                ok = False
+                break
+            if inside and not inside.get("owner"):
+                # a row a network decision opened is open, whatever its screen reads as: look only
+                why = inside_refused(key, cam, inside, options)
+                if why:
+                    print(f"{key} refused: {say(why)}; cancelling", flush=True)
+                    run.log("press_refused", key=key, frame=cam.frame.path.name, why=say(why))
+                    ok = False
+                    break
+            if y is not None:
+                t = screen_text(cam, a.grip) if want else ""
+                if want and not re.search(want, t, re.I):
+                    print(f"the screen does not match {want!r}: {shown(t)[0]}; cancelling", flush=True)
+                    ok = False
+                    break
+                refused = ""
+                for _ in range(8):              # a cursor move only: press_args_refused saw to that
+                    if bar_at(cam, int(y)):
+                        break
+                    # each press of the loop judged on its own screen: one may land on the shooting screen
+                    refused = shooting_press_refused(key, cam.read().kind, on_shooting)
+                    if refused:
+                        break
+                    press(cam, key, **shooting_word(cam, run, key, on_shooting))
+                if refused:
+                    print(f"{key} refused: {refused}; cancelling", flush=True)
+                    ok = False
+                    break
+                if not bar_at(cam, int(y)):
+                    print(f"the cursor bar never reached y={y}; cancelling", flush=True)
+                    ok = False
+                    break
+                print(f"{p:32s} -> bar at y={y}  {cam.frame.path.name}", flush=True)
+                continue
+            t = screen_text(cam, a.grip)
+            t_before = t                        # the screen's text before this press (--stepped)
+            if want and not re.search(want, t, re.I):
+                print(f"the screen does not match {want!r}: {shown(t)[0]}; cancelling", flush=True)
+                ok = False
+                break
+            why = shooting_press_refused(key, cam.read().kind, on_shooting)
+            if why:
+                print(f"{key} refused: {why}; cancelling", flush=True)
+                ok = False
+                break
+            # marked "on_shooting" only when --on-shooting named the key and it goes out on the shooting screen
+            shooting = cam.read().kind == "shooting" and press_name(key) in on_shooting
+            lit = highlighted(cam.frame.image, cam.frame.path) if key in ENTERS + RIGHTS else ""
+            if key == "c4set":
+                why = c4set_refused(cam.read().kind, t)
+                if why:
+                    print(f"C4 (SET) refused: {why}; cancelling", flush=True)
+                    ok = False
+                    break
+            if key == "c4reset":
+                why = c4reset_refused(cam.read().kind, t)
+                if why:
+                    print(f"C4 (Reset) refused: {why}; cancelling", flush=True)
+                    ok = False
+                    break
+            if key == "help":
+                why = help_refused(cam.read().kind, cam.frame.image)
+                if why:
+                    print(f"Help (C4) refused: {why}; cancelling", flush=True)
+                    ok = False
+                    break
+            if key in ENTERS and cam.read().kind == "helppop" and not re.search(r"in-?camera guide", lit, re.I):
+                # the popup's other entry, Add to My Menu, writes the file
+                print(f"Enter refused on the help popup: the cursor is on {say(repr(lit))}; cancelling", flush=True)
+                ok = False
+                break
+            # the owner row (--owner): what this press is there, judged here on this reading before the camera
+            # judges it on its own (LiveCamera): its opening, or a press inside it
+            owner_what, owner_opens, opening_row, kind_before = "", None, None, cam.read().kind
+            live_labels = []        # the page's labels read live for lit_refused (shown_labels), its bar among them
+            if owner_info and inside and inside.get("owner"):
+                why, owner_what = owner_press_decision(key, inside, owner_info,
+                                                       lit if key in ENTERS else "", t, kind_now(), last,
+                                                       a.confirm, later_enter)
+            elif owner_info and not inside and key in ENTERS + RIGHTS and lit and \
+                    safety.owner_lifted_row(lit, owner_cam, values) is not None:
+                why, owner_what = owner_open_decision(key, lit, cam.read().kind, owner_label, owner_info, last,
+                                                      a.confirm, owner_opened)
+                if not why:
+                    # the page shown is the row's own place: its tab and group, or its parent's page
+                    why = opening_place_refused(cam.read().kind, t, a.path, owner_place)
+                owner_opens = owner_label if not why else None
+            elif owner_info and key in ENTERS + RIGHTS:
+                # in an --owner run no Right or Enter goes that is not judged as the owner row's opening or a
+                # press inside it: a lit row misread ("Formal") is no ordinary row to open (2026-11-14, a review)
+                why = ("in an --owner run no Right or Enter goes out but the opening of the owner row and the "
+                       f"presses inside it, and the lit row does not read as {owner_label!r} (docs/decisions/0008)")
+            elif not inside and key in OPENERS and cam.read().kind in ROW_PAGES_OPENED and seen is not None:
+                # a press that opens the lit row of a menu page: a row this camera has not been seen to open
+                # opens only as the --path's own last row (first_open_or_exit), never reached by the presses
+                decided = (safety.network_lifted_row(lit, cam_network, bool(address), values, readings, known)
+                           if a.network and lit else None)
+                live_labels = shown_labels(cam, cycle, model)
+                why, opening_row = lit_refused(lit, depth, a.path, seen, known_rows | set(live_labels), decided,
+                                               row_vals, gone_to if i == 0 else None, names=full_names)
             else:
-                # whatever ends the restore early (close giving up, a STOP while waiting, an upload refused) exits
-                # EXIT_UNRESTORED (runner.restoring); after an armed press that may drop the link, the marker stays and
-                # the run exits EXIT_RESTORE_BY_HAND instead. Either way drive.jsonl gets a result line saying so
-                # (unfinished_line), where it was left empty (2026-11-14)
-                result_written = False
+                why = ""
+            if why:
+                print(f"{key} refused: {say(why)}; cancelling", flush=True)
+                run.log("press_refused", key=key, frame=cam.frame.path.name, why=say(why))
+                ok = False
+                break
+            armed = owner_what in ARMED
+            # the owner route's --confirm covers only a press the owner gates judged a step or its armed press;
+            # without --owner nothing lifts every check
+            confirm_now = a.confirm and owner_what in ("step", *ARMED) if owner_info else False
+            # the text above the footer, where a question mark is judged (held vertically, or where it cannot be
+            # read alone, the whole text: the stricter)
+            body = None
+            if key in ENTERS and not a.grip:
                 try:
-                    with restoring("drive.py's restore", withhold=private):
-                        with restore_options(**(values_withheld(private) or {"show": 30})):
-                            ending = close_for_restore(cam, link, before)
-                        # the session's end every runner shares (runner.end_session): the shooting screen waited for
-                        # (its playback view left with its Playback button once: runner.wait_shooting); a wait that
-                        # gives up, a STOP or a first Ctrl-C meanwhile, or a link error there restores all the same over
-                        # a screen that asks nothing, and over any other the owner clears it first (hold_for_owner),
-                        # which restores the start file itself once the shooting screen is back; then the download, the
-                        # diff, and the start file put back, before the log is written (a log that cannot be written
-                        # skips nothing). close_for_restore returns the ending when hold_for_owner already restored.
-                        if ending is None:
-                            ending = end_session(link, hdmi, before, "the settings download after the presses",
-                                                 reach=functools.partial(wait_shooting, wait=wait_for),
-                                                 **(values_withheld(private) or {"show": 30}))
-                        log.write(json.dumps({"path": a.path, "presses": a.press, "note": a.note, "completed": ok,
-                                              **({"on_shooting": sorted(on_shooting)} if on_shooting else {}),
-                                              **({"c4_allowed": c4_allowed} if c4_allowed else {}),
-                                              **({"network": dict(network)} if a.network else {}),
-                                              **({"address_screen": address} if address else {}),
-                                              **({"owner": {owner_entry: {k: v for k, v in owner_info.items()
-                                                                          if k != "why"}}} if owner_info else {}),
-                                              **({"outcome": "question shown, cancelled", "question_frame": question}
-                                                 if byhand == "question" else {}),
-                                              **({"outcome": "pressed; the link answered", "marker": marker.name}
-                                                 if byhand == "answered" else {}),
-                                              **({"first_open": True} if first_label else {}),
-                                              **({"stepped": True} if stepped else {}),
-                                              "screens": screens, "before": before.name,
-                                              "after": ending.after.name if ending.after else None,
-                                              "changes": changes_kept(ending.changes, keep_values)}) + "\n")
-                        log.flush()
-                        result_written = True
-                except SystemExit:
-                    if not result_written:
-                        # the run's record: what it was asked to do and that it did not finish, never a screen's text;
-                        # a log that cannot be written changes no exit status
-                        with contextlib.suppress(OSError, ValueError):
-                            log.write(json.dumps(unfinished_line(a, ok, before, network if a.network else None, address,
-                                                                 owner_entry, owner_info, marker)) + "\n")
-                            log.flush()
-                    if not byhand:
-                        raise
-                    unfinished = True           # the marker stays (below)
-        # while this run's own marker is there, the reconnection that checks the restore opens as
-        # kit/tools/upload_check.py's does: to check that very start file (camkit.link pending_restore)
-        checking = {"link_class": functools.partial(Link, pending_restore=True)} if byhand else {}
-        # after an upload the check watches the eyes for the camera's restart, as prover_session's and prove_run's do
-        # (runner.restart_watched)
-        restored = (False if byhand and (byhand not in ("question", "answered") or unfinished)
-                    else restore_checked(run, ending, before, **checking, **values_withheld(private),
-                                         **restart_watched(ending, hdmi)))
-    finally:
-        hdmi.close()
-        log.close()
-        run.seal()          # a private run's folder checked owner-only, the eyes' polling target taken away
-        ledger.after()      # one look into the coverage ledger's looks file; a failed write changes no exit status
-    # a first open whose start file came back unchanged: the link answered and no record differed (camkit.first_open)
+                    body = "" if getattr(cam, "blank", False) else body_of(cam)
+                except Exception:
+                    body = None
+            # --confirm "SCREEN TEXT" (no --owner): one Enter, on that screen alone, past the shape check;
+            # --info-ok "ROW=PHRASE": the notice it names, its OK alone (enter_ways)
+            consent, notice_row, lone = enter_ways(cam, key, confirm_phrase if confirm_left else None,
+                                                   named_notes, words=not private)
+            # this press is the --path's own first open on this body (first_open_or_exit), its RESTORE_BY_HAND
+            # written just before it goes: a look lap opens that never-open row under the procedure
+            first_intent = bool(first_label) and key in RIGHTS and not inside and reads_row_spaced(lit, first_label)
+            # on a look lap the camera is told the row a press opens only where it is the --path's last row:
+            # its label, whether its whole path is seen opened, whether its first open is under way
+            # (camkit.live.bar_is_row), seen judged on the labels the camera draws now (first_open.drawn); any
+            # other opening press names no row (docs/decisions/0024)
+            judged = first_open.drawn(seen)
+            target = ({"expected": (a.path[-1],), "seen": bool(judged is not None and judged(a.path)),
+                       "first": first_intent}
+                      if look and key in OPENERS and opening_row is not None
+                      and list(opening_row) == list(a.path) else None)
+            opening = {"row": target} if target else {}
+            why, vouched = press_decision(p, key, lit, t, cam.read().kind, confirm_now, a.allow, on_shooting,
+                                          network=cam_network, screens=bool(address), values=values,
+                                          readings=readings, owner=owner_cam,
+                                          armed_row=owner_label if armed else "", labels=known, body=body,
+                                          consent=consent,
+                                          notice_way=f"--info-ok {notice_row}" if notice_row else "", lone=lone,
+                                          look=look, row=target)
+            why = why or slow_choice_refused(definition(), a.path, key, lit)
+            if vouched:
+                print(f"Enter vouched by the operator on {shown(t)[0]}", flush=True)
+            if why:
+                # on a notice (or a first-time screen) no --info-ok names: the flag that would, its text
+                # withheld on a --network or --owner run (live.info_ok_hint, which logs it in events.jsonl)
+                kind_now = cam.read().kind
+                hint = (f"; {info_ok_hint(cam, a.path[-1], cam.frame.path.name, info_ok_text(cam), not private)}"
+                        if key in ENTERS and not notice_row and a.path
+                        and (kind_now == "notice" or safety.first_time_screen(kind_now, t)) else "")
+                print(f"{key} refused: {say(why)}{hint}; cancelling", flush=True)
+                run.log("press_refused", key=key, frame=cam.frame.path.name, why=say(why))
+                ok = False
+                break
+            # the row this press opens, when a network decision opens it: from then on it is looked at only,
+            # until a MENU or an Enter on a named option (closes) brings back the page it is opened from now
+            opens = (safety.network_lifted_row(lit, cam_network, bool(address), values, readings, known)
+                     if key in ENTERS + RIGHTS and lit and not inside and not owner_opens else None)
+            # a row a look lap opens, no decision naming it: looked at as a decided row with no option named,
+            # as the camera judges it (camkit.live.look_row); its bar as read ends the lock
+            look_bar = (look_row(lit, values, known, target)
+                        if look and not opens and key in ENTERS + RIGHTS and lit and not inside
+                        and not owner_opens and kind_before in ROW_PAGES_OPENED else None)
+            opened_from = cam.read() if opens or owner_opens or look_bar else None
+            closes = bool(inside) and key in CLOSES          # inside_refused let it through above
+            if owner_what in ("step", *ARMED):
+                # the camera presses it only with this word, for this row and this press (LiveCamera.permit)
+                cam.permit = {"row": owner_label, "what": owner_what}
+                print(f"   {key} inside {owner_label!r} as {owner_what}: the owner's decision and --confirm"
+                      + (", as the run's last press" if armed else ""), flush=True)
+                run.log("owner_press", key=key, frame=cam.frame.path.name, row=owner_label, what=owner_what)
+            # a row's first open on this body (first_open_or_exit): its Right, on that very row, goes as an armed
+            # press that may drop the link
+            first_now = bool(first_label) and key in RIGHTS and not inside
+            # the bar read with the row's icon as a letter or two, which lit_refused tied to the --path's row
+            # (icon_reading), is that row too; and so is a submenu row's bar lit_refused tied to it by the page
+            # read live on the bar's own frame (first_open_tied: submenu_tied, kit2_fin_look_varsh)
+            tied = (bool(gone_to) and i == 0 and opening_row is not None and list(opening_row) == list(a.path)) \
+                or first_open_tied(lit, depth, a.path, live_labels, opening_row)
+            if first_now and not (owner_opens or opens or look_bar or reads_row_spaced(lit, first_label) or tied):
+                print(f"{key} refused: the lit row does not read {first_label!r}, whose first open this run makes; "
+                      "cancelling", flush=True)
+                run.log("press_refused", key=key, frame=cam.frame.path.name, why="not the first open's row")
+                ok = False
+                break
+            if armed or first_now:
+                # a press that may drop the link (its decision's link_loss: safety.loses_link; a row's first
+                # open on this body): RESTORE_BY_HAND is written first (a), taken away when the press is refused
+                # before it goes (b), kept when anything else goes wrong (c), and then the screen read once
+                # decides (d, e, f)
+                may_lose = first_now or safety.loses_link(owner_label, owner_what)
+                handed = getattr(cam, "handed", 0)
+                if may_lose:
+                    marker = intend_by_hand(run, before, owner_label, owner_entry, why=(
+                        f"the first open of {' > '.join(a.path)!r} on this body may drop the link or act"
+                        if first_now and not armed else ""))
+                    byhand, first_went = "pending", first_now and not armed
+                try:
+                    cam.press(key, **opening)          # once: no retry of an armed press
+                except (safety.Refused, StopRequested, CameraRefused):
+                    if may_lose:            # (b) refused before it went, or "not accepted": nothing done
+                        clear_restore_by_hand(run.root)
+                        byhand, first_went = None, False
+                    raise
+                except Exception as e:
+                    if may_lose:            # (c) it may have gone: the marker stays, nothing more is pressed
+                        byhand = "lost"
+                        went = getattr(cam, "handed", 0) > handed
+                        why_by_hand = (f"the press raised {type(e).__name__} after it was "
+                                       f"{'handed to the link' if went else 'given to the camera'}")
+                    raise
+                if inside:
+                    inside["done"] = owner_what     # the run's one armed press went: MENU alone from here
+                if may_lose:
+                    # a row's first open reads the option screens MENU leaves too; the owner route's armed
+                    # press, SHOWN_KINDS alone
+                    kind_after, t, why_not = after_armed(cam, a.grip, safety.FIRST_OPEN_KINDS
+                                                         if first_now and not armed else safety.SHOWN_KINDS)
+                    frame_now = getattr(getattr(cam.frame, "path", None), "name", None)
+                    entry = {"after": p, "frame": frame_now, "kind": kind_after,
+                             **({"armed": owner_what} if armed else {}),
+                             **({"first_open": True} if first_now else {})}
+                    # kept as every screen of the owner row is, its opening's included: its field names and
+                    # row labels, its text in drive.jsonl only where the decision logs values (owner_kept)
+                    if why_not:
+                        # (d) nothing after it can be judged: the marker stays, nothing more is pressed
+                        byhand, why_by_hand = "lost", why_not
+                        print(f"{p:32s} -> sent; {why_not}: nothing more is read or pressed", flush=True)
+                    elif owner_info and safety.own_question(kind_after, t, owner_label):
+                        # (e) the row's own question: nothing was done yet. MENU alone cancels it (never
+                        # Enter); then the run restores as ever, and says nothing was confirmed
+                        question = frame_now
+                        entry.update(owner_kept(cam, a.grip, t, labels, told, owner_info, kind_after,
+                                                defined.get(owner_label, ()), by_row)[1])
+                        print(f"{p:32s} -> {kind_after:9s} {frame_now}  the row's own question: nothing was "
+                              "confirmed; cancelling it with MENU, never Enter", flush=True)
+                        run.log("armed_question", key=key, frame=frame_now, row=owner_label)
+                        if cancel_question(cam, a.grip, owner_label):
+                            byhand = "question"
+                        else:
+                            byhand, stuck = "lost", True
+                            why_by_hand = "its question was not seen gone after three MENUs"
+                    else:
+                        # (f) the link answered with another screen: MENU alone back to the shooting screen
+                        # and the remote restore, the marker taken away only when the restore checks out
+                        byhand = "answered"
+                        console, kept = (owner_kept(cam, a.grip, t, labels, told, owner_info, kind_after,
+                                                    defined.get(owner_label, ()), by_row)
+                                         if owner_info else shown(t))
+                        entry.update(kept)
+                        print(f"{p:32s} -> {kind_after:9s} {frame_now}  {console}", flush=True)
+                    screens.append(entry)
+                    break
+            elif key.startswith("dial."):
+                # "dial.NAME.STEPS:regex": turn a dial, only on the screen the regex names
+                # (on the shooting screen a dial changes the live exposure, which no file holds)
+                _, dname, steps = key.split(".")
+                cam.dial(dname, int(steps), **shooting_word(cam, run, dname, on_shooting))
+            elif key in C4_PRESSES:
+                if key in C4_OWNER_PRESSES:         # c4_presses_refused saw that --c4-press names it
+                    print(f"   C4 as {C4_OWNER_PRESSES[key]}: the owner's word (--c4-press {key})", flush=True)
+                    run.log("c4_press", key=key, frame=cam.frame.path.name)
+                cam.press("c4", allow={"c4"})
+            else:
+                # an Enter judged here as the owner route's step or armed press: the camera's own check is lifted
+                # for it; one judged on the screen --confirm names: its shape check alone (answer), once; one on
+                # the notice --info-ok names: that notice's OK alone (notice_ok)
+                press(cam, key, confirm=bool(confirm_now and key in ENTERS), answer=consent or None,
+                      **({"notice_ok": notice_row} if notice_row else {}),
+                      **shooting_word(cam, run, key, on_shooting), **opening)
+                if consent:
+                    confirm_left = 0            # --confirm lifts one Enter only
+                    run.log("confirm_used", key=key, frame=cam.frame.path.name)
+                # on the help popup a Down can go unanswered: the cursor stayed on Add to My
+                # Menu in 4 of 8 drives (S&Q, 2026-11-02), 0.3 s or 1.3 s after C4 alike.
+                # Down again while the lit entry still reads Add to My Menu, at most twice
+                for _ in range(2):
+                    if key != "down" or cam.read().kind != "helppop" or \
+                            not re.search(r"my menu", highlighted(cam.frame.image, cam.frame.path), re.I):
+                        break
+                    print("   the popup's cursor did not move: Down again", flush=True)
+                    press(cam, "down")
+            if address and key in ENTERS + RIGHTS and not opened:
+                # whatever the screen it opened reads as (an address screen reads as no known kind)
+                opened = cam.frame.path.name
+                run.log("address_screen_opened", key=key, frame=opened)
+            t = screen_text(cam, a.grip)
+            depth = next_depth(depth, key, kind_before, opening_row, cam.read().kind)
+            # --stepped: this press stepped the --path's open row's value as drive.py can see it; the row opens
+            # with the press lit_refused judged its own opening, and is left with MENU, any later opener, or a
+            # menu page or the shooting screen after a press
+            kind_after = cam.read().kind
+            stepped_now = bool(a.stepped and row_open and stepped_press(key, y, kind_before, kind_after, t_before, t))
+            if stepped_now:
+                stepped = True
+                run.log("stepped", key=key, frame=cam.frame.path.name)
+                print(f"   {key} stepped the row's value: its screen reads otherwise after it (--stepped)", flush=True)
+            if key in OPENERS and opening_row is not None and list(opening_row) == list(a.path) and not row_open:
+                row_open = kind_after not in (*ROW_PAGES_OPENED, "tiles", "shooting")
+            elif row_open and (key in OPENERS or canonical_key(key) == "menu"
+                               or kind_after in (*ROW_PAGES_OPENED, "tiles", "shooting")):
+                row_open = False
+            if closes:
+                inside["closing"] = True
+            if owner_opens:
+                # the owner row: looked at from here (owner_press_decision), MENU alone from its opening where
+                # its values are withheld (blanked) or it is an address or serial number screen
+                cls = owner_info["class"]
+                blank = safety.blanked(cls, owner_info["logged"])
+                owner_opened = True
+                inside = {"row": owner_label, "class": cls, "address": cls == safety.LIFT_ADDRESS,
+                          "identity": blank or cls in (safety.LIFT_ADDRESS, safety.LIFT_SERIAL),
+                          "from": opened_from, "closing": False, "owner": True, "logged": owner_info["logged"],
+                          "blank": blank, "done": owner_what == "open"}
+                run.log("owner_row_opened", key=key, frame=cam.frame.path.name, row=owner_label,
+                        lifted_from=cls, blank=blank)
+            elif opens:
+                cls = safety.lift_class(lit)
+                inside = {"row": opens, "class": cls, "address": cls == safety.LIFT_ADDRESS, "identity": False,
+                          "from": opened_from, "closing": False, "suspect": None}
+                run.log("network_row_opened", key=key, frame=cam.frame.path.name, row=opens, lifted_from=cls)
+            elif look_bar:
+                # named withheld in the logs: its bar can carry the row's value, the owner's; a credentials row
+                # is blanked from its opening, as the camera blanks it (safety.look_blank)
+                cls = safety.look_class(lit)
+                blank = any(safety.look_blank(x) for x in (lit, *safety.row_judged(lit, values, known)))
+                inside = {"row": WITHHELD_ROW, "bar": look_bar, "class": cls, "look": True, "blank": blank,
+                          "address": cls == safety.LIFT_ADDRESS, "identity": blank, "from": opened_from,
+                          "closing": False, "suspect": None}
+                run.log("network_row_opened", key=key, frame=cam.frame.path.name, row=WITHHELD_ROW,
+                        lifted_from=cls, look=True, blank=blank)
+            elif inside:
+                # judged on this read alone, right after the closing key: the evidence is spent either way
+                if network_left(cam.read(), inside["from"], inside["closing"],
+                                highlighted(cam.frame.image, cam.frame.path) if inside["closing"] else "",
+                                inside.get("bar") or inside["row"], inside.get("suspect"),
+                                # the camera's own picture, into its own folder while a withheld row is open
+                                lambda: (cam.osd_seen() if hasattr(cam, "osd_seen")
+                                         else osd_kind(getattr(cam, "link", None))), readings, known):
+                    run.log("network_row_left", key=key, frame=cam.frame.path.name, row=inside["row"])
+                    inside = None
+                else:
+                    inside["closing"] = False
+            if inside and cam.read().kind == "shooting" and inside.get("suspect") is None:
+                # the row still open and its screen read as the shooting screen: right after a MENU or a
+                # closing Enter, network_left would have ended the row on it, so no closing key has gone out
+                # since the row opened, and this is its own screen misread (Manage Paired Device's list,
+                # 2026-11-13). No key but MENU from here (kind_now)
+                inside["suspect"] = cam.read()
+                run.log("shooting_inside", key=key, frame=cam.frame.path.name, row=inside["row"])
+            if inside and not inside["identity"] and menu_only(inside, kind_now(), t):
+                # a pairing screen, a keyboard, credentials: MENU alone from here, its text never shown
+                inside["identity"] = True
+                run.log("identity_screen", key=key, frame=cam.frame.path.name)
+            console, kept = shown(t)
+            screens.append({"after": p, "frame": cam.frame.path.name, "kind": cam.read().kind, **kept,
+                            **({"vouched": True} if vouched else {}),
+                            **({"stepped": True} if stepped_now else {}),
+                            **({"on_shooting": True} if shooting else {}),
+                            **({"armed": inside["done"]} if armed and inside and inside.get("done") else {}),
+                            **({"c4_allowed": True} if key in C4_OWNER_PRESSES else {})})
+            print(f"{p:32s} -> {cam.read().kind:9s} {cam.frame.path.name}  {console}", flush=True)
+        if a.stepped and not stepped:
+            print("--stepped: no press stepped the --path's row as drive.py can see it (after the press that "
+                  "opened it and before its screen was left, a key that is no opener, MENU or key@y, on a "
+                  "screen whose Up and Down move no cursor, its text reading otherwise after it): the look is "
+                  "written as the presses say", flush=True)
+        if ok and not byhand:
+            time.sleep(a.wait)
+            cam.refresh("after-presses")
+            t = screen_text(cam, a.grip)
+            if inside and cam.read().kind == "shooting" and inside.get("suspect") is None:
+                # the row still open, whatever the last press was: failing closed, its field names alone
+                inside["suspect"] = cam.read()
+                run.log("shooting_inside", key="wait", frame=cam.frame.path.name, row=inside["row"])
+            if inside and not inside["identity"] and menu_only(inside, kind_now(), t):
+                inside["identity"] = True
+                run.log("identity_screen", key="wait", frame=cam.frame.path.name)
+            console, kept = shown(t)
+            screens.append({"after": "wait", "frame": cam.frame.path.name, "kind": cam.read().kind, **kept})
+            print(f"{'(after ' + str(a.wait) + ' s)':32s} -> {cam.read().kind:9s} {cam.frame.path.name}  {console}",
+                  flush=True)
+    except NotReached as e:
+        # the row's name is the run's own argument: said as given, on every run; nothing read off the screen in
+        # it (go_to's and find_position's own lines withhold what they read: crawl_run.said)
+        print(f"error: {e}; cancelling", flush=True)
+        ok, unreached = False, e.label
+    except Exception as e:
+        print(f"error: {say(f'{type(e).__name__}: {e}')}; cancelling", flush=True)
+        ok = False
+    return SimpleNamespace(
+        ok=ok, unreached=unreached, stepped=stepped, screens=screens, byhand=byhand, marker=marker,
+        question=question, stuck=stuck, why_by_hand=why_by_hand, first_went=first_went, inside=inside,
+    )
+
+
+def _finish_drive_session(link, hdmi, before: Path, cam, a, plan: SimpleNamespace, ctx: SimpleNamespace,
+                          state: SimpleNamespace) -> tuple:
+    ok, screens, byhand, marker = state.ok, state.screens, state.byhand, state.marker
+    question, stuck, why_by_hand, stepped = state.question, state.stuck, state.why_by_hand, state.stepped
+    owner_entry, owner_info = plan.owner_entry, plan.owner_info
+    first_label, network, address, on_shooting = plan.first_label, plan.network, plan.address, plan.on_shooting
+    log, run, private, keep_values = ctx.log, ctx.run, ctx.private, ctx.keep_values
+    c4_allowed, ending, unfinished = ctx.c4_allowed, ctx.ending, ctx.unfinished
+    if byhand and byhand not in ("question", "answered"):
+        # the run's last press, an owner decision's "link_loss", may have gone and nothing after it can be
+        # judged, or its question is still open: no cleanup press and no remote restore over it; the start file
+        # goes back by hand, and no link opens before that (camkit.runs RESTORE_BY_HAND, docs/decisions/0015)
+        log.write(json.dumps({"path": a.path, "presses": a.press, "note": a.note, "completed": ok,
+                              **({"owner": {owner_entry: {k: v for k, v in owner_info.items() if k != "why"}}}
+                                 if owner_info else {}),
+                              **({"first_open": True} if first_label else {}),
+                              **({"network": dict(network)} if a.network else {}),
+                              "screens": screens, "before": before.name, "restore": "by hand",
+                              "outcome": ("question left open" if stuck else why_by_hand or "may have gone"),
+                              **({"question_frame": question} if question else {}),
+                              "marker": marker.name}) + "\n")
+        log.flush()
+        run.log("restore_by_hand", before=before.name, marker=str(marker), why=why_by_hand)
+    else:
+        # whatever ends the restore early (close giving up, a STOP while waiting, an upload refused) exits
+        # EXIT_UNRESTORED (runner.restoring); after an armed press that may drop the link, the marker stays and
+        # the run exits EXIT_RESTORE_BY_HAND instead. Either way drive.jsonl gets a result line saying so
+        # (unfinished_line), where it was left empty (2026-11-14)
+        result_written = False
+        try:
+            with restoring("drive.py's restore", withhold=private):
+                with restore_options(**(values_withheld(private) or {"show": 30})):
+                    ending = close_for_restore(cam, link, before)
+                # the session's end every runner shares (runner.end_session): the shooting screen waited for
+                # (its playback view left with its Playback button once: runner.wait_shooting); a wait that
+                # gives up, a STOP or a first Ctrl-C meanwhile, or a link error there restores all the same over
+                # a screen that asks nothing, and over any other the owner clears it first (hold_for_owner),
+                # which restores the start file itself once the shooting screen is back; then the download, the
+                # diff, and the start file put back, before the log is written (a log that cannot be written
+                # skips nothing). close_for_restore returns the ending when hold_for_owner already restored.
+                if ending is None:
+                    ending = end_session(link, hdmi, before, "the settings download after the presses",
+                                         reach=functools.partial(wait_shooting, wait=wait_for),
+                                         **(values_withheld(private) or {"show": 30}))
+                log.write(json.dumps({"path": a.path, "presses": a.press, "note": a.note, "completed": ok,
+                                      **({"on_shooting": sorted(on_shooting)} if on_shooting else {}),
+                                      **({"c4_allowed": c4_allowed} if c4_allowed else {}),
+                                      **({"network": dict(network)} if a.network else {}),
+                                      **({"address_screen": address} if address else {}),
+                                      **({"owner": {owner_entry: {k: v for k, v in owner_info.items()
+                                                                  if k != "why"}}} if owner_info else {}),
+                                      **({"outcome": "question shown, cancelled", "question_frame": question}
+                                         if byhand == "question" else {}),
+                                      **({"outcome": "pressed; the link answered", "marker": marker.name}
+                                         if byhand == "answered" else {}),
+                                      **({"first_open": True} if first_label else {}),
+                                      **({"stepped": True} if stepped else {}),
+                                      "screens": screens, "before": before.name,
+                                      "after": ending.after.name if ending.after else None,
+                                      "changes": changes_kept(ending.changes, keep_values)}) + "\n")
+                log.flush()
+                result_written = True
+        except SystemExit:
+            if not result_written:
+                # the run's record: what it was asked to do and that it did not finish, never a screen's text;
+                # a log that cannot be written changes no exit status
+                with contextlib.suppress(OSError, ValueError):
+                    log.write(json.dumps(unfinished_line(a, ok, before, network if a.network else None, address,
+                                                         owner_entry, owner_info, marker)) + "\n")
+                    log.flush()
+            if not byhand:
+                raise
+            unfinished = True           # the marker stays (below)
+    return ending, unfinished
+
+
+def _check_restore(ctx: SimpleNamespace, state: SimpleNamespace, before: Path, ending, unfinished: bool) -> bool:
+    byhand = state.byhand
+    run, hdmi, private = ctx.run, ctx.hdmi, ctx.private
+    # while this run's own marker is there, the reconnection that checks the restore opens as
+    # kit/tools/upload_check.py's does: to check that very start file (camkit.link pending_restore)
+    checking = {"link_class": functools.partial(Link, pending_restore=True)} if byhand else {}
+    # after an upload the check watches the eyes for the camera's restart, as prover_session's and prove_run's do
+    # (runner.restart_watched)
+    return (False if byhand and (byhand not in ("question", "answered") or unfinished)
+            else restore_checked(run, ending, before, **checking, **values_withheld(private),
+                                 **restart_watched(ending, hdmi)))
+
+
+def _report_session_outcome(a, plan: SimpleNamespace, ctx: SimpleNamespace, state: SimpleNamespace,
+                            before: Path, ending, restored: bool, unfinished: bool) -> None:
+    first_went, byhand, question = state.first_went, state.byhand, state.question
+    marker, why_by_hand, stuck, unreached = state.marker, state.why_by_hand, state.stuck, state.unreached
+    owner_label, run = plan.owner_label, ctx.run
     first_changed = [c.key for c in ending.changes] if first_went and ending is not None else []
     if byhand in ("question", "answered") and restored and not first_changed:
         clear_restore_by_hand(run.root)
@@ -2398,6 +2443,40 @@ def main():
               f"presses went out on it (exit status {EXIT_INCOMPLETE})", flush=True)
         sys.exit(EXIT_INCOMPLETE)
 
+
+def main():
+    a = _parse_args()
+    plan = _validate_run_plan(a)
+    ctx = _build_session_context(a, plan)
+    run, hdmi, ledger = ctx.run, ctx.hdmi, ctx.ledger
+    before = None
+    try:
+        with Link(run) as link:
+            why = first_open.other_body(link, run.root.name)
+            if why:
+                sys.exit(f"{why}: nothing was sent to the camera")
+            hdmi.attach(link)
+            ledger.say()            # the ledger's word, built while the link opened
+            budget.report(run)      # and what waiting for it took (camkit.budget)
+            # the session's start, as prover_session's and prove_run's (runner.session_start): a menu page closed with
+            # one MENU, then the shooting screen waited for (runner.close_menu_and_wait on this module's screen reader
+            # and wait_for, whose grace covers the menu closing: no second slept), the start download, and the menu's
+            # lock after it from the download's reply (camkit.session.wait_lock on LOCK_CLOCK)
+            before = session_start(link, hdmi, "the settings download", reach=functools.partial(
+                close_menu_and_wait, read=screen.read, wait=wait_for), say=False,
+                lock=lambda eyes, since: wait_lock(since, eyes, clock=LOCK_CLOCK), clock=LOCK_CLOCK)
+            cam = LiveCamera(link, hdmi, run, may_open=a.allow, network=plan.cam_network, screens=bool(plan.address),
+                             options=plan.options, values=ctx.values, readings=ctx.readings, labels=ctx.known,
+                             look=plan.look, **({"owner": plan.owner_cam} if plan.owner_cam else {}))
+            state = _execute_press_sequence(cam, before, a, plan, ctx)
+            ending, unfinished = _finish_drive_session(link, hdmi, before, cam, a, plan, ctx, state)
+        restored = _check_restore(ctx, state, before, ending, unfinished)
+    finally:
+        hdmi.close()
+        ctx.log.close()
+        run.seal()          # a private run's folder checked owner-only, the eyes' polling target taken away
+        ledger.after()      # one look into the coverage ledger's looks file; a failed write changes no exit status
+    _report_session_outcome(a, plan, ctx, state, before, ending, restored, unfinished)
 
 if __name__ == "__main__":
     main()

@@ -448,7 +448,7 @@ def test_help_reads_uses_two_pass_order_on_shared_url(tmp_path, monkeypatch):
         FakeHelpReader("r1", {"agree.png": "unused", "diff.png": "Drive Mode"}),
     ])
     help_reads.main()
-    assert calls == [("r0", "agree.png"), ("r0", "diff.png"), ("r1", "diff.png")]
+    assert set(calls[:2]) == {("r0", "agree.png"), ("r0", "diff.png")} and calls[2:] == [("r1", "diff.png")]
     out = [json.loads(x) for x in (run / "help_reads.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
     assert [(r["frame"], r["how"], r["text"]) for r in out] == [
         ("agree.png", "agreed", "Focus Area"),

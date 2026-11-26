@@ -19,7 +19,7 @@ repos:
         # the files whose edits change what build_docs.py writes (the reference definition and where camkit finds it,
         # the safety lists, the records, the model pages, the .ksy), and what it writes (a generated file edited by hand,
         # AGENTS.md's list among them, is written over); CI's build_docs.py --check catches anything this misses
-        files: ^(kit/(tools/camset_ksy|tools/build_docs|camkit/safety|camkit/definitions|camkit/paths|camkit/__init__)\.py$|kit/common/never_touch\.h$|docs/decisions/|docs/models/|mkdocs\.yml$|AGENTS\.md$|docs/formats/sony_camset[^/]*\.ksy$|editor/definitions/[^/]+\.json$|kit/camkit/formats/)
+        files: ^(kit/(tools/camset_ksy|tools/build_docs|camkit/safety(?:/[^/]+)?|camkit/definitions|camkit/paths|camkit/__init__)\.py$|kit/common/never_touch\.h$|docs/decisions/|docs/models/|mkdocs\.yml$|AGENTS\.md$|docs/formats/sony_camset[^/]*\.ksy$|editor/definitions/[^/]+\.json$|kit/camkit/formats/)
       # every file of a kind is checked when one of them or its JSON Schema changes (hook.py expands the wildcard)
       - id: definition-json
         name: every definition matches its JSON Schema

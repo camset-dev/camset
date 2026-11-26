@@ -1428,7 +1428,8 @@ def test_the_viewer_is_the_same_built_from_the_public_files_alone(tmp_path):
     if shutil.which("git") is None:
         pytest.skip("git is not installed")
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "kit/camkit",
-                             "kit/tools/proof_viewer.py", "kit/tools/proof_viewer.html", "editor/definitions", "data", "mkdocs.yml"],
+                             "kit/tools/proof_viewer.py", "kit/tools/viewer_pack.py", "kit/tools/viewer_public.py",
+                             "kit/tools/proof_viewer.html", "editor/definitions", "data", "mkdocs.yml"],
                             cwd=ROOT, capture_output=True, check=True, timeout=60).stdout.decode("utf-8").split("\0")
     clone = tmp_path / "clone"
     for rel in filter(None, listed):
@@ -1697,7 +1698,7 @@ def test_a_file_finds_its_definition_as_the_editor_picks_it(viewer):
     cams = page_data_of(viewer / "site" / "index.html")["viewer"]["cameras"]
     code = (f"const DEFS = {json.dumps(cams)};\nconst FILES = {json.dumps({k: base64.b64encode(v).decode() for k, v in sample_files().items()})};\n"
             + page_line("sameBlock") + page_line("fwNumber")
-            + "".join(page_function(n) for n in ("own", "peekRange", "peekText", "peekFirmware", "magicMatches", "pickCamera", "readByTrial",
+            + "".join(page_function(n) for n in ("own", "peekRange", "peekText", "decodeFirmware", "peekFirmware", "magicMatches", "pickCamera", "readByTrial",
                                                  "placeOf", "checksumOf", "parseCamset")) + TRIAL)
     (viewer / "trial.js").write_text(code, encoding="utf-8")          # too long for a command line
     r = subprocess.run(["node", str(viewer / "trial.js")], capture_output=True, text=True, timeout=60)
