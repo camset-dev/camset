@@ -74,14 +74,18 @@ pub(crate) fn rust_lines(text: &str) -> Vec<Line> {
                 let mut s = String::new();
                 while k < c.len() && !(c[k] == '"' && (1..=hashes).all(|h| c.get(k + h) == Some(&'#'))) {
                     if c[k] == '\n' {
-                        out.last_mut().unwrap().strings.push(std::mem::take(&mut s));
+                        if let Some(last) = out.last_mut() {
+                            last.strings.push(std::mem::take(&mut s));
+                        }
                         newline(&mut out);
                     } else {
                         s.push(c[k]);
                     }
                     k += 1;
                 }
-                out.last_mut().unwrap().strings.push(s);
+                if let Some(last) = out.last_mut() {
+                    last.strings.push(s);
+                }
                 i = k + 1 + hashes;
             }
             '"' => {
@@ -92,22 +96,28 @@ pub(crate) fn rust_lines(text: &str) -> Vec<Line> {
                         s.push(c[k]);
                         s.push(c.get(k + 1).copied().unwrap_or(' '));
                         if c.get(k + 1) == Some(&'\n') {
-                            out.last_mut().unwrap().strings.push(std::mem::take(&mut s));
+                            if let Some(last) = out.last_mut() {
+                                last.strings.push(std::mem::take(&mut s));
+                            }
                             newline(&mut out);
                         }
                         k += 2;
                         continue;
                     }
                     if c[k] == '\n' {
-                        out.last_mut().unwrap().strings.push(std::mem::take(&mut s));
+                        if let Some(last) = out.last_mut() {
+                            last.strings.push(std::mem::take(&mut s));
+                        }
                         newline(&mut out);
                     } else {
                         s.push(c[k]);
                     }
                     k += 1;
                 }
-                out.last_mut().unwrap().strings.push(s);
-                out.last_mut().unwrap().code.push_str("\"\"");
+                if let Some(last) = out.last_mut() {
+                    last.strings.push(s);
+                    last.code.push_str("\"\"");
+                }
                 i = k + 1;
             }
             '\'' if at(i, 1) == '\\' => {
@@ -120,7 +130,9 @@ pub(crate) fn rust_lines(text: &str) -> Vec<Line> {
             }
             '\'' if at(i, 2) == '\'' => i += 3,
             ch => {
-                out.last_mut().unwrap().code.push(ch);
+                if let Some(last) = out.last_mut() {
+                    last.code.push(ch);
+                }
                 i += 1;
             }
         }
@@ -177,11 +189,16 @@ fn outside_tests(lines: Vec<Line>) -> Vec<Line> {
 }
 
 /// A web page source (`.js`, `.html`) read into lines (`Line`): `//` and `/* */` comments and `<!-- -->` left out,
-/// string literals ('…', "…", `…`) told apart from code.
+/// string literals ('…', "…", `…`) and single-line JS regex literals (`/…/`) told apart from code.
 fn web_lines(text: &str) -> Vec<Line> {
+    const REGEX_KEYWORDS: &[&str] = &[
+        "return", "case", "throw", "typeof", "void", "delete",
+        "in", "instanceof", "of", "await", "yield", "else", "do", "new",
+    ];
     let c: Vec<char> = text.chars().collect();
     let mut out = vec![Line { no: 1, code: String::new(), strings: Vec::new() }];
     let mut i = 0;
+    let mut can_start_regex = true;
     let starts = |i: usize, s: &str| s.chars().enumerate().all(|(k, ch)| c.get(i + k) == Some(&ch));
     while i < c.len() {
         if c[i] == '\n' {
@@ -201,7 +218,54 @@ fn web_lines(text: &str) -> Vec<Line> {
                 }
                 i += 1;
             }
-            i += end.len();
+            i = (i + end.len()).min(c.len());
+        } else if c[i] == '/' && can_start_regex {
+            let mut k = i + 1;
+            let mut in_class = false;
+            let mut s = String::new();
+            let mut closed = false;
+            while k < c.len() && c[k] != '\n' {
+                if c[k] == '\\' {
+                    s.push(c[k]);
+                    if let Some(&next) = c.get(k + 1) {
+                        if next == '\n' {
+                            break;
+                        }
+                        s.push(next);
+                        k += 2;
+                    } else {
+                        k += 1;
+                    }
+                    continue;
+                }
+                if c[k] == '[' {
+                    in_class = true;
+                } else if c[k] == ']' {
+                    in_class = false;
+                } else if c[k] == '/' && !in_class {
+                    closed = true;
+                    break;
+                }
+                s.push(c[k]);
+                k += 1;
+            }
+            if closed {
+                if let Some(last) = out.last_mut() {
+                    last.strings.push(s);
+                }
+                k += 1;
+                while k < c.len() && c[k].is_ascii_alphabetic() {
+                    k += 1;
+                }
+                i = k;
+                can_start_regex = false;
+            } else {
+                if let Some(last) = out.last_mut() {
+                    last.code.push(c[i]);
+                }
+                i += 1;
+                can_start_regex = true;
+            }
         } else if matches!(c[i], '"' | '\'' | '`') {
             let quote = c[i];
             let mut k = i + 1;
@@ -213,7 +277,9 @@ fn web_lines(text: &str) -> Vec<Line> {
                     if quote != '`' {
                         break;
                     }
-                    out.last_mut().unwrap().strings.push(std::mem::take(&mut s));
+                    if let Some(last) = out.last_mut() {
+                        last.strings.push(std::mem::take(&mut s));
+                    }
                     let no = out.len() + 1;
                     out.push(Line { no, code: String::new(), strings: Vec::new() });
                 } else {
@@ -221,10 +287,29 @@ fn web_lines(text: &str) -> Vec<Line> {
                 }
                 k += 1;
             }
-            out.last_mut().unwrap().strings.push(s);
-            i = k + 1;
+            if let Some(last) = out.last_mut() {
+                last.strings.push(s);
+            }
+            i = (k + 1).min(c.len());
+            can_start_regex = false;
+        } else if c[i].is_ascii_alphanumeric() || c[i] == '_' || c[i] == '$' {
+            let mut word = String::new();
+            while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_' || c[i] == '$') {
+                word.push(c[i]);
+                i += 1;
+            }
+            if let Some(last) = out.last_mut() {
+                last.code.push_str(&word);
+            }
+            can_start_regex = REGEX_KEYWORDS.contains(&word.as_str());
         } else {
-            out.last_mut().unwrap().code.push(c[i]);
+            let ch = c[i];
+            if let Some(last) = out.last_mut() {
+                last.code.push(ch);
+            }
+            if !ch.is_whitespace() {
+                can_start_regex = !matches!(ch, ')' | ']');
+            }
             i += 1;
         }
     }
@@ -243,18 +328,33 @@ fn keys_in(text: &str) -> Vec<String> {
     out
 }
 
-/// Every four-digit hex number in `code` ("0x02cf"), as a record id would be written.
+/// Every four-digit hex number in `code` ("0x02cf", "0X02cf", or with a Rust integer suffix), as a record id would be written.
 fn ids_in(code: &str) -> Vec<String> {
+    const SUFFIXES: &[&str] = &["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"];
     let b = code.as_bytes();
     let mut out = Vec::new();
-    for (at, _) in code.match_indices("0x") {
+    for at in 0..b.len().saturating_sub(2) {
+        if b[at] != b'0' || !matches!(b[at + 1], b'x' | b'X') {
+            continue;
+        }
         let before = at.checked_sub(1).map(|p| b[p]);
         if before.is_some_and(|p| p.is_ascii_alphanumeric() || p == b'_') {
             continue;
         }
         let digits = b[at + 2..].iter().take_while(|d| d.is_ascii_hexdigit()).count();
-        let after = b.get(at + 2 + digits).copied();
-        if digits == 4 && !after.is_some_and(|a| a.is_ascii_alphanumeric() || a == b'_') {
+        if digits != 4 {
+            continue;
+        }
+        let tail = &code[at + 2 + digits..];
+        let tail_no_us = tail.strip_prefix('_').unwrap_or(tail);
+        let after = SUFFIXES
+            .iter()
+            .find_map(|s| tail_no_us.strip_prefix(s))
+            .unwrap_or(tail)
+            .as_bytes()
+            .first()
+            .copied();
+        if !after.is_some_and(|a| a.is_ascii_alphanumeric() || a == b'_') {
             out.push(code[at..at + 6].to_string());
         }
     }
@@ -367,4 +467,10 @@ fn the_guard_reads_code_strings_and_comments_apart() {
     let keys: Vec<String> = web.iter().flat_map(|l| l.strings.iter().flat_map(|s| keys_in(s))).collect();
     assert_eq!(keys, vec!["global:0x0df4"]);
     assert!(web.iter().all(|l| camera_names_in(&l.code, &files).is_empty() && l.strings.iter().all(|s| camera_names_in(s, &files).is_empty())));
+
+    let regex_js = web_lines("const m = s.match(/filename=\"([^\"]+)\"/i);\nconst k = \"global:0x0df4\";");
+    let rkeys: Vec<String> = regex_js.iter().flat_map(|l| l.strings.iter().flat_map(|s| keys_in(s))).collect();
+    assert_eq!(rkeys, vec!["global:0x0df4"]);
+    assert_eq!(ids_in("a == 0X02cf || b == 0x02cfu16 || c == 0x02cf_u16"), vec!["0X02cf", "0x02cf", "0x02cf"]);
+    assert!(ids_in("a == 0x02cf00 || b == 0x02cf_foo").is_empty());
 }

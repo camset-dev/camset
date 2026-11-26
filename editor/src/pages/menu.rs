@@ -188,7 +188,7 @@ impl App {
     /// entry (`mymenu_edits`), not on a tab's.
     pub(crate) fn counts_in(&self, target: usize, menu: Option<&str>, tab: Option<&str>) -> usize {
         let Some(d) = &self.doc else { return 0 };
-        let edited = |s: &Setting| d.value(target, s.slot()) != d.original_value(target, s.slot());
+        let edited = |s: &Setting| Self::setting_changed_in(d, target, s);
         if let Some(m) = menu.filter(|m| self.menu_named(m).is_some()) {
             return self.settings_in_menu(target, m, tab).iter().filter(|s| tab.is_none() || !self.is_mymenu_place(s)).filter(|s| edited(s)).count();
         }
@@ -415,7 +415,7 @@ impl App {
     /// row's own setting of an edited sub-choice shown beside its option (`beside_in`), which is reached through it.
     fn shown_edited_in(&self, target: usize, menu: Option<&str>, s: &Setting) -> bool {
         let Some(d) = &self.doc else { return true };
-        let changed = |x: &Setting| d.value(target, x.slot()) != d.original_value(target, x.slot());
+        let changed = |x: &Setting| Self::setting_changed_in(d, target, x);
         changed(s) || (self.camera_layout() && self.beside_in(target, menu, s).iter().any(|(x, _)| changed(x)))
     }
 
@@ -547,7 +547,7 @@ impl App {
 
     /// Whether `s` differs from the opened file's original value in section `target`.
     pub(crate) fn changed_in(&self, target: usize, s: &Setting) -> bool {
-        self.doc.as_ref().is_some_and(|d| d.value(target, s.slot()) != d.original_value(target, s.slot()))
+        self.doc.as_ref().is_some_and(|d| Self::setting_changed_in(d, target, s))
     }
 
     /// Every family (`camera.families`) whose settings live in `rows`, in definition order: `(title, settings)`.

@@ -423,8 +423,8 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
         let depth = match l { Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } => depth, _ => 0 };
         if depth == 0 || blocks.is_empty() {
             blocks.push(vec![l]);
-        } else {
-            blocks.last_mut().unwrap().push(l);
+        } else if let Some(last) = blocks.last_mut() {
+            last.push(l);
         }
     }
     // a block's top label: a heading's path begins at the camera's top label, a row's is its first setting's row[0]

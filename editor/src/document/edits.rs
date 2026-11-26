@@ -1015,6 +1015,65 @@ impl App {
         err
     }
 
+    /// Expand in-step `CopyRule` copies for `batch`, skipping any place already present in `direct`.
+    #[allow(clippy::too_many_arguments)]
+    fn expand_copy_actions(
+        &self,
+        batch: Vec<Action>,
+        d: &Doc,
+        rules: &[CopyRule],
+        at: &std::collections::HashMap<Slot, Vec<usize>>,
+        direct: &std::collections::HashSet<(usize, Slot)>,
+        check_puts_back: bool,
+        odd_copies: &mut std::collections::HashSet<(usize, Slot)>,
+        why: &mut Option<String>,
+    ) -> Vec<Action> {
+        let mut grown = Vec::with_capacity(batch.len());
+        for a in batch {
+            let (si, slot) = match &a {
+                Action::Set(si, slot, _) | Action::Revert(si, slot) => (*si, *slot),
+                _ => {
+                    grown.push(a);
+                    continue;
+                }
+            };
+            let put_back = check_puts_back && matches!(a, Action::Set(_, _, v) if self.puts_back(si, slot, v, at) || d.value(si, slot) == Some(v));
+            let hit = rules.iter().filter(|r| r.main.kept_in(si)).find_map(|r| {
+                let tied: Vec<&CopyPlace> = r.in_step(&d.baseline, si).collect();
+                let on_main = r.main.slot == slot && matches!(a, Action::Revert(..));
+                let on_copy = !direct.contains(&(si, r.main.slot)) && tied.iter().any(|p| p.slot == slot);
+                (on_main || on_copy).then_some((r, tied))
+            });
+            let Some((r, tied)) = hit.filter(|_| !put_back) else {
+                grown.push(a);
+                continue;
+            };
+            // a setting that is view only takes no value through its copy either
+            let main = &self.schema.settings[r.setting];
+            if matches!(a, Action::Set(..)) && self.locked(main, si) {
+                *why = (*why).take().or_else(|| self.locked_why(main, si).map(|(w, _)| w));
+                continue;
+            }
+            for p in std::iter::once(&r.main).chain(tied) {
+                // a place this step changes by its own action keeps it
+                if p.slot != slot && direct.contains(&(si, p.slot)) {
+                    continue;
+                }
+                if p.value(&d.edited, si).is_none() {
+                    if p.slot != r.main.slot {
+                        odd_copies.insert((si, p.slot));
+                    }
+                    continue;
+                }
+                grown.push(match &a {
+                    Action::Set(_, _, v) => Action::Set(si, p.slot, *v),
+                    _ => Action::Revert(si, p.slot),
+                });
+            }
+        }
+        grown
+    }
+
     fn apply_one(&mut self, mut actions: Vec<Action>) -> Option<String> {
         self.limits_moved = Default::default();
         // rows a copy left alone (`copy_row`): said once, after what the copy itself said
@@ -1103,50 +1162,7 @@ impl App {
                     Action::Set(si, slot, _) | Action::Revert(si, slot) => Some((*si, *slot)),
                     _ => None,
                 }).collect();
-                let mut grown = Vec::with_capacity(actions.len());
-                for a in actions {
-                    let (si, slot) = match &a {
-                        Action::Set(si, slot, _) | Action::Revert(si, slot) => (*si, *slot),
-                        _ => {
-                            grown.push(a);
-                            continue;
-                        }
-                    };
-                    let put_back = matches!(a, Action::Set(_, _, v) if self.puts_back(si, slot, v, &at) || d.value(si, slot) == Some(v));
-                    let hit = rules.iter().filter(|r| r.main.kept_in(si)).find_map(|r| {
-                        let tied: Vec<&CopyPlace> = r.in_step(&d.baseline, si).collect();
-                        let on_main = r.main.slot == slot && matches!(a, Action::Revert(..));
-                        let on_copy = !direct.contains(&(si, r.main.slot)) && tied.iter().any(|p| p.slot == slot);
-                        (on_main || on_copy).then_some((r, tied))
-                    });
-                    let Some((r, tied)) = hit.filter(|_| !put_back) else {
-                        grown.push(a);
-                        continue;
-                    };
-                    // a setting that is view only takes no value through its copy either
-                    let main = &self.schema.settings[r.setting];
-                    if matches!(a, Action::Set(..)) && self.locked(main, si) {
-                        why = why.or_else(|| self.locked_why(main, si).map(|(w, _)| w));
-                        continue;
-                    }
-                    for p in std::iter::once(&r.main).chain(tied) {
-                        // a place this step changes by its own action keeps it
-                        if p.slot != slot && direct.contains(&(si, p.slot)) {
-                            continue;
-                        }
-                        if p.value(&d.edited, si).is_none() {
-                            if p.slot != r.main.slot {
-                                odd_copies.insert((si, p.slot));
-                            }
-                            continue;
-                        }
-                        grown.push(match &a {
-                            Action::Set(_, _, v) => Action::Set(si, p.slot, *v),
-                            _ => Action::Revert(si, p.slot),
-                        });
-                    }
-                }
-                actions = grown;
+                actions = self.expand_copy_actions(actions, d, &rules, &at, &direct, true, &mut odd_copies, &mut why);
             }
             if actions.is_empty() {
                 if !odd_copies.is_empty() {
@@ -1169,6 +1185,22 @@ impl App {
             for w in self.with_twins(&mut actions, &at) {
                 if !left.contains(&w) {
                     left.push(w);
+                }
+            }
+            if !mode_copies {
+                if let Some(d) = self.doc.as_ref() {
+                    let direct: std::collections::HashSet<(usize, Slot)> = actions.iter().filter_map(|a| match a {
+                        Action::Set(si, slot, _) | Action::Revert(si, slot) => Some((*si, *slot)),
+                        _ => None,
+                    }).collect();
+                    let moved_tail = actions.split_off(asked);
+                    let mut moved_why = None;
+                    let grown_tail = self.expand_copy_actions(moved_tail, d, &rules, &at, &direct, false, &mut odd_copies, &mut moved_why);
+                    actions.extend(grown_tail);
+                    if let Some(w) = moved_why {
+                        self.status = w.clone();
+                        return Some(w);
+                    }
                 }
             }
             let blocked = self.doc.as_ref().and_then(|d| actions[asked..].iter().find_map(|a| {
@@ -1236,7 +1268,7 @@ impl App {
                 }
             }
         }
-        let start = (!joins || !watched.is_empty()).then(|| doc.edited.clone());
+        let start = (!joins || !watched.is_empty() || actions.len() > 1).then(|| doc.edited.clone());
         for a in actions {
             // the settings with copies in the record this action changes, and their values before it (`Setting::copies`)
             let touched = match &a {
@@ -1253,7 +1285,12 @@ impl App {
                     if let Some(r) = doc.edited.sections.get_mut(si).and_then(|s| s.get_mut(id)) {
                         if let Err(e) = r.put(index, v) {
                             let details = details(tech_details, &e);
-                            self.status = format!("That value does not fit this setting. Pick one of the offered values instead.{details}");
+                            let why = format!("That value does not fit this setting. Pick one of the offered values instead.{details}");
+                            if let Some(prev) = start {
+                                doc.edited = prev;
+                            }
+                            self.status = why.clone();
+                            return Some(why);
                         } else {
                             Self::sync_mirror(&mirrors, &mut doc.edited, si, id, index);
                         }
@@ -1263,7 +1300,12 @@ impl App {
                     if let Some(r) = doc.edited.sections.get_mut(si).and_then(|s| s.get_mut(id)) {
                         if let Err(e) = r.set_text(&t) {
                             let details = details(tech_details, &e);
-                            self.status = format!("That text does not fit. Use only the characters and length the camera allows for this text.{details}");
+                            let why = format!("That text does not fit. Use only the characters and length the camera allows for this text.{details}");
+                            if let Some(prev) = start {
+                                doc.edited = prev;
+                            }
+                            self.status = why.clone();
+                            return Some(why);
                         }
                     }
                 }
@@ -2537,5 +2579,41 @@ mod linked_tests {
         app.apply(vec![Action::Set(0, speed.slot(), code(&speed, "Continuous Shooting Lo"))]);
         assert_eq!(value(&app, &drive), Some(cont));
         assert!(app.acceptance_issues().iter().any(|i| i.kind == IssueKind::Apart));
+    }
+
+    #[test]
+    fn apply_rolls_back_whole_batch_when_put_or_set_text_fails() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+        app.prefs.expert = true;
+        let s1 = app.schema.settings.iter()
+            .find(|s| s.area == "global" && s.scalar && s.size == 1 && s.text.is_none()
+                && s.copies.is_empty() && s.copy_of.is_none() && s.at_most.is_none() && s.at_least.is_none()
+                && !app.locked(s, 0) && app.shape_ok_in(s, 0) && s.offered(false).len() >= 2)
+            .cloned().unwrap();
+        let s2 = app.schema.settings.iter()
+            .find(|s| s.area == "global" && s.scalar && s.size == 1 && s.text.is_none()
+                && s.id != s1.id && !s.twin_of(&s1)
+                && s.copies.is_empty() && s.copy_of.is_none() && s.at_most.is_none() && s.at_least.is_none()
+                && !app.locked(s, 0) && app.shape_ok_in(s, 0))
+            .cloned().unwrap();
+        let st = app.schema.settings.iter()
+            .find(|s| s.text.is_some() && !app.locked(s, 0) && app.shape_ok_in(s, 0) && s.copies.is_empty() && s.copy_of.is_none())
+            .cloned().unwrap();
+
+        let v1_orig = value(&app, &s1).unwrap();
+        let v1_new = s1.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v1_orig).unwrap();
+
+        // Failing Action::Set (`r.put`) rolls back earlier valid Action::Set in the batch
+        let err = app.apply(vec![Action::Set(0, s1.slot(), v1_new), Action::Set(0, s2.slot(), 999_999)]);
+        assert!(err.is_some(), "expected r.put error");
+        assert_eq!(value(&app, &s1), Some(v1_orig));
+        assert!(app.undo.is_empty());
+
+        // Failing Action::SetText (`r.set_text`) rolls back earlier valid Action::Set in the batch
+        let err_txt = app.apply(vec![Action::Set(0, s1.slot(), v1_new), Action::SetText(0, st.id, "\x01".repeat(200))]);
+        assert!(err_txt.is_some(), "expected r.set_text error");
+        assert_eq!(value(&app, &s1), Some(v1_orig));
+        assert!(app.undo.is_empty());
     }
 }

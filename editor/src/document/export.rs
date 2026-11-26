@@ -175,7 +175,7 @@ impl App {
             let q = q.to_lowercase();
             let mut list: Vec<&Setting> = self.settings_in(target, None)
                 .filter(|s| q.is_empty() || Self::matches_query(s, &q))
-                .filter(|s| !only_changed || doc.value(target, s.slot()) != doc.original_value(target, s.slot()))
+                .filter(|s| !only_changed || Self::setting_changed_in(doc, target, s))
                 .collect();
             list.sort_by_key(|s| (tab_idx(&s.tab), s.order));
             // the rows written so far, by name

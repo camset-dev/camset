@@ -440,14 +440,20 @@
     },
     "size": {
      "type": "integer",
+     "minimum": 0,
+     "maximum": 65535,
      "description": "The record's element size in bytes in the layout the definition was made on (0: not known)."
     },
     "count": {
      "type": "integer",
+     "minimum": 0,
+     "maximum": 65535,
      "description": "The record's element count in that layout (0: not known)."
     },
     "index": {
      "type": "integer",
+     "minimum": 0,
+     "maximum": 65535,
      "description": "Which element of an array record the setting is (0 to 10 for PP1 to PP11); or, with 0x8000 added, a little-endian signed 16-bit field at that byte offset of the record (index 33056 is the field at byte 288, the key's @288), the project's own encoding."
     },
     "menu_code": {
@@ -725,6 +731,11 @@
     "text": {
      "type": "object",
      "additionalProperties": false,
+     "required": [
+      "min_len",
+      "max_len",
+      "charset"
+     ],
      "properties": {
       "min_len": {
        "type": "integer"
@@ -750,7 +761,9 @@
      ],
      "properties": {
       "record": {
-       "type": "integer"
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
       },
       "name": {
        "type": "string"
@@ -788,7 +801,9 @@
      ],
      "properties": {
       "record": {
-       "type": "integer"
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
       },
       "name": {
        "type": "string"

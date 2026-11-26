@@ -487,25 +487,19 @@ impl App {
 
     pub(crate) fn three_way(&self, cols: (Col, Col, Col), s: &Setting) -> Three {
         let (base, a, b) = cols;
-        if let Some((n, d, _)) = self.combined_fraction(s) {
-            let val = |c: Col| (self.col_value(c, &n), self.col_value(c, &d));
-            let (vb, va, vbb) = (val(base), val(a), val(b));
-            return match (va == vb, vbb == vb, va == vbb) {
-                (true, true, _) => Three::Same,
-                (false, true, _) => Three::AOnly,
-                (true, false, _) => Three::BOnly,
-                (false, false, true) => Three::Both,
-                (false, false, false) => Three::Conflict,
-            };
-        }
-        let (vb, va, vbb) = (self.col_value(base, s), self.col_value(a, s), self.col_value(b, s));
-        match (va == vb, vbb == vb, va == vbb) {
+        let classify = |same_a: bool, same_b: bool, same_ab: bool| match (same_a, same_b, same_ab) {
             (true, true, _) => Three::Same,
             (false, true, _) => Three::AOnly,
             (true, false, _) => Three::BOnly,
             (false, false, true) => Three::Both,
             (false, false, false) => Three::Conflict,
+        };
+        if let Some((n, d, _)) = self.combined_fraction(s) {
+            let val = |c: Col| (self.col_value(c, &n), self.col_value(c, &d));
+            let (vb, va, vbb) = (val(base), val(a), val(b));
+            return classify(va == vb, vbb == vb, va == vbb);
         }
+        classify(self.col_eq(a, base, s), self.col_eq(b, base, s), self.col_eq(a, b, s))
     }
 
     /// The columns Compare starts with for the open file, as the definition and the preferences say.
@@ -556,9 +550,39 @@ impl App {
         let place = self.compare_why(s).is_some();
         let half = self.fraction_of(s).is_some_and(|(n, d, _)| [n, d].iter().any(|p| self.col_value(left, p).is_none() || self.col_value(right, p).is_none()));
         let takes = |c: Col| c.editable() && self.editable_src(c.src) && !self.locked(s, c.section) && !place && !half;
-        match (self.col_value(left, s), self.col_value(right, s)) {
-            (Some(l), Some(r)) if l != r => (takes(left), takes(right)),
-            _ => (false, false),
+        let has_both = if s.text.is_some() {
+            self.col_text(left, s).is_some() && self.col_text(right, s).is_some()
+        } else {
+            self.col_value(left, s).is_some() && self.col_value(right, s).is_some()
+        };
+        if has_both && !self.col_eq(left, right, s) {
+            (takes(left), takes(right))
+        } else {
+            (false, false)
+        }
+    }
+
+    /// Text of a text setting (e.g. the file-name prefix) in a column.
+    pub(crate) fn col_text(&self, c: Col, s: &Setting) -> Option<String> {
+        self.set_for(c.src)?.sections.get(c.section)?.get(s.id)?.text()
+    }
+
+    /// Whether `s` differs from the opened file's original value in `section` (handling both scalar and multi-byte text records).
+    pub(crate) fn setting_changed_in(doc: &Doc, section: usize, s: &Setting) -> bool {
+        if s.text.is_some() {
+            doc.edited.sections.get(section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text())
+                != doc.original.sections.get(section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text())
+        } else {
+            doc.value(section, s.slot()) != doc.original_value(section, s.slot())
+        }
+    }
+
+    /// Whether columns `a` and `b` hold the same value for `s` (handling both scalar and multi-byte text records).
+    pub(crate) fn col_eq(&self, a: Col, b: Col, s: &Setting) -> bool {
+        if s.text.is_some() {
+            self.col_text(a, s) == self.col_text(b, s)
+        } else {
+            self.col_value(a, s) == self.col_value(b, s)
         }
     }
 
@@ -569,11 +593,6 @@ impl App {
             return None;
         }
         self.set_for(c.src)?.sections.get(c.section)?.get(s.id)?.get(s.index)
-    }
-
-    /// Text of a text setting (e.g. the file-name prefix) in a column.
-    pub(crate) fn col_text(&self, c: Col, s: &Setting) -> Option<String> {
-        self.set_for(c.src)?.sections.get(c.section)?.get(s.id)?.text()
     }
 
     /// What an edited value of file A or file B was when that file was opened, in words (a text as it was), for the cell's hover.
@@ -837,30 +856,71 @@ impl App {
                 &with_other
             }
         };
-        let pairs: Vec<(&Setting, i64, i64)> = linked.iter().filter_map(|l| Some((l, self.col_value(from, l)?, self.col_value(to, l)?))).collect();
         let covered = |places: &mut dyn Iterator<Item = Slot>| self.rows_set.borrow_mut().extend(places.map(|slot| (to.section, slot)));
+        let check_guards = |checks: &[&Setting], from_src: Option<&CamSet>| -> bool {
+            let mut left = self.copy_skipped.get();
+            if linked.iter().any(|l| self.place_why(l).is_some()) {
+                left.places += 1;
+                self.copy_skipped.set(left);
+                return false;
+            }
+            if linked.iter().any(|l| self.expert_why(l).is_some()) {
+                left.expert += 1;
+                self.copy_skipped.set(left);
+                return false;
+            }
+            let shaped = checks.iter().all(|l| from_src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_for_src(l, to.section, to.src));
+            if !shaped {
+                left.shape += 1;
+                self.copy_skipped.set(left);
+                return false;
+            }
+            true
+        };
+        if linked.iter().any(|l| l.text.is_some()) {
+            let tpairs: Vec<(&Setting, String, String)> = linked.iter()
+                .filter(|l| l.text.is_some() && kept_in(l, from.section) && kept_in(l, to.section))
+                .filter_map(|l| Some((l, self.col_text(from, l)?, self.col_text(to, l)?)))
+                .collect();
+            if tpairs.is_empty() {
+                return Vec::new();
+            }
+            if tpairs.iter().all(|(_, fv, tv)| fv == tv) {
+                covered(&mut tpairs.iter().map(|(l, _, _)| l.slot()));
+                return Vec::new();
+            }
+            let checks: Vec<&Setting> = tpairs.iter().map(|(l, _, _)| *l).collect();
+            let src = self.set_for(from.src);
+            if !check_guards(&checks, src) {
+                return Vec::new();
+            }
+            let mut locked = false;
+            let mut out = Vec::new();
+            covered(&mut tpairs.iter().filter(|(_, fv, tv)| fv == tv).map(|(l, _, _)| l.slot()));
+            for (l, fv, _) in tpairs.into_iter().filter(|(_, fv, tv)| fv != tv) {
+                if self.locked(l, to.section) {
+                    locked = true;
+                } else {
+                    out.push(wrap(Action::SetText(to.section, l.id, fv)));
+                    covered(&mut std::iter::once(l.slot()));
+                }
+            }
+            let mut left = self.copy_skipped.get();
+            left.locked += usize::from(locked);
+            self.copy_skipped.set(left);
+            return out;
+        }
+        let pairs: Vec<(&Setting, i64, i64)> = linked.iter().filter_map(|l| Some((l, self.col_value(from, l)?, self.col_value(to, l)?))).collect();
         if pairs.iter().all(|(_, v, cur)| v == cur) {
             covered(&mut pairs.iter().map(|(l, _, _)| l.slot()));
             return Vec::new();
         }
-        let mut left = self.copy_skipped.get();
-        if linked.iter().any(|l| self.place_why(l).is_some()) {
-            left.places += 1;
-            self.copy_skipped.set(left);
-            return Vec::new();
-        }
-        if linked.iter().any(|l| self.expert_why(l).is_some()) {
-            left.expert += 1;
-            self.copy_skipped.set(left);
-            return Vec::new();
-        }
+        let checks: Vec<&Setting> = pairs.iter().map(|(l, _, _)| *l).collect();
         let src = self.set_for(from.src);
-        let shaped = pairs.iter().all(|(l, _, _)| src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_for_src(l, to.section, to.src));
-        if !shaped {
-            left.shape += 1;
-            self.copy_skipped.set(left);
+        if !check_guards(&checks, src) {
             return Vec::new();
         }
+        let mut left = self.copy_skipped.get();
         let sys = self.system_in_src(to.src, to.section);
         let (mut locked, mut other) = (false, false);
         let mut out = Vec::new();
@@ -1123,8 +1183,7 @@ impl App {
             let b = (self.col_value(cols[at], &n), self.col_value(cols[at], &d));
             return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && (self.col_value(*c, &n), self.col_value(*c, &d)) != b);
         }
-        let b = self.col_value(cols[at], s);
-        cols[at + 1..].iter().any(|c| kept_in(s, c.section) && self.col_value(*c, s) != b)
+        cols[at + 1..].iter().any(|c| kept_in(s, c.section) && !self.col_eq(*c, cols[at], s))
     }
 
     /// Compare's entries of the Menu in the camera's menu `menu`, for the search `q`, the window's and the page's
@@ -1279,11 +1338,11 @@ impl App {
                 .collect();
             (edited, col_differs)
         } else {
-            let edited: Vec<bool> = cols.iter().zip(&vals).zip(&stored)
-                .map(|((c, v), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| d.original_value(c.section, s.slot()) != *v))
+            let edited: Vec<bool> = cols.iter().zip(&stored)
+                .map(|(c, st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| Self::setting_changed_in(d, c.section, s)))
                 .collect();
             let col_differs: Vec<bool> = (0..cols.len())
-                .map(|i| base.is_some_and(|b| b != i && stored[i] && vals[i] != vals[b]))
+                .map(|i| base.is_some_and(|b| b != i && stored[i] && !self.col_eq(cols[i], cols[b], s)))
                 .collect();
             (edited, col_differs)
         };
@@ -1604,13 +1663,7 @@ impl App {
                     }
                 }
                 let doc = self.doc_for(src);
-                let ed = file_editable && doc.is_some_and(|d0| {
-                    if rec.text.is_some() {
-                        d0.original.sections.get(sec).and_then(|s0| s0.get(rec.id)).and_then(|r| r.text()).unwrap_or_default() != txt
-                    } else {
-                        d0.original_value(sec, rec.slot()) != val
-                    }
-                });
+                let ed = file_editable && doc.is_some_and(|d0| Self::setting_changed_in(d0, sec, &rec));
                 let was_str = if ed { self.col_was(col, &rec) } else { String::new() };
                 (txt, ed, was_str, None, None)
             };
@@ -3360,6 +3413,59 @@ pub(crate) mod memory_settings_tests {
             app.undo();
             assert_eq!(app.col_value(Col::a(sec_j), &rb_m), Some(vb_diff));
         }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_and_change_detection_handle_multi_byte_text_settings() {
+        let (mut app, dir, user) = sample_app("text_cmp", None);
+        let text_s = app.schema.settings.iter()
+            .find(|s| s.text.is_some() && !app.locked(s, 0) && app.shape_ok_in(s, 0))
+            .cloned()
+            .expect("text setting in sample definition");
+        let t0 = app.col_text(Col::a(0), &text_s).unwrap();
+        let rule = text_s.text.as_ref().unwrap();
+        assert!(rule.max_len >= 2);
+        let c0 = t0.chars().next().filter(|c| rule.charset.contains(*c)).unwrap_or('A');
+        let alt = if t0.chars().nth(1) == Some('Z') { 'Y' } else { 'Z' };
+        let t1 = format!("{c0}{alt}");
+        assert_ne!(t0, t1);
+
+        let base_snap = app.doc.as_ref().unwrap().edited.clone();
+        app.base = Some((dir.join("BASE.DAT"), base_snap.clone()));
+        app.compare = Some(Doc::for_compare(dir.join("B.DAT"), base_snap));
+
+        assert!(!App::setting_changed_in(app.doc.as_ref().unwrap(), 0, &text_s));
+        assert!(app.apply(vec![Action::SetText(0, text_s.id, t1.clone())]).is_none());
+
+        assert!(App::setting_changed_in(app.doc.as_ref().unwrap(), 0, &text_s));
+        assert_eq!(app.col_text(Col::a(0), &text_s), Some(t1.clone()));
+        assert_eq!(app.col_text(Col::b(0), &text_s), Some(t0.clone()));
+        assert!(app.row_differs(&[Col::a(0), Col::b(0)], &text_s));
+
+        let three = app.three_way((Col::base(0), Col::a(0), Col::b(0)), &text_s);
+        assert_eq!(three, Three::AOnly);
+        assert_eq!(app.arrows_between(Col::a(0), Col::b(0), &text_s), (true, true));
+
+        let info = app.row_info(&[Col::a(0), Col::b(0)], Some((Col::base(0), Col::a(0), Col::b(0))), &text_s);
+        assert!(info.differs);
+        assert!(info.edited[0]);
+        assert!(!info.edited[1]);
+        assert!(info.col_differs[1]);
+
+        assert!(app.counts_in(0, None, Some(text_s.tab.as_str())) >= 1);
+        let (csv, n) = app.csv_text(None, 0, "", &BarKey::All, true);
+        assert!(n >= 1 && csv.contains(&text_s.name) && csv.contains(&t1));
+
+        let copy_acts = app.copy_row(std::slice::from_ref(&text_s), Col::a(0), Col::b(0));
+        assert!(matches!(
+            copy_acts.as_slice(),
+            [Action::For(Src::B, inner)] if matches!(inner.as_ref(), Action::SetText(0, id, t) if *id == text_s.id && t == &t1)
+        ));
+        assert!(app.apply(copy_acts).is_none());
+        assert_eq!(app.col_text(Col::b(0), &text_s), Some(t1));
+        assert!(!app.row_differs(&[Col::a(0), Col::b(0)], &text_s));
 
         done(&dir, &user);
     }

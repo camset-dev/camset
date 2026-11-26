@@ -868,7 +868,7 @@ impl App {
                                         ti != ci
                                             && editable
                                             && ev.cells[ti].present
-                                            && ev.cells[ti].record.key != cell.record.key
+                                            && (ev.cells[ti].record.key != cell.record.key || ev.cells[ti].section != cell.section)
                                             && !self.locked(&ev.cells[ti].record, ev.cells[ti].section)
                                             && self.compare_why(&ev.cells[ti].record).is_none()
                                     })
@@ -1919,7 +1919,7 @@ pub(crate) mod screen_reader_tests {
     /// Compare changes a value of file A in place: its picker (a click on the cell, or "Change…") lists the values the
     /// detail panel offers, and the one chosen goes through the same actions as Edit's: every linked record of the row
     /// set, marked as an edit, undone and redone, and put back with the picker's Revert. The row stays shown, and
-    /// where it was, once it no longer differs. File B (and the base) never take a value.
+    /// where it was, once it no longer differs. The base never takes a value.
     #[test]
     fn compare_changes_a_value_of_file_a_in_place() {
         use egui::accesskit::{Action as Ak, ActionRequest};
@@ -1990,12 +1990,22 @@ pub(crate) mod screen_reader_tests {
         app.cmp_kept = None;
         let _ = run(&mut app, vec![]);
         assert!(app.mm_rows.is_empty(), "it was kept for that");
-        // a column of file B never draws the picker: its cell does not take values
+        // a column of file B draws the picker and changes file B in place; a view-only file B never does
         app.cols = vec![Col::b(0), Col::a(1)];
         app.matrix_only_diff = false;
+        let id_b = App::picker_id(&s, Col::b(0));
         let _ = run(&mut app, vec![]);
-        ctx.memory_mut(|m| m.open_popup(id));
+        ctx.memory_mut(|m| m.open_popup(id_b));
         let said = run(&mut app, vec![]);
-        assert!(!said.iter().any(|(_, _, l)| *l == label), "{said:?}");
+        assert!(said.iter().any(|(_, _, l)| *l == label), "file B picker offers {label}: {said:?}");
+        let _ = run(&mut app, click(&said, &label));
+        let _ = run(&mut app, vec![]);
+        assert_eq!(app.col_value(Col::b(0), &s), Some(other), "file B updated");
+        app.doc_for_mut(Src::B).unwrap().signature = "deadbeef".into();
+        assert!(!app.cell_editable(Col::b(0), &linked));
+        let _ = run(&mut app, vec![]);
+        ctx.memory_mut(|m| m.open_popup(id_b));
+        let said = run(&mut app, vec![]);
+        assert!(!said.iter().any(|(_, _, l)| *l == label), "view-only file B draws no picker: {said:?}");
     }
 }

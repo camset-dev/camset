@@ -721,9 +721,10 @@ fn write_reply(s: &mut TcpStream, r: &WebReply) -> std::io::Result<()> {
     s.shutdown(std::net::Shutdown::Write)
 }
 
-/// Only letters, digits, dots, dashes and underscores, for a file name.
+/// Only letters, digits, dots, dashes and underscores, for a file name; dot-only names become empty.
 pub(crate) fn safe_name(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(64).collect()
+    let out: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(64).collect();
+    if out.is_empty() || out.chars().all(|c| c == '.') { String::new() } else { out }
 }
 
 /// A file's name without its folders, for a reply: the page is told no path on the editor's computer. A text that
@@ -796,6 +797,9 @@ mod tests {
         assert_eq!(percent_decode("CAM%20SET%2B1.DAT"), "CAM SET+1.DAT");
         assert_eq!(percent_decode("50%"), "50%");
         assert_eq!(safe_name("../../etc/pass wd.DAT"), ".._.._etc_pass_wd.DAT");
+        assert_eq!(safe_name("."), "");
+        assert_eq!(safe_name(".."), "");
+        assert_eq!(safe_name("..."), "");
     }
 
     fn get(path: &str) -> WebReply {

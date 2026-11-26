@@ -540,7 +540,7 @@ impl App {
                                 "Greyed out on the camera while {} = {}.",
                                 r.name, Self::describe_record(&self.schema, rec, bv)
                             )).small().color(tone::note(ui.visuals())));
-                            if editable && ui.small_button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
+                            if editable && !r.unlock_label.is_empty() && ui.small_button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
                                 actions.push(Action::Set(sec, (rec, None), r.unlock));
                             }
                         }
@@ -931,7 +931,7 @@ impl App {
                     "Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
                     r.name, Self::describe_record(&self.schema, rec, bv), r.name
                 ));
-                if editable && ui.button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
+                if editable && !r.unlock_label.is_empty() && ui.button(format!("Activate (set {} to {})", r.name, r.unlock_label)).clicked() {
                     actions.push(Action::Set(sec, (rec, None), r.unlock));
                 }
             });
@@ -1551,7 +1551,7 @@ impl App {
             let here = r.family.is_empty() || r.family.iter().any(|m| view.contains(m));
             out.push(GreyLine {
                 text: format!("Greyed out on the camera while {what}{device}{only}."),
-                activate: here.then(|| (sec, rec, r.rule.unlock, r.rule.name.clone(), r.rule.unlock_label.clone())),
+                activate: (here && !r.rule.unlock_label.is_empty()).then(|| (sec, rec, r.rule.unlock, r.rule.name.clone(), r.rule.unlock_label.clone())),
                 muted: (!here).then(|| format!("Nothing to activate in this menu: the camera greys it in {} only.", modes_words(&r.family))),
                 cable: r.hdmi_device.then(|| "Unplugging the HDMI device is yours to do: Activate changes the setting only.".to_string()),
             });
@@ -1565,7 +1565,7 @@ impl App {
     /// is greyed that a setting lifts.
     pub(crate) fn activate_rule(&self, s: &Setting, target: usize, menu: Option<&str>) -> Option<(usize, u16, i64, String, String)> {
         if let Some((r, sec, rec, _)) = self.inactive_when_holds(s, target) {
-            return Some((sec, rec, r.unlock, r.name.clone(), r.unlock_label.clone()));
+            return (!r.unlock_label.is_empty()).then(|| (sec, rec, r.unlock, r.name.clone(), r.unlock_label.clone()));
         }
         self.grey_lines(s, target, menu).into_iter().find_map(|l| l.activate)
     }

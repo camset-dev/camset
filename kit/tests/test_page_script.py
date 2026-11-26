@@ -3324,4 +3324,142 @@ replies.copy_rows = () => ({ ok: true, n: 2, left: 0, message: "" });
     assert got["memPlainLabel"]
 
 
+@needs_node
+def test_wave2a_foldall_nodelist_structural_hold_matrix_and_live_section_copy(tmp_path):
+    """foldAll(true) works when querySelectorAll returns a NodeList without .find(), groupRows renders clean_mode
+    + memories_banner + structural hold matrix without hardcoded Reg. Custom Shoot Set names, and cmpLiveCellMenu
+    offers cross-section copy targets even when two mode cells share the same key."""
+    got = run(tmp_path, MENUS + """
+(async () => {
+state.file = { name: "CAMSET01.DAT", editable: true };
+state.memories = "Memories 1, 2, 3";
+state.prefs = {};
+view.mode = "compare";
+view.page = "compare";
+view.only = false;
+cmp.cols = [["a", 0], ["a", 1]];
+
+const filesPayload = {
+  cols: [{ src: "a", section: 0, name: "Live", editable: true }, { src: "a", section: 1, name: "Memory 1", editable: true }],
+  files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
+  sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
+  dial: [[1, "Memory 1"]],
+  editable: true, editable_a: true, editable_b: false,
+  whole_sets: [],
+  entries: [{ key: "all", name: "All settings", count: 1, differ: 1 }],
+  entry: "all",
+  menus: [],
+  total: 1, shown: 1, diffs: 1, counts: [0, 1],
+  rows: [{
+    tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting", differs: true, mark: "differs",
+    arrows: [[true, true]], cells: [{ text: "AUTO", stored: true, differs: false, editable: true }, { text: "400", stored: true, differs: true, editable: true }],
+  }],
+};
+replies.compare = () => filesPayload;
+await drawContent(contentKey());
+
+// 1. Replace content.querySelectorAll with a browser-like NodeList lacking .find()
+const contentEl = $("content");
+const origQsa = contentEl.querySelectorAll.bind(contentEl);
+contentEl.querySelectorAll = (sel) => {
+  const arr = origQsa(sel);
+  const nl = { length: arr.length, item: (i) => arr[i], [Symbol.iterator]: () => arr.values() };
+  arr.forEach((v, i) => { nl[i] = v; });
+  return nl;
+};
+origQsa('tr[data-key="k:iso"] button.cmp-arrow')[0].focus();
+const foldOk = foldAll(true);
+const activeFoldKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fold : null;
+
+// Restore array-backed querySelectorAll so subsequent harness calls behave normally
+contentEl.querySelectorAll = origQsa;
+
+// 2. groupRows with clean_mode, memories_banner, and a structural hold matrix not named Reg. Custom Shoot Set
+const mkReg = (key, name, val = 1) => row(key, name, {
+  kind: "choice", editable: true, value: val, label: val === 1 ? "Registered" : "Not Registered",
+  options: [[1, "Registered"], [0, "Not Registered"]],
+});
+const holdGrp = {
+  name: "Custom Holds", color: "#58a6ff", tab: "Shooting", clean_mode: true,
+  memories_banner: { text: "Memory slots store copies.", button: "Open Slots", hover: "Open memory slots" },
+  rows: [
+    mkReg("k:h1_iso_reg", "ISO: registered", 1),
+    row("k:h1_iso_val", "ISO", { kind: "choice", editable: true, value: 100, options: [[100, "100"], [200, "200"]] }),
+    mkReg("k:h1_ss_reg", "Shutter Speed: registered", 0),
+    row("k:h1_ss_val", "Shutter Speed", { kind: "choice", editable: true, value: 1, options: [[1, "1/125"], [2, "1/250"]] }),
+    mkReg("k:h2_iso_reg", "ISO: registered", 0),
+    row("k:h2_iso_val", "ISO", { kind: "choice", editable: true, value: 200, options: [[100, "100"], [200, "200"]] }),
+    mkReg("k:h2_ss_reg", "Shutter Speed: registered", 1),
+    row("k:h2_ss_val", "Shutter Speed", { kind: "choice", editable: true, value: 2, options: [[1, "1/125"], [2, "1/250"]] }),
+  ],
+  layout: [
+    { head: "Custom Recall Holds", depth: 0, path: ["Custom Recall Holds"] },
+    { head: "Custom Hold 1", depth: 1, path: ["Custom Recall Holds", "Custom Hold 1"] },
+    { key: "k:h1_iso_reg", depth: 2 }, { key: "k:h1_iso_val", depth: 2 },
+    { key: "k:h1_ss_reg", depth: 2 }, { key: "k:h1_ss_val", depth: 2 },
+    { head: "Custom Hold 2", depth: 1, path: ["Custom Recall Holds", "Custom Hold 2"] },
+    { key: "k:h2_iso_reg", depth: 2 }, { key: "k:h2_iso_val", depth: 2 },
+    { key: "k:h2_ss_reg", depth: 2 }, { key: "k:h2_ss_val", depth: 2 },
+  ],
+};
+const drawnGood = drawGroups([holdGrp], "tab:Shooting", true)[0];
+const bannerSpan = drawnGood.querySelector(".shooting-links span");
+const bannerBtn = drawnGood.querySelector(".shooting-links button");
+const matrixHeads = drawnGood.querySelectorAll(".hold-matrix thead th").map((th) => th.textContent);
+
+// Invalid regPair disables the hold matrix rather than guessing [0, 1]
+const badHoldGrp = {
+  ...holdGrp,
+  name: "Bad Holds",
+  rows: [
+    row("k:h1_iso_reg", "ISO: registered", { kind: "choice", editable: true, value: 1, options: [[1, "Yes"]] }),
+    ...holdGrp.rows.slice(1),
+  ],
+};
+const drawnBad = drawGroups([badHoldGrp], "tab:Shooting", true)[0];
+const hasBadMatrix = !!drawnBad.querySelector(".hold-matrix");
+
+// 3. cmpLiveCellMenu cross-section copy targets even when two mode cells share the same key
+const liveCrossPayload = {
+  src: "a", slot: 0, editable: true,
+  cols: [
+    { mode: "Still", name: "Still · M1", section: 1 },
+    { mode: "Movie", name: "Movie · M1", section: 12 },
+    { mode: "S&Q", name: "S&Q · M1", section: 1 },
+  ],
+  rows: [{
+    key: "k:same", name: "ISO",
+    cells: [
+      { present: true, section: 1, key: "k:same", editable: true },
+      { present: true, section: 12, key: "k:same", editable: true },
+      { present: true, section: 1, key: "k:same", editable: true },
+    ],
+  }],
+};
+const menuLabels = cmpLiveCellMenu(liveCrossPayload, liveCrossPayload.rows[0], 0)
+  .filter((x) => Array.isArray(x))
+  .map((x) => x[0]);
+
+console.log(JSON.stringify({
+  foldOk,
+  activeFoldKey,
+  bannerText: bannerSpan ? bannerSpan.textContent : null,
+  bannerBtn: bannerBtn ? bannerBtn.textContent : null,
+  matrixHeads,
+  hasBadMatrix,
+  menuLabels,
+}));
+})();
+""")
+    assert got["foldOk"] is True
+    assert got["activeFoldKey"] == "t\u0000Shooting"
+    assert got["bannerText"] == "Memory slots store copies."
+    assert got["bannerBtn"] == "Open Slots"
+    assert got["matrixHeads"] == ["Setting", "Hold 1", "Hold 2"]
+    assert got["hasBadMatrix"] is False
+    assert any("Movie · M1" in lbl for lbl in got["menuLabels"])
+    assert not any("S&Q · M1" in lbl for lbl in got["menuLabels"])
+
+
+
 

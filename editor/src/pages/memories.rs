@@ -254,7 +254,12 @@ impl App {
             for (mode, secs, is_dial) in &banks {
                 let on = (*is_dial && matches!(self.mem_bank, MemBank::Dial))
                     || matches!(&self.mem_bank, MemBank::Mode(n) if n == mode);
-                let lbl = if secs.len() > 1 { format!("{mode} (M1–M{})", secs.len()) } else { mode.clone() };
+                let lbl = match (secs.first(), secs.last()) {
+                    (Some(&first), Some(&last)) if secs.len() > 1 => {
+                        format!("{mode} ({}–{})", self.schema.camera.short_name(first), self.schema.camera.short_name(last))
+                    }
+                    _ => mode.clone(),
+                };
                 if ui.selectable_label(on, lbl).on_hover_text(format!("Show {mode} memory slots beside Live settings")).clicked() && !on {
                     next_bank = Some(if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) });
                 }

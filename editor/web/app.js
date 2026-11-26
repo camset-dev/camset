@@ -1751,10 +1751,10 @@ function groupRows(g, where) {
   if (!g.layout) return famStrip ? [famStrip, ...g.rows.map(drawRow)] : g.rows.map(drawRow);
   const byKey = new Map(g.rows.map((r) => [r.key, r]));
   const lines = g.layout.filter((l) => !("key" in l) && !("screen" in l) || byKey.has(l.key || l.screen));
-  const cleanShootingMode = where === "tab:Shooting" && g.name === "Shooting Mode" && !expOpt(state.prefs, "expert_hidden_settings");
+  const cleanMode = !!g.clean_mode && !expOpt(state.prefs, "expert_hidden_settings");
   const hiddenInternal = (key) => {
     const r = byKey.get(key);
-    return !!(cleanShootingMode && r && r.internal && !r.changed);
+    return !!(cleanMode && r && r.internal && !r.changed);
   };
   const holds = (i) => {
     const l = lines[i];
@@ -1770,7 +1770,22 @@ function groupRows(g, where) {
     const opts = regRow.options || [];
     const find = (re) => opts.find(([, label]) => re.test(String(label || "").trim().toLowerCase()));
     const r = find(/^(registered|on)$/), u = find(/^(not registered|off)$/);
-    return [r ? r[0] : 0, u ? u[0] : 1];
+    return (r && u) ? [r[0], u[0]] : null;
+  };
+  const shortHoldTitles = (holdList) => {
+    const split = holdList.map((h) => String(h).trim().split(/\s+/));
+    const minWords = Math.min(...split.map((w) => w.length));
+    let prefix = 0;
+    while (prefix + 1 < minWords) {
+      const word = split[0][prefix].toLowerCase();
+      if (split.every((w) => w[prefix].toLowerCase() === word)) prefix += 1;
+      else break;
+    }
+    if (prefix >= 2 && split.every((w) => w.length - prefix === 1 && /^\d+$/.test(w[prefix]))) prefix -= 1;
+    return split.map((w) => {
+      const rest = w.slice(prefix).join(" ");
+      return rest ? rest.replace(/^[a-z]/, (c) => c.toUpperCase()) : "";
+    });
   };
   const drawHoldMatrix = (startIdx) => {
     const headDepth = lines[startIdx].depth;
@@ -1797,17 +1812,15 @@ function groupRows(g, where) {
       }
       idx += 1;
     }
-    const holdOrder = [], holdTitles = new Map(), byHoldParam = new Map(), paramNames = [];
+    const holdOrder = [], byHoldParam = new Map(), paramNames = [];
     let curHold = "";
     for (const m of lines.slice(startIdx + 1, endIdx)) {
       if ("head" in m && m.depth === headDepth + 1) curHold = m.head;
       else if ("key" in m && curHold) {
         const r = byKey.get(m.key);
         if (!r || !r.name.endsWith(": registered")) continue;
-        if (!holdTitles.has(curHold)) {
-          holdOrder.push(curHold);
-          holdTitles.set(curHold, curHold.replace(/^Recall Custom\s+/i, "").replace(/^hold\s+/i, "Hold "));
-        }
+        if (!regPair(r)) return null;
+        if (!holdOrder.includes(curHold)) holdOrder.push(curHold);
         const param = r.name.slice(0, -": registered".length);
         if (!paramNames.includes(param)) paramNames.push(param);
         byHoldParam.set(`${curHold}\u0000${param}`, { reg: r, val: null });
@@ -1825,15 +1838,18 @@ function groupRows(g, where) {
       }
     }
     if (holdOrder.length < 2 || paramNames.length < 2) return null;
+    const shortTitles = shortHoldTitles(holdOrder);
     const tbl = el("table", { class: "egrid hold-matrix" },
-      el("thead", {}, el("tr", {}, el("th", {}, "Setting"), ...holdOrder.map((h) => el("th", {}, holdTitles.get(h))))),
+      el("thead", {}, el("tr", {}, el("th", {}, "Setting"), ...holdOrder.map((h, hi) => el("th", { title: h }, shortTitles[hi])))),
       el("tbody", {}, ...paramNames.map((param) => el("tr", {},
         el("td", {}, param),
         ...holdOrder.map((h) => {
           const cell = byHoldParam.get(`${h}\u0000${param}`);
           if (!cell) return el("td", { class: "weak" }, "—");
           const { reg, val } = cell;
-          const [regV, unregV] = regPair(reg);
+          const pair = regPair(reg);
+          if (!pair) return el("td", { class: "weak" }, "—");
+          const [regV, unregV] = pair;
           const checked = reg.value === regV;
           const setHold = (row, body) => act("set", { target: rowTarget(row), key: row.key, ...body });
           const box = el("input", { type: "checkbox", "aria-label": `${h}: ${param} registered`,
@@ -1863,11 +1879,11 @@ function groupRows(g, where) {
   };
   const out = [];
   if (famStrip) out.push(famStrip);
-  if (cleanShootingMode) {
+  if (cleanMode && g.memories_banner && state.memories) {
     out.push(el("div", { class: "shooting-links" },
-      el("span", { class: "small weak" }, "Camera Set. Memory (1, 2, 3) holds 200+ settings per slot."),
-      state.memories ? el("button", { class: "small", title: `Open ${state.memories} to view, edit and compare all settings stored per slot`,
-        onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); } }, `Open ${state.memories}`) : null));
+      el("span", { class: "small weak" }, g.memories_banner.text || ""),
+      el("button", { class: "small", title: g.memories_banner.hover || `Open ${state.memories}`,
+        onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); } }, g.memories_banner.button || `Open ${state.memories}`)));
   }
   let skipUntil = 0;
   lines.forEach((l, i) => {
@@ -1886,7 +1902,7 @@ function groupRows(g, where) {
     else if (!holds(i)) return;
     else if ("head" in l) {
       out.push(rowHead(l, g, where));
-      if (cleanShootingMode && !view.only && l.head === "Reg. Custom Shoot Set") {
+      if (cleanMode && !view.only) {
         const m = drawHoldMatrix(i);
         if (m) {
           out.push(m.node);
@@ -1905,10 +1921,10 @@ function groupRows(g, where) {
 function noRecordRow(l) {
   if (l.open_memories && state && state.memories) {
     return el("div", { class: "row", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) },
-      title: "Opens Memories 1, 2, 3 side by side so you can adjust every slot item directly." },
+      title: `Opens ${state.memories} side by side so you can adjust every slot item directly.` },
       el("div", { class: "name" }, el("strong", {}, l.no_record)),
       el("div", { class: "ctl" }, el("button", {
-        title: `Open ${state.memories} to adjust every Memory 1, 2, 3 setting`,
+        title: `Open ${state.memories} to view, edit and compare every stored setting`,
         onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); },
       }, l.open_label || `Open ${state.memories} ›`)));
   }
@@ -4037,7 +4053,7 @@ function cmpLiveCellMenu(j, r, ci) {
   const allModes = j.cols.map((x) => x.mode);
   const items = [];
   if (cell.text_full && cell.text_full !== cell.text) items.push(cell.text_full, "-");
-  const copyTargets = j.editable ? j.cols.filter((t, ti) => ti !== ci && r.cells[ti].present && r.cells[ti].key !== cell.key && !r.cells[ti].lock) : [];
+  const copyTargets = j.editable ? j.cols.filter((t, ti) => ti !== ci && r.cells[ti].present && (r.cells[ti].key !== cell.key || (r.cells[ti].section ?? 0) !== sec) && !r.cells[ti].lock) : [];
   if (copyTargets.length) {
     items.push(`Copy ${r.name} from ${c.name}`);
     for (const t of copyTargets) {
@@ -5954,7 +5970,7 @@ function foldAll(collapse) {
     else cmp.folded.clear();
     redrawCompare();
     if (held && !$("content").contains(document.activeElement)) {
-      const head = $("content").querySelectorAll(".cmp-fold").find((h) => h.dataset.fold === foldKeys(held)[0]);
+      const head = [...$("content").querySelectorAll(".cmp-fold")].find((h) => h.dataset.fold === foldKeys(held)[0]);
       if (head) head.focus({ preventScroll: true });
     }
     return true;

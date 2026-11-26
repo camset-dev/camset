@@ -31,41 +31,55 @@ pub(crate) struct CustomHoldMatrix {
 }
 
 /// Dynamically resolve `(registered_value, not_registered_value)` from a toggle's value labels so
-/// inverted encodings like `0 = Registered, 1 = Not registered` are handled without hard-coding raw numbers.
-pub(crate) fn registered_pair(s: &Setting) -> (i64, i64) {
+/// inverted encodings work without hard-coding raw numbers; returns `None` if either label is absent.
+pub(crate) fn registered_pair(s: &Setting) -> Option<(i64, i64)> {
     let reg = s.values.iter().find(|(_, l)| {
         let low = l.trim().to_ascii_lowercase();
         low == "registered" || low == "on"
-    }).map(|(v, _)| *v);
+    }).map(|(v, _)| *v)?;
     let unreg = s.values.iter().find(|(_, l)| {
         let low = l.trim().to_ascii_lowercase();
         low == "not registered" || low == "off"
-    }).map(|(v, _)| *v);
-    match (reg, unreg) {
-        (Some(r), Some(u)) => (r, u),
-        _ => (0, 1),
-    }
+    }).map(|(v, _)| *v)?;
+    Some((reg, unreg))
 }
 
-/// Identify redundant internal bookkeeping rows in `Shooting > Shooting Mode` purely from schema metadata
-/// (so no record IDs are hard-coded in editor source).
-pub(crate) fn is_shooting_mode_internal(s: &Setting, target: usize) -> bool {
-    if s.expert {
-        return true;
+/// Short column titles for hold columns by stripping the longest shared leading space-delimited word prefix
+/// across all holds (stepping back one word if stripping would leave bare digits) and uppercasing the first ASCII letter.
+pub(crate) fn hold_short_titles(holds: &[String]) -> Vec<String> {
+    if holds.is_empty() {
+        return Vec::new();
     }
-    s.row.len() == 1
-        && ((s.row[0] == "Shoot Mode" && s.in_sets)
-            || (s.row[0] == "Camera Set. Memory" && !s.in_sets && target == 0))
+    let split: Vec<Vec<&str>> = holds.iter().map(|h| h.split_whitespace().collect()).collect();
+    let min_words = split.iter().map(Vec::len).min().unwrap_or(0);
+    let mut prefix = 0;
+    while prefix + 1 < min_words {
+        let word = split[0][prefix];
+        if split.iter().all(|w| w[prefix].eq_ignore_ascii_case(word)) {
+            prefix += 1;
+        } else {
+            break;
+        }
+    }
+    if prefix >= 2 && split.iter().all(|w| w[prefix..].len() == 1 && w[prefix].chars().all(|c| c.is_ascii_digit())) {
+        prefix -= 1;
+    }
+    split.into_iter().map(|words| {
+        let rest = words[prefix..].join(" ");
+        let mut ch = rest.chars();
+        match ch.next() {
+            Some(first) if first.is_ascii_lowercase() => format!("{}{}", first.to_ascii_uppercase(), ch.as_str()),
+            Some(_) => rest,
+            None => String::new(),
+        }
+    }).collect()
 }
 
-/// Collect the 3-hold `Reg. Custom Shoot Set` matrix from `lines[start_li..]`, pairing each
-/// `<Param>: registered` toggle with its registered `<Param>` value row per hold. Stops before
-/// non-hold child sections (such as bracket sub-settings) so they still render beneath the matrix.
+/// Collect a multi-hold custom registration matrix structurally from `lines[start_li..]`, pairing each
+/// `<Param>: registered` toggle with its registered `<Param>` value row per hold. Returns `None` if no such
+/// toggles exist or any toggle lacks explicit Registered/Not-registered labels, stopping before non-hold sub-sections.
 pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_names: &[String], start_li: usize) -> Option<(usize, CustomHoldMatrix)> {
-    let Line::Heading { label, depth: head_depth, .. } = &lines.get(start_li)? else { return None };
-    if label != "Reg. Custom Shoot Set" {
-        return None;
-    }
+    let Line::Heading { depth: head_depth, .. } = &lines.get(start_li)? else { return None };
     let mut end_li = start_li + 1;
     while end_li < lines.len() {
         match &lines[end_li] {
@@ -115,6 +129,9 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
         let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
         let Some(hold) = s.row.get(1).cloned() else { continue };
         if let Some(param) = s.name.strip_suffix(": registered") {
+            if registered_pair(s).is_none() {
+                return None;
+            }
             let hi = hold_index(&mut holds, hold);
             if !param_names.iter().any(|n| n == param) {
                 param_names.push(param.to_string());
@@ -146,6 +163,24 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
 }
 
 impl App {
+    /// Identify redundant internal mode/memory-bookkeeping rows purely from definition metadata
+    /// (`camera.live_mode` and `camera.text.memory_register_menu`).
+    pub(crate) fn is_internal_mode_row(&self, s: &Setting, target: usize) -> bool {
+        if s.expert {
+            return true;
+        }
+        if s.row.len() != 1 {
+            return false;
+        }
+        let live_row = self.schema.camera.live_mode.as_ref()
+            .and_then(|lm| self.index_of_key(&lm.key))
+            .and_then(|i| self.schema.settings[i].row.first())
+            .map(String::as_str);
+        let mem_reg_row = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty());
+        (live_row.is_some_and(|r| s.row[0] == r) && s.in_sets)
+            || (mem_reg_row.is_some_and(|r| s.row[0] == r) && !s.in_sets && target == 0)
+    }
+
     /// A small count of edits in a pill, like the badges on the camera's menu tabs: the edit's orange.
     pub(crate) fn badge(ui: &mut egui::Ui, text: String, hover: &str) {
         let (fill, ink) = (tone::edit(ui.visuals()), tone::on_edit(ui.visuals()));
@@ -433,7 +468,7 @@ impl App {
     }
 
     pub(crate) fn changed(&self, s: &Setting) -> bool {
-        self.doc.as_ref().is_some_and(|d| d.value(self.target, s.slot()) != d.original_value(self.target, s.slot()))
+        self.doc.as_ref().is_some_and(|d| Self::setting_changed_in(d, self.target, s))
     }
 
     /// Value of a row as the camera would show it (text settings show their text).
@@ -875,11 +910,9 @@ impl App {
         } else {
             // column 4: the selected item
             egui::SidePanel::right("detail").resizable(true).default_width(330.0).show_inside(ui, |ui| {
-                let drill_owner = active_sub_opt.is_none()
-                    && self.camera_layout()
-                    && current.is_some_and(|i| !self.drill_pages(&active_rows[i][0]).is_empty());
-                if drill_owner {
-                    self.hybrid_detail_panel(ui, tab, gname, &active_rows[current.unwrap()], active_rows, editable, &mut actions);
+                let drill_owner = active_sub_opt.is_none() && self.camera_layout();
+                if let Some(cur) = current.filter(|&i| drill_owner && !self.drill_pages(&active_rows[i][0]).is_empty()) {
+                    self.hybrid_detail_panel(ui, tab, gname, &active_rows[cur], active_rows, editable, &mut actions);
                 } else {
                     egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
                         if let Some(row) = current.map(|i| &active_rows[i]) {
@@ -994,9 +1027,17 @@ impl App {
                     });
                     ui.add_space(4.0);
                 }
-                let clean_shooting = active_sub_opt.is_none() && tab == "Shooting" && gname == "Shooting Mode" && !self.expert_hidden_settings() && !self.prefs.flat_list;
-                if clean_shooting {
+                let clean_mode = active_sub_opt.is_none() && !self.expert_hidden_settings() && !self.prefs.flat_list;
+                let has_memory_opener = lines.iter().any(|l| match l {
+                    Line::NoRecord { label, .. } => self.is_memory_register_label(label),
+                    Line::Row { index, .. } => active_rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.row.len() == 1 && self.is_memory_register_label(&s.row[0])),
+                    _ => false,
+                });
+                if clean_mode && has_memory_opener && !self.dial_sets().is_empty() {
                     let mut open_memories = false;
+                    let reg_menu = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()).unwrap_or("Memory slots");
+                    let slots: Vec<String> = self.dial_sets().iter().map(|&s| self.schema.camera.short_name(s)).collect();
+                    let banner = format!("{reg_menu} ({}) holds {} settings per slot.", slots.join(", "), self.memory_rows().len());
                     egui::Frame::new()
                         .corner_radius(6.0)
                         .inner_margin(egui::Margin::symmetric(10, 6))
@@ -1004,11 +1045,10 @@ impl App {
                         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                ui.label(RichText::new("Camera Set. Memory (1, 2, 3) holds 200+ settings per slot.").small().color(tone::weak(ui.visuals())));
-                                if !self.dial_sets().is_empty()
-                                    && ui.small_button(format!("Open {}", self.memories_title()))
-                                        .on_hover_text("View, edit and compare all settings stored per Memory slot (1, 2, 3)")
-                                        .clicked()
+                                ui.label(RichText::new(&banner).small().color(tone::weak(ui.visuals())));
+                                if ui.small_button(format!("Open {}", self.memories_title()))
+                                    .on_hover_text(format!("View, edit and compare all settings stored in {}", self.memories_title()))
+                                    .clicked()
                                 {
                                     open_memories = true;
                                 }
@@ -1024,13 +1064,13 @@ impl App {
                 let only_changed = self.only_changed;
                 let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 let hidden_clean: Vec<bool> = (0..active_rows.len()).map(|index| {
-                    clean_shooting
-                        && is_shooting_mode_internal(&active_rows[index][0], self.target)
+                    clean_mode
+                        && self.is_internal_mode_row(&active_rows[index][0], self.target)
                         && Some(index) != current
                         && !active_rows[index].iter().any(|l| self.changed(l))
                 }).collect();
                 let heading_all_hidden = |start_li: usize, depth: usize| -> bool {
-                    if !clean_shooting {
+                    if !clean_mode {
                         return false;
                     }
                     let mut any_visible = false;
@@ -1047,22 +1087,22 @@ impl App {
                     !any_visible
                 };
                 egui::ScrollArea::vertical().id_salt(("items_scroll", active_sub_opt.as_ref().map(|x| x.2.as_str()).unwrap_or(""))).auto_shrink([false, false]).show(ui, |ui| {
-                    let matrix_at = |pos: usize| -> Option<(usize, CustomHoldMatrix)> {
-                        if !clean_shooting || only_changed {
+                    let matrix_at = |pos: usize| -> Option<(usize, &str, usize, &[String], &[i64], CustomHoldMatrix)> {
+                        if !clean_mode || only_changed {
                             return None;
                         }
                         let Item::Line(li) = items.get(pos)? else { return None };
-                        custom_hold_matrix(&lines, active_rows, &def_names, *li)
+                        let Line::Heading { label, depth, path, at } = &lines[*li] else { return None };
+                        let (end_li, matrix) = custom_hold_matrix(&lines, active_rows, &def_names, *li)?;
+                        Some((end_li, label.as_str(), *depth, path.as_slice(), at.as_slice(), matrix))
                     };
                     let mut pos = 0;
                     while pos < items.len() {
-                        if let Some((end_li, matrix)) = matrix_at(pos) {
-                            let Item::Line(li) = items[pos] else { unreachable!() };
-                            let Line::Heading { label, depth, path, at } = &lines[li] else { unreachable!() };
+                        if let Some((end_li, label, depth, path, at, matrix)) = matrix_at(pos) {
                             let id = menu_rows::fold_id(path, at);
                             let closed = self.folded.contains(&fold_key(&id));
                             ui.horizontal(|ui| {
-                                ui.add_space(ROW_INDENT * *depth as f32);
+                                ui.add_space(ROW_INDENT * depth as f32);
                                 let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
                                 let chosen = self.item_head.as_ref() == Some(&id);
                                 let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
@@ -1076,14 +1116,12 @@ impl App {
                                 }
                             });
                             if !closed {
+                                let short_titles = hold_short_titles(&matrix.holds);
                                 ui.horizontal(|ui| {
-                                    ui.add_space(ROW_INDENT * (*depth + 1) as f32);
+                                    ui.add_space(ROW_INDENT * (depth + 1) as f32);
                                     egui::Grid::new(("custom_hold_matrix", self.target)).num_columns(1 + matrix.holds.len()).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                                         ui.label(RichText::new("Setting").strong());
-                                        for h in &matrix.holds {
-                                            let title = h.strip_prefix("Recall Custom ")
-                                                .map(|s| s.strip_prefix("hold ").map_or_else(|| s.to_string(), |n| format!("Hold {n}")))
-                                                .unwrap_or_else(|| h.clone());
+                                        for (h, title) in matrix.holds.iter().zip(&short_titles) {
                                             ui.label(RichText::new(title).strong()).on_hover_text(h);
                                         }
                                         ui.end_row();
@@ -1095,7 +1133,10 @@ impl App {
                                                     continue;
                                                 };
                                                 let reg = &active_rows[cell.reg_idx][0];
-                                                let (reg_v, unreg_v) = registered_pair(reg);
+                                                let Some((reg_v, unreg_v)) = registered_pair(reg) else {
+                                                    ui.label(RichText::new("—").color(tone::weak(ui.visuals())));
+                                                    continue;
+                                                };
                                                 let cur_reg = self.doc.as_ref().and_then(|d| d.value(self.target, reg.slot()));
                                                 let mut checked = cur_reg == Some(reg_v);
                                                 let reg_ok = editable && self.shape_ok(reg) && self.locked_why(reg, self.target).is_none();
@@ -1172,10 +1213,10 @@ impl App {
                                                 ui.horizontal(|ui| {
                                                     ui.add_space(ROW_INDENT * *depth as f32);
                                                     ui.label(RichText::new(label).strong())
-                                                        .on_hover_text("Opens Memories 1, 2, 3 side by side so you can adjust every slot item directly.");
+                                                        .on_hover_text(format!("Opens {} side by side so you can adjust every slot item directly.", self.memories_title()));
                                                 });
                                                 if ui.button(format!("Open {} ›", self.memories_title()))
-                                                    .on_hover_text("Pull up Memories 1, 2, 3 and adjust every item per slot")
+                                                    .on_hover_text(format!("Pull up {} and adjust every item per slot", self.memories_title()))
                                                     .clicked()
                                                 {
                                                     self.mem_bank = memories::MemBank::Dial;
@@ -1267,10 +1308,10 @@ impl App {
                                     ui.horizontal(|ui| {
                                         ui.add_space(ROW_INDENT * depth as f32);
                                         ui.label(RichText::new(&s.row[0]).strong())
-                                            .on_hover_text("Opens Memories 1, 2, 3 side by side so you can adjust every slot item directly.");
+                                            .on_hover_text(format!("Opens {} side by side so you can adjust every slot item directly.", self.memories_title()));
                                     });
                                     if ui.button(format!("Open {} ›", self.memories_title()))
-                                        .on_hover_text("Pull up Memories 1, 2, 3 and adjust every item per slot")
+                                        .on_hover_text(format!("Pull up {} and adjust every item per slot", self.memories_title()))
                                         .clicked()
                                     {
                                         self.mem_bank = memories::MemBank::Dial;
@@ -2287,20 +2328,21 @@ mod menus_window_tests {
         assert_eq!(matrix.rows.len(), 13, "all 13 custom hold parameters paired across 3 holds");
         assert!(matrix.rows.iter().all(|r| r.name != "Continuous speed (remembered)"),
             "auxiliary Continuous speed (remembered) is omitted from clean matrix");
+        assert_eq!(hold_short_titles(&matrix.holds), vec!["Hold 1", "Hold 2", "Hold 3"]);
         for mr in &matrix.rows {
             for cell in &mr.cells {
                 let c = cell.as_ref().expect("every hold has every param");
                 let reg = &rows[c.reg_idx][0];
-                assert_eq!(registered_pair(reg), (0, 1), "inverted polarity (0 = Registered, 1 = Not registered) for {}", reg.key);
+                assert_eq!(registered_pair(reg), Some((0, 1)), "inverted polarity (0 = Registered, 1 = Not registered) for {}", reg.key);
                 assert!(c.val_idx.is_some(), "paired value row present for {}", mr.name);
             }
         }
         let mem_s = app.schema.settings.iter().find(|s| s.group == "Shooting Mode" && s.row == ["Camera Set. Memory"] && !s.in_sets).unwrap();
-        assert!(is_shooting_mode_internal(mem_s, 0));
-        assert!(!is_shooting_mode_internal(mem_s, 1));
+        assert!(app.is_internal_mode_row(mem_s, 0));
+        assert!(!app.is_internal_mode_row(mem_s, 1));
         for s in app.schema.settings.iter().filter(|s| s.group == "Shooting Mode" && s.row == ["Shoot Mode"] && s.in_sets) {
-            assert!(is_shooting_mode_internal(s, 0));
-            assert!(is_shooting_mode_internal(s, 1));
+            assert!(app.is_internal_mode_row(s, 0));
+            assert!(app.is_internal_mode_row(s, 1));
         }
         done(&dir, &user);
     }

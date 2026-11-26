@@ -35,7 +35,7 @@ use server::*;
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
 /// and Edit anyway open what can harm the camera, so they are set in the desktop app only; theme, text size and row
 /// spacing are the page's own, kept in its browser.
-const WEB_DISPLAY_PREFS: [&str; 12] = [
+const WEB_DISPLAY_PREFS: [&str; 11] = [
     "show_record_ids",
     "show_proof",
     "show_raw",
@@ -47,7 +47,6 @@ const WEB_DISPLAY_PREFS: [&str; 12] = [
     "expert_all_memories",
     "expert_hidden_settings",
     "expert_record_pages",
-    "expert_tech_details",
 ];
 /// Files sent up from the page kept in the editor's camera/web folder (the latest; one open now is never removed).
 const WEB_UPLOADS_KEPT: usize = 20;
@@ -342,7 +341,18 @@ impl App {
             "option_page" => WebReply::json(self.web_option_page(target, menu, &body)),
             "family_table" => WebReply::json(self.web_family_table(target, menu, &body)),
             "main" => WebReply::json(self.web_main(target, body["set"].as_u64().unwrap_or(0) as usize, menu)),
-            "set" => self.with_active_src(target_src, |app| app.web_set(target, &body, &from)),
+            "set" => {
+                let col_check = if let Some(c) = body.get("col").filter(|c| !c.is_null()) {
+                    match self.col_from_json(c) {
+                        Some(col) if !col.editable() => Err((409, "The base file is read-only and never changed.")),
+                        Some(col) if col.src == target_src && col.section == target => Ok(()),
+                        _ => Err((400, "This file has no such column.")),
+                    }
+                } else {
+                    Ok(())
+                };
+                self.with_active_src(target_src, |app| app.web_set(target, &body, &from, col_check))
+            }
             // All edits' line of My Menu (`MYMENU_LINE`): all of My Menu back as the file was opened, as the window's
             "revert" if body["key"].as_str() == Some(MYMENU_LINE) && !self.expert_unlock_edits() => {
                 self.with_active_src(target_src, |app| {
@@ -1171,7 +1181,7 @@ impl App {
             // the window's Menu tabs (`menu_tabs`: Other gathers the tabs the definition does not list), as it shows them
             None => {
                 let sections = self.shown_sections();
-                let edited = |s: &Setting| self.doc.as_ref().is_some_and(|d| d.value(target, s.slot()) != d.original_value(target, s.slot()));
+                let edited = |s: &Setting| self.doc.as_ref().is_some_and(|d| Self::setting_changed_in(d, target, s));
                 menu_tabs.iter().filter(|t| sections.iter().any(|&si| self.settings_in(si, Some(t.as_str())).next().is_some())).map(|t| {
                     let (mut count, mut changed) = (0, 0);
                     for s in self.settings_in(target, Some(t.as_str())) {
@@ -1362,7 +1372,7 @@ impl App {
         for tile in pages.get(set).map_or(&[][..], |p| p.tiles.as_slice()) {
             let caption = tile.caption.as_str();
             let settings: Vec<&Setting> = tile.keys_for(target).into_iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == k)).collect();
-            let changed = settings.iter().any(|s| doc.value(target, s.slot()) != doc.original_value(target, s.slot()));
+            let changed = settings.iter().any(|s| Self::setting_changed_in(doc, target, s));
             // every record holding the setting, this one first, as a change on the page sets them all
             let linked = |s: &Setting| self.web_linked(target, &s.key).map(|mut l| {
                 l.sort_by_key(|o| o.key != s.key);
@@ -1528,7 +1538,7 @@ impl App {
                 Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
                 Line::Row { index, depth } => {
                     let s = &rows[*index][0];
-                    if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) && super::pages::menu_view::is_shooting_mode_internal(s, target) {
+                    if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) && self.is_internal_mode_row(s, target) {
                         json!({
                             "key": s.key, "depth": depth,
                             "open_memories": true,
@@ -1561,8 +1571,23 @@ impl App {
         let mut drill_count = 0usize;
         let mut drill_edited = 0usize;
         let mut layout = None;
+        let mut memories_banner = None;
         if camera && with_layout {
             let lines = self.view_lines(&rows);
+            let has_memory_opener = lines.iter().any(|l| match l {
+                Line::NoRecord { label, .. } => self.is_memory_register_label(label),
+                Line::Row { index, .. } => rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.row.len() == 1 && self.is_memory_register_label(&s.row[0])),
+                _ => false,
+            });
+            if has_memory_opener && !self.dial_sets().is_empty() {
+                let reg_menu = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()).unwrap_or("Memory slots");
+                let slots: Vec<String> = self.dial_sets().iter().map(|&s| self.schema.camera.short_name(s)).collect();
+                memories_banner = Some(json!({
+                    "text": format!("{reg_menu} ({}) holds {} settings per slot.", slots.join(", "), self.memory_rows().len()),
+                    "button": format!("Open {}", self.memories_title()),
+                    "hover": format!("View, edit and compare all settings stored in {}", self.memories_title()),
+                }));
+            }
             layout = self.web_layout_json(target, &rows, &lines);
             let order = Self::web_row_order(&rows, &lines);
             let shown_set: std::collections::HashSet<usize> = order.iter().copied().collect();
@@ -1589,6 +1614,10 @@ impl App {
             g["layout"] = json!(layout);
         }
         if camera && with_layout {
+            g["clean_mode"] = json!(!self.expert_hidden_settings() && !self.prefs.flat_list);
+            if let Some(banner) = memories_banner {
+                g["memories_banner"] = banner;
+            }
             // a group that is only the page an option opens, marked with that option, as the window's group
             // column marks it (`page_group_option`)
             if let Some(o) = Self::page_group_option(&rows) {
@@ -2117,7 +2146,7 @@ impl App {
             row["inactive"] = json!({
                 "text": format!("Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
                     r.name, Self::describe_record(&self.schema, rec, bv), r.name),
-                "unlock": if editable { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
+                "unlock": if editable && !r.unlock_label.is_empty() { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
                 "menu": now,
             });
         } else if let Some(line) = self.grey_lines(s, target, now).into_iter().find(|l| l.activate.is_some() || l.muted.is_some()) {
@@ -2277,7 +2306,7 @@ impl App {
         if let Some(t) = s.text.as_ref().and(self.compare.as_ref()).and_then(|d| d.edited.sections.get(target)?.get(s.id)?.text()) {
             row["compare_text"] = json!(t);
         }
-        if s.group == "Shooting Mode" && crate::pages::menu_view::is_shooting_mode_internal(s, target) {
+        if self.is_internal_mode_row(s, target) {
             row["internal"] = json!(true);
         }
         row
@@ -2290,7 +2319,7 @@ impl App {
     /// out or brings back), the new "rev" and the edit counts, so the page patches them in place. In the page's camera
     /// menu (`menu`) the rows are that menu's (`web_linked_in`: titled as the camera draws them, showing the record for
     /// it); from Compare (`col`), the cell's own records.
-    fn web_set(&mut self, target: usize, body: &Value, from: &str) -> WebReply {
+    fn web_set(&mut self, target: usize, body: &Value, from: &str, col_check: Result<(), (u16, &str)>) -> WebReply {
         let key = body["key"].as_str().unwrap_or("");
         let menu = self.web_menu(body, target);
         let menu = menu.as_deref();
@@ -2305,13 +2334,9 @@ impl App {
         if !self.editable() {
             return refuse(self, 409, &self.view_only_why(true));
         }
-        // from the compare: the cell's column, which must match the target set of file A or file B; Base is read-only
-        if let Some(c) = body.get("col").filter(|c| !c.is_null()) {
-            match self.col_from_json(c) {
-                Some(col) if !col.editable() => return refuse(self, 409, "The base file is read-only and never changed."),
-                Some(col) if col.section == target => {}
-                _ => return refuse(self, 400, "This file has no such column."),
-            }
+        // from the compare: the cell's column was checked against the unswapped file before `with_active_src`
+        if let Err((status, why)) = col_check {
+            return refuse(self, status, why);
         }
         if !linked.iter().all(|l| self.shape_ok_in(l, target)) {
             return refuse(self, 409, "This record does not have the shape it was mapped with, so it cannot be changed.");
@@ -2534,11 +2559,16 @@ impl App {
                 .find(|f| std::fs::create_dir(f).is_ok())
                 .ok_or_else(|| std::io::Error::other("no free folder name for the upload"))
         });
-        let path = claimed.as_ref().map(|f| f.join(&name)).unwrap_or_default();
-        claimed.and_then(|_| write_atomic(&path, &r.body)).map_err(|e| {
+        let dir_made = claimed.map_err(|e| {
             let details = details(self.expert_tech_details(), &e);
             WebReply::error(500, &format!("The file could not be kept on the editor's computer: {}{details}", io_words(&e, true)))
         })?;
+        let path = dir_made.join(&name);
+        if let Err(e) = write_atomic(&path, &r.body) {
+            let _ = std::fs::remove_dir(&dir_made);
+            let details = details(self.expert_tech_details(), &e);
+            return Err(WebReply::error(500, &format!("The file could not be kept on the editor's computer: {}{details}", io_words(&e, true))));
+        }
         self.prune_uploads(&dir, &path);
         Ok(path)
     }
@@ -4000,7 +4030,7 @@ impl App {
             "theme": p.theme(), "light": p.light, "zoom": p.clean_zoom(), "density": p.density,
             "web_at_start": p.web_at_start, "web_local_only": p.web_local_only, "web_port": p.web_port.unwrap_or(DEFAULT_PORT),
             "page_sets": WEB_DISPLAY_PREFS,
-            "desktop": ["expert", "expert_mode_copies", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
+            "desktop": ["expert", "expert_mode_copies", "expert_tech_details", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
                         "theme", "light", "zoom", "density", "web_at_start", "web_local_only", "web_port"],
         });
         out["expert_mode_copies"] = json!(p.expert_mode_copies);
@@ -4069,10 +4099,6 @@ impl App {
             "expert_record_pages" => {
                 self.prefs.expert_record_pages = v;
                 "Unmapped records and Record map pages"
-            }
-            "expert_tech_details" => {
-                self.prefs.expert_tech_details = v;
-                "Mapping notes, record addresses, and diagnostic logs"
             }
             _ => return Err((400, "That is set in the desktop app.".into())),
         };
@@ -7416,8 +7442,8 @@ pub(crate) mod tests {
             assert_eq!(st["prefs"][k], json!(true), "{k}");
         }
         let desk = st["prefs"]["desktop"].as_array().unwrap();
-        assert!(desk.contains(&json!("expert_mode_copies")) && desk.contains(&json!("expert_unlock_edits")));
-        for name in ["expert_mode_copies", "expert_unlock_edits"] {
+        assert!(desk.contains(&json!("expert_mode_copies")) && desk.contains(&json!("expert_tech_details")) && desk.contains(&json!("expert_unlock_edits")));
+        for name in ["expert_mode_copies", "expert_tech_details", "expert_unlock_edits"] {
             assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": false })).status, 400, "{name} is desktop-only");
         }
 
@@ -7434,9 +7460,10 @@ pub(crate) mod tests {
             assert_eq!(answer(&mut app, page, json!({ "target": 0 })).status, 409, "{page} blocked when expert_record_pages is false");
         }
 
-        // Turn off tech details from web: note & records drop from row JSON while proof & record_id stay active
+        // Turn off tech details in desktop prefs: note & records drop from row JSON while proof & record_id stay active
         let rev_before = ask(&mut app, "state", json!({}))["rev"].clone();
-        assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_tech_details", "value": false })).status, 200);
+        app.prefs.expert_tech_details = false;
+        app.sync_expert_state();
         let rev_after = ask(&mut app, "state", json!({}))["rev"].clone();
         assert_ne!(rev_before, rev_after);
 
@@ -7516,6 +7543,61 @@ pub(crate) mod tests {
         }
         let csv_m1 = answer(&mut app, "csv", json!({ "live_modes": true, "src": "a", "slot": 0, "modes": modes }));
         assert_eq!(csv_m1.status, 200);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn web_set_col_validation_upload_dot_fallback_and_clean_mode_banner() {
+        use crate::test_support::{done, sample_app, stub_menus};
+        const SAMPLE: &[u8] = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+        let (mut app, dir, user) = sample_app("web_wave2a", Some(stub_menus));
+
+        // Open File B and Base so `col` checks against unswapped columns and works even when File A is closed
+        let b_bytes = app.doc.as_ref().unwrap().edited.clone();
+        app.base = Some((dir.join("BASE.DAT"), b_bytes.clone()));
+        app.compare = Some(Doc::for_compare(dir.join("B.DAT"), b_bytes));
+
+        let s = app.schema.settings.iter()
+            .find(|s| s.area == "global" && s.scalar && s.range.is_none() && s.text.is_none()
+                && s.copies.is_empty() && s.copy_of.is_none() && !s.expert
+                && s.offered(false).len() >= 2 && !app.locked(s, 0) && app.shape_ok_in(s, 0))
+            .cloned().unwrap();
+        let va = app.col_value(Col::b(0), &s).unwrap();
+        let vb = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va).unwrap();
+
+        // Both File A and File B open: valid B col -> 200, mismatched col -> 400, Base col -> 409
+        assert_eq!(answer(&mut app, "set", json!({ "src": "b", "target": 0, "key": s.key, "value": vb, "col": ["b", 0] })).status, 200);
+        assert_eq!(app.col_value(Col::b(0), &s), Some(vb));
+        assert_eq!(answer(&mut app, "set", json!({ "src": "b", "target": 0, "key": s.key, "value": va, "col": ["a", 0] })).status, 400);
+        assert_eq!(answer(&mut app, "set", json!({ "src": "b", "target": 0, "key": s.key, "value": va, "col": ["base", 0] })).status, 409);
+
+        // Close File A: File B `col` check still validates against File B before swapping and writes cleanly
+        app.doc = None;
+        let ok_no_a = answer(&mut app, "set", json!({ "src": "b", "target": 0, "key": s.key, "value": va, "col": ["b", 0] }));
+        assert_eq!(ok_no_a.status, 200, "{}", String::from_utf8_lossy(&ok_no_a.body));
+        assert_eq!(app.col_value(Col::b(0), &s), Some(va));
+        assert_eq!(answer(&mut app, "set", json!({ "src": "b", "target": 0, "key": s.key, "value": vb, "col": ["a", 0] })).status, 400);
+
+        // Dot-only upload filenames fall back cleanly to upload.DAT
+        ask_upload(&mut app, "open", SAMPLE, "..");
+        let up_dotdot = app.doc.as_ref().unwrap().path.clone();
+        assert_eq!(up_dotdot.file_name().and_then(|n| n.to_str()), Some("upload.DAT"));
+        ask_upload(&mut app, "open", SAMPLE, ".");
+        let up_dot = app.doc.as_ref().unwrap().path.clone();
+        assert_eq!(up_dot.file_name().and_then(|n| n.to_str()), Some("upload.DAT"));
+
+        // Reopen with sample_app-style state cleanly and check clean_mode + memories_banner on Shooting tab
+        app.open(dir.join("CAMSET01.DAT"));
+        let tab = ask(&mut app, "tab", json!({ "target": 0, "tab": "Shooting" }));
+        let groups = tab["groups"].as_array().unwrap();
+        let banner_grp = groups.iter().find(|g| g.get("memories_banner").is_some()).expect("group with memories_banner");
+        assert_eq!(banner_grp["clean_mode"], json!(true));
+        assert!(banner_grp["memories_banner"]["text"].as_str().is_some_and(|t| t.contains("settings per slot")));
+        assert!(banner_grp["memories_banner"]["button"].is_string());
+        assert!(banner_grp["memories_banner"]["hover"].is_string());
+
+        if let Some(p) = up_dotdot.parent() { let _ = std::fs::remove_dir_all(p); }
+        if let Some(p) = up_dot.parent() { let _ = std::fs::remove_dir_all(p); }
         done(&dir, &user);
     }
 }

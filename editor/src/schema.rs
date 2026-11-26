@@ -13,6 +13,7 @@ pub struct Setting {
     pub name: String,
     pub tab: String,
     pub group: String,
+    #[serde(default)]
     pub order: i64,
     /// Where the setting sits on the camera's menu: the camera's row labels from its camera group's top row down to the
     /// row it is on (kit/camkit/placement.py), in `row_tab` when that is not `tab`, in `row_group` when that is not
@@ -64,6 +65,7 @@ pub struct Setting {
     #[serde(skip)]
     pub shown_in: Option<String>,
     /// Known (file value, label) pairs. Only these are offered for editing by default.
+    #[serde(default)]
     pub values: Vec<(i64, String)>,
     /// The same values as the camera lays them out when it nests them (`option_tree` in the definition): its main
     /// options in order, each one value or the choices of its own axis (Focus Area's Spot with its sizes). Empty when
@@ -86,11 +88,13 @@ pub struct Setting {
     #[serde(default)]
     pub note: String,
     /// Whether the record also exists in the memory sets.
+    #[serde(default)]
     pub in_sets: bool,
     /// Shown in Expert mode only: a derived working copy, a flag or an alternate numbering, not a setting of the
     /// camera's menus.
     #[serde(default)]
     pub expert: bool,
+    #[serde(default)]
     pub scalar: bool,
     /// Record shape the mapping was made on (element size, element count); 0 = unknown.
     #[serde(default)]
@@ -135,7 +139,7 @@ pub struct Setting {
     #[serde(default)]
     pub index: Option<u16>,
     /// Values the camera accepts but replaces on load: (written, stored), from verification runs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec_or_null")]
     pub rewritten: Vec<(i64, i64)>,
     /// Values that make the camera reject the whole file, from verification runs.
     #[serde(default)]
@@ -255,6 +259,11 @@ pub struct RowPlace {
 /// null or not.
 fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
+}
+
+/// An array field that may arrive as JSON `null` (`#[serde(default)]` alone only covers missing keys).
+fn vec_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(Option::<Vec<T>>::deserialize(d)?.unwrap_or_default())
 }
 
 /// One of the camera's menus (`Camera::menus`): one position of its switch of shooting modes, whose menu shows other
@@ -512,6 +521,7 @@ pub struct NotOffered {
 #[derive(Clone, Debug, Deserialize)]
 pub struct InactiveRule {
     pub record: u16,
+    #[serde(default)]
     pub name: String,
     /// Inactive while the blocker has one of these values ...
     #[serde(default)]
@@ -519,7 +529,9 @@ pub struct InactiveRule {
     /// ... or any value except these.
     #[serde(default)]
     pub except: Vec<i64>,
+    #[serde(default)]
     pub unlock: i64,
+    #[serde(default)]
     pub unlock_label: String,
 }
 
@@ -546,9 +558,12 @@ impl InactiveRule {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct TextRule {
+    #[serde(default)]
     pub min_len: usize,
+    #[serde(default)]
     pub max_len: usize,
     /// Allowed characters, e.g. "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".
+    #[serde(default)]
     pub charset: String,
     #[serde(default)]
     pub uppercase: bool,
@@ -764,9 +779,10 @@ impl Setting {
         self.same_row(o) && self.under_option == o.under_option
     }
 
-    /// Hex record ID like "0x01d8" or "0x05db[0]" (for indexed array records).
+    /// Hex record ID like "0x01d8", "0x05db[0]", or "0x0180@288" (byte-offset field).
     pub fn record_id_hex(&self) -> String {
         match self.index {
+            Some(i) if i & crate::camset::FIELD != 0 => format!("0x{:04x}@{}", self.id, i & !crate::camset::FIELD),
             Some(i) => format!("0x{:04x}[{i}]", self.id),
             None => format!("0x{:04x}", self.id),
         }
@@ -1441,13 +1457,22 @@ impl Mirror {
     /// that size per section listed, and each of those sections' record of that size. None: the mirror is off for
     /// this file.
     pub fn stride_in(&self, c: &CamSet) -> Option<usize> {
-        let live = c.sections.first()?.get(self.live_record)?;
-        let stride = self.element_bytes.unwrap_or(live.elem_size as usize);
-        if stride == 0 || self.sections.is_empty() || live.value.len() != self.sections.len() * stride {
+        if self.first_section == 0 || self.sections.is_empty() {
             return None;
         }
+        let live = c.sections.first()?.get(self.live_record)?;
+        let stride = self.element_bytes.unwrap_or(live.elem_size as usize);
+        let live_len = stride.checked_mul(self.sections.len())?;
+        if stride == 0 || live.value.len() != live_len {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::with_capacity(self.sections.len());
         for &s in &self.sections {
-            if s < self.first_section || c.sections.get(s)?.get(self.set_record)?.value.len() != stride {
+            let offset = s.checked_sub(self.first_section)?;
+            if offset >= self.sections.len() || !seen.insert(s) {
+                return None;
+            }
+            if c.sections.get(s)?.get(self.set_record)?.value.len() != stride {
                 return None;
             }
         }
@@ -1456,11 +1481,18 @@ impl Mirror {
 
     /// The other place of bytes [`at`, `at + n`) of record `id` in section `sec`: (section, record, offset).
     fn other_place(&self, sec: usize, id: u16, at: usize, n: usize, stride: usize) -> Option<(usize, u16, usize)> {
+        if stride == 0 || n == 0 || n > stride {
+            return None;
+        }
         if sec == 0 && id == self.live_record {
-            let s = self.first_section + at / stride;
-            (self.sections.contains(&s) && at % stride + n <= stride).then_some((s, self.set_record, at % stride))
-        } else if sec != 0 && id == self.set_record && self.sections.contains(&sec) && at + n <= stride {
-            Some((0, self.live_record, (sec - self.first_section) * stride + at))
+            let s = self.first_section.checked_add(at / stride)?;
+            let elem_off = at % stride;
+            (self.sections.contains(&s) && elem_off.checked_add(n).is_some_and(|end| end <= stride))
+                .then_some((s, self.set_record, elem_off))
+        } else if sec != 0 && id == self.set_record && self.sections.contains(&sec) && at.checked_add(n).is_some_and(|end| end <= stride) {
+            let rel = sec.checked_sub(self.first_section)?;
+            let live_off = rel.checked_mul(stride)?.checked_add(at)?;
+            Some((0, self.live_record, live_off))
         } else {
             None
         }
@@ -3433,5 +3465,40 @@ mod tests {
         let empty = resealed(&block, [&sample[..start], &[0u8; 4][..]].concat());
         assert!(open("a file of no sections", &empty));
         assert!(defs.open(&empty, false).unwrap().set.sections.is_empty());
+    }
+
+    #[test]
+    fn minimal_setting_null_rewritten_hex_and_mirror_checks() {
+        let s: Setting = serde_json::from_str(r#"{
+            "key":"global:0x01d8","area":"global","id":472,"name":"Test","tab":"Shooting","group":"Exposure",
+            "rewritten":null,
+            "inactive_when":{"record":1,"values":[0]},
+            "text":{}
+        }"#).unwrap();
+        assert_eq!(s.order, 0);
+        assert!(s.values.is_empty() && !s.in_sets && !s.scalar && s.rewritten.is_empty());
+        assert_eq!(s.record_id_hex(), "0x01d8");
+        let arr: Setting = serde_json::from_str(r#"{"key":"global:0x05db[2]","area":"global","id":1499,"name":"Arr","tab":"S","group":"G","index":2}"#).unwrap();
+        assert_eq!(arr.record_id_hex(), "0x05db[2]");
+        let fld: Setting = serde_json::from_str(&format!(r#"{{"key":"global:0x0180@288","area":"global","id":384,"name":"Fld","tab":"S","group":"G","index":{}}}"#, crate::camset::FIELD | 288)).unwrap();
+        assert_eq!(fld.record_id_hex(), "0x0180@288");
+
+        let ship = shipped();
+        let defs = Definitions::load(Some(ship.clone()), vec![ship], scratch("mirror_checks"), &[]);
+        let mut valid_cam = defs.open(&sample_bytes(), false).unwrap().set;
+        valid_cam.sections = (0..=4).map(|si| {
+            let mut recs = Vec::new();
+            if si == 0 {
+                recs.push(crate::camset::Record { id: 10, elem_size: 4, count: 1, value: vec![0; 8] });
+            } else if [1, 2, 3].contains(&si) {
+                recs.push(crate::camset::Record { id: 20, elem_size: 4, count: 1, value: vec![0; 4] });
+            }
+            crate::camset::Section::new(recs)
+        }).collect();
+        assert_eq!(Mirror { first_section: 0, sections: vec![1, 2], live_record: 10, set_record: 20, element_bytes: Some(4), what: String::new() }.stride_in(&valid_cam), None);
+        assert_eq!(Mirror { first_section: 1, sections: vec![1, 2], live_record: 10, set_record: 20, element_bytes: Some(usize::MAX), what: String::new() }.stride_in(&valid_cam), None);
+        assert_eq!(Mirror { first_section: 1, sections: vec![1, 1], live_record: 10, set_record: 20, element_bytes: Some(4), what: String::new() }.stride_in(&valid_cam), None);
+        assert_eq!(Mirror { first_section: 1, sections: vec![1, 3], live_record: 10, set_record: 20, element_bytes: Some(4), what: String::new() }.stride_in(&valid_cam), None);
+        assert_eq!(Mirror { first_section: 1, sections: vec![1, 2], live_record: 10, set_record: 20, element_bytes: Some(4), what: String::new() }.stride_in(&valid_cam), Some(4));
     }
 }

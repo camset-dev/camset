@@ -419,10 +419,10 @@ impl Record {
         }
         let b = &self.value;
         Some(match self.elem_size {
-            1 => b[0] as i8 as i64,
-            2 => i16::from_le_bytes([b[0], b[1]]) as i64,
-            4 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as i64,
-            8 => i64::from_le_bytes(b[..8].try_into().ok()?),
+            1 => *b.first()? as i8 as i64,
+            2 => i16::from_le_bytes(b.get(..2)?.try_into().ok()?) as i64,
+            4 => i32::from_le_bytes(b.get(..4)?.try_into().ok()?) as i64,
+            8 => i64::from_le_bytes(b.get(..8)?.try_into().ok()?),
             _ => return None,
         })
     }
@@ -434,10 +434,10 @@ impl Record {
         }
         let b = &self.value;
         Some(match self.elem_size {
-            1 => b[0] as u64,
-            2 => u16::from_le_bytes([b[0], b[1]]) as u64,
-            4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64,
-            8 => u64::from_le_bytes(b[..8].try_into().ok()?),
+            1 => *b.first()? as u64,
+            2 => u16::from_le_bytes(b.get(..2)?.try_into().ok()?) as u64,
+            4 => u32::from_le_bytes(b.get(..4)?.try_into().ok()?) as u64,
+            8 => u64::from_le_bytes(b.get(..8)?.try_into().ok()?),
             _ => return None,
         })
     }
@@ -448,10 +448,10 @@ impl Record {
             return v.to_string();
         }
         let n = self.elem_size as usize;
-        if matches!(n, 1 | 2 | 4 | 8) && self.count <= 24 {
+        if matches!(n, 1 | 2 | 4 | 8) && self.count <= 24 && self.value.len() >= n * self.count as usize {
             let parts: Vec<String> = self
                 .value
-                .chunks(n)
+                .chunks_exact(n)
                 .map(|c| match n {
                     1 => (c[0] as i8).to_string(),
                     2 => i16::from_le_bytes([c[0], c[1]]).to_string(),
@@ -920,6 +920,18 @@ pub(crate) mod tests {
         assert_eq!(&r.value[292..294], &500u16.to_le_bytes());
         assert!(r.put(Some(FIELD | 319), 1).is_err());              // would run past the end
         assert_eq!(r.get(Some(FIELD | 400)), None);
+    }
+
+    #[test]
+    fn short_record_accessors_never_panic() {
+        for elem_size in [1u16, 2, 4, 8] {
+            for len in 0..(elem_size as usize) {
+                let r = Record { id: 1, elem_size, count: 1, value: vec![0x7f; len] };
+                assert_eq!(r.as_int(), None);
+                assert_eq!(r.as_uint(), None);
+                let _ = r.display_value();
+            }
+        }
     }
 
     /// The shipped definition's model and firmware, as its file says them.
