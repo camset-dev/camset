@@ -1,0 +1,49 @@
+# The camera link
+
+Camset Editor reads and writes a connected camera through a small local helper (`camset_probe`), built on your own machine from Sony's Camera Remote SDK.
+
+## Setting up the camera helper
+
+1. Download the Camera Remote SDK from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
+2. Drop the downloaded zip into `kit/sdk/` and run `python3 kit/setup.py` ([Quick start](../QUICKSTART.md)).
+3. An editor launched from the repository clone finds `camset_probe` automatically; standalone installs ask for it once via **Choose the program…** inside **Connect to the camera**.
+
+## Connecting over USB or network
+
+Open **Connect to the camera** (the **📷** button):
+
+1. Choose **USB cable** or **Network (wired LAN or Wi-Fi)**.
+2. Leave the camera on its shooting screen. For network connections, **unplug the USB cable**—the camera ignores network remote sessions while USB is attached.
+3. Click **🔍 Search for cameras** (typically 5–15 seconds), check the **Set the camera up like this** steps, then click **Use this one**. Give the camera a custom name if helpful.
+
+## Checking Wi-Fi / LAN health
+
+When **Network (wired LAN or Wi-Fi)** is selected and a camera IP address is entered, click **Check Wi-Fi / LAN** to test reachability without modifying any camera setting or sending credentials:
+
+- Sends a read-only 3-packet ICMP `ping` plus a non-destructive TCP connect probe on ports `15740` (Sony PTP/IP) and `22` (SSH).
+- Also runs automatically if a network Search, Read, or Write fails so the editor can diagnose why.
+
+| Result | What it means |
+| --- | --- |
+| **Strong link** | Low latency, zero packet loss, and the remote control port answered. |
+| **Weak Wi-Fi** | Packet loss or high latency (`>= 100 ms`). Move closer to the router or camera. |
+| **IP reachable, remote service not answering** | Ping succeeded, but ports `15740`/`22` refused or timed out. Turn **Remote Shooting On**, keep the camera on the shooting screen, and check macOS/Windows firewall & Local Network permissions. |
+| **IP unreachable** | Neither ping nor TCP reached the IP. Check power, Wi-Fi/LAN connection, and IP address. |
+
+## Login and trusted cameras
+
+For network cameras using access authentication:
+
+- Enter the camera's user name and password under **Camera login** and click **Save**. Credentials are stored only in `network.json` ([Where the editor keeps files](backups-and-recovery.md#what-the-editor-keeps-on-this-computer)), never in settings files. On macOS and Linux, the helper refuses a `network.json` readable by other users (`chmod 600`).
+- **Login lookup order:** Looks up credentials by MAC address in order—the MAC reported by the SDK (`sdk_mac`), the MAC in your computer's ARP neighbour table (`neighbour_mac`), `CAMSET_MAC` if set—or falls back to the default pair.
+- **Fingerprint pinning (`known_cameras.json`):** On first successful login, the helper saves the camera's SSH host-key fingerprint by MAC and IP. If a different fingerprint appears later, login is refused and credentials are not sent. After a network reset on the camera, click **Forget** in **Known cameras** and reconnect to trust the new key.
+
+## Writing to the camera
+
+Press **⬆ Write…** to send the open file to the camera:
+
+1. The editor first downloads the camera's current settings and shows every record that would change, along with any [Pre-flight safety flags](editing.md#before-you-save-or-write). If the live read fails, nothing is written.
+2. Confirm **⬆ Write to camera**; leave the camera powered on and connected while it applies the file and restarts.
+3. After the restart, the editor reads the settings back automatically and verifies every record. Only a clean read-back marks the write done; **↩ Put the camera back** restores the snapshot read just before writing.
+
+**Safety blocks:** The editor refuses to write a file from a different model or firmware (without **Edit anyway…**), a built-in sample or file saved from it, or a file saved under a different video system (**NTSC vs PAL**).

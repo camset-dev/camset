@@ -122,7 +122,7 @@ your owner, and the default is no.
 11. **Asking the owner** ([decision 10](decisions/0010-the-camera-is-free-for-tests.md); how, section 9).
 12. **Uploads: only settings files the camera wrote** ([decision 6](decisions/0006-no-hand-made-settings-files.md)). A
     file edited by hand once put the a1 II into a restart loop
-    ([what ended it](EDITOR.md#if-the-camera-restarts-over-and-over)).
+    ([what ended it](editor/backups-and-recovery.md#if-the-camera-restarts-over-and-over)).
 13. **C4** ([decision 7](decisions/0007-the-c4-key-only-where-it-is-safe.md)). (The a1 II's owner also allowed Focus
     Area's SET and a Creative Look panel's Reset (`drive.py --c4-press`), and a Custom box editor's Reset
     (`kit/provers/boxsize_run.py --allow "Custom box Reset"`), each only when the run names it; ask yours.)
@@ -584,8 +584,8 @@ you never edit a file in the editor or write one to the camera through it yourse
 1. Ask the owner to edit a downloaded file in the editor: several settings, including an array slot and a memory-set
    record, which you may suggest.
 2. Ask them to write it with the editor's "Write to camera" (the kit's own upload refuses an edited file). The editor
-   reads the camera back after its restart and lists every record that differs from the file sent (`EDITOR.md`, "The
-   camera link"); ask them to show you that list.
+   reads the camera back after its restart and lists every record that differs from the file sent
+   ([Camera link](editor/camera-link.md#writing-to-the-camera)); ask them to show you that list.
 3. From that list, check that every edit took and nothing else moved. Anything rejected or rewritten goes into the
    definition's notes.
 4. Then the owner's own file goes back on the camera, as at the end of every session (rule 5).

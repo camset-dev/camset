@@ -490,7 +490,7 @@ impl App {
                                         ("← → ↑ ↓".into(), "Edit: move through the menu's columns, as on the camera, wherever the focus is but in a text field"),
                                         ("Tab / Shift+Tab".into(), "The next / previous control; Enter or Space press it, and the arrows go on moving the menu's choice"),
                                         (format!("{} / {}", f(&KEY_COLLAPSE_ALL), f(&KEY_EXPAND_ALL)), "Collapse all / expand all, where the view in front has groups that fold (elsewhere they do nothing)"),
-                                        ("Esc".into(), "Close the window on top, or clear the search"),
+                                        ("Esc".into(), "Close the window on top, step back from a drilled-in menu page, or clear the search"),
                                         ("Cmd/Ctrl + / − / 0".into(), "Larger / smaller text / 100%"),
                                     ];
                                     egui::Grid::new("shortcuts").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {

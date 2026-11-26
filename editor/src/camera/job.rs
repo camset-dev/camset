@@ -238,7 +238,7 @@ pub(crate) fn video_badge(c: &CamSet) -> (String, String) {
 /// frame rates, a camera numbers its frame-rate settings differently under each (docs/decisions/0008), and nobody has
 /// tried what a camera does with a file from the other, so the editor fails closed. This is the one place the rule
 /// lives, for the window and the web page alike; the owner may turn it on once a camera has been tried.
-/// docs/EDITOR.md ("The camera link") says the refusal in words.
+/// docs/editor/camera-link.md ("Writing to the camera") says the refusal in words.
 pub(crate) const WRITE_ACROSS_VIDEO_SYSTEMS: bool = false;
 
 /// Before a write: the camera's settings read just now (`before`) and the file about to be sent (`sent`) must be

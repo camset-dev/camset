@@ -331,8 +331,8 @@ impl Prefs {
     }
 
     /// Write the preferences whole and private (`write_private`: a temporary file renamed into place, readable by this
-    /// user only): they hold the web page's access code, the known cameras' serial numbers, MAC addresses and
-    /// addresses, and the recent files' paths. Only when they changed since the last save.
+    /// user only): they hold the known cameras' serial numbers, MAC addresses and addresses, and the recent files' paths.
+    /// Only when they changed since the last save.
     pub(crate) fn save(&self) {
         static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
         let Ok(t) = serde_json::to_string_pretty(self) else { return };

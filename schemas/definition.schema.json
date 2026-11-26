@@ -238,7 +238,7 @@
      "items": {
       "type": "string"
      },
-     "description": "Where the setting sits on the camera's menu: the camera's own row labels from its camera group's top row down to the row it is on (a submenu's rows after the row that opens it), in whichever group of its tab that row is (\"row_group\"), in another tab where its own has none (\"row_tab\") and, for a row only another shooting mode's menu has, in that mode's menu (\"row_mode\"). Written by kit/schema_update.py from the menu tree and the setting's proof paths (camkit.placement); the rows under a row the menu tree does not know come from the proof paths' own submenu steps. Absent when no path reaches a row, and the editor then lists the setting after the camera's rows."
+     "description": "Where the setting sits on the camera's menu: the camera's own row labels from its camera group's top row down to the row it is on (a submenu's rows after the row that opens it), in whichever group of its tab that row is (\"row_group\"), in another tab where its own has none (\"row_tab\") and, for a row only another shooting mode's menu has, in that mode's menu (\"row_mode\"). Written by kit/schema_update.py from the menu tree and the setting's proof paths (camkit.placement); the rows under a row the menu tree does not know come from the proof paths' own submenu steps. Absent when no path reaches a row; placed camera-layout groups show camera-placed rows only, while unplaced settings appear in Flat list and Expert mode."
     },
     "row_at": {
      "type": "array",
@@ -436,7 +436,7 @@
     },
     "scalar": {
      "type": "boolean",
-     "description": "true: the editor reads, compares and edits the setting as one number, by its value names, range or step. false: it shows the stored value as it stands and never edits it on its own: a whole array record, a copy the camera writes together with another setting (the Picture Profile movie copies), a byte field of a record (an index with 0x8000 added), a derived readout. A text record (text) is edited as text either way."
+     "description": "true: the editor reads, compares and edits the setting as one number, by its value names, range or step (scalar records, `[i]` integer-array elements including Picture Profile movie copies, and `@offset` signed 16-bit fields). false: it shows the stored value as it stands and never edits it on its own (whole multi-slot array records and derived readouts). A text record (text) is edited as text either way."
     },
     "size": {
      "type": "integer",

@@ -32,14 +32,15 @@ def measured(schema: dict, layout: dict) -> str:
     lines += [f"- **Definition:** {len(settings)} entries, {len(proved)} proved on the camera; by tab and state in "
               "[docs/STATUS.md](../STATUS.md)"]
     lines += ["", "**Ignored as volatile** (the camera file's `volatile_records`):"]
-    lines += [f"- `{'global' if sec == 0 else f'set{sec}'}:0x{rid:04x}` {names.get(f'global:0x{rid:04x}', '')}"
+    lines += [f"- `{'global' if sec == 0 else f'set{sec}'}:0x{rid:04x}` "
+              f"{names.get(('global' if sec == 0 else 'set') + f':0x{rid:04x}', '')}"
               for sec, rid in sorted(camset.volatile(schema["model"]))]
     reset = ROOT / "data" / f"{layout.get('model')}_fw{layout.get('firmware')}" / f"settings_reset_{layout.get('model')}_fw{layout.get('firmware')}.json"
     if reset.exists():
         r = json.loads(reset.read_text(encoding="utf-8"))["records"]
         csr = collections.Counter(x["result"] for x in r.values() if "result" in x)
         ini = collections.Counter(x["initialize"] for x in r.values() if "initialize" in x)
-        lines += ["", f"**Setting Reset test** ({len(r)} menu settings, `data/{reset.name}`): "
+        lines += ["", f"**Setting Reset test** ({len(r)} menu settings, `{reset.relative_to(ROOT).as_posix()}`): "
                   f"Camera Settings Reset reset {csr.get('resets', 0)} and left {csr.get('keeps', 0)}; "
                   f"Initialize reset {ini.get('resets', 0)}" + (f" and left {ini['keeps']}" if ini.get("keeps") else "") + "."]
     lines += ["", END]

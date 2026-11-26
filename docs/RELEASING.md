@@ -101,9 +101,9 @@ Both Windows steps check the built file's version details (product name, version
 
 `.github/workflows/audit.yml` checks the editor's crates and the kit's Python packages against the public lists of
 known vulnerabilities: every Monday, by hand, and on a pull request or push to `main` that changes `editor/Cargo.lock`,
-`editor/Cargo.toml`, `editor/.cargo/audit.toml` or `kit/requirements.txt`. `cargo audit` (0.22.2) fails on a known
+`editor/Cargo.toml`, `editor/.cargo/audit.toml`, `kit/requirements.txt` or `kit/requirements-rapidocr.txt`. `cargo audit` (0.22.2) fails on a known
 vulnerability and only warns of a crate that is unmaintained, unsound or yanked; `pip-audit` (2.10.1) checks
-`kit/requirements.txt` on Python 3.11 and 3.14 (the two numpy pins). An advisory is set aside in
+`kit/requirements.txt` and `kit/requirements-rapidocr.txt` on Python 3.11 and 3.14 (the two numpy pins). An advisory is set aside in
 `editor/.cargo/audit.toml` only with what it is, where it comes from and what clears it. By hand, from `editor/`:
 `cargo install --locked cargo-audit --version 0.22.2`, then `cargo audit`.
 
@@ -115,7 +115,8 @@ needs). A pin is raised only when its pull request is merged, after CI. Dependab
 maintainer takes a bump over in a signed-off commit of their own.
 
 `kit/requirements.txt` is hash-locked (`uv pip compile --generate-hashes --universal`, its header says how to
-regenerate). `rapidocr_onnxruntime` is installed with `--no-deps` by `kit/setup.py` and CI: its transitive dependency
+regenerate). `rapidocr_onnxruntime` is hash-locked separately in `kit/requirements-rapidocr.txt` and installed with
+`--no-deps --require-hashes` by `kit/setup.py` and CI: its transitive dependency
 on `opencv-python` would otherwise pull the non-headless OpenCV in alongside the pinned
 `opencv-python-headless` (which provides the same `cv2` module without the GUI libraries Linux CI lacks). Any prior
 install that pulled `opencv-python` in is cleaned up by `kit/setup.py` (it uninstalls both `opencv-python` and
@@ -126,9 +127,9 @@ from the headless wheel alone.
 
 ## Other workflows
 
-- **The docs site:** `.github/workflows/docs.yml` builds and publishes it to GitHub Pages on a push to `main` that
-  touches its sources, once Pages is enabled (Settings > Pages > Source: GitHub Actions). It is live at
-  <https://camset-dev.github.io/camset/>.
+- **The docs site:** `.github/workflows/docs.yml` builds the site and definition viewer on pull requests and pushes
+  touching its sources, and publishes to GitHub Pages on pushes to `main` (Settings > Pages > Source: GitHub Actions).
+  It is live at <https://camset-dev.github.io/camset/>.
 - **Statistics:** `.github/workflows/stats.yml` appends the repository's numbers to CSV files on the `stats` branch
   daily. The traffic series need the `STATS_TOKEN` secret: a fine-grained token for this repository only, with
   Administration: read, set under Settings > Secrets and variables > Actions.

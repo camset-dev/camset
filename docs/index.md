@@ -1,11 +1,9 @@
 # Camset
 
-Camset opens the settings file a Sony camera saves to its card, shows every setting in it by name, compares files and
-the camera's memories, changes a value and saves a file for the camera to load back.
+Camset opens Sony camera settings files (`CAMSET*.DAT`), displays settings under the camera's own menus, compares files and memories, and saves modified files back to a memory card or directly to the camera.
 
-**Look inside your settings file now, with nothing to install:** the [definition viewer](viewer/) opens a
-`CAMSET*.DAT` of any camera Camset knows and shows every setting in it by name, and the file's layout byte by byte.
-The file is read in your browser and never leaves your computer.
+- **Everyday photographers:** Start with the [Editor guide](editor/getting-started.md), or open a file right now in the zero-install browser [definition viewer](viewer/) (your file stays on your computer).
+- **Camera mappers & developers:** Start with the [Quick start](QUICKSTART.md) and [Mapping playbook](REMAPPING_PLAYBOOK.md), or inspect the [File format](formats/index.md) and [Data schemas](DATA_CONTRACTS.md).
 
 ![Camset Editor: the Main page of the built-in sample, its tiles and settings, with four edits marked in orange](images/editor-main.png)
 
@@ -13,76 +11,38 @@ The file is read in your browser and never leaves your computer.
 
     --8<-- "README.md:warning"
 
-## Is my camera supported?
+## Supported cameras
 
-| Camera | Firmware | What the editor knows |
-|---|---|---|
-| ILCE-1M2 (a1 II) | 4.00 | About 2,000 settings by name. [Status](STATUS.md) counts how many the camera has proved. |
+| Camera | Firmware | Status |
+| --- | --- | --- |
+| ILCE-1M2 (a1 II) | 4.00 | Over 2,100 settings named (about 1,900 proved on camera). See [Status](STATUS.md) for exact counts. |
 
-Other bodies need a mapping pass first, which works out on the camera what each setting in its file means:
-[map your camera](REMAPPING_PLAYBOOK.md) says how, and [the quick start](QUICKSTART.md#check-the-body) how to check
-yours.
+To add another Sony body, check SDK compatibility in [Check the body](QUICKSTART.md#check-the-body) and follow the [Mapping playbook](REMAPPING_PLAYBOOK.md).
 
-## Get it
+## Get started
 
-The editor is on the [Releases page](https://github.com/camset-dev/camset/releases): a disk image for macOS on Apple
-silicon, a tarball for Linux and, since 0.2.1, a zip for Windows, with an installer beside it from
-0.3.0. The README's [Use the editor](https://github.com/camset-dev/camset#use-the-editor) says how, which Windows
-download to take, and how to open the macOS app or the Windows program the first time. Since 0.2.1 each release also
-carries the definition viewer as one file,
-[camset-viewer.html](https://github.com/camset-dev/camset/releases/latest/download/camset-viewer.html), to open in a
-browser with no internet. From 0.3.0 each release lists the SHA-256 checksum of every package and
-of the viewer in `SHA256SUMS`, and GitHub keeps each one's build provenance: the README's
-[Check a download](https://github.com/camset-dev/camset#check-a-download) says how to check that a download is the
-one the project built.
+Download the editor from the [Releases page](https://github.com/camset-dev/camset/releases) (macOS Apple silicon `.dmg`, Linux `.tar.gz`, Windows 64-bit `.exe` installer and portable `.zip`, plus the offline [camset-viewer.html](https://github.com/camset-dev/camset/releases/latest/download/camset-viewer.html)). See [Use the editor](https://github.com/camset-dev/camset#use-the-editor) and [Check a download](https://github.com/camset-dev/camset#check-a-download) for installation and checksum/attestation verification steps.
 
-**Code signing policy:** the Windows downloads are not signed. SignPath Foundation declined the project's application
-for free code signing for now, as the project is too new, and the project will apply again later; the
-[code signing policy](CODE_SIGNING_POLICY.md) says what would be signed, and by whom, once an application is accepted.
+1. **Save a backup on the camera:** `MENU > Setup > Reset/Save Settings > Save/Load Settings > Save` writes `CAMSET*.DAT` to `PRIVATE/SONY/CAMSET`. Keep an untouched copy on your computer.
+2. **Open and edit:** Compare files or memories, change settings, and **Save As…** under a new name (or use **Explore a sample** to try the editor first).
+3. **Load back:** Copy the new `.DAT` file to `PRIVATE/SONY/CAMSET` and run `Save/Load Settings > Load` on the camera, or write directly via USB/network ([Camera link](editor/camera-link.md)). See [Getting started](editor/getting-started.md) for details.
 
-1. **Save the settings on the camera:** MENU > Setup > Reset/Save Settings > Save/Load Settings > Save. The camera
-   writes a `CAMSET*.DAT` file into the card's `PRIVATE/SONY/CAMSET` folder. Copy it to your computer and keep it:
-   it is the camera's own backup.
-2. **Open the file in the editor,** then compare it with another file or with the camera's memories, or change a
-   value.
-3. **Save and load it back:** Save As… under a new name, copy the new file into the same folder on the card, then on
-   the camera Save/Load Settings > Load, and choose it.
+**Code signing status:** Downloads are not code-signed yet while the project reapplies with SignPath Foundation ([Code signing policy](CODE_SIGNING_POLICY.md)).
 
-Without a camera, Explore a sample opens a file to look around in. [Using the editor](EDITOR.md#from-the-card-and-back)
-has the details and what has not been tried yet.
+## How settings are proved
 
-## How a setting is proved
-
-The mapping kit changes each setting on the camera itself, downloads the file the camera then saves and sees which
-records changed. What it proves goes into the camera's definition: which values the camera showed and wrote. How and
-when each was proved stays with the camera's owner. The proof viewer lays out the camera's own screens beside each value. It exists only where the kit
-has run, since it shows that camera's own pictures; the one below shows the a1 II's sample file. The
-[definition viewer](viewer/) is the same page without the pictures, for anyone: each value with whether a proof
-checked it.
+The mapping kit changes one setting at a time on a connected camera, captures the menus, downloads `CAMSET*.DAT` before and after, and records which bytes moved. Proof details stay private with the camera owner; only verified names, menu positions, and option lists are published. A local [proof viewer](QUICKSTART.md#the-proof-viewer) lets mappers audit every option beside the camera's own screens:
 
 ![The proof viewer's Menu view: the Playback tab, the Playback Target group's rows, and the chosen row's two values, each proved, with the camera's screen that proved the first](images/proof-viewer-menu.png)
 
-To map your own camera, clone the repository, start an AI agent in it and say "read AGENTS.md and map my camera". The
-README's [Map your camera](https://github.com/camset-dev/camset#map-your-camera) lists what you need,
-[the playbook](REMAPPING_PLAYBOOK.md) is what the agent follows, and [the kit's design](KIT_PLAN.md) says why it works
-as it does.
+To map your own camera, clone the repository, open an AI coding agent, and ask it to `"read AGENTS.md and map my camera"` (see [Map your camera](https://github.com/camset-dev/camset#map-your-camera) and [Kit architecture](KIT_PLAN.md)).
 
-## For developers and contributors
+## Documentation map
 
-- **Tutorials:** [from nothing to a first proved setting](QUICKSTART.md).
-- **How-to guides:** [use the editor](EDITOR.md), [map another camera](REMAPPING_PLAYBOOK.md),
-  [Windows and Linux](PORTING.md), [make a release](RELEASING.md).
-- **Reference:** [status](STATUS.md), [the file format](formats/index.md) (a Kaitai Struct spec, for Kaitai's tools
-  and ImHex), [memory map](MEMORY_MAP.md), [data files and their schemas](DATA_CONTRACTS.md),
-  [the ILCE-1M2's page](models/ILCE-1M2_fw4.00.md) (what was measured on it and how it behaves).
-- **Explanation:** [the kit's design](KIT_PLAN.md) (how a setting is proved).
-- **[Decisions](decisions/index.md)** (why things are done as they are).
-
-The code is in the [repository](https://github.com/camset-dev/camset), and
-[CONTRIBUTING](https://github.com/camset-dev/camset/blob/main/CONTRIBUTING.md) says how to send a change or a mapped
-camera back.
+- **Editor (photographers):** [Getting started](editor/getting-started.md) · [Editing](editor/editing.md) · [Memories](editor/memories.md) · [Compare](editor/compare.md) · [Camera link](editor/camera-link.md) · [Expert mode & web UI](editor/advanced-and-web.md) · [Backups & recovery](editor/backups-and-recovery.md)
+- **Map a camera:** [Quick start](QUICKSTART.md) · [Mapping playbook](REMAPPING_PLAYBOOK.md) · [Windows & Linux setup](PORTING.md)
+- **Reference:** [Status](STATUS.md) · [File format](formats/index.md) · [Memory map](MEMORY_MAP.md) · [Data files & schemas](DATA_CONTRACTS.md) · [ILCE-1M2 notes](models/ILCE-1M2_fw4.00.md) · [Kit architecture](KIT_PLAN.md) · [Decisions](decisions/index.md) · [Releasing](RELEASING.md) · [Contributing](https://github.com/camset-dev/camset/blob/main/CONTRIBUTING.md)
 
 ## Version
 
-0.3.0, released 2026-11-22; 0.1.0 is withdrawn. What changed in each release is in the
-[changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).
+0.3.0 (released 2026-11-22; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).

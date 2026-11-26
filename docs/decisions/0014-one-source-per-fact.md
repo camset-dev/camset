@@ -39,7 +39,7 @@ written only by `kit/schema_update.py --write`, never by the hook
 | The rules that are never broken | each one's record here, its Rule line (the record marked Never broken) | AGENTS.md's list of them; `docs/decisions/index.md`'s table |
 | How an owner allows more, and the kit's own mapping rules; how long things take | the playbook, sections 1 and 11 | |
 | What a mapping delivers | `docs/DATA_CONTRACTS.md` | |
-| Which login a camera gets | `kit/common/camera_net.h`; in words, `docs/EDITOR.md` | |
+| Which login a camera gets | `kit/common/camera_net.h`; in words, `docs/editor/camera-link.md` | |
 | What the kit can do with a body | the SDK table, `kit/tools/sdk_support.py --json` into `private/data/` | `kit/tools/body_check.py` reads it |
 | The SDK's terms; releases | `docs/RELEASING.md` | |
 | Installing and running the kit | `kit/setup.py`; `docs/QUICKSTART.md`; `docs/PORTING.md`; each tool's `--help` | |

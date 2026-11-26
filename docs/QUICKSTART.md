@@ -79,7 +79,7 @@ what will not work and prints the settings for steps 3 and 4. Stop if it says "N
   alone (mode 600): the camera link and the editor's helper refuse it otherwise. More cameras can each have a pair
   under their MAC address: `"cameras": {"AA:BB:CC:DD:EE:FF": {"name": ..., "user": ..., "password": ...}}`. Which
   pair a camera gets, the fingerprint check and Forget after a network reset:
-  [The camera link](EDITOR.md#the-camera-link). The agent never reads them off the camera or types them.
+  [The camera link](editor/camera-link.md#login-and-trusted-cameras). The agent never reads them off the camera or types them.
 - **Claude as a reader:** `brew install anthropics/tap/ant`, then `ant auth login`; or export `ANTHROPIC_API_KEY` in
   the shell profile.
 - **Another hosted reader:** export its key in the shell profile, under the name its `api_key_env` gives (step 3).
@@ -290,13 +290,16 @@ and says why (exit status 3).
 
 On the page:
 
-- **Menu** lays the settings out as the camera's menu does: tabs, groups, rows. The buttons above them keep the
-  proved settings, the unproved ones or those with pictures, and the search box finds a setting, group or value.
-- Choose a row for its values, each marked "✓ proved" where a proof checked it. Click a value marked ▣, or "All
-  pictures", for the screens; click a picture to enlarge it (the arrow keys step, Esc closes).
-- **File layout** shows the file's bytes, each record named, and the proved share of the file. "Go to" takes an
-  offset or a record id, "Find" bytes or a setting's name.
-- **Open settings file…** shows another `.DAT` file's values (read in the browser, sent nowhere).
+- **Menu** lays the settings out as the camera's own menu does: tabs, groups, rows, a shooting-mode menu switcher
+  (Stills, Movie, S&Q) when the definition carries per-mode menus, and `Camera only` rows that have no `.DAT` record.
+  Filter buttons show proved, unproved, or pictured rows; toggle **Expert** for raw record metadata, or search by name,
+  group, or value.
+- Click a proved row to inspect its values (each marked `✓ proved`). Clicking opens on the single confirming `after OK`
+  picture showing the active value, with `before OK` and other frames folded underneath; click a picture to enlarge it
+  (arrow keys step, `Esc` closes).
+- **File layout** shows the file's bytes, each record named, an ASCII decode column beside hex, and the proved share
+  of the file. "Go to" takes an offset or record id, "Find" bytes or a setting's name.
+- **Open settings file…** inspects another `.DAT` file locally in your browser.
 
 The page shows the camera's own screens, so it is never part of a submission: keep it, packed or not, out of every
 repository. The notes at the top of `kit/tools/proof_viewer.py` say the rest.

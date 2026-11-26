@@ -23,7 +23,7 @@ theme:
     - media: "(prefers-color-scheme: light)"
       scheme: default
       toggle: {icon: material/brightness-7, name: Dark mode}
-  features: [navigation.sections, navigation.top, search.highlight, content.code.copy]
+  features: [navigation.tabs, navigation.sections, navigation.top, search.highlight, content.code.copy]
 plugins:
   - search
   - macros:
@@ -34,6 +34,7 @@ plugins:
   - redirects:
       redirect_maps:
         CAMERA_SUPPORT.md: QUICKSTART.md#what-you-need
+        EDITOR.md: editor/getting-started.md
         UPDATING.md: https://github.com/camset-dev/camset/blob/main/CONTRIBUTING.md
         WHERE_FACTS_LIVE.md: decisions/0014-one-source-per-fact.md
 markdown_extensions:
@@ -45,25 +46,30 @@ markdown_extensions:
   - pymdownx.snippets: {base_path: [".", "docs"], check_paths: true}
 nav:
   - Home: index.md
-  # not a page of docs/: the docs workflow builds it into site/viewer/ (kit/tools/proof_viewer.py --public), and a
-  # relative entry is taken from the site's root
-  - Definition viewer: viewer/
-  - Tutorials:
-      - From nothing to a first proved setting: QUICKSTART.md
-  - How-to guides:
-      - Use the editor: EDITOR.md
-      - Map another camera: REMAPPING_PLAYBOOK.md
-      - Run on Windows and Linux: PORTING.md
-      - Releasing: RELEASING.md
+  - Editor:
+      - Getting started: editor/getting-started.md
+      - Editing settings: editor/editing.md
+      - Memories: editor/memories.md
+      - Compare mode: editor/compare.md
+      - Camera link: editor/camera-link.md
+      - Expert mode & web page: editor/advanced-and-web.md
+      - Backups & recovery: editor/backups-and-recovery.md
+  - Map a Camera:
+      - Quick start: QUICKSTART.md
+      - Mapping playbook: REMAPPING_PLAYBOOK.md
+      - Windows & Linux setup: PORTING.md
   - Reference:
       - Status: STATUS.md
       - The file format: formats/index.md
       - Memory map: MEMORY_MAP.md
       - Data files and their schemas: DATA_CONTRACTS.md
       - Code signing policy: CODE_SIGNING_POLICY.md
+      - Kit architecture: KIT_PLAN.md
+      - Decisions: decisions/index.md
+      - Releasing: RELEASING.md
       # the model pages: written by kit/tools/build_docs.py from docs/models/*.md; add a page there, not here
       - "ILCE-1M2, firmware 4.00": models/ILCE-1M2_fw4.00.md
       # end of the model pages
-  - Explanation:
-      - The kit's design: KIT_PLAN.md
-  - Decisions: decisions/index.md
+  # not a page of docs/: the docs workflow builds it into site/viewer/ (kit/tools/proof_viewer.py --public), and a
+  # relative entry is taken from the site's root
+  - Viewer: viewer/

@@ -44,7 +44,9 @@ setting covers, which the proof viewer shows), and the coverage ledger's looks f
 the coverage ledger's public form there too, which is printed and never kept. Pass 1's map, `runs/<model>_fw<fw>/kit2_pass1/map_all.json`, stays with the runs, written by `kit/pass1_map.py`.
 
 The pre-commit hooks and CI (`.github/workflows/kit-ci.yml`) check every definition and every data folder's camera,
-help, reset, hand tables and seen files against their schemas; the Help Guide's menu list has none yet. The
+help, reset, hand tables and seen files against their schemas; CI and pre-commit also validate
+`data/pass2_scope_template.json` against `schemas/pass2-scope.schema.json` and every line of each
+`help_guide_menu_*.jsonl` against `schemas/help-guide-menu.schema.json` (`kit/tools/check_help_guide_menu.py`). The
 kit's tests check the menu tree, the accepted file, the hand evidence file and the looks file against theirs where they
 are present.
 
@@ -52,8 +54,7 @@ are present.
 
 Written by `kit/schema_update.py --write` for the camera the kit works on, on the machine that holds its runs, never by
 the pre-commit hook; `kit/tools/build_docs.py --definitions` brings every definition's parts from `data/` up to date
-without runs. The editor ships the ones in `editor/definitions/` and reads the user's own too (the editor's guide,
-"Definitions"). Schema: `schemas/definition.schema.json`.
+without runs. The editor ships the ones in `editor/definitions/` and reads the user's own too ([Camera definitions](editor/getting-started.md#camera-definitions)). Schema: `schemas/definition.schema.json`.
 
 {{ schema_fields("definition") }}
 
@@ -87,10 +88,10 @@ names an option of the row with ` / `, and ends with the proof's context in brac
 bear one label, `#n` names the n-th of them, from 0 ("Rec. Media Settings > Recording Media#1", the movie one). A
 path that names an option and
 steps below it is on the page that option opens: "Picture Profile > PP2 > Black Gamma > Level" gives `row`
-`["Picture Profile", "PP2", "Black Gamma", "Level"]` and `under_option` "PP2". `order` sorts a setting in the editor's
-"Flat list", by the top row of its group that its proof went through; one that went through none sorts after those
-rows, and a record the plain pass adds takes the number after the definition's highest. A setting no path places gets
-none of the six fields, and the editor lists it after the camera's rows, under "More settings in this group".
+`["Picture Profile", "PP2", "Black Gamma", "Level"]` and `under_option` "PP2". `order` sorts a setting in the editor's "Flat list", by the top row of its group that its proof went through; one that
+went through none sorts after those rows, and a record the plain pass adds takes the number after the definition's
+highest. A setting no path places gets none of the six fields; placed camera-layout groups show camera-placed rows
+only, while unplaced settings appear in Flat list and Expert mode.
 
 Where the camera's hand tables hold `MENUS` (a menu for each position of its shooting-mode switch: the a1 II's Still,
 Movie and S&Q), the definition carries them as `camera.menus`, and each placed setting the menus that hold it
@@ -368,6 +369,8 @@ not this page's: [decision 4](decisions/0004-never-delete-or-format-the-cards.md
 schema describes the shape and the fields' types, never whether a row may be opened: that is each reader's own
 judgement, and a decision the kit cannot take is refused in words and lifts nothing.
 
+{{ schema_fields("pass2-scope") }}
+
 ## Proof lines struck by hand (private)
 
 `private/evidence/<model>_fw<fw>/struck_proofs_<model>_fw<fw>.json`, never committed: `{"struck": [{"run", "line",
@@ -406,6 +409,13 @@ A look behind a `RECORD_FIXES` entry's `grey_in` or `inactive_if`:
 proof viewer's rows come from it, and each setting's place in the definition. Schema: `schemas/menu-tree.schema.json`.
 
 {{ schema_fields("menu-tree") }}
+
+## `data/<model>_fw<fw>/help_guide_menu_<model>_fw<fw>.jsonl`: Help Guide menu list
+
+One JSON object per line transcribed from Sony's published Help Guide (`tab`, `group`, `item`, `modes`, no Sony prose:
+[decision 13](decisions/0013-sony-s-help-text-stays-private.md)). Schema: `schemas/help-guide-menu.schema.json`.
+
+{{ schema_fields("help-guide-menu") }}
 
 ## `data/<model>_fw<fw>/help_<model>_fw<fw>.json`: each setting's help
 

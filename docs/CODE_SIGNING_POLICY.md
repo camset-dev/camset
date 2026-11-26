@@ -15,7 +15,7 @@ Two Windows files of each release on the project's [Releases page](https://githu
 
 - the editor's program, `camset_editor.exe`, which the Windows zip (`camset-editor-<version>-windows-x64.zip`) holds
   and the installer installs;
-- the installer, `camset-editor-<version>-windows-x64-setup.exe`, which releases carry from 0.3.0.
+- the installer, `camset-editor-<version>-windows-x64-setup.exe`.
 
 Both would be signed only when the release workflow,
 [`.github/workflows/editor-release.yml`](https://github.com/camset-dev/camset/blob/main/.github/workflows/editor-release.yml),
@@ -30,7 +30,7 @@ builds on their own computer from Sony's Camera Remote SDK and which no package 
 program, the camera definitions (each with its sample), the project's licence and the third-party licences page:
 nothing from Sony's SDK, and the program in them is the one the workflow built from this repository's source.
 
-Apart from code signing, from 0.3.0 every package of a release, and its definition viewer, has its
+Apart from code signing, every package of a release, and its definition viewer, has its
 SHA-256 checksum in the release's `SHA256SUMS` and GitHub build provenance (an artifact attestation, signed through Sigstore, that the release
 workflow built it from this repository), which anyone can check
 ([Check a download](https://github.com/camset-dev/camset#check-a-download)). Neither is a code signature, and Windows
@@ -62,10 +62,14 @@ or the person installing or operating it.
 
 It has no account, sends no usage data or crash reports and looks for no updates. It talks to a camera only when you
 ask it to (Search for cameras, Read, Write), over USB or your own network, through the camera helper you built
-yourself. Its web page for a phone or tablet is off until you turn it on, and then answers only browsers that enter
-its access code ([The web page](EDITOR.md#the-web-page)). A link in the editor opens in your browser only when you
-click it. What it keeps on your computer, and where, is in
-[What the editor keeps on this computer](EDITOR.md#what-the-editor-keeps-on-this-computer).
+yourself. When Network mode is active with an IP entered, **Check Wi-Fi / LAN** (run on demand or automatically after a
+failed Search, Read, or Write) performs a local, read-only reachability check using a 3-packet ICMP `ping` and
+non-destructive TCP connects on ports `15740` and `22` without transmitting settings or credentials
+([Checking Wi-Fi / LAN health](editor/camera-link.md#checking-wi-fi-lan-health)). Its web page for a phone or tablet is
+off until you turn it on, and then answers only browsers that enter its access code
+([The web page](editor/advanced-and-web.md#web-page-for-phones-and-tablets)). A link in the editor opens in your browser
+only when you click it. What it keeps on your computer, and where, is in
+[What the editor keeps on this computer](editor/backups-and-recovery.md#what-the-editor-keeps-on-this-computer).
 
 ## Reporting a problem
 

@@ -94,4 +94,4 @@ trusts; it says from 2026-11-13 that no such check is made on Windows, and where
 ## Consequences
 
 Network setup is the owner's, by hand. Which login a camera gets is said in `kit/common/camera_net.h` and, in words,
-in [the editor's guide, "The camera link"](../EDITOR.md#the-camera-link).
+in [the editor's camera link guide](../editor/camera-link.md#login-and-trusted-cameras).
