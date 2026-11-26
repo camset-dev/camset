@@ -1240,7 +1240,8 @@ def test_a_set_that_fails_stops_the_run_before_any_row_and_says_no_option_held(d
 
 @pytest.mark.parametrize("item, allowed, why", [
     ("Made-up Volume=3", [], "never-open"),
-    ("NTSC/PAL Selector=Option A", ["NTSC/PAL Selector"], "whatever is allowed"),
+    ("NTSC/PAL Selector=Option A", [], "never-open"),
+    ("USB Connection Mode=Option A", ["USB Connection Mode"], "whatever is allowed"),
     ("Language=Option A", ["Language"], "whatever is allowed"),
     ("USB Connection=Option A", ["USB Connection"], "whatever is allowed"),
     ("Area/Date/Time Setting=Option A", [], "whatever is allowed"),
@@ -1252,6 +1253,7 @@ def test_a_set_row_is_judged_as_a_row_and_never_the_cameras_identity(item, allow
 
 def test_a_set_row_the_owner_allowed_is_taken():
     assert S.parse_set("Made-up Volume=3", ["Made-up Volume"]) == (["Made-up Volume"], "3")
+    assert S.parse_set("NTSC/PAL Selector=Option A", ["NTSC/PAL Selector"]) == (["NTSC/PAL Selector"], "Option A")
     assert S.parse_set("Made-up Panel > Setup Row=Manual", []) == (["Made-up Panel", "Setup Row"], "Manual")
 
 
@@ -1259,7 +1261,7 @@ def test_a_refused_set_stops_before_anything_connects(drive, setter):
     cam = Slider(2)
     with pytest.raises(SystemExit, match="whatever is allowed"):
         drive(2, set(range(5)), lambda place, i: str(place), cam=cam,
-              args=["--set", "NTSC/PAL Selector=Option A", "--allow", "NTSC/PAL Selector"])
+              args=["--set", "USB Connection Mode=Option A", "--allow", "USB Connection Mode"])
     assert cam.presses == [] and setter.calls == []
 
 

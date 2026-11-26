@@ -1143,7 +1143,7 @@ def test_live_camera_hands_a_dial_the_black_frame_judgement(tmp_path, monkeypatc
 
 # ---------------------------------------------------------------- decision 8: no allowance opens identity rows
 
-IDENTITY_ROWS = ["Language", "USB Connection Mode", "NTSC/PAL Selector", "Area/Date/Time Setting", "Date/Time Setup",
+IDENTITY_ROWS = ["Language", "USB Connection Mode", "Area/Date/Time Setting", "Date/Time Setup",
                  "Device Name", "USB LUN Setting", "Wired LAN Connect", "IP Address Setting", "WPS Push",
                  "Access Point Set.", "Pairing", "Manage Paired Device", "Edit Device Name"]
 
@@ -1161,7 +1161,8 @@ def test_no_allowance_opens_the_cameras_identity_its_connections_or_its_region(l
 
 def test_the_rows_an_owner_may_still_allow_stay_allowed():
     for label in ("Audio Signal Volume", "Playback/Monitor. Vol.", "Monitor Brightness", "Auto Power OFF Temp.",
-                  "Camera Set. Memory", "Reg. Custom Shoot Set", "Add Item", "Create New Folder", "Shutter When Pwr OFF"):
+                  "NTSC/PAL Selector", "Camera Set. Memory", "Reg. Custom Shoot Set", "Add Item", "Create New Folder",
+                  "Shutter When Pwr OFF"):
         assert safety.allow_refused(label) is None, label
     assert safety.path_refused(["Audio Signal Volume"], allowed=["Audio Signal Volume"]) is None
     assert live.open_refused("Audio Signal Volume  3", {"Audio Signal Volume"}) == ""
@@ -1292,7 +1293,7 @@ def test_the_provers_allow_refuses_an_identity_row(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["prove_run", "--rows", "Language", "--allow", "Language"])
     with pytest.raises(SystemExit, match="0008"):
         prove_run.main()
-    monkeypatch.setattr(sys, "argv", ["scale_run", "--row", "X", "--allow", "NTSC/PAL Selector"])
+    monkeypatch.setattr(sys, "argv", ["scale_run", "--row", "X", "--allow", "USB Connection Mode"])
     with pytest.raises(SystemExit, match="0008"):
         scale_run.main()
 

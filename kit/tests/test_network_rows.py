@@ -1463,7 +1463,7 @@ NOT_LIFTED = {"Smartphone Connection": "start or end a connection", "Cloud Conne
               "IP Address Setting": "dropped the link", "LANIP Address Setting": "dropped the link",
               "USB Connection Mode": "not yet seen opened", "USB LUN Setting": "not yet seen opened",
               "USB Power Supply": "not yet seen opened", "Language": "not yet seen opened",
-              "NTSC/PAL Selector": "not yet seen opened", "Area/Date/Time Setting": "not yet seen opened",
+              "Area/Date/Time Setting": "not yet seen opened",
               "Date/Time Setup": "not yet seen opened"}
 
 

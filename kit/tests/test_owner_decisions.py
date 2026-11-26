@@ -104,7 +104,8 @@ def test_an_owner_decision_names_rows_of_every_class_it_lifts(entry, cls):
                                    "Import Root Certificate", "Cleaning Mode", "Pixel Mapping", "Auto Pixel Mapping",
                                    "Anti-dust Function", "Preset Focus/Zoom", "Volume Settings", "Screen Reader",
                                    "Audio Signals", "Pre-AF", "Shutter When Pwr OFF", "SteadyShot",
-                                   "Auto Power OFF Temp.", "AF Illuminator", "Video Light Setting", "Initialize"])
+                                   "Auto Power OFF Temp.", "NTSC/PAL Selector", "AF Illuminator", "Video Light Setting",
+                                   "Initialize"])
 def test_no_decision_names_a_firmware_update_a_load_initialize_nor_sound_light_motion_or_the_screen_reader(label):
     """Finding 7 and the hard limits: these keep their own routes (a run's --allow, a dated approval, decision 3);
     Initialize is an item of Setting Reset's dialog whose Enter nobody has seen."""
@@ -1689,7 +1690,7 @@ def test_ip_address_setting_opens_under_an_owner_decision_only_as_an_armed_last_
         with pytest.raises(SystemExit, match="may drop the link .* nothing was sent to the camera"):
             D.main()
     # the region and USB rows, unchanged: closed identity rows, opened to look, their frames blacked out
-    for label in ("Language", "USB Connection Mode", "USB LUN Setting", "USB Power Supply", "NTSC/PAL Selector",
+    for label in ("Language", "USB Connection Mode", "USB LUN Setting", "USB Power Supply",
                   "Area/Date/Time Setting"):
         assert safety.owner_class(label) == safety.LIFT_FIXED in safety.BLANKED and not safety.acts_on_open(label)
         assert not safety.link_risk_open(label)

@@ -188,8 +188,8 @@ _WRITES_CARD_RE = _Rx([r"create new folder", r"forced file number reset", r"reco
 STEP_WORDS = frozenset({"continue", "start", "apply", "proceed", "accept", "confirm", "register", "agree", "begin",
                         "run", "okay", "all", "ok", "enter", "execute", "yes", "no", "cancel", "set", "done"})
 # Rows in which no option is chosen whatever a decision says, "link_loss" or not: what every other setting means, and
-# what no file puts back (Language, NTSC/PAL, Area/Date/Time)
-_HARD_NEVER_CHOOSE_RE = re.compile(r"language|ntsc|^area/|date/time")
+# what no file puts back (Language, Area/Date/Time)
+_HARD_NEVER_CHOOSE_RE = re.compile(r"language|^area/|date/time")
 # A keyboard's keys by their words: never an option (owner_option_refused), so Enter never types
 _KEYBOARD_WORDS = frozenset({"space", "del", "delete", "bs", "back", "backspace", "shift", "caps", "caps lock", "abc",
                              "123", "a/a", "aa", "clear", "return", "symbol", "symbols", "next", "prev", "left", "right"})
@@ -319,7 +319,7 @@ def writes_card(label) -> str | None:
 
 
 def hard_never_choose(row) -> str | None:
-    """Why no option of `row` is chosen whatever a decision says, "link_loss" or not (Language, NTSC/PAL, Area/Date/
+    """Why no option of `row` is chosen whatever a decision says, "link_loss" or not (Language, Area/Date/
     Time), or None."""
     m = _first(_HARD_NEVER_CHOOSE_RE, row)
     return f"no option of a row naming {m!r} is ever chosen, whatever a decision says" if m else None
@@ -599,7 +599,7 @@ def owner_decided(scope, places=()) -> dict:
     "confirm" of the wrong shape is refused whole. Each row, option or confirmation that cannot be taken is
     refused alone: a row owner_row_refused refuses, a row a network decision names too, a row named twice; an option
     owner_option_refused refuses, any option of a serial number or address screen, of a row that acts on opening, of a
-    Language, NTSC/PAL or Area/Date/Time row, of a never-choose row without "link_loss", of a credentials row other than
+    Language or Area/Date/Time row, of a never-choose row without "link_loss", of a credentials row other than
     a never-choose one, and an action's steps without the action under "confirm"; a confirmation of what is no action
     and does not act on opening, one that may drop the link without "link_loss", and the opening of a blanked row
     (BLANKED) that may change the network without "values": "logged" (its after-armed screen could never be judged).
@@ -778,7 +778,7 @@ def owner_enter(row: str, cls, kind, lit, text, options=(), seen=()) -> tuple:
     step that is not all of that is "final", the run's armed last press; any other Enter there is the action's
     "confirm", armed too. The caller makes a step "final" as well when no Enter follows it in the run. Elsewhere an
     Enter chooses only a named option: "choose" in a never-choose row, "option" otherwise; in a credentials row only on
-    an option list (LIST_KINDS); never in a Language, NTSC/PAL or Area/Date/Time row. Never on a lit text that cannot be
+    an option list (LIST_KINDS); never in a Language or Area/Date/Time row. Never on a lit text that cannot be
     read or that loads (_LOADS), nor on a screen naming a firmware update. Who may press each, and when, is
     arm_refused's."""
     shown = _pkg().plain(lit)
@@ -823,7 +823,7 @@ def arm_refused(row: str, cls, what: str, kind, lit, text, confirm: bool = False
                  link.
       "open":    the row's opening acts (opens_acting, at `place`) and it is under "confirm"; the screen a menu page;
                  the lit text the row itself; "link_loss" where the opening may change the network or wipes the link.
-      "choose":  "link_loss", on an option list, never Language, NTSC/PAL or Area/Date/Time.
+      "choose":  "link_loss", on an option list, never Language or Area/Date/Time.
       "step":    a seen step of an action under "confirm", never of a row whose first Enter registers (registers).
     Anything else is never armed."""
     if what == "confirm":
@@ -915,7 +915,7 @@ def waives_question(d, places=None) -> bool:
     the run's armed last press): a row the decision names under "rows" too, written as the camera writes it (it reads
     alike in both views, _read_otherwise: "USBConnection Mode" waives nothing, 2026-11-14, a review), of a class an
     owner decision lifts whose option owner_decided may take as a never-choose choice (no action, serial number or
-    address screen, reset that wipes the link, opening that acts, or Language, NTSC/PAL or Area/Date/Time row), and,
+    address screen, reset that wipes the link, opening that acts, or Language or Area/Date/Time row), and,
     where the menu places the kit knows are given (`places`, as owner_decided gives them), a row owner_row_refused
     takes. Its rows and options are judged later, each on its own (owner_decided)."""
     if not isinstance(d, dict):
@@ -930,7 +930,7 @@ def waives_question(d, places=None) -> bool:
         if entry.strip() not in named or not never_choose(label) or _read_otherwise(label, OWNER_JUDGES):
             return False
         # a row whose option owner_decided may take as a never-choose choice: never an action's steps, a screen with
-        # no option, a reset that wipes the link, an opening that acts, Language, NTSC/PAL or Area/Date/Time
+        # no option, a reset that wipes the link, an opening that acts, Language or Area/Date/Time
         if owner_class(label) in ACTION_CLASSES | {None, LIFT_ADDRESS, LIFT_SERIAL} or link_wiping(label) \
                 or acts_on_open(label) or hard_never_choose(label):
             return False

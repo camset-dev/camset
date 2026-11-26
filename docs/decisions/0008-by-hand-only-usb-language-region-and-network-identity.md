@@ -1,17 +1,17 @@
 # 8. By hand only: USB, language, region and network identity
 
-- **Date:** 2026-10 (first kit); changed 2026-11-02, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15 and 2026-11-19
+- **Date:** 2026-10 (first kit); changed 2026-11-02, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19 and 2026-11-26
 - **Status:** accepted
 - **Never broken:** 8th in AGENTS.md's list
-- **Rule:** USB settings, language, NTSC/PAL, area and date, and the camera's network identity and connection settings
+- **Rule:** USB settings, language, area and date, and the camera's network identity and connection settings
   (Wired LAN, Wi-Fi, Bluetooth, access authentication, FTP server) are changed by the owner's hand: no `--allow` opens
   one of them, whatever the owner said, and an option in one is chosen remotely only where the owner's dated decision
-  names it, never in Language, NTSC/PAL or Area/Date/Time. In a row whose choice drops a link, starts a connection or a
+  names it, never in Language or Area/Date/Time. In a row whose choice drops a link, starts a connection or a
   pairing, or changes what no file puts back, a `--network` run (a look lap) never chooses; a dated owner decision in
   the camera's reviewed scope chooses there only with `"link_loss": true`, as the armed last press of a
   `kit/drive.py --owner --confirm` run, after the person at the terminal has typed the row's name, never an agent for
-  them. Auto Power OFF Temp. is changed by the owner's hand too, unless a run names that row with `--allow`, the owner's
-  word.
+  them. Auto Power OFF Temp. and NTSC/PAL Selector are changed by the owner's hand too, unless a run names that row with
+  `--allow`, the owner's word.
 
 ## Context
 
@@ -32,11 +32,13 @@ nobody had seen any of them opened over the link.
 
 ## Decision
 
-USB settings, Language, NTSC/PAL, Area/Date, the camera's network identity and its connections are changed by the
+USB settings, Language, Area/Date, the camera's network identity and its connections are changed by the
 owner, with the closed watcher downloading after each. No `--allow` opens one of them, whatever the owner said: the kit
 refuses such a label before anything connects and the row however a run named it (`kit/camkit/safety.py`,
-`allow_refused` and `never_lifted`). Auto Power OFF Temp. may be changed remotely (the owner: "it causes no issues when
-in stills"); it stays on the kit's by-hand list, so a run opens it only when it names the row with `--allow`.
+`allow_refused` and `never_lifted`). Auto Power OFF Temp. and NTSC/PAL Selector may be changed remotely (Auto Power OFF
+Temp. in stills; NTSC/PAL Selector when the owner's capture setup handles PAL and the run takes the reboot into account);
+both stay on the kit's by-hand list by default for every camera, so a run opens either only when it names the row with
+`--allow`.
 
 A dated owner decision in the camera's reviewed scope that names the row, `{"date": "YYYY-MM-DD", "lifts": "network",
 "rows": [...], "why": "..."}`, lets a run given `--network` (`drive.py`, `crawl_run.py`, and `prove_run.py` with
@@ -56,7 +58,7 @@ alone), and one dated after the day it is read counts for nothing at all. It may
 A row is liftable only once it has been seen to open and close over the link without harm: `kit/camkit/safety.py`
 names beside each such row when it was seen, and a test holds the list to that record. IP Address Setting is never
 lifted, since opening and leaving it over the link dropped the link (2026-11-14); USB Connection Mode, USB LUN Setting,
-USB Power Supply, Language, NTSC/PAL and Area/Date/Time are not lifted until someone has seen them opened over the
+USB Power Supply, Language and Area/Date/Time are not lifted until someone has seen them opened over the
 link. They stay by the owner's hand.
 
 A row so named, or opened by a look lap, is looked at only: the kit opens it, reads its options with up and down, and leaves it with MENU; it
@@ -77,9 +79,10 @@ the never-open list or identity holds stops the run. No option is ever chosen, w
 choice drops a link, starts a connection or a pairing or changes what no file puts back: Wi-Fi Connect (On joins the
 access point), Bluetooth Rmt Ctrl (On opens Pairing), Airplane Mode (it drops the Wi-Fi and Bluetooth links), Wired LAN
 Connect, Remote Shoot Function, IP Address Setting, Cnct. while Power OFF, Manage Paired Device, Display FTP Result,
-the USB rows, Language, NTSC/PAL and Area/Date/Time, and Wi-Fi Frequency Band (a change of band can drop a link that
-runs over Wi-Fi); on the a1 II that leaves Bluetooth Function and Wake On LAN as the rows whose options a decision may
-name. The kit names these classes only when no other reason
+Cnct. while Power OFF, Manage Paired Device, Display FTP Result, the USB rows, Language and Area/Date/Time, and
+Wi-Fi Frequency Band (a change of band can drop a link that runs over Wi-Fi); on the a1 II that leaves Bluetooth
+Function and Wake On LAN as the rows whose options a decision may name. The kit names these classes only when no other
+reason
 matches the row, so a misread that also looks like credentials or an action keeps that reason.
 
 A run given `--network` asks only local readers, those whose address is this computer's or a private network's,
@@ -107,7 +110,7 @@ each said as "proof i of N", the records they changed said by key, and every suc
 the start file; the proofs' diffs against the start file tell it by nature, as do the run's `events.jsonl` (its presses
 tell the way the cursor went from the saved option) and its frames, and all stay in the run's owner-only folder. An `--owner` run keeps alike, but for the owner row's own screens where its decision says
 `"values": "logged"` (decision 9). Such a run's folder is the owner's alone on macOS and Linux (decision 9). No network decision names these, whatever a look lap opens of them (decision 24):
-IP Address Setting and the USB, language, NTSC/PAL and area and date rows (above);
+IP Address Setting and the USB, language and area and date rows (above);
 credentials and the screens that show them (decision 9), the SSID, WPS, access point and pairing rows, Import Root
 Certificate, the copyright and IPTC rows, Display Serial Number, and every action and reset (SSID/PW Reset, Reset
 Network Set., Reset Transfer Status); the rows whose opening may itself start or end a connection or act, since
@@ -135,8 +138,8 @@ in `drive.py` or in the camera's own check, but the opening of that row and the 
 reads as; the run's `--confirm` covers only a press those checks judged a step or its armed press. The scope file is
 refused when git tracks it, when git cannot say whether it does, or when it writes a key twice in one object. The row opens with Right alone, from a menu page, to look: up,
 down and MENU, and Enter only as follows. `"options"` names what may be chosen, never one character, a keyboard's key, a
-button's or a go-ahead's word, a never-open name or anything that loads; in a never-choose row only with `"link_loss":
-true`, as the last press of a run given `--confirm`; in Language, NTSC/PAL and Area/Date/Time never; in a credentials
+button's or a go-ahead's word, a never-open name or anything that loads; in a never-choose row only with `"link_loss": true`, as the last press of a run given `--confirm`; in Language and
+Area/Date/Time never; in a credentials
 row only the row's own listed values, on an option list. An action or a card row opens to look only at a place where
 the kit has seen it open a list or a question, judged by the whole place, never the label alone (on the a1 II: Setup >
 Reset/Save Settings > Setting Reset, Shooting > Shooting Mode > Camera Set. Memory and Reg. Custom Shoot Set, My Menu >
@@ -150,7 +153,7 @@ Reset: decision 5), and with `"values": "logged"` too where its screens are othe
 Access Point Set., IP Address Setting and the other identity rows whose opening may change the network: the screen
 after the opening must be read to be judged and cancelled), and takes no option; a run that names such a row whose
 opening may change the network without `--confirm`, or a decision without it under `"confirm"`, stops before anything
-connects. The USB, language, NTSC/PAL and area and date rows stay closed identity rows an owner decision opens to look
+connects. The USB, language and area and date rows stay closed identity rows an owner decision opens to look
 at, their frames blacked out; none of them has been seen opened over the link, so an owner's look at one is at the
 owner's risk of a dropped link. Before any `--owner` run given `--confirm` connects, whatever
 its row (a never-choose option chosen as the last press may drop the link as an action's confirmation may), the person
@@ -179,6 +182,9 @@ The a1 II's owner, the maintainer, decided all this for their own camera on 2026
 decides for theirs, and the default stays by hand (the Rule line above; how an owner allows more, the playbook's section
 1, rule 3).
 
+Before 2026-11-26 NTSC/PAL Selector stayed with Language and Area/Date/Time on the hard never-allowed identity list;
+on 2026-11-26 the owner reversed that caution so NTSC/PAL Selector follows Auto Power OFF Temp.: by hand on every camera
+by default, opened remotely only when a run names it with `--allow` on the owner's word.
 Before 2026-11-19 AGENTS.md and the playbook's rule 3 each stated the rule by hand beside a shorter Rule line; the
 playbook's rule said that a `--network` run never chooses in a row whose choice drops a link, starts a connection or a
 pairing, or changes what no file puts back, which the Rule line now says beside the one way an owner decision reaches

@@ -36,7 +36,7 @@ _ACTIONS = [
     r"import", r"load settings",
 ]
 # Rows containing any of these: by hand only. The first part, the camera's identity, its connections and its region
-# (USB, language, NTSC/PAL, area and date, network identity: decision 8, and what a person types about themselves),
+# (USB, language, area and date, network identity: decision 8, and what a person types about themselves),
 # is _IDENTITY: no allowance lets a run open or set one of them (identity_row, which never_lifted, allow_refused and
 # screen_refused take in, so drive.py's, card_actions.py's and every prover's --allow and path_refused refuse them
 # too); the rest a dated owner's word may open
@@ -62,7 +62,7 @@ _CLOUD = r"cloud(?!y(?![a-z])|yweather)"
 _CLOUD_SPLIT = r"(?!cloud)c\s?[l1|]\s?[o0]\s?u\s?d\s?y"
 _IDENTITY = [
     # identity, connection, region
-    r"date/time", r"^area/", r"ntsc", r"language", r"usb connection", r"usb lun", r"usb power",
+    r"date/time", r"^area/", r"language", r"usb connection", r"usb lun", r"usb power",
     r"usb streaming", r"wired lan connect", r"ip address", r"ssid", r"\bwps\b", r"wps push", r"wps pin",
     r"access point", r"access authen", r"pairing", r"paired",
     _CLOUD, _CLOUD_SPLIT, r"streaming", r"tether", r"device name", r"root certif",
@@ -82,7 +82,7 @@ _IDENTITY = [
 # entry naming when (kit/tests/test_network_rows.py pins the list to that record): IP Address Setting, listed here
 # unseen, dropped the wired LAN link the run was on when opened and left with MENU (2026-11-14). What stays never opened
 # whatever is decided (_IDENTITY_FIXED), with credentials and every action (never_open's other classes): IP Address
-# Setting, and USB Connection Mode, USB LUN Setting, USB Power Supply, Language, NTSC/PAL and Area/Date/Time, which
+# Setting, and USB Connection Mode, USB LUN Setting, USB Power Supply, Language and Area/Date/Time, which
 # nobody has seen opened over the link (_NOT_LIFTED_WHY); the SSID, WPS, access point,
 # access authentication and pairing rows, Import Root Certificate, Save/Load FTP Settings, the copyright and IPTC rows,
 # Select on Cam & Send and Display Serial Number; and the rows whose opening may itself start or end a connection or act,
@@ -111,21 +111,21 @@ _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
     # taken out of _IDENTITY_LIFTABLE on 2026-11-14: a row is lifted only once it has been seen to open over the link
     (r"ip ?address", "opening or leaving it over the network link dropped the link on the a1 II (2026-11-14); by the "
                      "owner's hand only"),
-    (r"date/time|^area/|ntsc|language|usb ?connection|usb ?lun|usb ?power", "not yet seen opened; by the owner's hand"),
+    (r"date/time|^area/|language|usb ?connection|usb ?lun|usb ?power", "not yet seen opened; by the owner's hand"),
 )]
 # Rows of the classes a network decision opens in which no option is ever chosen, whatever a decision names: the choice
 # drops the link a run needs (Wired LAN Connect, USB, the IP address settings; Airplane Mode, which drops the Wi-Fi and
 # Bluetooth links), starts a connection or a pairing (Remote Shoot Function and all under it, Smartphone Connection,
 # Cnct. while Power OFF, Wi-Fi Connect's On, which joins the access point, Bluetooth Rmt Ctrl's On, which opens the
 # Pairing screen (the a1 II's notes), Cloud, streaming, tethering, FTP), or changes what no settings file puts back or
-# what every other setting means (Language, NTSC/PAL, Area/Date/Time, the device's name, a paired device). Matched in
+# what every other setting means (Language, Area/Date/Time, the device's name, a paired device). Matched in
 # the row's name as a decision names it (never_choose)
 _NEVER_CHOOSE = [
     r"wired lan connect", r"remote shoot", r"connection method", r"pairing", r"paired", r"ip address", r"subnet",
     # a word's start, never its end: "USBConnection Mode" run together is USB (2026-11-14, a review)
     r"gateway", r"(?<![a-z])dns", r"smartphone", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"streaming", r"tether",
     r"(?<![a-z])usb", r"language",
-    r"ntsc", r"^area/", r"date/time", r"device name", r"ftp", r"server",
+    r"^area/", r"date/time", r"device name", r"ftp", r"server",
     _WIFI + r"connect", r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
     r"airplane mode",
     # access authentication On/Off and Wi-Fi Direct: the choice changes how the link itself logs in, or opens a network
@@ -160,6 +160,7 @@ _ADDRESS_SCREENS = [
 ]
 _ANYWHERE = _IDENTITY + [
     r"auto power off temp",
+    r"ntsc",
     # sound and light (a run woke people on 2026-10-25), and the screen reader
     r"screen reader", r"accessib", r"long press", r"illuminator", r"tally", r"\blamp\b", r"beep",
     r"sound", r"speaker", r"headphone", r"volume", r"play vol", r"\bvol\.", r"voice memo", r"audio signal",
@@ -285,7 +286,7 @@ _ADDRESS_RE = _Rx(_ADDRESS_SCREENS)
 _NETWORK_RE = _Rx(_NETWORK_SETTINGS + _ADDRESS_SCREENS)
 _IDENTITY_LIFTABLE_RE = _Rx(_IDENTITY_LIFTABLE)
 _IDENTITY_FIXED_RE = _Rx(_IDENTITY_FIXED)
-_OTHER_BY_HAND_RE = _Rx(_ANYWHERE[len(_IDENTITY):])    # sound, light, flash, Auto Power OFF Temp.
+_OTHER_BY_HAND_RE = _Rx(_ANYWHERE[len(_IDENTITY):])    # sound, light, flash, Auto Power OFF Temp., NTSC/PAL
 _NEVER_CHOOSE_RE = _Rx(_NEVER_CHOOSE)
 MOTION = "sound, light or motion"          # the reason's prefix a dated owner decision can lift for one row
 NETWORK = "network setting or address screen"   # the reason's prefix only a dated decision naming the row lifts
@@ -652,8 +653,9 @@ _NEVER_LIFTED_RE = _Rx([_CARDS, r"initiali[sz]e", r"reset ?network", *_CREDENTIA
 
 def identity_row(label: str) -> str | None:
     """Why no allowance may let a run set this row, or None: the camera's identity, a connection or the region (USB,
-    language, NTSC/PAL, area and date, network identity: decision 8), every reading judged, as in never_open. A by-hand
-    row of sound or light (a volume) is not one: the owner's word for the row may open it. Nor is a Wi-Fi or Bluetooth
+    language, area and date, network identity: decision 8), every reading judged, as in never_open. A by-hand
+    row of sound or light (a volume), Auto Power OFF Temp. or NTSC/PAL is not one: the owner's word for the row may
+    open it. Nor is a Wi-Fi or Bluetooth
     setting or an address screen (network_words): no --allow opens one either (allow_refused), but a dated decision
     naming the row may (network_lifted)."""
     for text in readings(label):
