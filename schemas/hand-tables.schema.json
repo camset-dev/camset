@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Hand tables (data/<model>_fw<firmware>/hand_tables_<model>_fw<firmware>.json)",
- "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: records whose name or note the camera proved wrong, records the menus never write, found by hand, value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/schema_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/schema_update.py applies them to the camera's definition: the ILCE-1M2 firmware 4.00's own pass reads every table, and every other camera's plain pass reads RECORD_FIXES, FILTER_FLAGS, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, FRAME_PROOFS, CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and the plain pass refuses, in plain words, a file that fills a table it does not read, each marked so below.",
+ "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: records whose name or note the camera proved wrong, records the menus never write, found by hand, value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/schema_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/schema_update.py applies them to the camera's definition: both passes read RECORD_FIXES, FILTER_FLAGS, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, FRAME_PROOFS, CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES, NEW_CHECK_NAMES, LATE_COPY, EV_DOWN_FROM_20, HOLD_TABLES, HOLD_BRACKET_COPIES, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, MY_MENU_EMPTY, SHOOT_MODE_RECORDS, ORIENTED (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and the plain pass refuses, in plain words, a file that fills a table no writer pass reads (FRAME_STEPS), marked so below.",
  "type": "object",
  "required": [
   "camera"
@@ -96,7 +96,7 @@
   },
   "NEW_CHECK_NAMES": {
    "type": "object",
-   "description": "Names for records first proved through a checklist, by setting key, as their neighbours are named. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "Names for records first proved through a checklist, by setting key, as their neighbours are named.",
    "propertyNames": {
     "$ref": "#/$defs/key"
    },
@@ -117,7 +117,7 @@
     "minLength": 1,
     "pattern": ".*\\S"
    },
-   "description": "Records the camera writes only once their screen is first saved, by record id (\"0x16bd\"): the sentence added to the note of a record first proved through a checklist. It may start with the space that separates it from the note it joins, but it must hold a word (so the bound here is \"has something to say\", not \"is trimmed\"). Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "Records the camera writes only once their screen is first saved, by record id (\"0x16bd\"): the sentence added to the note of a record first proved through a checklist. It may start with the space that separates it from the note it joins, but it must hold a word (so the bound here is \"has something to say\", not \"is trimmed\")."
   },
   "ZONE": {
    "$ref": "#/$defs/values",
@@ -198,7 +198,7 @@
   },
   "EV_DOWN_FROM_20": {
    "type": "array",
-   "description": "Recall Custom holds' Exposure Comp. records whose scale is named by counting quarter stops down from 20, the codes no proof chose \"counted\". Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "Recall Custom holds' Exposure Comp. records whose scale is named by counting quarter stops down from 20, the codes no proof chose \"counted\".",
    "uniqueItems": true,
    "items": {
     "$ref": "#/$defs/key"
@@ -206,7 +206,7 @@
   },
   "HOLD_TABLES": {
    "type": "object",
-   "description": "A Recall Custom hold's copy of a live setting, by the hold's key: named by the live setting's table once that is proved in full and every proof of the hold fits it. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "A Recall Custom hold's copy of a live setting, by the hold's key: named by the live setting's table once that is proved in full and every proof of the hold fits it.",
    "propertyNames": {
     "$ref": "#/$defs/key"
    },
@@ -234,7 +234,7 @@
   },
   "HOLD_BRACKET_COPIES": {
    "type": "object",
-   "description": "A hold's bracket record, by its key, and the live bracket setting it copies, numbered by the live code's place in the live list from 0. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "A hold's bracket record, by its key, and the live bracket setting it copies, numbered by the live code's place in the live list from 0.",
    "propertyNames": {
     "$ref": "#/$defs/key"
    },
@@ -244,11 +244,11 @@
   },
   "ISO_TABLE": {
    "$ref": "#/$defs/key",
-   "description": "The record whose values name every ISO Range Limit record's index: the live ISO. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "The record whose values name every ISO Range Limit record's index: the live ISO."
   },
   "LABEL_FIXES": {
    "type": "object",
-   "description": "OCR slips the old crawl left in value names, each slip and its mend: applied before anything is compared; a mended name no proof or rule backs stays \"schema kept\". Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "OCR slips the old crawl left in value names, each slip and its mend: applied before anything is compared; a mended name no proof or rule backs stays \"schema kept\".",
    "propertyNames": {
     "type": "string",
     "minLength": 1,
@@ -265,7 +265,7 @@
   },
   "GROUP_NAMES": {
    "type": "object",
-   "description": "The camera's own names for menu groups a breadcrumb was read cut, or with its icon as a letter, each read name and the camera's. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "The camera's own names for menu groups a breadcrumb was read cut, or with its icon as a letter, each read name and the camera's.",
    "propertyNames": {
     "type": "string",
     "minLength": 1,
@@ -283,7 +283,7 @@
   "MY_MENU_ROW": {
    "type": "string",
    "minLength": 1,
-   "description": "The menu row whose proofs add My Menu's items: the writer reads those proofs, not the report's row. Never blank: a blank row names nothing, and no proof matches it. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "The menu row whose proofs add My Menu's items: the writer reads those proofs, not the report's row. Never blank: a blank row names nothing, and no proof matches it."
   },
   "MY_MENU_EMPTY": {
    "type": "object",
@@ -292,7 +292,7 @@
     "label",
     "line"
    ],
-   "description": "My Menu's empty place, named in every slot. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "My Menu's empty place, named in every slot.",
    "properties": {
     "label": {
      "type": "string",
@@ -316,7 +316,7 @@
      "$ref": "#/$defs/key"
     }
    },
-   "description": "By shooting family, the records whose values that family's Shoot Mode carousel describes. Each family names at least one record: schema_update.py reads the list to give each of those records the carousel screen's text for the matching value, so a family naming none gets nothing. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "By shooting family, the records whose values that family's Shoot Mode carousel describes. Each family names at least one record: schema_update.py reads the list to give each of those records the carousel screen's text for the matching value, so a family naming none gets nothing."
   },
   "PICKER_LISTS": {
    "type": "object",
@@ -473,7 +473,7 @@
   "ORIENTED": {
    "type": "string",
    "minLength": 1,
-   "description": "A pattern (Python's) for the report's rows proved holding the camera one way; its group names the way. Never blank: an empty pattern matches every row, which would mark the whole report oriented. Read only by the ILCE-1M2's own pass so far: the plain pass, every other camera's, refuses a file that fills it."
+   "description": "A pattern (Python's) for the report's rows proved holding the camera one way; its group names the way. Never blank: an empty pattern matches every row, which would mark the whole report oriented."
   },
   "ROW_NAMES": {
    "type": "object",

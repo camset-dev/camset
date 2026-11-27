@@ -321,22 +321,7 @@ def my_menu_items(proofs: list, by_key: dict, records: list) -> list:
     words, as clean() mends them) and its source two readers when the lit row's OCR holds it too, else one reader;
     the slot's key from the page record (records: camera.my_menu.records) and the slot. A proof that did not apply,
     or a page or slot the definition lacks, gives none."""
-    from pass2_report import alike, strip_icon
-    out = []
-    for r in proofs:
-        mm = r.get("my_menu") or {}
-        if r.get("applied") is False or not mm or not r.get("label") or mm.get("code") is None:
-            continue
-        page, slot = int(mm.get("page") or 0), mm.get("slot")
-        if not 1 <= page <= len(records) or slot is None:
-            continue
-        key = f"global:0x{records[page - 1]:04x}[{slot}]"
-        if key not in by_key:
-            continue
-        name = clean(r["label"])
-        lit = strip_icon(str(r.get("shown") or ""))
-        out.append((key, mm["code"], name, "two readers" if lit and alike(lit, name) else "one reader"))
-    return out
+    return hand_facts.my_menu_items(proofs, by_key, records)
 
 
 def my_menu_empty(doc: dict, records: list, over: dict, changed: list) -> int:
@@ -367,205 +352,46 @@ def my_menu_tables(doc: dict, items: list, records: list, changed: list, readers
                    proved: dict) -> int:
     """Each Add Item proof's code named in every My Menu slot (one code table for the 42): the proved slot gets the
     proof's name with its source and the proof (proved.values and the row), the other slots the same name as derived,
-    unproved. A name the table already holds and the proof's are two readings of one row when the report's rule finds
-    them alike (judge: same text, or one held whole in the other): the fuller stays, for the screen shows an icon
-    where the table's name has its word ("Shot Mark with Shutter Button" over the OCR's "with Shutter Button") and
-    the table abbreviates where the screen has more ("Fn Menu Settings" over "Menu Settings", 2026-11-07), unless
-    the table's is the proof's with an icon glyph glued in front (an old "SISO Range Limit": glued_icon); a name unlike the
-    proof's gives way to it. Returns how many codes."""
+    unproved."""
     _hand()
-    from pass2_report import alike, glued_icon, judge
-    slots = [x for x in doc["settings"] if x.get("area") == "global" and x.get("id") in records and x.get("index") is not None]
-    table = dict((v, lab) for v, lab in (slots[0].get("values") if slots else []) or [])
-    names = {}
-    for _key, code, name, _src in items:
-        old = table.get(code)
-        verdict, notes = judge({name: code}, {code: old} if old is not None else {})
-        if old is not None and (verdict == "agrees" or alike(old, name)):
-            names[code] = name if glued_icon(old, name) or len(name) > len(old) else old
-        else:
-            names[code] = name
-    for x in slots:
-        labs = dict((v, lab) for v, lab in x.get("values") or [])
-        for code, name in names.items():
-            if labs.get(code) != name:
-                changed.append((x["key"], x["name"], code, labs.get(code), name))
-                labs[code] = name
-            derived[x["key"]][code] = "derived"
-        x["values"] = [[v, lab] for v, lab in sorted(labs.items(), key=lambda kv: value_order(kv[0]))]
-    by_key = {x["key"]: x for x in slots}
-    for key, code, _name, src in items:
-        x = by_key[key]
-        readers[key][code] = src
-        p = x.get("proved") or {"run": RUN.name, "date": DATE, "menu": [], "values": []}
-        p["values"] = sorted(set(p.get("values") or []) | {code})
-        p["menu"] = sorted(set(p.get("menu") or []) | {MY_MENU_ROW})
-        x["proved"] = p
-        proved.setdefault(key, set()).add(code)
-    return len(names)
+    return hand_facts.my_menu_tables(doc, items, records, changed, readers, derived, proved, MY_MENU_ROW, RUN.name, DATE)
 
 
 def spelled_names(by_key: dict, spelled: dict, over: dict, derived: dict) -> int:
-    """What backs a name the old crawl misspelled and LABEL_FIXES mended (`spelled`: key -> values). The mended label
-    is a hand table's where a proof chose the value (its proof is the evidence, the spelling the table's); a value a
-    rule names otherwise keeps that rule's source; any other keeps the old schema's name, mended ("schema kept"),
-    which no editor takes for the camera's word, for a spelling says nothing of the code (2026-11-08: Fn Menu codes no
-    Fn picker lists, Custom Key codes, were offered outside Expert mode because "hand table" stood on their names).
-    Returns how many values are left "schema kept"."""
-    n = 0
-    for k, vs in spelled.items():
-        seen = set(((by_key.get(k) or {}).get("proved") or {}).get("values") or ())
-        for v in vs:
-            if v in seen:
-                over[k].setdefault(v, "hand table")
-            elif v not in over[k] and v not in derived[k]:
-                over[k][v] = "schema kept"
-                n += 1
-    print(f"spelling fixes: {sum(map(len, spelled.values()))} mended names, {n} of them on values no proof or rule "
-          "names (the old schema's, mended)")
-    return n
+    """What backs a name the old crawl misspelled and LABEL_FIXES mended (`spelled`: key -> values)."""
+    return hand_facts.spelled_names(by_key, spelled, over, derived, say=True)
 
 
 def hold_agrees(hold: dict, codes, src: dict, src_codes) -> bool:
-    """Whether a Recall Custom hold's proofs fit another hold's table (`src`, value -> label, proved at `src_codes`): no
-    value proved on both is named apart, and no label is proved at two values. The labels are the camera's readings,
-    as the pass set them from each hold's own proofs."""
-    labs = dict((v, lab) for v, lab in hold.get("values") or [])
-    code_of = {clean(str(src[v])).lower(): v for v in src_codes if v in src}
-    for v in codes:
-        if v not in labs:
-            continue
-        if v in src_codes and v in src and clean(str(labs[v])).lower() != clean(str(src[v])).lower():
-            return False
-        if code_of.get(clean(str(labs[v])).lower(), v) != v:
-            return False
-    return True
+    """Whether a Recall Custom hold's proofs fit another hold's table (`src`, value -> label, proved at `src_codes`)."""
+    return hand_facts.hold_agrees(hold, codes, src, src_codes)
 
 
 def reading(label) -> object:
-    """A hold proof's label as a value to compare with the live setting's: a signed number for Exposure Comp. ("+4.7",
-    "-0.3 EV", OCR's "‡0.0" or "I0.0" for ±0.0), else the words without case, spaces, "ISO" and a parenthesis ("ISO 50
-    (multi-frame NR)" and "ISO 50" read alike, "ISO AUTO" and "AUTO")."""
-    t = str(label).strip().replace("−", "-")
-    m = re.fullmatch(r"\D{0,2}?([+-]?)\s*(\d+(?:\.\d+)?)\s*(?:EV)?", t)
-    if m:
-        return round(float(m[2]) * (-1 if m[1] == "-" else 1), 1)
-    return re.sub(r"\([^)]*\)|\biso\b|\s+", "", t.lower())
+    """A hold proof's label as a value to compare with the live setting's."""
+    return hand_facts.reading(label)
 
 
 def hold_tables(by_key: dict, proved: dict, report: list, over: dict, derived: dict, changed: list) -> None:
-    """A Recall Custom hold's copy of a live setting (HOLD_TABLES): every proof of the hold, the label the camera showed
-    against the code the hold stored, is checked against the live setting's table, the code itself or mirrored (the
-    hold's code `mirror` minus the live one). When every proof fits, the evidence goes into the hold's note, and once
-    the live table is proved in full the hold's values are named from it ("derived"; a mirrored copy takes the live
-    labels in place of its hand table). A value whose name the hold keeps apart from the live table's (KEEP_LABELS: "ISO
-    50 (multi-frame NR)" beside the live "ISO 50") stays the hand table's. A proof that does not fit stops the rule
-    for that hold, printed."""
+    """A Recall Custom hold's copy of a live setting (HOLD_TABLES)."""
     _hand()
-    for k, rule in HOLD_TABLES.items():
-        s, live = by_key.get(k), by_key.get(rule["live"])
-        if s is None or live is None:
-            continue
-        live_labs = dict((v, lab) for v, lab in live.get("values") or [])
-        code_of = {reading(lab): v for v, lab in live_labs.items()}
-        seen = [(lab, v) for e in report for kk, r in e["records"].items() if kk == k and not mixed(r)
-                for lab, v in r["proved"].items()]
-        mirror = rule["mirror"]
-        bad = [(lab, v) for lab, v in seen if code_of.get(reading(lab)) is None
-               or (code_of[reading(lab)] if mirror is None else mirror - code_of[reading(lab)]) != v]
-        if not seen or bad:
-            if bad:
-                print(f"  hold      {k}: {len(bad)} of {len(seen)} proofs do not fit {rule['live']}'s table "
-                      f"({bad[:3]}), the rule not applied")
-            continue
-        full = {v for v in live_labs if isinstance(v, int)} <= set(proved.get(rule["live"], ()))
-        live_id = rule["live"].split(":")[1]
-        how = f"the code of the live setting, {live_id}, as it is" if mirror is None else \
-            f"{mirror} minus the code of the live setting, {live_id}"
-        line = (f"A hold stores {how} (every proof of this hold fits that table, {len(seen)} proofs of this hold"
-                f"{', the live table proved in full' if full else ', the live table not yet proved in full'}, "
-                f"runs/{RUN.name}).")
-        renew_line(s, line, re.compile(r"proofs of this hold"))
-        if not full:
-            continue
-        labs = dict((v, lab) for v, lab in s.get("values") or [])
-        for v in list(labs):
-            src = v if mirror is None else mirror - v
-            if src not in live_labs or v in proved.get(k, ()):
-                continue
-            if mirror is None and clean(str(labs[v])).lower() != clean(str(live_labs[src])).lower():
-                over[k][v] = "hand table"       # the hold's fuller name, not the live table's
-                continue
-            derived[k][v] = "derived"
-            if mirror is not None:
-                over[k].pop(v, None)            # the live table's, no longer the hand table's
-                if labs[v] != live_labs[src]:
-                    changed.append((k, s["name"], v, labs[v], live_labs[src]))
-                    labs[v] = live_labs[src]
-        s["values"] = [[v, lab] for v, lab in sorted(labs.items(), key=lambda kv: value_order(kv[0]))]
+    hand_facts.hold_tables(by_key, proved, report, over, derived, changed, HOLD_TABLES, RUN, split_note=False)
 
 
 def hold_table_lines(by_key: dict, proved: dict, menus: dict, changed: list) -> None:
-    """A Reg. Custom Shoot Set item proved in full on one hold (every value it lists: hold 3's Aperture, 49 of 49) names
-    the other holds' values, as the lending above does: each other hold whose proofs agree with it (hold_agrees) says
-    so in its note, with the evidence; a hold proved in full itself, or one that disagrees, says nothing."""
+    """A Reg. Custom Shoot Set item proved in full names the other holds' values."""
     _hand()
-    for k in sorted(by_key):
-        m = re.fullmatch(r"(global:0x[0-9a-f]+)\[([012])\]", k)
-        s = by_key[k]
-        codes = {v for v, _ in s.get("values") or [] if isinstance(v, int)}
-        if not m or k in KEEP_LABELS or not codes or not codes <= set(proved.get(k, ())) \
-                or not any(r.startswith("Reg. Custom Shoot Set") for r in menus.get(k, ())):
-            continue
-        src = dict((v, lab) for v, lab in s["values"])
-        for i in range(3):
-            o = f"{m.group(1)}[{i}]"
-            if o == k or o not in by_key or by_key[o]["name"] != s["name"] \
-                    or {v for v, _ in by_key[o].get("values") or []} <= set(proved.get(o, ())) \
-                    or not hold_agrees(by_key[o], proved.get(o, ()), src, proved[k]):
-                continue
-            n = len(set(proved.get(o, ())))
-            # how its names were found is evidence alone (the note says nothing of it): which hold a run proved in full
-            line = (f"(Its values are named by hold {int(m[2]) + 1}'s table, which hold {int(m[2]) + 1} proved in full, "
-                    f"the proofs of this hold agreeing with it: all {len(codes)} values proved on hold "
-                    f"{int(m[2]) + 1}, {n} on this one, runs/{RUN.name}.)")
-            if renew_line(by_key[o], line, re.compile(r"values proved on hold \d")):
-                changed.append((o, by_key[o]["name"], "note", None, line[:60]))
+    hand_facts.hold_table_lines(by_key, proved, menus, KEEP_LABELS, RUN, changed, split_note=False)
 
 
 def renew_line(s: dict, line: str, ev_like: re.Pattern) -> bool:
-    """`line` after the setting's note, once, its evidence kept current: when the note says its words already and only
-    the evidence moved on (a count after a new proof), the part of note_evidence `ev_like` finds is replaced; a rerun on
-    the same evidence changes nothing. The note before the line ends its sentence ("Reg. Custom Shoot Set" is a
-    heading). A line that is evidence alone (in parentheses with its run) goes into note_evidence only, the part
-    `ev_like` finds replaced. Whether the note changed."""
-    plain, evidence = split_evidence(line)
-    was = (s.get("note"), s.get("note_evidence"))
-    note, ev = s.get("note") or "", s.get("note_evidence") or ""
-    if not plain:
-        parts = [evidence if ev_like.search(p) else p for p in ev.split("; ") if p]
-        s["note_evidence"] = "; ".join(dict.fromkeys(parts + [evidence]))
-        return (s.get("note"), s.get("note_evidence")) != was
-    at = note.find(plain)
-    head = (note[:at] if at >= 0 else note).rstrip()
-    if head and not re.search(r"[.!?]$", head):
-        s["note"] = head + "." + (" " + note[at:] if at >= 0 else "")
-    if at < 0:
-        add_line(s, line)
-    elif ev and evidence and evidence not in ev.split("; "):
-        parts = [evidence if ev_like.search(p) else p for p in ev.split("; ")]
-        s["note_evidence"] = "; ".join(dict.fromkeys(parts + [evidence]))
-    return (s.get("note"), s.get("note_evidence")) != was
+    """`line` after the setting's note, once, its evidence kept current."""
+    return hand_facts.renew_line(s, line, ev_like)
 
 
 def hold_chosen(proved_now, old_values, start_only) -> set:
-    """The codes a hold's proofs chose, which EV_DOWN_FROM_20's hold names "hand table" (the rest "counted"): this run's
-    proofs, and the definition's from before that a counted line still wrote (as kept_proof keeps them: the caller
-    gives only those), but never a value only a start line accounted for
-    (pass2_report.start_lines: the hold's own value, chosen last to put it back) that no proof here holds, for it would
-    stand out among the counted ones (decision 16)."""
-    now = set(proved_now)
-    return now | (set(old_values) - (set(start_only) - now))
+    """The codes a hold's proofs chose, which EV_DOWN_FROM_20's hold names "hand table" (the rest "counted")."""
+    return hand_facts.hold_chosen(proved_now, old_values, start_only)
 
 
 def picker_groups() -> dict:
@@ -637,63 +463,17 @@ def plan_keys(lines: list, planned: set) -> list:
 
 
 def menu_tab(menu, row: str) -> str:
-    """The tab of the definition's menu row (its "menu": [{"tab", "group", "label", "order"}]) that a proof's row names,
-    by its first label (the menu lists the top-level rows; a proof context in brackets aside), compared as
-    page_model.key_text compares labels; "" when the menu names no such row, or names it on more than one tab."""
-    from page_model import key_text
-    want = key_text(re.sub(r"\s*\[[^\]]*\]", "", row).split(" > ")[0]).lower()
-    tabs = {m.get("tab") for m in menu or () if isinstance(m, dict) and m.get("tab")
-            and key_text(m.get("label") or "").lower() == want}
-    return tabs.pop() if want and len(tabs) == 1 else ""
+    """The tab of the definition's menu row (its "menu": [{"tab", "group", "label", "order"}]) that a proof's row names."""
+    return hand_facts.menu_tab(menu, row)
 
 
 def new_setting(key: str, row: str, proved: dict, menu=()) -> dict | None:
-    """A schema entry for a record proved through a checklist that the schema lacked, with the size,
-    slot count and memory-set presence read from the run's start file, and its tab the one the definition's menu
-    (`menu`) gives its row (menu_tab)."""
+    """A schema entry for a record proved through a checklist that the schema lacked."""
     _hand()
     from camkit import camset
-    m = re.fullmatch(r"global:0x([0-9a-f]+)(?:\[(\d+)\])?", key)
-    if not m:
-        return None
-    rid, slot = int(m.group(1), 16), (int(m.group(2)) if m.group(2) else None)
     cs = camset.read(run_start())
-    rec = cs.get(0, rid)
-    if rec is None:
-        return None
-    on, off = tick_values(proved)
-    box = next((lab.rsplit(": ", 1)[0] for lab in proved), "")
-    if row.startswith("Reg. Custom Shoot Set"):
-        # a hold's tick or value (2026-10-30): slots 0-2 are holds 1-3; slot 3 is the registration
-        # working copy, which follows whichever hold was opened last, so it is no setting of its own
-        if slot is None or slot > 2:
-            return None
-        if row.count(" > ") == 1:
-            name = f"{box}: registered"
-            values = sorted([[on, "Registered"], [off, "Not registered"]]) if on is not None and off is not None else []
-        else:
-            if len(set(proved.values())) < len(proved):
-                return None             # the same value under different options: not the item's own
-                                        # (registering a bracket drive mode writes 0x0e80 / 0x0e84)
-            name, values = row.split(" > ")[-1], sorted([v, clean(lab)] for lab, v in proved.items())
-        return {"key": key, "area": "global", "id": rid, "index": slot, "name": name, "source": "Menu",
-                "tab": "Shooting", "group": f"Recall Custom hold {slot + 1}", "order": 1233, "values": values,
-                "note": "Reg. Custom Shoot Set", "in_sets": cs.get(1, rid) is not None, "scalar": True,
-                "size": rec.size, "count": rec.count, "modes": ""}
-    tab = menu_tab(menu, row)
-    radio = not any(lab.endswith((": ticked", ": unticked")) for lab in proved)
-    if radio:                       # a radio sub-option pair (DISP Set's Exposure: On / TimeOut): its two labels
-        values = sorted([v, clean(lab)] for lab, v in proved.items())
-    else:
-        words = ("Included in DISP cycle", "Not included") if row.startswith("DISP") else ("Ticked", "Not ticked")
-        values = sorted([[on, words[0]], [off, words[1]]]) if on is not None and off is not None else []
-    s = {"key": key, "area": "global", "id": rid, "name": NEW_CHECK_NAMES.get(key, f"{row}: {box}"), "source": "Menu",
-         "tab": tab, "group": row.split(" > ")[0], "order": 9000, "values": values,
-         "note": "One checkbox of this menu row." + LATE_COPY.get(rid, ""),
-         "in_sets": cs.get(1, rid) is not None, "scalar": True, "size": rec.size, "count": rec.count, "modes": ""}
-    if slot is not None:
-        s["index"] = slot
-    return s
+    return hand_facts.checklist_setting(
+        key, row, proved, menu, SimpleNamespace(NEW_CHECK_NAMES=NEW_CHECK_NAMES, LATE_COPY=LATE_COPY), cs)
 
 
 HELP = RUN_ROOT / "kit2_help"
@@ -710,37 +490,9 @@ def menu_place(m: str) -> tuple:
 
 
 def camera_group_names(doc) -> int:
-    """Each setting's group under the camera's own name: a cut breadcrumb by the one camera group of its tab it
-    can be, or, when several can, by the row its proof went through, in the Stills menu or in the Help Guide's
-    list (every mode's rows: Movie mode's Auto Framing Settings). A submenu after the group is kept."""
+    """Each setting's group under the camera's own name."""
     _hand()
-    for m in doc.get("menu") or []:
-        m["group"] = GROUP_NAMES.get(m["group"], m["group"])
-    groups, rows = collections.defaultdict(list), collections.defaultdict(dict)
-    for m in sorted(doc.get("menu") or [], key=lambda m: m["order"]):
-        if m["group"] not in groups[m["tab"]]:
-            groups[m["tab"]].append(m["group"])
-        rows[m["tab"]].setdefault(m["label"].lower(), m["group"])
-    guide = ROOT / "data" / f"{doc['model']}_fw{doc['layouts'][0]['firmware']}" / f"help_guide_menu_{doc['model']}_fw{doc['layouts'][0]['firmware']}.jsonl"
-    for r in jsonl.read(guide):
-        rows[r["tab"]].setdefault(r["item"].lower(), GROUP_NAMES.get(r["group"], r["group"]))
-    n = 0
-    for st in doc["settings"]:
-        tab, g = st.get("tab"), st.get("group") or ""
-        head, sep, rest = g.partition(" › ")
-        head = GROUP_NAMES.get(head, head)
-        if head not in groups[tab] and head.endswith("..."):
-            hits = [x for x in groups[tab] if x.startswith(head[:-3])]
-            menus = (st.get("proved") or {}).get("menu") or []
-            for path in [menus] if isinstance(menus, str) else menus:
-                seen = [rows[tab].get(x.strip().lower()) for x in re.sub(r"\s*\[[^\]]*\]", "", path).split(" > ")]
-                hits = [x for x in hits if x in seen] or hits
-            head = hits[0] if len(hits) == 1 else head
-        full = head + sep + rest
-        if full != g:
-            st["group"] = full
-            n += 1
-    return n
+    return hand_facts.group_names(doc, GROUP_NAMES, ROOT / "data")
 
 
 DISABLED_RE = re.compile(r"\s*This function is currently disabled\.?\s*$", re.I)
@@ -776,7 +528,7 @@ def help_rows(s: dict, went: dict) -> list:
     return [menu_place(m) for m in [*menus, *sorted(went.get(s.get("key"), ()))]]
 
 
-def attach_help(doc, report, proofs=(), frame_proofs=None) -> tuple:
+def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_mode_records=None) -> tuple:
     """The camera's own help (In-Camera Guide, 2026-11-01) for a setting's menu row (kit/help_run.py:
     every page's rows; prove_run --help-text: list and dialog rows in submenus too) and for each option
     it proved, by stored value. Read in the mode the setting was proved in when the walk has it there;
@@ -789,15 +541,19 @@ def attach_help(doc, report, proofs=(), frame_proofs=None) -> tuple:
     and those change as proofs are made again: S&Q Shoot Mode's proofs of 2026-10-29 wrote global:0x13e2, its later
     ones (in Time-lapse) global:0x13e3, so on 2026-11-11 its S&Q help gave way to the next row's, Shoot Mode's
     general guide, in the private help file."""
-    _hand()
+    if frame_proofs is None or shoot_mode_records is None:
+        _hand()
+    hdir = HELP if help_dir is None else Path(help_dir)
+    smr = SHOOT_MODE_RECORDS if shoot_mode_records is None else shoot_mode_records
+    cam = hand_facts._safe_camera(doc)
     from page_model import key_text
     rows, opts = {}, {}
     # the text two readers settled on (kit/help_reads.py), by the guide's first frame; else the OCR
     reads = {}
-    for x in jsonl.read(HELP / "help_reads.jsonl"):
+    for x in jsonl.read(hdir / "help_reads.jsonl"):
         reads[x["frame"]] = x["text"]
     for name in ("help.jsonl", "option_help.jsonl", "drive_help.jsonl"):
-        for r in jsonl.read(HELP / name):
+        for r in jsonl.read(hdir / name):
             if not r.get("text"):
                 continue
             r["text"] = reads.get((r.get("frames") or [None])[0], r["text"])
@@ -805,7 +561,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None) -> tuple:
             r["text"] = DISABLED_RE.sub("", r["text"])
             ctx = r.get("context") or "Stills mode"
             # the row as the camera draws it (camkit.row_names), as the definition's proof rows name it
-            path = tuple(key_text(x).lower() for x in row_names.renamed(r.get("path") or [r["label"]]))
+            path = tuple(key_text(x).lower() for x in row_names.renamed(r.get("path") or [r["label"]], cam))
             if r.get("index", -1) >= 0:
                 opts[(ctx, path, key_text(r["label"].translate(LOOKALIKES)).lower())] = r["text"]
             else:
@@ -829,10 +585,10 @@ def attach_help(doc, report, proofs=(), frame_proofs=None) -> tuple:
     # a number field's own guide, after the row's (ISO Range Limit's Minimum and Maximum, 2026-11-02;
     # runs/kit2_help/field_help.jsonl, kit/tools/help_extras.py --fields)
     fields = {}
-    if (HELP / "field_help.jsonl").exists():
-        for r in jsonl.read(HELP / "field_help.jsonl"):
+    if (hdir / "field_help.jsonl").exists():
+        for r in jsonl.read(hdir / "field_help.jsonl"):
             text = reads.get(r["frames"][0], r["text"])
-            fields[(r["context"], tuple(key_text(x).lower() for x in row_names.renamed(r["path"])), r["field"])] = \
+            fields[(r["context"], tuple(key_text(x).lower() for x in row_names.renamed(r["path"], cam)), r["field"])] = \
                 f"{r['label']}: {text}"
     for e in report:
         m = re.search(r" \[field (\d+)\]", e["row"])
@@ -888,10 +644,10 @@ def attach_help(doc, report, proofs=(), frame_proofs=None) -> tuple:
             fresh[k][v] = next(iter(have))
     # the Shoot Mode carousel shows each mode's description on its own screen, no guide (carousel_help.jsonl,
     # kit/tools/help_extras.py --carousel, 2026-11-02): a family's own mode record, matched by the record's value labels
-    if (HELP / "carousel_help.jsonl").exists():
-        for r in jsonl.read(HELP / "carousel_help.jsonl"):
+    if (hdir / "carousel_help.jsonl").exists():
+        for r in jsonl.read(hdir / "carousel_help.jsonl"):
             text = reads.get(r["frames"][0], r["text"])
-            for k in SHOOT_MODE_RECORDS.get(r["family"], ()):
+            for k in smr.get(r["family"], ()):
                 for v, lab in (by_key.get(k) or {}).get("values") or []:
                     if lab in (r["label"], MODE_LETTERS.get(r["label"])):
                         fresh[k].setdefault(v, text)

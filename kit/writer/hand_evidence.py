@@ -201,7 +201,11 @@ def plain_problems(doc: dict, camera: str, tables: dict) -> list:
     out = schema_problems(doc, "hand-evidence")
     for name, patch in ((doc.get("tables") or {}) if isinstance(doc.get("tables"), dict) else {}).items():
         table = tables.get(name)
-        if table is None or not isinstance(patch, dict) or name == "MY_MENU_EMPTY":
+        if name == "MY_MENU_EMPTY":
+            if isinstance(patch, dict) and "line+" in patch and not table:
+                out.append(f"{name}: \"line+\" for an empty MY_MENU_EMPTY table")
+            continue
+        if table is None or not isinstance(patch, dict):
             continue                                     # a table it does not know: the schema's line says so
         marks = {}                                       # setting key -> how many marks the table gives it
         for e in table if isinstance(table, (list, tuple)) else ():

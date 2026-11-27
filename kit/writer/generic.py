@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-from camkit import definitions, option_tree, paths
+from camkit import definitions, help_files, option_tree, paths
 from pass2_report import latest_run, mirrored_values, num, registration_mirrors, report_proofs
 from runner import read_json
 
@@ -19,7 +19,7 @@ from .limits import with_limit_pairs
 from .frames import with_frames
 from .fromdata import from_data, model_refused, places_as_read, say_stale, write_definition
 from .gate import gate, questions
-from .labels import clean
+from .labels import check_labels, clean
 from .offered import check_video_systems, with_video_systems
 from .proofs import (axis_value_rows, box_numbers, disputed_out, kept_proof, menu_row, mixed, note_readers, print_kept,
                      reworded, sampled_scale, with_allowances, with_drawn, with_in_sets_proved, with_menu_rows,
@@ -133,12 +133,16 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     # beside the report's (kept_proof); an old menu row never is; and each row's own, which says a sampled record walked
     # whole by some run (walked_whole)
     lines = report_proofs(run)[:2] if (run / "proofs.jsonl").exists() else None
+    kinds = hand_facts.proof_kinds(lines[0], definitions.key(doc)) if lines else {}
+    spelled = hand_facts.label_fixes(doc, T, changed)
     modes = hand_facts.camera_modes(definitions.key(doc))     # lines of one mode never stand for another's
     by_row = written_by_row(*lines, {e["row"] for e in report}, modes) if lines else {}
     still = still_values(*lines, report, modes=modes) if lines else {}     # values a walk chose with nothing to show
     written = written_values([], set(), by_row=by_row)
     for e in report:
         row = menu_row(re.sub(r" \[field \d+\]$", "", e["row"]), axis_rows)
+        if T.MY_MENU_ROW and row.startswith(T.MY_MENU_ROW):
+            continue                                   # read from its proofs (hand_facts.my_menu_items)
         for k, r in e["records"].items():
             named.add(k)                       # every key a row names, proved or not (hand_facts.new_records)
             m = GENERIC_KEY.fullmatch(k)
@@ -148,6 +152,9 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                     disputed.add(k)
                 continue
             s = by_key.get(k)
+            created = False
+            is_check = (kinds.get(row) == "checklist") or row.startswith("Reg. Custom Shoot Set") or (
+                not lines and any(lab.endswith((": ticked", ": unticked")) for lab in r["proved"]))
             grid = "wbgrid" in e.get("kinds", ())
             # a number field, a list of numbers, a box's numbers (box_numbers: "±5", "100+"), a White Balance grid (its
             # ends and 0 named, grid_labels), or a listed
@@ -162,13 +169,22 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 # laid out like its sibling once every row is read (lay_like), whatever the report's order
                 like_rows.setdefault(k, []).append((e, r, row))
             elif s is None:
-                s = menu_setting(k, m, row, cs, order + 1, run)
-                if s is None:
-                    continue
-                order += 1
-                doc["settings"].append(s)
-                by_key[k] = s
-                changed.append((k, s["name"], "new", None, row))
+                if is_check:
+                    s = hand_facts.checklist_setting(k, row, r["proved"], doc.get("menu"), T, cs)
+                    if s is None:
+                        continue
+                    created = True
+                    doc["settings"].append(s)
+                    by_key[k] = s
+                    changed.append((k, s["name"], "new", None, s["values"]))
+                else:
+                    s = menu_setting(k, m, row, cs, order + 1, run)
+                    if s is None:
+                        continue
+                    order += 1
+                    doc["settings"].append(s)
+                    by_key[k] = s
+                    changed.append((k, s["name"], "new", None, row))
             menus[k].add(row)
             for by, day in (r.get("runs") or {run.name: None}).items():
                 came[k][by] = max(filter(None, (came[k].get(by), day)), default=None)
@@ -177,6 +193,16 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 # a sample stepped from the option the camera held (pass2_report.sampled_from_start): a count, its values
                 # and their readings nowhere (docs/decisions/0016), unless another row walks the record whole
                 from_start[k] += r.get("sample_proofs", e["options"])
+                continue
+            if created and is_check:
+                note_readers(readers, k, r)
+                proved[k] |= set(r["proved"].values())
+                continue
+            if is_check and any(lab.endswith((": ticked", ": unticked")) for lab in r["proved"]):
+                if check_labels(s, r["proved"], changed) == "kept":
+                    over[k].update({v: "schema kept" for v in r["proved"].values()})
+                note_readers(readers, k, r)
+                proved[k] |= set(r["proved"].values())
                 continue
             if numbers:
                 sampled.setdefault(k, {"proofs": 0, "linear": None})
@@ -238,6 +264,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
             for d in (proved, sampled, from_start, menus, came, start_only):
                 d.pop(k, None)
     walked_whole(report, by_row, sampled, by_key, proved, still, readers)    # every value some line chose: proved
+    old_proved = {k: set((s.get("proved") or {}).get("values") or ()) for k, s in by_key.items()}
     kept_old = {}
     by_lines = hand_facts.by_lines(T, E)       # what a hand table listed, proved by the lines alone
     for k in set(proved) | set(sampled) | set(from_start):
@@ -256,18 +283,32 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     print_kept(kept_old, by_key)
     # the hand facts, in the ILCE-1M2's pass's order (writer/hand_facts.py); each a no-op on empty tables
     reported = named | set(proved) | set(sampled) | set(from_start)     # what a row names stays though no table does
-    hand_facts.new_records(doc, by_key, T, E, cs, over, changed, reported)
+    hand_facts.checklist_fixes(doc, by_key, T, changed)
+    hand_facts.new_records(doc, by_key, T, E, cs, over, changed, reported, derived)
     hand_facts.value_fixes(by_key, T, over, changed)
     hand_facts.record_fixes(by_key, T, E, changed)
+    hand_facts.iso_table(doc, by_key, T, derived, changed)
+    if T.MY_MENU_ROW or T.MY_MENU_EMPTY:
+        mm_records, mm_empty = hand_facts.my_menu_meta(doc)
+        if mm_records and T.MY_MENU_ROW and lines:
+            hand_facts.my_menu_tables(doc, hand_facts.my_menu_items(lines[0], by_key, mm_records), mm_records,
+                                      changed, readers, derived, proved, T.MY_MENU_ROW, run.name, date)
+        if mm_records and T.MY_MENU_EMPTY:
+            hand_facts.my_menu_empty(doc, mm_records, mm_empty, T, E, over, changed)
+    hand_facts.oriented_notes(by_key, report, T, date, changed)
     with_drawn(report, by_key, sampled, changed)    # a box's numbers drawn "±5" or "100+", named so over its range
     hand_facts.unproved(doc, by_key, T, E, changed, taken_out)
     hand_facts.extra_values(by_key, T, over, changed)
+    hand_facts.ev_down_from_20(by_key, proved, old_proved, written, start_only, T, over, changed)
+    hand_facts.hold_tables(by_key, proved, report, over, derived, changed, T.HOLD_TABLES, run)
+    hand_facts.hold_table_lines(by_key, proved, menus, T.KEEP_LABELS, run, changed)
     hand_facts.frame_proofs(by_key, T, E, over, changed, mirrored_values(run) if T.FRAME_PROOFS else {}, allowed)
     hand_facts.not_found(by_key, T)
     disputed_out(doc, disputed & set(by_key))
     hand_facts.walked_lists(doc, T, E, report, run, sample)
     hand_facts.not_offered(doc, T, E, report, run.parent, derived, taken_out,
                            hand_facts.counted_proofs(run) if T.NOT_OFFERED else None)
+    hand_facts.spelled_names(by_key, spelled, over, derived)
     # the names' sources, as the ILCE-1M2's pass sets them: a value a hand table alone names, no proof and no shared
     # list backing it, counted (named, not proved), and no rule's or table's word kept from the old proof
     hand_facts.name_sources(doc, readers, over, derived)
@@ -404,8 +445,6 @@ def generic_main(target: Path, run: Path, write: bool, force: bool = False, acce
         sys.exit(hand_facts.grey_look_stop(camera, gaps))
     if missing:                                 # a look goes on, and says what --write would stop on
         print(f"note, before --write: {missing}")
-    if E.get("MY_MENU_EMPTY"):                  # evidence for a table only the ILCE-1M2's pass reads
-        print("  hand evidence  MY_MENU_EMPTY: read only by the ILCE-1M2's own pass so far, not applied")
     with reworded(T.CONTEXT_WORDS):             # the camera's proof contexts the runs reworded (menu_row)
         return plain(target, run, write, force, accept_stale, T, E, accept_lost=accept_lost)
 
@@ -487,7 +526,27 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     # them there, never in the runs)
     print(f"menu modes: {with_menu_modes(doc, run, save=write)} settings with proofs the camera's own files place in "
           "another mode (kept in their evidence)")
+    hdir = run.parent / "kit2_help"
+    private = help_files.PRIVATE / help_files.name(doc)
+    sony = None
+    if hdir.is_dir() and any((hdir / n).exists() for n in ("help.jsonl", "option_help.jsonl", "drive_help.jsonl",
+                                                          "field_help.jsonl", "carousel_help.jsonl")):
+        import schema_update
+        had = help_files.taken(doc)
+        help_files.put(doc, help_files.read(private, doc) or had)
+        if (run / "proofs.jsonl").exists():
+            all_p, cut = report_proofs(run)[:2]
+            counted = [r for i, r in enumerate(all_p) if i not in cut]
+        else:
+            counted = []
+        schema_update.attach_help(doc, report, counted, frame_proofs=tables.FRAME_PROOFS, help_dir=hdir,
+                                  shoot_mode_records=tables.SHOOT_MODE_RECORDS)
+        sony = help_files.taken(doc)
+    elif tables.SHOOT_MODE_RECORDS:
+        print("  shoot mode help  SHOOT_MODE_RECORDS: kit2_help/carousel_help.jsonl is not here, not applied")
     doc = from_data(doc, rebuild)
+    if tables.GROUP_NAMES:
+        hand_facts.group_names(doc, tables.GROUP_NAMES)
     print(f"{sum(1 for s in doc['settings'] if s.get('proved'))} of {len(doc['settings'])} settings proved; "
           f"{len(changed)} labels changed or added")
     for k, name, v, old, new in changed:
@@ -501,5 +560,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     if write:
         write_definition(target, doc, accept_stale, taken_out=taken_out, accept_lost=accept_lost)   # every refusal first, the reset file, this
         print(f"wrote {target}")
+        if sony is not None:
+            help_files.write(private, doc, sony, help_files.SONY_SOURCE)
         say_stale(target)
     return doc

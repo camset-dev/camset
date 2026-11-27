@@ -809,6 +809,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         subject_recognition_bird_detection_sensitivity = 4170
         subject_recognition_bird_detection_parts = 4172
         pplut1_basic_look = 4239
+        pplut2_basic_look = 4241
+        pplut3_basic_look = 4243
+        pplut4_basic_look = 4245
         focus_bracket_order = 4258
         focus_bracket_exposure_lock_1st_img = 4260
         focus_bracket_interval_until_next_shot = 4262

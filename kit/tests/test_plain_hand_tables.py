@@ -345,18 +345,15 @@ def test_a_hand_proof_without_its_run_day_or_row_is_refused(tmp_path, monkeypatc
     assert "global:0x01d8 (no run, menu)" in str(got.value.code) and "nothing done" in str(got.value.code)
 
 
-SHAPED = {"NEW_CHECK_NAMES": {"global:0x0001": "A"}, "LATE_COPY": {"0x0001": " A."},
-          "EV_DOWN_FROM_20": ["global:0x0001"], "HOLD_TABLES": {"global:0x0001": {"live": "global:0x0002", "mirror": None}},
-          "HOLD_BRACKET_COPIES": {"global:0x0001": "global:0x0002"}, "ISO_TABLE": "global:0x0001",
-          "LABEL_FIXES": {"Slip": "Mend"}, "GROUP_NAMES": {"Cut...": "Full"}, "MY_MENU_ROW": "My Menu > Add Item",
-          "MY_MENU_EMPTY": {"label": "(empty)", "line": "Empty {code}."}, "SHOOT_MODE_RECORDS": {"Stills": ["global:0x0001"]},
-          "ORIENTED": "camera (level)", "FRAME_STEPS": [["Standard", "Spot M", 30, 20]]}
+SHAPED = {"FRAME_STEPS": [["Standard", "Spot M", 30, 20]]}
 
 
 @pytest.mark.parametrize("tables, words", [
     *[({name: value}, name) for name, value in SHAPED.items()],
     ({"FILTER_FLAGS": {"global:0x0001": {"like": "global:0x0002", "name": "A", "values": [], "note": ""}}},
      "FILTER_FLAGS' entry 'global:0x0001': written only through NEW_RECORDS'"),
+    ({"HOLD_BRACKET_COPIES": {"global:0x0001": "global:0x0002"}},
+     "HOLD_BRACKET_COPIES's 'global:0x0001': read only for a NEW_RECORDS entry, and NEW_RECORDS does not hold it"),
     ({"NEW_WHOLE_LABELS": ["global:0x0001"]}, "read only for a NEW_LIKE record"),
     ({"COPY_MODES": [["Stills"], ["Movie"]]}, "COPY_MODES: read only with COPIES' families"),
     ({"COPIES": {"global:0x0001": ["global:0x0002", "global:0x0003"]}, "COPY_MODES_UNKNOWN": ["global:0x0009"]},
@@ -372,7 +369,7 @@ SHAPED = {"NEW_CHECK_NAMES": {"global:0x0001": "A"}, "LATE_COPY": {"0x0001": " A
     ({"NEW_LIKE": {"set:0x0001": {"like": "set:0x0002", "name": "A"}}}, "NEW_LIKE's 'set:0x0001'"),
 ], ids=lambda x: x if isinstance(x, str) else None)
 def test_a_table_the_plain_pass_does_not_read_is_refused_in_plain_words(tmp_path, monkeypatch, capsys, tables, words):
-    """A table only the ILCE-1M2's pass reads (or no pass), or an entry no table the plain pass reads would use, stops
+    """A table no writer pass reads (NO_READER), or an entry no table the plain pass reads would use, stops
     it before anything is read or written, in plain words naming the file, the table, that it would change nothing,
     and the tables the plain pass reads: a mapper who fills one in must not believe it took effect."""
     import schema_update as S
@@ -385,8 +382,7 @@ def test_a_table_the_plain_pass_does_not_read_is_refused_in_plain_words(tmp_path
     said = str(got.value.code)
     assert words in said and p.name in said and "nothing done" in said and "would change nothing" in said, said
     assert "the plain pass reads RECORD_FIXES" in said and not c.target.exists()
-    if next(iter(tables)) in hand_facts.A1_PASS_ONLY:
-        assert "read only by the ILCE-1M2's own pass so far" in said
+    assert not (next(iter(tables)) in hand_facts.A1_PASS_ONLY)
 
 
 def test_no_hand_tables_and_empty_tables_give_the_plain_pass_as_before(tmp_path, monkeypatch, capsys):
@@ -996,13 +992,35 @@ def test_a_hand_proofs_mark_is_evidence_and_a_public_one_is_flagged():
     assert flagged == ["global:0x0001: proved.by_hand"]
 
 
-def test_hand_evidence_for_a_table_the_plain_pass_does_not_read_is_said(tmp_path, monkeypatch, capsys):
-    """My Menu's empty line's evidence (MY_MENU_EMPTY, a table only the ILCE-1M2's pass reads) is said, not applied."""
+def test_my_menu_empty_evidence_needs_table_and_stays_private(tmp_path, monkeypatch, capsys):
+    """MY_MENU_EMPTY's evidence ("line+") is refused when MY_MENU_EMPTY is empty, and when applied stays in
+    note_evidence even without a run folder or ISO day."""
     c = Cam(tmp_path, monkeypatch)
+    for dat in (c.run / "dat").glob("*.DAT"):
+        cs = camset.read(dat)
+        mm_rec = cs.get(0, 0x0c8a)
+        dat.write_bytes(camset.with_values(
+            cs, {(0, 0x0c8a): b"".join(v.to_bytes(mm_rec.size, "little") for v in (100,) + (2,) * (mm_rec.count - 1))}))
+    cam_file = c.data / CAM / f"camera_{CAM}.json"
+    cam = json.loads(cam_file.read_text(encoding="utf-8"))
+    cam["my_menu"] = {"records": [0x0c8a], "empty": 2}
+    cam_file.write_text(json.dumps(cam), encoding="utf-8")
     c.report(ROWS)
-    c.hand_evidence(MY_MENU_EMPTY={"line+": "(runs/kit2_x)"})
-    _, said = c.write(capsys, write=False)
-    assert "hand evidence  MY_MENU_EMPTY: read only by the ILCE-1M2's own pass so far, not applied" in said
+    c.hand_evidence(MY_MENU_EMPTY={"line+": "(CNRYPERSON {code})"})
+    with pytest.raises(SystemExit, match='MY_MENU_EMPTY: "line\\+" for an empty MY_MENU_EMPTY table'):
+        c.write(capsys, write=False)
+    c.tables(MY_MENU_EMPTY={"label": "(empty)", "line": "Empty {code}."})
+    c.accept({"kind": "one value short", "key": "global:0x0c8a[0]"})
+    c.report(ROWS + [{"row": "My Menu 1", "options": 1, "notices": [],
+                      "records": {"global:0x0c8a[0]": rec({"Item A": 100})}}])
+    c.write(capsys)
+    texts = public_texts(c)
+    assert not [(name, w) for name, text in texts.items() for w in CANARIES if w in text]
+    by, ev = published(c)
+    slot = by["global:0x0c8a[0]"]
+    assert [2, "(empty)"] in slot["values"] and slot["note"] == "Empty 2."
+    assert "CNRYPERSON 2" in ev["global:0x0c8a[0]"]["note_evidence"]
+    assert ev["global:0x0c8a[0]"]["proved"]["names"]["2"] == "counted"
 
 
 # ---------------------------------------------------------------- the third review (2026-11-13)
@@ -1162,3 +1180,134 @@ def test_a_write_never_drops_a_report_proofs_evidence_it_read_away(tmp_path, mon
         c.write(capsys)
     assert (c.target.read_text(encoding="utf-8"),
             definitions.evidence_path(c.target).read_text(encoding="utf-8")) == written
+
+
+def test_promoted_hand_tables_all_work_in_the_plain_pass_and_keep_evidence_private(tmp_path, monkeypatch, capsys):
+    """The 12 formerly ILCE-1M2-only hand tables (NEW_CHECK_NAMES, LATE_COPY, EV_DOWN_FROM_20, HOLD_TABLES,
+    HOLD_BRACKET_COPIES, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, SHOOT_MODE_RECORDS, ORIENTED) work in
+    the plain pass without leaking evidence or Sony help text into public files, and repeat cleanly."""
+    import jsonschema
+    import schema_update as S
+    c = Cam(tmp_path, monkeypatch)
+    priv_help = tmp_path / "private_help"
+    monkeypatch.setattr(S.help_files, "PRIVATE", priv_help)
+    monkeypatch.setattr(S.help_files, "ROOT", tmp_path)
+    for dat in (c.run / "dat").glob("*.DAT"):
+        cs = camset.read(dat)
+        mm_rec = cs.get(0, 0x0c8a)
+        patch = {(0, 0x0c8a): b"".join(v.to_bytes(mm_rec.size, "little")
+                                      for v in (41, 43) + (2,) * (mm_rec.count - 2))}
+        for rid, val in ((0x0bf9, 20), (0x01da, 1), (0x0e80, 0), (0x0051, 1), (0x0052, 0),
+                         (0x0334, 5), (0x0340, 20), (0x04c6, 10), (0x006a, 5), (0x006e, 3)):
+            rb = cs.get(0, rid)
+            patch[(0, rid)] = val.to_bytes(rb.size, "little") * rb.count
+        dat.write_bytes(camset.with_values(cs, patch))
+    cam_file = c.data / CAM / f"camera_{CAM}.json"
+    cam = json.loads(cam_file.read_text(encoding="utf-8"))
+    cam["my_menu"] = {"records": [0x0c8a], "empty": 2}
+    cam_file.write_text(json.dumps(cam), encoding="utf-8")
+
+    (c.root / "kit2_help").mkdir()
+    (c.root / "kit2_help" / "carousel_help.jsonl").write_text(
+        json.dumps({"family": "Still", "label": "Program Auto", "frames": ["f1.png"],
+                    "text": "Sony CNRYNOTE mode help."}) + "\n", encoding="utf-8")
+    c.proofs([
+        {"path": ["Sho...", "Box Row"], "kind": "checklist", "index": 0, "label": "Box A: ticked",
+         "dat": "00002_ntsc.DAT", "base": "00001_before.DAT", "applied": True, "changes": []},
+        {"path": ["My Menu Setting", "Add Item"], "kind": "list", "index": 0, "label": "Exposure Comp.",
+         "shown": "Exposure Comp.", "my_menu": {"page": 1, "slot": 0, "code": 42},
+         "dat": "00002_ntsc.DAT", "base": "00001_before.DAT", "applied": True, "changes": []},
+    ])
+    rows = [
+        *ROWS,
+        {"row": "Sho... > Box Row", "options": 2, "notices": [],
+         "records": {"global:0x0051": rec({"Box A: ticked": 1, "Box A: unticked": 0})}},
+        {"row": "Shooting > Mode", "options": 1, "notices": [],
+         "records": {"global:0x0052": rec({"Program Auto": 0})}},
+        {"row": "Shooting > ISO", "options": 2, "notices": [],
+         "records": {"global:0x0334": rec({"AUTO": 0, "ISO 100": 5})}},
+        {"row": "Shooting > Exposure Comp.", "options": 2, "notices": [],
+         "records": {"global:0x0340": rec({"+0.0 EV": 20, "-1.0 EV": 16})}},
+        {"row": "Shooting > Bracket Order", "options": 2, "notices": [],
+         "records": {"global:0x04c6": rec({"0 -> - -> +": 10, "- -> 0 -> +": 20})}},
+        {"row": "Shooting > ISO Range Limit [field 0]", "options": 1, "notices": [],
+         "records": {"global:0x006a": rec({"ISO 100": 5})}},
+        {"row": "Shooting > Focus Area [camera grip down]", "options": 1, "notices": [],
+         "records": {"global:0x006e": rec({"Zone": 3})}},
+        {"row": "Reg. Custom Shoot Set > Recall Custom hold 1 > Exposure Comp.", "options": 1, "notices": [],
+         "records": {"global:0x0bf9[0]": rec({"+0.0 EV": 20})}},
+        {"row": "Reg. Custom Shoot Set > Recall Custom hold 1 > EV Hold", "options": 2, "notices": [],
+         "records": {"global:0x0bf9[1]": rec({"+0.0 EV": 20, "+1.0 EV": 16})}},
+        {"row": "My Menu 1", "options": 2, "notices": [],
+         "records": {"global:0x0c8a[0]": rec({"Other": 41}), "global:0x0c8a[1]": rec({"Drive Mode": 43})}},
+        {"row": "Shooting > Slip Test", "options": 1, "notices": [],
+         "records": {"global:0x01da": rec({"Ok": 1})}},
+    ]
+    c.accept({"kind": "one value short", "key": "global:0x0bf9[1]"},
+             {"kind": "one value short", "key": "global:0x01da"})
+    c.tables(
+        NEW_CHECK_NAMES={"global:0x0051": "Named Checkbox"},
+        LATE_COPY={"0x0051": " Written later."},
+        EV_DOWN_FROM_20=["global:0x0bf9[1]"],
+        HOLD_TABLES={"global:0x0bf9[0]": {"live": "global:0x0340", "mirror": 40}},
+        HOLD_BRACKET_COPIES={"global:0x0e80": "global:0x04c6"},
+        NEW_RECORDS={"global:0x0e80": {"like": "global:0x04c6", "name": "Hold 1 Bracket", "values": [], "note": ""}},
+        FRAME_PROOFS={"global:0x0e80": {"note": "Hold 1 bracket copy."}},
+        PP7_VALUES=[["global:0x0bf9[1]", 12, "x"], ["global:0x0bf9[0]", 24, "hand"]],
+        ISO_TABLE="global:0x0334",
+        LABEL_FIXES={"Sllp": "Slip"},
+        GROUP_NAMES={"Sho...": "Shooting"},
+        MY_MENU_ROW="My Menu Setting > Add Item",
+        SHOOT_MODE_RECORDS={"Still": ["global:0x0052"]},
+        ORIENTED=r"camera (grip down)",
+    )
+    c.hand_evidence(
+        NEW_RECORDS={"global:0x0e80": {"note+": "(CNRYPERSON)"}},
+        FRAME_PROOFS={"global:0x0e80": {"proved": [0], "run": "kit2_hand", "date": "2026-11-12",
+                                        "menu": ["Reg. Custom Shoot Set > Hold 1 > Bracket"],
+                                        "note+": "(CNRYNOTE)"}},
+    )
+    c.report(rows)
+    c.write(capsys)
+    # inject a pre-existing OCR typo on global:0x01da without regenerating from scratch: add Sllp into doc then rerun
+    doc_seeded = json.loads(c.target.read_text(encoding="utf-8"))
+    next(s for s in doc_seeded["settings"] if s["key"] == "global:0x01da")["values"].append([9, "Sllp"])
+    c.target.write_text(json.dumps(doc_seeded, indent=1) + "\n", encoding="utf-8")
+
+    c.write(capsys)
+    first_pub = c.target.read_text(encoding="utf-8")
+    first_ev = definitions.evidence_path(c.target).read_text(encoding="utf-8")
+    c.write(capsys)
+    assert c.target.read_text(encoding="utf-8") == first_pub
+    assert definitions.evidence_path(c.target).read_text(encoding="utf-8") == first_ev
+
+    texts = public_texts(c)
+    assert not [(name, w) for name, text in texts.items() for w in CANARIES if w in text]
+    assert "Sony CNRYNOTE" not in first_pub
+    private_help_doc = json.loads((priv_help / f"help_{CAM}.json").read_text(encoding="utf-8"))
+    assert private_help_doc["settings"]["global:0x0052"]["option_help"] == [[0, "Sony CNRYNOTE mode help."]]
+
+    by, ev = published(c)
+    assert by["global:0x0051"]["name"] == "Named Checkbox"
+    assert by["global:0x0051"]["note"] == "One checkbox of this menu row. Written later."
+    assert by["global:0x0051"]["group"] == "Shooting"
+    assert dict(map(tuple, by["global:0x0bf9[1]"]["values"])) == {12: "+2.0 EV", 16: "+1.0 EV", 20: "+0.0 EV"}
+    assert ev["global:0x0bf9[1]"]["proved"]["names"] == {"12": "counted", "16": "hand table", "20": "hand table"}
+    assert by["global:0x0bf9[0]"]["note"] == "Reg. Custom Shoot Set. A hold stores 40 minus the code of the live setting, 0x0340."
+    assert dict(map(tuple, by["global:0x0bf9[0]"]["values"]))[24] == "-1.0 EV"
+    assert ev["global:0x0bf9[0]"]["proved"]["names"]["24"] == "derived"
+    assert by["global:0x0e80"]["values"] == [[0, "0 -> - -> +"], [1, "- -> 0 -> +"]]
+    assert ev["global:0x0e80"]["proved"]["names"] == {"0": "derived", "1": "derived"}
+    assert by["global:0x006a"]["values"] == [[5, "ISO 100"]]
+    assert ev["global:0x006a"]["proved"]["names"] == {"5": "derived"}
+    assert [9, "Slip"] in by["global:0x01da"]["values"]
+    assert ev["global:0x01da"]["proved"]["names"]["9"] == "schema kept"
+    assert [42, "Exposure Comp."] in by["global:0x0c8a[1]"]["values"]
+    assert ev["global:0x0c8a[1]"]["proved"]["names"]["42"] == "derived"
+    assert by["global:0x006e"]["note"] == "With Switch V/H AF Area on, Focus Area writes it only with the camera grip down."
+    assert "proved holding the camera each way," in ev["global:0x006e"]["note_evidence"]
+
+    jsonschema.Draft202012Validator(json.loads((ROOT / "schemas" / "hand-tables.schema.json").read_text(
+        encoding="utf-8"))).validate(json.loads(datafiles.hand_tables_file(CAM).read_text(encoding="utf-8")))
+    jsonschema.Draft202012Validator(json.loads((ROOT / "schemas" / "hand-evidence.schema.json").read_text(
+        encoding="utf-8"))).validate(json.loads(hand_evidence.path(CAM).read_text(encoding="utf-8")))

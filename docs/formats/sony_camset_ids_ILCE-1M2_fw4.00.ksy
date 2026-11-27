@@ -3120,8 +3120,20 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x108f:
       id: pplut1_basic_look
-      doc: 'PPLUT1: Basic Look [Exposure/Color > Color/Tone]: 3 User1, 4 User2, 5 User3, 6 User4, 7 User5. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'PPLUT1: Basic Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the
+        camera.'
+    0x1091:
+      id: pplut2_basic_look
+      doc: 'PPLUT2: Basic Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the
+        camera.'
+    0x1093:
+      id: pplut3_basic_look
+      doc: 'PPLUT3: Basic Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the
+        camera.'
+    0x1095:
+      id: pplut4_basic_look
+      doc: 'PPLUT4: Basic Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the
+        camera.'
     0x10a2:
       id: focus_bracket_order
       doc: 'Focus Bracket Order [Focus > Other settings]: 0 0→+, 1 0→-→+. live settings; 1 of 1 settings on it proved

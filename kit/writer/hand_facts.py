@@ -5,20 +5,22 @@ hand tables file, or with every table empty, gets the plain pass as it was befor
 
 What the plain pass reads (PLAIN): a record's name or note the camera proved wrong (RECORD_FIXES), records the menus
 never write, found by hand (NEW_RECORDS, with FILTER_FLAGS' entries it takes in, laid out from the run's newest
-download), a record a proof found laid out like a sibling (NEW_LIKE, NEW_WHOLE_LABELS), what a record holds and its
-hand proof (FRAME_PROOFS), value names no proof gives (CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS), the pickers
-whose lists were walked whole (PICKER_LISTS), the values the menus never offer (NOT_OFFERED), the values offered under
-one video system (VIDEO_SYSTEM_VALUES), the copies (COPIES, COPY_MODES, COPY_MODES_UNKNOWN) and the switches that keep
-them apart (KEEPS_APART), the limits the camera keeps in order (LIMIT_PAIRS), how far each focus frame travels
-(FRAME_TRAVEL), why a record cannot be proved (UNPROVED), proof contexts in other words (CONTEXT_WORDS), the
-camera's menus by shooting mode (MENUS), the rows given by hand (HAND_PLACES) and the two-pane screens (SCREEN_PANES),
-these three read where every pass
-ends (writer/fromdata.py from_data). ZONE is a prover's (PROVERS), and ROW_NAMES every comparison of a
-row's name reads (EVERYWHERE, camkit.row_names). The rest the
-ILCE-1M2's own pass alone reads so far (A1_PASS_ONLY), or no part of the kit's passes (NO_READER): the plain pass
-refuses a camera whose file fills one (refusals), in plain words, for a mapper who fills in a table must not believe
-it took effect. Where an entry cannot take effect (a setting
-the definition lacks, a value no setting lists) the pass says so, "not applied", as it goes.
+download, and a Recall Custom hold's bracket copies from HOLD_BRACKET_COPIES), a record a proof found laid out like a
+sibling (NEW_LIKE, NEW_WHOLE_LABELS), what a record holds and its hand proof (FRAME_PROOFS), value names no proof gives
+(CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS), the pickers whose lists were walked whole (PICKER_LISTS), the values
+the menus never offer (NOT_OFFERED), the values offered under one video system (VIDEO_SYSTEM_VALUES), the copies
+(COPIES, COPY_MODES, COPY_MODES_UNKNOWN) and the switches that keep them apart (KEEPS_APART), the limits the camera keeps
+in order (LIMIT_PAIRS), how far each focus frame travels (FRAME_TRAVEL), why a record cannot be proved (UNPROVED), proof
+contexts in other words (CONTEXT_WORDS), the camera's menus by shooting mode (MENUS), the rows given by hand
+(HAND_PLACES), row icon words (ROW_ICONS), the two-pane screens (SCREEN_PANES), checklist record names and notes
+(NEW_CHECK_NAMES, LATE_COPY), Recall Custom hold scales and live-table rules (EV_DOWN_FROM_20, HOLD_TABLES), the ISO
+table for index records (ISO_TABLE), OCR label and cut group-name fixes (LABEL_FIXES, GROUP_NAMES), My Menu's row and
+empty slot (MY_MENU_ROW, MY_MENU_EMPTY), Shoot Mode guide records (SHOOT_MODE_RECORDS) and grip-orientation proof
+patterns (ORIENTED); MENUS, HAND_PLACES, ROW_ICONS and SCREEN_PANES are read where every pass ends (writer/fromdata.py
+from_data). ZONE is a prover's (PROVERS), and ROW_NAMES every comparison of a row's name reads (EVERYWHERE,
+camkit.row_names). No pass reads FRAME_STEPS (NO_READER): the plain pass refuses a camera whose file fills one
+(refusals), in plain words, for a mapper who fills in a table must not believe it took effect. Where an entry cannot
+take effect (a setting the definition lacks, a value no setting lists) the pass says so, "not applied", as it goes.
 
 A value a hand table names is named, not proved: its name's source is "hand table" (a name the editor offers) only
 where a proof covers it (the report's, or a hand proof with its evidence) or a NOT_OFFERED mark says the camera holds
@@ -31,48 +33,38 @@ whose evidence is gone and the copies' it lent them (new_records, frame_proofs),
 How each hand fact was proved stays the mapper's (docs/decisions/0016), and the plain pass keeps it apart structurally:
 the hand evidence (private/evidence/<model>_fw<fw>.hand.json) is never put into the tables, and each piece of it is
 written only into a field the definition keeps as evidence (camkit.definitions.split): a hand proof's values, run, day
-and menu rows into the setting's proof, a note's evidence ("note+") and the owner's word ("allowance") into
-note_evidence, a reason's day into unproved_reason's date, what shows a not-offered mark into the mark's evidence. A
-public note is the public table's note, word for word, whatever the evidence holds. How a picker's list was walked
-whole reaches no field at all: without it the list is not cut (walked_lists)."""
+and menu rows into the setting's proof, a note's evidence ("note+", "line+") and the owner's word ("allowance") into
+note_evidence, a reason's day into unproved_reason's date, what shows a not-offered mark into the mark's evidence, and
+Sony's In-Camera Guide text into private/help/help_<model>_fw<fw>.json. A public note is the public table's note, word
+for word, whatever the evidence holds. How a picker's list was walked whole reaches no field at all: without it the list
+is not cut (walked_lists)."""
+import collections
 import json
 import re
 import sys
 from pathlib import Path
 
-from camkit import grey_rules, paths
+from camkit import definitions, grey_rules, jsonl, paths, row_names
 
-from .labels import clean
+from .labels import clean, ev_label, tick_values, value_order
 from .mirror import mirror_key, mirror_of
-from .notes import ALLOWANCE, apply_fix, fix_differs
-from .proofs import box_numbers, sampled_scale
+from .notes import ALLOWANCE, add_line, apply_fix, fix_differs, split_evidence
+from .proofs import box_numbers, mixed, sampled_scale
 
 # the tables the plain pass reads, in the order schemas/hand-tables.schema.json's description lists them
 PLAIN = ("RECORD_FIXES", "FILTER_FLAGS", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOLE_LABELS", "FRAME_PROOFS", "CAROUSEL",
          "VALUE_FIXES", "PP7_VALUES", "KEEP_LABELS", "PICKER_LISTS", "NOT_OFFERED", "VIDEO_SYSTEM_VALUES", "COPIES",
          "COPY_MODES", "COPY_MODES_UNKNOWN", "KEEPS_APART", "LIMIT_PAIRS", "FRAME_TRAVEL", "UNPROVED", "CONTEXT_WORDS",
-         "MENUS", "HAND_PLACES", "ROW_ICONS", "SCREEN_PANES")
+         "MENUS", "HAND_PLACES", "ROW_ICONS", "SCREEN_PANES", "NEW_CHECK_NAMES", "LATE_COPY", "EV_DOWN_FROM_20",
+         "HOLD_TABLES", "HOLD_BRACKET_COPIES", "ISO_TABLE", "LABEL_FIXES", "GROUP_NAMES", "MY_MENU_ROW", "MY_MENU_EMPTY",
+         "SHOOT_MODE_RECORDS", "ORIENTED")
 # a table a prover reads for the camera it works on, which no pass of the writer reads
 PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid"}
 # a table every comparison of a row's name reads on every camera, the passes' among them (camkit.row_names): nothing the
 # plain pass puts on the definition itself
 EVERYWHERE = {"ROW_NAMES": "an older row name and the camera's, one row wherever row names are compared"}
-# the tables only the ILCE-1M2's own pass (kit/schema_update.py main) reads so far, each with what it is for: rules tied
-# to that pass's own code (its checklist records, its Recall Custom holds, its My Menu, the first kit's spellings)
-A1_PASS_ONLY = {
-    "NEW_CHECK_NAMES": "the names of records a checklist first proves",
-    "LATE_COPY": "the sentence a record a checklist first proves gets in its note",
-    "EV_DOWN_FROM_20": "the Recall Custom holds' Exposure Comp. codes counted in quarter stops",
-    "HOLD_TABLES": "a Recall Custom hold's copy of a live setting",
-    "HOLD_BRACKET_COPIES": "a Recall Custom hold's bracket records",
-    "ISO_TABLE": "the ISO Range Limit records' index into the ISO table",
-    "LABEL_FIXES": "the first kit's OCR slips in the value names it wrote",
-    "GROUP_NAMES": "the camera's names for menu groups the first kit read cut",
-    "MY_MENU_ROW": "the row whose proofs add My Menu's items",
-    "MY_MENU_EMPTY": "My Menu's empty place",
-    "SHOOT_MODE_RECORDS": "the Shoot Mode carousel's descriptions, read with the camera's help",
-    "ORIENTED": "the rows proved holding the camera one way",
-}
+# every former ILCE-1M2-only table has now been generalized into PLAIN
+A1_PASS_ONLY = {}
 # a table no pass reads: a test keeps the ILCE-1M2's notes in step with it
 NO_READER = {"FRAME_STEPS": "the steps a press moved a focus frame, which only a test of the ILCE-1M2's notes reads"}
 WHOLE = re.compile(r"(global|set):0x([0-9a-f]{4})")         # a whole record's key, no slot or block
@@ -88,16 +80,18 @@ BY_HAND = "by_hand"
 def refusals(tables) -> list:
     """Why the plain pass will not take the camera's hand tables as they stand, one line each, or []: a table it does
     not read filled (A1_PASS_ONLY, NO_READER), or an entry no table it reads would ever use (FILTER_FLAGS' entry no
-    NEW_RECORDS $ref takes in, NEW_WHOLE_LABELS for no NEW_LIKE record, COPY_MODES without COPIES, a
-    COPY_MODES_UNKNOWN family COPIES lacks, a KEEPS_APART family COPIES lacks or whose copies' modes are not known), or a
-    key the plain pass cannot lay a record out by (a NEW_RECORDS key that
-    is no whole record, a NEW_LIKE key that is no whole live record). `tables`: writer/hand_tables.load's."""
+    NEW_RECORDS $ref takes in, HOLD_BRACKET_COPIES for no NEW_RECORDS entry, NEW_WHOLE_LABELS for no NEW_LIKE record,
+    COPY_MODES without COPIES, a COPY_MODES_UNKNOWN family COPIES lacks, a KEEPS_APART family COPIES lacks or whose
+    copies' modes are not known), or a key the plain pass cannot lay a record out by (a NEW_RECORDS key that is no whole
+    record, a NEW_LIKE key that is no whole live record). `tables`: writer/hand_tables.load's."""
     out = [f"{name} ({what}): read only by the ILCE-1M2's own pass so far" for name, what in A1_PASS_ONLY.items()
            if getattr(tables, name)]
     out += [f"{name} ({what})" for name, what in NO_READER.items() if getattr(tables, name)]
     taken = {k for k, e in tables.NEW_RECORDS.items() if e is tables.FILTER_FLAGS.get(k)}
     out += [f"FILTER_FLAGS' entry {k!r}: written only through NEW_RECORDS' {{\"$ref\": \"#/FILTER_FLAGS/{k}\"}}, which "
             "the file does not hold" for k in tables.FILTER_FLAGS if k not in taken]
+    out += [f"HOLD_BRACKET_COPIES's {k!r}: read only for a NEW_RECORDS entry, and NEW_RECORDS does not hold it"
+            for k in sorted(tables.HOLD_BRACKET_COPIES) if k not in tables.NEW_RECORDS]
     out += [f"NEW_WHOLE_LABELS' {k!r}: read only for a NEW_LIKE record, and NEW_LIKE does not hold it"
             for k in sorted(tables.NEW_WHOLE_LABELS) if k not in tables.NEW_LIKE]
     if tables.COPY_MODES and not tables.COPIES:
@@ -343,16 +337,19 @@ def live_only_stop(camera: str, keys: list) -> str:
             "showed. Take \"live_only\" off the entry, or the proof line if it is wrong, then run the command again.")
 
 
-def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, changed: list, reported: set) -> None:
-    """NEW_RECORDS (FILTER_FLAGS' entries among them): a record found by hand, its values named by the table ("hand
-    table", counted unless a proof covers them: named_not_proved). One the definition holds keeps the table's name,
-    values and note (a record FRAME_PROOFS fills keeps its values and note from there), its in_sets set afresh from the
-    entry and `cs` (laid_in_sets); one it lacks is added, laid out like the record `like` names (its
-    area, tab, group, order and modes) and from the run's newest download (`cs`: size, count, memory-set presence by
-    new_in_sets), when the definition holds that record and the download holds this one; else it is said and left out.
-    A note's evidence goes into note_evidence alone (hand_note). A record this step added before (its source
-    "Derived", in the definition's evidence) that the table no longer holds and no row of the report names
+def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, changed: list, reported: set,
+                derived: dict = None) -> None:
+    """NEW_RECORDS (FILTER_FLAGS' entries among them, and HOLD_BRACKET_COPIES' live-ordered values): a record found by
+    hand, its values named by the table ("hand table", counted unless a proof covers them: named_not_proved, or
+    "derived" when HOLD_BRACKET_COPIES lays them out by place from the live bracket setting). One the definition holds
+    keeps the table's name, values and note (a record FRAME_PROOFS fills keeps its values and note from there), its
+    in_sets set afresh from the entry and `cs` (laid_in_sets); one it lacks is added, laid out like the record `like`
+    names (its area, tab, group, order and modes) and from the run's newest download (`cs`: size, count, memory-set
+    presence by new_in_sets), when the definition holds that record and the download holds this one; else it is said
+    and left out. A note's evidence goes into note_evidence alone (hand_note). A record this step added before (its
+    source "Derived", in the definition's evidence) that the table no longer holds and no row of the report names
     (`reported`: every key a row names, proved or not) is taken out, and said."""
+    derived = collections.defaultdict(dict) if derived is None else derived
     for s in list(doc["settings"]):
         if s.get("source") == "Derived" and s["key"] not in tables.NEW_RECORDS and s["key"] not in reported \
                 and s["key"] not in tables.NEW_LIKE:
@@ -362,10 +359,15 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
             by_key.pop(s["key"], None)
             changed.append((s["key"], s["name"], "dropped", s["name"], "(no longer in NEW_RECORDS)"))
     for k, info in tables.NEW_RECORDS.items():
-        over[k].update({v: "hand table" for v, _ in info["values"]})
+        bracket = k in tables.HOLD_BRACKET_COPIES
+        live = tables.HOLD_BRACKET_COPIES.get(k)
+        vals = [[i, lab] for i, (_, lab) in enumerate(sorted(by_key[live].get("values") or []))] \
+            if bracket and live in by_key else info["values"]
+        (derived if bracket else over)[k].update(
+            {v: "derived" if bracket else "hand table" for v, _ in vals})
         words = evidence_words(ev, ("NEW_RECORDS", "FILTER_FLAGS"), k)
         if k in by_key:                              # added before: keep its words current
-            want = {"name": info["name"], "values": merged_values(info["values"], k, tables)}
+            want = {"name": info["name"], "values": merged_values(vals, k, tables)}
             fix = {f: _copy(want[f]) for f in ("name", "values") if fix_differs(by_key[k], {f: want[f]})
                    and not (k in tables.FRAME_PROOFS and f == "values")}
             if fix:
@@ -385,14 +387,14 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
         rid = int(m[2], 16)
         base = by_key[info["like"]]
         s = {f: base[f] for f in ("area", "tab", "group", "order", "scalar", "modes") if f in base}
-        s.update(key=k, id=rid, name=info["name"], source="Derived", values=_copy(info["values"]), note=info["note"],
+        s.update(key=k, id=rid, name=info["name"], source="Derived", values=_copy(vals), note=info["note"],
                  in_sets=new_in_sets(info, cs, rid), size=rec.size, count=rec.count,
                  scalar="@" in k or "[" in k or rec.count == 1)
         if words and k not in tables.FRAME_PROOFS:
             s["note_evidence"] = "; ".join(words)
         doc["settings"].append(s)
         by_key[k] = s
-        changed.append((k, s["name"], "new", None, info["values"]))
+        changed.append((k, s["name"], "new", None, vals))
 
 
 def value_fixes(by_key: dict, tables, over: dict, changed: list) -> None:
@@ -828,3 +830,491 @@ def not_found(by_key: dict, tables) -> None:
     for k in tables.VIDEO_SYSTEM_VALUES:
         if k not in by_key:
             print(f"  video system  {k}: the definition has no such setting yet, not applied")
+
+
+def _safe_camera(doc: dict) -> str | None:
+    try:
+        return definitions.key(doc)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _insert_note_evidence(item: dict, parts: list) -> bool:
+    """Ensure every part in `parts` sits in item["note_evidence"] (deduped in order, right after "note")."""
+    have = [p for p in (item.get("note_evidence") or "").split("; ") if p]
+    added = [p for p in parts if p and p not in have]
+    if not added:
+        return False
+    merged = "; ".join(have + added)
+    fields = [(k, v) for k, v in item.items() if k != "note_evidence"]
+    item.clear()
+    for k, v in fields:
+        item[k] = v
+        if k == "note":
+            item["note_evidence"] = merged
+    item.setdefault("note_evidence", merged)
+    return True
+
+
+def _replace_note_evidence(item: dict, evidence: str, ev_like: re.Pattern) -> bool:
+    """Insert or replace the matching part of item["note_evidence"] without ever touching item["note"]."""
+    ev = item.get("note_evidence") or ""
+    if evidence in [p for p in ev.split("; ") if p]:
+        return False
+    parts = [evidence if ev_like.search(p) else p for p in ev.split("; ") if p]
+    if evidence not in parts:
+        parts.append(evidence)
+    merged = "; ".join(dict.fromkeys(parts))
+    fields = [(k, v) for k, v in item.items() if k != "note_evidence"]
+    item.clear()
+    for k, v in fields:
+        item[k] = v
+        if k == "note":
+            item["note_evidence"] = merged
+    item.setdefault("note_evidence", merged)
+    return True
+
+
+def proof_kinds(proofs: list, camera: str = None) -> dict:
+    """{row path as the camera draws it: line kind} from proof lines."""
+    return {" > ".join(row_names.renamed(r["path"], camera)): r["kind"] for r in proofs}
+
+
+def menu_tab(menu, row: str) -> str:
+    """The tab of the definition's menu row (its "menu": [{"tab", "group", "label", "order"}]) that a proof's row
+    names, by its first label (the menu lists the top-level rows; a proof context in brackets aside), compared as
+    page_model.key_text compares labels; "" when the menu names no such row, or names it on more than one tab."""
+    from page_model import key_text
+    want = key_text(re.sub(r"\s*\[[^\]]*\]", "", row).split(" > ")[0]).lower()
+    tabs = {m.get("tab") for m in menu or () if isinstance(m, dict) and m.get("tab")
+            and key_text(m.get("label") or "").lower() == want}
+    return tabs.pop() if want and len(tabs) == 1 else ""
+
+
+def checklist_setting(key: str, row: str, proved: dict, menu, tables, cs) -> dict | None:
+    """A schema entry for a record proved through a checklist that the definition lacked (`cs`: the run's download),
+    using NEW_CHECK_NAMES for the setting name and LATE_COPY for the note suffix."""
+    m = re.fullmatch(r"global:0x([0-9a-f]+)(?:\[(\d+)\])?", key)
+    if not m:
+        return None
+    rid, slot = int(m.group(1), 16), (int(m.group(2)) if m.group(2) else None)
+    rec = cs.get(0, rid)
+    if rec is None:
+        return None
+    on, off = tick_values(proved)
+    box = next((lab.rsplit(": ", 1)[0] for lab in proved), "")
+    if row.startswith("Reg. Custom Shoot Set"):
+        if slot is None or slot > 2:
+            return None
+        if row.count(" > ") == 1:
+            name = f"{box}: registered"
+            values = sorted([[on, "Registered"], [off, "Not registered"]]) if on is not None and off is not None else []
+        else:
+            if len(set(proved.values())) < len(proved):
+                return None
+            name, values = row.split(" > ")[-1], sorted([v, clean(lab)] for lab, v in proved.items())
+        return {"key": key, "area": "global", "id": rid, "index": slot, "name": name, "source": "Menu",
+                "tab": "Shooting", "group": f"Recall Custom hold {slot + 1}", "order": 1233, "values": values,
+                "note": "Reg. Custom Shoot Set", "in_sets": cs.get(1, rid) is not None, "scalar": True,
+                "size": rec.size, "count": rec.count, "modes": ""}
+    tab = menu_tab(menu, row) or ("" if menu else (row.split(" [")[0].split(" > ")[0] if " > " in row else ""))
+    radio = not any(lab.endswith((": ticked", ": unticked")) for lab in proved)
+    if radio:
+        values = sorted([v, clean(lab)] for lab, v in proved.items())
+    else:
+        words = ("Included in DISP cycle", "Not included") if row.startswith("DISP") else ("Ticked", "Not ticked")
+        values = sorted([[on, words[0]], [off, words[1]]]) if on is not None and off is not None else []
+    s = {"key": key, "area": "global", "id": rid, "name": tables.NEW_CHECK_NAMES.get(key, f"{row}: {box}"),
+         "source": "Menu", "tab": tab, "group": row.split(" > ")[0], "order": 9000, "values": values,
+         "note": "One checkbox of this menu row." + tables.LATE_COPY.get(rid, ""),
+         "in_sets": cs.get(1, rid) is not None, "scalar": True, "size": rec.size, "count": rec.count, "modes": ""}
+    if slot is not None:
+        s["index"] = slot
+    return s
+
+
+def checklist_fixes(doc: dict, by_key: dict, tables, changed: list) -> None:
+    """Apply NEW_CHECK_NAMES and LATE_COPY onto existing checklist settings as well as newly created ones."""
+    if not tables.NEW_CHECK_NAMES and not tables.LATE_COPY:
+        return
+    for k, name in tables.NEW_CHECK_NAMES.items():
+        s = by_key.get(k)
+        if s is not None and s.get("name") != name:
+            changed.append((k, s["name"], "name", s.get("name"), name))
+            s["name"] = name
+    for rid, suffix in tables.LATE_COPY.items():
+        want = "One checkbox of this menu row." + suffix
+        for s in doc["settings"]:
+            if s.get("area") == "global" and s.get("id") == rid \
+                    and (s.get("note") or "").startswith("One checkbox of this menu row.") and s.get("note") != want:
+                changed.append((s["key"], s["name"], "note", None, want[:60]))
+                s["note"] = want
+
+
+def label_fixes(doc: dict, tables, changed: list) -> dict:
+    """Mend OCR slips in existing schema labels (LABEL_FIXES) before comparison, returning {key: set of mended values}."""
+    spelled = collections.defaultdict(set)
+    if not tables.LABEL_FIXES:
+        return spelled
+    for x in doc["settings"]:
+        for pair in x.get("values") or []:
+            if pair[1] in tables.LABEL_FIXES.values():
+                spelled[x["key"]].add(pair[0])
+            if pair[1] in tables.LABEL_FIXES:
+                changed.append((x["key"], x["name"], pair[0], pair[1], tables.LABEL_FIXES[pair[1]]))
+                pair[1] = tables.LABEL_FIXES[pair[1]]
+                spelled[x["key"]].add(pair[0])
+    return spelled
+
+
+def spelled_names(by_key: dict, spelled: dict, over: dict, derived: dict, say: bool = False) -> int:
+    """What backs a name an older crawl misspelled and LABEL_FIXES mended (`spelled`: key -> values): "hand table"
+    where proved, kept rule source otherwise, or "schema kept" when unproved and not derived."""
+    if not spelled:
+        return 0
+    n = 0
+    for k, vs in spelled.items():
+        seen = set(((by_key.get(k) or {}).get("proved") or {}).get("values") or ())
+        for v in vs:
+            if v in seen:
+                over[k].setdefault(v, "hand table")
+            elif v not in over[k] and v not in derived[k]:
+                over[k][v] = "schema kept"
+                n += 1
+    if say:
+        print(f"spelling fixes: {sum(map(len, spelled.values()))} mended names, {n} of them on values no proof or rule "
+              "names (the old schema's, mended)")
+    return n
+
+
+def hold_chosen(proved_now, old_values, start_only) -> set:
+    """The codes a hold's proofs chose, which EV_DOWN_FROM_20's hold names "hand table" (the rest "counted"): this run's
+    proofs, and the definition's from before that a counted line still wrote, never a start-only value."""
+    now = set(proved_now)
+    return now | (set(old_values) - (set(start_only) - now))
+
+
+def ev_down_from_20(by_key: dict, proved: dict, old_proved: dict, written: dict, start_only: dict,
+                    tables, over: dict, changed: list) -> None:
+    """EV_DOWN_FROM_20: label each code by quarter stops down from 20; proved values become "hand table", others "counted"."""
+    for k in sorted(set(tables.EV_DOWN_FROM_20) & set(by_key)):
+        chose = hold_chosen(proved.get(k, ()), old_proved.get(k, set()) & written.get(k, set()), start_only[k])
+        for pair in by_key[k].get("values") or []:
+            if not isinstance(pair[0], int):
+                continue
+            over[k][pair[0]] = "hand table" if pair[0] in chose else "counted"
+            lab = ev_label(pair[0])
+            if pair[1] != lab:
+                changed.append((k, by_key[k]["name"], pair[0], pair[1], lab))
+                pair[1] = lab
+
+
+def reading(label) -> object:
+    """A hold proof's label as a value to compare with the live setting's: a signed number for Exposure Comp. ("+4.7",
+    "-0.3 EV", OCR's "‡0.0" or "I0.0" for ±0.0), else the words without case, spaces, "ISO" and a parenthesis."""
+    t = str(label).strip().replace("−", "-")
+    m = re.fullmatch(r"\D{0,2}?([+-]?)\s*(\d+(?:\.\d+)?)\s*(?:EV)?", t)
+    if m:
+        return round(float(m[2]) * (-1 if m[1] == "-" else 1), 1)
+    return re.sub(r"\([^)]*\)|\biso\b|\s+", "", t.lower())
+
+
+def hold_agrees(hold: dict, codes, src: dict, src_codes) -> bool:
+    """Whether a Recall Custom hold's proofs fit another hold's table (`src`, value -> label, proved at `src_codes`)."""
+    labs = dict((v, lab) for v, lab in hold.get("values") or [])
+    code_of = {clean(str(src[v])).lower(): v for v in src_codes if v in src}
+    for v in codes:
+        if v not in labs:
+            continue
+        if v in src_codes and v in src and clean(str(labs[v])).lower() != clean(str(src[v])).lower():
+            return False
+        if code_of.get(clean(str(labs[v])).lower(), v) != v:
+            return False
+    return True
+
+
+def renew_line(s: dict, line: str, ev_like: re.Pattern) -> bool:
+    """`line` after the setting's note, once, keeping any evidence matching `ev_like` current."""
+    plain, evidence = split_evidence(line)
+    was = (s.get("note"), s.get("note_evidence"))
+    note, ev = s.get("note") or "", s.get("note_evidence") or ""
+    if not plain:
+        parts = [evidence if ev_like.search(p) else p for p in ev.split("; ") if p]
+        s["note_evidence"] = "; ".join(dict.fromkeys(parts + [evidence]))
+        return (s.get("note"), s.get("note_evidence")) != was
+    at = note.find(plain)
+    head = (note[:at] if at >= 0 else note).rstrip()
+    if head and not re.search(r"[.!?]$", head):
+        s["note"] = head + "." + (" " + note[at:] if at >= 0 else "")
+    if at < 0:
+        add_line(s, line)
+    elif ev and evidence and evidence not in ev.split("; "):
+        parts = [evidence if ev_like.search(p) else p for p in ev.split("; ")]
+        s["note_evidence"] = "; ".join(dict.fromkeys(parts + [evidence]))
+    return (s.get("note"), s.get("note_evidence")) != was
+
+
+def hold_tables(by_key: dict, proved: dict, report: list, over: dict, derived: dict, changed: list,
+                rules: dict, run: Path, split_note: bool = True) -> None:
+    """HOLD_TABLES: check a hold's proofs against its live setting (direct or mirrored) and derive its values once
+    the live setting is proved in full."""
+    if not rules:
+        return
+    ev_like = re.compile(r"proofs of this hold")
+    for k, rule in rules.items():
+        s, live = by_key.get(k), by_key.get(rule["live"])
+        if s is None or live is None:
+            continue
+        live_labs = dict((v, lab) for v, lab in live.get("values") or [])
+        code_of = {reading(lab): v for v, lab in live_labs.items()}
+        seen = [(lab, v) for e in report for kk, r in e["records"].items() if kk == k and not mixed(r)
+                for lab, v in r["proved"].items()]
+        mirror = rule["mirror"]
+        bad = [(lab, v) for lab, v in seen if code_of.get(reading(lab)) is None
+               or (code_of[reading(lab)] if mirror is None else mirror - code_of[reading(lab)]) != v]
+        if not seen or bad:
+            if bad:
+                print(f"  hold      {k}: {len(bad)} of {len(seen)} proofs do not fit {rule['live']}'s table "
+                      f"({bad[:3]}), the rule not applied")
+            continue
+        full = {v for v in live_labs if isinstance(v, int)} <= set(proved.get(rule["live"], ()))
+        live_id = rule["live"].split(":")[1]
+        how = f"the code of the live setting, {live_id}, as it is" if mirror is None else \
+            f"{mirror} minus the code of the live setting, {live_id}"
+        ev_text = (f"every proof of this hold fits that table, {len(seen)} proofs of this hold"
+                   f"{', the live table proved in full' if full else ', the live table not yet proved in full'}, "
+                   f"runs/{run.name}")
+        if split_note:
+            plain = f"A hold stores {how}."
+            note = s.get("note") or ""
+            at = note.find(plain)
+            head = (note[:at] if at >= 0 else note).rstrip()
+            if head and not re.search(r"[.!?]$", head):
+                s["note"] = head + "." + (" " + note[at:] if at >= 0 else "")
+            if at < 0:
+                s["note"] = f"{(s.get('note') or '').strip()} {plain}".strip()
+            _replace_note_evidence(s, ev_text, ev_like)
+        else:
+            renew_line(s, f"A hold stores {how} ({ev_text}).", ev_like)
+        if not full:
+            continue
+        labs = dict((v, lab) for v, lab in s.get("values") or [])
+        for v in list(labs):
+            src = v if mirror is None else mirror - v
+            if src not in live_labs or v in proved.get(k, ()):
+                continue
+            if mirror is None and clean(str(labs[v])).lower() != clean(str(live_labs[src])).lower():
+                over[k][v] = "hand table"
+                continue
+            derived[k][v] = "derived"
+            if mirror is not None:
+                over[k].pop(v, None)
+                if labs[v] != live_labs[src]:
+                    changed.append((k, s["name"], v, labs[v], live_labs[src]))
+                    labs[v] = live_labs[src]
+        s["values"] = [[v, lab] for v, lab in sorted(labs.items(), key=lambda kv: value_order(kv[0]))]
+
+
+def hold_table_lines(by_key: dict, proved: dict, menus: dict, keep_labels, run: Path, changed: list,
+                     split_note: bool = True) -> None:
+    """A Reg. Custom Shoot Set item proved in full on one hold notes its agreement in sibling holds' note_evidence."""
+    ev_like = re.compile(r"values proved on hold \d")
+    for k in sorted(by_key):
+        m = re.fullmatch(r"(global:0x[0-9a-f]+)\[([012])\]", k)
+        s = by_key[k]
+        codes = {v for v, _ in s.get("values") or [] if isinstance(v, int)}
+        if not m or k in keep_labels or not codes or not codes <= set(proved.get(k, ())) \
+                or not any(r.startswith("Reg. Custom Shoot Set") for r in menus.get(k, ())):
+            continue
+        src = dict((v, lab) for v, lab in s["values"])
+        for i in range(3):
+            o = f"{m.group(1)}[{i}]"
+            if o == k or o not in by_key or by_key[o]["name"] != s["name"] \
+                    or {v for v, _ in by_key[o].get("values") or []} <= set(proved.get(o, ())) \
+                    or not hold_agrees(by_key[o], proved.get(o, ()), src, proved[k]):
+                continue
+            n = len(set(proved.get(o, ())))
+            ev_text = (f"Its values are named by hold {int(m[2]) + 1}'s table, which hold {int(m[2]) + 1} proved in "
+                       f"full, the proofs of this hold agreeing with it: all {len(codes)} values proved on hold "
+                       f"{int(m[2]) + 1}, {n} on this one, runs/{run.name}.")
+            did = _replace_note_evidence(by_key[o], ev_text, ev_like) if split_note \
+                else renew_line(by_key[o], f"({ev_text})", ev_like)
+            if did:
+                changed.append((o, by_key[o]["name"], "note", None, f"({ev_text})"[:60]))
+
+
+def iso_table(doc: dict, by_key: dict, tables, derived: dict, changed: list) -> None:
+    """ISO_TABLE: copy v >= 2 of the live ISO table onto every 'ISO Range Limit*' setting as derived."""
+    if not tables.ISO_TABLE:
+        return
+    src = by_key.get(tables.ISO_TABLE)
+    if src is None:
+        print(f"  iso table  {tables.ISO_TABLE}: the definition has no such setting yet, not applied")
+        return
+    iso = {v: lab for v, lab in src.get("values") or [] if isinstance(v, int) and v >= 2}
+    want = sorted([v, lab] for v, lab in iso.items())
+    for s in doc["settings"]:
+        if s["name"].startswith("ISO Range Limit"):
+            derived[s["key"]].update({v: "derived" for v in iso})
+            if s.get("values") != want:
+                changed.append((s["key"], s["name"], "table", len(s.get("values") or []), len(iso)))
+                s["values"] = [list(p) for p in want]
+
+
+def my_menu_meta(doc: dict) -> tuple:
+    """(records, empty) from doc['camera']['my_menu'], falling back to data/<cam>/camera_<cam>.json before from_data."""
+    mm = (doc.get("camera") or {}).get("my_menu")
+    if not mm:
+        cam = _safe_camera(doc)
+        if cam:
+            cam_file = definitions.camera_file(cam)
+            if cam_file.exists():
+                mm = (json.loads(cam_file.read_text(encoding="utf-8")).get("my_menu") or {})
+    mm = mm or {}
+    return sorted(mm.get("records") or ()), mm.get("empty")
+
+
+def my_menu_items(proofs: list, by_key: dict, records: list) -> list:
+    """The items an Add Item proof wrote: [(slot key, code, name, source)]."""
+    from pass2_report import alike, strip_icon
+    out = []
+    for r in proofs:
+        mm = r.get("my_menu") or {}
+        if r.get("applied") is False or not mm or not r.get("label") or mm.get("code") is None:
+            continue
+        page, slot = int(mm.get("page") or 0), mm.get("slot")
+        if not 1 <= page <= len(records) or slot is None:
+            continue
+        key = f"global:0x{records[page - 1]:04x}[{slot}]"
+        if key not in by_key:
+            continue
+        name = clean(r["label"])
+        lit = strip_icon(str(r.get("shown") or ""))
+        out.append((key, mm["code"], name, "two readers" if lit and alike(lit, name) else "one reader"))
+    return out
+
+
+def my_menu_tables(doc: dict, items: list, records: list, changed: list, readers: dict, derived: dict,
+                   proved: dict, my_menu_row: str, run_name: str, date: str) -> int:
+    """MY_MENU_ROW: share every Add Item code name across all My Menu slots (derived on sibling slots)."""
+    from pass2_report import alike, glued_icon, judge
+    slots = [x for x in doc["settings"] if x.get("area") == "global" and x.get("id") in records and x.get("index") is not None]
+    table = dict((v, lab) for v, lab in (slots[0].get("values") if slots else []) or [])
+    names = {}
+    for _key, code, name, _src in items:
+        old = table.get(code)
+        verdict, _notes = judge({name: code}, {code: old} if old is not None else {})
+        if old is not None and (verdict == "agrees" or alike(old, name)):
+            names[code] = name if glued_icon(old, name) or len(name) > len(old) else old
+        else:
+            names[code] = name
+    for x in slots:
+        labs = dict((v, lab) for v, lab in x.get("values") or [])
+        for code, name in names.items():
+            if labs.get(code) != name:
+                changed.append((x["key"], x["name"], code, labs.get(code), name))
+                labs[code] = name
+            derived[x["key"]][code] = "derived"
+        x["values"] = [[v, lab] for v, lab in sorted(labs.items(), key=lambda kv: value_order(kv[0]))]
+    by_key = {x["key"]: x for x in slots}
+    for key, code, _name, src in items:
+        x = by_key[key]
+        readers[key][code] = src
+        p = x.get("proved") or {"run": run_name, "date": date, "menu": [], "values": []}
+        p["values"] = sorted(set(p.get("values") or []) | {code})
+        p["menu"] = sorted(set(p.get("menu") or []) | {my_menu_row})
+        x["proved"] = p
+        proved.setdefault(key, set()).add(code)
+    return len(names)
+
+
+def my_menu_empty(doc: dict, records: list, empty, tables, ev: dict, over: dict, changed: list) -> int:
+    """MY_MENU_EMPTY: name My Menu's empty place across every slot, keeping public line in note and line+ in
+    note_evidence alone."""
+    if not tables.MY_MENU_EMPTY or not records or empty is None:
+        return 0
+    line = tables.MY_MENU_EMPTY["line"].replace("{code}", str(empty))
+    raw_ev = str((ev.get("MY_MENU_EMPTY") or {}).get("line+") or "").strip()
+    if raw_ev.startswith("(") and raw_ev.endswith(")"):
+        raw_ev = raw_ev[1:-1].strip()
+    ev_parts = [p.strip() for p in raw_ev.replace("{code}", str(empty)).split("; ") if p.strip()]
+    slots = [x for x in doc["settings"] if x.get("area") == "global" and x.get("id") in records and x.get("index") is not None]
+    for x in slots:
+        labs = dict((v, lab) for v, lab in x.get("values") or [])
+        if labs.get(empty) != tables.MY_MENU_EMPTY["label"]:
+            changed.append((x["key"], x["name"], empty, labs.get(empty), tables.MY_MENU_EMPTY["label"]))
+            labs[empty] = tables.MY_MENU_EMPTY["label"]
+            x["values"] = [[v, lab] for v, lab in sorted(labs.items(), key=lambda kv: value_order(kv[0]))]
+        over[x["key"]][empty] = "hand table"
+        did = False
+        note = (x.get("note") or "").strip()
+        if line and line not in note:
+            x["note"] = f"{note} {line}".strip()
+            did = True
+        if _insert_note_evidence(x, ev_parts):
+            did = True
+        if did:
+            changed.append((x["key"], x["name"], "note", None, line[:60]))
+    return len(slots)
+
+
+def group_names(doc: dict, group_map: dict, data_dir: Path = None) -> int:
+    """GROUP_NAMES: rename cut menu groups and breadcrumb prefixes using doc['menu'] and the Help Guide list."""
+    if not group_map:
+        return 0
+    for m in doc.get("menu") or []:
+        m["group"] = group_map.get(m["group"], m["group"])
+    groups, rows = collections.defaultdict(list), collections.defaultdict(dict)
+    for m in sorted(doc.get("menu") or [], key=lambda m: m["order"]):
+        if m["group"] not in groups[m["tab"]]:
+            groups[m["tab"]].append(m["group"])
+        rows[m["tab"]].setdefault(m["label"].lower(), m["group"])
+    cam = _safe_camera(doc)
+    if cam:
+        base = (data_dir / cam) if data_dir is not None else definitions.data_dir(cam)
+        guide = base / f"help_guide_menu_{cam}.jsonl"
+        for r in jsonl.read(guide):
+            rows[r["tab"]].setdefault(r["item"].lower(), group_map.get(r["group"], r["group"]))
+    n = 0
+    for st in doc["settings"]:
+        tab, g = st.get("tab"), st.get("group") or ""
+        head, sep, rest = g.partition(" › ")
+        head = group_map.get(head, head)
+        if head not in groups[tab] and head.endswith("..."):
+            hits = [x for x in groups[tab] if x.startswith(head[:-3])]
+            menus = (st.get("proved") or {}).get("menu") or []
+            for path in [menus] if isinstance(menus, str) else menus:
+                seen = [rows[tab].get(x.strip().lower()) for x in re.sub(r"\s*\[[^\]]*\]", "", path).split(" > ")]
+                hits = [x for x in hits if x in seen] or hits
+            head = hits[0] if len(hits) == 1 else head
+        full = head + sep + rest
+        if full != g:
+            st["group"] = full
+            n += 1
+    return n
+
+
+def oriented_notes(by_key: dict, report: list, tables, date: str, changed: list) -> None:
+    """ORIENTED: note grip orientations on rows matching the ORIENTED pattern, with evidence in note_evidence alone."""
+    if not tables.ORIENTED:
+        return
+    held = collections.defaultdict(set)
+    for e in report:
+        m = tables.ORIENTED.search(e["row"])
+        if m:
+            for k in e["records"]:
+                held[k].add(m.group(1))
+    ev_part = f"proved holding the camera each way, {date}"
+    for k, ways in sorted(held.items()):
+        if k not in by_key:
+            continue
+        plain = f"With Switch V/H AF Area on, Focus Area writes it only with the camera {' or '.join(sorted(ways))}."
+        note = (by_key[k].get("note") or "").strip()
+        did = False
+        if plain not in note:
+            by_key[k]["note"] = f"{note} {plain}".strip()
+            did = True
+        if _insert_note_evidence(by_key[k], [ev_part]):
+            did = True
+        if did:
+            changed.append((k, by_key[k]["name"], "note", None, plain[:60]))
