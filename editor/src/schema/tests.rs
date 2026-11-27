@@ -1248,8 +1248,8 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
         assert_eq!(iso.label_for(29), Some("ISO 32000"), "{k}");
     }
     assert_eq!(by("global:0x04e5").proved.as_ref().unwrap().values, vec![0, 1, 2, 3, 4]);
-    assert_eq!(by("global:0x0c05").proved.as_ref().unwrap().values, vec![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-    assert_eq!(by("global:0x0c09").proved.as_ref().unwrap().values, vec![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 22, 29]);
+    assert_eq!(by("global:0x0c05").proved.as_ref().unwrap().values, (4..=34).collect::<Vec<_>>());
+    assert_eq!(by("global:0x0c09").proved.as_ref().unwrap().values, (4..=34).collect::<Vec<_>>());
     assert_eq!(by("global:0x0c15").values, vec![(0, "Standard".into()), (1, "Large".into())]);
     assert_eq!(by("global:0x0e88").values, vec![(0, "Hi".into()), (1, "Lo".into())]);
     assert_eq!(by("global:0x0e8c").values, vec![(0, "Hi".into()), (1, "Lo".into())]);
@@ -1279,6 +1279,11 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
             assert!(cp_p.values.is_empty(), "{cp}");
             assert_eq!(cp_p.sampled.as_ref().and_then(|x| x.linear), Some(true), "{cp}");
         }
+    }
+    for k in ["set:0x0f3e", "set:0x0f40", "set:0x0f42"] {
+        let z = by(k);
+        assert_eq!((z.area.as_str(), z.values.len()), ("set", 9), "{k}");
+        assert_eq!(z.proved.as_ref().unwrap().values, (0..=8).collect::<Vec<_>>(), "{k}");
     }
     for (k, hi) in [
         ("set:0x01ca", 639), ("set:0x01cc", 639), ("set:0x01ce", 639),

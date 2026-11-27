@@ -2762,6 +2762,18 @@ enums:
       id: zone_position_memory_0f3c
       doc: Zone position memory (vertical, grip up, grid index, copy 2) [Focus > Focus Area]. memory sets; 1 of
         1 settings on it proved on the camera.
+    0x0f3e:
+      id: registered_af_area_zone_position
+      doc: 'Registered AF area: Zone position (horizontal, grid index) [Focus > Focus Area]. memory sets; 1 of 1
+        settings on it proved on the camera.'
+    0x0f40:
+      id: registered_af_area_zone_position_0f40
+      doc: 'Registered AF area: Zone position (vertical, grip down, grid index) [Focus > Focus Area]. memory sets;
+        1 of 1 settings on it proved on the camera.'
+    0x0f42:
+      id: registered_af_area_zone_position_0f42
+      doc: 'Registered AF area: Zone position (vertical, grip up, grid index) [Focus > Focus Area]. memory sets;
+        1 of 1 settings on it proved on the camera.'
     0x0f46:
       id: focus_area_memory
       doc: Focus Area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the

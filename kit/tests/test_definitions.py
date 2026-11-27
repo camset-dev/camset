@@ -829,18 +829,34 @@ def test_keeps_apart_is_checked_against_the_cameras_downloads(tmp_path, capsys):
 
 
 def test_the_shipped_hand_tables_keep_apart_only_what_was_proved():
-    """The a1 II's KEEPS_APART names the five Different Set for Still/Mv boxes whose effect on the copies was proved
-    (White Balance's and Picture Profile's, each keeping its COPIES family apart while ticked and unticking to 0, and
-    Exposure Comp.'s, ISO's and Metering Mode's, each apart while ticked, their untick not proved); with the hand
-    evidence (made up here) with_keeps_apart takes all five onto a copy of the shipped definition as they stand, and
+    """The a1 II's KEEPS_APART names the five Different Set for Still/Mv boxes and the nine COPIES families whose
+    keeping apart while ticked and factory defaults on unticking were proved (White Balance + WB C.Temp., Picture
+    Profile + PP1 Black Level, Exposure Comp., ISO + ISO AUTO Min/Max, and Metering Mode); with the hand evidence
+    (made up here) with_keeps_apart takes all five switches onto a copy of the shipped definition as they stand, and
     without it none: the other two boxes get nothing."""
     from writer.copies import with_keeps_apart
     public = hand_tables.load(A1, evidence=False).KEEPS_APART
-    assert public == {"global:0x0187": [{"setting": "global:0x0367", "apart": [1], "untick_sets": 0}],
-                      "global:0x0188": [{"setting": "global:0x0053", "apart": [1], "untick_sets": 0}],
-                      "global:0x0185": [{"setting": "global:0x0340", "apart": [1]}],
-                      "global:0x0184": [{"setting": "global:0x0334", "apart": [1]}],
-                      "global:0x0186": [{"setting": "global:0x0350", "apart": [1]}]}
+    assert public == {
+        "global:0x0187": [
+            {"setting": "global:0x0367", "apart": [1], "untick_sets": 0},
+            {"setting": "global:0x0b91", "apart": [1], "untick_sets": 30},
+        ],
+        "global:0x0188": [
+            {"setting": "global:0x0053", "apart": [1], "untick_sets": 0},
+            {"setting": "global:0x04e9[0]", "apart": [1], "untick_sets": 0},
+        ],
+        "global:0x0185": [
+            {"setting": "global:0x0340", "apart": [1], "untick_sets": 20},
+        ],
+        "global:0x0184": [
+            {"setting": "global:0x0334", "apart": [1], "untick_sets": 0},
+            {"setting": "global:0x0dfa", "apart": [1], "untick_sets": 3},
+            {"setting": "global:0x0e00", "apart": [1], "untick_sets": 26},
+        ],
+        "global:0x0186": [
+            {"setting": "global:0x0350", "apart": [1], "untick_sets": 0},
+        ],
+    }
     doc = json.loads(json.dumps(DOC))
     assert with_keeps_apart(doc, public) == 0
     proved = {k: [{**e, **PROVED} for e in es] for k, es in public.items()}

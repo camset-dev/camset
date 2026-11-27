@@ -2725,6 +2725,24 @@
       "values": [],
       "note": ""
     },
+    "set:0x0f3e": {
+      "like": "set:0x0f0b",
+      "name": "Registered AF area: Zone position (horizontal, grid index)",
+      "values": [],
+      "note": ""
+    },
+    "set:0x0f40": {
+      "like": "set:0x0f0b",
+      "name": "Registered AF area: Zone position (vertical, grip down, grid index)",
+      "values": [],
+      "note": ""
+    },
+    "set:0x0f42": {
+      "like": "set:0x0f0b",
+      "name": "Registered AF area: Zone position (vertical, grip up, grid index)",
+      "values": [],
+      "note": ""
+    },
     "global:0x0e74": {
       "like": "global:0x0e62",
       "name": "Registered AF area: Tracking start area (horizontal)",
@@ -9041,7 +9059,7 @@
       "note": "Under XAVC HS 4K the Time-lapse Rec Frame Rate box offers 60p and 24p under NTSC and 50p under PAL; the like rule had filled in the other formats' 30p and 25p, which this box never offers."
     },
     "set:0x14b4": {
-      "note": "Custom 1's height, set in the box's editor (Focus Area, the box lit, SET) with the front dial: a click steps 12 from the height the box has, from 32 to 396 in Stills, an end stopping it, so the heights reached depend on where the stepping began (the default may lie on neither end's steps), and Reset in the editor puts back the default. A size change that left the box's place past its new limits moved the place onto them. In Movie mode, registering Movie Memory 1 held this record and its default (0x14c0) at the 16:9-scaled height (stepping +12 there too) while the in-use height (0x1488) held the 3:2 value. Kept only in the memory sets: a slot holds the sizes it was registered with."
+      "note": "Custom 1's height, set in the box's editor (Focus Area, the box lit, SET) with the front dial: a click steps 12 from the height the box has, from 32 to 396 in Stills, an end stopping it, so the heights reached depend on where the stepping began (the default may lie on neither end's steps), and Reset in the editor puts back the default. A size change that left the box's place past its new limits moved the place onto them. In Movie mode, registering Movie Memory 1 or Movie Memory 2 held this record and its default (0x14c0) at the 16:9-scaled height (stepping +12 there too) while the in-use height (0x1488) held the 3:2 value. Kept only in the memory sets: a slot holds the sizes it was registered with."
     },
     "set:0x14b6": {
       "note": "Custom 1's width, set in the box's editor (Focus Area, the box lit, SET) with the rear dial L: a click steps 16 from the width the box has, from 28 to 548, an end stopping it, so the widths reached depend on where the stepping began (the default may lie on neither end's steps), and Reset in the editor puts back the default. A size change that left the box's place past its new limits moved the place onto them. Kept only in the memory sets: a slot holds the sizes it was registered with."
@@ -10229,6 +10247,129 @@
     },
     "set:0x0f3c": {
       "note": "The Zone's place on its 3 x 3 grid (numbered as the level zone's 0x0f2c) with the camera held vertically, written only when a memory slot is registered: with Switch V/H AF Area on AF Point + AF Area, 0x0f32-0x0f36 with it held grip down and 0x0f38-0x0f3c with it held grip up, beside 0x019a, 0x0f0b and 0x0f0d, a registration leaving the other grip's copies and the horizontal ones; with it Off, all twelve alike. All nine places were walked held grip down and held grip up (Vertical Display On): the keys moved the zone as they do level, and each place was stored under its level code. A Tracking zone keeps its place in these same records.",
+      "values": [
+        [
+          0,
+          "Centre"
+        ],
+        [
+          1,
+          "Up"
+        ],
+        [
+          2,
+          "Right"
+        ],
+        [
+          3,
+          "Left"
+        ],
+        [
+          4,
+          "Down"
+        ],
+        [
+          5,
+          "Lower right"
+        ],
+        [
+          6,
+          "Lower left"
+        ],
+        [
+          7,
+          "Upper left"
+        ],
+        [
+          8,
+          "Upper right"
+        ]
+      ]
+    },
+    "set:0x0f3e": {
+      "note": "The Zone focus area's place on its 3 x 3 grid registered for AF Area Registration (AF Area Registration On, Fn held on the shooting screen), kept in the memory sets. With Switch V/H AF Area on AF Point + AF Area, registering writes only the record for the way the camera is held (0x0f3e horizontal, 0x0f40 vertical grip down, 0x0f42 vertical grip up) and leaves the live Zone position records untouched; with it Off, all three are written alike.",
+      "values": [
+        [
+          0,
+          "Centre"
+        ],
+        [
+          1,
+          "Up"
+        ],
+        [
+          2,
+          "Right"
+        ],
+        [
+          3,
+          "Left"
+        ],
+        [
+          4,
+          "Down"
+        ],
+        [
+          5,
+          "Lower right"
+        ],
+        [
+          6,
+          "Lower left"
+        ],
+        [
+          7,
+          "Upper left"
+        ],
+        [
+          8,
+          "Upper right"
+        ]
+      ]
+    },
+    "set:0x0f40": {
+      "note": "The Zone focus area's place on its 3 x 3 grid registered for AF Area Registration (AF Area Registration On, Fn held on the shooting screen), kept in the memory sets. With Switch V/H AF Area on AF Point + AF Area, registering writes only the record for the way the camera is held (0x0f3e horizontal, 0x0f40 vertical grip down, 0x0f42 vertical grip up) and leaves the live Zone position records untouched; with it Off, all three are written alike.",
+      "values": [
+        [
+          0,
+          "Centre"
+        ],
+        [
+          1,
+          "Up"
+        ],
+        [
+          2,
+          "Right"
+        ],
+        [
+          3,
+          "Left"
+        ],
+        [
+          4,
+          "Down"
+        ],
+        [
+          5,
+          "Lower right"
+        ],
+        [
+          6,
+          "Lower left"
+        ],
+        [
+          7,
+          "Upper left"
+        ],
+        [
+          8,
+          "Upper right"
+        ]
+      ]
+    },
+    "set:0x0f42": {
+      "note": "The Zone focus area's place on its 3 x 3 grid registered for AF Area Registration (AF Area Registration On, Fn held on the shooting screen), kept in the memory sets. With Switch V/H AF Area on AF Point + AF Area, registering writes only the record for the way the camera is held (0x0f3e horizontal, 0x0f40 vertical grip down, 0x0f42 vertical grip up) and leaves the live Zone position records untouched; with it Off, all three are written alike.",
       "values": [
         [
           0,
@@ -17695,11 +17836,25 @@
           1
         ],
         "untick_sets": 0
+      },
+      {
+        "setting": "global:0x0b91",
+        "apart": [
+          1
+        ],
+        "untick_sets": 30
       }
     ],
     "global:0x0188": [
       {
         "setting": "global:0x0053",
+        "apart": [
+          1
+        ],
+        "untick_sets": 0
+      },
+      {
+        "setting": "global:0x04e9[0]",
         "apart": [
           1
         ],
@@ -17711,7 +17866,8 @@
         "setting": "global:0x0340",
         "apart": [
           1
-        ]
+        ],
+        "untick_sets": 20
       }
     ],
     "global:0x0184": [
@@ -17719,7 +17875,22 @@
         "setting": "global:0x0334",
         "apart": [
           1
-        ]
+        ],
+        "untick_sets": 0
+      },
+      {
+        "setting": "global:0x0dfa",
+        "apart": [
+          1
+        ],
+        "untick_sets": 3
+      },
+      {
+        "setting": "global:0x0e00",
+        "apart": [
+          1
+        ],
+        "untick_sets": 26
       }
     ],
     "global:0x0186": [
@@ -17727,7 +17898,8 @@
         "setting": "global:0x0350",
         "apart": [
           1
-        ]
+        ],
+        "untick_sets": 0
       }
     ]
   },
@@ -18235,6 +18407,15 @@
     },
     "global:0x0f90": {
       "row": "Focus > AF Area Registration"
+    },
+    "set:0x0f3e": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f40": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f42": {
+      "row": "Focus > Focus Area"
     },
     "set:0x0180@288": {
       "row": "Shooting > Camera Set. Memory"

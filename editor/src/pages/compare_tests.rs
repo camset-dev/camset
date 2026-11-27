@@ -1010,7 +1010,7 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        assert_eq!(mem.len(), 103, "the a1 II's settings only the memories keep, outside Expert mode");
+        assert_eq!(mem.len(), 106, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));
         let all_of = |app: &App, m: &str, keys: &std::collections::HashSet<String>| mem.iter()

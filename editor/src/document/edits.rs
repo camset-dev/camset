@@ -1517,6 +1517,7 @@ pub(crate) mod copies_tests {
             if s.key == MAIN { s.copies = vec![STILLS.into(), MOVIE.into()]; }
             if s.key == STILLS || s.key == MOVIE { s.copy_of = Some(MAIN.into()); }
             if [MAIN, STILLS, MOVIE].contains(&s.key.as_str()) { (s.scalar, s.copy_for) = (true, Vec::new()); }
+            s.keeps_apart.retain(|k| k.setting != MAIN);
         }
         app.schema.camera.live_mode = None;
         app.schema_gen += 1;

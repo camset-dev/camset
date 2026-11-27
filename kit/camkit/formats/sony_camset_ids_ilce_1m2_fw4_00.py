@@ -718,6 +718,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         zone_position_memory_0f38 = 3896
         zone_position_memory_0f3a = 3898
         zone_position_memory_0f3c = 3900
+        registered_af_area_zone_position = 3902
+        registered_af_area_zone_position_0f40 = 3904
+        registered_af_area_zone_position_0f42 = 3906
         focus_area_memory = 3910
         focus_area_memory_0f48 = 3912
         focus_area_memory_0f4a = 3914

@@ -425,6 +425,7 @@ def test_converting_hand_evidence_needs_the_cameras_tables_file(monkeypatch, tmp
 REPEATED = {
     "the level Zone places": (("set:0x019a", "set:0x0f0b", "set:0x0f0d", "set:0x0f2c", "set:0x0f2e", "set:0x0f30"), None),
     "the vertical Zone places": (("set:0x0f32", "set:0x0f34", "set:0x0f36", "set:0x0f38", "set:0x0f3a", "set:0x0f3c"), None),
+    "the registered Zone places": (("set:0x0f3e", "set:0x0f40", "set:0x0f42"), None),
     "the spot's point": (("set:0x019c", "set:0x01be", "set:0x019e", "set:0x01c4"), None),
     "the vertical points": (("set:0x01c0", "set:0x01c6", "set:0x01c2", "set:0x01c8"),
                             " Written when a memory slot is registered: with the camera held that way"),
