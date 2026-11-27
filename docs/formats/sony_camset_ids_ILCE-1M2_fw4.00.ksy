@@ -1533,6 +1533,10 @@ enums:
       id: d_range_optimizer_04d6
       doc: 'D-Range Optimizer [Exposure/Color > Color/Tone]: 0 Auto, 1 Lv1, 2 Lv2, 3 Lv3, 4 Lv4, 5 Lv5. live settings;
         1 of 1 settings on it proved on the camera.'
+    0x04de:
+      id: soft_skin_effect_level
+      doc: 'Soft Skin Effect: level [Exposure/Color > Color/Tone]: 0 High, 1 Mid, 2 Low. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x04e0:
       id: spot_size_when_spot_was_last_left
       doc: 'Spot size when Spot was last left [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings; 1
@@ -2956,6 +2960,18 @@ enums:
       id: iso_in_use_0fe0
       doc: ISO in use (movie; the auto-chosen value when ISO is AUTO) [Exposure/Color > Exposure]. live settings;
         0 of 1 settings on it proved on the camera.
+    0x0fe2:
+      id: registered_af_area_status
+      doc: 'Registered AF Area status (horizontal) [Focus > Focus Area]: 0 Registered, 1 Not registered. memory
+        sets; 1 of 1 settings on it proved on the camera.'
+    0x0fe4:
+      id: registered_af_area_status_0fe4
+      doc: 'Registered AF Area status (vertical, orientation 1) [Focus > Focus Area]: 0 Registered, 1 Not registered.
+        memory sets; 1 of 1 settings on it proved on the camera.'
+    0x0fe6:
+      id: registered_af_area_status_0fe6
+      doc: 'Registered AF Area status (vertical, orientation 2) [Focus > Focus Area]: 0 Registered, 1 Not registered.
+        memory sets; 1 of 1 settings on it proved on the camera.'
     0x0fea:
       id: focus_area_memory_0fea
       doc: Focus Area memory (horizontal, alt numbering) [Focus > Focus Area]. live settings; 1 of 1 settings on
@@ -3102,6 +3118,10 @@ enums:
       id: subject_recognition_bird_detection_parts
       doc: 'Subject Recognition Bird Detection Parts [Focus > Other settings]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye.
         live settings; 1 of 1 settings on it proved on the camera.'
+    0x108f:
+      id: pplut1_basic_look
+      doc: 'PPLUT1: Basic Look [Exposure/Color > Color/Tone]: 3 User1, 4 User2, 5 User3, 6 User4, 7 User5. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x10a2:
       id: focus_bracket_order
       doc: 'Focus Bracket Order [Focus > Other settings]: 0 0→+, 1 0→-→+. live settings; 1 of 1 settings on it proved
@@ -3407,9 +3427,25 @@ enums:
       id: playback_filter_condition_rating_off
       doc: 'Playback Filter Condition: Rating ★OFF (box) [Playback > Playback Target]: 0 Not ticked, 1 Ticked. live
         settings; 1 of 1 settings on it proved on the camera.'
+    0x128e:
+      id: playback_filter_condition_date
+      doc: 'Playback Filter Condition: Date (box) [Playback > Playback Target]: 0 Not ticked, 1 Ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
+    0x128f:
+      id: playback_filter_condition_folder
+      doc: 'Playback Filter Condition: Folder (box) [Playback > Playback Target]: 0 Not ticked, 1 Ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x1290:
       id: playback_filter_condition_still_images_movies
       doc: 'Playback Filter Condition: Still Images/Movies (box) [Playback > Playback Target]: 0 Not ticked, 1 Ticked.
+        live settings; 1 of 1 settings on it proved on the camera.'
+    0x1291:
+      id: playback_filter_condition_still_image_file_format
+      doc: 'Playback Filter Condition: Still Image File Format (box) [Playback > Playback Target]: 0 Not ticked,
+        1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+    0x1292:
+      id: playback_filter_condition_movie_file_format
+      doc: 'Playback Filter Condition: Movie File Format (box) [Playback > Playback Target]: 0 Not ticked, 1 Ticked.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x1293:
       id: playback_filter_condition_shot_mark
@@ -3439,6 +3475,16 @@ enums:
       id: playback_filter_condition_still_images_movies_12b0
       doc: 'Playback Filter Condition: Still Images/Movies [Playback > Playback Target]: 0 Still Image, 1 Movie.
         live settings; 1 of 1 settings on it proved on the camera.'
+    0x12b1:
+      id: playback_filter_condition_still_image_file_format_12b1
+      doc: 'Playback Filter Condition: Still Image File Format [Playback > Playback Target]: 0 RAW, 1 JPEG, 2 HEIF,
+        3 RAW & JPEG, 4 RAW & HEIF, 5 RAW/RAW & JPEG, 6 RAW/RAW & HEIF, 7 Images Incl RAW. live settings; 1 of 1
+        settings on it proved on the camera.'
+    0x12b2:
+      id: playback_filter_condition_movie_file_format_12b2
+      doc: 'Playback Filter Condition: Movie File Format [Playback > Playback Target]: 0 XAVC HS 8K, 1 XAVC HS 4K,
+        2 XAVC S 4K, 3 XAVC S HD, 4 XAVC S-I 4K, 5 XAVC S-I HD. live settings; 1 of 1 settings on it proved on the
+        camera.'
     0x12b3:
       id: playback_filter_condition_shot_mark_12b3
       doc: 'Playback Filter Condition: Shot Mark [Playback > Playback Target]: 0 Yes, 1 Shot Mark1 Only, 2 Shot
@@ -3455,10 +3501,26 @@ enums:
       id: image_order
       doc: 'Image Order [Playback > Playback Target]: 0 Date Order, 1 Folder Order. live settings; 1 of 1 settings
         on it proved on the camera.'
+    0x12b8:
+      id: playback_filter_condition_date_never_set
+      doc: 'Playback Filter Condition: Date never set [Playback > Playback Target]: 0 Set once, 1 Never set. live
+        settings; 1 of 1 settings on it proved on the camera.'
+    0x12b9:
+      id: playback_filter_condition_folder_never_set
+      doc: 'Playback Filter Condition: Folder never set [Playback > Playback Target]: 0 Set once, 1 Never set. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x12ba:
       id: playback_filter_condition_still_images_movies_never_set
       doc: 'Playback Filter Condition: Still Images/Movies never set [Playback > Playback Target]: 0 Set once, 1
         Never set. live settings; 1 of 1 settings on it proved on the camera.'
+    0x12bb:
+      id: playback_filter_condition_still_image_file_format_never_set
+      doc: 'Playback Filter Condition: Still Image File Format never set [Playback > Playback Target]: 0 Set once,
+        1 Never set. live settings; 1 of 1 settings on it proved on the camera.'
+    0x12bc:
+      id: playback_filter_condition_movie_file_format_never_set
+      doc: 'Playback Filter Condition: Movie File Format never set [Playback > Playback Target]: 0 Set once, 1 Never
+        set. live settings; 1 of 1 settings on it proved on the camera.'
     0x12bd:
       id: playback_filter_condition_shot_mark_never_set
       doc: 'Playback Filter Condition: Shot Mark never set [Playback > Playback Target]: 0 Set once, 1 Never set.
@@ -4007,6 +4069,18 @@ enums:
       id: aspect_marker_level_1479
       doc: Aspect Marker Level (Playback) [Playback > Playback Option]. live settings; 1 of 1 settings on it proved
         on the camera.
+    0x147c:
+      id: enlarge_screen_magnification_x1_5
+      doc: 'Enlarge Screen: Magnification x1.5 [Setup > Accessibility]: 0 Not ticked, 1 Ticked. live settings; 1
+        of 1 settings on it proved on the camera.'
+    0x147d:
+      id: enlarge_screen_magnification_x2_0
+      doc: 'Enlarge Screen: Magnification x2.0 [Setup > Accessibility]: 0 Not ticked, 1 Ticked. live settings; 1
+        of 1 settings on it proved on the camera.'
+    0x147e:
+      id: enlarge_screen_magnification_x2_5
+      doc: 'Enlarge Screen: Magnification x2.5 [Setup > Accessibility]: 0 Not ticked, 1 Ticked. live settings; 1
+        of 1 settings on it proved on the camera.'
     0x1486:
       id: drive_mode_1486
       doc: Drive Mode [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the camera.
@@ -4151,10 +4225,18 @@ enums:
       id: time_code_format_14d3
       doc: 'Time Code Format [Shooting > TC/UB]: 0 DF, 1 NDF. live settings; 1 of 1 settings on it proved on the
         camera.'
+    0x14d4:
+      id: playback_filter_condition_date_14d4
+      doc: 'Playback Filter Condition: Date [Playback > Playback Target]. live settings; 0 of 1 settings on it proved
+        on the camera.'
+    0x1538:
+      id: playback_filter_condition_folder_1538
+      doc: 'Playback Filter Condition: Folder [Playback > Playback Target]. live settings; 0 of 1 settings on it
+        proved on the camera.'
     0x1672:
-      id: unknown_flag
-      doc: Unknown flag (not a setting) [Playback > Other settings]. live settings; 0 of 1 settings on it proved
-        on the camera.
+      id: play_set_of_multi_media
+      doc: 'Play Set of Multi. Media [Playback > Other settings]: 0 Slot 1, 1 Slot 2. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x167c:
       id: preset_focus_zoom_lens_name
       doc: 'Preset Focus/Zoom: lens name [Setup > Other settings]. live settings; 1 of 1 settings on it proved on
@@ -4271,6 +4353,10 @@ enums:
       id: vertical_display
       doc: 'Vertical Display [Setup > Finder/Monitor]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
         on the camera.'
+    0x18b7:
+      id: auto_recog_target_human_array
+      doc: 'Auto Recog. Target: Human [Focus > Subject Recognition]. live settings; 6 of 6 settings on it proved
+        on the camera.'
     0x18c8:
       id: recog_trgt_select_airplane
       doc: 'Recog Trgt Select: Airplane [Focus > Subject Recognition]: 0 Excluded, 1 Allowed (ticked). live settings;
@@ -4316,5 +4402,6 @@ enums:
   unknown_1479: 0x1479
   custom_box_in_use_height_x_1000: 0x148c
   custom_box_in_use_width_x_1000: 0x148e
+  unknown_flag: 0x1672
   s_after_still_img_crt: 0x171e
   sos_after_still_img_crt: 0x1720

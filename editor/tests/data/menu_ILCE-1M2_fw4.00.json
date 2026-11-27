@@ -31,7 +31,7 @@
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
   ]},
   {"entry": "Playback", "groups": [
-   {"family":false,"group":"Playback Target","lines":[["no_record","Play Set of Multi. Media",0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
+   {"family":false,"group":"Playback Target","lines":[["row",["global:0x1672"],0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
    {"family":false,"group":"Magnification","lines":[["no_record","Enlarge Image",0],["row",["global:0x03c2"],0],["row",["global:0x03c3"],0]]},
    {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["row",["global:0x0f96"],0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
    {"family":false,"group":"Delete","lines":[["no_record","Delete",0],["row",["global:0x03c5"],0],["row",["global:0x03c6"],0],["row",["global:0x13ba"],0],["row",["global:0x13bb"],0]]},
@@ -51,7 +51,7 @@
    {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["no_record","Zoom Ring Rotate",0],["more"]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["no_record","Function Ring(Lens)",0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
-   {"family":false,"group":"Accessibility","lines":[["heading","Screen Reader",0],["row",["global:0x1465"],0,"Enlarge Screen"],["heading","Mode Dial Control Set",0]]},
+   {"family":false,"group":"Accessibility","lines":[["heading","Screen Reader",0],["heading","Enlarge Screen",0],["heading","Mode Dial Control Set",0]]},
    {"family":false,"group":"Finder/Monitor","lines":[["row",["global:0x047a"],0],["row",["global:0x0052"],0,"Monitor Brightness"],["row",["global:0x0c89"],0,"Viewfinder Bright."],["row",["global:0x047d"],0],["row",["global:0x047e"],0],["row",["global:0x047f"],0],["row",["global:0x0480"],0],["row",["global:0x101e"],0],["row",["global:0x18a6"],0]]},
    {"family":false,"group":"Display Option","lines":[["row",["global:0x0481"],0],["row",["global:0x0482"],0],["row",["global:0x0483"],0,"Gamma Disp. Assist Typ."],["row",["global:0x1032"],0],["row",["global:0x0485"],0],["row",["global:0x0486"],0],["row",["global:0x0487"],0],["row",["global:0x117f"],0]]},
    {"family":false,"group":"Power Setting Option","lines":[["row",["global:0x0489"],0],["row",["global:0x0050"],0],["row",["global:0x048a"],0],["row",["global:0x048b"],0]]},
@@ -96,7 +96,7 @@
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
   ]},
   {"entry": "Playback", "groups": [
-   {"family":false,"group":"Playback Target","lines":[["no_record","Play Set of Multi. Media",0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
+   {"family":false,"group":"Playback Target","lines":[["row",["global:0x1672"],0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
    {"family":false,"group":"Magnification","lines":[["no_record","Enlarge Image",0],["row",["global:0x03c2"],0],["row",["global:0x03c3"],0]]},
    {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["row",["global:0x0f96"],0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
    {"family":false,"group":"Delete","lines":[["no_record","Delete",0],["row",["global:0x03c5"],0],["row",["global:0x03c6"],0],["row",["global:0x13ba"],0],["row",["global:0x13bb"],0]]},
@@ -115,7 +115,7 @@
    {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["no_record","Zoom Ring Rotate",0],["more"]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["no_record","Function Ring(Lens)",0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
-   {"family":false,"group":"Accessibility","lines":[["no_record","Screen Reader",0],["row",["global:0x1465"],0,"Enlarge Screen"],["heading","Mode Dial Control Set",0]]},
+   {"family":false,"group":"Accessibility","lines":[["no_record","Screen Reader",0],["heading","Enlarge Screen",0],["heading","Mode Dial Control Set",0]]},
    {"family":false,"group":"Finder/Monitor","lines":[["row",["global:0x047a"],0],["row",["global:0x0052"],0,"Monitor Brightness"],["row",["global:0x0c89"],0,"Viewfinder Bright."],["row",["global:0x047d"],0],["row",["global:0x047e"],0],["row",["global:0x047f"],0],["row",["global:0x0480"],0],["row",["global:0x101e"],0],["row",["global:0x18a6"],0]]},
    {"family":false,"group":"Display Option","lines":[["row",["global:0x0481"],0],["row",["global:0x0482"],0],["row",["global:0x0483"],0,"Gamma Disp. Assist Typ."],["row",["global:0x1032"],0],["row",["global:0x0485"],0],["row",["global:0x0486"],0],["row",["global:0x0487"],0],["row",["global:0x117f"],0]]},
    {"family":false,"group":"Power Setting Option","lines":[["row",["global:0x0489"],0],["row",["global:0x0050"],0],["row",["global:0x048a"],0],["row",["global:0x048b"],0]]},
@@ -160,7 +160,7 @@
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
   ]},
   {"entry": "Playback", "groups": [
-   {"family":false,"group":"Playback Target","lines":[["no_record","Play Set of Multi. Media",0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
+   {"family":false,"group":"Playback Target","lines":[["row",["global:0x1672"],0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
    {"family":false,"group":"Magnification","lines":[["no_record","Enlarge Image",0],["row",["global:0x03c2"],0],["row",["global:0x03c3"],0]]},
    {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["row",["global:0x0f96"],0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
    {"family":false,"group":"Delete","lines":[["no_record","Delete",0],["row",["global:0x03c5"],0],["row",["global:0x03c6"],0],["row",["global:0x13ba"],0],["row",["global:0x13bb"],0]]},
@@ -179,7 +179,7 @@
    {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["no_record","Zoom Ring Rotate",0],["more"]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["no_record","Function Ring(Lens)",0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
-   {"family":false,"group":"Accessibility","lines":[["no_record","Screen Reader",0],["row",["global:0x1465"],0,"Enlarge Screen"],["heading","Mode Dial Control Set",0]]},
+   {"family":false,"group":"Accessibility","lines":[["no_record","Screen Reader",0],["heading","Enlarge Screen",0],["heading","Mode Dial Control Set",0]]},
    {"family":false,"group":"Finder/Monitor","lines":[["row",["global:0x047a"],0],["row",["global:0x0052"],0,"Monitor Brightness"],["row",["global:0x0c89"],0,"Viewfinder Bright."],["row",["global:0x047d"],0],["row",["global:0x047e"],0],["row",["global:0x047f"],0],["row",["global:0x0480"],0],["row",["global:0x101e"],0],["row",["global:0x18a6"],0]]},
    {"family":false,"group":"Display Option","lines":[["row",["global:0x0481"],0],["row",["global:0x0482"],0],["row",["global:0x0483"],0,"Gamma Disp. Assist Typ."],["row",["global:0x1032"],0],["row",["global:0x0485"],0],["row",["global:0x0486"],0],["row",["global:0x0487"],0],["row",["global:0x117f"],0]]},
    {"family":false,"group":"Power Setting Option","lines":[["row",["global:0x0489"],0],["row",["global:0x0050"],0],["row",["global:0x048a"],0],["row",["global:0x048b"],0]]},

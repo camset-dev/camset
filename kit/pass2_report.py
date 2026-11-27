@@ -571,6 +571,10 @@ def judge(vals: dict, known: dict) -> tuple:
             kind = "conflict" if swapped or kept_close(s, lab) < 0.4 else "wording"
             if kind == "conflict" and (abbreviates(s, lab, vals) or abbreviates(lab, s, dict.fromkeys(known.values()))):
                 kind = "wording"              # the schema abbreviated the camera's words: they replace it
+            if kind == "conflict" and not swapped and "/" in str(s) and "/" in str(lab):
+                ns, nl = scale_number(s), scale_number(lab)
+                if ns and nl and abs(ns[0] - nl[0]) < 1e-6 and (ns[1] == nl[1] or not ns[1] or not nl[1]):
+                    kind = "wording"          # equal fractions on a scale ("-2/6" and "-1/3 EV"): wording, not conflict
         notes.append({"value": v, "camera": lab, "schema": s, "kind": kind})
         worst = max(worst, kind, key=rank.index)
     return worst, notes

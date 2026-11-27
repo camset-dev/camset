@@ -907,13 +907,27 @@ def settings(doc, tree, boxes=None, paths_of=None, guide=None) -> dict:
         columns.update({g: i for i, g in enumerate(mine) if g not in columns})
     values_of = lambda node: (own.get(node["id"]) or {}).get("values")          # noqa: E731
     drawn = {**page_orders(doc), **(boxes or {})}          # a page's rows as placed before, else as a probe read them
+    mode_names = [n for n, _ in modes]
+
+    def _fit(m, x, p):
+        got = option_page(m, x, p, values_of)
+        if not got:
+            return None
+        # A path tagged for another mode whose option is absent from Stills' walked row belongs to that mode's row.
+        if m is t and mode_of(p, mode_names) and got[0]["opts"] and \
+                norm(got[1].translate(LOOKALIKES)) not in {norm(str(o).translate(LOOKALIKES)) for o in got[0]["opts"]}:
+            return None
+        return got
+
     for s in doc["settings"]:
         tab, paths = s.get("tab") or "Other", paths_of(s)
-        said = [mode_of(p, [n for n, _ in modes]) for p in paths]
+        said = [mode_of(p, mode_names) for p in paths]
         tries = [(t, x, paths) for x in [tab] + [o for o in t.by_tab if o != tab]] + \
             [(m, x, [p for p, w in zip(paths, said, strict=True) if w == mode]) for mode, m in modes for x in [tab] + [o for o in m.by_tab if o != tab]]
-        hit = next(((m, x, got) for m, x, ps in tries for p in ps if (got := option_page(m, x, p, values_of))), None)
-        if not hit or (s["key"] in hung and hung[s["key"]][1] is not hit[2][0]):
+        hit = next(((m, x, got) for m, x, ps in tries for p in ps if (got := _fit(m, x, p))), None)
+        if not hit or (s["key"] in hung and (
+                (hung[s["key"]][0] is hit[0] and hung[s["key"]][1] is not hit[2][0]) or
+                len(hung[s["key"]][0].where[hung[s["key"]][1]["id"]][1]) > len(hit[0].where[hit[2][0]["id"]][1]))):
             continue               # none, or the tree's own rows already place it past the row (Recognition Target)
         m, rtab, (node, opt, rest) = hit
         vals = values_of(node) or []
@@ -926,8 +940,16 @@ def settings(doc, tree, boxes=None, paths_of=None, guide=None) -> dict:
             m.grow(shape, [box])             # the page's rows in their order (drawn) before any setting grows one
         deep = m.grow(shape, rest)
         (_, g, g_tree), labels, at = m.where[node["id"]]
-        index = columns.get(s.get("group")) if s.get("group") in columns else \
-            next((i for i, x in enumerate(names) if norm(x) == norm(opt)), len(names))
+        if s.get("group") in columns:
+            index = columns[s["group"]]
+        else:
+            index = next((i for i, x in enumerate(names) if norm(x) == norm(opt)), len(names))
+            # Skip over any family columns (e.g. skipped PP7-PP9) placed at higher indices before this option.
+            prior = [(k, columns[g_col]) for k, x in enumerate(names[:index])
+                     for g_col in columns if norm(g_col) == norm(node["l"]) + norm(x)]
+            if prior:
+                last_k, last_col = max(prior, key=lambda pair: pair[1])
+                index = max(index, last_col + (index - last_k))
         place = {"row": labels + [opt] + m.where[deep["id"]][1][len(labels) + 1:],
                  "row_at": [number.get((m.mode, rtab, at[0]), at[0])] + at[1:] + [index] + m.where[deep["id"]][2][len(at) + 1:],
                  "under_option": opt}

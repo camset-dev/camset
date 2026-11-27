@@ -725,3 +725,53 @@ def test_walked_checklist_rows_grow_their_children_instead_of_flattening():
     }
     got = placement.settings(d, tree_doc)
     assert got["global:0x0010"]["row"] == ["Playback Filter Condition", "Rating", "★"]
+
+
+def test_mode_only_option_page_places_on_the_modes_row_and_past_earlier_family_columns():
+    """A mode-only option page on a shared row whose Stills menu omits that option (Movie's Picture Profile > User1)
+    falls through Stills to that mode's tree (`row_mode`), stays out of `Still` in `by_menu`, and indexes `row_at[1]`
+    past any earlier family columns on the same row even when skipped columns sit before it."""
+    def s(key, name, group, order, menus=(), values=(), id_=1):
+        x = {"key": key, "area": "global", "id": id_, "name": name, "tab": "Color", "group": group, "order": order,
+             "values": [list(v) for v in values]}
+        if menus:
+            x["proved"] = {"run": "kit2_pass2", "date": "2026-10-29", "menu": list(menus)}
+        return x
+
+    tree_doc = {
+        "model": "TEST",
+        "firmware": "1.00",
+        "tabs": [{"tab": "Color", "pages": [{"page": "1/1", "group": "Color/Tone", "rows": [
+            row("Profile", row("P1", row("Gamma")), options=["Off", "P1", "P3"]),
+        ]}]}],
+        "modes": [{"mode": "Movie", "tabs": [{"tab": "Color", "pages": [{"page": "1/1", "group": "Color/Tone", "rows": [
+            row("Profile", options=["Off", "P1", "P3", "U1"]),
+        ]}]}]}],
+    }
+    menus = [{"name": "Still", "modes": ["Stills"]}, {"name": "Movie", "modes": ["Movie"]}]
+    d = {
+        "model": "TEST",
+        "tabs": ["Color"],
+        "layouts": [{"model": "TEST", "firmware": "1.00"}],
+        "camera": {"families": [{"prefix": "Profile P", "kind": "table"}], "menus": menus},
+        "menu": [{"tab": "Color", "group": "Color/Tone", "label": "Profile", "order": 1}],
+        "settings": [
+            s("global:0x0001", "Profile", "Color/Tone", 1, ["Profile", "Profile [Movie mode]"],
+              [[0, "Off"], [1, "P1"], [3, "P3"], [4, "U1"]], id_=1),
+            s("global:0x0010[0]", "Gamma", "Profile P1", 10, ["Profile > P1 > Gamma"], id_=16),
+            s("global:0x0010[1]", "Gamma", "Profile P2", 20, id_=16),
+            s("global:0x0010[2]", "Gamma", "Profile P2b", 25, id_=16),
+            s("global:0x0010[3]", "Gamma", "Profile P3", 30, id_=16),
+            s("global:0x0020", "Look", "Color/Tone", 40, ["Profile > U1 > Look [Movie mode]"], id_=32),
+        ],
+    }
+    top = placement.settings(d, tree_doc)
+    assert top["global:0x0010[3]"]["row_at"] == [0, 3, 0]
+    assert top["global:0x0020"] == {
+        "row": ["Profile", "U1", "Look"],
+        "row_at": [0, 4, 0],
+        "under_option": "U1",
+        "row_mode": "Movie",
+    }
+    bm = placement.by_menu(d, tree_doc, menus, top=top)
+    assert bm["global:0x0020"] == {"row_menus": ["Movie"]}

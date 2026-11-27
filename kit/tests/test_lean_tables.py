@@ -79,7 +79,7 @@ def test_the_schema_refuses_a_hand_proofs_evidence_in_an_entry():
                                     ("FRAME_PROOFS", "global:0x0018", "linear", True),
                                     ("RECORD_FIXES", "global:0x0df2", "note+", "x"),
                                     ("NEW_RECORDS", "set:0x023c", "date", "x"), ("NOT_OFFERED", 0, "evidence", "x"),
-                                    ("NOT_OFFERED", 0, "files", ["a.DAT"]), ("UNPROVED", "global:0x1672", 1, "x"),
+                                    ("NOT_OFFERED", 0, "files", ["a.DAT"]), ("UNPROVED", "global:0x0c46", 1, "x"),
                                     ("MY_MENU_EMPTY", None, "line+", "x"), ("VIDEO_SYSTEM_VALUES", "global:0x0202",
                                                                              "evidence", "x"),
                                     ("PICKER_LISTS", "Fn Menu (Still)", "evidence", "x")):

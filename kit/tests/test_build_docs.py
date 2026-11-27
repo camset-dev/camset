@@ -493,7 +493,8 @@ def test_the_published_record_names_keep_their_records():
                        "frame_rate": 0x0248, "fixed_speed_sby": 0x0312, "monitoring_output_display_hdmi": 0x049C,
                        "audio_signals": 0x048D, "face_eye_frame_display": 0x117A,
                        "s_after_still_img_crt": 0x171E, "sos_after_still_img_crt": 0x1720,
-                       "recall_custom_hold_registration_stamp": 0x0C09}
+                       "recall_custom_hold_registration_stamp": 0x0C09,
+                       "unknown_flag": 0x1672}
     assert not set(retired) & set(kept.values())
     assert (kept[0x01EA], kept[0x01EE], kept[0x1126]) == ("jpeg_heif_quality", "jpeg_heif_image_size", "unknown_camera_state")
     path = camset_ksy.ids_path(A1).relative_to(ROOT).as_posix()

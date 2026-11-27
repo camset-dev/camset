@@ -1273,9 +1273,10 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # + 26 the raw stop value fields (2 of the sets' own and 24 of the live copy), 2026-11-25
     # + 26 the Movie raw stop value fields (2 of the sets' own and 24 of the live copy), 2026-11-26
     # + 6 AF Area Registration Custom 1-3 3:2 copy size fields (set:0x14a4-0x14ae), 2026-11-26
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6
+    # - 1 Play Set of Multi. Media (0x1672) promoted from Unknown flag (not a setting), 2026-11-26
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
     assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)
     assert all(s.get("scalar") is True for s in DOC["settings"]
@@ -3997,7 +3998,7 @@ def altered_pass(tmp: Path, mp) -> tuple:
         if k.startswith(("global:0x0f9b[", "global:0x0fbb[")):
             s["values"] = [[v, f"x{v}"] for v, _ in s["values"]]
     by["global:0x04e2"]["range"] = [0, 255]
-    by["global:0x1672"]["unproved_reason"]["date"] = "2026-01-02"
+    by["global:0x0c46"]["unproved_reason"]["date"] = "2026-01-02"
     by["set:0x0180@262"]["unproved_sets"]["date"] = "2026-01-03"
     public, evidence = definitions.split(doc)
     target.write_text(json.dumps(public, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -4054,12 +4055,12 @@ def test_a_reason_whose_day_the_hand_evidence_does_not_give_is_written_without_o
     gave a day loses it on purpose, said, and the write is told so (it is not refused as evidence read away); a memory
     set's reason likewise."""
     said, by, ev = altered_a1_run
-    assert "  unproved  global:0x1672: its day taken out, the hand evidence no longer gives one" in said
+    assert "  unproved  global:0x0c46: its day taken out, the hand evidence no longer gives one" in said
     assert "  unproved  set:0x0180@262: the memory sets' day taken out" in said
     evidence = json.loads(ev)["settings"]
-    assert "unproved_reason" not in evidence.get("global:0x1672", {})
+    assert "unproved_reason" not in evidence.get("global:0x0c46", {})
     assert "unproved_sets" not in evidence.get("set:0x0180@262", {})
-    assert by["global:0x1672"]["unproved_reason"] == {"kind": "state", "why": PUB_BY["global:0x1672"]["unproved_reason"]["why"]}
+    assert by["global:0x0c46"]["unproved_reason"] == {"kind": "state", "why": PUB_BY["global:0x0c46"]["unproved_reason"]["why"]}
     assert '"date": null' not in ev and not [k for k, e in evidence.items()
                                              for f in ("unproved_reason", "unproved_sets") if f in e and not e[f].get("date")]
 

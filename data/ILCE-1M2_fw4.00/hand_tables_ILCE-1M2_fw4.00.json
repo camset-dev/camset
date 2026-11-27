@@ -558,8 +558,7 @@
       "name": "JPEG/HEIF Switch (Playback)"
     },
     "global:0x1672": {
-      "name": "Unknown flag (not a setting)",
-      "note": "Screen Reader and Disp Set of Multi Media do not move it."
+      "name": "Play Set of Multi. Media"
     },
     "global:0x122e": {
       "name": "Wi-Fi Connect"
@@ -1945,6 +1944,126 @@
         ]
       ],
       "note": "The ★OFF box of the Rating condition's grid on the Playback Filter Condition screen. Ticking it also writes the rating's second copy (0x16c2), as Rating Set(Custom Key)'s box of the same star does."
+    },
+    "global:0x128e": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Date (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Date condition on the Playback Filter Condition screen: choosing a date ticks it, Enter on the ticked box unticks it and keeps the date."
+    },
+    "global:0x12b8": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Date never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a date is first chosen for the Date condition, 0 from then on whatever the box. A settings file sets it."
+    },
+    "global:0x128f": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Folder (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Folder condition on the Playback Filter Condition screen: choosing a folder ticks it, Enter on the ticked box unticks it and keeps the folder."
+    },
+    "global:0x12b9": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Folder never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a folder is first chosen for the Folder condition, 0 from then on whatever the box. A settings file sets it."
+    },
+    "global:0x1291": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Still Image File Format (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Still Image File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
+    },
+    "global:0x12bb": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Still Image File Format never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a value is first chosen for the Still Image File Format condition, 0 from then on whatever the box. A settings file sets it."
+    },
+    "global:0x1292": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Movie File Format (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Movie File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
+    },
+    "global:0x12bc": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Movie File Format never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a value is first chosen for the Movie File Format condition, 0 from then on whatever the box. A settings file sets it."
     }
   },
   "NEW_RECORDS": {
@@ -2007,6 +2126,30 @@
     },
     "global:0x1287": {
       "$ref": "#/FILTER_FLAGS/global:0x1287"
+    },
+    "global:0x128e": {
+      "$ref": "#/FILTER_FLAGS/global:0x128e"
+    },
+    "global:0x12b8": {
+      "$ref": "#/FILTER_FLAGS/global:0x12b8"
+    },
+    "global:0x128f": {
+      "$ref": "#/FILTER_FLAGS/global:0x128f"
+    },
+    "global:0x12b9": {
+      "$ref": "#/FILTER_FLAGS/global:0x12b9"
+    },
+    "global:0x1291": {
+      "$ref": "#/FILTER_FLAGS/global:0x1291"
+    },
+    "global:0x12bb": {
+      "$ref": "#/FILTER_FLAGS/global:0x12bb"
+    },
+    "global:0x1292": {
+      "$ref": "#/FILTER_FLAGS/global:0x1292"
+    },
+    "global:0x12bc": {
+      "$ref": "#/FILTER_FLAGS/global:0x12bc"
     },
     "global:0x16c2": {
       "like": "global:0x16c1",
@@ -6864,6 +7007,314 @@
       "name": "Custom 3 box: width x 1000 (AF Area Reg., 3:2 copy)",
       "values": [],
       "note": ""
+    },
+    "global:0x12b1": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Still Image File Format",
+      "values": [
+        [
+          0,
+          "RAW"
+        ],
+        [
+          1,
+          "JPEG"
+        ],
+        [
+          2,
+          "HEIF"
+        ],
+        [
+          3,
+          "RAW & JPEG"
+        ],
+        [
+          4,
+          "RAW & HEIF"
+        ],
+        [
+          5,
+          "RAW/RAW & JPEG"
+        ],
+        [
+          6,
+          "RAW/RAW & HEIF"
+        ],
+        [
+          7,
+          "Images Incl RAW"
+        ]
+      ],
+      "note": "File format filter under Playback Filter Condition when Still Images/Movies is Still Image."
+    },
+    "global:0x12b2": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Movie File Format",
+      "values": [
+        [
+          0,
+          "XAVC HS 8K"
+        ],
+        [
+          1,
+          "XAVC HS 4K"
+        ],
+        [
+          2,
+          "XAVC S 4K"
+        ],
+        [
+          3,
+          "XAVC S HD"
+        ],
+        [
+          4,
+          "XAVC S-I 4K"
+        ],
+        [
+          5,
+          "XAVC S-I HD"
+        ]
+      ],
+      "note": "File format filter under Playback Filter Condition when Still Images/Movies is Movie."
+    },
+    "global:0x14d4": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Date",
+      "values": [],
+      "note": "Selected dates for the Playback Filter Condition Date filter, up to 100 entries, 32-bit unsigned integer each packed as (year << 12) | (month << 8) | day; unused entries hold 0."
+    },
+    "global:0x1538": {
+      "like": "global:0x12b7",
+      "name": "Playback Filter Condition: Folder",
+      "values": [],
+      "note": "Selected folders for the Playback Filter Condition Folder filter, up to 100 entries, 32-bit unsigned integer each: 0x40000000 for CLIP and 0x40000000 bitwise-OR folder number for DCF folders such as 100MSDCF; unused entries hold 1."
+    },
+    "global:0x18b7[0]": {
+      "like": "global:0x1109[0]",
+      "name": "Auto Recog. Target: Human",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ],
+      "note": "One checkbox under Recognition Target > Auto choosing whether Human is included when Recognition Target is Auto. Kept in the memory sets too."
+    },
+    "global:0x18b7[1]": {
+      "like": "global:0x1109[0]",
+      "name": "Auto Recog. Target: Animal",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ],
+      "note": "One checkbox under Recognition Target > Auto choosing whether Animal is included when Recognition Target is Auto. Kept in the memory sets too."
+    },
+    "global:0x18b7[2]": {
+      "like": "global:0x1109[0]",
+      "name": "Auto Recog. Target: Bird",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ],
+      "note": "One checkbox under Recognition Target > Auto choosing whether Bird is included when Recognition Target is Auto. Kept in the memory sets too."
+    },
+    "global:0x18b7[3]": {
+      "like": "global:0x1109[0]",
+      "name": "Auto Recog. Target: Insect",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ],
+      "note": "One checkbox under Recognition Target > Auto choosing whether Insect is included when Recognition Target is Auto. Kept in the memory sets too."
+    },
+    "global:0x18b7[4]": {
+      "like": "global:0x1109[0]",
+      "name": "Auto Recog. Target: Car/Train",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ],
+      "note": "One checkbox under Recognition Target > Auto choosing whether Car/Train is included when Recognition Target is Auto. Kept in the memory sets too."
+    },
+    "global:0x18b7[5]": {
+      "like": "global:0x1109[0]",
+      "name": "Auto Recog. Target: Airplane",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ],
+      "note": "One checkbox under Recognition Target > Auto choosing whether Airplane is included when Recognition Target is Auto. Kept in the memory sets too."
+    },
+    "global:0x04de": {
+      "like": "global:0x0375",
+      "name": "Soft Skin Effect: level",
+      "values": [
+        [
+          0,
+          "High"
+        ],
+        [
+          1,
+          "Mid"
+        ],
+        [
+          2,
+          "Low"
+        ]
+      ],
+      "note": "The smoothing level chosen beside Soft Skin Effect (0x0375) when Soft Skin Effect is On. Kept in the memory sets too."
+    },
+    "set:0x0fe2": {
+      "like": "set:0x0f3e",
+      "name": "Registered AF Area status (horizontal)",
+      "values": [
+        [
+          0,
+          "Registered"
+        ],
+        [
+          1,
+          "Not registered"
+        ]
+      ],
+      "note": "Registered AF Area status when the camera is horizontal: 0 when an AF area is registered in the memory set, 1 when unregistered or deleted. With Switch V/H AF Area on AF Point + AF Area, registering with the camera level writes only this record to 0 and leaves the two vertical records at 1; with it Off, registering writes 0 to all three."
+    },
+    "set:0x0fe4": {
+      "like": "set:0x0f3e",
+      "name": "Registered AF Area status (vertical, orientation 1)",
+      "values": [
+        [
+          0,
+          "Registered"
+        ],
+        [
+          1,
+          "Not registered"
+        ]
+      ],
+      "note": "One of the two vertical-orientation Registered AF Area status markers: 0 when registered in the memory set, 1 when unregistered or deleted. With Switch V/H AF Area Off, registering writes 0 alongside 0x0fe2 and 0x0fe6; with it on AF Point + AF Area, a level registration leaves this record at 1. Which vertical record is grip down vs grip up has not been separated on the camera."
+    },
+    "set:0x0fe6": {
+      "like": "set:0x0f3e",
+      "name": "Registered AF Area status (vertical, orientation 2)",
+      "values": [
+        [
+          0,
+          "Registered"
+        ],
+        [
+          1,
+          "Not registered"
+        ]
+      ],
+      "note": "The other vertical-orientation Registered AF Area status marker: 0 when registered in the memory set, 1 when unregistered or deleted. With Switch V/H AF Area Off, registering writes 0 alongside 0x0fe2 and 0x0fe4; with it on AF Point + AF Area, a level registration leaves this record at 1. Which vertical record is grip down vs grip up has not been separated on the camera."
+    },
+    "global:0x147c": {
+      "like": "global:0x1465",
+      "name": "Enlarge Screen: Magnification x1.5",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The x1.5 checkbox on Setup > Accessibility > Enlarge Screen > Magnification."
+    },
+    "global:0x147d": {
+      "like": "global:0x1465",
+      "name": "Enlarge Screen: Magnification x2.0",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The x2.0 checkbox on Setup > Accessibility > Enlarge Screen > Magnification."
+    },
+    "global:0x147e": {
+      "like": "global:0x1465",
+      "name": "Enlarge Screen: Magnification x2.5",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The x2.5 checkbox on Setup > Accessibility > Enlarge Screen > Magnification."
+    },
+    "global:0x108f": {
+      "like": "global:0x0053",
+      "name": "PPLUT1: Basic Look",
+      "values": [
+        [
+          3,
+          "User1"
+        ],
+        [
+          4,
+          "User2"
+        ],
+        [
+          5,
+          "User3"
+        ],
+        [
+          6,
+          "User4"
+        ],
+        [
+          7,
+          "User5"
+        ]
+      ],
+      "note": "The Basic Look choice of Movie-mode Picture Profile PPLUT1. Sixteen slots User1-User16 appear on the list; only User1-User5 have been confirmed on the camera so far. Kept in the memory sets too."
     }
   },
   "NEW_LIKE": {
@@ -12423,6 +12874,387 @@
         ]
       ],
       "note": "Under XAVC S-I HD the Time-lapse Rec Frame Rate box offers 60p, 30p and 24p under NTSC and 50p and 25p under PAL."
+    },
+    "global:0x1672": {
+      "note": "Play Set of Multi. Media: Slot 1 or Slot 2.",
+      "values": [
+        [
+          0,
+          "Slot 1"
+        ],
+        [
+          1,
+          "Slot 2"
+        ]
+      ]
+    },
+    "global:0x128e": {
+      "note": "The box of the Date condition on the Playback Filter Condition screen: choosing a date ticks it, Enter on the ticked box unticks it and keeps the date.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x12b8": {
+      "note": "1 until a date is first chosen for the Date condition, 0 from then on whatever the box. A settings file sets it.",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ]
+    },
+    "global:0x128f": {
+      "note": "The box of the Folder condition on the Playback Filter Condition screen: choosing a folder ticks it, Enter on the ticked box unticks it and keeps the folder.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x12b9": {
+      "note": "1 until a folder is first chosen for the Folder condition, 0 from then on whatever the box. A settings file sets it.",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ]
+    },
+    "global:0x1291": {
+      "note": "The box of the Still Image File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x12bb": {
+      "note": "1 until a value is first chosen for the Still Image File Format condition, 0 from then on whatever the box. A settings file sets it.",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ]
+    },
+    "global:0x1292": {
+      "note": "The box of the Movie File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x12bc": {
+      "note": "1 until a value is first chosen for the Movie File Format condition, 0 from then on whatever the box. A settings file sets it.",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ]
+    },
+    "global:0x12b1": {
+      "note": "File format filter under Playback Filter Condition when Still Images/Movies is Still Image.",
+      "values": [
+        [
+          0,
+          "RAW"
+        ],
+        [
+          1,
+          "JPEG"
+        ],
+        [
+          2,
+          "HEIF"
+        ],
+        [
+          3,
+          "RAW & JPEG"
+        ],
+        [
+          4,
+          "RAW & HEIF"
+        ],
+        [
+          5,
+          "RAW/RAW & JPEG"
+        ],
+        [
+          6,
+          "RAW/RAW & HEIF"
+        ],
+        [
+          7,
+          "Images Incl RAW"
+        ]
+      ]
+    },
+    "global:0x12b2": {
+      "note": "File format filter under Playback Filter Condition when Still Images/Movies is Movie.",
+      "values": [
+        [
+          0,
+          "XAVC HS 8K"
+        ],
+        [
+          1,
+          "XAVC HS 4K"
+        ],
+        [
+          2,
+          "XAVC S 4K"
+        ],
+        [
+          3,
+          "XAVC S HD"
+        ],
+        [
+          4,
+          "XAVC S-I 4K"
+        ],
+        [
+          5,
+          "XAVC S-I HD"
+        ]
+      ]
+    },
+    "global:0x18b7[0]": {
+      "note": "One checkbox under Recognition Target > Auto choosing whether Human is included when Recognition Target is Auto. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ]
+    },
+    "global:0x18b7[1]": {
+      "note": "One checkbox under Recognition Target > Auto choosing whether Animal is included when Recognition Target is Auto. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ]
+    },
+    "global:0x18b7[2]": {
+      "note": "One checkbox under Recognition Target > Auto choosing whether Bird is included when Recognition Target is Auto. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ]
+    },
+    "global:0x18b7[3]": {
+      "note": "One checkbox under Recognition Target > Auto choosing whether Insect is included when Recognition Target is Auto. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ]
+    },
+    "global:0x18b7[4]": {
+      "note": "One checkbox under Recognition Target > Auto choosing whether Car/Train is included when Recognition Target is Auto. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ]
+    },
+    "global:0x18b7[5]": {
+      "note": "One checkbox under Recognition Target > Auto choosing whether Airplane is included when Recognition Target is Auto. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "Excluded"
+        ],
+        [
+          1,
+          "Allowed"
+        ]
+      ]
+    },
+    "global:0x04de": {
+      "note": "The smoothing level chosen beside Soft Skin Effect (0x0375) when Soft Skin Effect is On. Kept in the memory sets too.",
+      "values": [
+        [
+          0,
+          "High"
+        ],
+        [
+          1,
+          "Mid"
+        ],
+        [
+          2,
+          "Low"
+        ]
+      ]
+    },
+    "set:0x0fe2": {
+      "note": "Registered AF Area status when the camera is horizontal: 0 when an AF area is registered in the memory set, 1 when unregistered or deleted. With Switch V/H AF Area on AF Point + AF Area, registering with the camera level writes only this record to 0 and leaves the two vertical records at 1; with it Off, registering writes 0 to all three.",
+      "values": [
+        [
+          0,
+          "Registered"
+        ],
+        [
+          1,
+          "Not registered"
+        ]
+      ]
+    },
+    "set:0x0fe4": {
+      "note": "One of the two vertical-orientation Registered AF Area status markers: 0 when registered in the memory set, 1 when unregistered or deleted. With Switch V/H AF Area Off, registering writes 0 alongside 0x0fe2 and 0x0fe6; with it on AF Point + AF Area, a level registration leaves this record at 1. Which vertical record is grip down vs grip up has not been separated on the camera.",
+      "values": [
+        [
+          0,
+          "Registered"
+        ],
+        [
+          1,
+          "Not registered"
+        ]
+      ]
+    },
+    "set:0x0fe6": {
+      "note": "The other vertical-orientation Registered AF Area status marker: 0 when registered in the memory set, 1 when unregistered or deleted. With Switch V/H AF Area Off, registering writes 0 alongside 0x0fe2 and 0x0fe4; with it on AF Point + AF Area, a level registration leaves this record at 1. Which vertical record is grip down vs grip up has not been separated on the camera.",
+      "values": [
+        [
+          0,
+          "Registered"
+        ],
+        [
+          1,
+          "Not registered"
+        ]
+      ]
+    },
+    "global:0x147c": {
+      "note": "The x1.5 checkbox on Setup > Accessibility > Enlarge Screen > Magnification.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x147d": {
+      "note": "The x2.0 checkbox on Setup > Accessibility > Enlarge Screen > Magnification.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x147e": {
+      "note": "The x2.5 checkbox on Setup > Accessibility > Enlarge Screen > Magnification.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x108f": {
+      "note": "The Basic Look choice of Movie-mode Picture Profile PPLUT1. Sixteen slots User1-User16 appear on the list; only User1-User5 have been confirmed on the camera so far. Kept in the memory sets too.",
+      "values": [
+        [
+          3,
+          "User1"
+        ],
+        [
+          4,
+          "User2"
+        ],
+        [
+          5,
+          "User3"
+        ],
+        [
+          6,
+          "User4"
+        ],
+        [
+          7,
+          "User5"
+        ]
+      ]
     }
   },
   "CAROUSEL": [
@@ -17931,11 +18763,6 @@
       null,
       "A value the camera keeps for itself, not a menu setting: it follows NTSC/PAL Selector, 4 under NTSC and 3 under PAL."
     ],
-    "global:0x1672": [
-      "state",
-      null,
-      "A flag the camera keeps for itself, not a menu setting: Screen Reader and Disp Set of Multi Media, once thought to move it, leave it as it is."
-    ],
     "global:0x04e2": [
       "state",
       null,
@@ -18935,6 +19762,81 @@
     },
     "set:0x1385": {
       "row": "Focus > Focus Area"
+    },
+    "global:0x1672": {
+      "row": "Playback > Playback Target > Play Set of Multi. Media"
+    },
+    "global:0x128e": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x12b8": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x128f": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x12b9": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x1291": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x12bb": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x1292": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x12bc": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x12b1": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x12b2": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x14d4": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x1538": {
+      "row": "Playback > Playback Target > Playback Filter Condition"
+    },
+    "global:0x18b7[0]": {
+      "row": "Focus > Subject Recognition > Recognition Target > Auto"
+    },
+    "global:0x18b7[1]": {
+      "row": "Focus > Subject Recognition > Recognition Target > Auto"
+    },
+    "global:0x18b7[2]": {
+      "row": "Focus > Subject Recognition > Recognition Target > Auto"
+    },
+    "global:0x18b7[3]": {
+      "row": "Focus > Subject Recognition > Recognition Target > Auto"
+    },
+    "global:0x18b7[4]": {
+      "row": "Focus > Subject Recognition > Recognition Target > Auto"
+    },
+    "global:0x18b7[5]": {
+      "row": "Focus > Subject Recognition > Recognition Target > Auto"
+    },
+    "set:0x0fe2": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0fe4": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0fe6": {
+      "row": "Focus > Focus Area"
+    },
+    "global:0x147c": {
+      "row": "Setup > Accessibility > Enlarge Screen"
+    },
+    "global:0x147d": {
+      "row": "Setup > Accessibility > Enlarge Screen"
+    },
+    "global:0x147e": {
+      "row": "Setup > Accessibility > Enlarge Screen"
     }
   },
   "ROW_ICONS": {

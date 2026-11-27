@@ -466,7 +466,8 @@ def test_the_a1s_movie_rows_hold_what_its_definition_places_there(tmp_path, monk
     moded = {k: s["row_mode"] for k, s in by.items() if s.get("row_mode")}
     assert moded, "the definition places rows of its own modes"
     for m in menus:
-        held = {k for x, _ in pv.menu_nodes(sets[m["name"]]) for k in x.get("recs") or []}
+        held = {k for x, _ in pv.menu_nodes(sets[m["name"]])
+                for k in (x.get("recs") or []) + [k for s in x.get("subs") or [] for k in s.get("keys") or []]}
         assert {k: v for k, v in moded.items() if k in held} == \
             {k: v for k, v in moded.items() if m["name"] in menu_rows.menus_of(d, by[k])}, \
             f"{m['name']}: not the mode's own rows the definition places in that menu"

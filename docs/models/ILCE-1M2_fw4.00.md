@@ -54,8 +54,9 @@ proof was made with.
 
 ## The file
 
-- **Volatile:** of the records ignored as volatile (above), 0x0C46 and 0x1672 change on every save, and 0x04E2 is kept
-  alongside them (later proved not to track camera orientation; see the Switch V/H AF Area row below).
+- **Volatile:** of the records ignored as volatile (above), 0x0C46 changes on every save, and 0x04E2 is kept
+  alongside it (later proved not to track camera orientation; see the Switch V/H AF Area row below). 0x1672,
+  listed here earlier, is now mapped (`Play Set of Multi. Media`).
 - **Not set by a file:**
   - the fourth slot of 0x18cb (the Recall Custom hold row);
   - 0x1126 (unknown camera state; resets set it to 7: the Setting Reset row);

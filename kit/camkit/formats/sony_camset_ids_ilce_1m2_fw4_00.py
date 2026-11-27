@@ -403,6 +403,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         iso_auto_min_ss_automatic_speed = 1234
         metering_spot_metering_size = 1236
         d_range_optimizer_04d6 = 1238
+        soft_skin_effect_level = 1246
         spot_size_when_spot_was_last_left = 1248
         unknown_camera_state_04e2 = 1250
         disp_mode = 1253
@@ -767,6 +768,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         monitor_no_disp_info_exposure_display = 4060
         iso_in_use = 4062
         iso_in_use_0fe0 = 4064
+        registered_af_area_status = 4066
+        registered_af_area_status_0fe4 = 4068
+        registered_af_area_status_0fe6 = 4070
         focus_area_memory_0fea = 4074
         focus_area_memory_0fec = 4076
         focus_area_memory_0fee = 4078
@@ -804,6 +808,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         subject_recognition_bird_tracking_sensitivity = 4168
         subject_recognition_bird_detection_sensitivity = 4170
         subject_recognition_bird_detection_parts = 4172
+        pplut1_basic_look = 4239
         focus_bracket_order = 4258
         focus_bracket_exposure_lock_1st_img = 4260
         focus_bracket_interval_until_next_shot = 4262
@@ -880,7 +885,11 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         playback_filter_condition_rating_1285 = 4741
         playback_filter_condition_rating_1286 = 4742
         playback_filter_condition_rating_off = 4743
+        playback_filter_condition_date = 4750
+        playback_filter_condition_folder = 4751
         playback_filter_condition_still_images_movies = 4752
+        playback_filter_condition_still_image_file_format = 4753
+        playback_filter_condition_movie_file_format = 4754
         playback_filter_condition_shot_mark = 4755
         playback_filter_condition_protect = 4756
         playback_filter_condition_rating_1295 = 4757
@@ -888,11 +897,17 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         playback_filter_condition_smartphone_trans_state = 4759
         playback_filter_condition_voice_memo = 4760
         playback_filter_condition_still_images_movies_12b0 = 4784
+        playback_filter_condition_still_image_file_format_12b1 = 4785
+        playback_filter_condition_movie_file_format_12b2 = 4786
         playback_filter_condition_shot_mark_12b3 = 4787
         playback_filter_condition_protect_12b4 = 4788
         playback_filter_condition_voice_memo_12b5 = 4789
         image_order = 4791
+        playback_filter_condition_date_never_set = 4792
+        playback_filter_condition_folder_never_set = 4793
         playback_filter_condition_still_images_movies_never_set = 4794
+        playback_filter_condition_still_image_file_format_never_set = 4795
+        playback_filter_condition_movie_file_format_never_set = 4796
         playback_filter_condition_shot_mark_never_set = 4797
         playback_filter_condition_protect_never_set = 4798
         playback_filter_condition_rating_never_set = 4799
@@ -1030,6 +1045,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         aspect_marker_level = 5238
         aspect_marker_disp = 5240
         aspect_marker_level_1479 = 5241
+        enlarge_screen_magnification_x1_5 = 5244
+        enlarge_screen_magnification_x2_0 = 5245
+        enlarge_screen_magnification_x2_5 = 5246
         drive_mode_1486 = 5254
         custom_box_in_use_height = 5256
         custom_box_in_use_width = 5258
@@ -1069,7 +1087,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         comp_raw_shooting_nr_file_compression_type = 5326
         comp_raw_shooting_nr_number_of_sheets = 5328
         time_code_format_14d3 = 5331
-        unknown_flag = 5746
+        playback_filter_condition_date_14d4 = 5332
+        playback_filter_condition_folder_1538 = 5432
+        play_set_of_multi_media = 5746
         preset_focus_zoom_lens_name = 5756
         preset_focus_zoom_focus_position = 5762
         preset_focus_zoom_zoom_position = 5768
@@ -1099,6 +1119,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         preset_focus_zoom_lens_data_d = 5932
         preset_focus_zoom_focal_length_x_10 = 5938
         vertical_display = 6310
+        auto_recog_target_human_array = 6327
         recog_trgt_select_airplane = 6344
         recall_custom_hold_registration_working_copy = 6347
         video_light_mode_18e4 = 6372

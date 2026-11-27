@@ -383,3 +383,11 @@ def test_idle_lines_missing_bases_and_struck_proofs(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "struck_file", lambda cam: struck)
     assert [m["record"] for m in R.mirror_lines(run)] == ["set1:0x0002"]
     assert R.still_failing(run)[1] == {"Zone": "failed"}
+
+
+def test_equal_fractions_on_a_scale_are_wording_not_conflict():
+    """judge classifies equal fractions on a scale ('-2/6' vs '-1/3 EV') as 'wording', not 'conflict',
+    while preserving conflicts on unequal fractions or opposite signs."""
+    assert R.judge({"-2/6": 8, "+3/6": 3, "-4/6": 10}, {8: "-1/3 EV", 3: "+1/2 EV", 10: "-2/3 EV"})[0] == "wording"
+    assert R.judge({"-2/6": 8}, {8: "+1/3 EV"})[0] == "conflict"
+    assert R.judge({"1/25": 1}, {1: "1/250"})[0] == "conflict"
