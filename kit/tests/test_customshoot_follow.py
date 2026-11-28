@@ -92,6 +92,7 @@ def test_two_settings_at_the_row_are_refused_by_their_keys(tmp_path):
     ([], "give --items .* or --follow"),
     (["--items", "Shoot Mode", "--follow", FOLLOW, "--record", KEY], "give --items .* or --follow"),
     (["--follow", FOLLOW, "--record", KEY, "--prepare", "Shoot Mode=Manual Exposure"], "go with --items"),
+    (["--follow", FOLLOW, "--record", KEY, "--set", f"{ROW}=0.5EV"], "go with --items"),
     (["--follow", FOLLOW, "--record", KEY, "--counted"], "go with --items"),
     (["--follow", FOLLOW, "--record", KEY, "--labels", "F8"], "go with --items"),
     (["--follow", FOLLOW, "--record", KEY, "--sample", "3"], "go with --items"),
@@ -599,6 +600,7 @@ def test_a_failure_whose_put_back_left_the_copy_differing_exits_4_and_says_how_i
     (["--follow", FOLLOW, "--record", KEY], "--put-back is a run of its own"),
     (["--hold", "1"], "--put-back is a run of its own"),
     (["--prepare", "Shoot Mode=Manual Exposure"], "--put-back is a run of its own"),
+    (["--set", f"{ROW}=0.5EV"], "--put-back is a run of its own"),
     (["--counted"], "--put-back is a run of its own"),
     (["--labels", "F8"], "--put-back is a run of its own"),
     (["--sample", "3"], "--put-back is a run of its own"),
@@ -908,3 +910,80 @@ def test_a_copy_that_differed_after_the_restore_and_was_put_back_ends_0_where_it
     assert exits(ticks["go"]) == 0
     monkeypatch.setattr(CR, "working_copy_keys", lambda run: frozenset())
     assert exits(ticks["go"]) == 4
+
+
+# ---------------------------------------------------------------- --set "ROW=OPTION" before --items
+
+
+@pytest.mark.parametrize("item, allow, why", [
+    ("Made-up step", ["Reg. Custom Shoot Set"], "ROW=OPTION"),
+    ("Made-up step=", ["Reg. Custom Shoot Set"], "ROW=OPTION"),
+    ("Auto Power OFF Temp.=High", ["Reg. Custom Shoot Set"], "never-open"),
+    ("USB Connection Mode=Option A", ["Reg. Custom Shoot Set", "USB Connection Mode"], "whatever is allowed"),
+])
+def test_set_refuses_bad_identity_and_unallowed_rows_before_connecting(monkeypatch, item, allow, why):
+    monkeypatch.setattr(V, "load_scan", lambda scan: (_ for _ in ()).throw(AssertionError("the scan was loaded")))
+    argv = ["customshoot_values", "--hold", "1", "--items", "Aperture", "--set", item]
+    for a in allow:
+        argv += ["--allow", a]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match=why):
+        V.main()
+    assert V.parse_set("NTSC/PAL Selector=PAL", ["Reg. Custom Shoot Set"]) == (["NTSC/PAL Selector"], "PAL")
+
+
+def test_allowed_for_takes_set_rows_and_refuses_stray_allow(monkeypatch):
+    monkeypatch.setattr(V, "allowed_or_exit", lambda a: "owner allowed")
+    sets = [(["Exposure step"], "0.5EV"), (["Made-up Volume"], "3")]
+    assert V.allowed_for(["Reg. Custom Shoot Set"], sets) == "owner allowed"
+    assert V.allowed_for(["Reg. Custom Shoot Set", "Made-up Volume"], sets) == "owner allowed"
+    with pytest.raises(SystemExit, match="is never-open"):
+        V.allowed_for(["Made-up Volume"], sets)
+    with pytest.raises(SystemExit, match="opens no never-open row"):
+        V.allowed_for(["Reg. Custom Shoot Set", "Other Volume"], sets)
+
+
+def test_items_with_set_runs_setup_before_hold_and_records_context(tmp_path, monkeypatch):
+    from exit_status import EXIT_INCOMPLETE
+    src = tmp_path / "src"
+    files = {"before": made(src / "before.DAT", live=1, held=[1, 1, 1, 1]),
+             "hold1-unchanged": made(src / "unchanged.DAT", live=0, held=[0, 1, 1, 0]),
+             "hold1-Shoot Mode-base": made(src / "base.DAT", live=0, held=[0, 1, 1, 0]),
+             "after": made(src / "after.DAT", live=1, held=[1, 1, 1, 1]),
+             "end": made(src / "end.DAT", live=1, held=[1, 1, 1, 1])}
+    log = {"events": [], "downloads": [], "finished": [], "checked": [], "closed": 0}
+    run = wire(tmp_path, monkeypatch, files, log)
+    events = log["events"]
+    seen_setup = []
+
+    def fake_setup(cam, link, hdmi, cycle, model, start, sets, panels=frozenset(), mode="Stills"):
+        seen_setup.append((start.name, sets))
+        events.append(f"setup {V.state_of(sets)}")
+        return start
+
+    def fake_look(cam, link, cycle, model, h, k):
+        events.append(f"look {V.ITEMS[k]}")
+        return ["Auto", "P"], 0, True
+
+    def fake_prove(cam, link, hdmi, cycle, model, h, k, opts, s0, wraps, base, base_path, out, which, counted=False):
+        out.write(json.dumps({"path": [V.ROW, f"Recall Custom hold {h}", V.ITEMS[k]], "kind": "list",
+                              "index": 0, "label": opts[0], "applied": True, "changes": []}) + "\n")
+        events.append(f"prove {V.ITEMS[k]}")
+
+    monkeypatch.setattr(V, "setup", fake_setup)
+    monkeypatch.setattr(V, "look", fake_look)
+    monkeypatch.setattr(V, "prove_item", fake_prove)
+    monkeypatch.setattr(sys, "argv", ["customshoot_values", "--allow", "Reg. Custom Shoot Set", "--hold", "1",
+                                      "--set", "Made-up step=0.5EV", "--context", "extra", "--items", "Shoot Mode"])
+    assert exits(V.main) == 0
+    assert seen_setup == [("00001_before.DAT", [(["Made-up step"], "0.5EV")])]
+    assert events.index("setup Made-up step = 0.5EV") < events.index("open hold 1")
+    lines = log["lines"]()
+    assert len(lines) == 1 and lines[0]["context"] == "Made-up step = 0.5EV, extra"
+
+    # A failure inside setup() restores start without opening hold 1 and exits EXIT_INCOMPLETE
+    log["events"].clear()
+    (run.dir / "proofs.jsonl").unlink(missing_ok=True)
+    monkeypatch.setattr(V, "setup", lambda *a, **k: (_ for _ in ()).throw(V.Failed("step missing")))
+    assert exits(V.main) == EXIT_INCOMPLETE
+    assert "open hold 1" not in log["events"] and "to Register" not in log["events"] and "restore" in log["events"]

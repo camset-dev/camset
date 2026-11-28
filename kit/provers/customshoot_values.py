@@ -2,9 +2,13 @@
 (2026-10-30).
 
     .venv/bin/python -u kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold 1 --items "Shoot Mode,Metering Mode"
+    .venv/bin/python -u kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold 1 --set "Exposure step=0.5EV" --items "Aperture"
 
 Reg. Custom Shoot Set is a never-open action row: as in kit/provers/customshoot_run.py, a run opens it only when given
---allow "Reg. Custom Shoot Set", the owner's word, and every proof line carries it ("allowance").
+--allow "Reg. Custom Shoot Set", the owner's word, and every proof line carries it ("allowance"). With --set "ROW=OPTION"
+(repeatable, in order), each live row is put on its option through the menu before the hold is opened and registered
+unchanged (scale_run.setup), and the proofs' context names each ("Exposure step = 0.5EV"); ROW is checked like
+scale_run's --set before anything connects.
 
 Enter on an item's label opens its list (a popup, opened on the hold's value). First a look: Down
 from the hold's value until the list comes round or stops, then Up past it for the options above.
@@ -81,8 +85,23 @@ from mode_switch import open_menu, set_row  # noqa: E402   (--follow's live row:
 from prove_run import Failed, to_shooting, vlm_option  # noqa: E402
 from proving.base import wait_lock  # noqa: E402
 from proving.screens import later  # noqa: E402
-from runner import (add_allow_argument, add_scan_argument, changes_of, close_screen,  # noqa: E402
+from runner import (add_allow_argument, add_scan_argument, allowed_or_exit, changes_of, close_screen,  # noqa: E402
                     load_scan, proofs_file, prover_session)
+from scale_run import parse_set, setup, state_of  # noqa: E402
+
+
+def allowed_for(allow, sets, prover: str = "customshoot_values") -> str:
+    """The proof lines' allowance: Reg. Custom Shoot Set (customshoot_run.allowed), plus any --set row's own label
+    when --set is given."""
+    if not sets:
+        return allowed(allow, prover)
+    if not safety.named(ROW, allow):
+        sys.exit(f"{prover}: {ROW} is never-open (an action); a run opens it only with the owner's word, --allow {ROW!r}")
+    others = [x for x in allow if not safety.named(ROW, [x])
+              and not any(safety.named(lbl, [x]) for path, _ in sets for lbl in path)]
+    if others:
+        sys.exit(f"{prover}: --allow names {others}: this run opens no never-open row but {ROW} or the --set rows")
+    return allowed_or_exit(allow)
 
 POP_Y0, POP_DY = 118, 50                 # the popup's first option centre and pitch
 # the live setting whose values, by code, are the camera's Focus Area options in the order a hold's list offers them
@@ -562,6 +581,10 @@ def main():
                     help="first choose this option of another item and leave it ('Shoot Mode=Manual Exposure': "
                          "the shutter speed and aperture items are refused while the hold is in P, as after a "
                          "settings reset, 2026-11-07); the start file puts the hold back at the end")
+    ap.add_argument("--set", action="append", default=[], metavar="ROW=OPTION",
+                    help="before the hold is opened, put ROW on OPTION through the menu (repeatable, in the order "
+                         "given; 'A > B=OPTION' for a submenu's row, e.g. 'Exposure step=0.5EV'); the proofs' "
+                         "context names it")
     ap.add_argument("--counted", action="store_true",
                     help="count the options and name them in the camera's Focus Area order (its Tracking "
                          "rows show only an icon), as the camera's definition has it")
@@ -571,11 +594,11 @@ def main():
     add_allow_argument(ap)
     a = ap.parse_args()
     if a.put_back:
-        if a.hold or a.items is not None or a.follow is not None or a.record or a.prepare or a.counted or a.labels \
-                or a.sample or a.order_from:
+        if a.hold or a.items is not None or a.follow is not None or a.record or a.prepare or a.set or a.counted \
+                or a.labels or a.sample or a.order_from:
             sys.exit("--put-back is a run of its own: it opens hold 3's screen and leaves it, no --hold, --items, "
-                     "--follow, --record, --prepare, --counted, --labels, --sample or --order-from with it; nothing "
-                     "was sent to the camera")
+                     "--follow, --record, --prepare, --set, --counted, --labels, --sample or --order-from with it; "
+                     "nothing was sent to the camera")
         put_back_alone(a)
         return
     if a.against is not None:
@@ -590,15 +613,17 @@ def main():
     if (a.items is None) == (a.follow is None):
         sys.exit("give --items (the hold's items to prove) or --follow (a live row the hold's Register is seen to copy), "
                  "one of them; nothing was sent to the camera")
-    if a.follow is not None and (a.prepare or a.counted or a.labels or a.sample):
-        sys.exit("--follow registers the hold as it stands: --prepare, --counted, --labels and --sample go with --items; "
-                 "nothing was sent to the camera")
+    if a.follow is not None and (a.prepare or a.set or a.counted or a.labels or a.sample):
+        sys.exit("--follow registers the hold as it stands: --prepare, --set, --counted, --labels and --sample go "
+                 "with --items; nothing was sent to the camera")
     if a.record and a.follow is None:
         sys.exit("--record names the record --follow checks, and without --follow nothing checks it; nothing was sent "
                  "to the camera")
     order = focus_area_order(a.order_from or ORDER_KEY) if a.counted else None      # before the camera is touched
     plan = follow_plan(a.follow, a.record, a.hold) if a.follow is not None else None    # so is this
-    allowance = allowed(a.allow, "customshoot_values")
+    sets = [parse_set(item, a.allow) for item in a.set]
+    allowance = allowed_for(a.allow, sets, "customshoot_values")
+    context = ", ".join(x for x in (state_of(sets), a.context) if x) or None
     h = a.hold
     want = [x.strip() for x in (a.items or "").split(",") if x.strip()]
     prepare = None
@@ -618,7 +643,7 @@ def main():
     keys = working_copy_keys(run)   # the working copy's record: the session's restore check leaves it out
     OPENED["hold"] = None
     try:
-        with proofs_file(run, a.context, {"allowance": allowance}) as out, \
+        with proofs_file(run, context, {"allowance": allowance}) as out, \
                 prover_session(run, hdmi, may_open=set(a.allow), say_start=False,    # may_open: the owner's word
                                close_eyes=False, exit_unrestored=False,         # carried to the end (below)
                                end_why="the settings download after the hold", expected=keys,
@@ -631,6 +656,8 @@ def main():
                 # no item proofs after it (want is empty): the session ends restoring the start file
                 follow(cam, link, hdmi, cycle, model, h, plan, start, out)
             else:
+                if sets:
+                    setup(cam, link, hdmi, cycle, model, start, sets)
                 open_hold(cam, cycle, model, h)
                 _, base_path, _ = register(cam, link, hdmi, f"hold{h}-unchanged")
                 base = camset.read(base_path)

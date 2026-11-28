@@ -1,5 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "hand-evidence.schema.json",
  "title": "Hand evidence (private/evidence/<model>_fw<firmware>.hand.json)",
  "description": "How, when, in which run and from which state each fact of a camera's hand tables (data/<model>_fw<firmware>/hand_tables_<model>_fw<firmware>.json) was proved: the mapper's own file, private whole, never published (docs/decisions/0016). The ILCE-1M2 firmware 4.00's own pass puts it back into the tables as kit/writer/hand_tables.py reads them (kit/writer/hand_evidence.py put_back), by table name, key and index: it only adds to the tables' entries, never makes one, and never replaces a public value (a note's evidence goes after the public note, as \"note+\"). Every other camera's plain pass never puts it into the tables: it takes the file only as this schema allows (evidence fields only, table by table; every part on an entry the tables hold; a NOT_OFFERED part with its \"$key\"), and writes each piece only where the definition keeps evidence, never into a public field; kit/writer/hand_evidence.py --check says, read only, which parts it would refuse. kit/schema_update.py --write, for any camera, refuses to write a definition whose hand tables hold FRAME_PROOFS, UNPROVED, NOT_OFFERED, PICKER_LISTS, KEEPS_APART or FRAME_TRAVEL entries while this file is not there; a mapper who proved none of those entries by hand says so with this file holding no evidence (\"tables\": {}).",
  "type": "object",
@@ -157,19 +158,35 @@
            "type": "integer",
            "description": "The rule's record's value in that look (read from its start download)."
           },
+          "blockers": {
+           "type": "object",
+           "minProperties": 1,
+           "propertyNames": {
+            "pattern": "^0x[0-9a-f]{4}(\\[\\d+\\])?$"
+           },
+           "additionalProperties": {
+            "type": "integer"
+           },
+           "description": "For compound rules: each blocker record (or array slot) and its value in that look (read from its start download)."
+          },
+          "option": {
+           "type": "integer",
+           "description": "For option_inactive: the stored option value of this setting checked in that look."
+          },
           "kit_set": {
            "type": "array",
            "uniqueItems": true,
            "items": {
             "enum": [
              "mode",
-             "blocker"
+             "blocker",
+             "blockers"
             ]
            },
            "contains": {
             "const": "mode"
            },
-           "description": "What the kit itself set in that run: the shooting mode always (its own switch), and the blocker's value where it set it."
+           "description": "What the kit itself set in that run: the shooting mode always (its own switch), and the blocker (or blockers) where it set it."
           },
           "hdmi": {
            "enum": [

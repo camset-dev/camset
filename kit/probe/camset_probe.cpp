@@ -11,9 +11,11 @@
 //   camset_probe discover                             list cameras the SDK sees (USB and network), one JSON line each
 //   camset_probe list     [--out DIR]                 write DIR/properties.json
 //   camset_probe download NAME [--out DIR]            download one settings file (DIR/NAME.DAT, replaced if there)
+//   camset_probe downloadftp NAME [--out DIR]         download encrypted FTP transfer settings (password on stdin line 1)
 //   camset_probe sweep    [--out DIR] [--include RE] [--exclude RE]
 //                         [--values one|all] [--max-values N] [--max N] [--dry-run]
 //   camset_probe upload   FILE.DAT                    restore a settings file (camera reboots)
+//   camset_probe uploadftp FILE.DAT                   write encrypted FTP transfer settings (password on stdin line 1)
 //   camset_probe watch | osd [FILE] | press BTN.. | set NAME VALUE | setstr NAME TEXT
 //   camset_probe serve    [--max-seconds N]           commands on stdin, one reply line each; ends after N s (600)
 // DIR is probe_out in the current folder unless given; only the commands that write into it make it (list,
@@ -243,16 +245,46 @@ public:
             std::cerr << ("SDK error: " + CrErrorString(static_cast<SCRSDK::CrError>(e)) + "\n");
         g_wait.failAny("error");
     }
-    void OnCompleteDownload(CrChar* filename, CrInt32u) override { g_wait.finish("download", true, fromCr(filename)); }
+    void OnCompleteDownload(CrChar* filename, CrInt32u) override {
+        const std::string got = fromCr(filename);
+        g_wait.finish("download", true, got);
+        g_wait.finish("downloadftp", true, got);
+    }
     void OnWarning(CrInt32u w) override {
         if (w == SCRSDK::CrWarning_Connect_Reconnecting) return;
+        if (w == SCRSDK::CrWarning_CameraSettings_Read_Result_OK) {
+            g_wait.finish("upload", true, "read_ok");
+            return;
+        }
         if (w == SCRSDK::CrWarning_CameraSettings_Save_Result_NG ||
             w == SCRSDK::CrWarning_CameraSettings_Read_Result_NG ||
             w == SCRSDK::CrWarning_CameraSettings_Read_Result_Invalid) {
             g_wait.failAny(CrErrorString(static_cast<SCRSDK::CrError>(w)));
             return;
         }
-        if (w == SCRSDK::CrWarning_CameraSettings_Read_Result_OK) g_wait.finish("upload", true, "read_ok");
+        if (w == SCRSDK::CrWarning_FTPTransferSetting_Read_Result_OK) {
+            g_wait.finish("uploadftp", true, "read_ok");
+            return;
+        }
+        if (w == SCRSDK::CrWarning_FTPTransferSetting_Read_Result_NG ||
+            w == SCRSDK::CrWarning_FTPTransferSetting_Read_Result_Invalid ||
+            w == SCRSDK::CrWarning_FTPTransferSetting_Read_Result_NG_password ||
+            w == SCRSDK::CrWarning_FTPTransferSetting_Read_Result_DeviceBusy) {
+            g_wait.finish("uploadftp", false, CrErrorString(static_cast<SCRSDK::CrError>(w)));
+            return;
+        }
+        if (w == SCRSDK::CrWarning_FTPTransferSetting_Save_Result_NG ||
+            w == SCRSDK::CrWarning_FTPTransferSetting_Save_Result_DeviceBusy) {
+            g_wait.finish("downloadftp", false, CrErrorString(static_cast<SCRSDK::CrError>(w)));
+            return;
+        }
+        if (w == SCRSDK::CrWarning_FTPTransferSetting_SaveRead_PasswordLengthOverMax ||
+            w == SCRSDK::CrWarning_FTPTransferSetting_SaveRead_PasswordIncludesInvalidCharacter) {
+            const std::string msg = CrErrorString(static_cast<SCRSDK::CrError>(w));
+            g_wait.finish("downloadftp", false, msg);
+            g_wait.finish("uploadftp", false, msg);
+            return;
+        }
     }
     void OnPropertyChangedCodes(CrInt32u num, CrInt32u* codes) override { g_wait.changed(num, codes); }
 };
@@ -331,11 +363,13 @@ static bool connectNetwork(const std::string& ip) {
     }
     // prefer the camera object the SDK itself discovers on the network (it carries everything Connect needs)
     bool usbCamera = false;
+    std::vector<std::string> otherNetIps;
     SCRSDK::ICrCameraObjectInfo* info = sdk_session::searchAt(&g_enum, 5, ip, [&](const SCRSDK::ICrCameraObjectInfo* o) {
         const std::string oip = narrow(o->GetIPAddressChar()), via = narrow(o->GetConnectionTypeName());
         std::cout << "found: " << narrow(o->GetModel()) << " via " << via << (oip.empty() ? "" : " at " + oip)
                   << (o->GetSSHsupport() ? " (SSH)" : "") << "\n";
         if (via.find("USB") != std::string::npos) usbCamera = true;
+        else if (!oip.empty() && oip != ip) otherNetIps.push_back(oip);
     });
     // a camera on a USB cable does not answer on the network; the connect below then fails on its own
     if (usbCamera && !info) {
@@ -357,6 +391,15 @@ static bool connectNetwork(const std::string& ip) {
     else if (login.from == "default") std::cout << "note: using the default user name (none is saved for this camera)\n";
     const bool ssh = !login.user.empty();
     if (!info) {
+        if (ssh && !tcpReachable(ip, 22, 3000)) {
+            printCause("no_answer");
+            if (!otherNetIps.empty())
+                std::cerr << "the camera did not answer at " << ip << " (a camera was found at " << otherNetIps.front()
+                          << " — search or switch to that address)\n";
+            else
+                std::cerr << "the camera did not answer at " << ip << " (no response on port 22 within 3 s)\n";
+            return false;
+        }
         // made from the address: the body is CAMSET_MODEL's (the header)
         SCRSDK::CrError err = SCRSDK::CrError_None;
         g_netInfo = sdk_session::makeAt(b, ip, trimmed(envText("CAMSET_MODEL")), envMac, ssh,
@@ -715,7 +758,7 @@ static bool parseOptions(const std::vector<std::string>& argv, Options* o, std::
 }
 
 static void usage() {
-    std::cerr << "usage: camset_probe discover|list|download NAME|upload FILE|sweep|watch|osd [FILE]|press BTN..|"
+    std::cerr << "usage: camset_probe discover|list|download NAME|downloadftp NAME|upload FILE|uploadftp FILE|sweep|watch|osd [FILE]|press BTN..|"
                  "serve|set NAME VALUE|setstr NAME TEXT [--out DIR] [--include RE] [--exclude RE] [--values one|all] "
                  "[--max N] [--max-values N] [--max-seconds N] [--dry-run]\n";
 }
@@ -764,34 +807,51 @@ static int cmdDiscover() {
         en->Release();
     };
     search();
-    if (!envIp.empty() && !sawEnvIp) {
-        // the SDK's search does not always list a network camera; once more before asking at the address
-        std::cout << "note: the search did not list a camera at " << envIp << "; searching once more\n";
-        search();
-    }
     unsigned b[4];
+    bool reachable = false;
+    bool checkedReachable = false;
     if (!envIp.empty() && !sawEnvIp && ipv4Bytes(envIp, b)) {
-        // the body is CAMSET_MODEL's (the header); the row names it only when it is one the list knows
-        const std::string modelName = trimmed(envText("CAMSET_MODEL"));
-        SCRSDK::CrCameraDeviceModelList body{};
-        const bool known = lanModel(modelName, &body);
-        SCRSDK::CrError err = SCRSDK::CrError_None;
-        auto noteLine = [](const std::string& text) { std::cout << "note: " << text << "\n"; };
-        if (SCRSDK::ICrCameraObjectInfo* netInfo = sdk_session::makeAt(b, envIp, modelName, "", true, noteLine, &err)) {
-            sdk_session::Fingerprint fp;
-            if (const SCRSDK::CrError fpErr = sdk_session::readFingerprint(netInfo, &fp); fpErr == SCRSDK::CrError_None) {
-                // it has just answered: this computer's neighbour table holds the card it answered on
-                std::string mac = macKey(sdkMacText(netInfo));
-                if (mac.empty()) mac = neighbourMac(envIp);
-                std::cout << "{\"model\":" << jsonText(known ? modelName : "") << ",\"name\":\"\",\"connection\":\"IP\",\"ip\":" << jsonText(envIp)
-                          << ",\"mac\":" << jsonText(mac) << ",\"ssh\":true,\"pairing\":\"\",\"id\":\"\",\"id_hex\":\"\",\"id_type\":"
-                          << static_cast<int>(SCRSDK::CAMERAOBJECTID_TYPE_IP) << ",\"usb_pid\":0,\"found\":\"address\"}\n";
-                ++n;
-            } else {
-                std::cerr << "direct check of " << envIp << ": " << CrErrorString(fpErr)
-                          << " (if the camera is on, check macOS System Settings > Privacy & Security > Local Network, ensure the camera screen is open, and unplug USB)\n";
+        reachable = tcpReachable(envIp, 22, 2500);
+        checkedReachable = true;
+        if (n > 0 && !reachable) {
+            // Another camera was already found (e.g. switched Wi-Fi <-> LAN): skip repeating search and slow timeout.
+            std::cout << "note: saved address " << envIp << " did not answer on port 22 within 2.5 s; skipped slow check\n";
+        } else {
+            // Either no camera was found yet, or saved address answered quickly: give SDK search a second chance.
+            std::cout << "note: the search did not list a camera at " << envIp << "; searching once more\n";
+            search();
+            if (!sawEnvIp && !reachable) reachable = tcpReachable(envIp, 22, 2500);
+        }
+    }
+    if (!envIp.empty() && !sawEnvIp && ipv4Bytes(envIp, b)) {
+        if (!checkedReachable) reachable = tcpReachable(envIp, 22, 2500);
+        if (!reachable && !(n > 0 && checkedReachable)) {
+            std::cerr << "direct check of " << envIp
+                      << ": no response on port 22 within 2.5 s (camera may be at a different IP, off, or check macOS "
+                         "Local Network privacy / unplug USB)\n";
+        } else if (reachable) {
+            // the body is CAMSET_MODEL's (the header); the row names it only when it is one the list knows
+            const std::string modelName = trimmed(envText("CAMSET_MODEL"));
+            SCRSDK::CrCameraDeviceModelList body{};
+            const bool known = lanModel(modelName, &body);
+            SCRSDK::CrError err = SCRSDK::CrError_None;
+            auto noteLine = [](const std::string& text) { std::cout << "note: " << text << "\n"; };
+            if (SCRSDK::ICrCameraObjectInfo* netInfo = sdk_session::makeAt(b, envIp, modelName, "", true, noteLine, &err)) {
+                sdk_session::Fingerprint fp;
+                if (const SCRSDK::CrError fpErr = sdk_session::readFingerprint(netInfo, &fp); fpErr == SCRSDK::CrError_None) {
+                    // it has just answered: this computer's neighbour table holds the card it answered on
+                    std::string mac = macKey(sdkMacText(netInfo));
+                    if (mac.empty()) mac = neighbourMac(envIp);
+                    std::cout << "{\"model\":" << jsonText(known ? modelName : "") << ",\"name\":\"\",\"connection\":\"IP\",\"ip\":" << jsonText(envIp)
+                              << ",\"mac\":" << jsonText(mac) << ",\"ssh\":true,\"pairing\":\"\",\"id\":\"\",\"id_hex\":\"\",\"id_type\":"
+                              << static_cast<int>(SCRSDK::CAMERAOBJECTID_TYPE_IP) << ",\"usb_pid\":0,\"found\":\"address\"}\n";
+                    ++n;
+                } else {
+                    std::cerr << "direct check of " << envIp << ": " << CrErrorString(fpErr)
+                              << " (if the camera is on, check macOS System Settings > Privacy & Security > Local Network, ensure the camera screen is open, and unplug USB)\n";
+                }
+                netInfo->Release();
             }
-            netInfo->Release();
         }
     }
     std::cout << "found " << n << " camera(s)\n";
@@ -811,6 +871,47 @@ static int cmdDownload(const fs::path& out, const std::string& name) {
     if (f.empty()) printCause("download_refused");
     std::cout << (f.empty() ? "download failed" : "saved " + f) << "\n";
     return f.empty() ? 1 : 0;
+}
+
+static void wipeString(std::string* s) {
+    if (!s) return;
+    volatile char* p = s->data();
+    for (std::size_t i = 0; i < s->size(); ++i) p[i] = 0;
+    s->clear();
+}
+
+static bool readPasswordFromStdin(std::string* out, std::string* why) {
+    std::string line;
+    if (!std::getline(std::cin, line)) {
+        *why = "FTP password must be sent on stdin";
+        return false;
+    }
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty()) {
+        *why = "FTP password cannot be empty";
+        return false;
+    }
+    if (line.size() > 256) {
+        wipeString(&line);
+        *why = "FTP password exceeds 256 bytes";
+        return false;
+    }
+    *out = std::move(line);
+    return true;
+}
+
+static int cmdDownloadFtp(const fs::path& out, const std::string& name, std::string* password) {
+    const sdk_session::Download d = sdk_session::downloadFtpSettings(
+        g_dev, g_wait, out, name.empty() ? "FTPSET" : name, {"_probe_ftp_tmp", true, true}, *password);
+    wipeString(password);
+    if (!d.error.empty()) {
+        if (d.refused) printCause("download_refused");
+        std::cerr << "  " << d.error << "\n";
+        std::cout << "downloadftp failed\n";
+        return 1;
+    }
+    std::cout << "saved " << d.path.u8string() << "\n";
+    return 0;
 }
 
 // Capture a settings file each time the camera settles into a new state (mode dial turned, memory recall slot
@@ -1036,6 +1137,36 @@ static int cmdUpload(const std::string& file) {
     return 0;
 }
 
+static int cmdUploadFtp(const std::string& file, std::string* password) {
+    const fs::path f = fs::u8path(file);
+    std::error_code ec;
+    if (file.empty() || !fs::exists(f, ec)) {
+        wipeString(password);
+        std::cerr << "uploadftp needs an existing .DAT path\n";
+        return 2;
+    }
+    SCRSDK::CrDeviceProperty st;
+    if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_FTPTransferSetting_ReadOperationEnableStatus, &st) &&
+        st.GetCurrentValue() != SCRSDK::CrFTPTransferSettingReadOperation_Enable) {
+        wipeString(password);
+        printCause("upload_refused");
+        std::cerr << "camera does not allow an FTP settings upload now\n";
+        return 1;
+    }
+    const fs::path abs = fs::absolute(f, ec);
+    std::cout << "Uploading FTP settings from " << (ec ? f : abs).u8string() << ".\n";
+    const sdk_session::Upload u = sdk_session::uploadFtpSettings(g_dev, g_wait, f, *password);
+    wipeString(password);
+    if (!u.called) { printCause("upload_refused"); std::cerr << u.detail << "\n"; return 1; }
+    switch (u.ended) {
+        case CallbackWait::Ended::ok: std::cout << "FTP upload accepted.\n"; return 0;
+        case CallbackWait::Ended::failed: printCause("upload_refused"); std::cerr << "uploadftp: " << u.detail << "\n"; return 1;
+        case CallbackWait::Ended::timedOut: break;
+    }
+    std::cout << "No confirmation received; check the camera.\n";
+    return 0;
+}
+
 // Whether a folder already holds a sweep (a .DAT or probe_log.jsonl): two sweeps never share one, since the analyzer
 // relies on one clean log.
 static bool holdsSweep(const fs::path& out) {
@@ -1167,11 +1298,19 @@ int main(int argc, char** argv) {
     const std::string& cmd = o.cmd;
     if (cmd == "discover") return cmdDiscover();
 
-    static const std::set<std::string> kCommands = {"list", "download", "watch", "osd", "press", "serve", "set", "setstr", "upload", "sweep"};
+    static const std::set<std::string> kCommands = {"list", "download", "downloadftp", "watch", "osd", "press", "serve", "set", "setstr", "upload", "uploadftp", "sweep"};
     if (!kCommands.count(cmd)) { std::cerr << "unknown command " << cmd << "\n"; usage(); return 2; }
     std::error_code ec;
     const fs::path out = fs::absolute(fs::u8path(o.outDir), ec);
     if (ec) { std::cerr << "--out " << o.outDir << ": " << ec.message() << "\n"; return 2; }
+    std::string ftpPassword;
+    if (cmd == "downloadftp" || cmd == "uploadftp") {
+        std::string pwWhy;
+        if (!readPasswordFromStdin(&ftpPassword, &pwWhy)) {
+            std::cerr << pwWhy << "\n";
+            return 2;
+        }
+    }
     // the refusals that need no camera, before any connection
     if ((cmd == "set" || cmd == "setstr") && !never_touch::property(o.arg(0)).empty()) {
         // the properties never set (never_touch.h, written from kit/camkit/safety.py)
@@ -1200,6 +1339,15 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    if (cmd == "uploadftp") {
+        const std::string bad = o.arg(0).empty() ? std::string("no file named") : settings_file::caseProblemOfFile(fs::u8path(o.arg(0)));
+        if (!bad.empty()) {
+            wipeString(&ftpPassword);
+            printCause("not_a_settings_file");
+            std::cerr << "Not sent: " << bad << "\n";
+            return 2;
+        }
+    }
     SweepRules rules;
     if (cmd == "sweep") {
         if (!sweepRules(o, &rules, &why)) { std::cerr << why << "\n"; return 2; }
@@ -1207,7 +1355,7 @@ int main(int argc, char** argv) {
     }
     // only the commands that write into --out make it (the header): discover and upload, which the editor runs from
     // the program's own folder (inside its app bundle, or one this user may not write), make nothing there
-    const bool writesOut = cmd == "list" || cmd == "download" || cmd == "watch" || cmd == "sweep" || cmd == "serve" ||
+    const bool writesOut = cmd == "list" || cmd == "download" || cmd == "downloadftp" || cmd == "watch" || cmd == "sweep" || cmd == "serve" ||
                            (cmd == "osd" && o.arg(0).empty());
     if (writesOut) {
         fs::create_directories(out, ec);
@@ -1232,6 +1380,7 @@ int main(int argc, char** argv) {
     try {
         if (cmd == "list") rc = cmdList(out);
         else if (cmd == "download") rc = cmdDownload(out, o.arg(0));
+        else if (cmd == "downloadftp") rc = cmdDownloadFtp(out, o.arg(0), &ftpPassword);
         else if (cmd == "watch") rc = cmdWatch(out, o.maxGiven ? o.maxProps : 8);
         else if (cmd == "osd") rc = cmdOsd(out, o.arg(0));
         else if (cmd == "press") rc = cmdPress(o.args);
@@ -1239,11 +1388,13 @@ int main(int argc, char** argv) {
         else if (cmd == "set") rc = cmdSet(o.arg(0), o.arg(1));
         else if (cmd == "setstr") rc = cmdSetStr(o.arg(0), o.arg(1), o.args.size() >= 2);
         else if (cmd == "upload") rc = cmdUpload(o.arg(0));
+        else if (cmd == "uploadftp") rc = cmdUploadFtp(o.arg(0), &ftpPassword);
         else if (cmd == "sweep") rc = cmdSweep(out, o, rules);
     } catch (const std::exception& e) {   // said, and the session still closed below: never dropped by an exception
         std::cerr << cmd << " stopped: " << e.what() << "\n";
         rc = 1;
     }
+    wipeString(&ftpPassword);
     disconnectCamera();
     return rc;
 }

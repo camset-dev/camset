@@ -133,16 +133,17 @@ _OWNER_NEVER_RES = [(re.compile(rx), why) for rx, why in OWNER_NEVER]
 # its name would also close the group Shooting > Zoom to the group column (group_refused), and with it the way to Zoom
 # Range, Custom Key Z. Speed and Remote Zoom Speed
 _ACTS_WHOLE = r"^(?:[^0-9a-z(]+|[0-9a-z]{1,2} )?(?:cont\. ?play for interval|zoom)[\s.:;,!?…]*$"
-_ACTS_ON_OPEN = [r"\bwps\b", r"pairing", r"access point", r"select on cam", r"root certif", r"create new folder",
-                 r"forced file number reset", r"tether", _CLOUD, _CLOUD_SPLIT, r"streaming", r"smartphone",
-                 r"ftp function", r"ftp transfer", r"\bsend\b", r"cleaning\s?mode", r"pixel\s?mapping", r"wps push",
+_ACTS_ON_OPEN = [r"\bwps\b", r"pairing", r"access point", r"root certif", r"create new folder",
+                 r"forced file number reset", r"tether", _CLOUD, _CLOUD_SPLIT, r"streaming",
+                 r"ftp function", r"ftp transfer", r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$",
+                 r"cleaning\s?mode", r"pixel\s?mapping", r"wps push",
                  r"wps pin", r"ip address", _ACTS_WHOLE]
 _ACTS_ON_OPEN_RE = _Rx(_ACTS_ON_OPEN)
 # Of those, the ones whose opening may change or drop the network the run's link is on: they need "link_loss" too, and
 # the run then restores by hand (loses_link)
-_LINK_RISK_OPEN_RE = _Rx([r"\bwps\b", r"wps push", r"wps pin", r"pairing", r"access point", r"select on cam", r"tether",
-                          _CLOUD, _CLOUD_SPLIT, r"streaming", r"smartphone", r"ftp function", r"ftp transfer",
-                          r"\bsend\b", r"ip address"])
+_LINK_RISK_OPEN_RE = _Rx([r"\bwps\b", r"wps push", r"wps pin", r"pairing", r"access point", r"tether",
+                          _CLOUD, _CLOUD_SPLIT, r"streaming", r"ftp function", r"ftp transfer",
+                          r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$", r"ip address"])
 # The actions whose confirmation wipes the network setup and the access authentication, and the run's link with them;
 # kit/drive.py's NEVER_ENTER and camkit.live.LiveCamera's own check refuse Enter on a lit text or a screen reading one
 # (LINK_WIPING_ENTER), the screen only when the press is the run's armed confirmation of that very action (armed_wiping)
@@ -180,7 +181,7 @@ _REGISTERS_RE = _Rx([r"camera set\. memory", r"reg\. custom shoot set", r"face m
 # copy, a crop, a still from a clip, the image database, a settings file saved): what they write no settings file puts
 # back, and the terminal question says so (kit/drive.py armed_words; a fifth review)
 _WRITES_CARD_RE = _Rx([r"create new folder", r"forced file number reset", r"recover image db", r"\bprotect\b",
-                       r"\brotate\b", r"\bcopy\b", r"\bcrop\b", r"\brating\b", r"photo capture", r"create still image",
+                       r"\brotate\b", r"\bcrop\b", r"\brating\b", r"photo capture", r"create still image",
                        r"clip flag", r"save/load"])
 # Words a step never holds: a button's or a go-ahead's, whose Enter answers the action's question (2026-11-13, a review:
 # "Continue" on Format's own question passed for a step), each judged as a word in every reading (look-alikes folded,

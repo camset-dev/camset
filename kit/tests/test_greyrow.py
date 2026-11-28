@@ -161,7 +161,7 @@ def test_the_right_never_goes_without_help_read_first(monkeypatch, how):
 
 @pytest.mark.parametrize("path, stored, unseen, lit, want, keys", [
     (["Format"], None, (), None, greyrow.PASSED, []),                               # an action
-    (["Select on Cam & Send"], None, (), None, greyrow.PASSED, []),                 # its opening acts
+    (["Cloud Connection"], None, (), None, greyrow.PASSED, []),                     # its opening acts
     (["Wi-Fi Connect"], None, (), None, greyrow.PASSED, []),                        # a network setting
     (["Screen Reader"], None, (), None, greyrow.PASSED, []),                        # decision 3's own route
     (["Framing Stabilizer"], "action: made up", (), None, greyrow.PASSED, []),      # the page model's stored reason

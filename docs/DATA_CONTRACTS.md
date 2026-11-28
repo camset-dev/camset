@@ -165,24 +165,34 @@ here to tell, a ruling of kind "one value short" in the accepted file accepts by
 never accepted, and `--write` refuses until the value is proved from another start, a held `not_offered` mark says the
 camera holds it from the factory and no list chooses it back, or a reason keeps the setting out.
 
-### When the camera greys a row (`inactive_when`, `inactive_if`, `grey_in`)
+### When the camera greys a row (`inactive_when`, `inactive_if`, `inactive_rules`, `option_inactive`, `grey_in`)
 
-- **`inactive_when`:** the camera greys the row while another record holds certain values.
+- **`inactive_when`:** the camera greys the row while another record (or an array slot of it named by `index`) holds certain values.
 - **`inactive_if`:** the same rule, true only in some shooting modes (`family`) or only with a device on the HDMI
   socket (`hdmi_device`). It is a key of its own: an editor that predates it ignores it rather than showing a false
   grey.
+- **`inactive_rules`:** compound OR-of-AND conditions for a greyed row: a non-empty list of clauses, each holding a
+  non-empty `all` list of blocker rules (with optional `index`, none carrying `family` or `hdmi_device` directly) plus
+  optional clause-level `family` and/or `hdmi_device: true`. A clause holds when all of its rules hold in a matching
+  mode and cable state; the row is grey when any clause holds. A rule with one clause and one condition belongs in
+  `inactive_when` or `inactive_if`, not `inactive_rules`.
+- **`option_inactive`:** conditional option-level dimming, used when the row stays open while specific choices in its
+  list grey out under another setting: a list of entries, each with distinct `option_values` plus `all` and optional
+  clause-level `family` and/or `hdmi_device: true`.
 - **`grey_in`:** the shooting modes in which the camera draws the row grey whatever the file holds.
-- **Mode names:** both name modes as `camera.live_mode` does, never menus, since one menu (the a1 II's S&Q) serves two
-  modes. A menu's view dims a row only where the rule holds in every mode the view stands for: the file's own mode when
-  it is one of the menu's, else all of the menu's modes. Otherwise the view says the condition beside the row, and it
-  never dims on a cable it cannot see.
-- **Where they come from:** `grey_in` and `inactive_if` come from `RECORD_FIXES` alone; an older `inactive_when` may
-  have no entry. `"inactive_when": null` takes a rule found wrong out, and a `grey_in` or `inactive_if` the tables stop
-  giving leaves the definition.
+- **Mode names:** all of these name modes as `camera.live_mode` does, never menus, since one menu (the a1 II's S&Q) serves
+  several modes. A menu's view dims a row only where the rule holds in every mode the view stands for: the file's own
+  mode when it is one of the menu's, else all of the menu's modes. Otherwise the view says the condition beside the row,
+  and it never dims on a cable it cannot see.
+- **Where they come from:** `grey_in`, `inactive_if`, `inactive_rules`, and `option_inactive` come from `RECORD_FIXES`
+  alone; an older `inactive_when` may have no entry. `"inactive_when": null` takes a rule found wrong out, and any of
+  those fields that the tables stop giving leaves the definition.
 - **What the writer refuses:**
   - any rule on the live-mode record;
-  - a mode the row's menus do not serve;
-  - on the mapper's computer, an entry whose `looks` in the hand evidence miss a side.
+  - a mode the row's menus do not serve (or `family` naming every mode);
+  - an out-of-range `index`, an invalid `option_inactive` entry, or a single-clause/single-condition `inactive_rules`;
+  - on the mapper's computer, an entry whose `looks` in the hand evidence miss a side (including per-clause or per-option
+    looks using `blockers`, `option`, and `"blockers"` in `kit_set`).
 
   `kit/camkit/grey_rules.py` says each check.
 
@@ -398,7 +408,7 @@ A `FRAME_PROOFS` entry's evidence:
 
 {{ schema_fields("hand-evidence", "properties/tables/properties/FRAME_PROOFS/additionalProperties") }}
 
-A look behind a `RECORD_FIXES` entry's `grey_in` or `inactive_if`:
+A look behind a `RECORD_FIXES` entry's `grey_in`, `inactive_if`, `inactive_rules` or `option_inactive`:
 
 {{ schema_fields("hand-evidence", "properties/tables/properties/RECORD_FIXES/additionalProperties/properties/looks/items") }}
 

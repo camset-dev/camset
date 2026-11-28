@@ -14,7 +14,7 @@ def _pkg():
 # Rows whose label IS one of these (after icon noise is stripped): actions and editors.
 _ACTIONS = [
     r"format", r"deleter", r"recover image db", r"protect", r"rating", r"delete", r"delete all",
-    r"delete item", r"delete page", r"delete slot ?1/2", r"crop", r"rotate", r"copy", r"photo capture",
+    r"delete item", r"delete page", r"delete slot ?1/2", r"crop", r"rotate", r"photo capture",
     r"create still image", r"create new folder", r"setting reset", r"camera settings reset",
     r"initialize", r"factory reset", r"reset network set\.?", r"series counter reset",
     r"reset transfer status", r"ssid/pw reset", r"save/load settings", r"camera set\. memory",
@@ -69,8 +69,7 @@ _IDENTITY = [
     # FTP: the server and its login stay by hand, FTP Function starts a connection to that server
     # (asked separately), and the Display rows are reports, not settings
     r"ftp function", r"server setting", r"save/load ftp", r"display ftp",
-    r"remote shoot function", r"cnct\. while", r"wake on lan", r"smartphone", r"copyright", r"iptc",
-    r"select on cam",   # Select on Cam & Send: sends images to a phone
+    r"remote shoot function", r"cnct\. while", r"wake on lan", r"copyright", r"iptc",
     # the screen that shows the body's serial number, which every saved frame, the OCR output and a hosted reader's
     # request would then hold: Display Serial Number on the a1 II (2026-11-13, a review); Write Serial Number, whether
     # pictures carry the number, is walked
@@ -103,7 +102,7 @@ _IDENTITY_FIXED = [p for p in _IDENTITY if p not in _IDENTITY_LIFTABLE]
 # Why network_refused refuses the identity rows _IDENTITY_LIFTABLE left out on 2026-11-13 (a review), in the words a
 # run stops with: matched in every reading of the row a decision names
 _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
-    (r"smartphone|" + _CLOUD + "|" + _CLOUD_SPLIT + r"|streaming|tether|ftp ?function",
+    (_CLOUD + "|" + _CLOUD_SPLIT + r"|streaming|tether|ftp ?function",
      "its opening may itself start or end a connection or act, and nobody has yet seen on the camera what Right does "
      "there"),
     (r"server ?setting", "the FTP server's login sits behind it (credentials, docs/decisions/0009)"),
@@ -123,7 +122,7 @@ _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
 _NEVER_CHOOSE = [
     r"wired lan connect", r"remote shoot", r"connection method", r"pairing", r"paired", r"ip address", r"subnet",
     # a word's start, never its end: "USBConnection Mode" run together is USB (2026-11-14, a review)
-    r"gateway", r"(?<![a-z])dns", r"smartphone", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"streaming", r"tether",
+    r"gateway", r"(?<![a-z])dns", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"streaming", r"tether",
     r"(?<![a-z])usb", r"language",
     r"^area/", r"date/time", r"device name", r"ftp", r"server",
     _WIFI + r"connect", r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
@@ -160,11 +159,10 @@ _ADDRESS_SCREENS = [
 ]
 _ANYWHERE = _IDENTITY + [
     r"auto power off temp",
-    r"ntsc",
     # sound and light (a run woke people on 2026-10-25), and the screen reader
     r"screen reader", r"accessib", r"long press", r"illuminator", r"tally", r"\blamp\b", r"beep",
     r"sound", r"speaker", r"headphone", r"volume", r"play vol", r"\bvol\.", r"voice memo", r"audio signal",
-    r"video light",
+    r"video light", r"cooling fan",
     # the flash on the shoe (attached 2026-10-28): anything that fires it or lights it
     r"test flash", r"\btest\b", r"modell?ing", r"\bfire\b", r"\bled\b",
 ]
@@ -177,7 +175,7 @@ _CREDENTIALS = [r"access authen", _WIFI + r"d[il1|]rect", r"password", r"\bpw\b"
 # Pwr OFF) and SteadyShot. By hand only, unless a dated owner decision names the row (the a1 II's owner allowed
 # Shutter When Pwr OFF and SteadyShot from the menu on 2026-10-29). Added 2026-11-05. "Pre-AF" with its hyphen whatever
 # follows it, "Pre-AFOn" with the lit bar's value glued on (2026-11-14, a review)
-_MOTION = [r"pre-\s?af", r"pre\s?af\b", r"eye-?\s?start", r"shutter when pwr", r"steady\s?shot"]
+_MOTION = [r"pre-\s?af", r"pre\s?af\b", r"eye-?\s?start", r"shutter when pwr", r"steady\s?shot", r"\bnd\s?filter"]
 
 
 def _glued(patterns) -> list:
@@ -286,7 +284,7 @@ _ADDRESS_RE = _Rx(_ADDRESS_SCREENS)
 _NETWORK_RE = _Rx(_NETWORK_SETTINGS + _ADDRESS_SCREENS)
 _IDENTITY_LIFTABLE_RE = _Rx(_IDENTITY_LIFTABLE)
 _IDENTITY_FIXED_RE = _Rx(_IDENTITY_FIXED)
-_OTHER_BY_HAND_RE = _Rx(_ANYWHERE[len(_IDENTITY):])    # sound, light, flash, Auto Power OFF Temp., NTSC/PAL
+_OTHER_BY_HAND_RE = _Rx(_ANYWHERE[len(_IDENTITY):])    # sound, light, flash, Auto Power OFF Temp.
 _NEVER_CHOOSE_RE = _Rx(_NEVER_CHOOSE)
 MOTION = "sound, light or motion"          # the reason's prefix a dated owner decision can lift for one row
 NETWORK = "network setting or address screen"   # the reason's prefix only a dated decision naming the row lifts
@@ -654,7 +652,7 @@ _NEVER_LIFTED_RE = _Rx([_CARDS, r"initiali[sz]e", r"reset ?network", *_CREDENTIA
 def identity_row(label: str) -> str | None:
     """Why no allowance may let a run set this row, or None: the camera's identity, a connection or the region (USB,
     language, area and date, network identity: decision 8), every reading judged, as in never_open. A by-hand
-    row of sound or light (a volume), Auto Power OFF Temp. or NTSC/PAL is not one: the owner's word for the row may
+    row of sound or light (a volume) or Auto Power OFF Temp. is not one: the owner's word for the row may
     open it. Nor is a Wi-Fi or Bluetooth
     setting or an address screen (network_words): no --allow opens one either (allow_refused), but a dated decision
     naming the row may (network_lifted)."""

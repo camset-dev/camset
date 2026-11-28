@@ -293,12 +293,13 @@ struct Download {
     bool refused = false;
 };
 
-// The camera's settings file saved as DIR/NAME.DAT (DownloadSettingFile; the camera must not be in a menu and needs a
-// card). The SDK saves under the name given with ".DAT" (and "(1)" added on a clash, Sony's API reference) and names
-// the file it wrote in OnCompleteDownload (`wait`'s "download", which takes only this download's temporary name);
-// when that names no file, the newest under this download's temporary name is taken.
-inline Download downloadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& dir, const std::string& name,
-                                 const DownloadRules& rules) {
+// Shared download helper for Setup (CAMSET) and FTPTransferSetting (FTPSET); `password` is nullptr for Setup.
+inline Download downloadSettingFile(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& dir,
+                                    const std::string& name, const DownloadRules& rules,
+                                    SCRSDK::CrDownloadSettingFileType fileType,
+                                    SCRSDK::CrDevicePropertyCode enableProp, uint64_t enableValue,
+                                    const char* waitKind, const char* refusedMsg, const char* missingMsg,
+                                    const char* password = nullptr) {
     Download r;
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -314,30 +315,29 @@ inline Download downloadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
     SCRSDK::CrDeviceProperty st;
     bool allowed = false;
     for (int k = 0; k < 50 && !allowed; ++k) {
-        allowed = fetch(dev, SCRSDK::CrDeviceProperty_CameraSetting_SaveOperationEnableStatus, &st) &&
-                  st.GetCurrentValue() == SCRSDK::CrCameraSettingSaveOperation_Enable;
+        allowed = fetch(dev, enableProp, &st) && st.GetCurrentValue() == enableValue;
         if (!allowed) std::this_thread::sleep_for(100ms);
     }
     if (!allowed && rules.needEnable) {
         r.refused = true;
-        r.error = "camera does not allow a settings download now";
+        r.error = refusedMsg;
         return r;
     }
     for (const fs::path& old : startingWith(dir, rules.tmpName)) fs::remove(old, ec);
     static std::atomic<unsigned> downloads{0};
     const std::string tmpName = std::string(rules.tmpName) + "_" + std::to_string(++downloads) + "_";   // "_3_": not a prefix of "_31_"
     CrString crDir = crPath(dir), crName = toCr(tmpName);
-    wait.arm("download", 0, tmpName);
-    if (const SCRSDK::CrError err = SCRSDK::DownloadSettingFile(dev, SCRSDK::CrDownloadSettingFileType_Setup, crDir.data(), crName.data())) {
+    wait.arm(waitKind, 0, tmpName);
+    if (const SCRSDK::CrError err = SCRSDK::DownloadSettingFile(dev, fileType, crDir.data(), crName.data(), password)) {
         wait.arm("");
         r.refused = true;
-        r.error = "download: " + CrErrorString(err);
+        r.error = std::string(waitKind) + ": " + CrErrorString(err);
         return r;
     }
     std::string got;
     if (!wait.until(60s, &got)) {
         r.refused = true;
-        r.error = "download: " + got;
+        r.error = std::string(waitKind) + ": " + got;
         return r;
     }
     fs::path src = got.empty() ? fs::path() : fs::u8path(got);
@@ -354,7 +354,7 @@ inline Download downloadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
         }
     }
     if (src.empty()) {
-        r.error = "the camera's settings file is not in " + dir.u8string();
+        r.error = std::string(missingMsg) + dir.u8string();
         return r;
     }
     if (!rules.overwrite && fs::exists(dst, ec)) {
@@ -370,28 +370,64 @@ inline Download downloadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
     return r;
 }
 
-// A settings file sent to the camera (UploadSettingFile), which reads it and restarts. `called`: the SDK took the
-// call (else `detail` says why not); then how the camera's answer ended within 120 s, and its text.
+// The camera's settings file saved as DIR/NAME.DAT (DownloadSettingFile; the camera must not be in a menu and needs a
+// card). The SDK saves under the name given with ".DAT" (and "(1)" added on a clash, Sony's API reference) and names
+// the file it wrote in OnCompleteDownload (`wait`'s "download", which takes only this download's temporary name);
+// when that names no file, the newest under this download's temporary name is taken.
+inline Download downloadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& dir, const std::string& name,
+                                 const DownloadRules& rules) {
+    return downloadSettingFile(dev, wait, dir, name, rules, SCRSDK::CrDownloadSettingFileType_Setup,
+                               SCRSDK::CrDeviceProperty_CameraSetting_SaveOperationEnableStatus,
+                               SCRSDK::CrCameraSettingSaveOperation_Enable, "download",
+                               "camera does not allow a settings download now",
+                               "the camera's settings file is not in ");
+}
+
+// The camera's FTP transfer settings saved as DIR/NAME.DAT using `password` (never stored or logged).
+inline Download downloadFtpSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& dir,
+                                    const std::string& name, const DownloadRules& rules, const std::string& password) {
+    return downloadSettingFile(dev, wait, dir, name, rules, SCRSDK::CrDownloadSettingFileType_FTPTransferSetting,
+                               SCRSDK::CrDeviceProperty_FTPTransferSetting_SaveOperationEnableStatus,
+                               SCRSDK::CrFTPTransferSettingSaveOperation_Enable, "downloadftp",
+                               "camera does not allow an FTP settings download now",
+                               "the camera's FTP settings file is not in ", password.c_str());
+}
+
+// A settings file sent to the camera (UploadSettingFile). `called`: the SDK took the call (else `detail` says why not);
+// then how the camera's answer ended within 120 s, and its text.
 struct Upload {
     bool called = false;
     CallbackWait::Ended ended = CallbackWait::Ended::failed;
     std::string detail;
 };
 
-inline Upload uploadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& file) {
+inline Upload uploadSettingFile(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& file,
+                                SCRSDK::CrUploadSettingFileType fileType, const char* waitKind,
+                                const char* password = nullptr) {
     Upload r;
     std::error_code ec;
     const fs::path abs = fs::absolute(file, ec);
     CrString crFile = crPath(ec ? file : abs);
-    wait.arm("upload");
-    if (const SCRSDK::CrError err = SCRSDK::UploadSettingFile(dev, SCRSDK::CrUploadSettingFileType_Setup, crFile.data())) {
+    wait.arm(waitKind);
+    if (const SCRSDK::CrError err = SCRSDK::UploadSettingFile(dev, fileType, crFile.data(), password)) {
         wait.arm("");
-        r.detail = "upload: " + CrErrorString(err);
+        r.detail = std::string(waitKind) + ": " + CrErrorString(err);
         return r;
     }
     r.called = true;
     r.ended = wait.wait(120s, &r.detail);
     return r;
+}
+
+inline Upload uploadSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& file) {
+    return uploadSettingFile(dev, wait, file, SCRSDK::CrUploadSettingFileType_Setup, "upload");
+}
+
+// FTP transfer settings sent to the camera (UploadSettingFile with password, never stored or logged).
+inline Upload uploadFtpSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& file,
+                                const std::string& password) {
+    return uploadSettingFile(dev, wait, file, SCRSDK::CrUploadSettingFileType_FTPTransferSetting, "uploadftp",
+                             password.c_str());
 }
 
 // ---------- the connection ----------

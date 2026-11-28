@@ -1274,9 +1274,10 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # + 26 the Movie raw stop value fields (2 of the sets' own and 24 of the live copy), 2026-11-26
     # + 6 AF Area Registration Custom 1-3 3:2 copy size fields (set:0x14a4-0x14ae), 2026-11-26
     # - 1 Play Set of Multi. Media (0x1672) promoted from Unknown flag (not a setting), 2026-11-26
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1
+    # + 7 unknown / SDK-flag records on no camera row (0x0392, 0x04e2, 0x00cb, 0x13d2, 0x13d3, 0x1126, 0x023c), 2026-11-27
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
     assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)
     assert all(s.get("scalar") is True for s in DOC["settings"]

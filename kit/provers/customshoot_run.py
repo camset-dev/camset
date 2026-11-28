@@ -56,7 +56,7 @@ from proving.base import wait_lock  # noqa: E402
 from proving.screens import later, settled  # noqa: E402
 from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, EXIT_UNRESTORED, add_allow_argument, add_scan_argument,  # noqa: E402
                     allowed_or_exit, changes_of, close_for_restore, close_screen, load_scan, menu_from_shooting,
-                    proofs_file, prover_session, restoring, scan_position)
+                    proofs_file, prover_session, restoring, scan_position, write_json)
 
 ROW = "Reg. Custom Shoot Set"
 ITEMS = ["Shoot Mode", "Aperture", "Shutter Speed", "Drive Mode", "Cnt Shoot Speed Boost", "Exposure Comp.", "ISO",
@@ -247,6 +247,56 @@ def working_copy_keys(run) -> frozenset:
     return frozenset({key}) if key else frozenset()
 
 
+def _rec_val(cs, section: int, rec_id: int):
+    rec = cs.get(section, rec_id)
+    if rec is None:
+        return None
+    raw = getattr(rec, "value", rec)
+    val = raw() if callable(raw) else raw
+    if isinstance(val, (bytes, bytearray)):
+        return list(val)
+    return val
+
+
+def _keyable(val):
+    if isinstance(val, list):
+        return tuple(_keyable(x) for x in val)
+    if isinstance(val, bytearray):
+        return bytes(val)
+    return val
+
+
+def find_working_copy(cs_by_hold: dict, start_cs) -> list[dict]:
+    """Identify candidate registration working-copy records that track which hold screen was opened last."""
+    ordered = sorted(cs_by_hold)
+    if not ordered:
+        return []
+    changed = set()
+    for h in ordered:
+        for c in camset.diff(start_cs, cs_by_hold[h]):
+            changed.add(c.key)
+    for h in ordered[1:]:
+        for c in camset.diff(cs_by_hold[ordered[0]], cs_by_hold[h]):
+            changed.add(c.key)
+    candidates = []
+    for k in sorted(changed):
+        sec, hex_id = k.split(":", 1)
+        rec_id = int(hex_id, 16)
+        section = 0 if sec == "global" else int(sec[3:])
+        s_val = _rec_val(start_cs, section, rec_id)
+        h_vals = {h: _rec_val(cs_by_hold[h], section, rec_id) for h in ordered}
+        distinct = len({_keyable(v) for v in h_vals.values()})
+        if distinct >= 2 or (len(ordered) == 1 and _keyable(h_vals[ordered[0]]) != _keyable(s_val)):
+            candidates.append({
+                "key": k,
+                "start": s_val,
+                "holds": h_vals,
+                "distinct_across_holds": distinct,
+            })
+    candidates.sort(key=lambda d: (-d["distinct_across_holds"], d["key"]))
+    return candidates
+
+
 @contextlib.contextmanager
 def noted(stopped: list):
     """Inside a prover session: what ended its body (a stop, a refusal, a failure) kept in `stopped` for the run's end
@@ -422,20 +472,52 @@ def run_end(run, restored: bool, last: list, stopped: list, opened, done: bool, 
     return code
 
 
+def discover_working_copy(run, hdmi, cycle, model, allow) -> int:
+    """Open and cancel Recall Custom holds 1-3 in order to discover candidate non-file working-copy records."""
+    keys = working_copy_keys(run)
+    cs_by_hold = {}
+    with prover_session(run, hdmi, may_open=set(allow), exit_unrestored=False, readers=False,
+                        expected=keys, end_why="the settings download after opening each hold") as s:
+        start_cs = camset.read(s.start)
+        for h in (1, 2, 3):
+            cancel_hold(s.cam, s.link, cycle, model, h)
+            to_shooting(s.link, hdmi, f"the download after hold {h}")
+            dl = s.link.download(f"hold{h}-open")
+            done = time.monotonic()
+            cs_by_hold[h] = camset.read(dl)
+            wait_lock(done, hdmi, clock=time)
+        candidates = find_working_copy(cs_by_hold, start_cs)
+    out_file = run.dir / "working_copy_candidates.json"
+    write_json(out_file, {"start": s.start.name, "candidates": candidates}, indent=1)
+    if candidates:
+        summary = ", ".join(f"{c['key']} ({c['distinct_across_holds']} distinct)" for c in candidates)
+        print(f"working copy candidates across holds 1-3: {summary} (saved in {out_file.name})", flush=True)
+    else:
+        print(f"no working copy candidates varied across holds 1-3 (saved in {out_file.name})", flush=True)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hold", type=int, required=True, choices=(1, 2, 3))
+    ap.add_argument("--hold", type=int, required=False, default=None, choices=(1, 2, 3))
+    ap.add_argument("--discover-working-copy", action="store_true",
+                    help="open and cancel holds 1-3 in order, download after each, and report candidate working-copy records")
     add_scan_argument(ap)
     ap.add_argument("--context", default=None, help="the state these proofs are made in")
     ap.add_argument("--first", type=int, default=0, help="start at this item (the items before it proved already)")
     ap.add_argument("--count", type=int, default=99, help="prove this many items, then put the last back")
     add_allow_argument(ap)
     a = ap.parse_args()
+    if not a.discover_working_copy and a.hold is None:
+        ap.error("--hold is required unless --discover-working-copy is given")
     allowance = allowed(a.allow, "customshoot_run")
-    h, n = a.hold, len(ITEMS)
-    path = [ROW, f"Recall Custom hold {h}"]
     cycle, model = load_scan(a.scan)
     run = Run("kit2_pass2")
+    if a.discover_working_copy:
+        hdmi = eyes_from_config(run)
+        return sys.exit(discover_working_copy(run, hdmi, cycle, model, a.allow))
+    h, n = a.hold, len(ITEMS)
+    path = [ROW, f"Recall Custom hold {h}"]
     check_readers()     # no reader listed: stop before the link opens, nothing pressed
     hdmi = eyes_from_config(run)
     stopped = []                    # what ended the session's body, if anything (noted): run_end's words and exit

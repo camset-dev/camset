@@ -569,6 +569,39 @@ const btn = zr.querySelector(".under button");
 """)
     assert got == [{"target": 0, "menu": "S&Q", "key": "k:zr"}]
 
+    extra_and_opt = run(tmp_path, MENUS + """
+act = pageAct;
+state.menu = "Still";
+view.menu = "Still";
+view.target = 0;
+replies.activate = () => ({ row: row("k:ex", "Display LUT"), rows: [], rev: "r2", message: "done" });
+const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+const og = drawRow(row("k:og", "Gamma Disp", {
+  editable: true,
+  kind: "choice",
+  value: 1,
+  options: [[1, "Auto", true, null], [2, "Manual", true, null]],
+  option_grey: {"2": {text: "Greyed out on the camera while Log = On.", dim: true}},
+}));
+const opt2 = Array.from(og.querySelectorAll("option")).find((o) => o.value === "2");
+const ex = drawRow(row("k:ex", "Display LUT", {
+  inactive: { text: "Clause 0", unlock: "Activate A", menu: "Movie" },
+  inactive_extra: [{ text: "Clause 1", unlock: "Activate B", menu: "Movie", clause: 1 }],
+}));
+const btns = ex.querySelectorAll(".under button");
+(async () => {
+  btns[1].click(); await settle();
+  console.log(JSON.stringify({
+    optText: opt2.textContent,
+    optTitle: opt2.getAttribute("title"),
+    sent: sentTo("activate"),
+  }));
+})();
+""")
+    assert extra_and_opt["optText"] == "Manual (greyed)"
+    assert extra_and_opt["optTitle"] == "Greyed out on the camera while Log = On."
+    assert extra_and_opt["sent"] == [{"target": 0, "menu": "Movie", "key": "k:ex", "clause": 1}]
+
 
 @needs_node
 def test_a_tab_without_an_entry_goes_where_the_editor_routes_it(tmp_path):
@@ -1946,7 +1979,7 @@ const plain = api;
     assert got["help"]
     assert got["moves"] == [["ArrowRight", "b:0", "-1 0 -1"], ["ArrowRight", "a:3", "-1 -1 0"], ["ArrowRight", "a:3", "-1 -1 0"],
                             ["Home", "a:0", "0 -1 -1"], ["ArrowLeft", "a:0", "0 -1 -1"], ["End", "a:3", "-1 -1 0"]]
-    assert got["menu"] == {"items": ["Make baseline", "Remove column", "Copy all shown rows to A · Live", "Copy all shown rows to A · Memory 1"],
+    assert got["menu"] == {"items": ["Make baseline", "Move left", "Move right", "Remove column", "Copy all shown rows to A · Live", "Copy all shown rows to A · Memory 1"],
                            "inMenu": True, "expanded": "true"}
     assert got["held"] == {"open": True, "asked": 0}, "Enter held down on the header must not choose the menu's first item"
     # Make baseline: B's live settings first, the keyboard on its header, drawn anew
@@ -3182,9 +3215,10 @@ console.log(JSON.stringify({
 
 @needs_node
 def test_compare_copy_all_menu_and_live_modes_session(tmp_path):
-    """Compare uses a compact `Copy all ▾` toolbar menu (covering active columns and Dial Memories) with clickable
-    `▾` column headers, Memories uses plain `Entire memory (all settings):`, and Compare provides a dynamic
-    Beyond Compare–style `Side by Side` / `Shooting Modes (...)` session switcher with a `Set:` selector."""
+    """Unified Compare uses `.cmp-presets` (`Live vs Dial`, `Modes (...)`, `All memories`), a `Mode:` picker supporting
+    3-tuple mode+section columns (`["a", section, mode]`), `◀`/`▶` + header-menu column reordering, Beyond Compare
+    `← Copy Left` / `Copy Right →` toolbar buttons, per-group `Copy group ▾`, and compact `Copy all ▾` menus; Memories
+    uses plain `Entire memory (all settings):`."""
     got = run(tmp_path, MENUS + """
 act = pageAct;
 const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
@@ -3193,14 +3227,17 @@ state.menus = [{ name: "Still" }, { name: "Movie" }, { name: "S&Q" }];
 state.menu = "Still";
 state.tabs = ["Shooting"];
 state.targets = [[0, "Live", true], [1, "Memory 1", true]];
+state.all_column_sets = [0, 1, 4];
 view.mode = "compare";
 view.page = "compare";
 cmp.cols = [["a", 0], ["a", 1]];
 
 const filesPayload = {
-  cols: [{ src: "a", section: 0, name: "Live", editable: true }, { src: "a", section: 1, name: "Memory 1", editable: true }],
+  cols: [{ src: "a", section: 0, mode: null, name: "Live", editable: true }, { src: "a", section: 1, mode: null, name: "Memory 1", editable: true }],
   files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
   sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
+  all_sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"], [4, "S4", "Memory S4"]],
+  modes: ["Still", "Movie", "S&Q"],
   dial: [[1, "Memory 1"]],
   editable: true, editable_a: true, editable_b: false,
   whole_sets: [{ section: 1, recall: "Recall Memory 1", recall_tip: "", register: "Register Memory 1", register_tip: "" }],
@@ -3210,139 +3247,184 @@ const filesPayload = {
   total: 10, shown: 2, diffs: 2, counts: [0, 2],
   rows: [
     { tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting", differs: true, mark: "differs",
-      arrows: [[true, true]], cells: [{ text: "AUTO", stored: true, differs: false, editable: true }, { text: "400", stored: true, differs: true, editable: true }] },
+      arrows: [[true, true]], cells: [{ text: "AUTO", stored: true, present: true, differs: false, editable: true }, { text: "400", stored: true, present: true, differs: true, editable: true }] },
     { tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:wb", name: "White Balance", where: "Shooting", differs: true, mark: "differs",
-      arrows: [[true, true]], cells: [{ text: "AWB", stored: true, differs: false, editable: true }, { text: "Daylight", stored: true, differs: true, editable: true }] },
+      arrows: [[true, true]], cells: [{ text: "AWB", stored: true, present: true, differs: false, editable: true }, { text: "Daylight", stored: true, present: true, differs: true, editable: true }] },
   ],
 };
 
-const livePayload = {
-  session: "live_modes",
-  src: "a",
-  slot: null,
-  set_options: [[null, "Live"], [0, "Memory 1"], [1, "Memory 2"]],
-  editable: true,
-  files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
-  all_modes: ["Still", "Movie", "S&Q"],
-  cols: [
-    { mode: "Still", name: "Still", section: 0, editable: true, count: 0 },
-    { mode: "Movie", name: "Movie", section: 0, editable: true, count: 1 },
-    { mode: "S&Q", name: "S&Q", section: 0, editable: true, count: 1 },
-  ],
-  entries: [
-    { key: "all", name: "All settings", count: 2, differ: 1 },
-    { key: "tab:Shooting", name: "Shooting", color: "#58a6ff", count: 2, differ: 1 },
-  ],
-  entry: "all",
-  total: 2, shown: 2, diffs: 1, mode_only_count: 1, counts: [0, 1, 1],
-  rows: [
-    {
-      tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting", section: 0,
-      differs: true, mode_only: false, mark: "differs", arrows: [[true, true], [false, false]], first_mode: "Still",
-      cells: [
-        { present: true, section: 0, key: "k:iso", text: "100", differs: false, edited: false, editable: true, shared_with: [] },
-        { present: true, section: 0, key: "k:iso_m", text: "800", differs: true, edited: false, editable: true, shared_with: ["S&Q"] },
-        { present: true, section: 0, key: "k:iso_m", text: "800", differs: true, edited: false, editable: true, shared_with: ["Movie"] },
-      ],
-    },
-    {
-      tab: "Shooting", group: "Drive", color: "#58a6ff", key: "k:sq_fps", name: "Frame Rate", where: "Shooting", section: 0,
-      differs: false, mode_only: true, mark: "same", arrows: [[false, false], [false, false]], first_mode: "S&Q",
-      cells: [
-        { present: false, section: 0, key: "k:sq_fps", text: "—", differs: false, edited: false, editable: false, shared_with: [] },
-        { present: false, section: 0, key: "k:sq_fps", text: "—", differs: false, edited: false, editable: false, shared_with: [] },
-        { present: true, section: 0, key: "k:sq_fps", text: "120p", differs: false, edited: false, editable: true, shared_with: [] },
-      ],
-    },
-  ],
+const mkModesPayload = (colsReq) => {
+  const cols = colsReq.map(([src, sec, mode]) => ({
+    src, section: sec, mode: mode || null,
+    name: mode ? `${mode} · ${sec === 0 ? "Live" : sec === 1 ? "M1" : "S4"}` : (sec === 0 ? "Live" : "M1"),
+    editable: true,
+  }));
+  const counts = cols.map((_, ci) => (ci === 0 ? 0 : 1));
+  return {
+    cols,
+    files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
+    sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
+    all_sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"], [4, "S4", "Memory S4"]],
+    modes: ["Still", "Movie", "S&Q"],
+    dial: [[1, "Memory 1"]],
+    editable: true, editable_a: true, editable_b: false,
+    whole_sets: [{ section: 1, recall: "Recall Memory 1", recall_tip: "", register: "Register Memory 1", register_tip: "" }],
+    entries: [
+      { key: "all", name: "All settings", count: 2, differ: 1 },
+      { key: "tab:Shooting", name: "Shooting", color: "#58a6ff", count: 2, differ: 1 },
+    ],
+    entry: "all",
+    total: 2, shown: 2, diffs: 1, counts,
+    rows: [
+      {
+        tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting",
+        differs: true, mark: "differs",
+        arrows: cols.slice(1).map((_, ci) => ci === 0 ? [true, true] : [false, false]),
+        cells: cols.map((c, ci) => ({
+          present: true, stored: true, section: c.section, key: c.mode === "Still" ? "k:iso" : "k:iso_m",
+          text: ci === 0 ? "100" : "800", differs: ci > 0, edited: false, editable: true,
+          shared_with: c.mode === "Movie" ? ["S&Q · Live"] : [],
+        })),
+      },
+      {
+        tab: "Shooting", group: "Drive", color: "#58a6ff", key: "k:sq_fps", name: "Frame Rate", where: "Shooting",
+        differs: false, mark: "same",
+        arrows: cols.slice(1).map(() => [false, false]),
+        cells: cols.map((c) => ({
+          present: c.mode === "S&Q", stored: c.mode === "S&Q", section: c.section, key: "k:sq_fps",
+          text: c.mode === "S&Q" ? "120p" : "—", differs: false, edited: false, editable: c.mode === "S&Q",
+        })),
+      },
+    ],
+  };
 };
 
-const liveM1Payload = {
-  ...livePayload,
-  slot: 0,
-  cols: [
-    { mode: "Still", name: "Still · M1", section: 1, editable: true, count: 0 },
-    { mode: "Movie", name: "Movie · M1", section: 12, editable: true, count: 1 },
-    { mode: "S&Q", name: "S&Q · M1", section: 13, editable: true, count: 1 },
-  ],
-  rows: livePayload.rows.map((r) => ({
-    ...r,
-    section: r.cells[0].present ? 1 : 13,
-    cells: r.cells.map((c, ci) => ({ ...c, section: [1, 12, 13][ci] })),
-  })),
-};
-
-replies.compare = () => filesPayload;
-replies.compare_live_modes = () => {
+replies.compare = () => {
   const req = bodies[bodies.length - 1] && bodies[bodies.length - 1][1];
-  return req && req.slot === 0 ? liveM1Payload : livePayload;
+  if (req && Array.isArray(req.cols) && req.cols.some((c) => c.length > 2 && c[2])) {
+    return mkModesPayload(req.cols);
+  }
+  return filesPayload;
 };
-replies.copy_live_mode = () => ({ ok: true, n: 1, left: 0, message: "" });
+replies.copy = () => ({ ok: true, n: 1, left: 0, message: "" });
 replies.copy_rows = () => ({ ok: true, n: 2, left: 0, message: "" });
+replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
 
 (async () => {
   await drawContent(contentKey());
-  const sessionTabs = $("content").querySelectorAll(".cmp-session-bar button").map((b) => b.textContent);
+  const presetTabs = $("content").querySelectorAll(".cmp-presets button").map((b) => b.textContent);
+  const hasOldSessionBar = !!$("content").querySelector(".cmp-session-bar");
   const inlineWholeSets = $("content").textContent.includes("Whole sets:");
   const headChevCount = $("content").querySelectorAll(".cmp-head-chev").length;
   $("content").querySelector('[data-ctl="cmp-copy-all"]').click();
   const copyMenuItems = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.replace(/\ufe0e/g, ""));
   cmpHideMenu();
 
-  // Switch to Shooting Modes session
-  $("content").querySelectorAll(".cmp-session-bar button").find((b) => b.textContent.startsWith("Shooting Modes")).click();
+  // Select cursor row 0 -> test Beyond Compare Copy Right toolbar button and Copy group menu
+  $("content").querySelector('tr[data-i="0"] td[data-c="1"]').click();
+  $("content").querySelector('[data-ctl="cmp-copy-right"]').click();
+  await settle();
+  $("content").querySelector(".cmp-group-copy").click();
+  const groupCopyItems = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.replace(/\ufe0e/g, ""));
+  document.querySelector(".cmp-menu button").click();
+  await settle();
+
+  // Click Modes preset -> 3-tuple mode columns and hides sidebar menu selector
+  $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent.startsWith("Modes")).click();
   await settle();
   const sideHasMenuSel = !!$("side").querySelector(".menus");
-  const liveSetLabels = $("content").querySelectorAll('[data-ctl="live-set-bar"] button').map((b) => b.textContent);
   const modeCols = $("content").querySelectorAll("button.cmp-head").map((b) => b.textContent);
   const arrowsCount = $("content").querySelectorAll("button.cmp-arrow").length;
 
-  // Switch Set: to Memory 1
-  $("content").querySelector('[data-live-slot="0"]').click();
+  // Switch Mode pill in column picker to Still and toggle S4 memory column, then reorder columns
+  $("content").querySelectorAll('[data-ctl="cmp-mode-pick"] button').find((b) => b.textContent === "Still").click();
+  $("content").querySelector('button[data-col="a:4:Still"]').click();
   await settle();
-  const m1Cols = $("content").querySelectorAll("button.cmp-head").map((b) => b.textContent);
-  $("content").querySelector("button.cmp-arrow").click();
+  const colsWithS4 = cmp.cols.slice();
+  $("content").querySelector('th[data-c="1"] button.cmp-move').click();
   await settle();
+  const reorderedCols = cmp.cols.slice();
 
-  // Check Memories plain wording
-  const memUi = el("div", {}, ...drawMemories({
-    title: "Memories 1, 2, 3", intro: "", dial: [[1, "Memory 1"]], others: [], cols: [[1, "Memory 1"]],
-    editable: true, mode: "bank", bank: "dial", banks: [{ id: "dial", label: "Dial", active: true }],
+  // Check Memories Revamp A: Live (Reference) + selectable slot cards + per-card actions + Compare ↗ + focused 2-col table
+  let compareOpened = false;
+  const origSetMode = cmpSetMode;
+  cmpSetMode = (m) => { if (m === "compare") compareOpened = true; return origSetMode(m); };
+  const mkItem = (cap, txt, differs) => ({ caption: cap, text: txt, differs, edited: false });
+  const memPayload = {
+    title: "Memories 1, 2, 3", intro: "", dial: [[1, "Memory 1"], [2, "Memory 2"]], others: [],
+    cols: [[1, "Memory 1"], [2, "Memory 2"]], selected: 1, editable: true, only_diff: false,
+    mode: "bank", bank: "dial",
+    banks: [{ id: "dial", mode: "Stills", label: "Stills (M1–M2)", active: true, sections: [1, 2] }],
+    live_summary: { section: 0, name: "Live", short: "Live", diff_count: 0, edited_count: 0, items: [mkItem("ISO", "100", false)] },
+    summary: [
+      { section: 1, name: "Memory 1", short: "M1", diff_count: 2, edited_count: 0, items: [mkItem("ISO", "AUTO", true)] },
+      { section: 2, name: "Memory 2", short: "M2", diff_count: 1, edited_count: 0, items: [mkItem("ISO", "400", true)] },
+    ],
     buttons: [{ section: 1, recall: "Recall Memory 1", recall_tip: "", register: "Register Memory 1", register_tip: "" }],
-    groups: [],
-  }));
-  const memText = memUi.textContent;
+    groups: [{
+      tab: "Exposure", group: "ISO", color: "#58a6ff",
+      rows: [{
+        key: "global:0x0df2", name: "ISO", in_sets: true,
+        live: { section: 0, text: "100", value: 1, stored: true, edited: false, editable: true },
+        cells: [
+          { section: 1, text: "AUTO", value: 0, stored: true, differs: true, edited: false, editable: true, takes: [true, true] },
+          { section: 2, text: "400", value: 2, stored: true, differs: true, edited: false, editable: true, takes: [true, true] },
+        ],
+      }],
+    }],
+  };
+  const memWrap = el("div", {}, ...drawMemories(memPayload));
+  const hasLiveRefCard = !!memWrap.querySelector(".mem-card.live-ref");
+  const slotCards = memWrap.querySelectorAll(".mem-card.slot");
+  const selCardName = memWrap.querySelector(".mem-card.slot.selected .mem-card-head")?.textContent || "";
+  const tableHeaders = memWrap.querySelectorAll("table.egrid.mem thead th").map((th) => th.textContent);
+  const recallBtn = slotCards[1].querySelectorAll(".mem-card-actions button").find((b) => b.textContent.includes("Recall"));
+  const beforeRecall = bodies.length;
+  recallBtn.click();
+  await tick();
+  const recallSent = bodies.slice(beforeRecall).find(([u]) => u === "recall");
+  // Click Compare all slots in Compare ↗
+  const cmpHandoff = memWrap.querySelectorAll(".mem-banks button").find((b) => b.textContent.includes("Compare all slots"));
+  cmpHandoff.click();
+  const handoffCols = cmp.cols.slice();
+  cmpSetMode = origSetMode;
 
   console.log(JSON.stringify({
-    sessionTabs, inlineWholeSets, headChevCount, copyMenuItems,
-    sideHasMenuSel, liveSetLabels, modeCols, m1Cols, arrowsCount,
-    liveReqSlots: sentTo("compare_live_modes").map((r) => r.slot ?? null),
-    copyLiveReq: sentTo("copy_live_mode"),
-    memPlainLabel: memText.includes("Entire memory (all settings):"),
+    presetTabs, hasOldSessionBar, inlineWholeSets, headChevCount, copyMenuItems,
+    copyReqs: sentTo("copy"), copyRowsReqs: sentTo("copy_rows"), groupCopyItems,
+    sideHasMenuSel, modeCols, arrowsCount, colsWithS4, reorderedCols,
+    hasLiveRefCard, slotCardCount: slotCards.length, selCardName, tableHeaders,
+    recallMem: recallSent && recallSent[1] && recallSent[1].memory,
+    compareOpened, handoffCols,
   }));
 })();
 """)
-    assert got["sessionTabs"] == ["Side by Side", "Shooting Modes (Still | Movie | S&Q)"]
+    assert got["presetTabs"] == ["Live vs Dial", "Modes (Still · Movie · S&Q)", "All memories"]
+    assert not got["hasOldSessionBar"]
     assert not got["inlineWholeSets"]
     assert got["headChevCount"] == 2
     assert any("Copy shown rows (2): Live → Memory 1" in x for x in got["copyMenuItems"])
     assert any("Copy ALL settings: Live → Memory 1" in x for x in got["copyMenuItems"])
     assert any("Recall Memory 1" in x for x in got["copyMenuItems"])
-    assert not got["sideHasMenuSel"], "Shooting Modes hides single-mode switcher in sidebar"
-    assert got["liveSetLabels"] == ["Live", "Memory 1", "Memory 2"]
+    assert got["copyReqs"][0]["from"] == ["a", 0] and got["copyReqs"][0]["to"] == ["a", 1]
+    assert "Live → Memory 1" in got["groupCopyItems"]
+    assert len(got["copyRowsReqs"]) == 1
+    assert not got["sideHasMenuSel"], "Mode-pinned columns hide single-mode switcher in sidebar"
     assert len(got["modeCols"]) == 3
-    assert any("Still · M1" in c for c in got["m1Cols"])
     assert got["arrowsCount"] == 2, "Only distinct records get transfer arrows; shared Movie/S&Q gets none"
-    assert got["liveReqSlots"] == [None, 0]
-    assert got["copyLiveReq"][0]["slot"] == 0
-    assert got["copyLiveReq"][0]["from_mode"] in ("Still", "Movie")
-    assert got["memPlainLabel"]
+    assert ["a", 4, "Still"] in got["colsWithS4"]
+    assert got["reorderedCols"][0] == ["a", 0, "Movie"] and got["reorderedCols"][1] == ["a", 0, "Still"]
+    assert got["hasLiveRefCard"] and got["slotCardCount"] == 2
+    assert "Memory 1" in got["selCardName"] and "Selected" in got["selCardName"]
+    assert got["tableHeaders"] == ["Setting", "Live", "⇄", "Memory 1"]
+    assert got["recallMem"] == 2
+    assert got["compareOpened"] and got["handoffCols"] == [["a", 0], ["a", 1], ["a", 2]]
 
 
 @needs_node
 def test_wave2a_foldall_nodelist_structural_hold_matrix_and_live_section_copy(tmp_path):
     """foldAll(true) works when querySelectorAll returns a NodeList without .find(), groupRows renders clean_mode
-    + memories_banner + structural hold matrix without hardcoded Reg. Custom Shoot Set names, and cmpLiveCellMenu
+    + memories_banner + structural hold matrix without hardcoded Reg. Custom Shoot Set names, and cmpCellMenu
     offers cross-section copy targets even when two mode cells share the same key."""
     got = run(tmp_path, MENUS + """
 (async () => {
@@ -3358,6 +3440,8 @@ const filesPayload = {
   cols: [{ src: "a", section: 0, name: "Live", editable: true }, { src: "a", section: 1, name: "Memory 1", editable: true }],
   files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
   sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
+  all_sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
+  modes: [],
   dial: [[1, "Memory 1"]],
   editable: true, editable_a: true, editable_b: false,
   whole_sets: [],
@@ -3367,7 +3451,7 @@ const filesPayload = {
   total: 1, shown: 1, diffs: 1, counts: [0, 1],
   rows: [{
     tab: "Shooting", group: "Exposure", color: "#58a6ff", key: "k:iso", name: "ISO", where: "Shooting", differs: true, mark: "differs",
-    arrows: [[true, true]], cells: [{ text: "AUTO", stored: true, differs: false, editable: true }, { text: "400", stored: true, differs: true, editable: true }],
+    arrows: [[true, true]], cells: [{ text: "AUTO", stored: true, present: true, differs: false, editable: true }, { text: "400", stored: true, present: true, differs: true, editable: true }],
   }],
 };
 replies.compare = () => filesPayload;
@@ -3434,24 +3518,23 @@ const badHoldGrp = {
 const drawnBad = drawGroups([badHoldGrp], "tab:Shooting", true)[0];
 const hasBadMatrix = !!drawnBad.querySelector(".hold-matrix");
 
-// 3. cmpLiveCellMenu cross-section copy targets even when two mode cells share the same key
+// 3. Unified cmpCellMenu cross-section copy targets even when two mode cells share the same key
 const liveCrossPayload = {
-  src: "a", slot: 0, editable: true,
   cols: [
-    { mode: "Still", name: "Still · M1", section: 1 },
-    { mode: "Movie", name: "Movie · M1", section: 12 },
-    { mode: "S&Q", name: "S&Q · M1", section: 1 },
+    { src: "a", mode: "Still", name: "Still · M1", section: 1, editable: true },
+    { src: "a", mode: "Movie", name: "Movie · M1", section: 12, editable: true },
+    { src: "a", mode: "S&Q", name: "S&Q · M1", section: 1, editable: true },
   ],
   rows: [{
-    key: "k:same", name: "ISO",
+    key: "k:same", name: "ISO", in_sets: true,
     cells: [
-      { present: true, section: 1, key: "k:same", editable: true },
-      { present: true, section: 12, key: "k:same", editable: true },
-      { present: true, section: 1, key: "k:same", editable: true },
+      { stored: true, present: true, section: 1, key: "k:same", editable: true },
+      { stored: true, present: true, section: 12, key: "k:same", editable: true },
+      { stored: true, present: true, section: 1, key: "k:same", editable: true },
     ],
   }],
 };
-const menuLabels = cmpLiveCellMenu(liveCrossPayload, liveCrossPayload.rows[0], 0)
+const menuLabels = cmpCellMenu(liveCrossPayload, liveCrossPayload.rows[0], 0)
   .filter((x) => Array.isArray(x))
   .map((x) => x[0]);
 
@@ -3474,6 +3557,170 @@ console.log(JSON.stringify({
     assert got["hasBadMatrix"] is False
     assert any("Movie · M1" in lbl for lbl in got["menuLabels"])
     assert not any("S&Q · M1" in lbl for lbl in got["menuLabels"])
+
+
+@needs_node
+def test_operation_customize_grids_surface_map_and_categorized_picker(tmp_path):
+    """Setup > Operation Customize Option A: renders 2x6 Fn Menu tile grid with mode tabs, Custom Key Surface Map
+    with surface filter pills + preserved non-control rows, and 2-column Categorized Function Picker (`Browse…`)."""
+    got = run(tmp_path, """
+state.targets = [[0, "Live settings"]];
+view.mode = "edit"; view.page = "tab"; view.tab = "Setup"; view.target = 0; view.only = false;
+xp.rowFolds.clear();
+
+const bigOpts = Array.from({ length: 30 }, (_, i) => [i, i < 10 ? `Focus Option ${i}` : i < 20 ? `ISO Option ${i}` : `Drive Option ${i}`, true, null]);
+const bigCats = [
+  { name: "Focus", color: "#58a6ff", values: bigOpts.slice(0, 10).map((o) => o[0]) },
+  { name: "Exposure", color: "#d29922", values: bigOpts.slice(10, 20).map((o) => o[0]) },
+  { name: "Shooting", color: "#3fb950", values: bigOpts.slice(20, 30).map((o) => o[0]) },
+];
+const fnRows = [];
+const fnLayout = [{ head: "Fn Menu Settings", depth: 0, path: ["Fn Menu Settings"], at: [8] }];
+for (const [pfx, base] of [["Fn Menu (Still)", 0], ["Fn Menu (Movie)", 12]]) {
+  for (let i = 1; i <= 6; i++) {
+    const uk = `k:fn_u_${base + i}`, lk = `k:fn_l_${base + i}`;
+    fnRows.push(row(uk, `${pfx}: Upper ${i}`, { kind: "choice", editable: true, value: i, options: bigOpts, categories: bigCats, label: bigOpts[i][1] }));
+    fnRows.push(row(lk, `${pfx}: Lower ${i}`, { kind: "choice", editable: true, value: i + 6, options: bigOpts, categories: bigCats, label: bigOpts[i + 6][1] }));
+    fnLayout.push({ key: uk, depth: 1 }, { key: lk, depth: 1 });
+  }
+}
+const keyCtrls = [
+  ["k:ck_c1", "Custom Key (Still): Custom Button 1"],
+  ["k:ck_c3", "Custom Key (Still): Custom Button 3"],
+  ["k:ck_afon", "Custom Key (Still): AF-ON Button"],
+  ["k:ck_center", "Custom Key (Still): Center Button"],
+  ["k:ck_left", "Custom Key (Still): Left Button"],
+  ["k:ck_lens", "Custom Key (Still): Focus Hold Button"],
+];
+const keyRows = keyCtrls.map(([k, n], idx) => row(k, n, { kind: "choice", editable: true, value: idx, options: bigOpts, categories: bigCats, label: bigOpts[idx][1] }));
+keyRows.push(row("k:sep_m", "Dial/Wheel: Separate M mode and other modes", { kind: "choice", editable: true, value: 0, options: [[0, "Off", true, null], [1, "On", true, null]] }));
+const keyLayout = [
+  { head: "Custom Key/Dial Set.", depth: 0, path: ["Custom Key/Dial Set."], at: [5] },
+  ...keyCtrls.map(([k]) => ({ key: k, depth: 1 })),
+  { head: "Dial/Wheel", depth: 1, path: ["Custom Key/Dial Set.", "Dial/Wheel"], at: [5, 0] },
+  { key: "k:sep_m", depth: 2 },
+];
+
+const opGrp = { name: "Operation Customize", color: "#888", clean_mode: true, rows: [...fnRows, ...keyRows], layout: [...fnLayout, ...keyLayout] };
+const drawn = drawTab([opGrp], { places: true, flat: false });
+$("content").replaceChildren(...drawn);
+const grpEl = $("content").querySelector("details.grp");
+grpEl.open = true;
+grpEl.dispatchEvent({ type: "toggle" });
+
+const fnTileCount = $("content").querySelectorAll(".fn-grid .fn-tile").length;
+const fnTabBtns = $("content").querySelectorAll(".fn-tabs button.sel").map((b) => b.textContent);
+fnTabBtns.length && $("content").querySelectorAll(".fn-tabs button.sel")[1].click();
+const movieTileText = $("content").querySelector(".fn-grid .fn-tile")?.textContent || "";
+
+const ckZones = $("content").querySelectorAll(".ck-zone-title").map((z) => z.textContent);
+const hasExtraSep = !!$("content").querySelector('[data-key="k:sep_m"]');
+const surfBtn = $("content").querySelectorAll(".ck-surfaces button.sel").find((b) => b.textContent.startsWith("Lens"));
+surfBtn.click();
+const filteredListCount = $("content").querySelectorAll(".ck-list .ck-list-row").length;
+
+// Open Categorized Function Picker by clicking a tile, filter by category and text, and click option -> sends set
+$("content").querySelector(".fn-grid .fn-tile").click();
+const picker = document.querySelector(".func-picker");
+const pickerCats = picker.querySelectorAll(".fp-cat-btn").map((b) => b.textContent);
+picker.querySelectorAll(".fp-cat-btn").find((b) => b.textContent.startsWith("Exposure")).click();
+const expCount = picker.querySelectorAll(".fp-opt").length;
+const searchIn = picker.querySelector(".fp-search-in");
+searchIn.value = "Option 15";
+searchIn.dispatchEvent({ type: "input" });
+const searchMatched = picker.querySelectorAll(".fp-opt").map((b) => b.textContent);
+sent.length = 0;
+(async () => {
+  picker.querySelector(".fp-opt").click();
+  await tick();
+  const setCall = sent.find(([u]) => u === "set");
+  const pickerClosedAfterClick = !document.querySelector(".func-picker");
+  console.log(JSON.stringify({
+    fnTileCount, fnTabBtns, movieTileText, ckZones, hasExtraSep, filteredListCount,
+    pickerCatsCount: pickerCats.length, expCount, searchMatched,
+    setKey: setCall && setCall[1] && setCall[1].key,
+    setVal: setCall && setCall[1] && setCall[1].value,
+    pickerClosedAfterClick,
+  }));
+})();
+""")
+    assert got["fnTileCount"] == 12
+    assert got["fnTabBtns"] == ["Still", "Movie"]
+    assert "Focus Option 1" in got["movieTileText"]
+    assert got["ckZones"] == ["Top Plate", "Rear Body", "Multi-Selector / D-Pad", "Lens Controls"]
+    assert got["hasExtraSep"] is True
+    assert got["filteredListCount"] == 1
+    assert got["pickerCatsCount"] == 4
+    assert got["expCount"] == 10
+    assert got["searchMatched"] == ["ISO Option 15"]
+    assert (got["setKey"], got["setVal"]) == ("k:fn_u_13", 15)
+    assert got["pickerClosedAfterClick"] is True
+
+
+@needs_node
+def test_ftp_page_renders_servers_masked_fields_and_edits(tmp_path):
+    """drawFtp renders server profile tabs, masks sensitive fields by default with per-field Show toggle, and
+    dispatches ftp_set, ftp_revert and ftp_revert_all actions."""
+    got = run(tmp_path, """
+redraw = () => {};
+const payload = {
+  open: true,
+  name: "FTPSET.DAT",
+  model: "Camera",
+  firmware: "1.00",
+  records: 5,
+  edits: 1,
+  slot: 0,
+  record_ids: true,
+  has_helper: false,
+  busy: false,
+  servers: [
+    { index: 0, label: "Server 1", summary: "Studio1", edits: 1 },
+    { index: 1, label: "Server 2", summary: "(empty)", edits: 0 },
+  ],
+  server_fields: [
+    { record_id: 2968, id_hex: "0x0b98", slot: 0, label: "Display Name", kind: "text", max_bytes: 16, sensitive: false, bytes: null, text: "Studio1", uint: null, raw_hex: "", changed: false, choices: [] },
+    { record_id: 2977, id_hex: "0x0ba1", slot: 0, label: "Password", kind: "text", max_bytes: 256, sensitive: true, bytes: null, text: "hunter2", uint: null, raw_hex: "", changed: true, choices: [] },
+    { record_id: 2986, id_hex: "0x0baa", slot: 0, label: "Port", kind: "uint", max_bytes: null, sensitive: false, bytes: 4, text: "", uint: 21, raw_hex: "", changed: false, choices: [] },
+  ],
+  general_fields: [
+    { record_id: 994, id_hex: "0x03e2", slot: 0, label: "Transfer mode", kind: "flag", max_bytes: null, sensitive: false, bytes: 1, text: "", uint: 0, raw_hex: "", changed: false, choices: [[0, "Off"], [1, "On"]] },
+  ],
+};
+(async () => {
+  $("content").replaceChildren(...drawFtp(payload));
+  const serverLabels = $("content").querySelectorAll(".ftp-servers button.sel").map((b) => b.textContent);
+  const pwInputBefore = $("content").querySelectorAll("input[aria-label='Password']")[0];
+  const maskedBefore = pwInputBefore && pwInputBefore.getAttribute("type");
+  const showBtn = $("content").querySelectorAll(".ftp-field button").find((b) => b.textContent === "Show");
+  showBtn.click();
+  const revealedHasKey = ftpView.revealed.has("2977:0");
+  $("content").replaceChildren(...drawFtp(payload));
+  const pwInputAfter = $("content").querySelectorAll("input[aria-label='Password']")[0];
+  const maskedAfter = pwInputAfter && pwInputAfter.getAttribute("type");
+
+  const nameInput = $("content").querySelectorAll(".ftp-field input").find((i) => i.getAttribute("aria-label") === "Display Name");
+  nameInput.value = "StudioX";
+  nameInput.dispatchEvent({ type: "change" });
+  const revertFieldBtn = $("content").querySelectorAll("button").find((b) => b.title === "Revert this field");
+  revertFieldBtn.click();
+  const revertAllBtn = $("content").querySelectorAll(".ftp-bar button").find((b) => b.textContent.includes("Revert all"));
+  revertAllBtn.click();
+  $("content").querySelectorAll(".ftp-servers button.sel")[1].click();
+  await tick();
+  console.log(JSON.stringify({ serverLabels, maskedBefore, revealedHasKey, maskedAfter, slotAfter: ftpView.slot, sent }));
+})();
+""")
+    assert got["serverLabels"] == ["Server 1: Studio1 (1)", "Server 2: (empty)"]
+    assert got["maskedBefore"] == "password"
+    assert got["revealedHasKey"] is True
+    assert got["maskedAfter"] == "text"
+    assert got["slotAfter"] == 1
+    assert got["sent"][0] == ["ftp_set", {"server": 0, "record": 2968, "slot": 0, "text": "StudioX"}]
+    assert got["sent"][1] == ["ftp_revert", {"server": 0, "record": 2977, "slot": 0}]
+    assert got["sent"][2] == ["ftp_revert_all", None]
+
+
 
 
 

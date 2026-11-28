@@ -126,7 +126,7 @@ def test_a_decision_that_says_what_it_lifts_is_no_motion_approval():
 # number, Initialize's kin
 NEVER_DECIDED = ["Wi-Fi Direct Info.", "Access Authen. Info", "Access Authen. Settings", "Wi-Fi Direct Settings",
                  "Access Point Set.", "SSID/PW Reset", "WPS Push", "Pairing", "Display Serial Number",
-                 "Reset Network Set.", "Reset Transfer Status", "Import Root Certificate", "Select on Cam & Send",
+                 "Reset Network Set.", "Reset Transfer Status", "Import Root Certificate", "Send",
                  "Copyright Info", "Save/Load FTP Settings", "Initialize", "Format", "Camera Settings Reset"]
 # names that open nothing because they name no row of the class: a group, a path, a name the list does not know
 VAGUE = ["Wi-Fi", "Bluetooth", "Network > Bluetooth Function", "Bluetooth Function > On", "Remote Shoot Setting", ""]
@@ -1455,7 +1455,7 @@ IDENTITY_LOOK = list(IDENTITY_SEEN)
 # Setting holds the FTP login (credentials); Edit Device Name opens a keyboard and the device's name, held by no file.
 # Since 2026-11-14 also IP Address Setting, whose opening and MENU dropped the wired LAN link, and the region and USB rows
 # nobody has seen opened over the link
-NOT_LIFTED = {"Smartphone Connection": "start or end a connection", "Cloud Connection": "start or end a connection",
+NOT_LIFTED = {"Cloud Connection": "start or end a connection",
               "Cloud Information": "start or end a connection", "Network Streaming": "start or end a connection",
               "USB Streaming": "start or end a connection", "Tethering Connection": "start or end a connection",
               "Tethering Disconnection": "start or end a connection", "FTP Function": "start or end a connection",
@@ -2056,7 +2056,7 @@ def test_a_row_read_with_its_icon_glued_on_lifts_only_where_another_reader_read_
     # the same words where the page's group held them: never_open or identity_screen refuses them alone
     ("WPSWired LAN Connect", "Wired LAN Connect", "WPS Wired LAN"), ("PWWi-Fi Connect", "Wi-Fi Connect", "PW Wi-Fi"),
     ("PinManage Paired Device", "Manage Paired Device", "Pin Bluetooth"),
-    ("CopyWi-Fi Connect", "Wi-Fi Connect", "Copy Wi-Fi"),        # an action's name: never_open alone names it
+    ("CropWi-Fi Connect", "Wi-Fi Connect", "Crop Wi-Fi"),        # an action's name: never_open alone names it
 ])
 def test_a_word_glued_on_is_no_icon_unless_it_is_the_pages_group_and_harmless(lit, row, group):
     """What the review of 2026-11-14 found lifting: a real word glued on (WPS, PW, No, Del, Pin, Off), whose
@@ -3134,7 +3134,7 @@ def test_row_values_gather_every_reading_of_a_page_model_row(made_up_definition)
     ("Auto IP Now", False),                         # three words
     (IP, False), ("10.0", False), (MAC, False),     # an address's shape
     ("Format", False), ("Password", False),         # the never-open list
-    ("Copy", False), ("Send", False),               # an action's name, which only never_open names here
+    ("Crop", False), ("Send", False),               # an action's name, which only never_open names here
     ("SSID", False), ("Pairing", False), ("Connecting", False),       # identity
 ])
 def test_a_decided_row_with_no_known_value_takes_a_short_tail_naming_nothing(tail, lifts):
@@ -4081,10 +4081,10 @@ def test_a_group_read_with_a_number_is_still_refused_where_its_name_is():
                 assert safety.group_refused(read, known), read
     assert "one letter" in safety.group_refused("10 FTP Transter", known)
     # a never-open name too short to be compared one letter apart, the number after it: never_open on the rest
-    for read in ("Copy 10", "Crop 12", "Copy 3"):
+    for read in ("Crop 10", "Crop 12", "Crop 3"):
         assert safety.never_open(read) is None and safety.group_refused(read, known), read
     # a number with punctuation round it, before or after the name: judged without it too
-    for read in ("Delete (10)", "(10) Delete", "10. Delete", "Copy 10.", "[10] Delete", "(3) FTP Transter",
+    for read in ("Delete (10)", "(10) Delete", "10. Delete", "Crop 10.", "[10] Delete", "(3) FTP Transter",
                  "FTP Transter [12]", "Crop (2)"):
         assert safety.group_refused(read, known), read
     apart = ("({n}) {name}", "{name} ({n})", "{n}. {name}", "[{n}] {name}", "{name} {n}.")

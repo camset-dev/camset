@@ -89,6 +89,10 @@ Screen types:
             only where every rule above reads unknown (classify). A question can be drawn so, with no question mark,
             so by its kind no Enter goes there (safety.ENTER_KINDS): a row's first open reads it and leaves it with MENU
             (safety.FIRST_OPEN_KINDS), and a crawl looks at it and leaves it with MENU, walking nothing
+  form      parameter form over OK/Cancel buttons (Playback > Edit > Copy): a title over its rule, no tab column,
+            horizontal dividers above two right-aligned stacked button boxes (OK, Cancel), one parameter row or one
+            button lit orange (_form_screen). Read last after "buttons"; first open reads it and leaves it with MENU
+            (safety.FIRST_OPEN_KINDS); no Enter by its kind alone (safety.ENTER_KINDS)
   unknown   anything else: the walker backs out and flags it (fail closed)
 
 Outlines: the boxes round the controls are touch targets, and with Touch Operation Off the camera leaves
@@ -562,6 +566,9 @@ def features(a: np.ndarray) -> dict:
     # boxed options alone ("buttons"): looked for only under a title's rule and over a footer's, with no tab column
     f["option_boxes"] = (_option_boxes(a, g, o) if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and f["tab_sat"] < 8
                          else None)
+    # parameter form over two right-side buttons ("form", Copy): same title/footer gate, only where not "buttons"
+    f["form_screen"] = (_form_screen(a, g, o) if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and f["tab_sat"] < 20
+                        and f["option_boxes"] is None else None)
     # a slider over a picture: looked for wherever no − and + boxes are drawn, and read before any rule (classify); not by
     # the slider rule's measures, which its level moves (_picture_slider)
     f["picture_slider"] = _picture_slider(a, g, o) if not f["slider_buttons_boxed"] else None
@@ -756,6 +763,119 @@ def _menu_back_alone(a) -> tuple | None:
     _, best, _, (x, y) = cv2.minMaxLoc(_match(g[415:480, :], t))
     box = (x, 415 + y, x + t.shape[1], 415 + y + t.shape[0])
     return box if best > 0.9 and footer_ink_outside(a, [box]) is None else None
+
+
+def _form_screen(a, g, o) -> dict | None:
+    """A parameter form with horizontal row dividers above two right-aligned stacked buttons (OK / Cancel):
+    Playback > Edit > Copy. Returns focus/rows/buttons geometry, or None."""
+    import cv2
+
+    title = np.nonzero((g[5:46, 5:260] > 150).any(axis=0))[0]
+    if not len(title) or title[0] > 60:
+        return None
+    sat = _sat(a)
+    edge = ((g > 40) & (g < 200) & (sat < 40)) | o
+
+    # Locate the right-side button span (x0..x1) inside y=275..424, x=366..626.
+    x0 = x1 = None
+    _, _, st, _ = cv2.connectedComponentsWithStats(o[275:424, 366:626].astype(np.uint8), connectivity=8)
+    fills = [(int(x) + 366, int(w), int(h)) for x, _y, w, h, area in st[1:]
+             if 200 <= w <= 265 and 44 <= h <= 68 and area > 0.6 * w * h]
+    if fills:
+        bx, bw, _ = max(fills, key=lambda r: r[1] * r[2])
+        x0, x1 = bx, bx + bw - 1
+    else:
+        for y in range(275, 424):
+            row_e = edge[y, 366:626]
+            if int(row_e.sum()) < 200:
+                continue
+            runs = np.flatnonzero(np.diff(np.concatenate(([False], row_e, [False]))))
+            for s_idx, e_idx in zip(runs[0::2], runs[1::2], strict=True):
+                if 200 <= (e_idx - s_idx) <= 265:
+                    x0, x1 = 366 + int(s_idx), 366 + int(e_idx) - 1
+                    break
+            if x0 is not None:
+                break
+    if x0 is None or x1 is None or x1 - x0 < 200:
+        return None
+
+    sides = (edge[:, max(0, x0 - 3):min(640, x0 + 3)].any(axis=1)
+             & edge[:, max(0, x1 - 2):min(640, x1 + 4)].any(axis=1))
+
+    def _across(ys) -> bool:
+        return any(float(edge[yy, x0:x1 + 1].mean()) >= 0.85 for yy in ys if 0 <= yy < 480)
+
+    buttons, y = [], 275
+    while y < 424:
+        if not sides[y]:
+            y += 1
+            continue
+        top = y
+        while y < 424 and sides[y]:
+            y += 1
+        bot = y - 1
+        if 44 <= (bot - top + 1) <= 68 and _across(range(top, top + 3)) and _across(range(bot - 2, bot + 1)):
+            buttons.append((top, bot))
+    if len(buttons) != 2:
+        return None
+    bheights = [b - t + 1 for t, b in buttons]
+    bgap = buttons[1][0] - buttons[0][1]
+    if abs(bheights[0] - bheights[1]) > 4 or not (4 <= bgap <= 24):
+        return None
+
+    lit_buttons = []
+    for i, (t, b) in enumerate(buttons):
+        inside = (slice(t + 4, b - 3), slice(x0 + 4, x1 - 3))
+        if int(((g[inside] > 150) & ~o[inside]).sum()) < 20:
+            return None
+        share = float(o[inside].mean())
+        if share > 0.6:
+            lit_buttons.append(i)
+        elif share >= 0.02:
+            return None
+    if len(lit_buttons) > 1:
+        return None
+
+    # Find horizontal row dividers above the buttons (thin grey lines, never the orange cursor bar).
+    div_top, div_bot = 85, min(buttons[0][0] - 4, 290)
+    neutral_line = (~o[:, 20:610]) & (g[:, 20:610] > 40) & (g[:, 20:610] < 180) & (sat[:, 20:610] < 40)
+    raw_ys = [yy for yy in range(div_top, div_bot) if float(neutral_line[yy].mean()) >= 0.75]
+    dividers = [yy for i, yy in enumerate(raw_ys) if i == 0 or yy - raw_ys[i - 1] > 3]
+    if len(dividers) < 2:
+        return None
+    gaps = [b - a_ for a_, b in zip(dividers[:-1], dividers[1:], strict=True) if 40 <= b - a_ <= 65]
+    pitch = int(np.median(gaps)) if gaps else 49
+    first_top = max(54, dividers[0] - pitch)
+    row_bands = [(first_top, dividers[0])] + list(zip(dividers[:-1], dividers[1:], strict=True))
+    if any(int(((g[t + 6:b - 6, 20:590] > 100) | o[t + 6:b - 6, 20:590]).sum()) < 40 for t, b in row_bands):
+        return None
+
+    if len(lit_buttons) == 1:
+        return {
+            "focus": "button",
+            "row": lit_buttons[0],
+            "bar": buttons[lit_buttons[0]],
+            "rows": row_bands,
+            "buttons": tuple(buttons),
+            "button_x": (x0, x1),
+        }
+
+    bar_rows = np.nonzero(o[54:buttons[0][0] - 2, 20:610].sum(axis=1) > 200)[0]
+    if len(bar_rows) < 20:
+        return None
+    bar = (54 + int(bar_rows.min()), 54 + int(bar_rows.max()))
+    mid = (bar[0] + bar[1]) / 2
+    row_idx = next((i for i, (t, b) in enumerate(row_bands) if t <= mid <= b), None)
+    if row_idx is None:
+        return None
+    return {
+        "focus": "rows",
+        "row": row_idx,
+        "bar": bar,
+        "rows": row_bands,
+        "buttons": tuple(buttons),
+        "button_x": (x0, x1),
+    }
 
 
 def _pick_panel(g, o) -> bool:
@@ -1150,6 +1270,8 @@ def classify(f: dict) -> str:
         kind = "sidelist"
     if kind == "unknown" and f.get("option_boxes"):
         kind = "buttons"
+    if kind == "unknown" and f.get("form_screen"):
+        kind = "form"
     return kind
 
 
@@ -1222,7 +1344,7 @@ def _classify(f: dict) -> str:
     # tab column colourful (2026-10-29): a wide button low on the screen is allowed that
     low_button = _table_focus(f) == "button" and f["cell_box"][1] >= 330
     if (f["tab_sat"] < 8 or (low_button and f["tab_sat"] < 20)) and f["top_bar"] > 0.6 and _table_cursor(f) \
-            and f["checkboxes"] == 0 and f["battery"] <= 0.7:
+            and f["checkboxes"] == 0 and f["battery"] <= 0.7 and not f.get("form_screen"):
         return "table"
     if f["battery"] > 0.7:
         return "shooting"
@@ -1732,6 +1854,25 @@ def _buttons(a, s: Screen):
                         _binarize_small(g, (x0, boxes[0][0], x1 + 1, boxes[-1][1] + 1), (64, 6 * len(boxes)), 150))
 
 
+def _form(a, s: Screen):
+    """Parameter form over right-aligned OK/Cancel buttons (Copy): focus is "rows" or "button",
+    row is row index or button index, bar is highlighted band, rows are parameter row bands,
+    boxes are button (x0, x1) spans."""
+    info = s.features["form_screen"]
+    s.focus = info["focus"]
+    s.row = info["row"]
+    s.bar = info["bar"]
+    s.rows = list(info["rows"])
+    s.count = len(s.rows)
+    bx = info["button_x"]
+    s.boxes = [bx] * len(info["buttons"])
+    g = _grey(a)
+    lit = np.where(_orange(a), 255, g)
+    _sig(s, b"form", np.array([1 if s.focus == "button" else 0, s.row if s.row is not None else -1, s.count]),
+                        _binarize_small(g, (0, 0, 640, 52), (80, 6)),
+                        _binarize_small(lit, (16, 54, 624, 424), (64, 40), 150))
+
+
 def _helppop(a, s: Screen):
     g = _grey(a)
     o = _orange(a)
@@ -2083,6 +2224,8 @@ def read(frame: Frame) -> Screen:
         _menu(a, s)
     elif s.kind == "buttons":
         _buttons(a, s)
+    elif s.kind == "form":
+        _form(a, s)
     else:
         # orange counts as ink: on a question notice the orange moves between OK and Cancel
         lit = np.where(_orange(a), 255, _grey(a))

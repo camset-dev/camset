@@ -85,8 +85,8 @@ your owner, and the default is no.
    rows and the rest of the never-open list for `drive.py --owner` alone, one row per run, never a firmware update, what
    loads, Initialize, nor sound, light, motion or the Screen Reader (decisions 4, 5, 8 and 9); before such a run given
    `--confirm` connects, the person at the terminal types the row's name, the owner and never you (decision 4). (The
-   a1 II's owner decided all this for their camera, and allowed Auto Power OFF Temp. and NTSC/PAL Selector remotely,
-   a run naming either with `--allow`; ask yours.)
+   a1 II's owner decided all this for their camera, and allowed Auto Power OFF Temp. remotely, a run naming it with
+   `--allow`; ask yours.)
 4. **Credentials** ([decision 9](decisions/0009-credentials-are-never-read-or-stored.md)). (The a1 II's owner has a
    dated owner decision that opens their credentials screens for `drive.py --owner`; ask yours: the default is never.)
 5. **The start file and its restore**
@@ -386,7 +386,7 @@ and `kit/tools/coverage.py --record` for the row it settles.
 - **Grip down and grip up:** the per-orientation Focus Area sets.
 - **Memories registered in two modes and two dial positions:** the memories' own records.
 - **DISP on the monitor and in the finder:** the display layouts.
-- **NTSC/PAL Selector** (rule 3): switched by hand unless the owner allows `--allow "NTSC/PAL Selector"`; the rows whose lists change in it are
+- **NTSC/PAL Selector:** runs may switch between NTSC and PAL directly (handling the restart); the rows whose lists change in it are
   walked and proved through `kit/pass3_run.py --only` entries (the ILCE-1M2 only, Phase 3) over the OSD (`CAMSET_EYES=osd`), the two-box screens
   with `kit/provers/boxes_run.py`; then the owner switches back, and a download checks the camera is as before.
 - **Camera Settings Reset, then Initialize,** run by the owner: a download before and after each, the test values set

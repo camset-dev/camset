@@ -32,7 +32,7 @@ SLIPS = ["lnitialize", "Forrnat", "F0rmat", "De1ete", "Initia1ize", "Reset Netw0
 # What the readers return for the camera's own text: Cyrillic, Ukrainian and Greek look-alikes, full-width letters,
 # a zero-width space, a no-break hyphen or an en dash, two spaces, a no-break space or a line break between words, a
 # stop, colon or question mark after the label, a capital I for an l. Each of these opened its row until 2026-11-07.
-READ_AS = ["Fоrmat", "FОRMAT", "Inіtialize", "ＦＯＲＭＡＴ", "Fo\u200brmat", " Format.", "Format:", "Copy?", "Protect.",
+READ_AS = ["Fоrmat", "FОRMAT", "Inіtialize", "ＦＯＲＭＡＴ", "Fo\u200brmat", " Format.", "Format:", "Crop?", "Protect.",
            "Delete  All", "Delete\u00a0All", "Delete\nAll", "Delete AII", "Wi\u2011Fi Direct Info.",
            "Wi\u2013Fi Direct Info.", "Access\u00a0Authen. Info", "Αccess Authen. Info", "Pre\u2011AF", "Stеady Shot",
            "Sсreen Reader"]
@@ -1161,9 +1161,12 @@ def test_no_allowance_opens_the_cameras_identity_its_connections_or_its_region(l
 
 def test_the_rows_an_owner_may_still_allow_stay_allowed():
     for label in ("Audio Signal Volume", "Playback/Monitor. Vol.", "Monitor Brightness", "Auto Power OFF Temp.",
-                  "NTSC/PAL Selector", "Camera Set. Memory", "Reg. Custom Shoot Set", "Add Item", "Create New Folder",
+                  "Camera Set. Memory", "Reg. Custom Shoot Set", "Add Item", "Create New Folder",
                   "Shutter When Pwr OFF"):
         assert safety.allow_refused(label) is None, label
+    assert safety.never_open("NTSC/PAL Selector") is None
+    assert safety.allow_refused("NTSC/PAL Selector") is None
+    assert live.open_refused("NTSC/PAL Selector") == ""
     assert safety.path_refused(["Audio Signal Volume"], allowed=["Audio Signal Volume"]) is None
     assert live.open_refused("Audio Signal Volume  3", {"Audio Signal Volume"}) == ""
 
@@ -1484,7 +1487,7 @@ def test_each_guard_judges_the_words_run_together_as_it_judges_them_spaced():
         assert safety.inside_menu_only(safety.LIFT_IDENTITY, "list", label), label
 
 
-@pytest.mark.parametrize("split,why", [("Forma t", "action: format"), ("Cop y", "action: copy"),
+@pytest.mark.parametrize("split,why", [("Forma t", "action: format"), ("Cro p", "action: crop"),
                                        ("De lete", "action: delete"), ("Initia lize", "action: initialize"),
                                        ("Access Auth en. Info", "credentials: accessauthen"),
                                        ("Scre en Reader", "by hand only: screenreader")])

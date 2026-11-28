@@ -290,6 +290,14 @@ int main() {
                 std::string hash;
                 out += "|" + protocol::pathAndHash(in, hash);
                 if (!hash.empty()) out += "|" + hash;
+            } else if (cmd == "downloadftp") {
+                std::string name, password;
+                const std::string dir = protocol::downloadFtpArgs(in, name, password);
+                out += "|" + dir + "|" + name + "|" + password;
+            } else if (cmd == "uploadftp") {
+                std::string hash, password;
+                const std::string path = protocol::uploadFtpArgs(in, hash, password);
+                out += "|" + path + "|" + hash + "|" + password;
             } else {
                 out += "|" + protocol::rest(in);
             }
@@ -666,3 +674,161 @@ def test_use_run_enforces_restore_pending_any_and_props_redacts_serial(tmp_path,
     raw_log = (run1.dir / "events.jsonl").read_text(encoding="utf-8")
     assert "99887766" not in raw_log
     assert '"count": 2' in raw_log
+
+
+def test_ftp_protocol_args_and_to_send_raw(tmp_path):
+    """protocol.h downloadFtpArgs/uploadFtpArgs and settings_file::toSendRaw handle FTP paths, hashes, and redaction."""
+    import hashlib
+    cxx = next((c for c in ("c++", "clang++", "g++") if shutil.which(c)), None)
+    if not cxx:
+        pytest.skip("no C++ compiler")
+    src = tmp_path / "protocol_ftp.cpp"
+    src.write_text(MAIN, encoding="utf-8")
+    exe = tmp_path / "protocol_ftp"
+    r = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit" / "link"), str(src),
+                        "-o", str(exe)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+
+    h = "0123456789abcdef" * 4
+    lines = [
+        b'downloadftp "/tmp/a b" "ftp 1" "pw123"\r\n',
+        b'downloadftp /tmp/x only2\n',
+        b'downloadftp /tmp/x name only2\n',
+        b'downloadftp /tmp/x name pw extra_secret_tail\n',
+        b'downloadftp /tmp/x "" pw\n',
+        f'uploadftp "/tmp/f p/ftpset.DAT" {h} "my pass"\n'.encode(),
+        b'uploadftp /tmp/f.DAT badhash pw\n',
+        f'uploadftp /tmp/f.DAT {h} pw tail\n'.encode(),
+    ]
+    out = subprocess.run([str(exe)], input=b"".join(lines), capture_output=True, timeout=30).stdout.decode()
+    assert out.splitlines() == [
+        "#downloadftp|/tmp/a b|ftp 1|pw123",
+        "#downloadftp|error",
+        "#downloadftp|/tmp/x|name|only2",
+        "#downloadftp|error",
+        "#downloadftp|error",
+        f"#uploadftp|/tmp/f p/ftpset.DAT|{h}|my pass",
+        "#uploadftp|error",
+        "#uploadftp|error",
+    ]
+    assert "extra_secret_tail" not in out
+
+    # Compile a tiny harness verifying toSendRaw skips CAMSET framing while preserving SHA-256 verification.
+    raw_src = tmp_path / "tosend_raw.cpp"
+    raw_src.write_text(
+        '#include "common/settings_file.h"\n'
+        '#include <iostream>\n'
+        'int main(int argc, char** argv) {\n'
+        '    if (argc < 3) return 2;\n'
+        '    auto a = settings_file::toSend(argv[1], argv[2]);\n'
+        '    auto b = settings_file::toSendRaw(argv[1], argv[2]);\n'
+        '    auto c = settings_file::toSendRaw(argv[1], "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");\n'
+        '    std::cout << a.cause << "|" << (b.problem.empty() ? "ok" : b.cause) << "|" << c.cause << "\\n";\n'
+        '    return (a.cause == "not_a_settings_file" && b.problem.empty() && c.cause == "hash_mismatch") ? 0 : 1;\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    raw_exe = tmp_path / "tosend_raw"
+    rc = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit"), str(raw_src),
+                         "-o", str(raw_exe)], capture_output=True, text=True, timeout=120)
+    assert rc.returncode == 0, rc.stderr
+    blob = tmp_path / "ftpset.DAT"
+    raw_bytes = b"FTPRAW_BINARY_CONTAINER_0001"
+    blob.write_bytes(raw_bytes)
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    res = subprocess.run([str(raw_exe), str(blob), digest], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_ftp_commands_provenance_redaction_and_picture_refusal(tmp_path):
+    """Link.download_ftp and upload_ftp enforce provenance, respect --picture, and never log FTP passwords."""
+    from camkit import provenance, safety
+    from camkit.link import LinkError, redact_command
+
+    pw = "SuperSecretPw99"
+    wrong_pw = "WrongSecretPw11"
+    assert redact_command(f'downloadftp "/a b" name "{pw}"') == 'downloadftp "/a b" "name" ***'
+    assert redact_command(f'uploadftp /a/b.DAT {"0"*64} "{pw}"') == f'uploadftp "/a/b.DAT" "{"0"*64}" ***'
+    assert pw not in redact_command(f'downloadftp "/a b" "unclosed {pw}')
+    assert pw not in redact_command(f'downloadftp /a/b name\n{pw}')
+
+    run = Run("kit2 ftp", root=tmp_path / "r")
+    with Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False) as link:
+        assert link.ftp_settings is True
+        setup_got = link.download("setup-snap")
+        got = link.download_ftp("ftp-snap", pw)
+        assert got.exists()
+        assert len(provenance.entries(run.root)) == 2
+        ftp_entry = next(e for e in provenance.entries(run.root) if e.get("kind") == "ftp")
+        assert ftp_entry["path"].endswith("ftp-snap.DAT")
+
+        # Cross-kind uploads are refused in both directions without leaking passwords.
+        with pytest.raises(LinkError, match="not a setup download"):
+            link.upload(got)
+        with pytest.raises(LinkError, match="not a ftp download"):
+            link.upload_ftp(setup_got, pw)
+
+        # Multiline command error never echoes passwords.
+        with pytest.raises(ValueError) as nl_exc:
+            link.call(f'downloadftp /tmp/a b\n{pw}')
+        assert pw not in str(nl_exc.value)
+
+        # upload_ftp succeeds for downloaded bytes + matching password, refuses wrong password cleanly.
+        assert link.upload_ftp(got, pw)["ok"] is True
+        with pytest.raises(LinkError, match="FTPTransferSetting_Read_Result_NG_password") as exc:
+            link.upload_ftp(got, wrong_pw)
+        assert wrong_pw not in str(exc.value)
+
+        # Provenance refuses tampered bytes and arbitrary non-downloaded files without logging the password.
+        forged = tmp_path / "forged.DAT"
+        forged.write_bytes(b"FAKE_FTPSET\x00" + b"\x01" * 52)
+        with pytest.raises(LinkError, match="not a camera download"):
+            link.upload_ftp(forged, pw)
+
+        # adopt() skips downloadftp log entries so it does not try camset.peek() on FTP snapshots,
+        # and newest_start() ignores FTP downloads even if named *_before.DAT.
+        link.download_ftp("00099_before", pw)
+        assert provenance.newest_start(run.root) is None
+        assert provenance.adopt(run.root) == []
+
+    # --picture refuses uploadftp while leaving downloadftp read-only.
+    pic_run = Run("kit2 pic", root=tmp_path / "r")
+    with Link(pic_run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False, picture=True) as plink:
+        pic_got = plink.download_ftp("pic-ftp", pw)
+        with pytest.raises(safety.Refused, match="uploads no FTP settings"):
+            plink.upload_ftp(pic_got, pw)
+
+    # Neither password ever appears anywhere in events.jsonl.
+    for rdir in (run.dir, pic_run.dir):
+        raw = (rdir / "events.jsonl").read_text(encoding="utf-8")
+        assert pw not in raw
+        assert wrong_pw not in raw
+
+    # Empty password and missing ftp_settings capability are refused safely.
+    no_ftp_run = Run("kit2_no_ftp", root=tmp_path / "r2")
+    with Link(no_ftp_run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False) as old_link:
+        old_link.ftp_settings = False
+        with pytest.raises(LinkError, match="does not support downloadftp"):
+            old_link.download_ftp("x", pw)
+        old_link.ftp_settings = True
+        with pytest.raises(safety.Refused, match="non-empty"):
+            old_link.download_ftp("x", "")
+
+
+def test_ftp_inspect_offline(tmp_path):
+    """kit/tools/ftp_inspect.py analyzes offline files cleanly and computes diff offsets."""
+    sys.path.insert(0, str(ROOT / "kit" / "tools"))
+    import ftp_inspect
+
+    a = tmp_path / "a.DAT"
+    b = tmp_path / "b.DAT"
+    c = tmp_path / "c.DAT"
+    a.write_bytes(b"HEADER00" + b"A" * 32)
+    b.write_bytes(b"HEADER00" + b"A" * 32)
+    c.write_bytes(b"HEADER00" + b"B" * 8 + b"A" * 24)
+    rep = ftp_inspect.inspect_ftpset([a, b, c], [("same_password", 0, 1), ("different_password", 0, 2)])
+    assert rep["files"][0]["bytes"] == 40
+    assert rep["diffs"]["same_password"]["equal"] is True
+    assert rep["diffs"]["different_password"]["diff_count"] == 8
+    assert rep["diffs"]["different_password"]["common_prefix_len"] == 8
+    assert rep["diffs"]["different_password"]["common_suffix_len"] == 24

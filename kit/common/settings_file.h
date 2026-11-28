@@ -144,6 +144,28 @@ inline std::string problemOfFile(const std::filesystem::path& p) {
     return unread.empty() ? problem(d) : unread;
 }
 
+// "" when `d` is a validly framed CASE container (magic, block alignment, and XOR checksum).
+inline std::string caseProblem(const std::vector<unsigned char>& d) {
+    if (d.size() < 56) return "it is too short to be an encrypted FTP settings file";
+    if (d.size() > kMaxBytes) return "it is too large to be a camera settings file";
+    if (d[0] != 'C' || d[1] != 'A' || d[2] != 'S' || d[3] != 'E')
+        return "it is not an encrypted FTP settings file (expected CASE header)";
+    if ((d.size() % 4) != 0 || ((d.size() - 40) % 16) != 0)
+        return "it is not a valid encrypted FTP settings file: unexpected block length";
+    uint32_t acc = u32(d, 0);
+    for (std::size_t off = 8; off < d.size(); off += 4) acc ^= u32(d, off);
+    if (acc != u32(d, 4))
+        return "it is not a valid encrypted FTP settings file: container checksum mismatch";
+    return "";
+}
+
+// The file read and checked as a Sony CASE container; "" when valid.
+inline std::string caseProblemOfFile(const std::filesystem::path& p) {
+    std::vector<unsigned char> d;
+    const std::string unread = read(p, &d);
+    return unread.empty() ? caseProblem(d) : unread;
+}
+
 // What an upload sends, read once: the bytes, their SHA-256, and when they may not go, why not (`problem`, plain words
 // that start "not sent: ") with the token camlink's reply carries (`cause`): "hash_mismatch" when the bytes are not
 // the ones whose SHA-256 the caller gave (the kit gives the hash of the camera download it checked; either case),
@@ -154,7 +176,7 @@ struct ToSend {
     std::string sha256, problem, cause;
 };
 
-inline ToSend toSend(const std::filesystem::path& p, const std::string& expected) {
+inline ToSend readChecked(const std::filesystem::path& p, const std::string& expected, bool checkCamset) {
     ToSend s;
     if (const std::string unread = read(p, &s.bytes); !unread.empty()) {
         s.problem = "not sent: " + unread;
@@ -167,11 +189,22 @@ inline ToSend toSend(const std::filesystem::path& p, const std::string& expected
         s.problem = "not sent: these are not the bytes whose SHA-256 the upload named (theirs is " + s.sha256 + ", not " +
                     want + "): the file was written after it was checked";
         s.cause = "hash_mismatch";
-    } else if (const std::string bad = problem(s.bytes); !bad.empty()) {
-        s.problem = "not sent: " + bad;
-        s.cause = "not_a_settings_file";
+    } else if (checkCamset) {
+        if (const std::string bad = problem(s.bytes); !bad.empty()) {
+            s.problem = "not sent: " + bad;
+            s.cause = "not_a_settings_file";
+        }
     }
     return s;
+}
+
+inline ToSend toSend(const std::filesystem::path& p, const std::string& expected) {
+    return readChecked(p, expected, true);
+}
+
+// Like toSend, without CAMSET framing validation (for FTPTransferSetting files, whose container format is its own).
+inline ToSend toSendRaw(const std::filesystem::path& p, const std::string& expected) {
+    return readChecked(p, expected, false);
 }
 
 // The bytes in a new file of camlink's own beside `beside`, in its folder: "<prefix>_<process id>.DAT", or with "_<n>"

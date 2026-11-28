@@ -504,9 +504,6 @@ LOOK_OPENS = {
     # by-hand identity rows
     "Language": srow("Language", "English", options=("English", "Français", "Deutsch")),
     "USB Connection Mode": srow("USB Connection Mode", "MTP", options=("MTP", "Mass Storage", "PC Remote")),
-    "NTSC/PAL Selector": srow("NTSC/PAL Selector", "NTSC", kind="unknown", lines=("Change to PAL?",
-                                                                                 "The camera will restart."),
-                              options=("Enter", "Cancel"), current=1),
     "Area/Date/Time Setting": srow("Area/Date/Time Setting", "", kind="unknown",
                                    lines=("Area Setting", "Date/Time", SECRET_DATE), options=()),
     # Wi-Fi and Bluetooth settings
@@ -600,10 +597,10 @@ def test_drive_look_lap_opens_a_seen_never_open_row(tmp_path, monkeypatch, scope
 
 
 # drive.py's first open (21bf67e, as built) keeps RESTORE_BY_HAND and exits 5 where the screen after the Right has no kind the kit reads or no readable text (its frames kept black); the crawl makes the look lap's first open of these rows
-DRIVE_FIRST_OPEN_BY_HAND = ("Language", "USB Connection Mode", "NTSC/PAL Selector", "Area/Date/Time Setting",
+DRIVE_FIRST_OPEN_BY_HAND = ("Language", "USB Connection Mode", "Area/Date/Time Setting",
                             "Display Wi-Fi Info.", "Access Authen. Info", "Password", "Slide Show",
                             "Display Serial Number", "Privacy Notice")
-DRIVE_FIRST_OPEN_BLANKED = ("Language", "USB Connection Mode", "NTSC/PAL Selector", "Area/Date/Time Setting",
+DRIVE_FIRST_OPEN_BLANKED = ("Language", "USB Connection Mode", "Area/Date/Time Setting",
                             "Access Authen. Info", "Password", "Display Serial Number")
 
 
@@ -1592,8 +1589,8 @@ def test_v2_look_lap_saves_black_every_frame_of_a_row_the_owner_route_blanks(tmp
 
 
 # O-10: D1 (c): a row safety.acts_on_open names is never opened by a look lap, seen or not: the owner's own run
-ACTS_ON_OPEN_ROWS = ["WPS Push", "WPS PIN", "Pairing", "Access Point Set.", "Select on Cam & Send",
-                     "Smartphone Connection", "Cloud Connection", "Network Streaming", "Tethering Connection",
+ACTS_ON_OPEN_ROWS = ["WPS Push", "WPS PIN", "Pairing", "Access Point Set.",
+                     "Cloud Connection", "Network Streaming", "Tethering Connection",
                      "FTP Function", "FTP Transfer", "Send", "Create New Folder", "IP Address Setting",
                      "Forced File Number Reset"]
 

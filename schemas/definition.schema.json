@@ -122,11 +122,20 @@
    "$ref": "camera.schema.json",
    "unevaluatedProperties": false,
    "not": {
-    "required": [
-     "save_load_excluded"
+    "anyOf": [
+     {
+      "required": [
+       "save_load_excluded"
+      ]
+     },
+     {
+      "required": [
+       "not_by_file"
+      ]
+     }
     ]
    },
-   "description": "The camera section: data/<model>_fw<fw>/camera_<model>_fw<fw>.json as kit/schema_update.py copies it (camera.schema.json), less what only the kit reads: save_load_excluded is the camera file's alone (kit/writer/fromdata.py CAMERA_FILE_ONLY), never a definition's.",
+   "description": "The camera section: data/<model>_fw<fw>/camera_<model>_fw<fw>.json as kit/schema_update.py copies it (camera.schema.json), less what only the kit reads: save_load_excluded and not_by_file are the camera file's alone (kit/writer/fromdata.py CAMERA_FILE_ONLY), never a definition's.",
    "properties": {
     "menus": {
      "type": "array",
@@ -765,6 +774,11 @@
        "minimum": 0,
        "maximum": 65535
       },
+      "index": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
       "name": {
        "type": "string"
       },
@@ -787,7 +801,7 @@
        "type": "string"
       }
      },
-     "description": "The camera greys this setting out while another record (record, named name) holds one of values, or any value but those in except; unlock and unlock_label are the value that turns the setting on again, where a proof found it."
+     "description": "The camera greys this setting out while another record (record, optionally array index, named name) holds one of values, or any value but those in except; unlock and unlock_label are the value that turns the setting on again, where a proof found it."
     },
     "inactive_if": {
      "type": "object",
@@ -801,6 +815,11 @@
      ],
      "properties": {
       "record": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "index": {
        "type": "integer",
        "minimum": 0,
        "maximum": 65535
@@ -854,6 +873,57 @@
       }
      ],
      "description": "Like inactive_when, but the rule holds only under a further condition the record alone does not say: in some shooting modes (family) or only with a device on the HDMI socket (hdmi_device), one or both. Its own key, so an editor that predates it ignores it whole and never shows its grey. The editor dims the row only where the condition is known to hold in the menu's view (never on hdmi_device) and says the condition beside the reason otherwise (camkit/grey_rules.py)."
+    },
+    "inactive_rules": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/inactive_clause"
+     },
+     "description": "Compound greyed-out rules (OR over clauses, AND over each clause's all conditions, plus optional family and hdmi_device): the camera greys this setting out when any clause holds. Additive key so older editors ignore it rather than drawing false greys."
+    },
+    "option_inactive": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "option_values",
+       "all"
+      ],
+      "properties": {
+       "option_values": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+         "type": "integer"
+        },
+        "description": "Stored values of this setting that the camera greys out when the clause holds."
+       },
+       "all": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "$ref": "#/$defs/inactive_rule_strict"
+        }
+       },
+       "family": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+         "type": "string"
+        }
+       },
+       "hdmi_device": {
+        "type": "boolean",
+        "const": true
+       }
+      }
+     },
+     "description": "Conditional option-level greys proved on the camera: specific option_values of this setting are greyed out while every condition in all (and family/hdmi_device if given) holds. Distinct from private menu_blocked evidence."
     },
     "grey_in": {
      "type": "array",
@@ -1136,6 +1206,78 @@
     "disputed": {
      "type": "boolean",
      "description": "pass 2's report found the record not one to one (a label wrote two values, or two labels one value): its proof is taken out until a new one settles it."
+    }
+   }
+  },
+  "inactive_rule_strict": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record",
+    "name",
+    "values",
+    "unlock",
+    "unlock_label"
+   ],
+   "properties": {
+    "record": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    },
+    "index": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535
+    },
+    "name": {
+     "type": "string"
+    },
+    "values": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "except": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "unlock": {
+     "type": "integer"
+    },
+    "unlock_label": {
+     "type": "string"
+    }
+   }
+  },
+  "inactive_clause": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "all"
+   ],
+   "properties": {
+    "all": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/inactive_rule_strict"
+     }
+    },
+    "family": {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "items": {
+      "type": "string"
+     }
+    },
+    "hdmi_device": {
+     "type": "boolean",
+     "const": true
     }
    }
   }

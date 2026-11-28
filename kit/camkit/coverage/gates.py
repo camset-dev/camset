@@ -87,33 +87,59 @@ def _download_by_sha(src: Sources, sha) -> Path | None:
     return None
 
 
+def _rec_value(rec, index):
+    if index is None:
+        return rec.value()
+    if hasattr(rec, "values"):
+        vals = rec.values()
+        return vals[index] if 0 <= index < len(vals) else None
+    val = rec.value()
+    if isinstance(val, (list, tuple)):
+        return val[index] if 0 <= index < len(val) else None
+    return val
+
+
 def ungreyed(led: Ledger, e: dict, start: Path | None) -> bool | None:
-    """Whether the start file un-greys a row found greyed: by its settings' grey_in, inactive_when and mode-matching
-    inactive_if (camkit.grey_rules.holds), else by the blocker's records holding other bytes than in the file the look
-    started from; None when neither can tell."""
+    """Whether the start file un-greys a row found greyed: by its settings' grey_in, inactive_when, mode-matching
+    inactive_if, and compound inactive_rules (camkit.grey_rules.holds), else by the blocker's records holding other
+    bytes than in the file the look started from; None when neither can tell."""
     if start is None:
         return None
     by_key = {s["key"]: s for s in led.src.definition.get("settings") or []}
     ss = [by_key[k] for k in _pkg()._row_settings(led, e) if k in by_key]
     if any(e.get("mode") in (s.get("grey_in") or []) for s in ss):
         return False
-    rules = [s["inactive_when"] for s in ss if isinstance(s.get("inactive_when"), dict)] + [
-        s["inactive_if"] for s in ss if isinstance(s.get("inactive_if"), dict)
-        and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"])
-    ]
-    if rules:
+    clauses = []
+    for s in ss:
+        if isinstance(s.get("inactive_when"), dict):
+            clauses.append({"all": [s["inactive_when"]], "hdmi": False})
+        iif = s.get("inactive_if")
+        if isinstance(iif, dict) and (not iif.get("family") or e.get("mode") in iif["family"]):
+            clauses.append({"all": [iif], "hdmi": bool(iif.get("hdmi_device"))})
+        for c in s.get("inactive_rules") or ():
+            if isinstance(c, dict) and (not c.get("family") or e.get("mode") in c["family"]):
+                clauses.append({"all": c.get("all") or [], "hdmi": bool(c.get("hdmi_device"))})
+    if clauses:
         from .. import camset
         try:
             cs = camset.read(start)
         except (OSError, ValueError):
             return None
         unsure = False
-        for r in rules:
-            rec = cs.get(0, int(r.get("record", -1)))
-            if rec is None:
-                return None
-            if grey_rules.holds(r, rec.value()):
-                if not r.get("hdmi_device"):
+        for c in clauses:
+            if not c["all"]:
+                continue
+            vals = []
+            for r in c["all"]:
+                rec = cs.get(0, int(r.get("record", -1)))
+                if rec is None:
+                    return None
+                v = _rec_value(rec, r.get("index"))
+                if v is None:
+                    return None
+                vals.append(grey_rules.holds(r, v))
+            if all(vals):
+                if not c["hdmi"]:
                     return False
                 unsure = True
         if not unsure:

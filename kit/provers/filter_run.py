@@ -34,7 +34,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from camkit import camset, definitions, ocr  # noqa: E402
+from camkit import camset, definitions, live, ocr, safety, screen  # noqa: E402
+import numpy as np  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, LinkError  # noqa: E402
 from camkit.live import LiveCamera  # noqa: E402
@@ -165,6 +166,10 @@ def prove_item(cam, link, run, cycle, model, i: int, start: Path, out, say) -> i
     s = cam.read()
     if s.kind == "checklist" and ITEMS[i] == "Rating":
         return prove_grid(cam, link, run, cycle, model, i, start, out, say)
+    if ITEMS[i] == "Date":
+        return prove_date(cam, link, run, cycle, model, i, start, out, say)
+    if ITEMS[i] == "Folder":
+        return prove_folder(cam, link, run, cycle, model, i, start, out, say)
     if s.kind != "list":
         t = text(cam)
         say(f"{name}: Enter opened {s.kind} ({cam.frame.path.name}), not a list: {t[:90]!r}; left with MENU")
@@ -213,6 +218,169 @@ def prove_item(cam, link, run, cycle, model, i: int, start: Path, out, say) -> i
     # a box starts unticked ("-"), which no option of its chooser gives back: the start file puts it back
     finish_attempt(run, attempt, name, {"kept": [], "not_offered": sorted(written)})
     return n
+
+
+def _orange_px(cam) -> int:
+    return int(screen._orange(cam.frame.image).sum())
+
+
+def _safe_array_enter(cam, name: str) -> None:
+    """Guarded Enter inside Date/Folder multi-select choosers (never if text reads as a question/confirmation)."""
+    t = text(cam)
+    if not t.strip() or safety.question_mark(t) or safety.confirmation_refused(t):
+        raise Failed(f"{name}: unexpected text before Enter ({t[:80]!r}, {cam.frame.path.name})")
+    live.press(cam, "enter", answer=name)
+
+
+def _close_to_filter(cam, name: str) -> str:
+    if not on_filter_list(cam):
+        live.press(cam, "menu")
+    if not on_filter_list(cam):
+        raise Failed(f"{name}: expected Playback Filter Condition checklist after MENU "
+                     f"({cam.read().kind}, {cam.frame.path.name})")
+    back = cam.frame.path.name
+    live.press(cam, "menu")
+    if cam.read().kind != "menu":
+        raise Failed(f"{name}: MENU off the checklist left {cam.read().kind} ({cam.frame.path.name})")
+    return back
+
+
+def _download_array(cam, link, name: str, tag: str, say) -> tuple[str, Path, float]:
+    """Close Playback menu back to shooting before downloading (Playback menu refuses DownloadSettingFile)."""
+    back = _close_to_filter(cam, name)
+    live.press(cam, "menu")
+    to_shooting(link, cam.hdmi, f"shooting screen before {tag} download")
+    dat = download(link, tag, say)
+    return back, dat, time.monotonic()
+
+
+def _open_array_chooser(cam, cycle, model, i: int, need_open_menu: bool = True) -> None:
+    if need_open_menu and cam.read().kind != "menu":
+        open_menu(cam)
+    open_row(cam, cycle, model)
+    to_box(cam, i)
+    open_chooser(cam)
+    time.sleep(1.5)
+    cam.refresh("chooser-settled")
+
+
+def prove_date(cam, link, run, cycle, model, i: int, start: Path, out, say) -> int:
+    """Prove Date calendar multi-select array (1 date, then 2 dates) in Playback Filter Condition."""
+    name = f"{ROW} > {ITEMS[i]}"
+    base = camset.read(start)
+    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    written = set()
+
+    # Wait briefly after open_chooser for card thumbnails to finish loading.
+    time.sleep(1.5)
+    cam.refresh("date-settled")
+
+    # Trial 1: toggle the currently selected date (opens on most recent photo date).
+    chosen0 = cam.frame.path.name
+    _safe_array_enter(cam, name)
+    back0, dat0, done0 = _download_array(cam, link, name, "Date-0", say)
+    changes0 = camset.diff(base, camset.read(dat0))
+    written |= {c.key for c in changes0}
+    out.write(json.dumps({"path": [ROW, ITEMS[i]], "kind": "list", "index": 0, "label": "1 date selected",
+                          "shown": "1 date selected", "chosen_frame": chosen0, "vlm": "1 date selected",
+                          "row_frame": back0, "dat": dat0.name, "base": start.name, "applied": bool(changes0),
+                          "attempt": attempt, "part_of": ROW,
+                          "changes": [{"key": c.key, "before": c.before, "after": c.after} for c in changes0]}) + "\n")
+    out.flush()
+    say(f"   {'Date (1 date)':24s} " + (", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in changes0[:6]) or "no change"))
+    after_download(cam, done0)
+
+    # Trial 2: reopen Date (1 date still selected) and find a second photo date to tick.
+    _open_array_chooser(cam, cycle, model, i, need_open_menu=True)
+
+    def _enter_toggled() -> bool:
+        before_try = _orange_px(cam)
+        before_img = cam.frame.image.astype(np.int16)
+        _safe_array_enter(cam, name)
+        return (abs(_orange_px(cam) - before_try) > 15
+                or int(np.abs(cam.frame.image.astype(np.int16) - before_img).sum()) > 5000)
+
+    # Try week above (+3 right covers Fri 20 from Tue 24), then scan week row if needed.
+    for key, count in (("up", 1), ("right", 3)):
+        for _ in range(count):
+            live.press(cam, key)
+    toggled = _enter_toggled()
+    if not toggled:
+        for step_key in ("left", "left", "left", "left", "left", "left"):
+            live.press(cam, step_key)
+            if _enter_toggled():
+                toggled = True
+                break
+    if not toggled:
+        say(f"{name}: could not find a second date with images on the same calendar view")
+        _close_to_filter(cam, name)
+        finish_attempt(run, attempt, name, {"kept": [], "not_offered": sorted(written)})
+        return 1
+
+    chosen1 = cam.frame.path.name
+    back1, dat1, done1 = _download_array(cam, link, name, "Date-1", say)
+    changes1 = camset.diff(base, camset.read(dat1))
+    written |= {c.key for c in changes1}
+    out.write(json.dumps({"path": [ROW, ITEMS[i]], "kind": "list", "index": 1, "label": "2 dates selected",
+                          "shown": "2 dates selected", "chosen_frame": chosen1, "vlm": "2 dates selected",
+                          "row_frame": back1, "dat": dat1.name, "base": start.name, "applied": bool(changes1),
+                          "attempt": attempt, "part_of": ROW,
+                          "changes": [{"key": c.key, "before": c.before, "after": c.after} for c in changes1]}) + "\n")
+    out.flush()
+    say(f"   {'Date (2 dates)':24s} " + (", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in changes1[:6]) or "no change"))
+    after_download(cam, done1)
+    finish_attempt(run, attempt, name, {"kept": [], "not_offered": sorted(written)})
+    return 2
+
+
+def prove_folder(cam, link, run, cycle, model, i: int, start: Path, out, say) -> int:
+    """Prove Folder multi-select array (Folder 0, Folder 0+1, Folder 1 alone) in Playback Filter Condition."""
+    name = f"{ROW} > {ITEMS[i]}"
+    base = camset.read(start)
+    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    written = set()
+
+    def _row0_lit() -> bool:
+        return int(screen._orange(cam.frame.image)[45:100, 60:540].sum()) > 200
+
+    trials = [
+        (0, "Folder 0", None),
+        (1, "Folder 0+1", "down"),
+        (2, "Folder 1", "up"),
+    ]
+    count_written = 0
+    for idx, label, nav in trials:
+        if idx > 0:
+            _open_array_chooser(cam, cycle, model, i, need_open_menu=True)
+        else:
+            time.sleep(1.5)
+            cam.refresh("folder-settled")
+        if nav == "down" and _row0_lit():
+            live.press(cam, "down")
+        elif nav == "up" and not _row0_lit():
+            live.press(cam, "up")
+        chosen = cam.frame.path.name
+        before_px = _orange_px(cam)
+        _safe_array_enter(cam, name)
+        if idx > 0 and abs(_orange_px(cam) - before_px) < 15:
+            say(f"{name}: folder trial {label!r} did not toggle a checkbox")
+            _close_to_filter(cam, name)
+            break
+        back, dat, done = _download_array(cam, link, name, f"Folder-{idx}", say)
+        changes = camset.diff(base, camset.read(dat))
+        written |= {c.key for c in changes}
+        out.write(json.dumps({"path": [ROW, ITEMS[i]], "kind": "list", "index": idx, "label": label,
+                              "shown": label, "chosen_frame": chosen, "vlm": label,
+                              "row_frame": back, "dat": dat.name, "base": start.name, "applied": bool(changes),
+                              "attempt": attempt, "part_of": ROW,
+                              "changes": [{"key": c.key, "before": c.before, "after": c.after} for c in changes]}) + "\n")
+        out.flush()
+        say(f"   {label:24s} " + (", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in changes[:6]) or "no change"))
+        after_download(cam, done)
+        count_written += 1
+
+    finish_attempt(run, attempt, name, {"kept": [], "not_offered": sorted(written)})
+    return count_written
 
 
 # Rating's chooser: a grid of star boxes, two columns, Down walking the left column then the right (the a1 II,

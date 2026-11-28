@@ -1,5 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "help-file.schema.json",
  "title": "Help text file (data/<model>_fw<firmware>/help_<model>_fw<firmware>.json, private/help/help_<model>_fw<firmware>.json)",
  "description": "Each setting's help for one model and firmware, by setting key: the project's own words in data/ (published, merged into the definition, editor/definitions/<model>_fw<firmware>.json, by kit/schema_update.py), or the camera's In-Camera Guide text in private/help/ (Sony's, never published; the editor and the proof viewer show it in place of the definition's when they find it). A file is used only for the camera it says it is for: its own model and firmware must be the definition's, whatever the file is named, or the kit, the editor and the proof viewer refuse it and say why (setting keys can be the same on two bodies). docs/decisions/0018.",
  "type": "object",

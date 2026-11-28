@@ -91,9 +91,9 @@ def test_diff_checksums_as_the_editor_has_them(tmp_path):
 @pytest.mark.parametrize("label", ["Format", "  Delete", "Screen Reader", "Auto Power OFF Temp.", "Language",
                                    "Wired LAN Connect", "Cleaning Mode", "Area/Date/Time Setting", "Audio signals",
                                    "AF Illuminator", "Tally Lamp", "Save/Load Settings", "S Version",
-                                   "Forced File Number Reset", "Send", "Select on Cam & Send", "Playback > Delete > Delete Slot1/2",
+                                   "Forced File Number Reset", "Send", "Playback > Delete > Delete Slot1/2",
                                    "Setup > Setup Option > Auto Pixel Mapping", "Airplane Mode",
-                                   "Playback/Monitor. Vol.", "Reset", "PP Reset", "Copy"])
+                                   "Playback/Monitor. Vol.", "Reset", "PP Reset", "Crop"])
 def test_never_open(label):
     assert safety.never_open(label)
 
@@ -106,6 +106,23 @@ def test_never_open(label):
                                    "Airplane", "Car/Train", "Insect"])           # Recognition Target subjects
 def test_walked(label):
     assert safety.never_open(label) is None
+
+
+def test_smartphone_copy_and_ftp_safety_scope():
+    assert safety.never_open("Copy") is None
+    assert safety.never_open("Select on Cam & Send") is None
+    assert safety.never_open("Smartphone Connection") is None
+    assert not safety.acts_on_open("Select on Cam & Send")
+    assert not safety.acts_on_open("Smartphone Connection")
+    assert not safety.writes_card("Copy")
+    assert safety.writes_card("Crop")
+
+    send_reason = safety.never_open("Send")
+    assert send_reason and send_reason.startswith("action:")
+    assert safety.acts_on_open("Send")
+
+    for locked in ("Server Setting", "FTP Function", "Save/Load FTP Settings", "Format", "Delete", "Pairing"):
+        assert safety.never_open(locked), locked
 
 
 def test_inputs():

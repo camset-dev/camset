@@ -197,6 +197,7 @@ def test_the_rows_come_from_the_survey_and_an_unknown_or_excluded_row_stops_the_
     assert M.expected_keys("OTHER", 1) == frozenset()
     filled = made_file({0x23c: 0}, [{0x23c: 4}])
     assert M.slot_filled(filled, "ILCE-1M2", 1)
+    assert M.slot_filled(made_file({0x23c: 0}, [{0x23c: 3}]), "ILCE-1M2", 1), "PAL registration writes 3"
     assert not M.slot_filled(made_file({0x23c: 0}, [{0x23c: 2}]), "ILCE-1M2", 1), "an empty slot is never registered"
 
 
@@ -842,8 +843,8 @@ def test_every_memory_section_s_registration_records_and_s_q_and_time_lapse_s_fo
     """camkit.not_by_file.memory_left: NOT_BY_FILE's three records in each of the body's twelve memory sections, and in
     the S&Q and Time-lapse sets (7 to 12) 0x0170 too (the 2026-10-30 log: "0x023c, 0x11ab, 0x11ad and, in S&Q and
     Time-lapse sets, 0x0170"; kit2_memmirror 00316-00325 wrote set7:0x0170, 00427-00436 set10:0x0170). filled_left:
-    those of a slot only where the download shows it filled (set n:0x023c = 4); a slot that reads empty tolerates
-    nothing. memreg_run's own restore stays strict: its section's three alone."""
+    those of a slot only where the download shows it filled (set n:0x023c = 3 under PAL or 4 under NTSC); a slot that
+    reads empty tolerates nothing. memreg_run's own restore stays strict: its section's three alone."""
     from camkit import not_by_file
     left = not_by_file.memory_left("ILCE-1M2")
     assert len(left) == 12 * 3 + 6 and {"set1:0x023c", "set4:0x023c", "set7:0x11ab", "set12:0x11ad"} <= left
@@ -853,6 +854,8 @@ def test_every_memory_section_s_registration_records_and_s_q_and_time_lapse_s_fo
     assert not_by_file.filled_left_of(SAMPLE) == frozenset(), "the sample's twelve slots read empty"
     both = filled_file(tmp_path, "both.DAT", [1, 7])
     assert not_by_file.filled_left_of(both) == not_by_file.memory_left("ILCE-1M2", (1, 7))
+    pal_filled = changed_file(tmp_path, "pal_filled.DAT", [(1, 0x023c)])     # 2 ^ 1 = 3: registered under PAL
+    assert not_by_file.filled_left_of(pal_filled) == not_by_file.memory_left("ILCE-1M2", (1,))
     assert not_by_file.filled_left_of(tmp_path / "missing.DAT") == frozenset()
     # memreg_run's own restore: a Stills or Movie section's three; an S&Q or Time-lapse section's four, 0x0170 among
     # them since sq1b (2026-11-21) showed set7:0x0170 left by the upload, as kit2_memmirror's set10 wrote it
@@ -874,10 +877,12 @@ def test_upload_check_tolerates_a_slot_s_records_only_where_the_camera_shows_it_
 def test_the_restore_check_tolerates_a_filled_slot_s_records_and_nothing_of_an_empty_one(tmp_path, capsys):
     """camkit.session with expected a function of the download (filled_left_of): the restored download shows set 1
     filled and its registration records differ: left out of the count; the same records differing with the slot read
-    empty (its mark moved to 3, not 4): every one counted. finish likewise, uploading only for what counts."""
+    empty (its mark moved to 1, not 3 or 4): every one counted. finish likewise, uploading only for what counts."""
     from camkit import not_by_file
     filled = filled_file(tmp_path, "filled.DAT", [1], also=[(1, 0x11ab)])
-    empty = changed_file(tmp_path, "empty.DAT", [(1, 0x023c), (1, 0x11ab)])
+    empty = changed_file(tmp_path, "empty.DAT", [(1, 0x11ab)])
+    cs_e = camset.read(empty)
+    empty.write_bytes(camset.with_values(cs_e, {(1, 0x023c): bytes([1]) + cs_e.get(1, 0x023c).raw[1:]}))
 
     def linked(after):
         class Linked:

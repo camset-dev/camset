@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // camera_net.h: what the camera link (kit/link/camlink.cpp) and the editor's camera helper (kit/probe/camset_probe.cpp)
 // share about a network camera: its address and MAC address, as the SDK names it and as this computer's own network
 // neighbour table (ARP) holds it; where the files below are (homeDir, camsetDir); the login the credentials file
@@ -21,10 +22,20 @@
 #define NOMINMAX
 #endif
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <iphlpapi.h>   // SendARP, for neighbourMac
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #endif
 
 #include <cctype>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -100,6 +111,77 @@ inline bool ipv4Bytes(const std::string& ip, unsigned b[4]) {
 // lowest byte.
 inline uint32_t ipv4Value(const unsigned b[4]) {
     return static_cast<uint32_t>(b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24);
+}
+
+// Fast non-blocking IPv4 TCP reachability pre-check (`timeoutMs`), avoiding the ~75 s OS SYN stall in SDK
+// GetFingerprint() when a previously saved Wi-Fi or LAN address is no longer reachable.
+inline bool tcpReachable(const std::string& ip, uint16_t port, int timeoutMs) {
+    unsigned b[4];
+    if (!ipv4Bytes(ip, b) || port == 0) return false;
+    if (timeoutMs < 1) timeoutMs = 1;
+#ifdef _WIN32
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
+    struct Cleanup { ~Cleanup() { WSACleanup(); } } cleanup;
+    SOCKET fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd == INVALID_SOCKET) return false;
+    u_long nonblock = 1;
+    ioctlsocket(fd, FIONBIO, &nonblock);
+#else
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    const int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        close(fd);
+        return false;
+    }
+#endif
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(static_cast<uint32_t>((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]));
+#ifdef _WIN32
+    const int rc = connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr);
+    bool ok = (rc == 0);
+    if (!ok && WSAGetLastError() == WSAEWOULDBLOCK) {
+        fd_set wfds;
+        FD_ZERO(&wfds);
+        FD_SET(fd, &wfds);
+        timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
+        if (select(0, nullptr, &wfds, nullptr, &tv) > 0) {
+            int soErr = 0;
+            int len = sizeof soErr;
+            ok = getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soErr), &len) == 0 && soErr == 0;
+        }
+    }
+    closesocket(fd);
+    return ok;
+#else
+    const int rc = connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr);
+    bool ok = (rc == 0);
+    if (!ok && errno == EINPROGRESS) {
+        pollfd pfd{fd, POLLOUT, 0};
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        for (;;) {
+            const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count();
+            if (rem <= 0) break;
+            const int pr = poll(&pfd, 1, static_cast<int>(rem));
+            if (pr > 0) {
+                int soErr = 0;
+                socklen_t len = sizeof soErr;
+                ok = getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0 && soErr == 0;
+                break;
+            }
+            if (pr == 0 || errno != EINTR) break;
+        }
+    }
+    close(fd);
+    return ok;
+#endif
+}
+
+inline bool cameraPortReachable(const std::string& ip, bool ssh, int timeoutMs) {
+    return tcpReachable(ip, ssh ? 22 : 15740, timeoutMs);
 }
 
 // The six bytes of a MAC address (any text macKey reads), for the camera object made from the address; false, and six

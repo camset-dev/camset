@@ -349,11 +349,15 @@ def _pairs(x, where: str) -> list:
 def _grey_fix(k, e: dict) -> None:
     """A RECORD_FIXES entry's grey fields in their shapes (camkit.grey_rules; the camera's mode names and the row's menus
     are the writer's to check): an inactive_when an object, or null to take the definition's out; an inactive_if
-    inactive_when's keys with a family or hdmi_device; a grey_in some mode names, none twice."""
+    inactive_when's keys with a family or hdmi_device; inactive_rules, option_inactive; a grey_in some mode names."""
+    bad = []
     if "inactive_when" in e and e["inactive_when"] is not None:
-        _need(e["inactive_when"], dict, f"{k!r}'s 'inactive_when'")
-    bad = (grey_rules.rule_problems(e["inactive_if"], repr(k)) if "inactive_if" in e else []) + \
-        (grey_rules.grey_in_problems(e["grey_in"], repr(k)) if "grey_in" in e else [])
+        iw = _need(e["inactive_when"], dict, f"{k!r}'s 'inactive_when'")
+        bad += grey_rules._index_problem(iw, repr(k), "inactive_when")
+    bad += (grey_rules.rule_problems(e["inactive_if"], repr(k)) if "inactive_if" in e else []) + \
+        (grey_rules.grey_in_problems(e["grey_in"], repr(k)) if "grey_in" in e else []) + \
+        (grey_rules.inactive_rules_problems(e["inactive_rules"], repr(k)) if "inactive_rules" in e else []) + \
+        (grey_rules.option_inactive_problems(e["option_inactive"], repr(k)) if "option_inactive" in e else [])
     if bad:
         raise _Shape(bad[0])
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // camera_net_test: checks the parts of camera_net.h that need no camera and no SDK: the address and MAC address text,
 // where the files are, the credentials file and its login lookup, the kept fingerprints (known_cameras.json) and the
 // model table. Made-up addresses only.
@@ -222,6 +223,31 @@ int main() {
             CHECK(after == raw);
         }
         std::filesystem::remove_all(tdir, tec);
+    }
+
+    // Fast non-blocking TCP reachability pre-check (avoids 75 s OS SYN stall on unreachable camera IPs)
+    {
+        CHECK(!tcpReachable("not-an-ip", 22, 100));
+        CHECK(!tcpReachable("127.0.0.1", 0, 100));
+#ifndef _WIN32
+        int srv = socket(AF_INET, SOCK_STREAM, 0);
+        CHECK(srv >= 0);
+        if (srv >= 0) {
+            sockaddr_in sa{};
+            sa.sin_family = AF_INET;
+            sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            sa.sin_port = 0;
+            CHECK(bind(srv, reinterpret_cast<const sockaddr*>(&sa), sizeof sa) == 0);
+            CHECK(listen(srv, 1) == 0);
+            socklen_t slen = sizeof sa;
+            CHECK(getsockname(srv, reinterpret_cast<sockaddr*>(&sa), &slen) == 0);
+            const uint16_t port = ntohs(sa.sin_port);
+            CHECK(port > 0);
+            CHECK(tcpReachable("127.0.0.1", port, 500));
+            close(srv);
+            CHECK(!tcpReachable("127.0.0.1", port, 300));
+        }
+#endif
     }
 
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }

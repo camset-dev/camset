@@ -77,11 +77,12 @@ from boxes_run import EXIT_REFUSED, LOOKALIKE, PROOF_RUN, stop_status  # noqa: E
 from boxes_run import lines as boxes_lines  # noqa: E402
 from crawl_run import go_to  # noqa: E402
 from prove_run import Failed, option_key, to_shooting  # noqa: E402
+from proving import prereq  # noqa: E402
 from proving.base import wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
 from proving.screens import box_answer, word_answer  # noqa: E402
-from runner import (add_scan_argument, changes_of, close_screen, load_scan, menu_from_shooting, proofs_file,  # noqa: E402
-                    prover_session, scan_position)
+from runner import (add_allow_argument, add_scan_argument, allowed_or_exit, changes_of, close_screen, load_scan,  # noqa: E402
+                    menu_from_shooting, proofs_file, prover_session, recorded_mode, scan_dir, scan_position)
 
 Refused = safety.Refused
 # the row of boxes' places, measured on the a1 II's Zebra Level (kit2_look_zebra_a 00012-00015, kit2_zebra_split, the
@@ -674,13 +675,20 @@ def arguments(argv=None):
     ap.add_argument("--only", default=None, help="prove this box alone (its name as the camera writes it)")
     ap.add_argument("--context", default=None, help="the state the proofs are made in (e.g. Stills mode, Zebra Level "
                                                     "Custom 1)")
+    prereq.add_set_argument(ap)
+    add_allow_argument(ap)
     add_scan_argument(ap)
     return ap.parse_args(argv)
 
 
 def main(argv=None):
     a = arguments(argv)
+    sets = prereq.parse_sets(a.set, a.allow)
+    allowance = allowed_or_exit(a.allow) if a.allow else ""
+    extra = {"allowance": allowance} if allowance else None
+    context = prereq.format_context(sets, a.context)
     cycle, model = load_scan(a.scan)
+    set_mode = (recorded_mode(scan_dir(a.scan)) or "Stills") if sets else "Stills"
     run = Run(PROOF_RUN)
     probed = None
     if not a.probe:
@@ -696,12 +704,14 @@ def main(argv=None):
             sys.exit(f"--only {a.only!r}: not a box the probe saw ({', '.join(probed.get('boxes', {}))})")
     hdmi = eyes_from_config(run)
     stopped = []
-    with proofs_file(run, a.context) as out, prover_session(run, hdmi) as s:
+    with proofs_file(run, context, *([extra] if extra else ())) as out, \
+            prover_session(run, hdmi, **({"may_open": set(a.allow)} if a.allow else {})) as s:
         try:
+            base = prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=set_mode) if sets else s.start
             if a.probe:
                 got = probe(s.cam, s.link, cycle, model, a.row, a.option)
                 if got:
-                    got.update(eyes=getattr(hdmi, "name", None), context=a.context, t=round(time.time(), 3))
+                    got.update(eyes=getattr(hdmi, "name", None), context=context, t=round(time.time(), 3))
                     with open(Path(run.dir) / PROBES, "a", encoding="utf-8", newline="\n") as f:
                         f.write(json.dumps(got) + "\n")
                     for n, b in got["boxes"].items():
@@ -709,7 +719,7 @@ def main(argv=None):
                         print(f"{n}: {len(b['values'])} values, {span}, held {b['held']!r}", flush=True)
             else:
                 prove(s.cam, s.link, hdmi, cycle, model, a.row, a.option, probed,
-                      only_box(probed, a.only) if a.only else None, s.start, out)
+                      only_box(probed, a.only) if a.only else None, base, out)
         except Exception as e:
             stopped.append(e)
             if a.probe:

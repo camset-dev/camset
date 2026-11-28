@@ -308,9 +308,38 @@ static void uploads() {
     fs::remove_all(dir, ec);
 }
 
+static void case_files() {
+    // 40-byte CASE header + 16-byte ciphertext block = 56 bytes
+    std::vector<unsigned char> c(56, 0);
+    c[0] = 'C'; c[1] = 'A'; c[2] = 'S'; c[3] = 'E';
+    for (std::size_t i = 8; i < c.size(); ++i) c[i] = static_cast<unsigned char>((i * 13 + 5) & 0xFF);
+    uint32_t acc = settings_file::u32(c, 0);
+    for (std::size_t off = 8; off < c.size(); off += 4) acc ^= settings_file::u32(c, off);
+    c[4] = static_cast<unsigned char>(acc & 0xFF);
+    c[5] = static_cast<unsigned char>((acc >> 8) & 0xFF);
+    c[6] = static_cast<unsigned char>((acc >> 16) & 0xFF);
+    c[7] = static_cast<unsigned char>((acc >> 24) & 0xFF);
+    CHECK(settings_file::caseProblem(c).empty());
+
+    std::vector<unsigned char> badMagic = c;
+    badMagic[0] = 'X';
+    CHECK(!settings_file::caseProblem(badMagic).empty());
+
+    std::vector<unsigned char> badSum = c;
+    badSum[40] ^= 1;
+    CHECK(!settings_file::caseProblem(badSum).empty());
+
+    std::vector<unsigned char> badLen(60, 0);
+    badLen[0] = 'C'; badLen[1] = 'A'; badLen[2] = 'S'; badLen[3] = 'E';
+    CHECK(!settings_file::caseProblem(badLen).empty());
+    CHECK(!settings_file::caseProblem({}).empty());
+    CHECK(!settings_file::caseProblemOfFile("no/such/ftpset.DAT").empty());
+}
+
 int main() {
     values();
     settings_files();
+    case_files();
     sha256_vectors();
     uploads();
     remote_inputs();

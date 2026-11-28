@@ -584,7 +584,7 @@ def test_the_parse_takes_one_row_and_the_notices_whole_text(capsys):
     (f"{ROW}=set it now", None, "at least 3 words"),                   # 3 words, 8 letters
     (f"{ROW}=delete all images on the card", None, "no notice passed may say"),
     (f"{ROW}=you can restore the settings later", None, "no notice passed may say"),   # safety.confirmation alone
-    (f"{ROW}=you can copy the settings later", None, "no notice passed may say"),      # safety.screen_refused alone
+    (f"{ROW}=you can protect the settings later", None, "no notice passed may say"),      # safety.screen_refused alone
     (INFO, ["ISO"], "not one of the rows named with --rows"),
 ])
 def test_the_parse_refuses_before_anything_connects(value, rows, said):
@@ -612,7 +612,7 @@ def test_the_parse_judges_each_refusal_on_its_own():
     assert all(re.sub(r"[^a-z0-9]", "", n) not in "steadyshot" for n in runner._never_open_words())
     assert runner.run_together_refused(ROW) is None
     for phrase, confirms, refused in (("you can restore the settings later", True, False),
-                                      ("you can copy the settings later", False, True)):
+                                      ("you can protect the settings later", False, True)):
         assert bool(safety.confirmation(phrase)) is confirms
         assert bool(safety.plain_view(safety.screen_refused, phrase)) is refused
 

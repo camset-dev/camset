@@ -104,7 +104,7 @@ def test_an_owner_decision_names_rows_of_every_class_it_lifts(entry, cls):
                                    "Import Root Certificate", "Cleaning Mode", "Pixel Mapping", "Auto Pixel Mapping",
                                    "Anti-dust Function", "Preset Focus/Zoom", "Volume Settings", "Screen Reader",
                                    "Audio Signals", "Pre-AF", "Shutter When Pwr OFF", "SteadyShot",
-                                   "Auto Power OFF Temp.", "NTSC/PAL Selector", "AF Illuminator", "Video Light Setting",
+                                   "Auto Power OFF Temp.", "AF Illuminator", "Video Light Setting",
                                    "Initialize"])
 def test_no_decision_names_a_firmware_update_a_load_initialize_nor_sound_light_motion_or_the_screen_reader(label):
     """Finding 7 and the hard limits: these keep their own routes (a run's --allow, a dated approval, decision 3);
@@ -223,7 +223,7 @@ def test_format_and_delete_act_on_opening_as_shipped(shipped):
     assert "does not name it under" in arm("Format", C, "open", "submenu", "Format", "", place=place)
 
 
-@pytest.mark.parametrize("row", ["Focus Magnifier", "Slide Show", "Enlarge Screen", "Copy", "Recover Image DB",
+@pytest.mark.parametrize("row", ["Focus Magnifier", "Slide Show", "Enlarge Screen", "Recover Image DB",
                                  "Reset Transfer Status", "Del. Regist. AF Area", "Lock Operation Parts", "Protect",
                                  "Reset Network Set.", "SSID/PW Reset", "Save/Load Settings", "Image Index",
                                  "Disp Specified Time Img.", "Create New Folder", "WPS Push", "Pairing", "Format",
@@ -2539,7 +2539,7 @@ def test_the_terminal_question_names_what_a_card_writing_or_registering_row_leav
         assert D.armed_words(info) == "write to a card, which nothing puts back", entry
     memory = info_of(MEMORY, {"rows": [MEMORY], "options": {MEMORY: ["M1"]}, "confirm": [MEMORY]})
     assert D.armed_words(memory) == "register at once; no settings file puts it back"
-    for label in ("Create New Folder", "Protect", "Rotate", "Copy", "Crop", "Recover Image DB"):
+    for label in ("Create New Folder", "Protect", "Rotate", "Crop", "Recover Image DB"):
         assert safety.writes_card(label) and not safety.registers(label), label
     for label in ("Copyright Info", "Camera Set. Memory", "Format", "Protection"):
         assert not safety.writes_card(label), label

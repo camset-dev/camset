@@ -68,25 +68,30 @@ def newest_start(root: Path = None, under: Path = None) -> Path | None:
     root = _root(root)
     inside = Path(under).resolve() if under is not None else None
     for e in reversed(entries(root)):
+        if e.get("kind") == "ftp":
+            continue
         p = Path(root) / e.get("path", "")
         if p.name.endswith("_before.DAT") and p.exists() and (inside is None or inside in p.resolve().parents):
             return p
     return None
 
 
-def record(path: Path, root: Path = None, **fields) -> dict:
-    """Note a file the camera just wrote (the link's download). Returns the entry. A file that is no settings file
-    (empty, cut short, another kind of file: camset.peek cannot read its header) is refused with NotADownload and not
-    noted: an entry for it would let its bytes, an empty file's among them, pass check() as the camera's."""
+def record(path: Path, root: Path = None, *, verify_camset: bool = True, **fields) -> dict:
+    """Note a file the camera just wrote (the link's download). Returns the entry. When verify_camset is True
+    (default for Setup downloads), refuses any file camset.peek cannot read as a settings file; raw downloads
+    (such as FTP transfer files when verify_camset=False) still must be non-empty."""
     from . import camset                     # here: camset reads the camera files when it is imported
     path, root = Path(path), _root(root)
     data = path.read_bytes()
-    try:
-        camset.peek(data)
-    except ValueError as e:
-        raise NotADownload(f"{path}: not recorded as a camera download: it is not a settings file ({len(data)} bytes; "
-                           f"{e}). Download the settings again; if the same happens, check the camera's card and "
-                           f"its link.") from None
+    if verify_camset:
+        try:
+            camset.peek(data)
+        except ValueError as e:
+            raise NotADownload(f"{path}: not recorded as a camera download: it is not a settings file ({len(data)} bytes; "
+                               f"{e}). Download the settings again; if the same happens, check the camera's card and "
+                               f"its link.") from None
+    elif not data:
+        raise NotADownload(f"{path}: not recorded as a camera download: file is empty (0 bytes)")
     entry = {"t": round(time.time(), 3), "path": _shown(path, root), "sha256": hashlib.sha256(data).hexdigest(),
              "bytes": len(data), **{k: v for k, v in fields.items() if v is not None}}
     root.mkdir(parents=True, exist_ok=True)
@@ -94,8 +99,9 @@ def record(path: Path, root: Path = None, **fields) -> dict:
     return entry
 
 
-def check(path: Path, root: Path = None) -> dict:
-    """The manifest entry whose bytes the file holds; NotADownload when there is none (decision 6)."""
+def check(path: Path, root: Path = None, *, kind: str | None = None) -> dict:
+    """The manifest entry whose bytes the file holds; NotADownload when there is none (decision 6). When `kind` is
+    "ftp" or "setup", also refuses a download recorded under the other kind."""
     path, root = Path(path), _root(root)
     if not path.is_file():
         raise NotADownload(f"{path}: no such file")
@@ -104,9 +110,17 @@ def check(path: Path, root: Path = None) -> dict:
                            f"wrote never is. Nothing is uploaded from it ({DECISION}): {INSTEAD}.")
     digest = sha256(path)
     known = entries(root)
+    wrong_kind = None
     for e in known:
-        if e.get("sha256") == digest:
+        if e.get("sha256") != digest:
+            continue
+        entry_kind = e.get("kind")
+        if kind is None or (kind == "ftp" and entry_kind == "ftp") or (kind == "setup" and entry_kind in (None, "setup")):
             return e
+        wrong_kind = entry_kind or "setup"
+    if wrong_kind is not None:
+        raise NotADownload(f"{path}: not a {kind} download (recorded as {wrong_kind}): a Setup file cannot be sent "
+                           f"as FTP settings or vice versa ({DECISION}).")
     here = _shown(path, root)
     if any(e.get("path") == here for e in known):
         raise NotADownload(f"{path}: not a camera download any more: it changed after the camera wrote it (its SHA-256 "
@@ -133,7 +147,7 @@ def adopt(root: Path = None, slack: float = 300.0, say=_say) -> list[dict]:
     for log in sorted(root.glob("*/events.jsonl")):
         for ev in jsonl.read(log, bad="skip"):
             reply = ev.get("reply")
-            if ev.get("kind") != "cmd" or not str(ev.get("cmd", "")).startswith("download") or \
+            if ev.get("kind") != "cmd" or str(ev.get("cmd", "")).split(" ", 1)[0] != "download" or \
                     not isinstance(reply, dict) or not reply.get("ok"):
                 continue
             p = _found(reply.get("path"), root)

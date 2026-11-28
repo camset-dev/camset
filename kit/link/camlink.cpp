@@ -240,7 +240,9 @@ public:
         g_wait.finish("connect", false, errorText(e));
     }
     void OnCompleteDownload(CrChar* filename, CrInt32u) override {
-        g_wait.finish("download", true, sdk_session::fromCr(filename));
+        const std::string got = sdk_session::fromCr(filename);
+        g_wait.finish("download", true, got);
+        g_wait.finish("downloadftp", true, got);
     }
     void OnWarning(CrInt32u w) override {
         switch (w) {
@@ -251,6 +253,21 @@ public:
                 g_wait.finish("upload", false, errorText(w)); return;
             case SCRSDK::CrWarning_CameraSettings_Save_Result_NG:
                 g_wait.finish("download", false, errorText(w)); return;
+            case SCRSDK::CrWarning_FTPTransferSetting_Read_Result_OK:
+                g_wait.finish("uploadftp", true, "read ok"); return;
+            case SCRSDK::CrWarning_FTPTransferSetting_Read_Result_NG:
+            case SCRSDK::CrWarning_FTPTransferSetting_Read_Result_Invalid:
+            case SCRSDK::CrWarning_FTPTransferSetting_Read_Result_NG_password:
+            case SCRSDK::CrWarning_FTPTransferSetting_Read_Result_DeviceBusy:
+                g_wait.finish("uploadftp", false, errorText(w)); return;
+            case SCRSDK::CrWarning_FTPTransferSetting_Save_Result_NG:
+            case SCRSDK::CrWarning_FTPTransferSetting_Save_Result_DeviceBusy:
+                g_wait.finish("downloadftp", false, errorText(w)); return;
+            case SCRSDK::CrWarning_FTPTransferSetting_SaveRead_PasswordLengthOverMax:
+            case SCRSDK::CrWarning_FTPTransferSetting_SaveRead_PasswordIncludesInvalidCharacter:
+                g_wait.finish("downloadftp", false, errorText(w));
+                g_wait.finish("uploadftp", false, errorText(w));
+                return;
             // ImportLUTFile's answers (Sony's reference, "ImportLUTFile callback"): only Result_OK says it went in. Each
             // is an event too, so an answer that comes after importlut's wait ended is still in the run's log
             case SCRSDK::CrWarning_ImportLUTFile_Result_OK:
@@ -373,6 +390,11 @@ static bool connectLan(const std::string& ip, const std::string& modelName, std:
     const fs::path trustedFile = dir / "known_cameras.json";
     sdk_session::Fingerprint fp;
     if (ssh) {
+        if (info == g_made && !tcpReachable(ip, 22, 3000)) {
+            g_cause = "no_answer";
+            *why = "camera did not answer at " + ip + " within 3 s";
+            return false;
+        }
         if (const SCRSDK::CrError err = sdk_session::readFingerprint(info, &fp)) {
             g_cause = "no_answer";              // nothing answered (a restart): no trust was checked
             *why = "fingerprint: " + CrErrorString(err);
@@ -578,17 +600,28 @@ static void cmdOsd(const std::string& path) {
     reply(Obj().b("ok", true).s("path", path).i("bytes", bytes).i("ms", msSince(t0)));
 }
 
-static void cmdDownload(const std::string& dir, const std::string& name) {
-    const auto t0 = Clock::now();
-    // the camera must allow the save (else download_refused), and an existing file is never replaced
-    const sdk_session::Download d = sdk_session::downloadSettings(g_dev, g_wait, fs::u8path(dir), name, {"_camlink_tmp", true, false});
+static void replyDownloadResult(const sdk_session::Download& d, Clock::time_point t0) {
     if (!d.error.empty()) return d.refused ? replyCause(d.error, "download_refused") : replyError(d.error);
     std::error_code ec;
     const auto bytes = fs::file_size(d.path, ec);
     reply(Obj().b("ok", true).s("path", d.path.u8string()).i("bytes", ec ? 0 : static_cast<long long>(bytes)).i("ms", msSince(t0)));
 }
 
-// The copy the SDK is given, removed however cmdUpload ends, an exception included (a "note" event when it cannot be).
+static void cmdDownload(const std::string& dir, const std::string& name) {
+    const auto t0 = Clock::now();
+    // the camera must allow the save (else download_refused), and an existing file is never replaced
+    replyDownloadResult(sdk_session::downloadSettings(g_dev, g_wait, fs::u8path(dir), name, {"_camlink_tmp", true, false}), t0);
+}
+
+// FTP transfer settings saved without storing or logging the password.
+static void cmdDownloadFtp(const std::string& dir, const std::string& name, const std::string& password) {
+    const auto t0 = Clock::now();
+    replyDownloadResult(
+        sdk_session::downloadFtpSettings(g_dev, g_wait, fs::u8path(dir), name, {"_camlink_ftp_tmp", true, false}, password),
+        t0);
+}
+
+// The copy the SDK is given, removed however upload ends, an exception included (a "note" event when it cannot be).
 struct UploadCopy {
     fs::path path;
     void remove() {
@@ -607,30 +640,45 @@ struct UploadCopy {
     }
 };
 
-// The file is read once (kit/common/settings_file.h toSend): the bytes checked are the bytes sent. Only a settings file
-// goes to the camera, and with `expected` (the SHA-256 of the camera download the kit checked, Link.upload) only those
-// very bytes, so a file swapped in after the kit's check is not sent. The SDK is given a copy camlink wrote itself.
-static void cmdUpload(const std::string& path, const std::string& expected) {
+// The file is read once (kit/common/settings_file.h toSend / toSendRaw): the bytes checked are the bytes sent. With
+// `expected` (the SHA-256 of the camera download the kit checked), only those very bytes go out, so a file swapped in
+// after the kit's check is not sent. The SDK is given a copy camlink wrote itself; passwords are never logged or replied.
+static void uploadFileCmd(const std::string& path, const std::string& expected, bool checkCamset,
+                          SCRSDK::CrDevicePropertyCode enableProp, uint64_t enableValue,
+                          const char* refusedMsg, const std::string* ftpPassword) {
     const fs::path file = fs::u8path(path);
     std::error_code ec;
     if (!fs::exists(file, ec)) return replyError("no such file " + path);
-    const settings_file::ToSend s = settings_file::toSend(file, expected);
+    const settings_file::ToSend s = checkCamset ? settings_file::toSend(file, expected)
+                                                : settings_file::toSendRaw(file, expected);
     if (!s.problem.empty()) return s.cause.empty() ? replyError(s.problem) : replyCause(s.problem, s.cause);
     SCRSDK::CrDeviceProperty st;
-    if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_CameraSetting_ReadOperationEnableStatus, &st) &&
-        st.GetCurrentValue() != SCRSDK::CrCameraSettingReadOperation_Enable)
-        return replyCause("camera does not allow a settings upload now", "upload_refused");
+    if (sdk_session::fetch(g_dev, enableProp, &st) && st.GetCurrentValue() != enableValue)
+        return replyCause(refusedMsg, "upload_refused");
     UploadCopy copy;
     if (const std::string why = settings_file::writeCopy(file, s.bytes, "_camlink_upload", &copy.path); !why.empty())
         return replyError("not sent: " + why + " (camlink sends a copy it writes beside the file: free space there, or "
                           "upload the file from a folder you can write to)");
     const auto t0 = Clock::now();
-    const sdk_session::Upload u = sdk_session::uploadSettings(g_dev, g_wait, copy.path);
+    const sdk_session::Upload u = ftpPassword
+        ? sdk_session::uploadFtpSettings(g_dev, g_wait, copy.path, *ftpPassword)
+        : sdk_session::uploadSettings(g_dev, g_wait, copy.path);
     copy.remove();                                          // before the reply: the caller may list the folder next
     if (!u.called) return replyCause(u.detail, "upload_refused");
     const bool ok = u.ended == CallbackWait::Ended::ok;
     Obj done = Obj().b("ok", ok).s(ok ? "result" : "error", u.detail).s("sha256", s.sha256).i("ms", msSince(t0));
     reply(ok ? done : done.s("cause", "upload_refused"));
+}
+
+static void cmdUpload(const std::string& path, const std::string& expected) {
+    uploadFileCmd(path, expected, true, SCRSDK::CrDeviceProperty_CameraSetting_ReadOperationEnableStatus,
+                  SCRSDK::CrCameraSettingReadOperation_Enable, "camera does not allow a settings upload now", nullptr);
+}
+
+static void cmdUploadFtp(const std::string& path, const std::string& expected, const std::string& password) {
+    uploadFileCmd(path, expected, false, SCRSDK::CrDeviceProperty_FTPTransferSetting_ReadOperationEnableStatus,
+                  SCRSDK::CrFTPTransferSettingReadOperation_Enable,
+                  "camera does not allow an FTP settings upload now", &password);
 }
 
 // How long importlut waits for the camera's answer: Sony's reference documents no time; an upload's wait
@@ -745,6 +793,7 @@ static void runCommand(const std::string& cmd, std::istringstream& in) {
     if (g_picture && (cmd == "dial" || cmd == "set" || cmd == "setstr"))
         return replyRefused("a camlink started with --picture turns no dial and sets no property");
     if (g_picture && cmd == "importlut") return replyRefused("a camlink started with --picture imports nothing");
+    if (g_picture && cmd == "uploadftp") return replyRefused("a camlink started with --picture uploads no FTP settings");
     if (cmd == "hello") {
         Obj o = Obj().b("ok", true).s("model", g_model).s("connection", g_connection);
         reply(g_mac.empty() ? o : o.s("mac", g_mac));
@@ -764,7 +813,17 @@ static void runCommand(const std::string& cmd, std::istringstream& in) {
     else if (cmd == "dial") { const std::string d = word(); cmdDial(d, word()); }
     else if (cmd == "osd") cmdOsd(rest());
     else if (cmd == "download") { const std::string d = word(); cmdDownload(d, rest()); }
+    else if (cmd == "downloadftp") {
+        std::string name, password;
+        const std::string d = protocol::downloadFtpArgs(in, name, password);
+        cmdDownloadFtp(d, name, password);
+    }
     else if (cmd == "upload") { std::string hash; const std::string p = protocol::pathAndHash(in, hash); cmdUpload(p, hash); }
+    else if (cmd == "uploadftp") {
+        std::string hash, password;
+        const std::string p = protocol::uploadFtpArgs(in, hash, password);
+        cmdUploadFtp(p, hash, password);
+    }
     else if (cmd == "importlut") {
         std::string place, hash;
         const std::string p = protocol::lutArgs(in, place, hash);
@@ -895,6 +954,7 @@ int main(int argc, char** argv) {
     ready.s("login", g_login);
     if (!g_loginUnder.empty()) ready.s("login_under", g_loginUnder);
     ready.b("upload_sha256", true);                     // upload takes the SHA-256 the kit checked (the header)
+    ready.b("ftp_settings", true);                      // downloadftp and uploadftp take FTPTransferSetting files
     reply(ready);
 
     holdSignals(false);

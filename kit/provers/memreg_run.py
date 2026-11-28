@@ -84,7 +84,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 sys.path.insert(2, str(Path(__file__).resolve().parents[1] / "tools"))
 from camkit import camset, definitions, match, paths, safety  # noqa: E402
-from camkit.not_by_file import FILLED_MARK, NOT_BY_FILE  # noqa: E402
+from camkit.not_by_file import FILLED_MARK, NOT_BY_FILE, is_filled  # noqa: E402
 from runner import (EXIT_UNRESTORED, LATEST_SCAN, add_allow_argument, add_in_argument, add_scan_argument,  # noqa: E402
                     allowed_or_exit, in_mode, read_json, scan_dir, write_json)
 import set_twins  # noqa: E402
@@ -214,9 +214,9 @@ def expected_keys(model: str, section: int) -> frozenset:
 
 
 def slot_filled(cs, model: str, section: int) -> bool:
-    rid, code = FILLED_MARK[model]
-    rec = cs.get(section, rid)
-    return rec is not None and rec.value() == code
+    if model not in FILLED_MARK:
+        raise KeyError(model)
+    return is_filled(cs, section, model=model)
 
 
 def tab_box(image) -> tuple | None:
@@ -857,6 +857,60 @@ def set_rows(cam, link, cycle, model, todo: list, start_cs, say, partial=None) -
     return out
 
 
+def discover_not_by_file(before_cs, after_reg_cs, after_restore_cs, section: int) -> dict:
+    """Identify records written by registering a slot that restoring the start file does not clear."""
+    prefix = f"set{section}:"
+    changed = [c.key for c in camset.diff(before_cs, after_reg_cs)]
+    left = [c.key for c in camset.diff(before_cs, after_restore_cs)]
+    slot_recs = [f"0x{k.split(':0x', 1)[1]}" for k in left if k.startswith(prefix)]
+    other_recs = [k for k in left if not k.startswith(prefix)]
+    return {
+        "section": section,
+        "changed_by_registration": changed,
+        "left_after_restore": left,
+        "slot_records": slot_recs,
+        "other_records": other_recs,
+    }
+
+
+def infra_diff(cs_a, cs_b, section: int, record: int | None = None) -> dict:
+    """Offline diff of a single section (and optional record id) between two Camsets."""
+    ch = camset.diff(cs_a, cs_b, sections=[section])
+    if record is not None:
+        ch = [c for c in ch if c.id == record]
+    return {
+        "section": section,
+        "record": f"0x{record:04x}" if record is not None else None,
+        "changes": [
+            {"key": c.key, "id": f"0x{c.id:04x}", "before": c.before, "after": c.after}
+            for c in ch
+        ],
+    }
+
+
+def run_discover_not_by_file(a) -> int:
+    from camkit.frames import eyes_from_config
+    from camkit.runs import Run
+    from runner import load_scan, prover_session
+    section = section_of(a.slot)
+    cycle, model = load_scan(run_scan(a))
+    run = Run(a.run)
+    hdmi = eyes_from_config(run)
+    say = lambda m: print(m, flush=True)  # noqa: E731
+    dl_reg = None
+    with prover_session(run, hdmi, may_open=set(a.allow), show=0, exit_unrestored=False,
+                        expected=frozenset(), end_why="the settings download after restore") as s:
+        register_slot(s.cam, cycle, model, a.slot, say, a.allow)
+        dl_reg = download(s.cam, s.link, hdmi, "after-reg")
+    after_restore = s.ending.after if s.ending else None
+    if dl_reg is None or after_restore is None:
+        return 1
+    got = discover_not_by_file(camset.read(s.start), camset.read(dl_reg), camset.read(after_restore), section)
+    write_json(run.dir / "not_by_file_discovered.json", got, indent=1)
+    print(f"discovered set{section} not_by_file: {got['slot_records']} (other: {got['other_records']})", flush=True)
+    return 0
+
+
 def prove(a, doc: dict, todo: list, survey: dict, allowance: str) -> int:
     from camkit.frames import eyes_from_config
     from camkit.runs import Run
@@ -976,13 +1030,38 @@ def main(argv=None) -> int:
                     help="with --aperture: instead of the lens's F-numbers, try each F-number of the definition's table "
                          "the lens does not offer once through the same SDK set; one refused or read back otherwise is "
                          f"recorded in beyond_lens.json, never forced, nothing registered on it ({BEYOND_WORD})")
+    ap.add_argument("--discover-not-by-file", action="store_true",
+                    help="register a slot, restore the start file, and report records left changed in the slot")
+    ap.add_argument("--infra-diff", nargs=2, default=None, metavar=("FILE_A", "FILE_B"),
+                    help="offline: diff one section (and optional record) between two downloaded settings files")
+    ap.add_argument("--infra-section", type=int, default=1, help="section number for --infra-diff (default 1)")
+    ap.add_argument("--infra-record", default=None, help="optional hex record id for --infra-diff (e.g. 0x023c)")
     a = ap.parse_args(argv)
+    if a.infra_diff is not None:
+        rec_id = int(a.infra_record, 16) if a.infra_record else None
+        got = infra_diff(camset.read(Path(a.infra_diff[0])), camset.read(Path(a.infra_diff[1])),
+                         a.infra_section, rec_id)
+        for ch in got["changes"]:
+            print(f"  {ch['key']}: {ch['before']!r} -> {ch['after']!r}", flush=True)
+        print(f"infra diff section {got['section']}: {len(got['changes'])} changes", flush=True)
+        return 0
     if a.fill_empty_slot and not a.aperture:
         sys.exit("memreg_run: --fill-empty-slot is the aperture run's (the owner's word for it): give it with --aperture")
     if a.beyond_lens and not a.aperture:
         sys.exit("memreg_run: --beyond-lens is the aperture run's: give it with --aperture")
     root = paths.run_root()
     doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
+    if a.discover_not_by_file:
+        section = section_of(a.slot)
+        print(f"--discover-not-by-file: register slot {a.slot} (set{section}), restore start, diff before/reg/restore",
+              flush=True)
+        if a.list:
+            return 0
+        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
+            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --discover-not-by-file opens it only with "
+                     f"the owner's word, --allow {MEMORY_ROW!r}, and no other")
+        allowed_or_exit(a.allow)
+        return run_discover_not_by_file(a)
     if a.look_tabs:
         print("--look-tabs: the memory screen of the family the camera is in (its start file says which), opened from "
               f"{MEMORY_ROW}; tabs 1 to 3 lit by Right, each measured; MENU out, no Enter on it, nothing registered; the "

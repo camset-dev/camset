@@ -186,6 +186,21 @@ def held_already(link, f: Path) -> Path | None:
     return got
 
 
+def match_video_system(run, want_sys: str, *, pending_restore: bool = False, scan=None) -> str:
+    """Switch the camera's video system to `want_sys` via mode_switch without leaving kit/provers on sys.path."""
+    provers = str(Path(__file__).resolve().parents[1] / "provers")
+    added = provers not in sys.path
+    if added:
+        sys.path.insert(1, provers)
+    try:
+        import mode_switch
+    finally:
+        if added and provers in sys.path:
+            sys.path.remove(provers)
+    use_scan = mode_switch.scan_arg(scan) if scan else mode_switch.LATEST_SCAN
+    return mode_switch.switch_video_system(run, want_sys, scan=use_scan, pending_restore=pending_restore)
+
+
 def main() -> int | None:
     """Returns the exit status of an upload (the module docstring's last paragraph); None (0) for --diff and --adopt."""
     ap = argparse.ArgumentParser()
@@ -207,6 +222,12 @@ def main() -> int | None:
     ap.add_argument("--always", action="store_true",
                     help="upload the file even where the camera's download shows it already holds it (the camera then "
                          "restarts, and the restore is checked)")
+    ap.add_argument("--match-video-system", action="store_true",
+                    help="if the camera's video system (NTSC/PAL) differs from the file's header, switch it via "
+                         "NTSC/PAL Selector before uploading")
+    ap.add_argument("--scan", default=None,
+                    help="with --match-video-system: the page scan for NTSC/PAL Selector navigation (a run in "
+                         "runs/<model>_fw<fw>/, or a path; default: the camera's latest scan)")
     a = ap.parse_args()
     if a.adopt:
         added = provenance.adopt(Run(a.run).root)
@@ -259,6 +280,26 @@ def main() -> int | None:
         sys.exit(f"{marked_at / RESTORE_BY_HAND} says a run ({pending.get('run')}) may have dropped the link: put its "
                  f"start file back first ({pending.get('start')}), then this one (docs/decisions/0015); nothing was sent")
     restoring = {"pending_restore": True} if pending is not None else {}
+    if a.match_video_system:
+        want_sys = camset.peek_video_system(f.read_bytes())
+        if want_sys in ("NTSC", "PAL"):
+            cur_sys = ""
+            try:
+                with Link(run, **restoring) as link:
+                    probe = link.download("video-system")
+                cur_sys = camset.peek_video_system(probe.read_bytes())
+            except LinkError as e:
+                print(f"video system check download refused ({e}): letting video system switcher check on screen",
+                      flush=True)
+            if cur_sys != want_sys:
+                if cur_sys:
+                    print(f"camera is on {cur_sys}, {f.name} is {want_sys}: switching video system first", flush=True)
+                try:
+                    match_video_system(run, want_sys, pending_restore=pending is not None, scan=a.scan)
+                except Exception as e:
+                    print(f"video system switch to {want_sys} failed ({type(e).__name__}: {e}); nothing was uploaded",
+                          flush=True)
+                    return EXIT_UNRESTORED
     # the records a file never sets back (KNOWN_LEFT), said by key and left out of the count, while a restore by hand
     # is pending: an Initialize or a registration leaves them as it wrote them, whatever the start file holds. Without
     # one they are counted and listed as before, and never make the restore one that did not check out

@@ -1,6 +1,6 @@
 # 8. By hand only: USB, language, region and network identity
 
-- **Date:** 2026-10 (first kit); changed 2026-11-02, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19 and 2026-11-26
+- **Date:** 2026-10 (first kit); changed 2026-11-02, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19, 2026-11-26 and 2026-11-27
 - **Status:** accepted
 - **Never broken:** 8th in AGENTS.md's list
 - **Rule:** USB settings, language, area and date, and the camera's network identity and connection settings
@@ -10,8 +10,8 @@
   pairing, or changes what no file puts back, a `--network` run (a look lap) never chooses; a dated owner decision in
   the camera's reviewed scope chooses there only with `"link_loss": true`, as the armed last press of a
   `kit/drive.py --owner --confirm` run, after the person at the terminal has typed the row's name, never an agent for
-  them. Auto Power OFF Temp. and NTSC/PAL Selector are changed by the owner's hand too, unless a run names that row with
-  `--allow`, the owner's word.
+  them. Auto Power OFF Temp. is changed by the owner's hand too, unless a run names that row with `--allow`, the
+  owner's word.
 
 ## Context
 
@@ -35,10 +35,9 @@ nobody had seen any of them opened over the link.
 USB settings, Language, Area/Date, the camera's network identity and its connections are changed by the
 owner, with the closed watcher downloading after each. No `--allow` opens one of them, whatever the owner said: the kit
 refuses such a label before anything connects and the row however a run named it (`kit/camkit/safety.py`,
-`allow_refused` and `never_lifted`). Auto Power OFF Temp. and NTSC/PAL Selector may be changed remotely (Auto Power OFF
-Temp. in stills; NTSC/PAL Selector when the owner's capture setup handles PAL and the run takes the reboot into account);
-both stay on the kit's by-hand list by default for every camera, so a run opens either only when it names the row with
-`--allow`.
+`allow_refused` and `never_lifted`). Auto Power OFF Temp. may be changed remotely (in stills); it stays on the kit's
+by-hand list by default for every camera, so a run opens it only when it names the row with `--allow`. NTSC/PAL Selector
+is no longer on the by-hand list: runs may switch between PAL and NTSC freely and handle the camera's restart.
 
 A dated owner decision in the camera's reviewed scope that names the row, `{"date": "YYYY-MM-DD", "lifts": "network",
 "rows": [...], "why": "..."}`, lets a run given `--network` (`drive.py`, `crawl_run.py`, and `prove_run.py` with
@@ -182,9 +181,12 @@ The a1 II's owner, the maintainer, decided all this for their own camera on 2026
 decides for theirs, and the default stays by hand (the Rule line above; how an owner allows more, the playbook's section
 1, rule 3).
 
-Before 2026-11-26 NTSC/PAL Selector stayed with Language and Area/Date/Time on the hard never-allowed identity list;
-on 2026-11-26 the owner reversed that caution so NTSC/PAL Selector follows Auto Power OFF Temp.: by hand on every camera
-by default, opened remotely only when a run names it with `--allow` on the owner's word.
+Before 2026-11-27 NTSC/PAL Selector stayed on the by-hand list (on the hard never-allowed identity list before
+2026-11-26, then behind `--allow` on 2026-11-26); on 2026-11-27 the owner removed that restriction so runs may switch
+back and forth between PAL and NTSC directly. On 2026-11-27 the owner also authorized mapping Smartphone Transfer
+(`Select on Cam & Send`, `Smartphone Connection` settings), `Playback > Copy` filter settings, and non-credential
+FTP transfer settings (while keeping bare `Send`, `Pairing`, `Server Setting` login credentials, `FTP Function`, and
+`Save/Load FTP Settings` guarded).
 Before 2026-11-19 AGENTS.md and the playbook's rule 3 each stated the rule by hand beside a shorter Rule line; the
 playbook's rule said that a `--network` run never chooses in a row whose choice drops a link, starts a connection or a
 pairing, or changes what no file puts back, which the Rule line now says beside the one way an owner decision reaches

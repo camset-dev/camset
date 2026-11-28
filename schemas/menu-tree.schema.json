@@ -1,5 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "menu-tree.schema.json",
  "title": "A camera's menus (private/evidence/<model>_fw<firmware>/menu_tree_<model>_fw<firmware>.json)",
  "description": "Every row of the camera's menus, page by page, as the kit's walk read them: the Stills menu, and the other shooting modes' menus it holds. The mapper's own file, private whole and never submitted (docs/decisions/0016): which rows the walk found greyed or could not read, which option lists it read and where each began, are the state the camera stood in. kit/tools/menu_tree.py writes it; kit/schema_update.py places each setting on its rows, and the definition's menu list and places are what is public of the menus.",
  "type": "object",

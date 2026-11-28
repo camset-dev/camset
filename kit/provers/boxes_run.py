@@ -56,11 +56,13 @@ from camkit.live import TwoBoxes  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to  # noqa: E402
 from prove_run import Failed, enter_any, option_key, to_shooting  # noqa: E402
+from proving import prereq  # noqa: E402
 from proving.base import wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
 from proving.screens import ask_second, later, settled  # noqa: E402
-from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, add_scan_argument, changes_of, close_screen, load_scan,  # noqa: E402
-                    menu_from_shooting, proofs_file, prover_session, scan_position)
+from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, add_allow_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
+                    changes_of, close_screen, load_scan, menu_from_shooting, proofs_file, prover_session, recorded_mode,
+                    scan_dir, scan_position)
 
 # each screen's two boxes, measured off the frames: S&Q / Time-lapse Frame Rate Settings, and ISO AUTO's
 # Minimum / Maximum (ISO > ISO AUTO > Right, Movie mode, 2026-11-01)
@@ -370,6 +372,8 @@ def arguments(argv=None):
     ap.add_argument("--row", required=True, help="the row's path, ' > ' between submenus")
     ap.add_argument("--boxes", required=True, help="the two boxes' names, left first, comma-separated")
     ap.add_argument("--context", default=None, help="the state these proofs are made in (e.g. Movie mode)")
+    prereq.add_set_argument(ap)
+    add_allow_argument(ap)
     add_scan_argument(ap)
     ap.add_argument("--layout", choices=sorted(LAYOUTS), default="framerate", help="where the two boxes are")
     ap.add_argument("--rights", type=int, default=1, help="Rights from the row to the boxes (ISO AUTO: 2)")
@@ -531,18 +535,25 @@ def stop_status(e) -> int:
 
 def main(argv=None):
     a, path, names, first = arguments(argv)
+    sets = prereq.parse_sets(a.set, a.allow)
+    allowance = allowed_or_exit(a.allow) if a.allow else ""
+    extra = {"allowance": allowance} if allowance else None
+    context = prereq.format_context(sets, a.context)
     global BOXES, RIGHTS
     BOXES, RIGHTS = LAYOUTS[a.layout], a.rights
     cycle, model = load_scan(a.scan)
+    set_mode = (recorded_mode(scan_dir(a.scan)) or "Stills") if sets else "Stills"
     run = Run(PROOF_RUN)
     hdmi = eyes_from_config(run)
     stopped = []
     # the session ends restoring the start file, not the base --first made; it says a body's exception and raises it no
     # further (runner.prover_session), so the exception is kept here and the exit status told from it once the restore
     # has checked out (a restore that does not exits EXIT_UNRESTORED from the session itself)
-    with proofs_file(run, a.context) as out, failures_file(run, a.context) as fails, prover_session(run, hdmi) as s:
+    with proofs_file(run, context, *([extra] if extra else ())) as out, failures_file(run, context) as fails, \
+            prover_session(run, hdmi, **({"may_open": set(a.allow)} if a.allow else {})) as s:
         try:
-            prove(s.cam, s.link, hdmi, cycle, model, path, names, a.only, first, s.start, out, fails)
+            base = prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=set_mode) if sets else s.start
+            prove(s.cam, s.link, hdmi, cycle, model, path, names, a.only, first, base, out, fails)
         except Exception as e:
             stopped.append(e)
             raise

@@ -223,9 +223,30 @@ def parse_command(line: str) -> tuple:
 
 
 # Commands that only read the camera, sent whatever the run's state; a command named neither here nor below is refused
-READS = frozenset({"hello", "ping", "props", "get", "osd", "download"})
+READS = frozenset({"hello", "ping", "props", "get", "osd", "download", "downloadftp"})
 # Commands that change the camera: none after a STOP, except a cleanup press (MENU to cancel a dialog)
 CHANGES = frozenset({"press", "dial", "set", "setstr", "release", "importlut"})
+# Command verbs carrying a sensitive argument at `index` (0-based within parsed args) that must never reach logs/errors
+SECRET_ARGS = {"downloadftp": 2, "uploadftp": 2}
+
+
+def redact_command(command: str) -> str:
+    """Command text safe for logs and errors: masks any secret credential argument (e.g. FTP file password)."""
+    if "\n" in command or "\r" in command:
+        parts = command.strip().split(None, 1)
+        return f"{parts[0]} ***" if parts and parts[0].lower() in SECRET_ARGS else command
+    try:
+        verb, args = parse_command(command)
+    except ValueError:
+        parts = command.strip().split(None, 1)
+        return f"{parts[0]} ***" if parts and parts[0].lower() in SECRET_ARGS else command
+    idx = SECRET_ARGS.get(verb or "")
+    if idx is not None and len(args) > idx:
+        shown = [quoted(a) for a in args[:idx]] + ["***"] * (len(args) - idx)
+        return f"{verb} {' '.join(shown)}"
+    return command
+
+
 # The shutter released once (camlink's release, Sony's Release command down and up): kit/tools/take_picture.py's alone,
 # on a link opened with picture=True, which starts camlink with --picture and sends no press but MENU, no dial and no
 # property; on any other link it is refused, and camlink without --picture refuses it too (docs/decisions/0002)
@@ -238,7 +259,7 @@ PLAYBACK_MODE = 2
 MODE_PROPERTY = "CameraOperatingMode"
 # Commands that can change the screen without a LiveCamera seeing it: the link counts them (moves), and LiveCamera reads
 # the screen afresh before judging a press when the count has moved since its last read (camkit.live)
-MOVES = frozenset({"press", "dial", "download", "upload", "release", "importlut"})
+MOVES = frozenset({"press", "dial", "download", "downloadftp", "upload", "uploadftp", "release", "importlut"})
 # Link.open's refusal of a camlink whose ready line does not say "upload_sha256" (one built before 2026-11-08)
 OLD_CAMLINK = ("camlink is older than the kit: it does not take the SHA-256 the kit now sends with every upload, so a "
                "run could not put the camera back. Nothing was sent to the camera. Rebuild it with python3 kit/setup.py, "
@@ -450,6 +471,7 @@ class Link:
         # "lan" or "usb", the first word of camlink's ready reply's "connection" ("lan A.B.C.D"), "" before it says: the
         # windows measured over one kind of link apply over that kind alone (camkit.frames.link_connection)
         self.connection = ""
+        self.ftp_settings = False
         self.events = []          # SDK events (disconnects, warnings) as they arrive
         # why nothing but MENU is pressed: this link's last download held a state in which the camera acts on one press
         # twice (camkit.slow_states.after_download, set by download, cleared by one without it), else ""
@@ -530,6 +552,7 @@ class Link:
                 raise LinkError(OLD_CAMLINK, opened=False)
             self.model = first.get("ready")
             self.connection = (str(first.get("connection") or "").split() or [""])[0].lower()
+            self.ftp_settings = bool(first.get("ftp_settings"))
             self._mode_listed, self._props_failed = None, False     # learnt afresh for every link opened
             return self
         except BaseException:
@@ -793,12 +816,12 @@ class Link:
         (_guard), so neither a judgement made on a screen that has moved since nor a word given without one goes out.
         leaving: press_playback's alone, the one press of the Playback button (playback_refused)."""
         if "\n" in command or "\r" in command:
-            raise ValueError(f"{command!r}: a command is one line")
+            raise ValueError(f"{redact_command(command)!r}: a command is one line")
         verb, args = parse_command(command)
         try:
             self._guard(verb or "", args, allow, cleanup, screen, on_shooting, judged, leaving)
         except (safety.Refused, StopRequested, LinkError) as e:
-            self.run.log("cmd_refused", cmd=command, why=f"{type(e).__name__}: {e}")
+            self.run.log("cmd_refused", cmd=redact_command(command), why=f"{type(e).__name__}: {e}")
             raise
         if not self.proc:
             raise LinkError("link is not open")
@@ -829,7 +852,7 @@ class Link:
                 self._wake()
             elif isinstance(r, dict) and r.get("ok") and n > self._dropped_after:
                 self.disconnected = ""              # a request sent after the drop answered: the session is there
-        self.run.log("cmd", cmd=command, id=n, reply=r if logged is None else logged(r),
+        self.run.log("cmd", cmd=redact_command(command), id=n, reply=r if logged is None else logged(r),
                      ms=round((time.monotonic() - t0) * 1000))
         return r
 
@@ -842,6 +865,7 @@ class Link:
         for meanwhile, so the run's stop path cancels, its cleanup MENU waiting in turn; a drop raises Disconnected; no
         recovery within RECOVER_TIMEOUT raises NetworkError saying so (NET_LOST_SAID), nothing sent, and so does every
         command after it while that same error lasts, with no second wait. Each refusal is logged ("cmd_refused")."""
+        shown = redact_command(command)
         with self._cond_lock():
             since = getattr(self, "net_error_since", None)
         if since is None:
@@ -849,12 +873,12 @@ class Link:
             return
         gone = self.gone()
         if gone:
-            self.run.log("cmd_refused", cmd=command, why=f"dropped during a network error ({gone})")
+            self.run.log("cmd_refused", cmd=shown, why=f"dropped during a network error ({gone})")
             raise Disconnected(f"the camera's session dropped during its network error ({gone}): nothing more reaches "
                                "the camera on this link")
         if getattr(self, "_net_lost", None) == since:
             why = NET_LOST_SAID.format(s=self._now() - since)
-            self.run.log("cmd_refused", cmd=command, why="network error not recovered")
+            self.run.log("cmd_refused", cmd=shown, why="network error not recovered")
             raise NetworkError(why)
         stops = verb in CHANGES and not (cleanup and verb == "press")
         stop = self.run.stop_requested if stops else None
@@ -864,15 +888,15 @@ class Link:
             print(NET_BACK_SAID.format(s=self._now() - start), flush=True)
             return
         if stop is not None and stop():
-            self.run.log("cmd_refused", cmd=command, why="StopRequested during a network error")
+            self.run.log("cmd_refused", cmd=shown, why="StopRequested during a network error")
             raise StopRequested(self.run.stop_reason())
         gone = self.gone()
         if gone:
-            self.run.log("cmd_refused", cmd=command, why=f"dropped during a network error ({gone})")
+            self.run.log("cmd_refused", cmd=shown, why=f"dropped during a network error ({gone})")
             raise Disconnected(f"the camera's session dropped during its network error ({gone}): nothing more reaches "
                                "the camera on this link")
         self._net_lost = since
-        self.run.log("cmd_refused", cmd=command, why="network error not recovered")
+        self.run.log("cmd_refused", cmd=shown, why="network error not recovered")
         raise NetworkError(NET_LOST_SAID.format(s=self._now() - since))
 
     def _guard(self, verb: str, args: list, allow, cleanup: bool, screen=None, on_shooting=frozenset(), judged=None,
@@ -928,7 +952,16 @@ class Link:
         elif verb == "setstr":
             safety.check_property(args[0] if args else "", allowed=frozenset())     # no text property is set
         elif verb == "upload":
-            self._upload_checked(args)
+            self._upload_checked(args, kind="setup")
+        elif verb == "downloadftp":
+            if len(args) != 3 or not all(args):
+                raise safety.Refused("downloadftp takes DIR NAME PASSWORD")
+        elif verb == "uploadftp":
+            if picture:
+                raise safety.Refused("a picture link (kit/tools/take_picture.py) uploads no FTP settings")
+            if len(args) != 3 or not args[2]:
+                raise safety.Refused("uploadftp takes PATH SHA256 PASSWORD")
+            self._upload_checked(args[:2], kind="ftp")
         elif verb == "importlut":
             self._lut_checked(args)
         elif verb not in READS:
@@ -944,14 +977,22 @@ class Link:
         if why:
             raise safety.Refused(f"{key} refused: {why} (docs/decisions/0021)")
 
-    def _upload_checked(self, args: list):
+    def _upload_checked(self, args: list, kind: str = "setup"):
         """An upload only of a file the camera wrote: its bytes a download's in the manifest (camkit.provenance), and the
         line carrying those bytes' SHA-256, which camlink checks the bytes it reads against (kit/common/settings_file.h),
         so the bytes sent are the bytes checked here. 2026-11-01 a file edited by hand boot-looped the camera in Movie
         mode (docs/decisions/0006). Raises LinkError, logged as upload_refused, when it may not go."""
         path = Path(args[0]) if args else Path("")
         try:
-            digest = provenance.check(path, self.run.root).get("sha256")
+            if kind == "setup":
+                entry = provenance.check(path, self.run.root)
+                if entry.get("kind") == "ftp":
+                    raise provenance.NotADownload(
+                        f"{path}: not a setup download (recorded as ftp): an FTP file cannot be sent as Setup settings "
+                        f"({provenance.DECISION}).")
+            else:
+                entry = provenance.check(path, self.run.root, kind=kind)
+            digest = entry.get("sha256")
             if len(args) < 2:
                 raise provenance.NotADownload(
                     f"{path}: not sent: the upload carries no SHA-256, which camlink checks the bytes it reads against. "
@@ -999,13 +1040,14 @@ class Link:
         alone."""
         r = self.call(command, timeout, **guard)
         if not r.get("ok"):
+            shown = redact_command(command)
             if self.network_error() and r.get("cause") != "signal":
                 raise NetworkError(NET_ERROR_SAID)
             if r.get("error") == "disconnected" and r.get("cause") != "signal":
-                raise Disconnected(f"{command}: the camera's session has dropped (camlink answers \"disconnected\")")
+                raise Disconnected(f"{shown}: the camera's session has dropped (camlink answers \"disconnected\")")
             acts = command.split(" ", 1)[0] in ACTS
             kind = CameraRefused if acts and r.get("cause") not in ("button_held", "signal") else LinkError
-            raise kind(f"{command}: {r.get('error')}")
+            raise kind(f"{shown}: {r.get('error')}")
         return r
 
     # -------------------------------------------------------------- inputs
@@ -1211,18 +1253,15 @@ class Link:
         if why and (verb == "dial" or (verb == "press" and args[:1] != ["menu"])):
             raise safety.Refused(why)
 
-    def upload(self, path: Path) -> dict:
-        """Replace every camera setting with this file. The camera restarts and the link drops.
-        Only a file the camera wrote is sent: its bytes must be a download's in the manifest
-        (camkit.provenance), wherever it sits. 2026-11-01 a file edited by hand boot-looped the camera
-        in Movie mode, and the owner's rule since is to change settings on the camera and watch, never
-        to write values into a file (docs/decisions/0006). The check is the choke point's (_guard), which
-        takes the file's SHA-256 sent with it to be the hash it checked; camlink reads the file once and
-        sends those bytes only when they have that hash, so a file swapped in after the check is never
-        sent: camlink answers "hash_mismatch", and this raises LinkError."""
+    def _send_checked_file(self, verb: str, path, password: str | None = None) -> dict:
         path = Path(path).resolve()
-        digest = provenance.sha256(path) if path.is_file() else ""         # none: the guard says why (no such file)
-        command = f"upload {quoted(path)} {digest}".rstrip()
+        if password is not None:
+            digest = provenance.sha256(path) if path.is_file() else "0" * 64  # guard runs provenance.check first
+            command = f"{verb} {quoted(path)} {digest} {quoted(password)}"
+        else:
+            digest = provenance.sha256(path) if path.is_file() else ""         # none: the guard says why (no such file)
+            command = f"{verb} {quoted(path)} {digest}".rstrip()
+        shown = redact_command(command)
         r = self.call(command, timeout=150)
         if r.get("cause") == "hash_mismatch":
             why = (f"{path}: not uploaded: something wrote this file while it was being sent (camlink read bytes "
@@ -1232,7 +1271,7 @@ class Link:
             self.run.log("upload_refused", path=str(path), why=why, reply=r)
             raise LinkError(why)
         if not r.get("ok"):
-            raise LinkError(f"{command}: {r.get('error')}")
+            raise LinkError(f"{shown}: {r.get('error')}")
         if r.get("sha256") != digest:
             # camlink names the SHA-256 of the bytes it sent: none, or another, means they were not checked against
             # the kit's, and the camera may have taken them all the same
@@ -1243,6 +1282,40 @@ class Link:
             self.run.log("upload_unconfirmed", path=str(path), why=why, reply=r)
             raise LinkError(why)
         return r
+
+    def upload(self, path: Path) -> dict:
+        """Replace every camera setting with this file. The camera restarts and the link drops.
+        Only a file the camera wrote is sent: its bytes must be a download's in the manifest
+        (camkit.provenance), wherever it sits. 2026-11-01 a file edited by hand boot-looped the camera
+        in Movie mode, and the owner's rule since is to change settings on the camera and watch, never
+        to write values into a file (docs/decisions/0006). The check is the choke point's (_guard), which
+        takes the file's SHA-256 sent with it to be the hash it checked; camlink reads the file once and
+        sends those bytes only when they have that hash, so a file swapped in after the check is never
+        sent: camlink answers "hash_mismatch", and this raises LinkError."""
+        return self._send_checked_file("upload", path)
+
+    def download_ftp(self, name: str, password: str, folder: str = "dat") -> Path:
+        """Download the camera's FTP transfer settings as run.dir/folder/NAME.DAT and record provenance.
+        The password is never logged or stored."""
+        if not getattr(self, "ftp_settings", False):
+            raise LinkError("camlink does not support downloadftp; rebuild it with python3 kit/setup.py")
+        if not name or not password:
+            raise safety.Refused("downloadftp requires non-empty name and password")
+        dest = self.run.dir / folder
+        r = self._must(f"downloadftp {quoted(dest)} {quoted(name)} {quoted(password)}", timeout=90)
+        path = Path(r["path"]).resolve()
+        provenance.record(path, self.run.root, verify_camset=False, run=self.run.dir.name, camera=self.model,
+                          kind="ftp")
+        return path
+
+    def upload_ftp(self, path, password: str) -> dict:
+        """Upload a previously downloaded FTP transfer settings file checked by provenance and SHA-256.
+        The password is never logged or stored."""
+        if not getattr(self, "ftp_settings", False):
+            raise LinkError("camlink does not support uploadftp; rebuild it with python3 kit/setup.py")
+        if not password:
+            raise safety.Refused("uploadftp requires a non-empty password")
+        return self._send_checked_file("uploadftp", path, password=password)
 
     def import_lut(self, path) -> dict:
         """One user LUT (a .cube look-up table) into user place 16 of the camera, the one place docs/decisions/0026

@@ -63,6 +63,16 @@ def known_labels(defn: dict, help_rows=(), camera_file: dict = None) -> set:
         for f in ("inactive_when", "inactive_if"):
             if isinstance(s.get(f), dict):
                 out.add(s[f].get("name") or "")
+        for clause in s.get("inactive_rules") or ():
+            if isinstance(clause, dict):
+                for r in clause.get("all") or ():
+                    if isinstance(r, dict):
+                        out.add(r.get("name") or "")
+        for entry in s.get("option_inactive") or ():
+            if isinstance(entry, dict):
+                for r in entry.get("all") or ():
+                    if isinstance(r, dict):
+                        out.add(r.get("name") or "")
     for h in help_rows or ():
         out |= {p.strip() for p in str(h.get("item") or "").split(": ")}
     for row in save_load(camera_file or {})[0]:

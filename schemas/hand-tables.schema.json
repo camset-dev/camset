@@ -1,5 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "hand-tables.schema.json",
  "title": "Hand tables (data/<model>_fw<firmware>/hand_tables_<model>_fw<firmware>.json)",
  "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: records whose name or note the camera proved wrong, records the menus never write, found by hand, value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/schema_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/schema_update.py applies them to the camera's definition: both passes read RECORD_FIXES, FILTER_FLAGS, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, FRAME_PROOFS, CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES, NEW_CHECK_NAMES, LATE_COPY, EV_DOWN_FROM_20, HOLD_TABLES, HOLD_BRACKET_COPIES, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, MY_MENU_EMPTY, SHOOT_MODE_RECORDS, ORIENTED (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and the plain pass refuses, in plain words, a file that fills a table no writer pass reads (FRAME_STEPS), marked so below.",
  "type": "object",
@@ -692,6 +693,12 @@
        "type": "integer",
        "description": "The live record whose value decides it, by its id in decimal."
       },
+      "index": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535,
+       "description": "For an array blocker record: which element decides it."
+      },
       "name": {
        "type": "string",
        "minLength": 1,
@@ -741,6 +748,12 @@
       "record": {
        "type": "integer",
        "description": "The live record whose value decides it, by its id in decimal."
+      },
+      "index": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535,
+       "description": "For an array blocker record: which element decides it."
       },
       "name": {
        "type": "string",
@@ -802,6 +815,56 @@
       }
      ],
      "description": "inactive_when's rule, true only under a condition the record alone does not say (family, hdmi_device; one or both): the definition's inactive_if. A key of its own, which an editor that predates it ignores whole, never shows as a grey. Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
+    },
+    "inactive_rules": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/inactive_clause"
+     },
+     "description": "Compound OR-of-AND grey rules (camkit.grey_rules): each clause holds when all its conditions (and family/hdmi_device if given) hold. Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
+    },
+    "option_inactive": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "option_values",
+       "all"
+      ],
+      "properties": {
+       "option_values": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+         "type": "integer"
+        }
+       },
+       "all": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "$ref": "#/$defs/inactive_rule_strict"
+        }
+       },
+       "family": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+         "type": "string"
+        }
+       },
+       "hdmi_device": {
+        "type": "boolean",
+        "const": true
+       }
+      }
+     },
+     "description": "Conditional option-level greys proved on the camera (option_values greyed while all conditions hold). Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
     },
     "grey_in": {
      "type": "array",
@@ -1444,6 +1507,89 @@
     }
    },
    "description": "How the sections of some shooting modes pick the frame's limits."
+  },
+  "inactive_rule_strict": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record",
+    "name",
+    "values",
+    "unlock",
+    "unlock_label"
+   ],
+   "properties": {
+    "record": {
+     "type": "integer",
+     "description": "The live record whose value decides it, by its id in decimal."
+    },
+    "index": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65535,
+     "description": "For an array blocker record: which element decides it."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "pattern": "^\\S(.*\\S)?$",
+     "description": "That record's setting's name."
+    },
+    "values": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "The values that leave the setting out."
+    },
+    "except": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "Or the values that alone keep it in."
+    },
+    "unlock": {
+     "type": "integer",
+     "description": "A value that brings it back."
+    },
+    "unlock_label": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "pattern": "^\\S(.*\\S)?$",
+     "description": "That value's name."
+    }
+   }
+  },
+  "inactive_clause": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "all"
+   ],
+   "properties": {
+    "all": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/inactive_rule_strict"
+     }
+    },
+    "family": {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "items": {
+      "type": "string"
+     }
+    },
+    "hdmi_device": {
+     "type": "boolean",
+     "const": true
+    }
+   }
   }
  }
 }

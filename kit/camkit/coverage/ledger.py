@@ -547,6 +547,9 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
     elif fx.get("greyed") or fx.get("proof_refused") or any(s.get("inactive_when") for s in ss) \
             or any(isinstance(s.get("inactive_if"), dict) and not s["inactive_if"].get("hdmi_device")
                    and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"]) for s in ss) \
+            or any(isinstance(c, dict) and not c.get("hdmi_device")
+                   and (not c.get("family") or e.get("mode") in c["family"])
+                   for s in ss for c in s.get("inactive_rules") or ()) \
             or any(e.get("mode") in (s.get("grey_in") or []) for s in ss):
         status = "greyed in state"
         cites = (fx.get("greyed") or []) + (fx.get("proof_refused") or [])
@@ -555,6 +558,11 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
             s["inactive_if"] for s in ss if isinstance(s.get("inactive_if"), dict)
             and not s["inactive_if"].get("hdmi_device")
             and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"])
+        ] + [
+            r for s in ss for c in s.get("inactive_rules") or ()
+            if isinstance(c, dict) and not c.get("hdmi_device")
+            and (not c.get("family") or e.get("mode") in c["family"])
+            for r in c.get("all") or () if isinstance(r, dict)
         ]
         rules = [{"row": r.get("name")} for r in inact if r.get("name")]
         if blockers or rules:

@@ -127,4 +127,29 @@ inline std::string lutArgs(std::istream& in, std::string& place, std::string& ha
     return path;
 }
 
+// downloadftp's arguments, DIR NAME PASSWORD: DIR returned, NAME and PASSWORD written out. All three are words
+// (quoted when they hold spaces); extra text or an empty argument throws without echoing the password.
+inline std::string downloadFtpArgs(std::istream& in, std::string& name, std::string& password) {
+    std::string dir, extra;
+    name.clear();
+    password.clear();
+    if (!word(in, dir) || !word(in, name) || !word(in, password) || dir.empty() || name.empty() || password.empty())
+        throw std::runtime_error("downloadftp DIR NAME PASSWORD");
+    if (word(in, extra)) throw std::runtime_error("text after the password");
+    return dir;
+}
+
+// uploadftp's arguments, PATH SHA256 PASSWORD: PATH returned, hash and password written out; validates the 64-hex
+// SHA-256 and refuses extra text without echoing the password.
+inline std::string uploadFtpArgs(std::istream& in, std::string& hash, std::string& password) {
+    std::string path, extra;
+    hash.clear();
+    password.clear();
+    if (!word(in, path) || !word(in, hash) || !word(in, password) || path.empty() || password.empty())
+        throw std::runtime_error("uploadftp PATH SHA256 PASSWORD");
+    if (!isSha256(hash)) throw std::runtime_error("not a SHA-256 (64 hex digits) after the path: " + hash);
+    if (word(in, extra)) throw std::runtime_error("text after the password");
+    return path;
+}
+
 }  // namespace protocol

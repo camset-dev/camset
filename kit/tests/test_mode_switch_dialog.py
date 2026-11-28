@@ -192,7 +192,7 @@ BY_HAND = [
     ("motion", ["Silent Mode Settings", "Target Function Settings", "Shutter When Pwr OFF"]),
     ("screen reader", ["Screen Reader", "Volume"]), ("auto power off temp", ["Auto Power OFF Temp."]),
     ("usb", ["USB Connection Mode"]), ("usb", ["USB LUN Setting"]), ("usb", ["USB Power Supply"]),
-    ("language", ["Language"]), ("ntsc/pal", ["NTSC/PAL Selector"]),
+    ("language", ["Language"]),
     ("area and date", ["Area/Date/Time Setting", "Date/Time Setup"]), ("area and date", ["Area Setting"]),
     ("area and date", ["Daylight Savings"]), ("area and date", ["Time Zone"]),
     ("network", ["Wired LAN Connect"]), ("network", ["Wi-Fi Connect"]), ("network", ["Bluetooth Function"]),
@@ -258,3 +258,216 @@ def test_the_cameras_own_dialogs_read_as_dialogs_and_their_lit_icon_as_the_camer
     assert cam.read().kind == "dialog"
     got, level, how = greyed.choice_drawing(cam)
     assert got is grey and level is not None and how == "its lit icon"
+
+
+SAMPLE = ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+
+
+def _pal_bytes() -> bytes:
+    from camkit import camset
+    raw = bytearray(SAMPLE.read_bytes())
+    cs = camset.parse(bytes(raw))
+    raw[cs.block.video_system[0].n] = 1
+    return cs.block.sealed(bytes(raw))
+
+
+class _FakeClock:
+    def __init__(self):
+        self.t = 100.0
+        self.slept = []
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s
+
+
+def _setup_video_switch(monkeypatch, tmp_path, downloads_seq, *, drop_on_enter=False, notice_text=None, lit_seq=None):
+    import mode_switch
+    from camkit.link import LinkError
+    from camkit.runs import Run
+
+    run = Run("kit2_video_sys", root=tmp_path)
+    state = {
+        "links": [],
+        "finds": [],
+        "open_menus": 0,
+        "restarted": [],
+        "to_shootings": [],
+        "may_open": None,
+        "closed_screen": 0,
+    }
+    clock = _FakeClock()
+
+    class FakeLink:
+        def __init__(self, r, pending_restore=False, **kw):
+            self.run = r
+            self.pending_restore = pending_restore
+            self.opened = False
+            self.closed = False
+            self.downloads = []
+            state["links"].append(self)
+
+        def open(self):
+            self.opened = True
+            return self
+
+        def close(self):
+            self.closed = True
+
+        def download(self, tag):
+            self.downloads.append(tag)
+            p = run.dat / f"{len(state['links'])}_{len(self.downloads)}_{tag}.DAT"
+            p.write_bytes(downloads_seq.pop(0))
+            return p
+
+    class FakeCam:
+        def __init__(self, link, eyes, r, may_open=frozenset()):
+            state["may_open"] = set(may_open)
+            self.link = link
+            self.run = r
+            self.kind = "menu"
+            self.presses = []
+            self.confirm_once = False
+            self.confirms_seen = []
+            self._n = 0
+            self._lit = list(lit_seq or ["Cancel", "Enter"])
+            self.cur_lit = ""
+            self.cur_text = ""
+
+        @property
+        def frame(self):
+            return SimpleNamespace(path=Path(f"{self._n:05d}_vs.png"), image=None)
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind)
+
+        def press(self, key, **kw):
+            self.presses.append(key)
+            self._n += 1
+            if key == "enter":
+                self.confirms_seen.append(self.confirm_once)
+                self.confirm_once = False
+                if drop_on_enter:
+                    raise LinkError("connection lost during reboot")
+                self.kind = "unknown"
+            elif key == "right":
+                self.kind = notice_text[0] if isinstance(notice_text, tuple) else "notice"
+                self.cur_text = (notice_text[1] if isinstance(notice_text, tuple) else notice_text) or (
+                    "Change to NTSC?\nReboots after change is made.\nEnter\nCancel"
+                )
+                self.cur_lit = self._lit[0]
+            elif key == "up":
+                self.cur_lit = self._lit[-1]
+            elif key == "menu":
+                self.kind = "menu"
+
+    fake_eyes = SimpleNamespace(name="osd", attached=[], close_count=0)
+    fake_eyes.attach = lambda lnk: fake_eyes.attached.append(lnk)
+    fake_eyes.close = lambda: setattr(fake_eyes, "close_count", fake_eyes.close_count + 1)
+    live_cams = []
+
+    def make_cam(link, eyes, r, may_open=frozenset()):
+        c = FakeCam(link, eyes, r, may_open=may_open)
+        live_cams.append(c)
+        return c
+
+    monkeypatch.setattr(mode_switch, "to_shooting", lambda lnk, ey, why: state["to_shootings"].append(why))
+    monkeypatch.setattr(mode_switch, "load_scan", lambda p: ([], {}))
+    monkeypatch.setattr(mode_switch, "in_mode", lambda s, m: s)
+    monkeypatch.setattr(mode_switch, "check_readers", lambda: None)
+    monkeypatch.setattr(mode_switch, "LiveCamera", make_cam)
+    monkeypatch.setattr(mode_switch, "open_menu", lambda cam: state.__setitem__("open_menus", state["open_menus"] + 1))
+    monkeypatch.setattr(mode_switch, "find", lambda cam, c, m, lbl: state["finds"].append(lbl))
+    monkeypatch.setattr(mode_switch, "text", lambda cam: cam.cur_text)
+    monkeypatch.setattr(mode_switch, "lit_text", lambda img, p: live_cams[-1].cur_lit)
+    monkeypatch.setattr(mode_switch, "close_screen", lambda cam, lnk: state.__setitem__("closed_screen", state["closed_screen"] + 1))
+    monkeypatch.setattr(mode_switch.session, "wait_lock", lambda *a, **k: "ok")
+    monkeypatch.setattr(mode_switch.session, "restarted", lambda *a, **k: state["restarted"].append(a[2]) or "20 s")
+    return mode_switch, run, FakeLink, fake_eyes, clock, state, live_cams
+
+
+def test_switch_video_system_already_on_target_does_not_open_menu(monkeypatch, tmp_path):
+    ms, run, FakeLink, fake_eyes, clock, state, cams = _setup_video_switch(monkeypatch, tmp_path, [SAMPLE.read_bytes()])
+    said = []
+    got = ms.switch_video_system(run, "NTSC", say=said.append, link_class=FakeLink,
+                                 eyes_factory=lambda r: fake_eyes, clock=clock)
+    assert got == "NTSC"
+    assert state["open_menus"] == 0 and state["finds"] == [] and state["restarted"] == [] and not cams
+    assert fake_eyes.close_count == 1 and state["links"][0].closed is True
+    assert any("already on NTSC" in m for m in said)
+
+
+def test_switch_video_system_pal_to_ntsc_happy_path(monkeypatch, tmp_path):
+    ms, run, FakeLink, fake_eyes, clock, state, cams = _setup_video_switch(
+        monkeypatch, tmp_path, [_pal_bytes(), SAMPLE.read_bytes()], drop_on_enter=True,
+    )
+    said = []
+    got = ms.switch_video_system(run, "NTSC", pending_restore=True, say=said.append,
+                                 link_class=FakeLink, eyes_factory=lambda r: fake_eyes, clock=clock)
+    assert got == "NTSC"
+    assert state["may_open"] == set(ms.MAY_OPEN)
+    assert state["finds"] == ["NTSC/PAL Selector"]
+    assert "Mode Dial Control Set" not in state["finds"]
+    assert len(cams) == 1
+    assert cams[0].presses == ["right", "up", "enter"]
+    assert cams[0].confirms_seen == ["NTSC/PAL Selector -> NTSC"]
+    assert len(state["links"]) == 2
+    assert all(lnk.pending_restore is True and lnk.closed is True for lnk in state["links"])
+    assert state["restarted"] == [20.0]
+    assert fake_eyes.close_count == 1
+
+
+@pytest.mark.parametrize("kind,txt", [
+    ("notice", "Change to PAL?\nReboots after change is made.\nEnter\nCancel"),
+    ("notice", "Change to NTSC?\nConfirm change.\nEnter\nCancel"),
+    ("submenu", "Change to NTSC?\nReboots after change is made.\nEnter\nCancel"),
+])
+def test_switch_video_system_refuses_unexpected_confirmation_screen(monkeypatch, tmp_path, kind, txt):
+    from prove_run import Failed
+    ms, run, FakeLink, fake_eyes, clock, state, cams = _setup_video_switch(
+        monkeypatch, tmp_path, [_pal_bytes()], notice_text=(kind, txt),
+    )
+    with pytest.raises(Failed, match="unexpected screen"):
+        ms.switch_video_system(run, "NTSC", link_class=FakeLink, eyes_factory=lambda r: fake_eyes, clock=clock)
+    assert "enter" not in cams[0].presses and cams[0].presses == ["right", "menu"]
+    assert state["closed_screen"] == 1 and fake_eyes.close_count == 1
+
+
+def test_switch_video_system_refuses_when_enter_not_highlighted(monkeypatch, tmp_path):
+    from prove_run import Failed
+    ms, run, FakeLink, fake_eyes, clock, state, cams = _setup_video_switch(
+        monkeypatch, tmp_path, [_pal_bytes()], lit_seq=["Cancel", "Cancel"],
+    )
+    with pytest.raises(Failed, match="could not highlight Enter"):
+        ms.switch_video_system(run, "NTSC", link_class=FakeLink, eyes_factory=lambda r: fake_eyes, clock=clock)
+    assert "enter" not in cams[0].presses and cams[0].presses == ["right", "up", "menu"]
+    assert state["closed_screen"] == 1 and fake_eyes.close_count == 1
+
+
+def test_nearest_open_before_picks_preceding_unclosed_row():
+    import mode_switch
+    cycle = [
+        {"kind": "menu", "page": "p_open", "row": 0},
+        {"kind": "menu", "page": "p_closed", "row": 0},
+        {"kind": "menu", "page": "p_closed", "row": 1},
+    ]
+    model = {
+        "p_open": {"breadcrumb": "Network > Network Option", "rows": [{"label": "Airplane Mode"}]},
+        "p_closed": {"breadcrumb": "Setup > Area/Date", "rows": [{"label": "Language"}, {"label": "NTSC/PAL Selector"}]},
+    }
+    assert mode_switch._nearest_open_before(cycle, model, "NTSC/PAL Selector") == "Airplane Mode"
+    assert mode_switch._nearest_open_before(cycle, model, "Airplane Mode") is None
+
+
+def test_switch_video_system_closes_screen_when_find_fails(monkeypatch, tmp_path):
+    from prove_run import Failed
+    ms, run, FakeLink, fake_eyes, clock, state, cams = _setup_video_switch(
+        monkeypatch, tmp_path, [_pal_bytes()],
+    )
+    monkeypatch.setattr(ms, "find", lambda *a, **k: (_ for _ in ()).throw(Failed("scan miss")))
+    with pytest.raises(Failed, match="scan miss"):
+        ms.switch_video_system(run, "NTSC", link_class=FakeLink, eyes_factory=lambda r: fake_eyes, clock=clock)
+    assert state["closed_screen"] == 1 and state["links"][0].closed is True and fake_eyes.close_count == 1

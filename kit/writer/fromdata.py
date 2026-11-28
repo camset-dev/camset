@@ -29,7 +29,7 @@ EXPERT_WORDS = ("copy", "flag", "alt numbering", "working", "in use", "toggle", 
 # photographer's, so Expert mode only, whatever its source (2026-11-07). A setting on a camera row keeps its place in
 # the lists; its name is the kit's to make plain (RECORD_FIXES), and test_definitions' "mapping words" test holds it.
 MAPPING_WORDS = re.compile(r"\brecord\b|slot memory|numerator|denominator|raw stop|mirror|kind memory|copy\)|\(inferred|"
-                           r"\bthird\b|second record|\bsdk\b", re.I)
+                           r"\bthird\b|second record|\bsdk\b|\bunknown\b|\(flag\b", re.I)
 NO_ROW = "it stands on no camera row"            # expert_why's words for MAPPING_WORDS' rule, which a refusal tells apart
 
 
@@ -98,8 +98,8 @@ def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, ha
 
 
 # the camera file's keys never copied into the definition: words for whoever edits it, its schema, and what only the kit
-# reads (save_load_excluded: the maker's Save/Load list, which the coverage ledger and the model page read)
-CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded")
+# reads (save_load_excluded and not_by_file)
+CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded", "not_by_file")
 
 
 def with_camera(doc: dict) -> dict:

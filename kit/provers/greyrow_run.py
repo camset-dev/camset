@@ -44,15 +44,16 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import first_open, jsonl, safety  # noqa: E402
+from camkit import first_open, jsonl, match, safety  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to, target_of  # noqa: E402
-from proving import greyrow  # noqa: E402
+from proving import greyrow, prereq  # noqa: E402
 from proving.base import Failed  # noqa: E402
 from proving.nav import enter_any  # noqa: E402
-from runner import (LATEST_SCAN, add_in_argument, blocker_labels, close_screen, in_mode, load_scan,  # noqa: E402
-                    menu_from_shooting, prover_session, scan_arg, scan_position)
+from runner import (LATEST_SCAN, add_allow_argument, add_in_argument, allowed_or_exit, blocker_labels,  # noqa: E402
+                    close_screen, definition, in_mode, load_scan, menu_from_shooting, prover_session, scan_arg,
+                    scan_position, write_json)
 
 LINES = "greyrows.jsonl"
 NOT_REACHED, STOPPED = "not reached", "stopped"
@@ -180,6 +181,70 @@ def one_row(cam, cycle, model, path, seen, tried: set, keys, labels, say=_say, l
         return e.line
 
 
+GREY_OUTCOMES = frozenset({
+    greyrow.DRAWN_GREY, greyrow.NO_HELP, greyrow.REASON, greyrow.HELP_ONLY,
+    greyrow.TRIED, greyrow.REFUSED, greyrow.NOTICE, greyrow.QUESTION,
+    greyrow.OPENED, greyrow.NO_RESPONSE, greyrow.MENU_CLOSED, greyrow.PLAYBACK,
+})
+
+
+def classify_sweep(looks: list[dict]) -> dict:
+    """Classify a target row's white/grey state across the options of a blocker sweep."""
+    grey = [x for x in looks if x.get("drawn_grey") is True]
+    white = [x for x in looks if x.get("drawn_grey") is False]
+    unsure = [x for x in looks if x.get("drawn_grey") is None]
+    if grey and white:
+        status = "varies"
+    elif unsure or not (grey or white):
+        status = "unsure"
+    elif grey:
+        status = "always_grey"
+    else:
+        status = "always_white"
+    return {
+        "status": status,
+        "grey_options": [x["option"] for x in grey],
+        "white_options": [x["option"] for x in white],
+        "unsure_options": [x["option"] for x in unsure],
+        "notices": [x["notice"] for x in grey if x.get("notice")],
+        "help_reasons": [x["help_text"] for x in grey if x.get("help_text")],
+        "looks": looks,
+    }
+
+
+def sweep_options_for(blocker_path: list[str], explicit: str | None = None) -> list[str]:
+    """Return blocker option labels from --options or from the active camera definition."""
+    if explicit:
+        opts = [x.strip() for x in explicit.split(",") if x.strip()]
+        if opts:
+            return opts
+    want = [match.key(x) for x in blocker_path]
+    doc = definition()
+    labels: list[str] = []
+    seen_labels: set[str] = set()
+    for s in doc.get("settings") or []:
+        row = s.get("row") or []
+        if [match.key(str(x)) for x in row] == want:
+            for _, lab in s.get("values") or []:
+                lab = str(lab)
+                k = match.key(lab)
+                if k and k not in seen_labels:
+                    seen_labels.add(k)
+                    labels.append(lab)
+    if not labels:
+        sys.exit(f"--sweep {' > '.join(blocker_path)!r}: give --options A,B,... (not found with option values in definition)")
+    return labels
+
+
+def _drawn_grey_of(line: dict):
+    outcome = line.get("outcome")
+    if outcome == greyrow.NOT_GREY:
+        return False
+    if outcome in GREY_OUTCOMES:
+        return True
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description="Why a menu row is drawn grey: the camera's Help, then one Right for its "
                                              "notice where Help gives no reason (see this file's docstring).")
@@ -189,6 +254,12 @@ def main():
                     help="the page scan of the menu the camera shows now (a run in the camera's runs, or a path; "
                          "default: the camera's latest page scan made in the mode --in names)")
     add_in_argument(ap)
+    prereq.add_set_argument(ap)
+    add_allow_argument(ap)
+    ap.add_argument("--sweep", default=None, metavar="BLOCKER_ROW",
+                    help="sweep every option of BLOCKER_ROW and check whether each --row turns grey or white")
+    ap.add_argument("--options", default=None, metavar="OPT1,OPT2,...",
+                    help="with --sweep: explicit comma-separated blocker options (default: active definition's values)")
     ap.add_argument("--context", default="",
                     help="the state the camera is in, in words (on every line; a row's one Right is spent per run "
                          "folder, mode and context)")
@@ -201,32 +272,96 @@ def main():
     rows = row_paths(a.rows)
     if not rows:
         ap.error("--row: at least one row")
+    sets = prereq.parse_sets(a.set, a.allow)
+    allowance = allowed_or_exit(a.allow) if a.allow else ""
+    base_context = prereq.format_context(sets, a.context) or ""
+    blocker_path, options = [], []
+    if a.sweep:
+        blocker_path = [x.strip() for x in a.sweep.split(" > ") if x.strip()]
+        if not blocker_path:
+            ap.error("--sweep: give a non-empty blocker row path")
+        options = sweep_options_for(blocker_path, a.options)
+        prereq.parse_sets([f"{' > '.join(blocker_path)}={opt}" for opt in options], a.allow)
     cycle, model = load_scan(in_mode(a.scan, a.in_mode))
     rows = distinct_rows(cycle, model, rows)
     run = Run(a.run)
     out_path = run.dir / LINES
-    tried = set() if a.look else spent_rows(out_path, a.in_mode, a.context)       # a look spends none
+    tried = set() if a.look else spent_rows(out_path, a.in_mode, base_context)       # a look spends none
     seen = first_open.seen_record(run.root.name)
     labels = blocker_labels(model)
     hdmi = eyes_from_config(run)
     with open(out_path, "a", encoding="utf-8", newline="\n") as out, \
-            prover_session(run, hdmi, reach=this_body_first(run.root.name)) as s:
-        def write(line: dict, keys) -> None:
+            prover_session(run, hdmi, reach=this_body_first(run.root.name),
+                           **({"may_open": set(a.allow)} if a.allow else {})) as s:
+        def write(line: dict, keys, ctx: str, extra: dict | None = None) -> None:
             spent = {} if a.look else {"spent": any(k in tried for k in keys)}       # a look's line spends no Right
-            out.write(json.dumps({"t": round(time.time(), 3), "mode": a.in_mode, "context": a.context,
-                                  "start": s.start.name, **line, "keys": [list(k) for k in keys], **spent}) + "\n")
+            rec = {"t": round(time.time(), 3), "mode": a.in_mode, "context": ctx,
+                   "start": s.start.name, **line, "keys": [list(k) for k in keys], **spent}
+            if allowance:
+                rec["allowance"] = allowance
+            if extra:
+                rec.update(extra)
+            out.write(json.dumps(rec) + "\n")
             out.flush()
-        for path, keys in rows:
-            try:
-                line = one_row(s.cam, cycle, model, path, seen, tried, keys, labels, look=a.look)
-            except Exception as e:      # a STOP, a refused press, a lost link, the playback view: the line, then the
-                # session's close (a row's own line where it ends the run: greyrow.StopsRun)
-                write(getattr(e, "line", None) or {**({"kind": greyrow.LOOK} if a.look else {"right": None}),
-                                                   "path": path, "outcome": STOPPED,
-                                                   "why": f"{type(e).__name__}: {e}"}, keys)
-                raise
-            write(line, keys)
-            close_screen(s.cam, s.link)         # MENU back to the shooting screen, for the next row's MENU
+
+        if sets:
+            prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=a.in_mode)
+
+        if not a.sweep:
+            for path, keys in rows:
+                try:
+                    line = one_row(s.cam, cycle, model, path, seen, tried, keys, labels, look=a.look)
+                except Exception as e:
+                    write(getattr(e, "line", None) or {**({"kind": greyrow.LOOK} if a.look else {"right": None}),
+                                                       "path": path, "outcome": STOPPED,
+                                                       "why": f"{type(e).__name__}: {e}"}, keys, base_context)
+                    raise
+                write(line, keys, base_context)
+                close_screen(s.cam, s.link)
+        else:
+            from afreg_run import set_setup_row
+            from mode_switch import open_menu
+            by_row = {" > ".join(path): [] for path, _ in rows}
+            for opt in options:
+                open_menu(s.cam)
+                set_setup_row(s.cam, cycle, model, blocker_path, opt, mode=a.in_mode)
+                close_screen(s.cam, s.link)
+                time.sleep(1.0)
+                sweep_ctx = prereq.format_context([(blocker_path, opt)], base_context) or opt
+                if not a.look:
+                    tried = spent_rows(out_path, a.in_mode, sweep_ctx)
+                for path, keys in rows:
+                    row_name = " > ".join(path)
+                    try:
+                        line = one_row(s.cam, cycle, model, path, seen, tried, keys, labels, look=a.look)
+                    except Exception as e:
+                        write(getattr(e, "line", None) or {**({"kind": greyrow.LOOK} if a.look else {"right": None}),
+                                                           "path": path, "outcome": STOPPED,
+                                                           "why": f"{type(e).__name__}: {e}"},
+                              keys, sweep_ctx, {"sweep": {"blocker": blocker_path, "option": opt}})
+                        raise
+                    write(line, keys, sweep_ctx, {"sweep": {"blocker": blocker_path, "option": opt}})
+                    by_row[row_name].append({
+                        "option": opt,
+                        "drawn_grey": _drawn_grey_of(line),
+                        "outcome": line.get("outcome"),
+                        "grey": line.get("grey"),
+                        "help_text": (line.get("help") or {}).get("text"),
+                        "notice": (line.get("notice") or {}).get("text"),
+                        "row_frame": line.get("row_frame"),
+                    })
+                    close_screen(s.cam, s.link)
+            summary = {
+                "blocker": blocker_path,
+                "options": options,
+                "mode": a.in_mode,
+                "context": base_context,
+                "rows": {row_name: classify_sweep(looks) for row_name, looks in by_row.items()},
+            }
+            write_json(run.dir / "sweep_summary.json", summary, indent=1)
+            for row_name, res in summary["rows"].items():
+                print(f"sweep {row_name}: {res['status']} "
+                      f"(grey={res['grey_options']}, white={res['white_options']})", flush=True)
 
 
 if __name__ == "__main__":

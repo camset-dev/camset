@@ -67,7 +67,8 @@ def main():
     sys.stderr.flush()
     if os.environ.get("FAKE_CAMLINK_NO_READY"):
         sys.exit(int(os.environ["FAKE_CAMLINK_NO_READY"]))
-    ready = {"ok": True, "ready": "ILCE-1M2", "connection": "lan 192.0.2.10", "login": "none", "upload_sha256": True}
+    ready = {"ok": True, "ready": "ILCE-1M2", "connection": "lan 192.0.2.10", "login": "none", "upload_sha256": True,
+             "ftp_settings": True}
     omit = {k.strip() for k in os.environ.get("FAKE_CAMLINK_READY_OMIT", "").split(",")}
     out.write(json.dumps({k: v for k, v in ready.items() if k not in omit}) + "\n")
     out.flush()
@@ -115,7 +116,7 @@ def main():
             out.flush()
             continue
         released = released or cmd == "release"
-        reply = {"ok": True, "cmd": cmd, "args": args, **rid}
+        reply = {"ok": True, "cmd": cmd, "args": (args[:2] + ["***"] if cmd in ("downloadftp", "uploadftp") and len(args) > 2 else args), **rid}
         if cmd == "ping":
             reply["connected"] = not disconnected
         if cmd == "download":
@@ -126,10 +127,25 @@ def main():
                           if args[1].endswith(suffix)), None)
             shutil.copy(given or (after if after and args[1].endswith("_after") else SAMPLE), dst)
             reply.update(path=str(dst), bytes=dst.stat().st_size)
+        elif cmd == "downloadftp":
+            dst = Path(args[0]) / f"{args[1]}.DAT"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            pw_tag = hashlib.sha256(args[2].encode("utf-8")).digest()
+            dst.write_bytes(b"FAKE_FTPSET\x00" + pw_tag + b"\x00" * 20)
+            reply.update(path=str(dst), bytes=dst.stat().st_size)
         elif cmd == "osd":
             reply.update(path=args[0])
         elif cmd == "upload":
             reply.update(upload(*args))
+        elif cmd == "uploadftp":
+            res = upload(args[0], args[1])
+            if res.get("ok", True):
+                raw = Path(args[0]).read_bytes()
+                pw_tag = hashlib.sha256(args[2].encode("utf-8")).digest()
+                if raw.startswith(b"FAKE_FTPSET\x00") and raw[12:44] != pw_tag:
+                    res = {"ok": False, "error": "uploadftp: FTPTransferSetting_Read_Result_NG_password",
+                           "cause": "upload_refused"}
+            reply.update(res)
         elif cmd == "importlut":
             reply.update(importlut(*args))
             reply = {k: v for k, v in reply.items() if v is not None}
@@ -155,6 +171,8 @@ def picture_refused(cmd, args, picture: bool, released: bool) -> str:
         return ("" if picture and not released else "release is answered only by a camlink started with --picture, once")
     if picture and (cmd in ("dial", "set", "setstr") or (cmd == "press" and args[:1] != ["menu"])):
         return "a camlink started with --picture presses no button but menu, turns no dial and sets no property"
+    if picture and cmd == "uploadftp":
+        return "a camlink started with --picture uploads no FTP settings"
     if picture and cmd == "importlut":
         return "a camlink started with --picture imports nothing"
     return ""

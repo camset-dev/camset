@@ -1,5 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "camera.schema.json",
  "title": "Camera facts (data/<model>_fw<fw>/camera_<model>_fw<fw>.json, a definition's camera section)",
  "description": "Camera-specific facts the editor reads, the file's container among them (docs/decisions/0020): edited in data/<model>_fw<fw>/camera_<model>_fw<fw>.json, copied into the definition (editor/definitions/<model>_fw<fw>.json) by kit/schema_update.py. Every key but the required ones is optional: a definition without one words things plainly or hides what it drives.",
  "type": "object",
@@ -964,6 +965,69 @@
       "type": "string"
      },
      "description": "Rows the maker's list does not name whose setting the file's header holds, not a record (the a1 II's NTSC/PAL Selector: the header's video-system byte)."
+    }
+   }
+  },
+  "not_by_file": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "The kit's alone, never copied into the definition (kit/writer/fromdata.py CAMERA_FILE_ONLY): per-model records written outside the settings file that uploads leave untouched (memory slot filled mark, family/mode marks, extra per-set records, and user LUT slots).",
+   "properties": {
+    "slot_records": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{4}$"
+     }
+    },
+    "filled_mark": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "record",
+      "values"
+     ],
+     "properties": {
+      "record": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{4}$"
+      },
+      "values": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    },
+    "memory_sections": {
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "minimum": 1
+     }
+    },
+    "set_extra": {
+     "type": "object",
+     "propertyNames": {
+      "pattern": "^[1-9][0-9]*$"
+     },
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{4}$"
+      }
+     }
+    },
+    "user_lut": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{4}$"
+     }
     }
    }
   }

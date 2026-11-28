@@ -610,7 +610,7 @@ SHOWN_KINDS = frozenset({"list", "dialog", "sidelist", "checklist", "notice", "m
 # Only there: the owner route's armed presses keep SHOWN_KINDS, and a screen of no known kind, a guide or a help popup
 # stays one no first open reads
 FIRST_OPEN_KINDS = SHOWN_KINDS | frozenset({"slider", "fields", "checkgrid", "picker", "table", "keyset", "fnmenu",
-                                            "wbgrid", "look", "buttons"})
+                                            "wbgrid", "look", "buttons", "form"})
 
 
 def identity_screen(text) -> str | None:

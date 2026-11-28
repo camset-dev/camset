@@ -1,0 +1,351 @@
+"""Offline unit and CLI tests for the proving upgrades, coupled-constraint provers, and data-driven helpers."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+KIT = Path(__file__).resolve().parents[1]
+PROVERS = KIT / "provers"
+TOOLS = KIT / "tools"
+for p in (str(KIT), str(PROVERS), str(TOOLS)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import customshoot_run  # noqa: E402
+import dispmode_run  # noqa: E402
+import greyrow_run  # noqa: E402
+import hand_diff  # noqa: E402
+import limits_run  # noqa: E402
+import memreg_run  # noqa: E402
+import separate_run  # noqa: E402
+import table_walk  # noqa: E402
+from camkit import camset, not_by_file, safety  # noqa: E402
+from proving import prereq  # noqa: E402
+
+SAMPLE_DAT = Path(__file__).resolve().parents[2] / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+
+
+def _make_record(rid: int, vals: list[int], size: int = 1) -> camset.Record:
+    raw = b"".join(int(v).to_bytes(size, "little", signed=True) for v in vals)
+    return camset.Record(id=rid, size=size, count=len(vals), raw=raw, offset=0)
+
+
+def _sample_cs() -> camset.Camset:
+    return camset.read(SAMPLE_DAT)
+
+
+def _with_rec(cs: camset.Camset, updates: dict[tuple[int, int], int | bytes], tmp_path: Path, name: str) -> Path:
+    raw_map: dict[tuple[int, int], bytes] = {}
+    for (sec, rid), val in updates.items():
+        if isinstance(val, (bytes, bytearray)):
+            raw_map[(sec, rid)] = bytes(val)
+        else:
+            rec = cs.get(sec, rid)
+            size = rec.size if rec is not None else 1
+            raw_map[(sec, rid)] = int(val).to_bytes(size, "little", signed=True)
+    out = tmp_path / name
+    out.write_bytes(camset.with_values(cs, raw_map))
+    return out
+
+
+# --- Step 2: prereq & working-copy discovery ---
+
+def test_prereq_parse_sets_validation():
+    got = prereq.parse_sets(["Proxy Settings > Proxy File Format=XAVC HS HD", "Focus Mode=Manual Focus"])
+    assert got == [
+        (["Proxy Settings", "Proxy File Format"], "XAVC HS HD"),
+        (["Focus Mode"], "Manual Focus"),
+    ]
+    assert prereq.parse_sets([]) == []
+
+    for bad in ("MissingEquals", "EmptyOpt=", "=NoRow", "Sub > =Opt"):
+        with pytest.raises(SystemExit):
+            prereq.parse_sets([bad])
+
+    # Identity rows are never liftable even with --allow
+    for id_row in ("USB Connection Mode=MTP", "Area/Date/Time Setting=UTC", "Language=English", "Wi-Fi Connect=Off"):
+        with pytest.raises(SystemExit):
+            prereq.parse_sets([id_row], allowed=["USB Connection Mode", "Area/Date/Time Setting", "Language", "Wi-Fi Connect"])
+
+    # SET_BY_HAND rows (flash/sound/motion) are always refused for --set
+    with pytest.raises(SystemExit):
+        prereq.parse_sets(["External Flash Set.=Fill-flash"], allowed=["External Flash Set."])
+
+    # Non-identity never-open rows require --allow
+    with pytest.raises(SystemExit):
+        prereq.parse_sets(["Reg. Custom Shoot Set=Hold 1"])
+    ok_allowed = prereq.parse_sets(["Reg. Custom Shoot Set > Recall Custom hold 1=Manual"], allowed=["Reg. Custom Shoot Set"])
+    assert ok_allowed == [(["Reg. Custom Shoot Set", "Recall Custom hold 1"], "Manual")]
+
+
+def test_prereq_format_context_and_empty_apply(tmp_path):
+    sets = [(["Select Finder/Monitor"], "VF(Manual)"), (["Viewfinder Bright.", "Brightness Setup"], "Manual")]
+    assert prereq.format_context(sets, "Movie mode") == (
+        "Select Finder/Monitor = VF(Manual), Viewfinder Bright. > Brightness Setup = Manual, Movie mode"
+    )
+    assert prereq.format_context([], "Stills mode") == "Stills mode"
+    assert prereq.format_context([], "") is None
+    start = tmp_path / "start.DAT"
+    before_path = list(sys.path)
+    assert prereq.apply_sets(None, None, None, None, None, start, []) == start
+    assert sys.path == before_path
+
+
+def test_find_working_copy_with_list_record_values():
+    r_start = _make_record(0x18cb, [2, 2, 0, 0])
+    r_hold1 = _make_record(0x18cb, [2, 2, 0, 2])
+    r_hold3 = _make_record(0x18cb, [2, 2, 0, 0])
+    r_const = _make_record(0x0100, [5])
+
+    start_cs = camset.Camset(model="ILCE-1M2", saved="", sections=[{0x18cb: r_start, 0x0100: r_const}])
+    cs1 = camset.Camset(model="ILCE-1M2", saved="", sections=[{0x18cb: r_hold1, 0x0100: r_const}])
+    cs2 = camset.Camset(model="ILCE-1M2", saved="", sections=[{0x18cb: r_hold1, 0x0100: r_const}])
+    cs3 = camset.Camset(model="ILCE-1M2", saved="", sections=[{0x18cb: r_hold3, 0x0100: r_const}])
+
+    found = customshoot_run.find_working_copy({1: cs1, 2: cs2, 3: cs3}, start_cs)
+    assert len(found) == 1
+    assert found[0]["key"] == "global:0x18cb"
+    assert found[0]["holds"] == {1: [2, 2, 0, 2], 2: [2, 2, 0, 2], 3: [2, 2, 0, 0]}
+    assert found[0]["distinct_across_holds"] == 2
+    assert json.dumps(found)
+
+
+# --- Step 3: greyrow_run classify_sweep & --sweep validation ---
+
+def test_greyrow_classify_sweep():
+    res = greyrow_run.classify_sweep([
+        {"option": "XAVC HS HD", "drawn_grey": False, "outcome": "not drawn grey"},
+        {"option": "XAVC S HD", "drawn_grey": True, "outcome": "notice", "notice": "Proxy File Format XAVC S HD"},
+    ])
+    assert res["status"] == "varies"
+    assert res["grey_options"] == ["XAVC S HD"]
+    assert res["white_options"] == ["XAVC HS HD"]
+    assert res["notices"] == ["Proxy File Format XAVC S HD"]
+
+    assert greyrow_run.classify_sweep([
+        {"option": "On", "drawn_grey": True, "help_text": "Currently disabled"},
+        {"option": "Off", "drawn_grey": True},
+    ])["status"] == "always_grey"
+    assert greyrow_run.classify_sweep([
+        {"option": "On", "drawn_grey": False},
+        {"option": "Off", "drawn_grey": False},
+    ])["status"] == "always_white"
+    assert greyrow_run.classify_sweep([
+        {"option": "On", "drawn_grey": True},
+        {"option": "Off", "drawn_grey": None},
+    ])["status"] == "unsure"
+
+
+def test_greyrow_sweep_refuses_identity_before_connecting(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["greyrow_run.py", "--row", "Proxy Rec. Settings", "--sweep", "USB Connection Mode", "--options", "MTP,MSC"],
+    )
+    with pytest.raises(SystemExit):
+        greyrow_run.main()
+
+
+# --- Step 4: limits_run & separate_run ---
+
+def test_limits_judge_limit_pair():
+    low_vals = ["100", "200", "400", "800"]
+    high_vals = ["200", "400", "800", "1600"]
+    both = limits_run.judge_limit_pair(
+        low_vals,
+        high_vals,
+        {"set_low": "800", "high_before": "400", "high_after": "800", "records_changed": ["global:0x0dfe", "global:0x0e04"]},
+        {"set_high": "200", "low_before": "800", "low_after": "200", "records_changed": ["global:0x0dfe", "global:0x0e04"]},
+    )
+    assert both["enforced"] is True
+    assert both["low_pushes_high"] is True
+    assert both["high_pushes_low"] is True
+    assert both["records"] == ["global:0x0dfe", "global:0x0e04"]
+
+    one_sided = limits_run.judge_limit_pair(
+        low_vals,
+        high_vals,
+        {"set_low": "800", "high_before": "400", "high_after": "800", "records_changed": ["global:0x0dfe"]},
+        {"set_high": "200", "low_before": "200", "low_after": "200", "records_changed": []},
+    )
+    assert one_sided["enforced"] is True
+    assert one_sided["low_pushes_high"] is True
+    assert one_sided["high_pushes_low"] is False
+
+    uncoupled = limits_run.judge_limit_pair(
+        low_vals,
+        high_vals,
+        {"set_low": "800", "high_before": "400", "high_after": "400", "records_changed": ["global:0x0dfe"]},
+        {"set_high": "200", "low_before": "800", "low_after": "800", "records_changed": ["global:0x0e04"]},
+    )
+    assert uncoupled["enforced"] is False
+
+
+def test_separate_judge_keeps_apart():
+    off_changes = [camset.Change(0, 0x0501, 0, 1), camset.Change(0, 0x0502, 0, 1)]
+    on_changes = [camset.Change(0, 0x0501, 0, 2)]
+    res = separate_run.judge_keeps_apart(off_changes, on_changes, ["global:0x0502"])
+    assert res["keeps_apart"] is True
+    assert res["shared_when_off"] is True
+    assert res["apart_when_on"] is True
+    assert res["moved_when_off"] == ["global:0x0501", "global:0x0502"]
+    assert res["moved_when_on"] == ["global:0x0501"]
+
+    not_apart = separate_run.judge_keeps_apart(off_changes, off_changes, ["global:0x0502"])
+    assert not_apart["keeps_apart"] is False
+    assert not_apart["apart_when_on"] is False
+
+
+# --- Step 5: table_walk --diff-pickers, data-driven not_by_file, memreg discover/infra-diff ---
+
+def test_table_walk_diff_pickers_and_offline_cli(tmp_path, monkeypatch, capsys):
+    tables_data = {
+        "Custom Key/Dial Set.": {
+            "screen": "keyset",
+            "pages": [
+                {
+                    "tab": 1,
+                    "items": [
+                        {"key": "AEL Button", "opens": "picker", "options": ["AF On", "Focus Hold", "Follow Custom"]},
+                        {"key": "AF-ON Button", "opens": "picker", "options": ["AF On", "Focus Hold", "Follow Custom"]},
+                        {"key": "Custom Button 4", "opens": "picker", "options": ["AF On", "Enlarge Screen"]},
+                    ],
+                }
+            ],
+        },
+        "Fn Menu Settings": {
+            "screen": "fnmenu",
+            "cells": [
+                {"row_label": "Still Upper", "col_label": "1", "options": ["ISO", "White Balance"]},
+                {"row_label": "Still Upper", "col_label": "2", "options": ["ISO", "White Balance", "Grid Line"]},
+            ],
+        },
+    }
+    res = table_walk.diff_pickers(tables_data)
+    ks = res["Custom Key/Dial Set."]
+    assert ks["baseline"] == "AEL Button"
+    assert ks["differing"] == ["Custom Button 4"]
+    c4 = ks["slots"]["Custom Button 4"]
+    assert c4["only_here"] == ["Enlarge Screen"]
+    assert c4["missing_from_baseline"] == ["Focus Hold", "Follow Custom"]
+
+    fn = res["Fn Menu Settings"]
+    assert fn["slots"]["Still Upper / 2"]["only_here"] == ["Grid Line"]
+
+    tf = tmp_path / "tables.json"
+    tf.write_text(json.dumps(tables_data), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["table_walk.py", "--diff-pickers", "--tables-file", str(tf)])
+    table_walk.main()
+    out = capsys.readouterr().out
+    assert "Custom Key/Dial Set.: baseline='AEL Button'" in out
+    assert "Enlarge Screen" in out
+
+
+def test_data_driven_not_by_file(tmp_path):
+    assert not_by_file.NOT_BY_FILE["ILCE-1M2"] == (0x023c, 0x11ab, 0x11ad)
+    assert not_by_file.FILLED_MARK["ILCE-1M2"] == (0x023c, (3, 4))
+    assert not_by_file.MEMORY_SECTIONS["ILCE-1M2"] == tuple(range(1, 13))
+    assert not_by_file.SET_EXTRA["ILCE-1M2"][7] == (0x0170,)
+    assert "set7:0x0170" in not_by_file.memory_left("ILCE-1M2")
+
+    cam_file = tmp_path / "camera_ILCE-99_fw1.00.json"
+    cam_file.write_text(
+        json.dumps(
+            {
+                "model": "ILCE-99",
+                "not_by_file": {
+                    "slot_records": ["0x023c", "0x11ab"],
+                    "filled_mark": {"record": "0x023c", "values": [4]},
+                    "memory_sections": [1, 2, 3, 4],
+                    "set_extra": {"4": ["0x0170"]},
+                    "user_lut": ["0x2000"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert not_by_file.slot_records("ILCE-99", [cam_file]) == (0x023c, 0x11ab)
+    assert not_by_file.filled_mark("ILCE-99", [cam_file]) == (0x023c, (4,))
+    assert not_by_file.memory_left("ILCE-99", sections=[4], camera_files=[cam_file]) == frozenset(
+        {"set4:0x023c", "set4:0x11ab", "set4:0x0170"}
+    )
+    assert not_by_file.user_lut("ILCE-99", [cam_file]) == ("0x2000",)
+
+    rec_filled = _make_record(0x023c, [4])
+    rec_empty = _make_record(0x023c, [2])
+    cs = camset.Camset(model="ILCE-99", saved="", sections=[{}, {0x023c: rec_filled}, {0x023c: rec_empty}, {}, {}])
+    assert not_by_file.is_filled(cs, 1, camera_files=[cam_file]) is True
+    assert not_by_file.is_filled(cs, 2, camera_files=[cam_file]) is False
+    assert not_by_file.filled_sections(cs, camera_files=[cam_file]) == (1,)
+
+
+def test_memreg_discover_not_by_file_and_infra_diff(tmp_path, capsys):
+    before_cs = _sample_cs()
+    assert 0x023c in before_cs.sections[1]
+    extra_id = next(iter(before_cs.sections[0]))
+    reg_cs = camset.read(_with_rec(before_cs, {(1, 0x023c): 3, (1, 0x11ab): 4, (0, extra_id): 9}, tmp_path, "reg.DAT"))
+    restored_cs = camset.read(_with_rec(before_cs, {(1, 0x023c): 3, (1, 0x11ab): 4}, tmp_path, "restored.DAT"))
+
+    disc = memreg_run.discover_not_by_file(before_cs, reg_cs, restored_cs, section=1)
+    assert "0x023c" in disc["slot_records"]
+    assert "0x11ab" in disc["slot_records"]
+    assert disc["other_records"] == []
+
+    p1 = _with_rec(before_cs, {(1, 0x023c): 2}, tmp_path, "a.DAT")
+    p2 = _with_rec(before_cs, {(1, 0x023c): 3}, tmp_path, "b.DAT")
+    rc = memreg_run.main(["--infra-diff", str(p1), str(p2), "--infra-section", "1", "--infra-record", "0x023c"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "set1:0x023c: 2 -> 3" in out
+
+
+# --- Step 6: dispmode_run, hand_diff, and cross-body safety ---
+
+def test_dispmode_analyze_disp_cycle():
+    clean = dispmode_run.analyze_disp_cycle([
+        {"step": 0, "value": 0},
+        {"step": 1, "value": 1},
+        {"step": 2, "value": 2},
+        {"step": 3, "value": 3},
+        {"step": 4, "value": 0},
+    ])
+    assert clean["wrapped"] is True
+    assert clean["wrap_step"] == 4
+    assert clean["restored_start"] is True
+    assert clean["distinct_values"] == [0, 1, 2, 3]
+
+    open_end = dispmode_run.analyze_disp_cycle([
+        {"step": 0, "value": 0},
+        {"step": 1, "value": 1},
+        {"step": 2, "value": 2},
+    ])
+    assert open_end["wrapped"] is False
+    assert open_end["wrap_step"] is None
+    assert open_end["restored_start"] is False
+
+
+def test_hand_diff_format_and_cli(tmp_path, capsys):
+    base_cs = _sample_cs()
+    p1 = _with_rec(base_cs, {(0, 0x04e5): 0}, tmp_path, "before.DAT")
+    p2 = _with_rec(base_cs, {(0, 0x04e5): 5}, tmp_path, "after.DAT")
+    defn = {"settings": [{"key": "global:0x04e5", "name": "DISP Mode", "values": [[0, "Display All Information"], [5, "Monitor Off"]]}]}
+    rows = hand_diff.format_diff(camset.read(p1), camset.read(p2), defn)
+    assert rows == [{
+        "key": "global:0x04e5",
+        "name": "DISP Mode",
+        "before": 0,
+        "after": 5,
+        "before_label": "Display All Information",
+        "after_label": "Monitor Off",
+    }]
+    rc = hand_diff.main([str(p1), str(p2)])
+    assert rc == 0
+    assert "global:0x04e5" in capsys.readouterr().out
+
+
+def test_cross_body_safety_patterns():
+    assert safety.never_open("Cooling Fan Setting")
+    assert safety.never_open("Auto ND Filter")
+    assert safety.never_open("ND Filter")
+    assert not safety.never_open("Background and Filter")

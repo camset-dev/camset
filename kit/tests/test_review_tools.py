@@ -193,6 +193,107 @@ def test_the_command_line_exits_with_the_uploads_status(monkeypatch, own_runs):
     assert e.value.code == EXIT_UNRESTORED
 
 
+def _pal_bytes() -> bytes:
+    raw = bytearray(SAMPLE.read_bytes())
+    cs = camset.parse(bytes(raw))
+    raw[cs.block.video_system[0].n] = 1
+    return cs.block.sealed(bytes(raw))
+
+
+def test_match_video_system_skips_switch_when_already_matching(monkeypatch, own_runs):
+    U, start = upload(monkeypatch, own_runs, (), held=())
+    called = []
+    monkeypatch.setattr(U, "match_video_system", lambda *a, **k: called.append((a, k)) or "NTSC")
+    monkeypatch.setattr(sys, "argv", ["upload_check.py", "--match-video-system", str(start)])
+    assert U.main() == 0
+    assert called == []
+    assert U.sent == ["download", "download"]
+
+
+def test_match_video_system_switches_pal_camera_before_upload(monkeypatch, own_runs, capsys):
+    U, start = upload(monkeypatch, own_runs, (), held=(OTHER,))
+    cs = camset.read(start)
+
+    class PalProbeLink(U.Link):
+        def download(self, tag):
+            U.sent.append(f"download:{tag}")
+            got = start.parent / f"00099_{tag}.DAT"
+            if tag == "video-system":
+                got.write_bytes(_pal_bytes())
+            else:
+                got.write_bytes(changed(cs, OTHER))
+            return got
+
+    calls = []
+    monkeypatch.setattr(U, "Link", PalProbeLink)
+    monkeypatch.setattr(U, "match_video_system", lambda r, w, **k: calls.append((r.dir.name, w, k)) or w)
+    monkeypatch.setattr(sys, "argv", ["upload_check.py", "--match-video-system", "--scan", "kit2_page_scan_1118o2", str(start)])
+    assert U.main() == 0
+    assert calls == [("kit2_pass2", "NTSC", {"pending_restore": False, "scan": "kit2_page_scan_1118o2"})]
+    assert U.sent == ["download:video-system", "download:held", "upload", "check"]
+    assert "camera is on PAL" in capsys.readouterr().out
+    before_path = list(sys.path)
+    monkeypatch.setitem(sys.modules, "memreg_run", None)
+    U.known_left(SAMPLE, SAMPLE)
+    assert sys.path == before_path
+
+
+def test_match_video_system_failure_stops_before_upload(monkeypatch, own_runs, capsys):
+    U, start = upload(monkeypatch, own_runs, (), held=(OTHER,))
+
+    class PalProbeLink(U.Link):
+        def download(self, tag):
+            U.sent.append(f"download:{tag}")
+            got = start.parent / f"00099_{tag}.DAT"
+            got.write_bytes(_pal_bytes())
+            return got
+
+    monkeypatch.setattr(U, "Link", PalProbeLink)
+    monkeypatch.setattr(U, "match_video_system", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(sys, "argv", ["upload_check.py", "--match-video-system", str(start)])
+    assert U.main() == EXIT_UNRESTORED
+    assert "upload" not in U.sent
+    assert "video system switch to NTSC failed (RuntimeError: boom); nothing was uploaded" in capsys.readouterr().out
+
+
+def test_match_video_system_respects_pending_restore_by_hand(monkeypatch, own_runs):
+    import camkit
+    from camkit import paths
+    from camkit.runs import mark_restore_by_hand, restore_pending_any
+
+    U, start = upload(monkeypatch, own_runs, (), held=())
+    monkeypatch.setattr(camkit, "RUNS", paths.runs_top())
+    run = Run("kit2_pass2")
+    other = run.dat / "00002_other.DAT"
+    other.write_bytes(changed(camset.read(start), OTHER))
+    provenance.record(other, run.root, run=run.dir.name)
+    mark_restore_by_hand(run.root, run.dir.name, start, "test pending")
+
+    called = []
+    monkeypatch.setattr(U, "match_video_system", lambda *a, **k: called.append((a, k)) or "NTSC")
+    monkeypatch.setattr(sys, "argv", ["upload_check.py", "--match-video-system", str(other)])
+    with pytest.raises(SystemExit, match="put its start file back first"):
+        U.main()
+    assert called == [] and U.sent == []
+
+    class PalPendingLink(U.Link):
+        def __init__(self, run, pending_restore=False, **kw):
+            assert pending_restore is True
+
+        def download(self, tag):
+            U.sent.append(f"download:{tag}")
+            got = run.dat / f"00098_{tag}.DAT"
+            got.write_bytes(_pal_bytes())
+            return got
+
+    monkeypatch.setattr(U, "Link", PalPendingLink)
+    monkeypatch.setattr(sys, "argv", ["upload_check.py", "--match-video-system", str(start)])
+    assert U.main() == 0
+    assert len(called) == 1 and called[0][1] == {"pending_restore": True, "scan": None}
+    assert U.sent == ["download:video-system", "upload", "check"]
+    assert restore_pending_any(run.root) is None
+
+
 # ---------------------------------------------------------------- finding 18: the chain's exit status
 
 def chain_toml(tmp_path: Path, *codes: int) -> Path:

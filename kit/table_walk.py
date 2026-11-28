@@ -446,6 +446,81 @@ def walk_keyset(cam, name: str, limit: int) -> dict:
     return {"path": TABLES[name]["path"], "screen": "keyset", "nth": TABLES[name].get("nth", 0), "pages": pages}
 
 
+def _picker_slots(tbl: dict) -> list[tuple[str, list[str]]]:
+    slots: list[tuple[str, list[str]]] = []
+    seen_names: set[str] = set()
+
+    def add(name: str, options: list) -> None:
+        if not options:
+            return
+        label = name
+        n = 2
+        while label in seen_names:
+            label = f"{name} #{n}"
+            n += 1
+        seen_names.add(label)
+        slots.append((label, [str(x) for x in options]))
+
+    if tbl.get("screen") == "keyset":
+        for page in tbl.get("pages") or ():
+            tab = page.get("tab")
+            for item in page.get("items") or ():
+                if item.get("opens") in ("picker", "list") and item.get("options"):
+                    name = str(item.get("key") or item.get("value") or f"page{tab}:{item.get('pos') or item.get('row')}")
+                    add(name, item.get("options") or [])
+    else:
+        for cell in tbl.get("cells") or ():
+            if cell.get("options"):
+                row_l, col_l = cell.get("row_label"), cell.get("col_label")
+                name = " / ".join(str(x) for x in (row_l, col_l) if x) or str(cell.get("label") or cell.get("pos") or "")
+                add(name, cell.get("options") or [])
+    return slots
+
+
+def diff_pickers(tables_data: dict, table_names=None, baseline: str | None = None) -> dict:
+    """Compare picker/list option sets across slots within each walked table without touching any camera."""
+    names = list(tables_data) if table_names is None else [n for n in table_names if n in tables_data]
+    out: dict = {}
+    for tname in names:
+        slots = _picker_slots(tables_data.get(tname) or {})
+        if not slots:
+            out[tname] = {"baseline": None, "baseline_count": 0, "slots": {}, "differing": []}
+            continue
+        clusters: dict[tuple[str, ...], list[str]] = {}
+        for slot_name, opts in slots:
+            clusters.setdefault(tuple(opts), []).append(slot_name)
+        base_slot = None
+        if baseline:
+            needle = baseline.lower()
+            base_slot = next((s for s, _ in slots if needle in s.lower()), None)
+        if base_slot is None:
+            best_opts = max(clusters, key=lambda k: len(clusters[k]))
+            base_slot = clusters[best_opts][0]
+        base_opts = dict(slots)[base_slot]
+        base_set = set(base_opts)
+        slot_diffs = {}
+        differing = []
+        for slot_name, opts in slots:
+            slot_set = set(opts)
+            only_here = [o for o in opts if o not in base_set]
+            missing = [o for o in base_opts if o not in slot_set]
+            slot_diffs[slot_name] = {
+                "count": len(opts),
+                "matches_baseline": (opts == base_opts),
+                "only_here": only_here,
+                "missing_from_baseline": missing,
+            }
+            if opts != base_opts:
+                differing.append(slot_name)
+        out[tname] = {
+            "baseline": base_slot,
+            "baseline_count": len(base_opts),
+            "slots": slot_diffs,
+            "differing": differing,
+        }
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", action="append", default=None, help="tables to walk (default: all)")
@@ -453,9 +528,29 @@ def main():
     ap.add_argument("--cell", action="append", default=None,
                     help="with one --rows table: open only this cell (its pos as in tables.json, e.g. 1,5) and "
                          "keep the others' earlier walk")
+    ap.add_argument("--diff-pickers", action="store_true",
+                    help="offline: diff walked picker/list options across slots in tables.json")
+    ap.add_argument("--tables-file", default=None,
+                    help="with --diff-pickers: path to tables.json (default: runs/<camera>/kit2_tables/tables.json)")
+    ap.add_argument("--baseline", default=None,
+                    help="with --diff-pickers: slot name substring to use as baseline instead of largest cluster")
     add_scan_argument(ap)
     add_info_ok_argument(ap)
     a = ap.parse_args()
+    if a.diff_pickers:
+        src = Path(a.tables_file) if a.tables_file else (Run("kit2_tables").dir / "tables.json")
+        if not src.exists():
+            sys.exit(f"tables file not found: {src}")
+        tables_data = read_json(src)
+        report = diff_pickers(tables_data, table_names=a.rows, baseline=a.baseline)
+        for tname, info in report.items():
+            print(f"{tname}: baseline={info['baseline']!r} ({info['baseline_count']} options), "
+                  f"{len(info['differing'])}/{len(info['slots'])} differ", flush=True)
+            for sname in info["differing"]:
+                sd = info["slots"][sname]
+                print(f"  {sname}: +{len(sd['only_here'])} only_here={sd['only_here'][:5]}, "
+                      f"-{len(sd['missing_from_baseline'])} missing={sd['missing_from_baseline'][:5]}", flush=True)
+        return 0
     todo = [t for t in TABLES if not a.rows or t in a.rows]
     # --info-ok names a table's first-time screen by its row ("Custom Key/Dial Set.") and the screen's whole text
     screens.INFO_OK.update(info_ok_or_exit(a.info_ok, [" > ".join(TABLES[t]["path"]) for t in todo],

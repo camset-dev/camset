@@ -2342,6 +2342,97 @@ def test_ungreyed_handles_except_inactive_if_grey_in_and_mode_facts(camera, monk
     assert row(priv, "Mike")["status"] == "not yet tried"
 
 
+def test_ungreyed_handles_indexed_blockers_and_compound_inactive_rules(tmp_path, monkeypatch):
+    """coverage.ungreyed indexes multi-element blocker records via rule['index'] and evaluates compound AND/OR
+    `inactive_rules` clauses (with family / hdmi_device)."""
+    from camkit import camset
+
+    defn = {
+        "camera_model": "TEST-CAM", "firmware": "9.99",
+        "formats": [{"size": 16, "sections": [1, 1]}],
+        "layouts": [{"signature": "0" * 16, "model": "TEST-CAM", "firmware": "9.99"}],
+        "settings": [
+            setting("global:0x0101[1]", "ArrBlk", ["ArrBlk"], ONOFF),
+            setting("global:0x0102", "Alpha", ["Alpha"], ONOFF),
+            setting("global:0x0103", "Beta", ["Beta"], ONOFF),
+            setting("global:0x0104", "HDMI", ["HDMI"], ONOFF),
+            {**setting("global:0x0201", "IdxTarget", ["IdxTarget"], ONOFF),
+             "inactive_when": {"record": 0x0101, "index": 1, "name": "ArrBlk", "values": [1], "unlock": 0, "unlock_label": "Off"}},
+            {**setting("global:0x0202", "CompTarget", ["CompTarget"], ONOFF),
+             "inactive_rules": [
+                 {"all": [
+                     {"record": 0x0102, "name": "Alpha", "values": [1], "unlock": 0, "unlock_label": "Off"},
+                     {"record": 0x0103, "name": "Beta", "values": [1], "unlock": 0, "unlock_label": "Off"},
+                 ], "family": ["Movie"]},
+                 {"all": [{"record": 0x0104, "name": "HDMI", "values": [1], "unlock": 0, "unlock_label": "Off"}], "hdmi_device": True},
+             ]},
+        ],
+        "menu": [
+            {"tab": "Shooting", "group": "G1", "label": "IdxTarget", "order": 0},
+            {"tab": "Shooting", "group": "G1", "label": "CompTarget", "order": 1},
+        ],
+        "camera": {
+            "model": "TEST-CAM", "section_counts": [1, 1], "tab_colors": {},
+            "live_mode": {"key": "global:0x0100", "modes": {"0": "Stills", "1": "Movie", "2": "S&Q"}},
+            "menus": [
+                {"name": "Still", "modes": ["Stills"], "tabs": [{"tab": "Shooting", "groups": ["G1"]}]},
+                {"name": "Movie", "modes": ["Movie"], "tabs": [{"tab": "Shooting", "groups": ["G1"]}]},
+                {"name": "S&Q", "modes": ["S&Q"], "tabs": [{"tab": "Shooting", "groups": ["G1"]}]},
+            ],
+        },
+    }
+    defn_path = tmp_path / "defn.json"
+    defn_path.write_text(json.dumps(defn), encoding="utf-8")
+    src = coverage.load_sources(CAM, public=False, definition=defn_path, records=RECORDS)
+    led = coverage.build(CAM, src=src)
+    led.src = src
+
+    class FakeRec:
+        def __init__(self, vals):
+            self._vals = vals
+        def value(self):
+            return self._vals if isinstance(self._vals, int) else tuple(self._vals)
+        def values(self):
+            return [self._vals] if isinstance(self._vals, int) else list(self._vals)
+
+    class FakeCS:
+        def __init__(self, d):
+            self._d = d
+        def get(self, sec, rid):
+            v = self._d.get(rid)
+            return FakeRec(v) if sec == 0 and v is not None else None
+
+    state = {0x0101: [1, 0], 0x0102: 1, 0x0103: 0, 0x0104: 1}
+    monkeypatch.setattr(camset, "read", lambda p: FakeCS(state))
+
+    e_idx = {"row": "IdxTarget", "tab": "Shooting", "group": "G1", "path": ["IdxTarget"], "mode": "Movie",
+             "settings": ["global:0x0201"], "tied": []}
+    e_comp_mv = {"row": "CompTarget", "tab": "Shooting", "group": "G1", "path": ["CompTarget"], "mode": "Movie",
+                 "settings": ["global:0x0202"], "tied": []}
+    e_comp_sq = {"row": "CompTarget", "tab": "Shooting", "group": "G1", "path": ["CompTarget"], "mode": "S&Q",
+                 "settings": ["global:0x0202"], "tied": []}
+
+    # Slot 0 is 1 while slot 1 is 0 -> indexed rule must be ungreyed (True)
+    assert coverage.ungreyed(led, e_idx, tmp_path / "f") is True
+    # Only Alpha=1 holds in Movie -> AND clause false -> ungreyed via fallback? Actually HDMI clause holds -> None
+    assert coverage.ungreyed(led, e_comp_mv, tmp_path / "f") is None
+    # Turn HDMI off -> non-HDMI clause false and HDMI clause false -> True
+    state[0x0104] = 0
+    assert coverage.ungreyed(led, e_comp_mv, tmp_path / "f") is True
+    # Flip Beta=1 -> Movie AND clause holds -> False
+    state[0x0103] = 1
+    assert coverage.ungreyed(led, e_comp_mv, tmp_path / "f") is False
+    # Flip slot 1 of 0x0101 -> False
+    state[0x0101][1] = 1
+    assert coverage.ungreyed(led, e_idx, tmp_path / "f") is False
+    # Outside Movie, only HDMI matters: with HDMI=1 -> None, with HDMI=0 -> True
+    state[0x0104] = 1
+    assert coverage.ungreyed(led, e_comp_sq, tmp_path / "f") is None
+    state[0x0104] = 0
+    assert coverage.ungreyed(led, e_comp_sq, tmp_path / "f") is True
+
+
+
 def test_public_frame_proofs_without_hand_evidence_never_claim_proved_by_hand(tmp_path):
     """Item 14: FRAME_PROOFS in public hand_tables never marks a row or values 'proved by hand' without private .hand.json."""
     dpath = tmp_path / f"{CAM}.json"

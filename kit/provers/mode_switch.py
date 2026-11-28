@@ -46,6 +46,7 @@ of that box's records in the definition (one for each movie format): the run say
 otherwise. Any stop exits 1, the switch waiting for --restore.
 """
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -55,7 +56,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, match, ocr, paths, safety, session, start  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
-from camkit.link import Link  # noqa: E402
+from camkit.link import Link, LinkError  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.match import clean  # noqa: E402
@@ -82,7 +83,7 @@ SHOOTING_DIAL = "Shooting Mode Dial"           # the dial whose cell the table p
 MAY_OPEN = {"Accessibility"}
 # --set never chooses in a row its owner changes by hand (docs/decisions/0002 and 0008), whatever screen its Right opens
 # (hand_refused, before the link opens and before any press): every row safety.never_open names (sound, light, motion,
-# the Screen Reader, Auto Power OFF Temp., USB, language, NTSC/PAL, area and date, network identity and connections,
+# the Screen Reader, Auto Power OFF Temp., USB, language, area and date, network identity and connections,
 # credentials, actions), and these, which no list of camkit.safety names (2026-11-21, the reviewer of set-dialog-row),
 # by the words of a row's name: the flash rows (Flash Mode, Wireless Flash, Red Eye Reduction, Flash Comp., Flash Sync
 # Spd. Prty., ...), the area and date rows never_open misses, and the network, connection and USB rows it misses
@@ -102,6 +103,8 @@ DIALOG_ROWS = frozenset({"Picture Profile"})
 KEPT = SWITCH_KEPT                             # in the run folder: the switch waiting for --restore (runner reads it)
 MODES = {"P": "Program Auto", "A": "Aperture Priority", "S": "Shutter Priority", "M": "Manual Exposure",
          "Auto": "Intelligent Auto"}            # Flash Mode's Autoflash and Flash Off are offered in Auto alone
+VIDEO_SYSTEM_ROW = "NTSC/PAL Selector"
+VIDEO_SYSTEMS = ("NTSC", "PAL")
 
 
 def text(cam) -> str:
@@ -730,6 +733,147 @@ def _read_kept(kept: Path, required: tuple[str, ...] = ()) -> dict:
     return info
 
 
+def _connect_after_reboot(run, eyes, *, pending_restore: bool = False, pause: float = 20.0, ceiling: float = 300.0,
+                          link_class=Link, clock=time, say=None) -> Link:
+    """Wait out a camera reboot and reconnect the link cleanly within `ceiling` seconds."""
+    say = say or (lambda m: print(m, flush=True))
+    t0 = clock.monotonic()
+    deadline = t0 + ceiling
+    session.restarted(eyes, clock, pause)
+    attempt = 0
+    while True:
+        attempt += 1
+        link = None
+        try:
+            link = link_class(run, pending_restore=pending_restore)
+            link.open()
+            if hasattr(eyes, "attach"):
+                eyes.attach(link)
+            clock.sleep(3.0)
+            return link
+        except Exception as e:
+            if link is not None:
+                with contextlib.suppress(Exception):
+                    link.close()
+            gap = session.RESTART_RETRY if session._connect_failed(e) else 5.0
+            if clock.monotonic() + gap > deadline:
+                raise Failed(f"{VIDEO_SYSTEM_ROW}: camera did not reconnect within {ceiling:g} s ({e})") from e
+            say(f"reconnect {attempt} failed ({str(e)[:80]}); retrying in {gap:g} s")
+            clock.sleep(gap)
+
+
+def _nearest_open_before(cycle, model, label: str) -> str | None:
+    """If `label` sits in a group_closed group, return the label of the closest earlier cycle position
+    whose group is not group_closed (verified to map back to that exact cycle index), so navigation can
+    jump via the tab/group columns and then step strictly DOWN into `label`'s group."""
+    from crawl_run import group_closed, known_groups, page_group, target_of
+    if not cycle or not model:
+        return None
+    target, _, _ = target_of(cycle, model, label)
+    if target is None:
+        return None
+    kg = known_groups(model)
+    t_grp = page_group(model.get(cycle[target].get("page")))
+    if not group_closed(None, t_grp, kg):
+        return None
+    n = len(cycle)
+    for step in range(1, n):
+        idx = (target - step) % n
+        pos = cycle[idx]
+        if pos.get("kind") != "menu" or pos.get("row") is None:
+            continue
+        pg = model.get(pos.get("page"))
+        if not pg:
+            continue
+        grp = page_group(pg)
+        if grp and grp != t_grp and not group_closed(None, grp, kg):
+            rows = pg.get("rows") or []
+            if pos["row"] < len(rows):
+                lbl = rows[pos["row"]].get("label")
+                if lbl and target_of(cycle, model, lbl)[0] == idx:
+                    return lbl
+    return None
+
+
+def switch_video_system(run, target: str, *, scan=LATEST_SCAN, mode: str = "Stills", pending_restore: bool = False,
+                        say=None, pause: float = 20.0, ceiling: float = 300.0, link_class=Link,
+                        eyes_factory=eyes_from_config, clock=time) -> str:
+    """Switch the camera's video system (NTSC/PAL Selector) to `target` ("NTSC" or "PAL") and verify after reboot."""
+    say = say or (lambda m: print(m, flush=True))
+    if target not in VIDEO_SYSTEMS:
+        raise ValueError(f"video system must be NTSC or PAL, got {target!r}")
+    eyes = eyes_factory(run)
+    link = None
+    try:
+        try:
+            link = link_class(run, pending_restore=pending_restore)
+            link.open()
+            if hasattr(eyes, "attach"):
+                eyes.attach(link)
+            to_shooting(link, eyes, "the video system check")
+            before = link.download("video-system-before")
+            dl_at = clock.monotonic()
+            cur = camset.peek_video_system(before.read_bytes())
+            if cur == target:
+                say(f"{VIDEO_SYSTEM_ROW}: camera is already on {target}, nothing to switch")
+                return cur
+            if cur not in VIDEO_SYSTEMS:
+                raise Failed(f"{VIDEO_SYSTEM_ROW}: unexpected video system {cur!r} in {before.name}")
+            session.wait_lock(dl_at, eyes, clock=clock)
+            cycle, model = load_scan(in_mode(scan, mode))
+            check_readers()
+            cam = LiveCamera(link, eyes, run, may_open=MAY_OPEN)
+            rebooting = False
+            try:
+                open_menu(cam)
+                via = _nearest_open_before(cycle, model, VIDEO_SYSTEM_ROW)
+                if via:
+                    find(cam, cycle, model, via)
+                find(cam, cycle, model, VIDEO_SYSTEM_ROW)
+                cam.press("right")
+                kind = cam.read().kind
+                screen_txt = text(cam)
+                if kind != "notice" or f"change to {target.lower()}" not in screen_txt.lower() or "reboot" not in screen_txt.lower():
+                    cam.press("menu")
+                    raise Failed(f"{VIDEO_SYSTEM_ROW}: unexpected screen ({kind}, {cam.frame.path.name})")
+                lit = lit_text(cam.frame.image, cam.frame.path)
+                if "cancel" in lit.lower():
+                    cam.press("up")
+                    lit = lit_text(cam.frame.image, cam.frame.path)
+                if "enter" not in lit.lower():
+                    cam.press("menu")
+                    raise Failed(f"{VIDEO_SYSTEM_ROW}: could not highlight Enter ({cam.frame.path.name})")
+                say(f"{VIDEO_SYSTEM_ROW}: switching {cur} -> {target} (camera will reboot)")
+                cam.confirm_once = f"{VIDEO_SYSTEM_ROW} -> {target}"
+                rebooting = True
+                try:
+                    cam.press("enter")
+                except LinkError as e:
+                    say(f"{VIDEO_SYSTEM_ROW}: link dropped during reboot as expected ({e})")
+            finally:
+                if not rebooting:
+                    with contextlib.suppress(Exception):
+                        close_screen(cam, link)
+            with contextlib.suppress(Exception):
+                link.close()
+            link = None
+            link = _connect_after_reboot(run, eyes, pending_restore=pending_restore, pause=pause, ceiling=ceiling,
+                                         link_class=link_class, clock=clock, say=say)
+            to_shooting(link, eyes, "the video system check after reboot")
+            after = link.download("video-system-after")
+            got = camset.peek_video_system(after.read_bytes())
+            if got != target:
+                raise Failed(f"{VIDEO_SYSTEM_ROW}: after reboot camera reports {got!r}, expected {target!r} ({after.name})")
+            say(f"{VIDEO_SYSTEM_ROW}: camera is now on {got} ({after.name})")
+            return got
+        finally:
+            if link is not None:
+                with contextlib.suppress(Exception):
+                    link.close()
+    finally:
+        eyes.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--to", help="Stills, Movie, S&Q Motion or Time-lapse (the family's remembered mode), or P, A, S, M "
@@ -755,9 +899,11 @@ def main():
                     help="with a switch waiting (--keep): put this list row on OPTION and leave it, for the state a prove "
                          "run needs (a submenu's row as 'Proxy Settings > Px Proxy Recording=On'; a side-strip dialog "
                          "row DIALOG_ROWS names, as 'Picture Profile=PP11'; never a row its owner sets by hand: the "
-                         "flash, sound, light, motion, USB, language, NTSC/PAL, area, date, network), or a two-box row's "
+                         "flash, sound, light, motion, USB, language, area, date, network), or a two-box row's "
                          "box, named as boxes_run names it ('S&Q Settings > Frame Rate Settings > Rec Frame Rate=24p'), "
                          "checked by a download that one of that box's records moved; --restore covers it")
+    ap.add_argument("--video-system", choices=VIDEO_SYSTEMS, default=None,
+                    help="switch the camera's video system via NTSC/PAL Selector (NTSC or PAL) and verify after reboot")
     ap.add_argument("--scan", default=LATEST_SCAN, type=scan_arg,
                     help="the page scan of the menu the camera shows now (a run in runs/<model>_fw<fw>/, or a path; "
                          "default: the camera's latest page scan made in that mode, runner.latest_scan)")
@@ -784,6 +930,15 @@ def main():
         return
     if a.shows:
         sys.exit("--shows goes with --forget only")
+    if a.video_system:
+        if a.to or a.set or a.restore or a.forget:
+            sys.exit("--video-system goes alone (with --scan, --in and --run)")
+        try:
+            switch_video_system(run, a.video_system, scan=a.scan, mode=a.in_mode or "Stills", say=say)
+        except (Failed, LinkError, safety.Refused) as e:
+            say(f"stopped: {type(e).__name__}: {e}")
+            sys.exit(1)
+        return
     if a.restore:
         if not kept.exists():
             sys.exit(f"no switch is waiting ({kept})")
@@ -891,7 +1046,7 @@ def main():
             hdmi.close()
         return
     if not a.to:
-        sys.exit("--to names the mode (Movie, S&Q Motion, Time-lapse, Stills, or P/A/S/M), or --restore")
+        sys.exit("--to names the mode (Movie, S&Q Motion, Time-lapse, Stills, or P/A/S/M), --video-system, or --restore")
     if kept.exists():
         sys.exit(f"A switch is still waiting in {kept}; nothing was sent to the camera.\n{switch_advice(kept)}")
     if a.keep:

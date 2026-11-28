@@ -112,7 +112,7 @@ from page_model import same_text  # noqa: E402
 from runner import (EXIT_UNRESTORED, add_allow_argument, add_network_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
                     changes_of, end_session, known_groups, known_labels, known_values, label_readings, load_scan,
                     log_network_decided, menu_from_shooting, network_decided_or_exit, network_readings, network_values,
-                    read_json, restoring, row_values, values_withheld)
+                    read_json, recorded_mode, restoring, row_values, scan_dir, values_withheld)
 from runner import (add_info_ok_argument, definition, info_ok_or_exit, row_labels, row_questions_or_exit,  # noqa: E402
                     session_start, shows_main)
 # the run's settings live with their readers, and main() sets them there (proving.base.MAP, proving.jobs.HELP_TEXT,
@@ -121,6 +121,7 @@ import proving.base  # noqa: E402
 import proving.checklists  # noqa: E402
 from proving import greyed  # noqa: E402
 import proving.jobs  # noqa: E402
+import proving.prereq  # noqa: E402
 import proving.screens  # noqa: E402
 import proving.sidelists  # noqa: E402
 import proving.tables  # noqa: E402,F401
@@ -766,7 +767,7 @@ def put_start_back(run, hdmi, ref: Path, withheld: bool = False) -> bool:
     return verify_restore(run, ref, eyes=hdmi, **values_withheld(withheld)) == 0
 
 
-def session(link, hdmi, run, cycle, model, pending, start, out, failures) -> str:
+def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(), set_mode: str = "Stills") -> str:
     """One connection: prove rows from `pending` (removing them) until done, a row fails, or STOP.
     Always ends on the shooting screen. Returns "done", "failed", "stop" or "error"."""
     cam = LiveCamera(link, hdmi, run, may_open={r.split(" > ")[-1] for r in APPROVED
@@ -777,6 +778,7 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures) -> str
                      labels=label_readings(MODEL) if proving.jobs.NETWORK else None)
     status = "done"
     try:
+        base = proving.prereq.apply_sets(cam, link, hdmi, cycle, model, start, sets, mode=set_mode) if sets else start
         # MENU within a few seconds of a download can go untaken (section 8 of the playbook): once more only after a
         # fresh look shows the shooting screen still (menu_from_shooting); a MENU sent blind after a wait closed a menu
         # that had opened late, and the next Left reached the shooting screen (kit2_pass2 250525-250527, 2026-11-18)
@@ -813,7 +815,7 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures) -> str
             j = from_main(cam, cycle, model)        # off the Main page by the columns (crawl_run.from_main)
         if j is None:
             raise Failed(f"the menu opened on a screen the scan does not know ({cam.read().kind})")
-        last = start
+        last = base
         while pending:
             job = pending[0]
             try:
@@ -1019,6 +1021,7 @@ def main():
                     help="the settings file the run must start from: if the camera differs, it is uploaded first "
                          "(kit2_pass2/dat/NNNNN_start.DAT is in the camera's runs/<model>_fw<fw>/)")
     ap.add_argument("--context", default=None, help="the switched state these proofs are made in (pass 3)")
+    proving.prereq.add_set_argument(ap)
     ap.add_argument("--first", action="append", default=None, metavar="ROW / OPTION=VALUE",
                     help="an axis job: choose this value first and prove from it, so the value it held is proved too "
                          "(the run's start file still goes back on at the end); on a row of the scope's OSD group "
@@ -1078,6 +1081,9 @@ def main():
         proving.jobs.NETWORK.update(network)
         proving.jobs.NETWORK_OPTIONS.update(chosen)
         allowance = "; ".join(x for x in (allowance, words) if x)
+    sets = proving.prereq.parse_sets(a.set, a.allow)
+    if sets:
+        a.context = proving.prereq.format_context(sets, a.context)
     proving.jobs.HELP_TEXT = a.help_text            # before jobs(): help reads rows proofs leave out
     proving.jobs.OSD_ROWS = a.eyes in ("osd", "osd-all")
     if a.eyes == "osd-all" and a.start:
@@ -1240,7 +1246,8 @@ def main():
                     start = here
                 left = len(pending)
                 try:
-                    status = session(link, eyes, run, cycle, model, pending, start, out, failures)
+                    set_kw = ({"sets": sets, "set_mode": recorded_mode(scan_dir(a.scan)) or "Stills"} if sets else {})
+                    status = session(link, eyes, run, cycle, model, pending, start, out, failures, **set_kw)
                 except Exception as e:      # the session's own cancel at its end (a press the camera refused)
                     print(f"error closing the session: {type(e).__name__}: {e}; restoring", flush=True)
                     status = "error"

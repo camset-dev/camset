@@ -238,3 +238,195 @@ def test_check_public_holds_a_definition_to_the_grey_rules():
     assert check_public.menu_problems(d) == [
         "global:0x0001: grey_in names 'Slow', none of the camera's shooting modes (Stills, Movie, S&Q, Time-lapse)",
         "global:0x0002: holds 'looks', the hand evidence's (a look), never the definition's"]
+
+
+def _full_cam_doc(*settings):
+    return {
+        "camera": {
+            "live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills", "1": "Movie", "2": "S&Q", "3": "Time-lapse"}},
+            "menus": [
+                {"name": "Still", "modes": ["Stills"]},
+                {"name": "Movie", "modes": ["Movie"]},
+                {"name": "S&Q", "modes": ["S&Q", "Time-lapse"]},
+            ],
+        },
+        "settings": [dict(s, key=f"global:0x{i:04x}") for i, s in enumerate(settings, 1)],
+    }
+
+
+def test_indexed_rule_and_compound_inactive_rules_validation():
+    good = _full_cam_doc(
+        {"inactive_when": {"record": 0x0100, "index": 1, "name": "Slot B", "values": [2], "unlock": 0, "unlock_label": "Off"}},
+        {"inactive_if": {"record": 0x0100, "index": 2, "name": "Slot C", "values": [1], "unlock": 0, "unlock_label": "Off", "family": ["Movie"]}},
+        {"inactive_rules": [
+            {"all": [
+                {"record": 0x0100, "index": 1, "name": "Slot B", "values": [1], "unlock": 0, "unlock_label": "Off"},
+                {"record": 0x0200, "name": "Peer", "values": [1], "unlock": 0, "unlock_label": "Off"},
+            ], "family": ["Movie"]},
+            {"all": [{"record": 0x0300, "name": "HDMI Info", "values": [0], "unlock": 1, "unlock_label": "Off"}], "hdmi_device": True},
+        ]},
+    )
+    assert grey_rules.problems(good) == []
+
+    bad = _full_cam_doc(
+        {"inactive_when": {"record": 0x0100, "index": -1, "name": "Slot B", "values": [2], "unlock": 0, "unlock_label": "Off"}},
+        {"inactive_rules": [{"all": [{"record": 0x0100, "name": "Solo", "values": [1], "unlock": 0, "unlock_label": "Off"}]}]},
+        {"inactive_rules": [
+            {"all": [
+                {"record": 0x13bf, "name": "Shoot Mode", "values": [1], "unlock": 0, "unlock_label": "Stills", "family": ["Movie"]},
+            ]},
+            {"all": [{"record": 0x0200, "name": "Peer", "values": [1], "unlock": 0, "unlock_label": "Off"}], "hdmi_device": False},
+        ]},
+    )
+    msgs = "\n".join(grey_rules.problems(bad))
+    assert "inactive_when's index is not an array slot number" in msgs
+    assert "belongs in inactive_if or inactive_when" in msgs
+    assert "which it does not have" in msgs
+    assert "live-mode record" in msgs
+    assert "hdmi_device is only ever true" in msgs
+
+
+def test_option_inactive_and_compound_look_problems():
+    good = _full_cam_doc({
+        "option_inactive": [{
+            "option_values": [1, 2],
+            "all": [
+                {"record": 0x0100, "index": 1, "name": "A", "values": [1], "unlock": 0, "unlock_label": "Off"},
+                {"record": 0x0200, "name": "B", "values": [1], "unlock": 0, "unlock_label": "Off"},
+            ],
+            "family": ["Movie"],
+        }],
+    })
+    assert grey_rules.problems(good) == []
+
+    bad = _full_cam_doc({"option_inactive": [{
+        "option_values": [1, 1],
+        "all": [{"record": 0x0100, "name": "A", "values": [1], "unlock": 0, "unlock_label": "Off", "family": ["Movie"]}],
+    }]})
+    msgs = "\n".join(grey_rules.problems(bad))
+    assert "distinct whole numbers" in msgs
+    assert "which it does not have" in msgs
+
+    fix = {
+        "inactive_rules": [
+            {
+                "all": [
+                    {"record": 0x0100, "index": 1, "name": "A", "values": [1], "unlock": 0, "unlock_label": "Off"},
+                    {"record": 0x0200, "name": "B", "values": [2], "unlock": 0, "unlock_label": "Off"},
+                ],
+                "family": ["Movie"],
+            },
+            {
+                "all": [{"record": 0x0300, "name": "C", "values": [1], "unlock": 0, "unlock_label": "Off"}],
+                "hdmi_device": True,
+            },
+        ]
+    }
+    def mk_look(i, mode, drawn, a, b, c, hdmi="out", opt=None):
+        entry = {
+            "run": "r1", "line": i, "mode": mode, "drawn": drawn,
+            "kit_set": ["mode", "blockers"],
+            "blockers": {"0x0100[1]": a, "0x0200": b, "0x0300": c},
+            "hdmi": hdmi,
+        }
+        if opt is not None:
+            entry["option"] = opt
+        return entry
+
+    looks = [
+        mk_look(1, "Movie", "grey", 1, 2, 0),
+        mk_look(2, "Movie", "white", 0, 2, 0),
+        mk_look(3, "Movie", "white", 1, 0, 0),
+        mk_look(4, "Stills", "white", 1, 2, 0),
+        mk_look(5, "Movie", "grey", 0, 0, 1, hdmi="in"),
+        mk_look(6, "Movie", "white", 0, 0, 0, hdmi="in"),
+        mk_look(7, "Movie", "white", 0, 0, 1, hdmi="out"),
+    ]
+    assert grey_rules.look_problems(fix, looks, ["Stills", "Movie", "S&Q", "Time-lapse"]) == []
+    # Without HDMI-out white look, clause 1 lacks cable-out proof
+    assert any("HDMI cable out" in m for m in grey_rules.look_problems(fix, looks[:-1]))
+    # If clause 1 holds simultaneously during clause 0's lift-A look, clause 0 lift-A is rejected
+    tangled = [mk_look(2, "Movie", "white", 0, 2, 1, hdmi="in") if x["line"] == 2 else x for x in looks]
+    assert any("all[0]) is lifted" in m for m in grey_rules.look_problems(fix, tangled))
+
+    opt_fix = {
+        "option_inactive": [{
+            "option_values": [1, 2],
+            "all": [{"record": 0x0400, "name": "X", "values": [1], "unlock": 0, "unlock_label": "Off"}],
+        }]
+    }
+    opt_looks = [
+        {"run": "r2", "line": 1, "mode": "Movie", "drawn": "grey", "kit_set": ["mode", "blocker"], "blocker": 1, "option": 1},
+        {"run": "r2", "line": 2, "mode": "Movie", "drawn": "white", "kit_set": ["mode", "blocker"], "blocker": 0, "option": 1},
+        {"run": "r2", "line": 3, "mode": "Movie", "drawn": "grey", "kit_set": ["mode", "blocker"], "blocker": 1, "option": 2},
+        {"run": "r2", "line": 4, "mode": "Movie", "drawn": "white", "kit_set": ["mode", "blocker"], "blocker": 0, "option": 2},
+    ]
+    assert grey_rules.look_problems(opt_fix, opt_looks) == []
+    assert any("option 2" in m for m in grey_rules.look_problems(opt_fix, opt_looks[:-1]))
+
+
+def test_schemas_accept_index_inactive_rules_option_inactive_and_blockers():
+    import jsonschema
+    from camkit import definitions
+
+    defn_schema = json.loads((definitions.ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
+    ht_schema = json.loads((definitions.ROOT / "schemas" / "hand-tables.schema.json").read_text(encoding="utf-8"))
+    ev_schema = json.loads((definitions.ROOT / "schemas" / "hand-evidence.schema.json").read_text(encoding="utf-8"))
+
+    base = {"key": "global:0x0001", "area": "global", "id": 1, "name": "Test", "tab": "Shooting", "group": "G1"}
+    base["inactive_when"] = {"record": 0x0100, "index": 1, "name": "Slot B", "values": [1], "unlock": 0, "unlock_label": "Off"}
+    base["inactive_if"] = {"record": 0x0100, "index": 2, "name": "Slot C", "values": [1], "unlock": 0, "unlock_label": "Off", "family": ["Movie"]}
+    base["inactive_rules"] = [
+        {"all": [
+            {"record": 0x0100, "index": 0, "name": "Slot A", "values": [1], "unlock": 0, "unlock_label": "Off"},
+            {"record": 0x0200, "name": "Peer", "values": [1], "unlock": 0, "unlock_label": "Off"},
+        ], "family": ["Movie"]},
+        {"all": [{"record": 0x0300, "name": "HDMI Info", "values": [0], "unlock": 1, "unlock_label": "Off"}], "hdmi_device": True},
+    ]
+    base["option_inactive"] = [{
+        "option_values": [1, 2],
+        "all": [{"record": 0x0400, "name": "Blocker", "values": [1], "unlock": 0, "unlock_label": "Off"}],
+        "family": ["Stills"],
+    }]
+    setting_schema = {"$defs": defn_schema["$defs"], **defn_schema["$defs"]["setting"]}
+    jsonschema.Draft202012Validator(setting_schema).validate(base)
+
+    ht_doc = {
+        "camera": "ILCE-1M2_fw4.00",
+        "RECORD_FIXES": {
+            "global:0x0001": {
+                "name": "Row One",
+                "inactive_rules": base["inactive_rules"],
+                "option_inactive": base["option_inactive"],
+            },
+            "global:0x0002": {
+                "name": "Row Two",
+                "inactive_if": base["inactive_if"],
+            },
+        },
+    }
+    jsonschema.Draft202012Validator(ht_schema).validate(ht_doc)
+
+    ev_doc = {
+        "hand_format": 2,
+        "camera": "ILCE-1M2_fw4.00",
+        "tables": {
+            "RECORD_FIXES": {
+                "global:0x0001": {
+                    "looks": [{
+                        "run": "r1",
+                        "line": 1,
+                        "mode": "Movie",
+                        "drawn": "grey",
+                        "kit_set": ["mode", "blockers"],
+                        "blockers": {"0x0100[0]": 1, "0x0200": 1},
+                        "option": 2,
+                    }],
+                },
+            },
+        },
+    }
+    jsonschema.Draft202012Validator(ev_schema).validate(ev_doc)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.Draft202012Validator(setting_schema).validate({**base, "inactive_rules": []})
+
