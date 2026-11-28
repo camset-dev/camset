@@ -3,10 +3,12 @@
 
 pub(crate) mod compare;
 pub(crate) mod compare_modes;
+pub(crate) mod customize;
 pub(crate) mod detail;
 pub(crate) mod compare_view;
 pub(crate) mod expert;
 pub(crate) mod exposure;
+pub(crate) mod ftp;
 pub(crate) mod main_page;
 pub(crate) mod memories;
 pub(crate) mod menu;

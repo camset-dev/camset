@@ -173,6 +173,7 @@ pub(crate) mod facts_tests {
         placed_app.open_sample();
         let at = placed_app.schema.settings.iter().position(|s| s.key == one.key).unwrap();
         placed_app.schema.settings[at] = moved;
+        placed_app.schema_gen += 1;
         assert!(placed_app.settings_in(0, None).filter(|s| s.tab == one.tab && s.group == one.group).all(|s| !placed_app.off_menu(s)));
         // jumps: open in its menu, Open in Edit, the search, next edit
         app.open_in_menu(&one);

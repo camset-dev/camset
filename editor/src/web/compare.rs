@@ -19,8 +19,16 @@ impl App {
         }
     }
 
-    /// A compare column as the page names it, `["a" | "b" | "base", section]`: None unless that
-    /// file is open and the section is one the window offers as a column (`shown_sections`).
+    /// Serialize `Col` for web JSON (`["a", 0]` or `["a", 0, "Still"]` when pinning a mode).
+    pub(super) fn col_to_json(&self, c: Col) -> Value {
+        match self.col_mode_name(c) {
+            Some(m) => json!([Self::web_src(c.src), c.section, m]),
+            None => json!([Self::web_src(c.src), c.section]),
+        }
+    }
+
+    /// A compare column as the page names it, `["a" | "b" | "base", section]` or `["a" | "b" | "base", section, mode]`:
+    /// None unless that file is open, `section` exists in the file, and optional `mode` exists in `menus`.
     pub(super) fn col_from_json(&self, v: &Value) -> Option<Col> {
         let src = match v.get(0)?.as_str()? {
             "a" => Src::A,
@@ -29,7 +37,14 @@ impl App {
             _ => return None,
         };
         let section = usize::try_from(v.get(1)?.as_u64()?).ok()?;
-        (self.set_for(src).is_some() && self.shown_sections_for(src).contains(&section)).then_some(Col { src, section })
+        let mode = match v.get(2) {
+            None | Some(Value::Null) => None,
+            Some(mv) => {
+                let name = mv.as_str()?;
+                Some(self.mode_index(name)?)
+            }
+        };
+        (self.set_for(src).is_some() && section < self.n_sections_for(src)).then_some(Col::with_mode(src, section, mode))
     }
 
     /// A column's file as the page names it.
@@ -41,14 +56,14 @@ impl App {
         }
     }
 
-    /// The columns the page asks for (`cols`: `[file, set]` each, the first the baseline), each
-    /// checked as `col_from_json` checks it; with none named, the window's own columns, less those
-    /// whose file is not open or whose set is not shown (`prune_cols`). The page keeps its own
+    /// The columns the page asks for (`cols`: `[file, set]` or `[file, set, mode]` each, the first the baseline),
+    /// each checked as `col_from_json` checks it; with none named, the window's own columns, less those
+    /// whose file is not open or whose set is absent (`prune_cols`). The page keeps its own
     /// columns, so it never moves the window's.
     pub(super) fn web_cols(&self, body: &Value) -> Result<Vec<Col>, WebReply> {
         match body.get("cols") {
             None | Some(Value::Null) => {
-                Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && self.shown_sections_for(c.src).contains(&c.section)).collect())
+                Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src)).collect())
             }
             Some(Value::Array(list)) => list.iter()
                 .map(|v| self.col_from_json(v).ok_or_else(|| WebReply::error(400, "A column names a file that is not open, or a set this file does not show.")))
@@ -106,7 +121,7 @@ impl App {
     /// page's first choices, and the tabs its tab list offers.
     pub(super) fn web_compare_state(&self) -> Value {
         let files = self.web_compare_files();
-        let cols: Vec<Value> = self.web_cols(&Value::Null).unwrap_or_default().iter().map(|c| json!([Self::web_src(c.src), c.section])).collect();
+        let cols: Vec<Value> = self.web_cols(&Value::Null).unwrap_or_default().iter().map(|c| self.col_to_json(*c)).collect();
         json!({
             "b": files["b"], "base": files["base"], "cols": cols,
             "only_diff_default": self.prefs.matrix_only_diff, "show_raw": self.show_raw,
@@ -124,19 +139,25 @@ impl App {
     /// the window's picker: [set, short name, name]) and the dial memories for the Whole sets row.
     pub(super) fn web_compare_frame(&self, cols: &[Col], menu: Option<&str>) -> Value {
         let sets = self.picker_sets(menu, cols);
+        let all_sets = self.all_compare_sections();
+        let modes: Vec<&str> = self.menus().iter().map(|m| m.name.as_str()).collect();
         let cols: Vec<Value> = cols.iter().map(|c| {
             let sys = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n));
             json!({
-                "src": Self::web_src(c.src), "section": c.section, "name": self.col_name(*c), "letter": c.src.letter(),
+                "src": Self::web_src(c.src), "section": c.section, "mode": self.col_mode_name(*c),
+                "name": self.col_name(*c), "letter": c.src.letter(),
                 "short": self.schema.camera.short_name(c.section), "editable": c.editable() && self.editable_src(c.src),
                 "system": sys,
             })
         }).collect();
         let sections: Vec<Value> = sets.into_iter()
             .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
+        let all_sections: Vec<Value> = all_sets.into_iter()
+            .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
         let dial: Vec<Value> = self.dial_sets().into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
-        json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "dial": dial,
+        json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "all_sections": all_sections,
+            "modes": modes, "dial": dial,
             "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
             "whole_sets": self.web_whole_sets(false) })
@@ -163,11 +184,12 @@ impl App {
     /// a row of a setting the camera keeps per-mode copies of says whose copy it shows (`"mode"`,
     /// `compare_mode_label`).
     pub(super) fn web_compare(&self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (only_diff, keep): (bool, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
+        let any_mode = Self::any_mode_col(cols);
+        let menu = (!any_mode).then_some(menu).flatten().filter(|m| self.menu_named(m).is_some());
         let mut out = self.web_compare_frame(cols, menu);
         for (k, v) in [("total", json!(0)), ("shown", json!(0)), ("diffs", json!(0)), ("three", Value::Null), ("counts", json!([])), ("rows", json!([])), ("entries", json!([]))] {
             out[k] = v;
         }
-        let menu = menu.filter(|m| self.menu_named(m).is_some());
         let entry = if self.bar_keys(true, 0, menu, q, false).contains(entry) { entry.clone() } else { BarKey::All };
         out["entry"] = json!(Self::web_entry_key(&entry));
         let Some(_doc) = self.primary_doc() else { return out };
@@ -177,7 +199,7 @@ impl App {
         out["entries"] = json!(self.compare_bar_in(menu, q, cols, &differs).into_iter().map(|e| json!({
             "key": Self::web_entry_key(&e.key), "name": e.label, "color": e.color.map(css_color), "count": e.count, "differ": e.badge, "title": e.hover,
         })).collect::<Vec<_>>());
-        if menu.is_some() {
+        if !any_mode && menu.is_some() {
             let counts = self.menu_differences_in(q, cols, &differs);
             out["menus"] = json!(self.menus().iter().zip(counts).map(|(m, n)| json!({ "name": m.name, "differ": n })).collect::<Vec<_>>());
         }
@@ -193,7 +215,7 @@ impl App {
         let rows = self.compare_rows_in(menu, &entry, q, cols);
         let infos: std::collections::HashMap<&str, RowInfo> = rows.iter().map(|r| (r.2[0].key.as_str(), self.row_info(cols, None, &r.2[0]))).collect();
         let counts: Vec<usize> = (0..cols.len()).map(|i| rows.iter().filter(|r| infos[r.2[0].key.as_str()].differs_at(i)).count()).collect();
-        let three = self.web_three_cols(cols);
+        let three = if any_mode { None } else { self.web_three_cols(cols) };
         let word = |t: Three| match t {
             Three::Same => "same",
             Three::AOnly => "a",
@@ -228,20 +250,28 @@ impl App {
             let class = three.map(|tc| self.three_way(tc, s));
             let mut mark = "same";
             let cells: Vec<Value> = cols.iter().enumerate().map(|(i, c)| {
-                let v = self.col_value(*c, s);
+                let cell_s = self.col_record(cols, *c, s);
+                let cell_linked: Vec<Setting> = if any_mode {
+                    linked.iter().map(|l| self.col_record(cols, *c, l).clone()).collect()
+                } else {
+                    linked.to_vec()
+                };
+                let v = info.vals[i];
                 let st = info.stored[i];
                 let frac = self.combined_fraction(s);
                 let mut text = if !st {
                     "—".to_string()
                 } else if let Some((n, d, _)) = &frac {
-                    Self::format_fraction(self.col_value(*c, n), self.col_value(*c, d))
-                } else if s.text.is_some() {
-                    self.col_text(*c, s).unwrap_or_default()
+                    let nr = self.col_record(cols, *c, n);
+                    let dr = self.col_record(cols, *c, d);
+                    Self::format_fraction(self.col_value(*c, nr), self.col_value(*c, dr))
+                } else if cell_s.text.is_some() {
+                    self.col_text(*c, cell_s).unwrap_or_default()
                 } else {
-                    Self::describe(s, v)
+                    Self::describe(cell_s, v)
                 };
-                if let Some(v) = v.filter(|_| raw && s.text.is_none() && frac.is_none()) {
-                    text = format!("{}  [{v}]", Self::describe(s, Some(v)));
+                if let Some(v) = v.filter(|_| raw && st && cell_s.text.is_none() && frac.is_none()) {
+                    text = format!("{}  [{v}]", Self::describe(cell_s, Some(v)));
                 }
                 let edited = info.edited[i];
                 let differs_here = info.differs_at(i);
@@ -250,17 +280,33 @@ impl App {
                 } else if differs_here && mark == "same" {
                     mark = "differs";
                 }
-                let mut cell = json!({ "text": text, "value": v, "stored": st, "differs": differs_here, "edited": edited });
+                let mut cell = json!({
+                    "text": text, "value": v, "stored": st, "present": st,
+                    "section": c.section, "key": cell_s.key,
+                    "differs": differs_here, "edited": edited,
+                });
+                if any_mode && st {
+                    let shared: Vec<String> = cols.iter().enumerate()
+                        .filter(|&(j, oc)| j != i && info.stored[j] && self.same_storage(cols, *c, *oc, s))
+                        .map(|(_, oc)| self.col_name(*oc))
+                        .collect();
+                    if !shared.is_empty() {
+                        cell["shared_with"] = json!(shared);
+                    }
+                    if c.editable() && (self.locked(cell_s, c.section) || self.compare_why(cell_s).is_some()) {
+                        cell["locked"] = json!(true);
+                    }
+                }
                 // a value of file A that can change opens the picker in place (`cell_editable`); an edit says what it was
-                if self.cell_editable(*c, linked) {
+                if st && self.cell_editable(*c, &cell_linked) {
                     cell["editable"] = json!(true);
                 }
                 if edited {
-                    cell["was"] = json!(self.col_was(*c, s));
+                    cell["was"] = json!(self.col_was(*c, cell_s));
                 }
                 // what puts it back where the camera keeps it, where the plain Revert does not serve (`put_back_choice_for`)
                 if c.editable() && self.editable_src(c.src) && st {
-                    if let Some((words, _)) = self.put_back_choice_for(linked, *c) {
+                    if let Some((words, _)) = self.put_back_choice_for(&cell_linked, *c) {
                         cell["put_back"] = json!(words);
                     }
                 }
@@ -272,18 +318,18 @@ impl App {
                 // outside Expert mode why it takes none (`locked_why`), and one the camera keeps in more than one record
                 // what changing it changes (`copy_note`), as the window's cell
                 let editable_side = st && c.editable();
-                let why: Vec<String> = self.unnamed_why(s, v).filter(|_| st).into_iter()
-                    .chain(self.locked_why(s, c.section).filter(|_| editable_side).map(|(w, _)| w))
-                    .chain(self.compare_why(s).filter(|_| editable_side))
-                    .chain(self.fraction_words(s).filter(|_| editable_side))
-                    .chain(self.copy_note_bound(s, c.section, &Bind::Menu).filter(|_| st && c.src == Src::A).map(|(w, _)| w)).collect();
+                let why: Vec<String> = self.unnamed_why(cell_s, v).filter(|_| st).into_iter()
+                    .chain(self.locked_why(cell_s, c.section).filter(|_| editable_side).map(|(w, _)| w))
+                    .chain(self.compare_why(cell_s).filter(|_| editable_side))
+                    .chain(self.fraction_words(cell_s).filter(|_| editable_side))
+                    .chain(self.copy_note_bound(cell_s, c.section, &Bind::Menu).filter(|_| st && c.src == Src::A).map(|(w, _)| w)).collect();
                 if !why.is_empty() {
                     cell["why"] = json!(why.join("\n\n"));
                 }
                 if self.video_systems_note().is_some() {
                     if let Some(other) = st.then(|| v.and_then(|vv| {
                         let sys = self.set_for(c.src)?.video_system()?.1?;
-                        s.other_system(vv, Some(&sys)).map(str::to_string)
+                        cell_s.other_system(vv, Some(&sys)).map(str::to_string)
                     })).flatten() {
                         cell["other_system"] = json!(other);
                     }
@@ -294,7 +340,7 @@ impl App {
                 mark = "conflict";
             }
             let arrows: Vec<Value> = (1..cols.len()).map(|i| {
-                let (l, r) = self.arrows_between(cols[i - 1], cols[i], s);
+                let (l, r) = self.arrows_between_cols(cols, cols[i - 1], cols[i], s);
                 json!([l, r])
             }).collect();
             let d = differs(s);
@@ -305,7 +351,10 @@ impl App {
             let locked: Vec<usize> = (0..max_sec).filter(|&si| self.locked(s, si) || self.compare_why(s).is_some()).collect();
             // its name opens it in Edit in the first column of file A that keeps it (the page's `cmpOpenInEdit`), where
             // the window's Open in Edit lands from this menu (`compare_place`)
-            let into = cols.iter().find(|c| c.src == Src::A && kept_in(s, c.section)).map_or(0, |c| c.section);
+            let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(cols, **c, s)).copied();
+            let into = first_a.map_or(0, |c| c.section);
+            let open_s = first_a.map(|fc| self.col_record(cols, fc, s)).unwrap_or(s);
+            let open_menu = first_a.and_then(|fc| self.col_mode_name(fc)).or(menu);
             let mut row = json!({
                 "tab": t, "group": g, "color": css_color(tab_color(&self.schema.camera, t)),
                 "key": s.key, "name": self.compare_title(&(t.clone(), g.clone(), linked.clone())), "record": format!("0x{:04x}", s.id), "in_sets": s.in_sets, "live": kept_in(s, 0), "locked": locked,
@@ -314,10 +363,15 @@ impl App {
                 "three": class.map(word), "differs": d, "mark": mark, "arrows": arrows, "cells": cells,
             });
             if let Some(o) = row.as_object_mut() {
-                o.extend(self.compare_place(s, into, menu));
+                o.extend(self.compare_place(open_s, into, open_menu));
+                if let Some(m) = first_a.and_then(|fc| self.col_mode_name(fc)) {
+                    o.insert("open_menu".into(), json!(m));
+                }
                 // which mode's copy the row shows, under the design of 2026-11-24 (`compare_mode_label`)
-                if let Some(label) = self.compare_mode_label(s, menu) {
-                    o.insert("mode".into(), json!(label));
+                if !any_mode {
+                    if let Some(label) = self.compare_mode_label(s, menu) {
+                        o.insert("mode".into(), json!(label));
+                    }
                 }
             }
             row
@@ -406,7 +460,7 @@ impl App {
                 RowMark::Same => "same",
             };
             let cells: Vec<Value> = ev.cells.iter().enumerate().map(|(ci, cell)| {
-                let cell_col = Col { src, section: cell.section };
+                let cell_col = Col::with_mode(src, cell.section, None);
                 let mut cjson = json!({
                     "present": cell.present,
                     "section": cell.section,

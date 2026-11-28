@@ -169,7 +169,7 @@ const openGroups = new Map();  // per tab: the groups left open
 // (`view.menu`): one choice for both.
 const cmp = { cols: null, q: "", entry: "all", only: null, raw: null, three: "all", folded: new Set(), cursor: null,
   records: false, files: null, back: null, last: null, marks: [],
-  session: "files", liveModes: null, liveSrc: "a", liveSlot: null, liveIncludeOnly: false,
+  pickMode: null,
   // "Open in Edit" from a row: where Edit was opened (setting key, tab, set) while it offers "← Back to Compare",
   // and the row (setting key) that Back puts under the cursor once the comparison is drawn
   from: null, goKey: null,
@@ -215,6 +215,8 @@ const xp = {
   settingsTab: 0,                                             // the Settings tab shown (`SETTINGS_ABOUT` the last)
   folds: new Set(),                                           // the folding parts of the windows left open
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
+  fnTab: new Map(),                                           // Fn Menu active prefix tab per heading fold key
+  ckSurface: new Map(),                                       // Custom Key active surface filter per heading fold key
   screenRail: new Map(),                                      // a two-pane screen's rail entry chosen, by the screen's id
   screenAlso: new Set(),                                      // the screens' "Also kept" sections opened, by the section's id
   alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)
@@ -232,7 +234,9 @@ let searchTimer = null;    // the search box's wait for the typing to stop
 /** The Memories page's own view: the search it was opened with (the window's Memories page lists the
  *  rows its search box matches) and whether the file's other memory sets are columns too (null: as
  *  the editor's "all memory columns" preference has it). */
-const memView = { q: "", all: null, only: null, bank: null, slot: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
+const memView = { q: "", all: null, only: null, bank: null, slot: null, selected: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
+/** The FTP Settings page's own selection & mask-reveal state (none kept across page reloads). */
+const ftpView = { slot: 0, revealAll: false, revealed: new Set() };
 /** The "What decides …" lists left open on the Exposure page. */
 const exOpen = new Set();
 

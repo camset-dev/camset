@@ -10,9 +10,9 @@ impl App {
 
     /// The Memories page as the window's (`memories_view`): mode-dial memories, other shooting-mode memory banks,
     /// side-by-side mode comparison, slot summary strip, category filter tabs, and click-to-edit per cell.
-    /// When optional parameters (`bank`, `slot`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
+    /// When optional parameters (`bank`, `slot`, `selected`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn web_memories(&self, q: &str, all: Option<bool>, only_diff: Option<bool>, bank: Option<&str>, slot: Option<usize>, tab_filter: Option<&str>, keep: Option<&str>) -> Value {
+    pub(super) fn web_memories(&self, q: &str, all: Option<bool>, only_diff: Option<bool>, bank: Option<&str>, slot: Option<usize>, selected: Option<usize>, tab_filter: Option<&str>, keep: Option<&str>) -> Value {
         let cam = &self.schema.camera;
         let dial = self.dial_sets();
         let others: Vec<usize> = (1..self.n_sections()).filter(|s| !dial.contains(s)).collect();
@@ -95,17 +95,35 @@ impl App {
         let active_tab = tab_filter.filter(|t| tabs.iter().any(|(x, _)| x == t));
         let tab_json: Vec<Value> = tabs.iter().map(|(t, c)| json!({ "name": t, "count": c, "color": css_color(tab_color(cam, t)) })).collect();
 
-        let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, mode_hint, &kept).into_iter().map(|card| {
+        let summary_json = |card: crate::pages::memories::MemorySummaryCard| {
             json!({
                 "section": card.section,
                 "name": card.name,
                 "short": card.short,
+                "diff_count": card.diff_count,
                 "edited_count": card.edited_count,
                 "items": card.items.into_iter().map(|it| json!({
                     "caption": it.caption, "text": it.text, "differs": it.differs, "edited": it.edited
                 })).collect::<Vec<_>>(),
             })
-        }).collect();
+        };
+        let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, mode_hint, &kept)
+            .into_iter().map(&summary_json).collect();
+        let selected_sec = if !is_compare {
+            selected.filter(|s| shown.contains(s)).or_else(|| shown.first().copied())
+        } else {
+            None
+        };
+        let live_summary = if !is_compare {
+            self.memory_summary_cards(&[0], &[0], mode_hint, &kept).into_iter().next().map(summary_json)
+        } else {
+            None
+        };
+        let diff_pairs: Vec<(usize, usize)> = if !is_compare {
+            selected_sec.filter(|_| selected.is_some()).map(|s| vec![(0, s)]).unwrap_or_else(|| pairs.clone())
+        } else {
+            pairs.clone()
+        };
 
         let buttons = self.web_whole_sets(!q.trim().is_empty());
         let live = Col::a(0);
@@ -117,7 +135,7 @@ impl App {
             }
             let s = &linked[0];
             let kept_row = keep == Some(s.key.as_str());
-            if only_diff && !kept_row && !pairs.iter().any(|&(l, r_sec)| self.mem_cols_differ(l, r_sec, s)) {
+            if only_diff && !kept_row && !diff_pairs.iter().any(|&(l, r_sec)| self.mem_cols_differ(l, r_sec, s)) {
                 continue;
             }
             let lv = self.col_value(live, s);
@@ -214,6 +232,8 @@ impl App {
         out["tabs"] = json!(tab_json);
         out["total_rows"] = json!(kept.len());
         out["tab"] = json!(active_tab);
+        out["selected"] = json!(selected_sec);
+        out["live_summary"] = live_summary.unwrap_or(Value::Null);
         out["summary"] = json!(summary_cards);
         out
     }
@@ -240,7 +260,8 @@ impl App {
         if !self.editable() {
             return WebReply::error(409, &self.view_only_why(true));
         }
-        let Some(m) = body["memory"].as_u64().map(|m| m as usize).filter(|m| self.dial_sets().contains(m)) else {
+        let allow_any = body["slot_any"].as_bool() == Some(true) && body["shown"].as_bool() != Some(true);
+        let Some(m) = body["memory"].as_u64().map(|m| m as usize).filter(|&m| m >= 1 && m < self.n_sections() && (allow_any || self.dial_sets().contains(&m))) else {
             return WebReply::error(400, "Not one of the mode dial's memories.");
         };
         let (live, memory) = (Col::a(0), Col::a(m));

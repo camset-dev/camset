@@ -1942,6 +1942,7 @@ fn camera_cards_from_the_page() {
     assert!(search_tip().ends_with(&format!("(about {SEARCH_TIME})")));
     ask(&mut app, "camera_forget", json!({ "index": 0 }));
     assert!(app.prefs.cameras.is_empty());
+    assert!(app.prefs.camera_ip.is_empty(), "forgetting the active camera clears its stale IP");
     assert!(app.status.contains("taken off the list"), "{}", app.status);
     assert_eq!(ask(&mut app, "state", json!({}))["read_sub"], "Over USB or the network. Usually about 5 seconds.");
     for (name, body) in [("camera_use", json!({ "index": 0 })), ("camera_forget", json!({ "index": 0 })), ("camera_name", json!({ "found": 0, "name": "x" })),
@@ -2168,6 +2169,58 @@ fn set_refreshes_inactive_if_dependents_and_search_carries_activate_menu() {
         "target": 0, "key": "global:0x02ff", "menu": zoom_row["inactive"]["menu"].as_str().unwrap()
     }));
     assert_eq!(act_res.status, 200);
+    crate::test_support::done(&dir, &user);
+}
+
+#[test]
+fn set_refreshes_compound_and_option_inactive_dependents() {
+    use crate::document::Action;
+    let (mut app, dir, user) = crate::test_support::sample_app("web_compound_opt", Some(crate::test_support::grey_stub));
+    let zoom_vals: Vec<i64> = app.schema.settings.iter().find(|s| s.key == "global:0x02ff").unwrap().values.iter().map(|(v, _)| *v).collect();
+    let other_val = zoom_vals[1];
+    for s in app.schema.settings.iter_mut().filter(|s| s.key == "global:0x02ff") {
+        s.inactive_if = None;
+        s.inactive_rules = vec![
+            serde_json::from_value(json!({
+                "all": [
+                    { "record": 584, "name": "S&Q Frame Rate", "values": [2], "unlock": 4, "unlock_label": "60fps" },
+                    { "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off" }
+                ],
+                "family": ["S&Q"]
+            })).unwrap(),
+            serde_json::from_value(json!({
+                "all": [{ "record": 0x0470, "name": "Touch Operation", "values": [2], "unlock": 0, "unlock_label": "Off" }],
+                "family": ["S&Q"]
+            })).unwrap(),
+        ];
+        s.option_inactive = vec![serde_json::from_value(json!({
+            "option_values": [other_val],
+            "all": [{ "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off" }],
+            "family": ["S&Q"]
+        })).unwrap()];
+    }
+    app.schema_gen += 1;
+    assert_eq!(app.apply(vec![
+        Action::Set(0, (584, None), 2),
+        Action::Set(0, (1180, None), 0),
+        Action::Set(0, (0x0470, None), 2),
+    ]), None);
+
+    let tab: Value = serde_json::from_slice(&answer(&mut app, "tab", json!({ "target": 0, "tab": "Shooting", "menu": "S&Q" })).body).unwrap();
+    let z = tab["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().iter()).find(|r| r["key"] == "global:0x02ff").unwrap().clone();
+    assert!(z["option_grey"][other_val.to_string()]["text"].as_str().is_some());
+    assert!(z["inactive"]["text"].as_str().is_some());
+    assert_eq!(z["inactive_extra"][0]["clause"], 1);
+
+    assert_eq!(answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "S&Q", "clause": 1 })).status, 200);
+    assert_eq!(app.doc.as_ref().unwrap().value(0, (0x0470, None)), Some(0));
+
+    let set_res: Value = serde_json::from_slice(&answer(&mut app, "set", json!({
+        "target": 0, "key": "global:0x049c", "value": 1, "menu": "S&Q"
+    })).body).unwrap();
+    let refreshed = set_res["rows"].as_array().unwrap().iter().find(|r| r["key"] == "global:0x02ff").expect("zoom refreshed in rows");
+    assert!(refreshed["option_grey"].is_null(), "HDMI Off lifts option_grey: {}", refreshed);
+    assert!(refreshed["inactive"].is_null(), "HDMI Off lifts clause 0 and clause 1 was already cleared");
     crate::test_support::done(&dir, &user);
 }
 
@@ -2931,16 +2984,28 @@ fn upgraded_memories_opener_and_net_check_api() {
         .any(|l| l["open_memories"] == true);
     assert!(has_open_memories, "Shooting layout marks memory_register_menu as open_memories");
 
-    // 2. Upgraded web_memories: mode bank + compare mode + slot filter + summary + tabs + cell editable + keep
-    let movie = ask(&mut app, "memories", json!({ "bank": "mode:Movie", "only_diff": false }));
+    // 2. Upgraded web_memories: mode bank + live_summary + selected + diff_count + compare mode backward compat
+    let movie = ask(&mut app, "memories", json!({ "bank": "mode:Movie", "selected": 4, "only_diff": false }));
     assert_eq!(movie["mode"], "bank");
     assert_eq!(movie["bank"], "mode:Movie");
+    assert_eq!(movie["selected"], 4);
+    assert_eq!(movie["live_summary"]["section"], 0);
+    assert!(movie["summary"][0]["diff_count"].is_u64());
     assert!(movie["banks"].as_array().unwrap().len() >= 2);
     assert!(!movie["summary"].as_array().unwrap().is_empty());
     assert!(!movie["tabs"].as_array().unwrap().is_empty());
     let first_tab = movie["tabs"][0]["name"].as_str().unwrap().to_string();
     let tab_only = ask(&mut app, "memories", json!({ "bank": "dial", "tab": first_tab, "only_diff": false }));
     assert!(tab_only["groups"].as_array().unwrap().iter().all(|g| g["tab"] == first_tab));
+    assert_eq!(ask(&mut app, "recall", json!({ "memory": 4, "slot_any": true }))["ok"], true, "non-dial recall works with slot_any");
+
+    // Web row emits categories for high-option flat choices (e.g. Custom Key / Fn Menu) and omits them for short enums/trees/scales
+    let setup = ask(&mut app, "tab", json!({ "target": 0, "tab": "Setup" }));
+    let op_grp = setup["groups"].as_array().unwrap().iter().find(|g| g["name"] == "Operation Customize").unwrap();
+    let custom_btn = op_grp["rows"].as_array().unwrap().iter().find(|r| r["options"].as_array().is_some_and(|o| o.len() >= 25)).unwrap();
+    assert!(custom_btn["categories"].as_array().is_some_and(|c| c.len() >= 4));
+    let small_row = op_grp["rows"].as_array().unwrap().iter().find(|r| r["options"].as_array().is_some_and(|o| o.len() < 10)).unwrap();
+    assert!(small_row["categories"].is_null());
 
     let cmp = ask(&mut app, "memories", json!({ "bank": "compare:Stills:Movie", "slot": 0, "only_diff": false }));
     assert_eq!(cmp["mode"], "compare");
@@ -3801,4 +3866,107 @@ fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
     for k in ["global:0x0c05", "global:0x0c09", "global:0x0c15", "global:0x0e88", "global:0x0e8c", "global:0x0e90"] {
         assert!(holds.contains(&k.to_string()), "missing {k} in {holds:?}");
     }
+}
+
+#[test]
+fn unified_compare_web_api_mode_tuples_and_extra_memory_edits() {
+    let mut app = App::new(vec![], Prefs::default());
+    ask_upload(&mut app, "open", include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT"), "CAMSET01.DAT");
+    assert!(!app.prefs.expert);
+
+    let still_idx = app.mode_index("Still").expect("Still menu");
+    assert_eq!(app.col_from_json(&json!(["a", 0, "Still"])), Some(Col::with_mode(Src::A, 0, Some(still_idx))));
+    assert_eq!(app.col_from_json(&json!(["a", 4])), Some(Col::a(4)));
+    assert_eq!(app.col_from_json(&json!(["a", 0, "NoSuchMode"])), None);
+
+    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0, "Still"], ["a", 0, "Movie"], ["a", 4]], "only_diff": false }));
+    assert_eq!(cmp["cols"].as_array().map(Vec::len), Some(3));
+    assert!(cmp["all_sections"].as_array().unwrap().iter().any(|s| s[0] == 4));
+    assert!(cmp["modes"].as_array().unwrap().len() >= 2);
+    assert!(!cmp["rows"].as_array().unwrap().is_empty());
+
+    let s = app.schema.settings.iter().find(|s| {
+        s.in_sets && s.area == "global" && s.scalar && !App::expert_only(s) && s.range.is_none()
+            && s.offered(false).len() >= 2
+            && app.locked_why(s, 4).is_none() && app.compare_why(s).is_none() && app.fraction_of(s).is_none()
+            && app.shape_ok_in(s, 0) && app.shape_ok_in(s, 4)
+            && app.col_value(Col::a(4), s).is_some()
+            && app.col_value(Col::a(0), s).is_some()
+    }).unwrap().clone();
+    let orig4 = app.col_value(Col::a(4), &s).unwrap();
+    let other = s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != orig4).unwrap();
+
+    let cell = ask(&mut app, "compare_cell", json!({ "target": 4, "key": s.key }));
+    assert_eq!(cell["row"]["key"], s.key);
+    assert_eq!(answer(&mut app, "set", json!({ "target": 4, "key": s.key, "value": other, "col": ["a", 4] })).status, 200);
+    assert_eq!(app.doc.as_ref().unwrap().value(4, s.slot()), Some(other));
+    assert_eq!(answer(&mut app, "revert", json!({ "target": 4, "key": s.key })).status, 200);
+    assert_eq!(app.doc.as_ref().unwrap().value(4, s.slot()), Some(orig4));
+
+    assert_eq!(answer(&mut app, "set", json!({ "target": 0, "key": s.key, "value": other, "col": ["a", 0] })).status, 200);
+    assert_eq!(answer(&mut app, "copy", json!({ "from": ["a", 0, "Still"], "to": ["a", 4], "key": s.key, "menu": "Still" })).status, 200);
+    assert_eq!(app.doc.as_ref().unwrap().value(4, s.slot()), Some(other));
+}
+
+/// Encrypted Sony CASE FTP containers unlock over the Web API into memory-only state without touching open CAMSET
+/// files, edit/revert server fields, re-encrypt under a new password on download, and wipe state on close.
+#[test]
+fn ftp_web_api_unlock_edit_and_download() {
+    use camset_editor::camset::{Record, Section};
+    use camset_editor::ftpset::{decrypt_case, encrypt_case};
+
+    let mut app = App::new(vec![], Prefs::default());
+    let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+    let format = ftp_set.format().clone();
+    let mut name_bytes = vec![0u8; 17 * 9];
+    name_bytes[..7].copy_from_slice(b"Studio1");
+    let mut host_bytes = vec![0u8; 257 * 9];
+    host_bytes[..11].copy_from_slice(b"192.0.2.10\0");
+    let mut port_bytes = vec![0u8; 4 * 9];
+    port_bytes[0..4].copy_from_slice(&21u32.to_le_bytes());
+    ftp_set.sections = vec![Section::new(vec![
+        Record { id: 0x0b98, elem_size: 17, count: 9, value: name_bytes },
+        Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_bytes },
+        Record { id: 0x0baa, elem_size: 4, count: 9, value: port_bytes },
+        Record { id: 0x0e38, elem_size: 1, count: 9, value: vec![1; 9] },
+        Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+    ])];
+    let enc = encrypt_case(&ftp_set.to_bytes(), "secret-pw").unwrap();
+
+    let locked = ask_upload(&mut app, "open", &enc, "FTPSET.DAT");
+    assert_eq!(locked["ftp_locked"], true);
+    assert_eq!(locked["name"], "FTPSET.DAT");
+    assert!(app.doc.is_none());
+
+    assert_eq!(answer(&mut app, "ftp_unlock", json!({ "password": "wrong" })).status, 400);
+    let unlocked = ask(&mut app, "ftp_unlock", json!({ "password": "secret-pw" }));
+    assert_eq!(unlocked["ok"], true);
+    assert_eq!(unlocked["ftp"]["open"], true);
+    assert_eq!(unlocked["ftp"]["servers"].as_array().map(Vec::len), Some(9));
+
+    let state = app.web_state(0);
+    assert_eq!(state["ftp"]["servers"], 9);
+    assert_eq!(state["ftp"]["edits"], 0);
+
+    let set1 = ask(&mut app, "ftp_set", json!({ "server": 1, "record": 0x0b98, "slot": 1, "text": "Studio2" }));
+    assert_eq!(set1["ftp"]["edits"], 1);
+    let set2 = ask(&mut app, "ftp_set", json!({ "server": 1, "record": 0x0baa, "slot": 1, "uint": 2121 }));
+    assert_eq!(set2["ftp"]["edits"], 2);
+
+    let rev = ask(&mut app, "ftp_revert", json!({ "server": 1, "record": 0x0b98, "slot": 1 }));
+    assert_eq!(rev["ftp"]["edits"], 1);
+
+    let dl = answer(&mut app, "ftp_download", json!({ "password": "new-pw-2" }));
+    assert_eq!(dl.status, 200);
+    assert_eq!(dl.content_type, "application/octet-stream");
+    assert_eq!(dl.download.as_deref(), Some("FTPSET.DAT"));
+    assert!(decrypt_case(&dl.body, "secret-pw").is_err());
+    let plain = decrypt_case(&dl.body, "new-pw-2").unwrap();
+    let parsed = CamSet::parse(&plain, &format).unwrap();
+    assert_eq!(parsed.sections[0].get(0x0baa).unwrap().value[4..8], 2121u32.to_le_bytes());
+    assert_eq!(&parsed.sections[0].get(0x0b98).unwrap().value[17..34], &[0u8; 17]);
+
+    ask(&mut app, "ftp_close", json!({}));
+    assert!(app.ftp_doc.is_none());
+    assert!(app.web_state(0)["ftp"].is_null());
 }

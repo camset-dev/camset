@@ -35,6 +35,10 @@ pub(crate) enum DialogKind {
     OpenBase,
     /// Save As and Save A/B As: the edited file, named by which side and the path it was opened from.
     SaveAs(Src, PathBuf),
+    /// Open an encrypted FTP transfer settings file (FTPSET*.DAT).
+    OpenFtp,
+    /// Save an encrypted FTP transfer settings file (FTPSET*.DAT).
+    SaveFtp,
     /// Export CSV.
     ExportCsv,
     /// Describe for support…: the file's record layout (JSON), built when it was asked for.
@@ -47,8 +51,8 @@ impl DialogKind {
         match self {
             DialogKind::ProbePath => (Verb::Open, None),
             DialogKind::AddDefinition => (Verb::Open, Some(DEFINITION_FILTER)),
-            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => (Verb::Open, Some(DAT_FILTER)),
-            DialogKind::SaveAs(_, _) => (Verb::Save, Some(DAT_FILTER)),
+            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => (Verb::Open, Some(DAT_FILTER)),
+            DialogKind::SaveAs(_, _) | DialogKind::SaveFtp => (Verb::Save, Some(DAT_FILTER)),
             DialogKind::ExportCsv => (Verb::Save, Some(("CSV", &["csv"]))),
             DialogKind::ExportLayout(_) => (Verb::Save, None),
         }
@@ -140,6 +144,41 @@ impl App {
                     self.status = "Not saved: another file was opened while the Save As dialog was open".into();
                 }
             }
+            DialogKind::OpenFtp => {
+                if let Some(p) = path {
+                    match self.maybe_open_ftp(&p) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                            self.status = format!("{name} is not an encrypted FTP settings (CASE) file.");
+                        }
+                        Err(e) => {
+                            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                            self.status = format!("Could not read {name}: {}", io_words(&e, false));
+                        }
+                    }
+                }
+            }
+            DialogKind::SaveFtp => {
+                let pw = self.ftp_save_pw.take();
+                match (path, pw) {
+                    (Some(p), Some(mut pw)) => {
+                        let res = self.save_ftp_to(&p, &pw);
+                        camset_editor::ftpset::wipe_string(&mut pw);
+                        if let Err(err) = res {
+                            self.status = err;
+                        }
+                    }
+                    (Some(_), None) => {
+                        self.status = "Not saved: FTP encryption password was cleared.".into();
+                    }
+                    (None, Some(mut pw)) => {
+                        camset_editor::ftpset::wipe_string(&mut pw);
+                        self.status = "FTP save cancelled".into();
+                    }
+                    (None, None) => {}
+                }
+            }
             DialogKind::ExportCsv => {
                 if let Some(p) = path { self.export_csv_to(p); }
             }
@@ -163,7 +202,8 @@ impl App {
             .find(|d| d.is_dir() && !Self::is_own_folder(d));
         let card = || mounted_cards(&self.card_folder()).into_iter().next();
         match kind {
-            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => card().or_else(last),
+            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => card().or_else(last),
+            DialogKind::SaveFtp => self.ftp_doc.as_ref().and_then(|d| d.path.parent()).filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SaveAs(_, from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             _ => None,
         }
@@ -178,11 +218,12 @@ pub(crate) mod dialog_tests {
     /// and for Save As, CSV for that export, every file for the helper program and the layout.
     #[test]
     fn each_dialog_asks_for_what_it_did() {
-        for k in [DialogKind::OpenA, DialogKind::OpenB, DialogKind::OpenBase] {
+        for k in [DialogKind::OpenA, DialogKind::OpenB, DialogKind::OpenBase, DialogKind::OpenFtp] {
             assert_eq!(k.spec(), (Verb::Open, Some(DAT_FILTER)));
         }
         assert_eq!(DialogKind::SaveAs(Src::A, PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
         assert_eq!(DialogKind::SaveAs(Src::B, PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
+        assert_eq!(DialogKind::SaveFtp.spec(), (Verb::Save, Some(DAT_FILTER)));
         assert_eq!(DialogKind::ExportCsv.spec(), (Verb::Save, Some(("CSV", &["csv"][..]))));
         assert_eq!(DialogKind::ExportLayout(String::new()).spec(), (Verb::Save, None));
         assert_eq!(DialogKind::ProbePath.spec(), (Verb::Open, None));

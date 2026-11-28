@@ -364,6 +364,252 @@ function groupRows(g, where) {
         })))));
     return { endIdx, nodes: [el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl), ...extraNodes] };
   };
+
+  // --- Fn Menu 2x6 Grid + Custom Key/Dial Camera Surface Map (Operation Customize Option A) ---
+  const endOfHeading = (startIdx) => {
+    const headDepth = lines[startIdx].depth;
+    let endIdx = startIdx + 1;
+    while (endIdx < lines.length) {
+      const m = lines[endIdx];
+      if ("more" in m || "mode" in m || m.depth <= headDepth) break;
+      endIdx += 1;
+    }
+    return endIdx;
+  };
+  const classifySurface = (name) => {
+    const tail = String(name || "").includes(": ") ? String(name).split(": ", 2)[1] : String(name || "");
+    const low = tail.toLowerCase();
+    if (low.includes("dial") || low.includes("wheel")) return "Dials";
+    if (low.includes("focus hold") || low.includes("lens") || low.includes("ring")) return "Lens";
+    if (low.includes("multi-slc") || low.includes("joystick") || low.includes("d-pad")
+      || low.split(/[^a-z0-9]+/).some((w) => ["center", "up", "down", "left", "right"].includes(w))) return "D-Pad";
+    if (low.includes("custom button 1") || low.includes("custom button 2") || low.includes(" c1") || low.includes(" c2")
+      || low.startsWith("c1") || low.startsWith("c2") || low.includes("movie") || low.includes("rec ")
+      || low.includes("shutter") || low.includes("top")) return "Top";
+    return "Rear";
+  };
+  const shortCtrlName = (name) => {
+    const tail = (String(name || "").includes(": ") ? String(name).split(": ", 2)[1] : String(name || "")).trim();
+    const trimmed = tail.replace(/ (?:Button|Btn)$/i, "").trim();
+    const m = /^Custom Button (\d+)$/i.exec(trimmed);
+    return m ? `C${m[1]}` : trimmed;
+  };
+  const parseFnSlot = (name, headLabel) => {
+    const idx = String(name || "").indexOf(": ");
+    const prefix = idx >= 0 ? name.slice(0, idx).trim() : String(headLabel || "").trim();
+    const tail = idx >= 0 ? name.slice(idx + 2).trim() : String(name || "").trim();
+    const m = /^(upper|lower)\s+([1-6])$/i.exec(tail);
+    return m ? { prefix, lower: m[1].toLowerCase() === "lower", slot: Number(m[2]) - 1 } : null;
+  };
+  const shortFnPrefix = (prefix, headLabel) => {
+    const m = /\(([^)]+)\)\s*$/.exec(prefix);
+    return m ? m[1].trim() : (prefix.replace(headLabel, "").trim() || prefix);
+  };
+  const drawExtraLines = (extraLines) => {
+    const nonempty = extraLines.filter((m, pos) => {
+      if (!("head" in m)) return true;
+      return extraLines.slice(pos + 1).some((n) => ("key" in n || "no_record" in n || "screen" in n) && n.depth > m.depth);
+    });
+    const outNodes = [];
+    for (const m of nonempty) {
+      if ("key" in m) {
+        if (!hiddenInternal(m.key)) outNodes.push(drawRow({ ...byKey.get(m.key), depth: m.depth }));
+      } else if ("head" in m) outNodes.push(rowHead(m, g, where));
+      else if ("no_record" in m) outNodes.push(noRecordRow(m));
+      else if ("screen" in m) outNodes.push(...screenBlock(m, g, where, byKey));
+    }
+    return outNodes;
+  };
+  const drawFnMenuGrid = (startIdx) => {
+    const headLine = lines[startIdx];
+    const headDepth = headLine.depth;
+    const endIdx = endOfHeading(startIdx);
+    const groupsMap = new Map();
+    const extraLines = [];
+    let matched = 0;
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if (!("key" in m) || hiddenInternal(m.key)) { extraLines.push(m); continue; }
+      const r = byKey.get(m.key);
+      const parsed = r && parseFnSlot(r.name, headLine.head);
+      if (!parsed) { extraLines.push(m); continue; }
+      matched += 1;
+      if (!groupsMap.has(parsed.prefix)) {
+        groupsMap.set(parsed.prefix, {
+          prefix: parsed.prefix,
+          label: shortFnPrefix(parsed.prefix, headLine.head),
+          upper: Array(6).fill(null),
+          lower: Array(6).fill(null),
+        });
+      }
+      const grp = groupsMap.get(parsed.prefix);
+      if (parsed.lower) grp.lower[parsed.slot] = r; else grp.upper[parsed.slot] = r;
+    }
+    if (matched < 6) return null;
+    const fnGroups = [...groupsMap.values()];
+    const stateKey = rowFoldKey(where, g.name, headLine);
+    let activeIdx = xp.fnTab.get(stateKey) || 0;
+    if (xp.reveal) {
+      const hitIdx = fnGroups.findIndex((fg) => fg.upper.concat(fg.lower).some((r) => r && r.key === xp.reveal));
+      if (hitIdx >= 0) { activeIdx = hitIdx; xp.fnTab.set(stateKey, activeIdx); }
+    }
+    if (activeIdx >= fnGroups.length) activeIdx = 0;
+
+    const wrap = el("div", { class: "fn-grid-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } });
+    const gridEl = el("div", { class: "fn-grid" });
+    const renderGrid = (gi) => {
+      activeIdx = gi;
+      xp.fnTab.set(stateKey, gi);
+      if (tabBar) [...tabBar.querySelectorAll("button.sel")].forEach((b, bi) => b.classList.toggle("on", bi === gi));
+      const grp = fnGroups[gi];
+      const tiles = [];
+      for (const [tag, slots] of [["U", grp.upper], ["L", grp.lower]]) {
+        slots.forEach((r, si) => {
+          const slotTag = `${tag}${si + 1}`;
+          if (!r) {
+            tiles.push(el("div", { class: "fn-tile empty" }, el("span", { class: "fn-tag" }, slotTag), el("span", { class: "fn-val weak" }, "—")));
+            return;
+          }
+          const makeTile = (curRow) => {
+            const tile = el("button", {
+              class: "fn-tile" + (curRow.changed ? " changed" : "") + (curRow.key === xp.reveal ? " focus" : ""),
+              type: "button",
+              "data-key": curRow.key,
+              title: `${curRow.name}\nCurrent: ${curRow.label}\nClick to choose function`,
+              onclick: () => openRowChoiceOrPicker(curRow, tile),
+            },
+              el("span", { class: "fn-tag" }, slotTag + (curRow.changed ? plain(" ✏") : "")),
+              el("span", { class: "fn-val" }, curRow.label || "—"));
+            tile._row = curRow;
+            tile._patchRow = (fresh) => {
+              tile._row = fresh;
+              tile.classList.toggle("changed", !!fresh.changed);
+              tile.querySelector(".fn-tag").textContent = slotTag + (fresh.changed ? plain(" ✏") : "");
+              tile.querySelector(".fn-val").textContent = fresh.label || "—";
+              tile.title = `${fresh.name}\nCurrent: ${fresh.label}\nClick to choose function`;
+            };
+            return tile;
+          };
+          tiles.push(makeTile(r));
+        });
+      }
+      gridEl.replaceChildren(...tiles);
+    };
+    let tabBar = null;
+    if (fnGroups.length >= 2) {
+      tabBar = el("div", { class: "fn-tabs" },
+        el("span", { class: "small weak" }, "Fn set:"),
+        ...fnGroups.map((fg, gi) => selButton(gi === activeIdx, fg.label, () => renderGrid(gi))));
+      wrap.append(tabBar);
+    }
+    wrap.append(gridEl);
+    renderGrid(activeIdx);
+    return { endIdx, nodes: [wrap, ...drawExtraLines(extraLines)] };
+  };
+
+  const SURFACES = ["Top", "Rear", "D-Pad", "Lens", "Dials"];
+  const ZONE_TITLES = { Top: "Top Plate", Rear: "Rear Body", "D-Pad": "Multi-Selector / D-Pad", Lens: "Lens Controls", Dials: "Dials & Wheel" };
+  const drawCustomKeyPanel = (startIdx) => {
+    const headLine = lines[startIdx];
+    const headDepth = headLine.depth;
+    const endIdx = endOfHeading(startIdx);
+    const controls = [];
+    const extraLines = [];
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if (!("key" in m) || hiddenInternal(m.key)) { extraLines.push(m); continue; }
+      const r = byKey.get(m.key);
+      const isCtrl = r && r.kind === "choice" && !(r.tree && r.tree.length)
+        && ((r.options && r.options.length >= 25) || (r.options && r.options.length >= 10 && /(dial|wheel)/i.test(r.name)));
+      if (!isCtrl) { extraLines.push(m); continue; }
+      controls.push({ row: r, surface: classifySurface(r.name), short: shortCtrlName(r.name) });
+    }
+    if (controls.length < 6) return null;
+
+    const stateKey = rowFoldKey(where, g.name, headLine);
+    let activeSurf = xp.ckSurface.get(stateKey) || null;
+    if (xp.reveal) {
+      const hit = controls.find((c) => c.row.key === xp.reveal);
+      if (hit && activeSurf && activeSurf !== hit.surface) { activeSurf = null; xp.ckSurface.set(stateKey, null); }
+    }
+    const populated = SURFACES.map((sf) => [sf, controls.filter((c) => c.surface === sf)]).filter(([, list]) => list.length > 0);
+    const panel = el("div", { class: "ck-panel", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } });
+    const diagram = el("div", { class: "ck-diagram" });
+    const listWrap = el("div", { class: "ck-list" });
+    let surfBar = null;
+
+    const makeChip = (c) => {
+      const r = c.row;
+      const chip = el("button", {
+        class: "ck-chip" + (r.changed ? " changed" : "") + (r.key === xp.reveal ? " focus" : ""),
+        type: "button",
+        "data-key": r.key,
+        title: `${r.name}\nCurrent: ${r.label}\nClick to choose function`,
+        onclick: () => openRowChoiceOrPicker(r, chip),
+      },
+        el("span", { class: "ck-chip-k" }, (r.changed ? plain("✏ ") : "") + c.short + ":"),
+        el("span", { class: "ck-chip-v" }, r.label || "—"));
+      chip._row = r;
+      chip._patchRow = (fresh) => {
+        chip._row = fresh;
+        chip.classList.toggle("changed", !!fresh.changed);
+        chip.querySelector(".ck-chip-k").textContent = (fresh.changed ? plain("✏ ") : "") + c.short + ":";
+        chip.querySelector(".ck-chip-v").textContent = fresh.label || "—";
+        chip.title = `${fresh.name}\nCurrent: ${fresh.label}\nClick to choose function`;
+      };
+      return chip;
+    };
+
+    const renderSurface = (nextSurf) => {
+      activeSurf = nextSurf;
+      xp.ckSurface.set(stateKey, activeSurf);
+      if (surfBar) {
+        for (const b of surfBar.querySelectorAll("button.sel")) {
+          const sf = b.dataset.surface || null;
+          b.classList.toggle("on", sf === activeSurf);
+        }
+      }
+      diagram.replaceChildren(...populated.map(([sf, list]) => {
+        const dim = activeSurf !== null && activeSurf !== sf;
+        return el("div", { class: "ck-zone" + (dim ? " dim" : "") },
+          el("div", { class: "ck-zone-title" }, ZONE_TITLES[sf] || sf),
+          el("div", { class: "ck-zone-chips" }, ...list.map(makeChip)));
+      }));
+      const shownCtrls = controls.filter((c) => activeSurf === null || c.surface === activeSurf);
+      listWrap.replaceChildren(...shownCtrls.map((c) => {
+        const r = c.row;
+        const item = el("button", {
+          class: "ck-list-row" + (r.changed ? " changed" : ""),
+          type: "button",
+          title: `${r.name}\nClick to choose function`,
+          onclick: () => openRowChoiceOrPicker(r, item),
+        },
+          el("span", { class: "ck-list-name" }, (r.changed ? plain("✏ ") : "") + c.short),
+          el("span", { class: "ck-list-val" }, r.label || "—"));
+        item._row = r;
+        item._patchRow = (fresh) => {
+          item._row = fresh;
+          item.classList.toggle("changed", !!fresh.changed);
+          item.querySelector(".ck-list-name").textContent = (fresh.changed ? plain("✏ ") : "") + c.short;
+          item.querySelector(".ck-list-val").textContent = fresh.label || "—";
+        };
+        item.dataset.key = r.key;
+        return item;
+      }));
+    };
+
+    if (populated.length >= 2) {
+      const allBtn = selButton(activeSurf === null, `All (${controls.length})`, () => renderSurface(null));
+      surfBar = el("div", { class: "ck-surfaces" }, el("span", { class: "small weak" }, "Surface:"), allBtn,
+        ...populated.map(([sf, list]) => {
+          const b = selButton(activeSurf === sf, `${sf} (${list.length})`, () => renderSurface(sf));
+          b.dataset.surface = sf;
+          return b;
+        }));
+      panel.append(surfBar);
+    }
+    panel.append(diagram, listWrap);
+    renderSurface(activeSurf);
+    return { endIdx, nodes: [panel, ...drawExtraLines(extraLines)] };
+  };
   const out = [];
   if (famStrip) out.push(famStrip);
   if (cleanMode && g.memories_banner && state.memories) {
@@ -417,7 +663,7 @@ function groupRows(g, where) {
     else if ("head" in l) {
       out.push(rowHead(l, g, where));
       if (cleanMode && !view.only) {
-        const m = drawHoldMatrix(i);
+        const m = drawHoldMatrix(i) || drawFnMenuGrid(i) || drawCustomKeyPanel(i);
         if (m) {
           out.push(...m.nodes);
           skipUntil = m.endIdx;
@@ -671,11 +917,13 @@ function numberInput(r, label, set) {
  *  holds it) has no mark, its help saying why, as the window draws it. */
 function optionWords(r, v, label, unseen, help) {
   const refused = !!r.refused && r.refused.includes(v);
+  const grey = r.option_grey && r.option_grey[String(v)];
   // an option that opens a whole page of rows on the camera (`pages`: Picture Profile's PP1), marked "›" as in the window
   const page = (r.pages || []).find((p) => p.option === label);
   const named = label + (page ? "  ›" : "");
-  const text = refused ? `${named} (refused by the camera)` : unseen ? `${named} (not checked)` : named;
-  const title = [help, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera (Right on it).` : null].filter(Boolean).join("\n\n") || undefined;
+  const base = grey ? `${named} (greyed)` : named;
+  const text = refused ? `${base} (refused by the camera)` : unseen ? `${base} (not checked)` : base;
+  const title = [help, grey ? grey.text : null, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera (Right on it).` : null].filter(Boolean).join("\n\n") || undefined;
   return [text, title];
 }
 
@@ -726,6 +974,135 @@ function treeControls(r, set) {
   return out;
 }
 
+/** Open either the categorized 2-column function picker (when `categories` exist or `options.length >= 25`) or a
+ *  compact quick option picker anchored near `tile` / `chip`. */
+function openRowChoiceOrPicker(r, anchor) {
+  openFuncPicker(r, anchor);
+}
+
+let activeFuncPicker = null;
+function closeFuncPicker(restoreFocus = false) {
+  if (!activeFuncPicker) return;
+  const { box, anchor, onDown, onKey } = activeFuncPicker;
+  document.removeEventListener("pointerdown", onDown, true);
+  document.removeEventListener("keydown", onKey, true);
+  box.remove();
+  activeFuncPicker = null;
+  if (restoreFocus && anchor && anchor.isConnected) anchor.focus();
+}
+
+/** 2-column Categorized Function Picker dialog for high-option Custom Key / Fn Menu controls and flat choice rows. */
+function openFuncPicker(r, anchor) {
+  closeFuncPicker(false);
+  const options = r.options || [];
+  const cats = Array.isArray(r.categories) && r.categories.length ? r.categories : [];
+  let activeCat = null;
+  let query = "";
+
+  const searchIn = el("input", {
+    type: "search",
+    class: "fp-search-in",
+    placeholder: "Filter functions…",
+    "aria-label": "Filter functions",
+  });
+  const countEl = el("span", { class: "small weak fp-count" }, "");
+  const railEl = el("div", { class: "fp-rail" });
+  const listEl = el("div", { class: "fp-list" });
+  const closeBtn = el("button", {
+    class: "small",
+    type: "button",
+    "aria-label": "Close picker",
+    onclick: () => closeFuncPicker(true),
+  }, "×");
+
+  const box = el("div", {
+    class: "func-picker",
+    role: "dialog",
+    "aria-label": r.full_name || r.name,
+  },
+    el("div", { class: "fp-head" },
+      el("div", {},
+        el("div", { class: "strong" }, r.full_name || r.name),
+        el("div", { class: "small weak" }, `Current: ${r.label || "—"}`)),
+      closeBtn),
+    el("div", { class: "fp-search" }, searchIn, countEl),
+    cats.length >= 2
+      ? el("div", { class: "fp-body" }, railEl, listEl)
+      : el("div", { class: "fp-body single" }, listEl));
+
+  const renderRail = () => {
+    if (cats.length < 2) return;
+    const mkBtn = (catName, color, labelTxt, count, hasCur) => {
+      const on = activeCat === catName;
+      return el("button", {
+        class: "small fp-cat-btn" + (on ? " on" : ""),
+        type: "button",
+        "aria-pressed": String(on),
+        onclick: () => { activeCat = catName; renderRail(); renderList(); },
+      },
+        color ? el("span", { class: "mem-tab-dot", style: { "--c": color } }) : null,
+        el("span", { class: "fp-cat-name" }, `${labelTxt} (${count})`),
+        hasCur ? el("span", { class: "fp-cat-cur", title: "Contains current value" }, "●") : null);
+    };
+    railEl.replaceChildren(
+      mkBtn(null, null, "All", options.length, false),
+      ...cats.map((c) => mkBtn(c.name, c.color, c.name, c.values.length, c.values.includes(r.value))));
+  };
+
+  const renderList = () => {
+    const allowed = activeCat ? new Set((cats.find((c) => c.name === activeCat) || {}).values || []) : null;
+    const q = query.trim().toLowerCase();
+    const matched = options.filter(([v, lbl]) => {
+      if (allowed && !allowed.has(v)) return false;
+      return !q || String(lbl || "").toLowerCase().includes(q);
+    });
+    setText(countEl, `${matched.length} of ${options.length}`);
+    if (!matched.length) {
+      listEl.replaceChildren(el("div", { class: "small weak", style: { padding: "8px" } }, "No matching options."));
+      return;
+    }
+    const btns = matched.map(([v, label, seen, help]) => {
+      const isCur = v === r.value;
+      const [text, title] = optionWords(r, v, label, seen === false && !isCur, help);
+      return el("button", {
+        class: "fp-opt" + (isCur ? " current" : "") + (seen === false && !isCur ? " unseen" : ""),
+        type: "button",
+        disabled: !r.editable,
+        title,
+        onclick: async () => {
+          closeFuncPicker(true);
+          if (r.editable && v !== r.value) await setSetting(r, { value: v });
+        },
+      }, text);
+    });
+    listEl.replaceChildren(...btns);
+    const curBtn = listEl.querySelector(".fp-opt.current");
+    if (curBtn && typeof curBtn.scrollIntoView === "function") curBtn.scrollIntoView({ block: "center" });
+  };
+
+  searchIn.addEventListener("input", () => { query = searchIn.value; renderList(); });
+  renderRail();
+  renderList();
+
+  document.body.append(box);
+  const vw = window.innerWidth || 960;
+  const vh = window.innerHeight || 720;
+  const x = Math.max(12, Math.min(vw - box.offsetWidth - 12, (vw - box.offsetWidth) / 2));
+  const y = Math.max(12, Math.min(vh - box.offsetHeight - 12, (vh - box.offsetHeight) / 2));
+  placeAt(box, x, y);
+  searchIn.focus();
+
+  const onDown = (e) => {
+    if (!box.contains(e.target) && e.target !== anchor) closeFuncPicker(false);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFuncPicker(true); }
+  };
+  document.addEventListener("pointerdown", onDown, true);
+  document.addEventListener("keydown", onKey, true);
+  activeFuncPicker = { box, anchor, onDown, onKey };
+}
+
 /** One setting: its name (the record id beside it when Settings asks; a click unfolds the window's detail panel), its
  *  control, what it was, the proof line, the raw value, its notes, and why it is greyed out on the camera. */
 function drawRow(r) {
@@ -738,6 +1115,15 @@ function drawRow(r) {
     const sel = el("select", { disabled: !r.editable, "aria-label": r.name, "data-ctl": "value", onchange: () => set({ value: Number(sel.value) }) }, ...optionList(r, r.options));
     sel.value = String(r.value);
     ctl.append(el("span", { class: "combo" + (r.editable ? "" : " off") }, sel));
+    if (Array.isArray(r.categories) && r.categories.length >= 2) {
+      const browse = el("button", {
+        class: "small fp-browse-btn",
+        type: "button",
+        title: "Browse options by camera category",
+        onclick: () => openFuncPicker(r, browse),
+      }, "Browse…");
+      ctl.append(browse);
+    }
   } else if (r.kind === "range") {
     const input = numberInput(r, r.name, (v) => set({ value: v }));
     const nudge = (d) => () => set({ value: r.value + d * r.step });
@@ -838,13 +1224,16 @@ function drawRow(r) {
       }, box, " Separate per mode")));
     }
   }
-  if (r.inactive) {
-    under.push(el("div", { class: "weak" }, r.inactive.text, " ",
-      r.inactive.unlock ? el("button", { class: "small", onclick: () => act("activate", { target: rowTarget(r), key: r.key, ...(r.inactive.menu ? { menu: r.inactive.menu } : {}) }) }, r.inactive.unlock) : null,
+  for (const inact of [r.inactive, ...(r.inactive_extra || [])].filter(Boolean)) {
+    under.push(el("div", { class: "weak" }, inact.text, " ",
+      inact.unlock ? el("button", { class: "small", onclick: () => act("activate", {
+        target: rowTarget(r), key: r.key, ...(inact.menu ? { menu: inact.menu } : {}),
+        ...(typeof inact.clause === "number" && inact.clause > 0 ? { clause: inact.clause } : {}),
+      }) }, inact.unlock) : null,
       // a rule of modes none of this menu's: no Activate, and why
-      r.inactive.muted ? el("span", { class: "small", "data-muted": "" }, " " + r.inactive.muted) : null,
+      inact.muted ? el("span", { class: "small", "data-muted": "" }, " " + inact.muted) : null,
       // a rule that needs a device on the HDMI socket: the cable is the owner's
-      r.inactive.cable ? el("span", { class: "small" }, " " + r.inactive.cable) : null));
+      inact.cable ? el("span", { class: "small" }, " " + inact.cable) : null));
   }
   // greyed on the camera in only some of the modes this menu stands for, or with an HDMI device: as usual, the words
   // beside it (`grey`, the window's)
@@ -969,9 +1358,31 @@ function pageLinks(r) {
         el("span", { class: "combo narrow" }, sel),
         el("button", {
           class: "small",
-          title: "Open all parameters in the main list with full help text",
+          title: "Expand all parameter sections below",
+          onclick: () => {
+            for (const h of paramsBox.querySelectorAll(".rowhead, .rowownfold")) {
+              if (h.dataset.fold) xp.rowFolds.delete(h.dataset.fold);
+              if (h._show) h._show();
+            }
+            foldRows(paramsBox);
+          },
+        }, "Expand all"),
+        el("button", {
+          class: "small",
+          title: "Collapse all parameter sections below",
+          onclick: () => {
+            for (const h of paramsBox.querySelectorAll(".rowhead, .rowownfold")) {
+              if (h.dataset.fold) xp.rowFolds.add(h.dataset.fold);
+              if (h._show) h._show();
+            }
+            foldRows(paramsBox);
+          },
+        }, "Collapse all"),
+        el("button", {
+          class: "small",
+          title: "Open all parameters in the center list with full help text",
           onclick: () => openSubOption(drill.find((p) => p.option === sel.value) || inspected),
-        }, "Expand ⤢"),
+        }, "Open in center pane"),
         famTitle ? el("button", {
           class: "small",
           title: `Compare all columns side by side in ${famTitle}`,

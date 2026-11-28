@@ -584,6 +584,7 @@ function drawConnect() {
     el("hr"),
     el("div", { class: "set-row" },
       el("button", { disabled: !!s.job, onclick: () => { closeWindow("connect"); $("b-read").click(); } }, "Connect and read from camera"),
+      el("button", { disabled: !!s.job, onclick: () => { closeWindow("connect"); act("ftp_read"); } }, "Read FTP from camera"),
       el("span", { class: "small weak" }, "A Camera link window then reports what happened.")));
 }
 
@@ -762,5 +763,146 @@ function drawChangelog() {
     b ? el("div", {}, ...b.map(block))
       : xp.changelogFailed ? el("p", { class: "warn" }, "The editor could not be asked for what changed. Close Changes and open it again to try again.")
       : el("p", { class: "weak" }, "Asking the editor…"));
+}
+
+/** Prompt for the password to decrypt an encrypted Sony CASE FTP container (`FTPSET.DAT`). */
+function askFtpUnlock(name) {
+  if (askOpen) askOpen(false);
+  const box = $("ask");
+  let done = false;
+  const pw = el("input", { type: "password", autocomplete: "off", placeholder: "Encryption password", "aria-label": "Encryption password" });
+  const err = el("p", { class: "bad small", hidden: true });
+  const goBtn = el("button", { type: "submit" }, "Unlock");
+  const close = (cancelRemote) => {
+    if (done) return;
+    done = true;
+    askOpen = null;
+    pw.value = "";
+    box.hidden = true;
+    box.replaceChildren();
+    setDialog(box, false);
+    if (cancelRemote) api("ftp_unlock_cancel").catch(() => {});
+  };
+  askOpen = () => close(true);
+  const form = el("form", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (!pw.value) {
+        err.textContent = "Enter the encryption password.";
+        err.hidden = false;
+        pw.focus();
+        return;
+      }
+      goBtn.disabled = true;
+      err.hidden = true;
+      try {
+        await api("ftp_unlock", { password: pw.value });
+        if (done) return;
+        close(false);
+        ftpView.slot = 0;
+        ftpView.revealAll = false;
+        ftpView.revealed.clear();
+        view.page = "ftp";
+        view.mode = "edit";
+        drawn = null;
+        await refresh();
+      } catch (ex) {
+        if (done) return;
+        goBtn.disabled = false;
+        err.textContent = ex.message || "Could not unlock file.";
+        err.hidden = false;
+        pw.focus();
+        pw.select();
+      }
+    },
+  },
+    el("p", {}, `Enter the encryption password for ${name || "FTPSET.DAT"}.`),
+    el("p", { class: "small weak" }, "The decryption password stays in memory only and is never saved to disk."),
+    el("div", { class: "ftp-field" }, pw),
+    err,
+    el("div", { class: "buttons" }, goBtn, el("button", { type: "button", onclick: () => close(true) }, "Cancel")));
+  showWindow(box, "Unlock encrypted FTP settings", () => close(true), form);
+  pw.focus();
+}
+
+/** Prompt for a password (confirmed) to encrypt and download an `FTPSET.DAT` container. */
+function askFtpDownload(defaultName) {
+  if (askOpen) askOpen(false);
+  const box = $("ask");
+  let done = false;
+  const pw1 = el("input", { type: "password", autocomplete: "off", "aria-label": "Encryption password" });
+  const pw2 = el("input", { type: "password", autocomplete: "off", "aria-label": "Confirm password" });
+  const err = el("p", { class: "bad small", hidden: true });
+  const close = () => {
+    if (done) return;
+    done = true;
+    askOpen = null;
+    pw1.value = "";
+    pw2.value = "";
+    box.hidden = true;
+    box.replaceChildren();
+    setDialog(box, false);
+  };
+  askOpen = close;
+  const form = el("form", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const v1 = pw1.value;
+      const v2 = pw2.value;
+      if (!v1) {
+        err.textContent = "Password cannot be empty.";
+        err.hidden = false;
+        pw1.focus();
+        return;
+      }
+      if (new TextEncoder().encode(v1).length > 256) {
+        err.textContent = "Password exceeds 256 bytes.";
+        err.hidden = false;
+        pw1.focus();
+        return;
+      }
+      if (v1 !== v2) {
+        err.textContent = "Passwords do not match.";
+        err.hidden = false;
+        pw2.focus();
+        return;
+      }
+      close();
+      await downloadAnswer("ftp_download", { password: v1 }, defaultName || "FTPSET.DAT");
+    },
+  },
+    el("p", {}, "Choose a password to encrypt this Sony FTP container:"),
+    el("div", { class: "set-row" }, el("label", {}, "Password: ", pw1)),
+    el("div", { class: "set-row" }, el("label", {}, "Confirm: ", pw2)),
+    err,
+    el("div", { class: "buttons" },
+      el("button", { type: "submit" }, "Encrypt & Download"),
+      el("button", { type: "button", onclick: close }, "Cancel")));
+  showWindow(box, "Encrypt and download FTP settings", close, form);
+  pw1.focus();
+}
+
+/** Peek the first 4 bytes of `file`; route Sony CASE FTP containers to unlock without disturbing CAMSET files. */
+async function openMaybeFtpFile(file, fallbackFn) {
+  let isCase = false;
+  if (file && typeof file.slice === "function") {
+    try {
+      isCase = (await file.slice(0, 4).text()) === "CASE";
+    } catch {
+      isCase = false;
+    }
+  }
+  if (isCase) {
+    try {
+      const j = await api("open", {}, file);
+      if (j && j.ftp_locked) askFtpUnlock(j.name || file.name);
+      else await refresh();
+    } catch (e) {
+      failed(e);
+      await refresh();
+    }
+    return;
+  }
+  return fallbackFn(file);
 }
 

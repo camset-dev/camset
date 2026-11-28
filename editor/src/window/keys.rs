@@ -15,6 +15,7 @@ pub(crate) enum Focus {
     Tabs,
     Groups,
     Items,
+    Detail,
 }
 
 /// The keyboard shortcuts (`App::shortcuts`), named once so the menus and Settings show the same keys.
@@ -60,10 +61,18 @@ impl App {
             View::Main | View::MyMenu => None,
             _ => return,
         };
-        let (left, right, up, down) = ctx.input(|i| (
-            i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight),
-            i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown),
-        ));
+        let (left, right, up, down) = ctx.input(|i| {
+            if i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl {
+                (false, false, false, false)
+            } else {
+                (
+                    i.key_pressed(egui::Key::ArrowLeft),
+                    i.key_pressed(egui::Key::ArrowRight),
+                    i.key_pressed(egui::Key::ArrowUp),
+                    i.key_pressed(egui::Key::ArrowDown),
+                )
+            }
+        });
         if left || right || up || down {
             self.keep_focus(ctx);
         }
@@ -84,10 +93,48 @@ impl App {
             }
         }
         if left {
-            self.focus = match self.focus { Focus::Items if tab.is_some() => Focus::Groups, _ => Focus::Tabs };
+            self.focus = match self.focus {
+                Focus::Detail => {
+                    self.detail_cursor.set(None);
+                    self.detail_pane_sub.set(false);
+                    Focus::Items
+                }
+                Focus::Items if tab.is_some() => Focus::Groups,
+                _ => Focus::Tabs,
+            };
         }
         if right && tab.is_some() {
-            self.focus = match self.focus { Focus::Tabs => Focus::Groups, _ => Focus::Items };
+            match self.focus {
+                Focus::Tabs => self.focus = Focus::Groups,
+                Focus::Groups => self.focus = Focus::Items,
+                Focus::Items if self.item_head.is_none() && self.item.is_some() && !matches!(self.sub_view, Some(GroupSubView::FamilyTable { .. })) => {
+                    self.focus = Focus::Detail;
+                    self.detail_cursor.set(None);
+                    self.detail_scroll_cursor.set(true);
+                    self.detail_pane_sub.set(false);
+                }
+                _ => {}
+            }
+        }
+        if self.focus == Focus::Detail && tab.is_some() {
+            if up {
+                self.detail_key_step.set(self.detail_key_step.get() - 1);
+                self.detail_scroll_cursor.set(true);
+            }
+            if down {
+                self.detail_key_step.set(self.detail_key_step.get() + 1);
+                self.detail_scroll_cursor.set(true);
+            }
+            if ctx.memory(|m| m.focused().is_none())
+                && !ctx.memory(|m| m.any_popup_open())
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+            {
+                self.detail_key_activate.set(true);
+            }
+            if !ctx.memory(|m| m.any_popup_open()) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)) {
+                self.detail_pane_sub.set(!self.detail_pane_sub.get());
+            }
+            return;
         }
         let step: i32 = if down { 1 } else if up { -1 } else { 0 };
         let (Some(tab), Focus::Groups) = (tab, self.focus) else { return };
@@ -155,6 +202,16 @@ impl App {
             let (next, prev) = ctx.input(|i| (i.key_pressed(egui::Key::F3) && !i.modifiers.shift, i.key_pressed(egui::Key::F3) && i.modifiers.shift));
             if next { self.step_edit(1); }
             if prev { self.step_edit(-1); }
+            let back_nav = ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)
+                    || i.consume_key(egui::Modifiers::COMMAND, egui::Key::OpenBracket)
+            });
+            let fwd_nav = ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowRight)
+                    || i.consume_key(egui::Modifiers::COMMAND, egui::Key::CloseBracket)
+            });
+            if back_nav { self.nav_go_back(); }
+            if fwd_nav { self.nav_go_forward(); }
         }
         // an open menu or list takes Esc itself
         if !ctx.memory(|m| m.any_popup_open()) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -172,6 +229,18 @@ impl App {
             else if !self.search.is_empty() {
                 self.search.clear();
                 if self.view == View::Search { self.view = View::Main; }
+            }
+            else if self.mode == Mode::Edit && self.focus == Focus::Detail {
+                self.focus = Focus::Items;
+                self.detail_cursor.set(None);
+                self.detail_pane_sub.set(false);
+            }
+            else if self.mode == Mode::Edit && self.sub_view.is_some() {
+                self.nav_record_before_change();
+                if let Some(GroupSubView::OptionPage { owner_key, owner_name, group, .. }) = self.sub_view.take() {
+                    self.select(None, Some(group), Some((&owner_name, &owner_key)));
+                }
+                self.focus = Focus::Items;
             }
         }
     }

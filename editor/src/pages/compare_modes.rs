@@ -8,15 +8,6 @@ impl App {
         self.menus().len() >= 2
     }
 
-    /// Active compare session, falling back to Files & Memories when fewer than two menus exist or Record map is open.
-    pub(crate) fn effective_compare_session(&self) -> CompareSession {
-        if self.compare_session == CompareSession::LiveModes && self.has_live_modes() && !self.compare_records {
-            CompareSession::LiveModes
-        } else {
-            CompareSession::FilesAndMemories
-        }
-    }
-
     /// Which file (`Src::A` or `Src::B`) Live Modes inspects, falling back to whichever is open.
     pub(crate) fn effective_live_mode_src(&self) -> Src {
         if self.set_for(self.live_mode_src).is_some() {
@@ -26,26 +17,6 @@ impl App {
         } else {
             Src::B
         }
-    }
-
-    /// Visible camera-menu columns for Live Modes (baseline first; defaults to all menus in definition order).
-    pub(crate) fn active_live_modes(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        for name in &self.live_mode_cols {
-            if self.menu_named(name).is_some() && !out.contains(name) {
-                out.push(name.clone());
-            }
-        }
-        if out.is_empty() {
-            out = self.menus().iter().map(|m| m.name.clone()).collect();
-        }
-        out
-    }
-
-    /// Dynamic tab label built strictly from `self.menus()`.
-    pub(crate) fn live_modes_tab_label(&self) -> String {
-        let joined = self.menus().iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(" | ");
-        format!("Shooting Modes ({joined})")
     }
 
     /// Saved shooting mode string in `section` of file `src`, read via `camera.live_mode` / `camera.mode_sets`.
@@ -128,13 +99,25 @@ impl App {
 
     /// Deduplicated union of logical settings for Shooting Modes (`slot = None` Live; `Some(k)` memory sets),
     /// filtered by `entry`, `q`, and visible `mode_cols`.
-    pub(crate) fn live_mode_union_rows(&self, entry: &BarKey, q: &str, mode_cols: &[String], slot: Option<usize>) -> Vec<Row> {
+    /// Build the union of rows across `mode_cols`, ordered canonically and filtered by `entry`, `q`, and visible `mode_cols`.
+    pub(crate) fn unified_mode_union_rows(
+        &self,
+        entry: &BarKey,
+        q: &str,
+        mode_cols: &[String],
+        only_in_sets: bool,
+        include_set_area: bool,
+    ) -> Vec<Row> {
         let q = Self::query(q);
-        let in_set = slot.is_some();
         let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i)).collect();
         let tab_idx = |t: &str| tab_idx.get(t).copied().unwrap_or(99);
         let shown = |s: &&Setting| {
-            (if in_set { s.in_sets } else { s.area == "global" })
+            let area_ok = if only_in_sets {
+                s.in_sets
+            } else {
+                s.area == "global" || (include_set_area && s.area == "set")
+            };
+            area_ok
                 && self.main_of(s).is_none()
                 && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s))
         };
@@ -168,7 +151,7 @@ impl App {
         // Include tile records (e.g. Shutter Speed fraction parts) not already present in the base list.
         let held: std::collections::HashSet<String> = rows.iter().flat_map(|r| r.2.iter().map(|s| s.key.clone())).collect();
         for s in self.tile_records("") {
-            let keep = if in_set { s.in_sets } else { s.area == "global" };
+            let keep = if only_in_sets { s.in_sets } else { s.area == "global" || (include_set_area && s.area == "set") };
             if !keep || self.main_of(&s).is_some() || held.contains(&s.key) {
                 continue;
             }
@@ -246,6 +229,11 @@ impl App {
         keyed.into_iter().map(|(_, r)| r).collect()
     }
 
+    pub(crate) fn live_mode_union_rows(&self, entry: &BarKey, q: &str, mode_cols: &[String], slot: Option<usize>) -> Vec<Row> {
+        let in_set = slot.is_some();
+        self.unified_mode_union_rows(entry, q, mode_cols, in_set, in_set)
+    }
+
     /// Evaluate one logical row across all active Shooting Modes columns in file `src` for `slot` (`None` = Live).
     pub(crate) fn eval_live_mode_row(&self, src: Src, mode_cols: &[String], row: &Row, slot: Option<usize>, raw: bool) -> LiveModeRow {
         let s = &row.2[0];
@@ -260,7 +248,7 @@ impl App {
         for m in mode_cols {
             let sec_opt = self.mode_section_for(src, m, slot);
             let sec = sec_opt.unwrap_or(0);
-            let col = Col { src, section: sec };
+            let col = Col::with_mode(src, sec, self.mode_index(m));
             let rec = self.mode_record_in(src, sec, s, m).clone();
             let cell_linked: Vec<Setting> = row.2.iter().map(|p| self.mode_record_in(src, sec, p, m).clone()).collect();
             let listed_here = rm.is_empty() || rm.iter().any(|x| x == m);
@@ -381,8 +369,8 @@ impl App {
                 continue;
             }
             let can_take = |src_c: &LiveModeCell, dst_c: &LiveModeCell, dst_frac: Option<&(Setting, Setting)>, src_frac: Option<&(Setting, Setting)>| -> bool {
-                let sc = Col { src, section: src_c.section };
-                let dc = Col { src, section: dst_c.section };
+                let sc = Col::with_mode(src, src_c.section, None);
+                let dc = Col::with_mode(src, dst_c.section, None);
                 if self.locked(&dst_c.record, dst_c.section) || self.compare_why(&dst_c.record).is_some() {
                     return false;
                 }
@@ -425,8 +413,8 @@ impl App {
         let (Some(from_sec), Some(to_sec)) = (self.mode_section_for(src, from_mode, slot), self.mode_section_for(src, to_mode, slot)) else {
             return Vec::new();
         };
-        let from_col = Col { src, section: from_sec };
-        let to_col = Col { src, section: to_sec };
+        let from_col = Col::with_mode(src, from_sec, None);
+        let to_col = Col::with_mode(src, to_sec, None);
         let lead = &linked[0];
         let rm = self.menus_of(lead);
         if !rm.is_empty() && (!rm.iter().any(|m| m == from_mode) || !rm.iter().any(|m| m == to_mode)) {

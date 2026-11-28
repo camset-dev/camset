@@ -387,6 +387,21 @@ impl App {
                 self.ask(ui.ctx(), DialogKind::OpenA, None);
                 ui.close_menu();
             }
+            if ui.button("📡 FTP Settings (FTPSET.DAT)…")
+                .on_hover_text("Open an encrypted Sony FTP transfer settings file (CASE)")
+                .clicked()
+            {
+                self.ask(ui.ctx(), DialogKind::OpenFtp, None);
+                ui.close_menu();
+            }
+            if self.have_helper()
+                && ui.add_enabled(self.camera_job.is_none(), egui::Button::new("⬇ Read FTP from camera"))
+                    .on_hover_text("Download current FTP transfer settings from the connected camera")
+                    .clicked()
+            {
+                self.start_read_ftp();
+                ui.close_menu();
+            }
             ui.add_enabled_ui(!self.prefs.recent.is_empty(), |ui| {
                 ui.menu_button("Recent", |ui| {
                     for r in &self.prefs.recent {

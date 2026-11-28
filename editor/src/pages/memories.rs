@@ -11,6 +11,7 @@ pub(crate) enum MemBank {
     #[default]
     Dial,
     Mode(String),
+    #[allow(dead_code)]
     CompareModes {
         left: String,
         right: String,
@@ -31,6 +32,7 @@ pub(crate) struct MemorySummaryCard {
     pub(crate) section: usize,
     pub(crate) name: String,
     pub(crate) short: String,
+    pub(crate) diff_count: usize,
     pub(crate) edited_count: usize,
     pub(crate) items: Vec<MemorySummaryItem>,
 }
@@ -48,9 +50,7 @@ enum MemTableCol {
 struct MemoriesLayout {
     table_cols: Vec<MemTableCol>,
     data_sections: Vec<usize>,
-    summary_baselines: Vec<usize>,
     shown_pairs: Vec<(usize, usize)>,
-    mode_hint: Option<String>,
 }
 
 impl App {
@@ -165,7 +165,7 @@ impl App {
                         edited,
                     });
                 }
-                let keys = t.keys_for(m);
+                let keys = t.keys_for(m.max(1));
                 let mut parts = Vec::new();
                 let mut differs = false;
                 let mut edited = false;
@@ -177,13 +177,13 @@ impl App {
                     let bv = self.col_value(base_col, s);
                     if s.text.is_some() {
                         let txt = self.col_text(col, s).unwrap_or_default();
-                        if self.col_text(base_col, s).as_deref() != Some(txt.as_str()) { differs = true; }
+                        if m != base && self.col_text(base_col, s).as_deref() != Some(txt.as_str()) { differs = true; }
                         if doc.original.sections.get(m).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).as_deref() != Some(txt.as_str()) {
                             edited = true;
                         }
                         if !txt.is_empty() { parts.push(txt); }
                     } else if let Some(val) = v {
-                        if Some(val) != bv { differs = true; }
+                        if m != base && Some(val) != bv { differs = true; }
                         if doc.original_value(m, s.slot()) != Some(val) { edited = true; }
                         parts.push(Self::describe(s, Some(val)));
                     }
@@ -205,6 +205,11 @@ impl App {
             items.extend(rest);
             items.truncate(5);
 
+            let diff_count = if m == base {
+                0
+            } else {
+                kept.iter().filter(|r| self.mem_cols_differ(base, m, &r.2[0])).count()
+            };
             let edited_count = kept.iter().filter(|r| {
                 let s = &r.2[0];
                 if let Some((n, d, _)) = self.combined_fraction(s) {
@@ -219,10 +224,31 @@ impl App {
                 section: m,
                 name: cam.target_name(m),
                 short: cam.short_name(m),
+                diff_count,
                 edited_count,
                 items,
             }
         }).collect()
+    }
+
+    /// Resolve the active bank's section numbers and mode hint for the Memories page.
+    pub(crate) fn active_bank_sections(&self, banks: &[(String, Vec<usize>, bool)], dial: &[usize]) -> (Vec<usize>, Option<String>) {
+        match &self.mem_bank {
+            MemBank::Mode(name) => {
+                let secs = banks.iter().find(|b| b.0 == *name).map(|b| b.1.clone()).unwrap_or_else(|| dial.to_vec());
+                (secs, Some(name.clone()))
+            }
+            MemBank::Dial | MemBank::CompareModes { .. } => {
+                let secs = if !dial.is_empty() { dial.to_vec() } else { banks.first().map(|b| b.1.clone()).unwrap_or_default() };
+                let hint = secs.first().and_then(|&s| self.schema.camera.memory_mode(s)).map(str::to_string);
+                (secs, hint)
+            }
+        }
+    }
+
+    /// Resolve the single memory slot currently inspected beside Live in the active bank.
+    pub(crate) fn selected_bank_slot(&self, bank_secs: &[usize]) -> Option<usize> {
+        self.mem_selected_slot.filter(|s| bank_secs.contains(s)).or_else(|| bank_secs.first().copied())
     }
 
     /// Open a setting from Memories in Edit, switching target and mode menu appropriately.
@@ -236,9 +262,9 @@ impl App {
         self.go_to(s);
     }
 
-    /// Top mode-bank selector (`Stills`, `Movie`, `⇄ Compare Modes`) for the Memories page.
-    fn memories_bank_bar_ui(&mut self, ui: &mut egui::Ui, banks: &[(String, Vec<usize>, bool)]) {
-        let mut next_bank: Option<MemBank> = None;
+    /// Top mode-bank selector (`Stills`, `Movie`, …) and handoff button into unified Compare for all bank slots.
+    fn memories_bank_bar_ui(&mut self, ui: &mut egui::Ui, banks: &[(String, Vec<usize>, bool)], dial: &[usize]) {
+        let mut next_bank: Option<(MemBank, Option<usize>)> = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Bank:").strong());
             for (mode, secs, is_dial) in banks {
@@ -251,120 +277,35 @@ impl App {
                     _ => mode.clone(),
                 };
                 if ui.selectable_label(on, lbl).on_hover_text(format!("Show {mode} memory slots beside Live settings")).clicked() && !on {
-                    next_bank = Some(if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) });
+                    let b = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
+                    next_bank = Some((b, secs.first().copied()));
                 }
             }
-            if banks.len() >= 2 {
+            let (bank_secs, _) = self.active_bank_sections(banks, dial);
+            if !bank_secs.is_empty() {
                 ui.separator();
-                let comparing = matches!(self.mem_bank, MemBank::CompareModes { .. });
-                let default_lbl = format!("⇄ Compare {} vs {}", banks[0].0, banks[1].0);
-                let cmp_lbl = if comparing { "⇄ Comparing Modes" } else { &default_lbl };
-                if ui.selectable_label(comparing, cmp_lbl)
-                    .on_hover_text("Compare two shooting mode memory banks side-by-side (e.g. Stills vs Movie)")
-                    .clicked() && !comparing
+                if ui.button("Compare all slots in Compare ↗")
+                    .on_hover_text("Open Live and every slot in this bank side by side in Compare")
+                    .clicked()
                 {
-                    next_bank = Some(MemBank::CompareModes {
-                        left: banks[0].0.clone(),
-                        right: banks[1].0.clone(),
-                        slot: None,
-                    });
-                }
-                if let MemBank::CompareModes { left, right, slot } = &self.mem_bank {
-                    let mut l_pick = left.clone();
-                    let mut r_pick = right.clone();
-                    let mut s_pick = *slot;
-                    let mut changed = false;
-                    egui::ComboBox::from_id_salt("mem_cmp_left").selected_text(&l_pick).show_ui(ui, |ui| {
-                        for (m, _, _) in banks {
-                            if ui.selectable_value(&mut l_pick, m.clone(), m).changed() { changed = true; }
-                        }
-                    });
-                    ui.label("vs");
-                    egui::ComboBox::from_id_salt("mem_cmp_right").selected_text(&r_pick).show_ui(ui, |ui| {
-                        for (m, _, _) in banks {
-                            if ui.selectable_value(&mut r_pick, m.clone(), m).changed() { changed = true; }
-                        }
-                    });
-                    let l_len = banks.iter().find(|b| b.0 == l_pick).map_or(0, |b| b.1.len());
-                    let r_len = banks.iter().find(|b| b.0 == r_pick).map_or(0, |b| b.1.len());
-                    let pair_n = l_len.min(r_len);
-                    if pair_n > 1 {
-                        if ui.selectable_label(s_pick.is_none(), "All slots").clicked() && s_pick.is_some() {
-                            s_pick = None;
-                            changed = true;
-                        }
-                        for i in 0..pair_n {
-                            if ui.selectable_label(s_pick == Some(i), format!("Slot {}", i + 1)).clicked() && s_pick != Some(i) {
-                                s_pick = Some(i);
-                                changed = true;
-                            }
-                        }
-                    }
-                    if changed {
-                        next_bank = Some(MemBank::CompareModes { left: l_pick, right: r_pick, slot: s_pick });
-                    }
+                    self.cols = std::iter::once(Col::a(0)).chain(bank_secs.into_iter().map(Col::a)).collect();
+                    self.mode = Mode::Compare;
+                    self.compare_records = false;
+                    self.diff_cursor = None;
+                    self.scroll_to_row = None;
                 }
             }
         });
-        if let Some(b) = next_bank {
+        if let Some((b, first_slot)) = next_bank {
             self.mem_bank = b;
+            self.mem_selected_slot = first_slot;
             self.mem_kept = None;
-        }
-    }
-
-    /// Compute visible table columns, sections, summary baselines, and diff pairs for the active `MemBank`.
-    fn memories_bank_layout(
-        &self,
-        banks: &[(String, Vec<usize>, bool)],
-        dial: &[usize],
-        editable: bool,
-    ) -> MemoriesLayout {
-        match &self.mem_bank {
-            MemBank::CompareModes { left, right, slot } => {
-                let l_secs = banks.iter().find(|b| b.0 == *left).map(|b| b.1.clone()).unwrap_or_default();
-                let r_secs = banks.iter().find(|b| b.0 == *right).map(|b| b.1.clone()).unwrap_or_default();
-                let n_pairs = l_secs.len().min(r_secs.len());
-                let indices: Vec<usize> = match slot {
-                    Some(i) if *i < n_pairs => vec![*i],
-                    _ => (0..n_pairs).collect(),
-                };
-                let (mut table_cols, mut data_sections, mut summary_baselines, mut shown_pairs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-                for i in indices {
-                    let (lm, rm) = (l_secs[i], r_secs[i]);
-                    data_sections.push(lm);
-                    data_sections.push(rm);
-                    summary_baselines.push(rm);
-                    summary_baselines.push(lm);
-                    shown_pairs.push((lm, rm));
-                    table_cols.push(MemTableCol::Data(lm));
-                    if editable {
-                        table_cols.push(MemTableCol::Gutter {
-                            left: lm,
-                            right: rm,
-                            label: "⇄".into(),
-                            hover: format!("Copy between {} and {}", self.schema.camera.target_name(lm), self.schema.camera.target_name(rm)),
-                        });
-                    }
-                    table_cols.push(MemTableCol::Data(rm));
-                }
-                MemoriesLayout { table_cols, data_sections, summary_baselines, shown_pairs, mode_hint: None }
-            }
-            MemBank::Mode(name) => {
-                let secs = banks.iter().find(|b| b.0 == *name).map(|b| b.1.clone()).unwrap_or_else(|| dial.to_vec());
-                self.memories_live_vs_bank_layout(secs, Some(name.clone()), editable)
-            }
-            MemBank::Dial => {
-                let secs = if !dial.is_empty() { dial.to_vec() } else { banks.first().map(|b| b.1.clone()).unwrap_or_default() };
-                let hint = secs.first().and_then(|&s| self.schema.camera.memory_mode(s)).map(str::to_string);
-                self.memories_live_vs_bank_layout(secs, hint, editable)
-            }
         }
     }
 
     fn memories_live_vs_bank_layout(
         &self,
         data_sections: Vec<usize>,
-        mode_hint: Option<String>,
         editable: bool,
     ) -> MemoriesLayout {
         let mut table_cols = vec![MemTableCol::Data(0)];
@@ -374,59 +315,116 @@ impl App {
                 table_cols.push(MemTableCol::Gutter {
                     left: 0,
                     right: m,
-                    label: format!("L⇄{}", self.schema.camera.short_name(m)),
+                    label: "⇄".into(),
                     hover: format!("Copy between Live settings and {}", self.schema.camera.target_name(m)),
                 });
             }
             table_cols.push(MemTableCol::Data(m));
             shown_pairs.push((0, m));
         }
-        let summary_baselines = vec![0; data_sections.len()];
-        MemoriesLayout { table_cols, data_sections, summary_baselines, shown_pairs, mode_hint }
+        MemoriesLayout { table_cols, data_sections, shown_pairs }
     }
 
-    /// Collapsible slot summary cards strip shown at the top of the Memories page.
+    /// Selectable preset slot cards (`Live (Reference)` + one card per slot in the bank with headline items,
+    /// diff/edit badges, and direct `Recall → Live` / `Save Live Here` actions on each card).
     fn memories_summary_cards_ui(
-        &self,
+        &mut self,
         ui: &mut egui::Ui,
-        data_sections: &[usize],
-        summary_baselines: &[usize],
+        bank_sections: &[usize],
+        selected_slot: Option<usize>,
         mode_hint: Option<&str>,
         kept: &[(String, String, Vec<Setting>)],
-    ) {
-        let cards = self.memory_summary_cards(data_sections, summary_baselines, mode_hint, kept);
-        if !cards.iter().any(|c| !c.items.is_empty()) {
-            return;
+        editable: bool,
+    ) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if bank_sections.is_empty() {
+            return actions;
         }
+        let live_card = self.memory_summary_cards(&[0], &[0], mode_hint, kept).into_iter().next();
+        let baselines = vec![0; bank_sections.len()];
+        let slot_cards = self.memory_summary_cards(bank_sections, &baselines, mode_hint, kept);
+        let every = self.whole_set_note(!self.search.trim().is_empty());
+        let mut clicked_slot: Option<usize> = None;
+        let mut whole_copy: Option<(usize, usize, String)> = None;
+
         ui.add_space(4.0);
         let v = ui.visuals().clone();
-        egui::CollapsingHeader::new(RichText::new("Slot overview — key settings stored in each memory").small().strong())
+        egui::CollapsingHeader::new(RichText::new("Slot overview — pick a memory slot to inspect against Live").small().strong())
             .id_salt("mem_slot_overview")
             .default_open(true)
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    for card in &cards {
-                        let stroke = if card.edited_count > 0 {
+                    if let Some(live) = &live_card {
+                        egui::Frame::new()
+                            .fill(tone::mix(v.panel_fill, tone::raised(&v), 0.5))
+                            .stroke(v.widgets.noninteractive.bg_stroke)
+                            .corner_radius(6.0)
+                            .inner_margin(egui::Margin::symmetric(9, 6))
+                            .show(ui, |ui| {
+                                ui.set_min_width(170.0);
+                                ui.set_max_width(220.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(&live.name).strong());
+                                    ui.label(RichText::new("Reference").small().color(tone::weak(&v)));
+                                    if live.edited_count > 0 {
+                                        ui.label(RichText::new(format!("{EDIT_MARK} {}", live.edited_count)).small().color(tone::edit(&v)).strong());
+                                    }
+                                });
+                                for item in &live.items {
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
+                                        let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
+                                        if item.edited {
+                                            txt = txt.color(tone::edit(&v)).strong();
+                                        }
+                                        ui.add(egui::Label::new(txt).truncate());
+                                    });
+                                }
+                            });
+                    }
+                    for card in &slot_cards {
+                        let is_selected = Some(card.section) == selected_slot;
+                        let fill = if is_selected {
+                            tone::mix(tone::raised(&v), v.selection.bg_fill, 0.16)
+                        } else {
+                            tone::raised(&v)
+                        };
+                        let stroke = if is_selected {
+                            egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                        } else if card.edited_count > 0 {
                             egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.65))
                         } else {
                             v.widgets.noninteractive.bg_stroke
                         };
                         egui::Frame::new()
-                            .fill(tone::raised(&v))
+                            .fill(fill)
                             .stroke(stroke)
                             .corner_radius(6.0)
-                            .inner_margin(egui::Margin::symmetric(8, 5))
+                            .inner_margin(egui::Margin::symmetric(9, 6))
                             .show(ui, |ui| {
-                                ui.set_min_width(170.0);
-                                ui.set_max_width(240.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(&card.name).strong());
+                                ui.set_min_width(185.0);
+                                ui.set_max_width(245.0);
+                                let head_r = ui.horizontal(|ui| {
+                                    let name_r = ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false).sense(egui::Sense::click()))
+                                        .on_hover_text(format!("Click to inspect {} beside Live", card.name));
+                                    if is_selected {
+                                        ui.label(RichText::new("● Selected").small().color(v.selection.stroke.color).strong());
+                                    }
+                                    if card.diff_count > 0 {
+                                        ui.label(RichText::new(format!("{} differ", card.diff_count)).small().color(tone::weak(&v)));
+                                    } else {
+                                        ui.label(RichText::new("Same").small().color(tone::weak(&v)));
+                                    }
                                     if card.edited_count > 0 {
                                         ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
                                     }
+                                    name_r
                                 });
+                                if head_r.inner.clicked() {
+                                    clicked_slot = Some(card.section);
+                                }
                                 for item in &card.items {
-                                    ui.horizontal(|ui| {
+                                    let item_r = ui.horizontal(|ui| {
                                         ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
                                         let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
                                         if item.edited {
@@ -434,18 +432,54 @@ impl App {
                                         } else if item.differs {
                                             txt = txt.strong().background_color(tone::differs(&v));
                                         }
-                                        ui.add(egui::Label::new(txt).truncate());
+                                        ui.add(egui::Label::new(txt).truncate().selectable(false).sense(egui::Sense::click()))
                                     });
+                                    if item_r.inner.clicked() {
+                                        clicked_slot = Some(card.section);
+                                    }
                                 }
+                                ui.add_space(3.0);
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
+                                    let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
+                                    if ui.add_enabled(editable, egui::Button::new("Recall → Live").small())
+                                        .on_hover_text(recall_tip)
+                                        .clicked()
+                                    {
+                                        whole_copy = Some((card.section, 0, recall_said));
+                                    }
+                                    if ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
+                                        .on_hover_text(reg_tip)
+                                        .clicked()
+                                    {
+                                        whole_copy = Some((0, card.section, reg_said));
+                                    }
+                                });
                             });
                     }
                 });
             });
         ui.add_space(4.0);
+
+        if let Some(sec) = clicked_slot {
+            self.mem_selected_slot = Some(sec);
+            self.mem_kept = None;
+        }
+        if let Some((from_sec, to_sec, said)) = whole_copy {
+            let mem_rows = self.memory_rows();
+            self.copying_over(mem_rows.iter());
+            for r in &mem_rows {
+                actions.extend(self.copy_row(&r.2, Col::a(from_sec), Col::a(to_sec)));
+            }
+            self.pin_families(Some(from_sec), to_sec, &mut actions);
+            self.status = said;
+        }
+        actions
     }
 
-    /// Memories 1–3, other mode banks, or side-by-side mode comparison: click-to-edit every adjustable setting,
-    /// summary cards, category filters, and dedicated `⇄` transfer gutters.
+    /// Memories 1–3 and other mode banks: selectable preset slot cards (`Live (Reference)` + bank slots)
+    /// paired with a focused 2-column `Live` vs. selected slot inspector, category filters, and click-to-edit cells.
     pub(crate) fn memories_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
         if self.doc.is_none() {
@@ -463,43 +497,27 @@ impl App {
         ui.label(RichText::new(self.memories_lead()).small().color(tone::weak(ui.visuals())));
         ui.add_space(6.0);
 
-        self.memories_bank_bar_ui(ui, &banks);
+        self.memories_bank_bar_ui(ui, &banks, &dial);
+        if self.mode != Mode::Edit {
+            return actions;
+        }
 
         let all = self.matrix_rows_shared(&self.search, None);
         let kept: Vec<(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).cloned().collect();
 
-        let is_compare = matches!(self.mem_bank, MemBank::CompareModes { .. });
-        let layout = self.memories_bank_layout(&banks, &dial, editable);
+        let (bank_secs, mode_hint) = self.active_bank_sections(&banks, &dial);
+        let selected_slot = self.selected_bank_slot(&bank_secs);
+        self.mem_selected_slot = selected_slot;
 
-        // Whole sets bar when Dial bank is active.
-        if !is_compare && matches!(self.mem_bank, MemBank::Dial) && !dial.is_empty() {
-            let every = self.whole_set_note(!self.search.trim().is_empty());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Entire memory (all settings):").strong());
-                for &m in &dial {
-                    let (label, hover, said) = self.recall_words(m, &every, "");
-                    if ui.add_enabled(editable, egui::Button::new(label)).on_hover_text(hover).clicked() {
-                        for r in &self.memory_rows() { actions.extend(self.copy_row(&r.2, Col::a(m), Col::a(0))); }
-                        self.pin_families(Some(m), 0, &mut actions);
-                        self.status = said;
-                    }
-                    let (label, hover, said) = self.register_words(m, &every, "");
-                    if ui.add_enabled(editable, egui::Button::new(label)).on_hover_text(hover).clicked() {
-                        for r in &self.memory_rows() { actions.extend(self.copy_row(&r.2, Col::a(0), Col::a(m))); }
-                        self.pin_families(Some(0), m, &mut actions);
-                        self.status = said;
-                    }
-                    ui.separator();
-                }
-            });
-        }
+        actions.extend(self.memories_summary_cards_ui(ui, &bank_secs, selected_slot, mode_hint.as_deref(), &kept, editable));
 
-        self.memories_summary_cards_ui(ui, &layout.data_sections, &layout.summary_baselines, layout.mode_hint.as_deref(), &kept);
+        let focus_secs: Vec<usize> = selected_slot.into_iter().collect();
+        let layout = self.memories_live_vs_bank_layout(focus_secs, editable);
 
-        let Some(rows) = self.memories_filter_bar_ui(ui, is_compare, &kept, &layout.shown_pairs) else {
+        let Some(rows) = self.memories_filter_bar_ui(ui, false, &kept, &layout.shown_pairs) else {
             return actions;
         };
-        actions.extend(self.memories_table_ui(ui, editable, is_compare, &layout.table_cols, &layout.data_sections, &layout.shown_pairs, &rows));
+        actions.extend(self.memories_table_ui(ui, editable, false, &layout.table_cols, &layout.data_sections, &layout.shown_pairs, &rows));
         actions
     }
 
@@ -967,7 +985,22 @@ mod tests {
         assert_eq!(cards.len(), 3);
         assert!(cards.iter().all(|c| !c.items.is_empty() && c.items.len() <= 5));
 
+        let live_cards = app.memory_summary_cards(&[0], &[0], Some("Stills"), &[]);
+        assert_eq!(live_cards.len(), 1);
+        assert_eq!(live_cards[0].section, 0);
+        assert_eq!(live_cards[0].diff_count, 0);
+        assert!(!live_cards[0].items.is_empty());
+
+        let (bank_secs, _) = app.active_bank_sections(&banks, &app.dial_sets());
+        assert_eq!(bank_secs, vec![1, 2, 3]);
+        assert_eq!(app.selected_bank_slot(&bank_secs), Some(1));
+        app.mem_selected_slot = Some(3);
+        assert_eq!(app.selected_bank_slot(&bank_secs), Some(3));
+        app.mem_selected_slot = Some(99);
+        assert_eq!(app.selected_bank_slot(&bank_secs), Some(1), "invalid slot falls back cleanly");
+
         let rows = app.matrix_rows_for("", None);
+        let kept_in_sets: Vec<_> = rows.iter().filter(|r| r.2[0].in_sets).cloned().collect();
         let shared = rows.iter()
             .find(|r| r.2[0].in_sets && r.2[0].scalar && r.2[0].offered(false).len() >= 2 && app.locked_why(&r.2[0], 1).is_none())
             .expect("in_sets editable setting");
@@ -979,5 +1012,7 @@ mod tests {
         let now_1 = app.col_value(Col::a(1), s);
         assert_eq!(app.mem_cols_differ(1, 4, s), now_1 != Some(other));
         assert!(app.mem_col_edited(Col::a(4), s));
+        let cards_with_diff = app.memory_summary_cards(&[4], &[0], Some("Movie"), &kept_in_sets);
+        assert_eq!(cards_with_diff[0].diff_count, kept_in_sets.iter().filter(|r| app.mem_cols_differ(0, 4, &r.2[0])).count());
     }
 }

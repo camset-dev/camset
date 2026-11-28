@@ -290,70 +290,95 @@ impl App {
             View::Search => {}
             _ => self.prefs.search_tab = None,
         }
-        // the camera's menus head the Menu, as on the page
-        self.menu_selector(ui, None);
-        ui.heading("Menu");
-        ui.add_space(4.0);
-        let menu = self.menu_shown();
-        let entries = self.edit_entries(self.target, menu.as_deref(), &self.search, self.only_changed);
-        let focused = self.focus == Focus::Tabs;
-        let my_menu = self.schema.camera.text.my_menu_name().to_string();
-        let mut go = None;
-        for e in &entries {
-            let selected = self.shows_entry(&e.key);
-            // a tab says how many settings it lists; Main says nothing, My Menu's words say it
-            let text = match (&e.key, e.count) { (BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label), _ => e.label.clone() };
-            let hover = if e.key == BarKey::MyMenu { format!("places and settings edited in {my_menu}") } else { "settings edited in this tab".to_string() };
-            if Self::bar_entry_ui(ui, e, text, (selected, selected && focused), false, &hover) {
-                go = Some(e.key.clone());
+        if self.doc.is_some() {
+            // the camera's menus head the Menu, as on the page
+            self.menu_selector(ui, None);
+            ui.heading("Menu");
+            ui.add_space(4.0);
+            let menu = self.menu_shown();
+            let entries = self.edit_entries(self.target, menu.as_deref(), &self.search, self.only_changed);
+            let focused = self.focus == Focus::Tabs;
+            let my_menu = self.schema.camera.text.my_menu_name().to_string();
+            let mut go = None;
+            for e in &entries {
+                let selected = self.shows_entry(&e.key);
+                // a tab says how many settings it lists; Main says nothing, My Menu's words say it
+                let text = match (&e.key, e.count) { (BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label), _ => e.label.clone() };
+                let hover = if e.key == BarKey::MyMenu { format!("places and settings edited in {my_menu}") } else { "settings edited in this tab".to_string() };
+                if Self::bar_entry_ui(ui, e, text, (selected, selected && focused), false, &hover) {
+                    go = Some(e.key.clone());
+                }
+            }
+            match go {
+                Some(BarKey::Main) => {
+                    self.nav_record_before_change();
+                    self.sub_view = None;
+                    self.view = View::Main;
+                }
+                Some(BarKey::MyMenu) => {
+                    self.nav_record_before_change();
+                    self.sub_view = None;
+                    self.view = View::MyMenu;
+                }
+                Some(BarKey::Tab(t)) => {
+                    self.nav_record_before_change();
+                    self.sub_view = None;
+                    self.view = View::Tab(t);
+                    self.focus = Focus::Groups;
+                }
+                Some(BarKey::All) | None => {}
+            }
+            ui.separator();
+            if !self.search.trim().is_empty() {
+                let n = self.search_hits().len();
+                if ui.selectable_label(self.view == View::Search, format!("🔍 Search results ({n})")).clicked() {
+                    self.view = View::Search;
+                }
+            }
+            if !self.dial_sets().is_empty() && ui.selectable_label(self.view == View::Memories, self.memories_title()).on_hover_text("The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one").clicked() {
+                self.view = View::Memories;
+            }
+            if let Some(ex) = &self.schema.camera.exposure {
+                let title = if ex.title.is_empty() { "Exposure".to_string() } else { ex.title.clone() };
+                if ui.selectable_label(self.view == View::Exposure, title).on_hover_text("Aperture, shutter speed and ISO for the live settings and each memory: who sets each in that exposure mode, and the limits on what the camera may choose").clicked() {
+                    self.view = View::Exposure;
+                }
+            }
+            // the lines All edits lists, setting by setting (`edit_lines`)
+            let n_changes = self.doc.as_ref().map(|d| self.edit_lines(&d.original, &d.edited).len()).unwrap_or(0);
+            if ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})")).clicked() {
+                self.view = View::Changes;
+            }
+            if self.expert_record_pages() {
+                if ui.selectable_label(self.view == View::Unmapped, "Unmapped records").clicked() {
+                    self.view = View::Unmapped;
+                }
+                if ui.selectable_label(self.view == View::Records, "Record map").on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours").clicked() {
+                    self.view = View::Records;
+                }
             }
         }
-        match go {
-            Some(BarKey::Main) => {
-                self.sub_view = None;
-                self.view = View::Main;
+        if let Some(ftp) = &self.ftp_doc {
+            if self.doc.is_some() {
+                ui.separator();
+            } else {
+                ui.heading("Menu");
+                ui.add_space(4.0);
             }
-            Some(BarKey::MyMenu) => {
-                self.sub_view = None;
-                self.view = View::MyMenu;
-            }
-            Some(BarKey::Tab(t)) => {
-                self.sub_view = None;
-                self.view = View::Tab(t);
-                self.focus = Focus::Groups;
-            }
-            Some(BarKey::All) | None => {}
-        }
-        ui.separator();
-        if !self.search.trim().is_empty() {
-            let n = self.search_hits().len();
-            if ui.selectable_label(self.view == View::Search, format!("🔍 Search results ({n})")).clicked() {
-                self.view = View::Search;
+            let edits = ftp.changed_count();
+            let lbl = if edits > 0 {
+                format!("📡 FTP Settings ({edits})")
+            } else {
+                "📡 FTP Settings".to_string()
+            };
+            if ui.selectable_label(self.view == View::Ftp, lbl)
+                .on_hover_text("Edit encrypted FTP transfer settings (FTPSET.DAT)")
+                .clicked()
+            {
+                self.view = View::Ftp;
             }
         }
-        if !self.dial_sets().is_empty() && ui.selectable_label(self.view == View::Memories, self.memories_title()).on_hover_text("The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one").clicked() {
-            self.view = View::Memories;
-        }
-        if let Some(ex) = &self.schema.camera.exposure {
-            let title = if ex.title.is_empty() { "Exposure".to_string() } else { ex.title.clone() };
-            if ui.selectable_label(self.view == View::Exposure, title).on_hover_text("Aperture, shutter speed and ISO for the live settings and each memory: who sets each in that exposure mode, and the limits on what the camera may choose").clicked() {
-                self.view = View::Exposure;
-            }
-        }
-        // the lines All edits lists, setting by setting (`edit_lines`)
-        let n_changes = self.doc.as_ref().map(|d| self.edit_lines(&d.original, &d.edited).len()).unwrap_or(0);
-        if ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})")).clicked() {
-            self.view = View::Changes;
-        }
-        if self.expert_record_pages() {
-            if ui.selectable_label(self.view == View::Unmapped, "Unmapped records").clicked() {
-                self.view = View::Unmapped;
-            }
-            if ui.selectable_label(self.view == View::Records, "Record map").on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours").clicked() {
-                self.view = View::Records;
-            }
-        }
-        if self.expert_tech_details() {
+        if self.doc.is_some() && self.expert_tech_details() {
             ui.separator();
             ui.label(RichText::new(format!("{} known settings", self.schema.settings.len())).small().color(tone::weak(ui.visuals())))
                 .on_hover_text("The settings the editor can name for this camera. Where they come from: ⚙ Settings > Camera support & web page");
@@ -365,28 +390,22 @@ impl App {
     /// of them differ between the columns. A click shows that entry's rows (`compare_entry`); an entry the menu no longer
     /// lists gives way to All settings.
     pub(crate) fn compare_side_bar(&mut self, ui: &mut egui::Ui) {
-        let live_modes = self.effective_compare_session() == CompareSession::LiveModes;
-        let (differences, entries) = if live_modes {
-            let src = self.effective_live_mode_src();
-            let modes = self.active_live_modes();
-            let slot = self.live_mode_slot.filter(|s| self.mode_set_options(src).iter().any(|(o, _)| *o == Some(*s)));
-            (None, self.live_mode_bar(src, &modes, &self.search, slot))
-        } else {
-            let cols = self.cols.clone();
-            // a row's standing worked out once a frame, whichever entries and menus list it
-            let seen: std::cell::RefCell<std::collections::HashMap<String, bool>> = Default::default();
-            let differs = |s: &Setting| {
-                if let Some(&d) = seen.borrow().get(&s.key) {
-                    return d;
-                }
-                let d = self.row_differs(&cols, s);
-                seen.borrow_mut().insert(s.key.clone(), d);
-                d
-            };
-            let differences = (cols.len() >= 2 && !self.menus().is_empty()).then(|| self.menu_differences(&self.search, &differs));
-            (differences, self.compare_bar(self.compare_menu().as_deref(), &self.search, &differs))
+        let cols = self.cols.clone();
+        let any_mode = Self::any_mode_col(&cols);
+        // a row's standing worked out once a frame, whichever entries and menus list it
+        let seen: std::cell::RefCell<std::collections::HashMap<String, bool>> = Default::default();
+        let differs = |s: &Setting| {
+            if let Some(&d) = seen.borrow().get(&s.key) {
+                return d;
+            }
+            let d = self.row_differs(&cols, s);
+            seen.borrow_mut().insert(s.key.clone(), d);
+            d
         };
-        if !live_modes {
+        let differences = (!any_mode && cols.len() >= 2 && !self.menus().is_empty()).then(|| self.menu_differences(&self.search, &differs));
+        let bar_menu = (!any_mode).then(|| self.compare_menu()).flatten();
+        let entries = self.compare_bar(bar_menu.as_deref(), &self.search, &differs);
+        if !any_mode {
             self.menu_selector(ui, differences);
         }
         ui.heading("Menu");
@@ -430,15 +449,8 @@ impl App {
                 (self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed), now)
             }
             Mode::Compare if !self.compare_records => {
-                let ks = if self.effective_compare_session() == CompareSession::LiveModes {
-                    let src = self.effective_live_mode_src();
-                    let modes = self.active_live_modes();
-                    let slot = self.live_mode_slot.filter(|s| self.mode_set_options(src).iter().any(|(o, _)| *o == Some(*s)));
-                    self.live_mode_bar(src, &modes, &self.search, slot).into_iter().map(|e| e.key).collect()
-                } else {
-                    self.bar_keys(true, 0, menu.as_deref(), &self.search, false)
-                };
-                (ks, self.compare_key())
+                let cmp_menu = (!Self::any_mode_col(&self.cols)).then_some(menu).flatten();
+                (self.bar_keys(true, 0, cmp_menu.as_deref(), &self.search, false), self.compare_key())
             }
             Mode::Compare => return,
         };
@@ -464,6 +476,7 @@ impl App {
                     BarKey::Tab(t) => View::Tab(t),
                     BarKey::All => return,
                 };
+                self.nav_record_before_change();
                 self.sub_view = None;
                 // the row chosen stays chosen, as after a click on the entry
                 let (item, key) = (self.item.clone(), self.item_key.clone());
@@ -654,11 +667,97 @@ impl App {
         });
     }
 
+    /// Navigation toolbar for Edit mode: persistent Back / Forward history buttons and clickable breadcrumbs.
+    fn edit_nav_bar_ui(&mut self, ui: &mut egui::Ui, tab: &str, group: Option<&str>) {
+        if self.nav_back.is_empty() && self.nav_forward.is_empty() && group.is_none() {
+            return;
+        }
+        let mut go_back = false;
+        let mut go_forward = false;
+        let mut jump_to_group = false;
+        let mut jump_to_owner: Option<(String, String)> = None;
+        let cur_sub = self.sub_view.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui.add_enabled(!self.nav_back.is_empty(), egui::Button::new("◀").small())
+                .on_hover_text("Back (Cmd+[ or Alt+Left)")
+                .clicked()
+            {
+                go_back = true;
+            }
+            if ui.add_enabled(!self.nav_forward.is_empty(), egui::Button::new("▶").small())
+                .on_hover_text("Forward (Cmd+] or Alt+Right)")
+                .clicked()
+            {
+                go_forward = true;
+            }
+            if !tab.is_empty() {
+                ui.add_space(4.0);
+                if ui.selectable_label(false, RichText::new(tab).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)))
+                    .on_hover_text("Jump to tab")
+                    .clicked()
+                {
+                    jump_to_group = true;
+                }
+                if let Some(g) = group {
+                    ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
+                    if cur_sub.is_some() {
+                        if ui.selectable_label(false, RichText::new(g).small())
+                            .on_hover_text(format!("Back to {g}"))
+                            .clicked()
+                        {
+                            jump_to_group = true;
+                        }
+                    } else {
+                        ui.label(RichText::new(g).small().strong());
+                    }
+                }
+                match &cur_sub {
+                    Some(GroupSubView::OptionPage { owner_key, owner_name, option, .. }) => {
+                        ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
+                        if ui.selectable_label(false, RichText::new(owner_name).small())
+                            .on_hover_text(format!("Back to {owner_name}"))
+                            .clicked()
+                        {
+                            jump_to_owner = Some((owner_name.clone(), owner_key.clone()));
+                        }
+                        ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
+                        ui.label(RichText::new(option).small().strong());
+                    }
+                    Some(GroupSubView::FamilyTable { family_title, .. }) => {
+                        ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
+                        ui.label(RichText::new(family_title).small().strong());
+                    }
+                    None => {}
+                }
+            }
+        });
+        if go_back {
+            self.nav_go_back();
+        } else if go_forward {
+            self.nav_go_forward();
+        } else if let Some((own_name, own_key)) = jump_to_owner {
+            self.nav_record_before_change();
+            self.sub_view = None;
+            self.select(None, group.map(str::to_string), Some((&own_name, &own_key)));
+            self.focus = Focus::Items;
+        } else if jump_to_group && self.sub_view.is_some() {
+            self.nav_record_before_change();
+            self.sub_view = None;
+            self.focus = Focus::Items;
+        }
+    }
+
     /// Family-group side-by-side table view (e.g., dedicated Picture Profile / Creative Look group).
     fn menu_family_group_ui(&mut self, ui: &mut egui::Ui, gname: &str, rows: &[Vec<Setting>], editable: bool, actions: &mut Vec<Action>) {
         let mut fold_every = None;
         let mut set_flat = None;
+        let cur_tab = match &self.view {
+            View::Tab(t) => t.clone(),
+            _ => String::new(),
+        };
         egui::CentralPanel::default().show_inside(ui, |ui| {
+            self.edit_nav_bar_ui(ui, &cur_tab, Some(gname));
             let mut drew_switch = false;
             ui.horizontal(|ui| {
                 ui.label(RichText::new(gname).strong());
@@ -702,6 +801,7 @@ impl App {
         let mut set_flat = None;
         let mut next_sub: Option<Option<GroupSubView>> = None;
         egui::CentralPanel::default().show_inside(ui, |ui| {
+            self.edit_nav_bar_ui(ui, tab, Some(gname));
             let mut drew_switch = false;
             ui.horizontal(|ui| {
                 if ui.small_button(format!("← {gname}")).on_hover_text(format!("Back to {gname} (Esc)")).clicked() {
@@ -740,6 +840,7 @@ impl App {
             });
         });
         if let Some(sv) = next_sub {
+            self.nav_record_before_change();
             self.sub_view = sv;
         }
         if let Some(flat) = set_flat {
@@ -794,7 +895,7 @@ impl App {
 
     /// Step Up/Down through focusable `items` when `Focus::Items` is active; returns whether selection moved.
     fn menu_step_items_nav(&mut self, ui: &egui::Ui, active_rows: &[Vec<Setting>], lines: &[Line], items: &[Item]) -> bool {
-        if self.focus != Focus::Items || typing(ui.ctx()) {
+        if self.focus != Focus::Items || typing(ui.ctx()) || ui.input(|i| i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl) {
             return false;
         }
         let stops: Vec<usize> = (0..items.len()).filter(|&a| match &items[a] {
@@ -857,23 +958,7 @@ impl App {
         fold: &mut Option<Vec<String>>,
         pick_item: &mut Option<(String, String)>,
     ) {
-        let id = menu_rows::fold_id(path, at);
-        let closed = self.folded.contains(&Self::fold_key(tab, gname, &id));
-        ui.horizontal(|ui| {
-            ui.add_space(ROW_INDENT * depth as f32);
-            let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
-            let chosen = self.item_head.as_ref() == Some(&id);
-            let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
-            let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                .on_hover_text(if closed { "A row of the camera's menu that holds the settings under it: click to show them" } else { "A row of the camera's menu that holds the settings under it: click to fold them" });
-            if r.clicked() {
-                *fold = Some(id.clone());
-            }
-            if chosen && moved {
-                r.scroll_to_me(None);
-            }
-        });
-        if closed {
+        if !self.menu_collapsible_heading_ui(ui, label, depth, path, at, tab, gname, moved, fold) {
             return;
         }
         let short_titles = hold_short_titles(&matrix.holds);
@@ -1011,6 +1096,7 @@ impl App {
             && !ui.ctx().memory(|m| m.any_popup_open())
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
+            self.nav_record_before_change();
             if let Some(GroupSubView::OptionPage { owner_key, owner_name, .. }) = self.sub_view.take() {
                 if let Some(own) = self.find_owner_in(rows, &owner_key, &owner_name) {
                     self.select(None, Some(gname.clone()), Some((&own.name, &own.key)));
@@ -1080,18 +1166,25 @@ impl App {
         } else {
             // column 4: the selected item
             egui::SidePanel::right("detail").resizable(true).default_width(330.0).show_inside(ui, |ui| {
+                if self.focus == Focus::Detail {
+                    egui::Frame::new()
+                        .fill(ui.visuals().selection.bg_fill)
+                        .inner_margin(egui::Margin::symmetric(6, 2))
+                        .corner_radius(3.0)
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new("Detail focused · ↑/↓ move · Enter select · ←/Esc back to menu").small().strong());
+                        });
+                    ui.add_space(2.0);
+                }
                 let drill_owner = active_sub_opt.is_none() && self.camera_layout();
                 if let Some(cur) = current.filter(|&i| drill_owner && !self.drill_pages(&active_rows[i][0]).is_empty()) {
                     self.hybrid_detail_panel(ui, tab, gname, &active_rows[cur], active_rows, editable, &mut actions);
-                } else {
-                    egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                        if let Some(row) = current.map(|i| &active_rows[i]) {
-                            self.detail_panel(ui, tab, gname, row, editable, &mut actions);
-                        } else if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
-                            ui.heading(label);
-                            ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
-                        }
-                    });
+                } else if let Some(row) = current.map(|i| &active_rows[i]) {
+                    self.detail_panel(ui, tab, gname, row, editable, &mut actions);
+                } else if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
+                    ui.heading(label);
+                    ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
                 }
             });
             // column 3: items and their values
@@ -1103,6 +1196,7 @@ impl App {
             let mut next_sub: Option<Option<GroupSubView>> = None;
             let mut back_owner: Option<(String, String)> = None;
             egui::CentralPanel::default().show_inside(ui, |ui| {
+                self.edit_nav_bar_ui(ui, tab, Some(gname));
                 let has_folds = lines.iter().enumerate().any(|(li, l)| {
                     matches!(l, Line::Heading { .. })
                         || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
@@ -1257,24 +1351,70 @@ impl App {
                     !any_visible
                 };
                 egui::ScrollArea::vertical().id_salt(("items_scroll", active_sub_opt.as_ref().map(|x| x.2.as_str()).unwrap_or(""))).auto_shrink([false, false]).show(ui, |ui| {
-                    type CustomHoldEntry<'a> = (usize, String, usize, Vec<String>, Vec<i64>, CustomHoldMatrix);
-                    let matrix_at = |pos: usize| -> Option<CustomHoldEntry<'_>> {
+                    enum CustomBlock {
+                        Hold(usize, CustomHoldMatrix),
+                        FnGrid(usize, crate::pages::customize::FnMenuGrid),
+                        Keys(usize, crate::pages::customize::CustomKeyPanel),
+                    }
+                    struct CustomEntry {
+                        block: CustomBlock,
+                        label: String,
+                        depth: usize,
+                        path: Vec<String>,
+                        at: Vec<i64>,
+                    }
+                    let custom_at = |pos: usize| -> Option<CustomEntry> {
                         if !clean_mode || only_changed {
                             return None;
                         }
                         let Item::Line(li) = items.get(pos)? else { return None };
                         let Line::Heading { label, depth, path, at } = &lines[*li] else { return None };
-                        let (end_li, matrix) = custom_hold_matrix(&lines, active_rows, &def_names, *li)?;
-                        Some((end_li, label.clone(), *depth, path.clone(), at.clone(), matrix))
+                        let block = if let Some((end_li, matrix)) = custom_hold_matrix(&lines, active_rows, &def_names, *li) {
+                            CustomBlock::Hold(end_li, matrix)
+                        } else if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(&lines, active_rows, *li) {
+                            CustomBlock::FnGrid(end_li, grid)
+                        } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(&lines, active_rows, *li) {
+                            CustomBlock::Keys(end_li, panel)
+                        } else {
+                            return None;
+                        };
+                        Some(CustomEntry {
+                            block,
+                            label: label.clone(),
+                            depth: *depth,
+                            path: path.clone(),
+                            at: at.clone(),
+                        })
                     };
                     let mut pos = 0;
                     while pos < items.len() {
-                        if let Some((end_li, label, depth, path, at, matrix)) = matrix_at(pos) {
-                            self.menu_custom_hold_matrix_ui(
-                                ui, &label, depth, &path, &at, &matrix,
-                                tab, gname, active_rows, current, moved, editable, foreign,
-                                &mut actions, &mut fold, &mut pick_item,
-                            );
+                        if let Some(entry) = custom_at(pos) {
+                            let end_li = match entry.block {
+                                CustomBlock::Hold(end_li, matrix) => {
+                                    self.menu_custom_hold_matrix_ui(
+                                        ui, &entry.label, entry.depth, &entry.path, &entry.at, &matrix,
+                                        tab, gname, active_rows, current, moved, editable, foreign,
+                                        &mut actions, &mut fold, &mut pick_item,
+                                    );
+                                    end_li
+                                }
+                                CustomBlock::FnGrid(end_li, grid) => {
+                                    self.menu_fn_menu_grid_ui(
+                                        ui, &entry.label, entry.depth, &entry.path, &entry.at, &lines, &grid,
+                                        tab, gname, active_rows, current, moved, foreign,
+                                        &mut fold, &mut pick_item,
+                                    );
+                                    end_li
+                                }
+                                CustomBlock::Keys(end_li, panel) => {
+                                    self.menu_custom_key_panel_ui(
+                                        ui, &entry.label, entry.depth, &entry.path, &entry.at, &lines, &panel,
+                                        tab, gname, active_rows, current, moved, foreign,
+                                        &mut fold, &mut pick_item,
+                                    );
+                                    end_li
+                                }
+                            };
                             pos += 1;
                             while let Some(Item::Line(next_li)) = items.get(pos) {
                                 if *next_li < end_li { pos += 1; } else { break; }
@@ -1282,7 +1422,7 @@ impl App {
                             continue;
                         }
                         let mut end_pos = pos + 1;
-                        while end_pos < items.len() && matrix_at(end_pos).is_none() {
+                        while end_pos < items.len() && custom_at(end_pos).is_none() {
                             end_pos += 1;
                         }
                         egui::Grid::new(("items", tab, gname, self.target, pos)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
@@ -1591,6 +1731,7 @@ impl App {
                 self.fold_all(collapse);
             }
             if let Some(sv) = next_sub {
+                self.nav_record_before_change();
                 self.sub_view = sv;
                 if let Some((own_name, own_key)) = back_owner {
                     self.select(None, Some(gname.clone()), Some((&own_name, &own_key)));
@@ -1598,6 +1739,7 @@ impl App {
             }
         }
         if let Some(g) = pick_group {
+            self.nav_record_before_change();
             self.sub_view = None;
             self.select(None, Some(g), None);
             self.focus = Focus::Groups;

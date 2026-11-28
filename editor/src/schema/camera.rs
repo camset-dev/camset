@@ -47,6 +47,21 @@ pub struct Camera {
     /// Menu shows one at a time where there are two or more (`menu_list`). Empty: one menu, the Stills rows with the
     /// other modes' after them (`Setting::row_mode`).
     pub menus: Vec<MenuDef>,
+    /// Optional schema definitions for encrypted FTP transfer settings records (`FTPSET.DAT`), keyed by hex record id.
+    pub ftp_records: std::collections::BTreeMap<String, FtpRecordDef>,
+}
+
+/// Optional definition entry describing one record inside an encrypted FTP settings file.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FtpRecordDef {
+    pub name: String,
+    /// Optional type override: `"text"`, `"uint"`, `"flag"`, or `"bytes"`.
+    pub kind: Option<String>,
+    /// Whether this text field should be masked by default in the UI (credentials / secrets).
+    pub sensitive: bool,
+    /// Optional decimal value labels for byte flags / small enums.
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 /// The exposure page's definition. Keys are setting keys from the schema; an empty key means the

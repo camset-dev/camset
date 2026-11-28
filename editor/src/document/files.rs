@@ -210,6 +210,46 @@ pub(crate) fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Write `bytes` atomically to `p` with owner-only (`0600`) file permissions on Unix when supported by the filesystem.
+pub(crate) fn write_private_bytes(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let (tmp, mut file) = (0..100).find_map(|_| {
+        let tmp = p.with_file_name(part_name(p));
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        match o.open(&tmp) {
+            Ok(f) => Some(Ok((tmp, f))),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+            Err(e) => Some(Err(e)),
+        }
+    }).unwrap_or_else(|| Err(std::io::Error::other("no free name for the temporary file")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let back = std::fs::read(&tmp);
+    if back.as_deref().ok() != Some(bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(back.err().unwrap_or_else(|| std::io::Error::other("the file read back differs from what was written")));
+    }
+    std::fs::rename(&tmp, p).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    sync_folder(p);
+    Ok(())
+}
+
 /// A name for one write's temporary file beside `p` (`write_atomic`): hidden, after the file's own name, then this
 /// process and a count of its writes, so no two writes share one.
 fn part_name(p: &Path) -> String {

@@ -123,13 +123,15 @@ pub(crate) enum View {
     Unmapped,
     /// Every record of the section in file order, mapped or not.
     Records,
+    /// Encrypted FTP transfer settings (`FTPSET.DAT`).
+    Ftp,
 }
 
 impl View {
     /// The name the preferences keep the page by (`Prefs::view`): a tab's own name for a tab; a search is kept as Main.
     pub(crate) fn key(&self) -> &str {
         match self {
-            View::Main | View::Search => "Main",
+            View::Main | View::Search | View::Ftp => "Main",
             View::Changes => "Changes",
             View::Unmapped => "Unmapped",
             View::Records => "Records",
@@ -1228,11 +1230,83 @@ impl App {
         self.go_to(&s);
     }
 
+    /// Snapshot of the current Edit location for the Back / Forward navigation stack.
+    pub(crate) fn nav_current(&self) -> NavEntry {
+        NavEntry {
+            view: self.view.clone(),
+            menu: self.menu.as_ref().map(|m| m.name.clone()),
+            group: self.group.clone(),
+            item: self.item.clone(),
+            item_key: self.item_key.clone(),
+            sub_view: self.sub_view.clone(),
+        }
+    }
+
+    /// Push the current Edit location onto the Back stack before moving elsewhere.
+    pub(crate) fn nav_record_before_change(&mut self) {
+        if !self.nav_tracking || self.mode != Mode::Edit {
+            return;
+        }
+        let cur = self.nav_current();
+        if self.nav_back.last() == Some(&cur) {
+            return;
+        }
+        self.nav_back.push(cur);
+        if self.nav_back.len() > 64 {
+            self.nav_back.remove(0);
+        }
+        self.nav_forward.clear();
+    }
+
+    fn nav_apply(&mut self, entry: NavEntry) {
+        self.nav_tracking = false;
+        let opened = self.doc.as_ref().map_or(0, |d| d.opened);
+        if let Some(name) = entry.menu.filter(|n| self.menu_named(n).is_some()) {
+            self.menu = Some(MenuChoice { name, target: self.target, opened });
+        }
+        self.sub_view = entry.sub_view;
+        self.select(Some(entry.view), entry.group, entry.item.as_deref().zip(entry.item_key.as_deref()));
+        self.focus = Focus::Items;
+        self.nav_tracking = true;
+    }
+
+    /// Navigate Back in Edit history (`nav_back`), returning true when location changed.
+    pub(crate) fn nav_go_back(&mut self) -> bool {
+        while let Some(prev) = self.nav_back.pop() {
+            let cur = self.nav_current();
+            if prev != cur {
+                self.nav_forward.push(cur);
+                self.nav_apply(prev);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Navigate Forward in Edit history (`nav_forward`), returning true when location changed.
+    pub(crate) fn nav_go_forward(&mut self) -> bool {
+        while let Some(next) = self.nav_forward.pop() {
+            let cur = self.nav_current();
+            if next != cur {
+                self.nav_back.push(cur);
+                self.nav_apply(next);
+                return true;
+            }
+        }
+        false
+    }
+
     /// Choose a row in the window, the one way every site chooses or clears one (a jump, a click on a row or a group,
     /// the arrow keys, My Menu's page, a menu picked, another set edited): the page `view` (None: the page shown
     /// stays), the group `group`, and the row `row` by its name and key together (None: no row chosen), no option's
     /// box marked. The name and the key then always name one row, which is what `follow_selection` acts on.
     pub(crate) fn select(&mut self, view: Option<View>, group: Option<String>, row: Option<(&str, &str)>) {
+        let next_key = row.map(|(_, k)| k.to_string());
+        if next_key != self.item_key {
+            self.detail_scrolled.set(false);
+            self.detail_cursor.set(None);
+            self.detail_pane_sub.set(false);
+        }
         if let Some(v) = view {
             self.view = v;
         }
@@ -1274,6 +1348,7 @@ impl App {
     /// `shown_group`) and its row chosen, as that menu lays it out (`listed_record`: of a setting the camera keeps a copy
     /// of per shooting mode, the row that shows it). Changes no record.
     pub(crate) fn go_to(&mut self, s: &Setting) {
+        self.nav_record_before_change();
         self.switch_menu_for(s);
         let shown = match self.menu_shown() { Some(m) => self.listed_record(s, self.target, &m), None => s.clone() };
         let entry = self.entry_here(&shown);
@@ -1409,6 +1484,7 @@ impl App {
         if self.menu_named(name).is_none() {
             return;
         }
+        self.nav_record_before_change();
         let chosen = self.item_key.as_ref().and_then(|k| self.index_of_key(k)).map(|i| self.schema.settings[i].clone());
         self.menu = Some(MenuChoice { name: name.to_string(), target: self.target, opened: self.doc.as_ref().map_or(0, |d| d.opened) });
         match chosen.and_then(|s| self.row_in_menu(&s, self.target, name)) {
@@ -1768,6 +1844,18 @@ impl App {
             Some(m) => self.menu_sets(Some(m)),
             None => self.shown_sections(),
         }
+    }
+
+    /// All sections a Compare column can inspect (`Live` 0, dial memories `M1–M3`, and extra memories `S4–S12`),
+    /// independently of which single shooting-mode menu is active in Edit.
+    pub(crate) fn all_compare_sections(&self) -> Vec<usize> {
+        let n = [Src::Base, Src::A, Src::B]
+            .into_iter()
+            .filter(|&s| self.set_for(s).is_some())
+            .map(|s| self.n_sections_for(s))
+            .max()
+            .unwrap_or_else(|| self.n_sections());
+        (0..n.max(1)).collect()
     }
 
     /// The sets the column picker draws a toggle for in menu `menu`, the window's and the page's alike: those it offers

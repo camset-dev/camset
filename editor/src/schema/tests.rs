@@ -1247,7 +1247,7 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
         assert_eq!(iso.label_for(25), Some("ISO 12800"), "{k}");
         assert_eq!(iso.label_for(29), Some("ISO 32000"), "{k}");
     }
-    assert_eq!(by("global:0x04e5").proved.as_ref().unwrap().values, vec![0, 1, 2, 3, 4]);
+    assert_eq!(by("global:0x04e5").proved.as_ref().unwrap().values, vec![0, 1, 2, 3, 4, 5]);
     assert_eq!(by("global:0x0c05").proved.as_ref().unwrap().values, (4..=34).collect::<Vec<_>>());
     assert_eq!(by("global:0x0c09").proved.as_ref().unwrap().values, (4..=34).collect::<Vec<_>>());
     assert_eq!(by("global:0x0c15").values, vec![(0, "Standard".into()), (1, "Large".into())]);

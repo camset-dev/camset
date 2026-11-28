@@ -25,7 +25,7 @@
   ]},
   {"entry": "Focus", "groups": [
    {"family":false,"group":"AF/MF","lines":[["row",["global:0x037b","global:0x0df6","global:0x0df8","global:0x13d5"],0],["row",["global:0x037d"],0],["row",["global:0x037f"],0],["row",["global:0x0383"],0,"AF Lvl for Crossing"],["row",["global:0x16b2"],0,"AF Trk for Spd Chng"],["row",["global:0x0385"],0],["row",["global:0x0387"],0,"Aperture Drive in AF"],["heading","Preset Focus/Zoom",0],["row",["global:0x0389"],0,"AF w/ Shutter"],["row",["global:0x1036"],0],["row",["global:0x038a"],0]]},
-   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["row",["global:0x0394"],0],["row",["global:0x0396"],0],["row",["global:0x0398"],0],["no_record","Del. Regist. AF Area",0],["row",["global:0x0399"],0],["row",["global:0x039b"],0],["row",["global:0x039d"],0],["row",["global:0x039f"],0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0],["more"]]},
+   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["row",["global:0x0394"],0],["row",["global:0x0396"],0],["row",["global:0x0398"],0],["no_record","Del. Regist. AF Area",0],["row",["global:0x0399"],0],["row",["global:0x039b"],0],["row",["global:0x039d"],0],["row",["global:0x039f"],0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
    {"family":false,"group":"Subject Recognition","lines":[["row",["global:0x03a5"],0],["row",["global:0x03a7"],0],["heading","Recog Trgt Select Set",0],["row",["global:0x03a9"],0],["row",["global:0x117a"],0],["no_record","Face Memory",0],["row",["global:0x1038"],0]]},
    {"family":false,"group":"Focus Assistant","lines":[["row",["global:0x03b1"],0],["no_record","Focus Magnifier",0],["row",["global:0x03b3","global:0x0b61"],0],["row",["global:0x03b5"],0,"Initial Focus Mag."],["row",["global:0x03b7"],0,"AF in Focus Mag."]]},
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
@@ -61,8 +61,7 @@
    {"family":false,"group":"Setup Option","lines":[["row",["global:0x049e","global:0x18e4"],0],["heading","Anti-dust Function",0],["row",["global:0x04a3"],0],["no_record","Pixel Mapping",0],["no_record","Version",0],["no_record","Display Serial Number",0],["no_record","Privacy Notice",0]]}
   ]},
   {"entry": "Not in the menus", "groups": [
-   {"family":false,"group":"Setup > Setting","lines":[["row",["global:0x04e2"],0]]},
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
+   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]},
  {"menu": "Movie", "mode": "Stills", "entries": [
@@ -90,7 +89,7 @@
   ]},
   {"entry": "Focus", "groups": [
    {"family":false,"group":"AF/MF","lines":[["row",["global:0x037b","global:0x0df6","global:0x0df8","global:0x13d5"],0],["no_record","Priority Set in AF-S",0],["no_record","Priority Set in AF-C",0],["no_record","AF Lvl for Crossing",0],["no_record","AF Trk for Spd Chng",0],["no_record","AF Illuminator",0],["no_record","Aperture Drive in AF",0],["heading","Preset Focus/Zoom",0],["no_record","AF w/ Shutter",0],["no_record","Full Time DMF",0],["no_record","Pre-AF",0],["row",["global:0x038c"],0],["row",["global:0x038e"],0,"AF Subj. Shift Sensitivity"],["row",["global:0x0390"],0]]},
-   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0],["more"]]},
+   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
    {"family":false,"group":"Subject Recognition","lines":[["row",["global:0x03a5"],0],["row",["global:0x03a7"],0],["heading","Recog Trgt Select Set",0],["row",["global:0x03a9"],0],["row",["global:0x117c"],0,"Sbj Recog Frm Disp."],["no_record","Face Memory",0],["row",["global:0x1038"],0]]},
    {"family":false,"group":"Focus Assistant","lines":[["no_record","Auto Magnifier in MF",0],["no_record","Focus Magnifier",0],["row",["global:0x03af"],0],["row",["global:0x03b3","global:0x0b61"],0],["row",["global:0x03b9"],0,"Initial Focus Mag."],["no_record","AF in Focus Mag.",0]]},
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
@@ -125,8 +124,7 @@
    {"family":false,"group":"Setup Option","lines":[["row",["global:0x049e","global:0x18e4"],0],["heading","Anti-dust Function",0],["row",["global:0x04a3"],0],["no_record","Pixel Mapping",0],["no_record","Version",0],["no_record","Display Serial Number",0],["no_record","Privacy Notice",0]]}
   ]},
   {"entry": "Not in the menus", "groups": [
-   {"family":false,"group":"Setup > Setting","lines":[["row",["global:0x04e2"],0]]},
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
+   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]},
  {"menu": "S&Q", "mode": "Stills", "entries": [
@@ -154,7 +152,7 @@
   ]},
   {"entry": "Focus", "groups": [
    {"family":false,"group":"AF/MF","lines":[["row",["global:0x037b","global:0x0df6","global:0x0df8","global:0x13d5"],0],["no_record","Priority Set in AF-S",0],["no_record","Priority Set in AF-C",0],["no_record","AF Lvl for Crossing",0],["no_record","AF Trk for Spd Chng",0],["no_record","AF Illuminator",0],["no_record","Aperture Drive in AF",0],["heading","Preset Focus/Zoom",0],["no_record","AF w/ Shutter",0],["no_record","Full Time DMF",0],["no_record","Pre-AF",0],["row",["global:0x038c"],0],["row",["global:0x038e"],0,"AF Subj. Shift Sensitivity"],["row",["global:0x0390"],0]]},
-   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0],["more"]]},
+   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
    {"family":false,"group":"Subject Recognition","lines":[["row",["global:0x03a5"],0],["row",["global:0x03a7"],0],["heading","Recog Trgt Select Set",0],["row",["global:0x03a9"],0],["row",["global:0x117c"],0,"Sbj Recog Frm Disp."],["no_record","Face Memory",0],["row",["global:0x1038"],0]]},
    {"family":false,"group":"Focus Assistant","lines":[["no_record","Auto Magnifier in MF",0],["no_record","Focus Magnifier",0],["row",["global:0x03af"],0],["row",["global:0x03b3","global:0x0b61"],0],["row",["global:0x03b9"],0,"Initial Focus Mag."],["no_record","AF in Focus Mag.",0]]},
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
@@ -189,8 +187,7 @@
    {"family":false,"group":"Setup Option","lines":[["row",["global:0x049e","global:0x18e4"],0],["heading","Anti-dust Function",0],["row",["global:0x04a3"],0],["no_record","Pixel Mapping",0],["no_record","Version",0],["no_record","Display Serial Number",0],["no_record","Privacy Notice",0]]}
   ]},
   {"entry": "Not in the menus", "groups": [
-   {"family":false,"group":"Setup > Setting","lines":[["row",["global:0x04e2"],0]]},
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x13d2"],0],["row",["global:0x13d3"],0],["row",["global:0x1126"],0],["row",["global:0x023c"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
+   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]}
 ]}

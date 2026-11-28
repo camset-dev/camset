@@ -18,6 +18,8 @@ impl App {
             | "prefs" | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
             | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "send_cancel"
+            | "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_revert" | "ftp_revert_all"
+            | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write"
         );
         if edit_only && self.doc.is_none() {
             return WebReply::error(409, "No file A is open in the editor. Read the camera or open a file first.");
@@ -39,7 +41,12 @@ impl App {
             return WebReply::error(409, if target_src == Src::B { "No file B is open." } else { "No file A is open." });
         }
         let needs_target = matches!(action, "tab" | "main" | "set" | "revert" | "restore" | "activate" | "unmapped" | "records" | "raw_set" | "csv");
-        if needs_target && !self.shown_sections_for(target_src).contains(&target) {
+        let target_ok = if matches!(action, "set" | "revert" | "restore") {
+            target < self.n_sections_for(target_src)
+        } else {
+            self.shown_sections_for(target_src).contains(&target)
+        };
+        if needs_target && !target_ok {
             return WebReply::error(400, "This file has no such set.");
         }
         let from = "from the web page".to_string();
@@ -72,6 +79,10 @@ impl App {
             | "switch_usb" | "camera_search" | "camera_net_check" | "camera_cards" | "camera_report"
             | "camera_link" | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" => {
                 self.web_answer_camera_link(action, discard, &body, &from)
+            }
+            "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_revert" | "ftp_revert_all"
+            | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write" => {
+                self.web_answer_ftp(action, &body, &from)
             }
             _ => self.web_answer_files_prefs(action, r, target, discard, &body, &from),
         }
@@ -179,14 +190,20 @@ impl App {
             }
             "activate" => {
                 let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
-                let Some((sec, record, unlock, name, label)) = self.activate_rule(&linked[0], target, menu) else {
+                let picked = body["clause"].as_u64().and_then(|i| usize::try_from(i).ok()).and_then(|ci| {
+                    if self.inactive_when_holds(&linked[0], target).is_some() {
+                        return None;
+                    }
+                    self.grey_lines(&linked[0], target, menu).into_iter().filter(|l| l.is_rule).nth(ci).and_then(|l| l.activate)
+                });
+                let Some((sec, slot, unlock, name, label)) = picked.or_else(|| self.activate_rule(&linked[0], target, menu)) else {
                     self.status = "Nothing to activate here: the camera does not grey this setting out now, or not in this menu's modes.".to_string();
                     return WebReply::error(409, &self.status);
                 };
                 if !self.editable() {
                     return WebReply::error(409, &self.view_only_why(true));
                 }
-                if let Some(why) = self.apply(vec![Action::Set(sec, (record, None), unlock)]) {
+                if let Some(why) = self.apply(vec![Action::Set(sec, slot, unlock)]) {
                     return WebReply::error(409, &why);
                 }
                 self.status = format!("{name} set to {label} {from}");
@@ -292,6 +309,7 @@ impl App {
                 body["only_diff"].as_bool(),
                 body["bank"].as_str(),
                 body["slot"].as_u64().map(|v| v as usize),
+                body["selected"].as_u64().map(|v| v as usize),
                 body["tab"].as_str(),
                 body["keep"].as_str(),
             )),
@@ -349,12 +367,13 @@ impl App {
                     return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
                 }
                 let target = body["target"].as_u64().unwrap_or(0) as usize;
-                if !self.shown_sections_for(src).contains(&target) {
+                if target >= self.n_sections_for(src) {
                     return WebReply::error(400, "This file has no such set.");
                 }
+                let cell_menu = body["mode"].as_str().filter(|m| self.menu_named(m).is_some()).or(menu);
                 self.with_active_src(src, |app| {
                     let Some(linked) = app.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
-                    WebReply::json(json!({ "row": app.web_row_in(target, menu, &linked) }))
+                    WebReply::json(json!({ "row": app.web_row_in(target, cell_menu, &linked) }))
                 })
             }
             "copy" | "copy_rows" => self.web_answer_copy(action == "copy", menu, body, from),
@@ -470,9 +489,10 @@ impl App {
             body["keys"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
         };
         let copy_cols: Vec<Col> = std::iter::once(src).chain(dsts.iter().copied()).collect();
-        let all_in_menu = (*self.compare_rows_in(menu, &BarKey::All, "", &copy_cols)).clone();
-        let shown = match menu {
-            Some(_) => (*self.compare_rows_in(menu, &Self::web_entry(body), "", &copy_cols)).clone(),
+        let copy_menu = (!Self::any_mode_col(&copy_cols)).then_some(menu).flatten();
+        let all_in_menu = (*self.compare_rows_in(copy_menu, &BarKey::All, "", &copy_cols)).clone();
+        let shown = match copy_menu {
+            Some(_) => (*self.compare_rows_in(copy_menu, &Self::web_entry(body), "", &copy_cols)).clone(),
             None => Vec::new(),
         };
         let rows = (*self.compare_rows_in(None, &BarKey::All, "", &copy_cols)).clone();
@@ -483,7 +503,13 @@ impl App {
             chosen.extend(all_in_menu.iter());
         } else {
             for key in &keys {
-                match shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.key == *key)) {
+                let row = shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.key == *key))
+                    .or_else(|| {
+                        Self::any_mode_col(&copy_cols).then(|| {
+                            shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.copies.iter().any(|ck| ck == *key)))
+                        }).flatten()
+                    });
+                match row {
                     Some(row) => chosen.push(row),
                     None => return WebReply::error(404, "No such setting here."),
                 }
@@ -652,8 +678,13 @@ impl App {
             "camera_forget" => match index("index").filter(|&i| i < self.prefs.cameras.len()) {
                 Some(i) => {
                     let k = self.prefs.cameras.remove(i);
-                    if !norm_mac(&k.mac).is_empty() && norm_mac(&self.prefs.camera_mac) == norm_mac(&k.mac) {
+                    if k.has_mac(&self.prefs.camera_mac) {
                         self.prefs.camera_mac.clear();
+                        self.before_write = None;
+                    }
+                    if !k.ip.trim().is_empty() && self.prefs.camera_ip.trim() == k.ip.trim() {
+                        self.prefs.camera_ip.clear();
+                        self.net_health = None;
                         self.before_write = None;
                     }
                     self.prefs.save();
@@ -880,6 +911,9 @@ impl App {
                 WebReply { status: 200, content_type: "application/octet-stream", body: bytes, download: Some(name), keep: false }
             }
             "open" => {
+                if let Some(reply) = self.web_try_ftp_open(r) {
+                    return reply;
+                }
                 if let Some(no) = self.web_unsaved(discard) { return no; }
                 let path = match self.web_upload_path(r, "") { Ok(p) => p, Err(e) => return e };
                 match self.open_now(path) {

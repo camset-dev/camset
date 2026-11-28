@@ -45,6 +45,11 @@ function setPageDensity(d) {
  *  or its definition does not have (another camera's file opened meanwhile) given up for Main, so it is not asked
  *  for, and refused, at every poll. */
 function keepViewValid(s) {
+  if (view.page === "ftp" && !s.ftp) view.page = "main";
+  if (!s.file && s.ftp) {
+    view.page = "ftp";
+    view.mode = "edit";
+  }
   if (!s.targets.some(([i]) => i === view.target)) view.target = 0;
   if (view.page === "tab" && view.tab && !s.tabs.includes(view.tab)) Object.assign(view, menuPlace(view.tab));
   if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories) || (view.page === "exposure" && !s.exposure)) view.page = "main";
@@ -59,9 +64,10 @@ function render() {
   const s = state;
   const f = s.file;
   const cmpB = s.compare && s.compare.b;
-  const hasAny = !!(f || cmpB);
+  const hasAny = !!(f || cmpB || s.ftp);
   const busy = !!s.job;
   if (!f && cmpB && view.mode !== "compare") view.mode = "compare";
+  else if (!f && !cmpB && s.ftp && view.mode !== "edit") view.mode = "edit";
   cmpRender(s, f);
   $("app").classList.toggle("nofile", !hasAny);
   keepViewValid(s);
@@ -268,15 +274,20 @@ function expOpt(p, name) {
 /** The Menu column: the camera's menus to pick one of, then in Edit Main, the tabs with their colours and counts and the
  *  other pages; in Compare the same entries as the window's Compare bar (`entries`: All settings, Main, My Menu, the
  *  tabs), each saying how many of its rows differ, a click showing its rows. */
+function cmpHasMode() {
+  return (cmp.cols || []).some((c) => c.length > 2 && !!c[2]);
+}
+
 function drawSide() {
   const s = state;
   const compare = view.mode === "compare";
   const recPages = expOpt(s.prefs, "expert_record_pages");
   const tech = expOpt(s.prefs, "expert_tech_details");
   const key = JSON.stringify([s.tab_info, s.my_menu, s.edits, s.memories, s.exposure, s.known, s.definition, s.help_src, s.help_refused,
+    s.ftp, !!s.file,
     recPages, tech,
     view.page, view.tab, view.q, view.only, hits, s.menus, s.menu, s.menus_label, s.menus_hover, view.menu, compare,
-    compare ? [cmp.entry, cmp.session, cmpOnly(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
+    compare ? [cmp.entry, cmpHasMode(), cmpOnly(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
   if ($("side").dataset.key === key) return;
   $("side").dataset.key = key;
   const go = (page, tab) => () => {
@@ -316,8 +327,20 @@ function drawSide() {
   const entries = () => ((cmp.last && cmp.last.entries) || []).map((e) => item({ label: `${e.name}  (${e.count})`,
     color: e.color || (e.key === "main" ? "var(--main-mark)" : null), on: cmp.entry === e.key, onclick: pickEntry(e.key),
     edited: e.differ, title: e.title || undefined, badgeTitle: "rows that differ between the columns", ctl: "entry:" + e.key }));
-  const hideMenuSel = compare && cmp.session === "live_modes" && (s.menus || []).length >= 2;
-  side.replaceChildren(...(compare ? [hideMenuSel ? null : menuSelector(), el("h1", { class: "menu-title" }, "Menu"), ...entries(), el("hr"), foot] : [
+  const hideMenuSel = compare && cmpHasMode() && (s.menus || []).length >= 2;
+  const ftpEntry = s.ftp ? item({
+    label: plain("📡 FTP Settings"),
+    on: showing("ftp"),
+    onclick: go("ftp"),
+    edited: s.ftp.edits || 0,
+    badgeTitle: "edited FTP settings fields",
+    title: "Edit encrypted FTP transfer settings (FTPSET.DAT)",
+    ctl: "page:ftp",
+  }) : null;
+  const editList = !s.file ? [
+    el("h1", { class: "menu-title" }, "Menu"),
+    ftpEntry,
+  ] : [
     menuSelector(),
     el("h1", { class: "menu-title" }, "Menu"),
     item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }),
@@ -337,9 +360,12 @@ function drawSide() {
     recPages ? item({ label: "Unmapped records", on: view.page === "unmapped", onclick: go("unmapped"), ctl: "page:unmapped" }) : null,
     recPages ? item({ label: "Record map", on: view.page === "records", onclick: go("records"), ctl: "page:records",
       title: "Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours" }) : null,
+    ftpEntry ? el("hr") : null,
+    ftpEntry,
     el("hr"),
     foot,
-  ]).filter(Boolean));
+  ];
+  side.replaceChildren(...(compare ? [hideMenuSel ? null : menuSelector(), el("h1", { class: "menu-title" }, "Menu"), ...entries(), el("hr"), foot] : editList).filter(Boolean));
   focusAgain(side, mark);
   // the Menu as a strip (a phone): where it was, or the page now shown brought into view (an entry's, not the camera
   // menu's pressed button, which heads the strip)
@@ -423,8 +449,9 @@ function contentKey() {
 /** More that a page's content depends on beyond `view`: Compare is fetched again when its columns or filters change
  *  (its folds and cursor are drawn from the last answer). */
 function extraKey() {
-  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpOnly(), cmpRaw(), cmp.three, cmp.session, cmp.liveModes, cmp.liveSrc, cmp.liveSlot, cmp.liveIncludeOnly]);
-  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.slot, memView.tab, memView.all, memView.only, memView.q]);
+  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpOnly(), cmpRaw(), cmp.three, cmp.pickMode]);
+  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.slot, memView.selected, memView.tab, memView.all, memView.only, memView.q]);
+  if (pageName() === "ftp") return JSON.stringify([ftpView.slot, ftpView.revealAll, [...ftpView.revealed].sort()]);
   return "";
 }
 
@@ -443,7 +470,7 @@ function typing() {
 }
 
 function maybeDraw() {
-  const hasAny = !!(state.file || (view.mode === "compare" && state.compare && state.compare.b));
+  const hasAny = !!(state.file || state.ftp || (view.mode === "compare" && state.compare && state.compare.b));
   if (!hasAny) {
     if (drawn !== "welcome") $("content").replaceChildren(welcome());
     drawn = "welcome";
@@ -481,32 +508,18 @@ const pages = {
   search: { load: () => api("tab", { target: view.target, tab: searchTabCtx(), q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
   memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }),
-    ...(memView.bank === null ? {} : { bank: memView.bank }), ...(memView.slot === null ? {} : { slot: memView.slot }), ...(memView.tab === null ? {} : { tab: memView.tab }),
+    ...(memView.bank === null ? {} : { bank: memView.bank }), ...(memView.slot === null ? {} : { slot: memView.slot }),
+    ...(memView.selected === null ? {} : { selected: memView.selected }), ...(memView.tab === null ? {} : { tab: memView.tab }),
     ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: (j) => drawMemories(j) },
   exposure: { load: () => api("exposure"), draw: (j) => drawExposure(j) },
   mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: (j) => drawMyMenu(j) },
+  ftp: { load: () => api("ftp_state", { server: ftpView.slot }), draw: (j) => drawFtp(j) },
   unmapped: { load: () => api("unmapped", { target: view.target, q: view.q, only: view.only }), draw: (j) => drawUnmapped(j) },
   records: { load: () => api("records", { target: view.target, q: view.q, only_unmapped: xp.rm.unmapped, only_edited: xp.rm.edited, open: [...xp.rm.open] }),
     draw: (j) => drawRecords(j) },
   compare: {
-    load: () => {
-      if (cmp.session === "live_modes" && state && (state.menus || []).length >= 2) {
-        const modes = cmp.liveModes && cmp.liveModes.length ? cmp.liveModes : (state.menus || []).map((m) => m.name);
-        return api("compare_live_modes", {
-          src: cmp.liveSrc,
-          slot: cmp.liveSlot,
-          modes,
-          q: cmp.q,
-          entry: cmp.entry,
-          only_diff: cmpOnly(),
-          include_mode_only: cmp.liveIncludeOnly,
-          raw: cmpRaw(),
-          keep: cmp.kept,
-        });
-      }
-      return api("compare", cmpBody());
-    },
+    load: () => api("compare", cmpBody()),
     draw: (j) => drawCompareAnswer(j),
   },
   compare_records: { load: () => api("compare_records", cmpBody()), draw: (j) => { cmp.last = j; return drawCompareRecords(); } },
@@ -514,7 +527,7 @@ const pages = {
 
 /** The page shown: a search's results over any page but the Expert ones, which a search filters, as in the window. */
 function pageName() {
-  if (view.q && view.page !== "unmapped" && view.page !== "records") return "search";
+  if (view.q && view.page !== "unmapped" && view.page !== "records" && view.page !== "ftp") return "search";
   return pages[view.page] ? view.page : "tab";
 }
 
@@ -607,6 +620,9 @@ function patchGroups(a, b) {
   const boxes = $("content").querySelectorAll("details.grp[data-group]");
   if (boxes.length !== db.length) return false;
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  for (let i = 0; i < db.length; i++) {
+    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .hold-matrix-wrap")) return false;
+  }
   db.forEach((g, i) => {
     const d = boxes[i], was = da[i];
     d._group = g;
@@ -616,7 +632,8 @@ function patchGroups(a, b) {
     for (const r of g.rows) {
       if (same(before.get(r.key), r)) continue;
       for (const node of d.querySelectorAll(`[data-key="${CSS.escape(r.key)}"]`)) {
-        if (node.tagName === "TD") swapNode(node, familyCell(r));
+        if (typeof node._patchRow === "function") node._patchRow(r);
+        else if (node.tagName === "TD") swapNode(node, familyCell(r));
         else redrawRow(node, r);
       }
     }
@@ -689,7 +706,8 @@ function patchRows(rows, asKey) {
     for (const k of keys) {
       for (const node of document.querySelectorAll(`#content [data-key="${CSS.escape(k)}"]`)) {
         const was = node._row || {}, row = { ...r, key: k };
-        if (node.classList.contains("tile")) swapNode(node, drawTile({ ...node._tile, edit: row, text: row.label, changed: row.changed }));
+        if (typeof node._patchRow === "function") node._patchRow(row);
+        else if (node.classList.contains("tile")) swapNode(node, drawTile({ ...node._tile, edit: row, text: row.label, changed: row.changed }));
         else if (node.tagName === "TD") swapNode(node, familyCell({ ...row, cell_title: was.cell_title }));
         // a Main row is named by its tile
         else redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
@@ -733,6 +751,8 @@ function welcome() {
     el("div", { class: "cards" },
       card("⬇ Read from camera", s.read_sub || "Over USB or the network.",
         () => { if (s.camera && !s.camera.link) openWindow("connect"); else $("b-read").click(); }),
+      card("📡 Read FTP from camera", "Download encrypted FTP transfer settings from the connected camera.",
+        () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); }),
       card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
       s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
         () => replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample")) : null),

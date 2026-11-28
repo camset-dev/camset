@@ -1010,7 +1010,8 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        assert_eq!(mem.len(), 109, "the a1 II's settings only the memories keep, outside Expert mode");
+        // 109 minus 1 unknown (flag) setting in area "set" marked expert: true in fromdata.py.
+        assert_eq!(mem.len(), 108, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));
         let all_of = |app: &App, m: &str, keys: &std::collections::HashSet<String>| mem.iter()
@@ -1168,30 +1169,33 @@ pub(crate) mod memory_settings_tests {
         done(&dir, &user);
     }
 
-    /// The one of them whose meaning is not known (0x00cb, a flag a Stills registration in S or M writes): Compare lists it
-    /// where Edit does for that memory (Focus > AF/MF), and as Edit outside Expert mode it is view only there (no proof
-    /// stands for it: `locked_why`): no picker, no copy target, no arrow, even where the two memories hold other values;
-    /// in Expert mode it takes them, as Edit's row does.
+    /// The one of them whose meaning is not known (0x00cb, a flag a Stills registration in S or M writes) is hidden
+    /// outside Expert mode; in Expert mode Compare lists it where Edit does for that memory (Focus > AF/MF), and with
+    /// Expert edits locked (`expert_unlock_edits = false`) it is view only there (no proof stands for it: `locked_why`):
+    /// no picker, no copy target, no arrow, even where the two memories hold other values; unlocked it takes them.
     #[test]
     fn the_unknown_flag_is_view_only_in_compare_as_in_edit() {
         let (mut app, dir, user) = sample_app("cmp_mem_flag", None);
         let u = app.schema.settings.iter().find(|s| s.key == "set:0x00cb").cloned().unwrap();
-        let edit_group = app.tab_groups_in(1, Some("Still"), "Focus", "", false).into_iter().find(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)).map(|(g, ..)| g);
+        assert!(u.expert, "unknown flag 0x00cb is Expert-only");
         let cols = vec![Col::a(0), Col::a(1), Col::a(2)];
+        assert!(!app.tab_groups_in(1, Some("Still"), "Focus", "", false).into_iter().any(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)), "hidden from Edit outside Expert mode");
+        assert!(!app.compare_rows_in(Some("Still"), &BarKey::Tab("Focus".into()), "", &cols).iter().any(|r| r.2.iter().any(|s| s.key == u.key)), "hidden from Compare outside Expert mode");
+        app.prefs.expert = true;
+        let edit_group = app.tab_groups_in(1, Some("Still"), "Focus", "", false).into_iter().find(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)).map(|(g, ..)| g);
         let rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Focus".into()), "", &cols);
         let cmp_group = rows.iter().find(|r| r.2.iter().any(|s| s.key == u.key)).map(|r| r.1.clone());
         assert!(edit_group.is_some() && cmp_group == edit_group, "under Edit's group: {edit_group:?} / {cmp_group:?}");
         app.cols = cols;
-        app.prefs.expert = true;
         let v = app.col_value(Col::a(1), &u).unwrap();
         assert!(app.apply(vec![Action::Set(2, u.slot(), v ^ 1)]).is_none());
-        app.prefs.expert = false;
-        assert!(app.locked(&u, 1) && app.locked(&u, 2), "Edit: view only outside Expert mode");
+        app.prefs.expert_unlock_edits = false;
+        assert!(app.locked(&u, 1) && app.locked(&u, 2), "Edit: view only when Expert edits are locked");
         assert!(!app.cell_editable(Col::a(1), std::slice::from_ref(&u)) && app.copy_targets(Col::a(2), &u).is_empty(), "no picker, no copy target");
         assert_eq!(app.arrows_between(Col::a(1), Col::a(2), &u), (false, false), "no arrow though the memories differ");
         assert!(app.row_info(&app.cols.clone(), None, &u).differs, "its difference is counted, as any row's");
-        app.prefs.expert = true;
-        assert!(app.cell_editable(Col::a(1), std::slice::from_ref(&u)) && app.copy_targets(Col::a(2), &u) == vec![Col::a(1)], "Expert mode: as Edit's row");
+        app.prefs.expert_unlock_edits = true;
+        assert!(app.cell_editable(Col::a(1), std::slice::from_ref(&u)) && app.copy_targets(Col::a(2), &u) == vec![Col::a(1)], "Expert mode unlocked: as Edit's row");
         done(&dir, &user);
     }
 
@@ -1363,7 +1367,6 @@ pub(crate) mod memory_settings_tests {
     fn live_modes_union_resolves_per_mode_copies_and_diffs() {
         let (mut app, dir, user) = sample_app("live_modes_union", Some(crate::test_support::stub_menus));
         assert!(app.has_live_modes());
-        assert!(app.live_modes_tab_label().starts_with("Shooting Modes ("));
         let opts = app.mode_set_options(Src::A);
         assert_eq!(opts[0], (None, "Live".to_string()));
         assert!(opts.iter().any(|(o, _)| *o == Some(0)));
@@ -1545,6 +1548,65 @@ pub(crate) mod memory_settings_tests {
         assert!(app.apply(copy_acts).is_none());
         assert_eq!(app.col_text(Col::b(0), &text_s), Some(t1));
         assert!(!app.row_differs(&[Col::a(0), Col::b(0)], &text_s));
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn unified_compare_supports_mode_cols_extra_memories_reorder_and_group_copy() {
+        let (mut app, dir, user) = sample_app("cmp_unified", Some(crate::test_support::stub_menus));
+        let all_secs = app.all_compare_sections();
+        let dial = app.dial_sets();
+        assert!(all_secs.contains(&0) && all_secs.contains(&4) && all_secs.len() > dial.len() + 1, "extra memories included: {all_secs:?}");
+
+        app.cols = vec![Col::with_mode(Src::A, 0, Some(0)), Col::with_mode(Src::A, 0, Some(1)), Col::a(4)];
+        assert!(app.reorder_col(1, -1));
+        assert_eq!(app.cols, vec![Col::with_mode(Src::A, 0, Some(1)), Col::with_mode(Src::A, 0, Some(0)), Col::a(4)]);
+        assert!(!app.reorder_col(0, -1));
+
+        let urows = app.compare_rows_in(None, &BarKey::All, "", &app.cols);
+        assert!(!urows.is_empty());
+        assert!(urows.iter().all(|r| app.main_of(&r.2[0]).is_none()));
+
+        let mode_pair = [Col::with_mode(Src::A, 0, Some(0)), Col::with_mode(Src::A, 0, Some(1))];
+        if let Some(shared) = urows.iter().find(|r| {
+            let s = &r.2[0];
+            s.copies.is_empty()
+                && app.col_present(&mode_pair, mode_pair[0], s)
+                && app.col_present(&mode_pair, mode_pair[1], s)
+                && app.same_storage(&mode_pair, mode_pair[0], mode_pair[1], s)
+        }) {
+            assert_eq!(app.arrows_between_cols(&mode_pair, mode_pair[0], mode_pair[1], &shared.2[0]), (false, false));
+        }
+
+        app.cols = vec![Col::a(0), Col::a(4)];
+        let rows = (*app.compare_rows_in(None, &BarKey::All, "", &app.cols)).clone();
+        let (target_group, target_s, want_val, orig_val) = rows.iter().find_map(|(_, grp, linked)| {
+            let s = &linked[0];
+            if s.text.is_some() || !s.in_sets || !s.scalar || app.locked(s, 4) || app.compare_why(s).is_some() || app.fraction_of(s).is_some() || !app.shape_ok_in(s, 0) || !app.shape_ok_in(s, 4) {
+                return None;
+            }
+            let va = app.col_value(Col::a(0), s)?;
+            let vb = app.col_value(Col::a(4), s)?;
+            if va != vb {
+                Some((grp.clone(), s.clone(), va, vb))
+            } else {
+                let alt = s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != vb)?;
+                Some((grp.clone(), s.clone(), alt, vb))
+            }
+        }).expect("editable differing setting in section 4");
+        if app.col_value(Col::a(0), &target_s) != Some(want_val) {
+            app.apply(vec![Action::Set(0, target_s.slot(), want_val)]);
+            app.last_edit = None;
+        }
+        let grp_rows: Vec<&Row> = rows.iter().filter(|r| r.1 == target_group).collect();
+        let mut acts = Vec::new();
+        let copied = app.copy_group_rows(&grp_rows, Col::a(0), Col::a(4), &mut acts);
+        assert!(copied >= 1 && !acts.is_empty());
+        assert!(app.apply(acts).is_none());
+        assert_eq!(app.col_value(Col::a(4), &target_s), Some(want_val));
+        app.undo();
+        assert_eq!(app.col_value(Col::a(4), &target_s), Some(orig_val));
 
         done(&dir, &user);
     }

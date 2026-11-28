@@ -94,86 +94,147 @@ function memCellMenu(j, r, cell, section, colName, tab, group, td) {
   return items;
 }
 
-/** The Memories page: mode banks, Stills vs Movie comparison, slot summary strip, category filter chips,
- *  dedicated `⇄` transfer gutters, and click-to-edit per cell. */
+/** Execute whole-slot recall (`sec -> Live`) or register (`Live -> sec`), supporting both dial and non-dial banks. */
+async function slotWholeAction(sec, name, isRecall, dialList, filter) {
+  const isDial = Array.isArray(dialList) && dialList.some(([s]) => s === sec);
+  const label = isRecall ? `Recall ${name} → Live` : `Save Live → ${name}`;
+  const what = isRecall ? "recall" : "register";
+  if (isDial && wholeSets.onlyShown && filter) {
+    return copySet(what, sec, label, filter);
+  }
+  const j = await act(what, { memory: sec, ...(isDial ? {} : { slot_any: true }) });
+  if (!j) return;
+  const n = typeof j.n === "number" ? `${j.n} value(s) copied` : "copied";
+  toast(`${label}: ${n}, the whole set.${j.message ? " " + j.message : ""}`, true);
+}
+
+/** The Memories page: mode banks, selectable preset slot cards (`Live (Reference)` + per-slot actions),
+ *  focused 2-column `Live` vs. selected slot inspector with unambiguous `⇄` gutter, and `Compare ↗` handoff. */
 function drawMemories(j) {
   const kids = [el("div", { class: "head" }, el("h1", {}, j.title)), el("p", { class: "small weak" }, j.intro)];
   const filter = memView.q ? { q: memView.q } : null;
   const isCompare = j.mode === "compare";
+  const allCols = j.cols || [];
+  const selectedSec = !isCompare
+    ? ((j.selected && allCols.some(([s]) => s === j.selected))
+      ? j.selected
+      : (memView.selected && allCols.some(([s]) => s === memView.selected))
+        ? memView.selected
+        : (allCols[0] ? allCols[0][0] : null))
+    : null;
+  const activeBankObj = Array.isArray(j.banks) ? (j.banks.find((b) => b.active) || j.banks[0]) : null;
+  const bankSecs = (activeBankObj && Array.isArray(activeBankObj.sections) && activeBankObj.sections.length)
+    ? activeBankObj.sections
+    : allCols.map(([s]) => s);
 
-  // 1. Mode Bank Switcher + Compare Modes bar
+  // 1. Mode Bank Switcher + Compare handoff
   if (Array.isArray(j.banks) && j.banks.length) {
     const bankBar = el("div", { class: "mem-banks" }, el("strong", {}, "Bank:"));
     for (const b of j.banks) {
       bankBar.append(selButton(!!b.active, b.label, () => {
         memView.bank = b.id;
         memView.slot = null;
+        memView.selected = (b.sections && b.sections[0]) || null;
         memView.kept = null;
         redraw();
       }));
     }
-    if (j.compare_modes || j.banks.length >= 2) {
+    if (bankSecs.length) {
       bankBar.append(el("span", { class: "vsep" }));
-      const modeName = (b, idx) => (b && b.mode) || (b && b.id.startsWith("mode:") ? b.id.slice(5) : "") || (j.compare_modes && j.compare_modes.modes[idx]) || "";
-      const m0 = modeName(j.banks[0], 0);
-      const m1 = modeName(j.banks[1], 1);
-      const defLabel = m0 && m1 ? `⇄ Compare ${m0} vs ${m1}` : "⇄ Compare Modes";
-      bankBar.append(selButton(isCompare, isCompare ? "⇄ Comparing Modes" : defLabel, () => {
-        if (!isCompare && m0 && m1) {
-          memView.bank = `compare:${m0}:${m1}`;
-          memView.slot = null;
-          memView.kept = null;
-          redraw();
-        }
-      }, "Compare two shooting mode memory banks side-by-side"));
-      if (isCompare && j.compare_modes) {
-        const cm = j.compare_modes;
-        const lSel = el("select", { "aria-label": "Left mode bank", onchange: () => { memView.bank = `compare:${lSel.value}:${cm.right}`; redraw(); } },
-          ...cm.modes.map((m) => el("option", { value: m }, m)));
-        lSel.value = cm.left;
-        const rSel = el("select", { "aria-label": "Right mode bank", onchange: () => { memView.bank = `compare:${cm.left}:${rSel.value}`; redraw(); } },
-          ...cm.modes.map((m) => el("option", { value: m }, m)));
-        rSel.value = cm.right;
-        bankBar.append(el("span", { class: "combo narrow" }, lSel), el("span", { class: "weak" }, "vs"), el("span", { class: "combo narrow" }, rSel));
-        if (cm.slots && cm.slots.length > 1) {
-          bankBar.append(selButton(cm.slot === null || cm.slot === undefined, "All slots", () => { memView.slot = null; redraw(); }));
-          for (const [si, sLbl] of cm.slots) {
-            bankBar.append(selButton(cm.slot === si, sLbl, () => { memView.slot = si; redraw(); }));
-          }
-        }
-      }
+      bankBar.append(el("button", {
+        title: "Open Live and every slot in this bank side by side in Compare",
+        onclick: () => {
+          cmp.cols = [["a", 0], ...bankSecs.map((s) => ["a", s])];
+          cmp.cursor = null;
+          cmpSetMode("compare");
+        },
+      }, "Compare all slots in Compare ↗"));
     }
     kids.push(bankBar);
   }
 
-  // Whole sets bar (when Dial bank active, matching backward compatibility)
-  if (!isCompare && (!j.bank || j.bank === "dial")) {
-    const actions = el("div", { class: "mem-actions" }, el("strong", {}, "Entire memory (all settings):"));
-    j.buttons.forEach((b, i) => {
-      if (i) actions.append(el("span", { class: "vsep" }));
-      actions.append(...wholeSetButtons(b, filter, !j.editable));
-    });
-    if (filter) actions.append(onlyShownBox(j.groups.reduce((n, g) => n + g.rows.length, 0)));
-    if (j.others && j.others.length) {
-      const box = el("input", { type: "checkbox", checked: j.all, onchange: () => { memView.all = box.checked; redraw(); } });
-      actions.append(el("span", { class: "vsep" }), el("label", { class: "check",
-        title: `Also show ${j.others.map(([, n]) => n).join(", ")} as columns. Recall and register stay with the mode dial's memories.` }, box, " Other memory sets"));
+  // 2. Top Preset Slot Cards Strip (`Live (Reference)` + selectable bank slot cards; empty overview omitted)
+  const hasCardItems = Array.isArray(j.summary) && j.summary.some((card) => (card.items || []).length > 0);
+  if (hasCardItems) {
+    const cardEls = [];
+    if (!isCompare && j.live_summary && (j.live_summary.items || []).length > 0) {
+      const live = j.live_summary;
+      cardEls.push(el("div", { class: "mem-card live-ref" + (live.edited_count ? " edited" : "") },
+        el("div", { class: "mem-card-head" },
+          el("span", {}, live.name || "Live"),
+          el("span", { class: "mem-card-badges" },
+            el("span", { class: "mem-card-ref" }, "Reference"),
+            live.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${live.edited_count}`)) : null)),
+        ...live.items.map((it) => el("div", { class: "mem-card-row" },
+          el("span", { class: "mem-card-cap" }, it.caption),
+          el("span", { class: "mem-card-val" + (it.edited ? " edited" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text)))));
     }
-    kids.push(actions);
-  }
-
-  // 2. Top Slot Summary Strip (skipping cards with zero populated headline items)
-  if (Array.isArray(j.summary) && j.summary.some((card) => (card.items || []).length > 0)) {
-    const cards = el("div", { class: "mem-summary" }, ...j.summary.map((card) => el("div", { class: "mem-card" + (card.edited_count ? " edited" : "") },
-      el("div", { class: "mem-card-head" },
-        el("span", {}, card.name),
-        card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null),
-      ...card.items.map((it) => el("div", { class: "mem-card-row" },
+    for (const card of j.summary) {
+      const isSel = card.section === selectedSec;
+      const selectCard = () => {
+        if (isCompare || memView.selected === card.section) return;
+        memView.selected = card.section;
+        memView.kept = null;
+        redraw();
+      };
+      const diffTxt = card.diff_count > 0 ? `${card.diff_count} differ` : (card.diff_count === 0 ? "Same" : "");
+      const bodyRows = (card.items || []).map((it) => el("div", { class: "mem-card-row" },
         el("span", { class: "mem-card-cap" }, it.caption),
-        el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text))))));
+        el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text)));
+      const recallBtn = el("button", {
+        class: "small",
+        disabled: !j.editable,
+        title: `Recall all settings stored in ${card.name} into Live settings`,
+        onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, true, j.dial, filter); },
+      }, "Recall → Live");
+      const saveBtn = el("button", {
+        class: "small",
+        disabled: !j.editable,
+        title: `Store current Live settings into ${card.name}`,
+        onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, false, j.dial, filter); },
+      }, "Save Live Here");
+      const cardEl = el("div", {
+        class: "mem-card slot" + (isSel ? " selected" : "") + (card.edited_count ? " edited" : ""),
+        role: isCompare ? undefined : "button",
+        tabindex: isCompare ? undefined : "0",
+        "aria-pressed": isCompare ? undefined : String(isSel),
+        title: isCompare ? undefined : `Click to inspect ${card.name} beside Live`,
+        onclick: isCompare ? undefined : selectCard,
+        onkeydown: isCompare ? undefined : (e) => {
+          if (e.target && e.target.tagName === "BUTTON") return;
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectCard(); }
+        },
+      },
+        el("div", { class: "mem-card-head" },
+          el("span", {}, card.name),
+          el("span", { class: "mem-card-badges" },
+            isSel ? el("span", { class: "mem-card-sel" }, "● Selected") : null,
+            diffTxt ? el("span", { class: "mem-card-diff" }, diffTxt) : null,
+            card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null)),
+        ...bodyRows,
+        !isCompare ? el("div", { class: "mem-card-actions" }, recallBtn, saveBtn) : null);
+      cardEls.push(cardEl);
+    }
     kids.push(el("details", { open: true, class: "mem-overview" },
-      el("summary", { class: "small strong" }, "Slot overview — key settings stored in each memory"),
-      cards));
+      el("summary", { class: "small strong" }, "Slot overview — pick a memory slot to inspect against Live"),
+      el("div", { class: "mem-summary" }, ...cardEls)));
+  } else if (!isCompare && allCols.length > 0) {
+    const slotBar = el("div", { class: "mem-slot-bar" }, el("strong", {}, "Inspect slot:"));
+    for (const [sec, name] of allCols) {
+      slotBar.append(selButton(sec === selectedSec, name, () => {
+        memView.selected = sec;
+        memView.kept = null;
+        redraw();
+      }));
+    }
+    const selCol = allCols.find(([s]) => s === selectedSec) || allCols[0];
+    if (selCol) {
+      const [sSec, sName] = selCol;
+      slotBar.append(el("span", { class: "vsep" }),
+        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, true, j.dial, filter) }, "Recall → Live"),
+        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, false, j.dial, filter) }, "Save Live Here"));
+    }
+    kids.push(slotBar);
   }
 
   // 3. Diff toggle + Category filter chips
@@ -208,11 +269,9 @@ function drawMemories(j) {
     memView.seenQ = memView.q;
   }
 
-  const names = new Map(j.cols);
-  const shortLabel = (sec, name) => {
-    const m = /^.*?(\d+)$/.exec(name);
-    return m ? `L⇄${m[1]}` : `L⇄${sec}`;
-  };
+  const focusCol = !isCompare ? (allCols.find(([s]) => s === selectedSec) || allCols[0] || null) : null;
+  const visibleCols = !isCompare ? (focusCol ? [focusCol] : []) : allCols;
+  const names = new Map(visibleCols);
   const cellTitle = (c) => [c.text_full, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
   const makeCellTd = (r, c, sec, colName, differs, tab, group) => {
     const td = el("td", {
@@ -225,7 +284,7 @@ function drawMemories(j) {
     }
     td.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      const items = memCellMenu(j, r, c, sec, colName, tab, group, td);
+      const items = memCellMenu({ ...j, cols: visibleCols }, r, c, sec, colName, tab, group, td);
       if (items.length) cmpShowMenu(e.clientX, e.clientY, items, false, td);
     });
     return td;
@@ -262,11 +321,11 @@ function drawMemories(j) {
     }
     totalSpan = 1 + headCols.length;
   } else {
-    headCols = [el("th", {}, "Live"), ...j.cols.flatMap(([sec, n]) => [
-      j.editable ? el("th", { class: "cmp-gap", title: `Copy between Live settings and ${n}` }, shortLabel(sec, n)) : null,
+    headCols = [el("th", {}, "Live"), ...visibleCols.flatMap(([, n]) => [
+      j.editable ? el("th", { class: "cmp-gap", title: `Copy between Live settings and ${n}` }, "⇄") : null,
       el("th", {}, n),
     ]).filter(Boolean)];
-    defaults = [200, 120, ...j.cols.flatMap(() => (j.editable ? [48, 150] : [150]))];
+    defaults = [200, 120, ...visibleCols.flatMap(() => (j.editable ? [48, 160] : [160]))];
     totalSpan = 1 + headCols.length;
   }
 
@@ -289,7 +348,7 @@ function drawMemories(j) {
     body.append(head);
     for (const r of g.rows) {
       const nameSpan = el("span", { class: "cmp-link", title: "Click to open in Edit" }, r.name);
-      const firstSec = (j.cols[0] && j.cols[0][0]) || 0;
+      const firstSec = (visibleCols[0] && visibleCols[0][0]) || 0;
       pressable(nameSpan, () => memOpenInEdit(r, r.in_sets !== false ? firstSec : 0, g.tab, g.group));
       const tds = [el("td", {}, nameSpan)];
       if (isCompare && Array.isArray(r.pairs)) {
@@ -313,7 +372,9 @@ function drawMemories(j) {
         }
       } else {
         tds.push(makeCellTd(r, r.live, 0, "Live settings", false, g.tab, g.group));
-        for (const c of r.cells) {
+        const slotCell = focusCol ? ((r.cells || []).find((c) => c.section === focusCol[0]) || (r.cells && r.cells[0])) : null;
+        if (slotCell) {
+          const c = slotCell;
           const colName = names.get(c.section) || `Set ${c.section}`;
           if (j.editable) {
             tds.push(gapTd(
@@ -678,5 +739,170 @@ function drawRecords(j) {
     el("tbody", {}, ...j.rows.map(row)));
   wireTableGrips(rmTable, "records", [80, 100, 100, 200, 160, 160]);
   return [head, el("hr"), el("div", { class: "scrollx" }, rmTable)];
+}
+
+/** Render the encrypted Sony FTP transfer settings (`FTPSET.DAT`) page. */
+function drawFtp(j) {
+  if (!j || !j.open) {
+    return [el("p", { class: "weak" }, "No FTP settings file is open.")];
+  }
+  const slot = j.slot || 0;
+  const enc = new TextEncoder();
+  const fieldControl = (f) => {
+    const fk = `${f.record_id}:${f.slot}`;
+    if (f.kind === "text") {
+      const shown = !f.sensitive || ftpView.revealAll || ftpView.revealed.has(fk);
+      const inp = el("input", {
+        type: shown ? "text" : "password",
+        value: f.text || "",
+        autocomplete: "off",
+        spellcheck: "false",
+        "aria-label": f.label,
+      });
+      const count = el("span", { class: "small weak" }, `${enc.encode(inp.value).length}/${f.max_bytes} B`);
+      inp.addEventListener("input", () => {
+        count.textContent = `${enc.encode(inp.value).length}/${f.max_bytes} B`;
+      });
+      inp.addEventListener("change", () => {
+        if (inp.value !== (f.text || "")) {
+          act("ftp_set", { server: slot, record: f.record_id, slot: f.slot, text: inp.value });
+        }
+      });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          inp.blur();
+        }
+      });
+      const toggleBtn = f.sensitive
+        ? el("button", {
+            type: "button",
+            class: "small",
+            title: "Toggle showing this masked field",
+            onclick: () => {
+              if (ftpView.revealed.has(fk)) ftpView.revealed.delete(fk);
+              else ftpView.revealed.add(fk);
+              redraw();
+            },
+          }, ftpView.revealAll || ftpView.revealed.has(fk) ? "Hide" : "Show")
+        : null;
+      return el("div", { class: "ftp-field" }, inp, toggleBtn, count);
+    }
+    if (f.kind === "uint" || f.kind === "flag") {
+      const choices = Array.isArray(f.choices) ? f.choices : [];
+      const cur = Number.isFinite(f.uint) ? f.uint : 0;
+      if (choices.length > 0) {
+        const hasCur = choices.some(([v]) => v === cur);
+        const sel = el("select", { "aria-label": f.label },
+          ...(hasCur ? [] : [el("option", { value: String(cur) }, `${cur} (current)`)]),
+          ...choices.map(([v, lbl]) => el("option", { value: String(v) }, `${lbl} (${v})`)));
+        sel.value = String(cur);
+        sel.addEventListener("change", () => {
+          const v = Number(sel.value);
+          if (Number.isInteger(v) && v >= 0) {
+            act("ftp_set", { server: slot, record: f.record_id, slot: f.slot, uint: v });
+          }
+        });
+        return el("span", { class: "combo narrow" }, sel);
+      }
+      const bits = (f.bytes || 4) * 8;
+      const maxVal = bits === 8 ? 255 : bits === 16 ? 65535 : 4294967295;
+      const num = el("input", {
+        type: "number",
+        min: "0",
+        max: String(maxVal),
+        step: "1",
+        value: String(cur),
+        "aria-label": f.label,
+      });
+      num.addEventListener("change", () => {
+        const v = Number(num.value);
+        if (Number.isInteger(v) && v >= 0 && v <= maxVal) {
+          act("ftp_set", { server: slot, record: f.record_id, slot: f.slot, uint: v });
+        } else {
+          num.value = String(cur);
+        }
+      });
+      return num;
+    }
+    return el("span", { class: "mono small weak" }, f.raw_hex || "");
+  };
+
+  const fieldsTable = (fields) => {
+    const showIds = !!j.record_ids;
+    const cols = showIds ? ["Record", "Field", "Value", ""] : ["Field", "Value", ""];
+    const t = el("table", { class: "egrid" },
+      el("thead", {}, el("tr", {}, ...cols.map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...fields.map((f) => el("tr", {},
+        showIds ? el("td", { class: "mono small" }, f.id_hex) : null,
+        el("td", { class: f.changed ? "edit" : undefined }, f.label),
+        el("td", {}, fieldControl(f)),
+        el("td", {}, f.changed ? el("button", {
+          type: "button",
+          class: "small",
+          title: "Revert this field",
+          onclick: () => act("ftp_revert", { server: slot, record: f.record_id, slot: f.slot }),
+        }, plain("↩")) : null)))));
+    return el("div", { class: "scrollx" }, t);
+  };
+
+  const head = el("div", { class: "head" },
+    el("h1", {}, "FTP Settings"),
+    el("strong", {}, j.name || "FTPSET.DAT"),
+    el("span", { class: "small weak" }, `${j.model || ""} · firmware ${j.firmware || ""} · ${j.records || 0} record(s)`),
+    j.edits ? el("span", { class: "edit" }, `${j.edits} unsaved edit(s)`) : null);
+
+  const revealChk = el("input", { type: "checkbox" });
+  revealChk.checked = !!ftpView.revealAll;
+  revealChk.addEventListener("change", () => {
+    ftpView.revealAll = revealChk.checked;
+    redraw();
+  });
+
+  const bar = el("div", { class: "ftp-bar" },
+    el("button", { type: "button", onclick: () => askFtpDownload(j.name) }, "Download Encrypted…"),
+    j.has_helper ? el("button", { type: "button", disabled: !!j.busy, onclick: () => act("ftp_read") }, plain("⬇ Read FTP from camera")) : null,
+    j.has_helper ? el("button", {
+      type: "button",
+      disabled: !!j.busy,
+      onclick: async () => {
+        if (await ask("Write FTP settings to camera", "Write the current FTP transfer settings to the connected camera? It updates server profiles and settings in memory without rebooting.", "Write FTP to camera")) {
+          act("ftp_write");
+        }
+      },
+    }, plain("⬆ Write FTP to camera…")) : null,
+    j.edits > 0 ? el("button", { type: "button", onclick: () => act("ftp_revert_all") }, plain("↩ Revert all")) : null,
+    el("button", { type: "button", onclick: () => act("ftp_close") }, "Close FTP"),
+    el("label", { class: "check", title: "Sensitive fields (credentials and long paths) are masked by default" }, revealChk, "Reveal masked fields"));
+
+  const out = [
+    head,
+    bar,
+    el("p", { class: "small weak" }, "CASE decryption keys and passwords stay in memory only and are never saved to disk or logs."),
+    el("hr"),
+  ];
+
+  const servers = Array.isArray(j.servers) ? j.servers : [];
+  if (servers.length > 0) {
+    out.push(el("div", { class: "strong" }, `FTP Server Profiles (${servers.length} slots)`));
+    out.push(el("div", { class: "ftp-servers" }, ...servers.map((s) => el("button", {
+      type: "button",
+      class: "sel" + (s.index === slot ? " on" : "") + (s.edits > 0 ? " edit" : ""),
+      onclick: () => {
+        ftpView.slot = s.index;
+        redraw();
+      },
+    }, s.edits > 0 ? `${s.label}: ${s.summary} (${s.edits})` : `${s.label}: ${s.summary}`))));
+    out.push(fieldsTable(j.server_fields || []));
+  }
+
+  const general = Array.isArray(j.general_fields) ? j.general_fields : [];
+  if (general.length > 0) {
+    const genDetails = el("details", { class: "grp", open: servers.length === 0 },
+      el("summary", {}, `General FTP Settings (${general.length})`),
+      fieldsTable(general));
+    out.push(genDetails);
+  }
+  return out;
 }
 

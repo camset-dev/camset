@@ -1,0 +1,886 @@
+//! Structural detectors and camera-style UI panels for Custom Key/Dial mappings, Fn Menu
+//! grids, and categorized long-list function pickers. All detection rules are 100% schema-driven
+//! (never referencing model names, keys, or bare record IDs).
+
+use crate::*;
+
+/// Physical surface grouping inferred structurally from a camera control's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Surface {
+    Top,
+    Rear,
+    DPad,
+    Lens,
+    Dials,
+}
+
+impl Surface {
+    pub(crate) const ALL: &'static [Surface] = &[
+        Surface::Top,
+        Surface::Rear,
+        Surface::DPad,
+        Surface::Lens,
+        Surface::Dials,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Surface::Top => "Top",
+            Surface::Rear => "Rear",
+            Surface::DPad => "D-Pad",
+            Surface::Lens => "Lens",
+            Surface::Dials => "Dials",
+        }
+    }
+
+    pub(crate) fn zone_title(self) -> &'static str {
+        match self {
+            Surface::Top => "Top Plate",
+            Surface::Rear => "Rear Body",
+            Surface::DPad => "Multi-Selector / D-Pad",
+            Surface::Lens => "Lens Controls",
+            Surface::Dials => "Dials & Wheel",
+        }
+    }
+
+    /// Classify a control strictly from generic physical camera-body nouns.
+    pub(crate) fn classify(name: &str) -> Self {
+        let tail = name.split_once(": ").map_or(name, |(_, r)| r);
+        let low = tail.to_ascii_lowercase();
+        if low.contains("dial") || low.contains("wheel") {
+            return Surface::Dials;
+        }
+        if low.contains("focus hold") || low.contains("lens") || low.contains("ring") {
+            return Surface::Lens;
+        }
+        let has_dpad_word = low
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| matches!(w, "center" | "up" | "down" | "left" | "right"));
+        if low.contains("multi-slc") || low.contains("joystick") || low.contains("d-pad") || has_dpad_word {
+            return Surface::DPad;
+        }
+        if low.contains("custom button 1")
+            || low.contains("custom button 2")
+            || low.contains(" c1")
+            || low.contains(" c2")
+            || low.starts_with("c1")
+            || low.starts_with("c2")
+            || low.contains("movie")
+            || low.contains("rec ")
+            || low.contains("shutter")
+            || low.contains("top")
+        {
+            return Surface::Top;
+        }
+        Surface::Rear
+    }
+}
+
+/// Concise control chip name stripped of redundant `"<Group>: "` prefix and trailing `" Button"`/`" Btn"`.
+pub(crate) fn short_control_label(name: &str) -> String {
+    let tail = name.split_once(": ").map_or(name, |(_, r)| r).trim();
+    let trimmed = tail
+        .strip_suffix(" Button")
+        .or_else(|| tail.strip_suffix(" Btn"))
+        .unwrap_or(tail)
+        .trim();
+    if let Some(num) = trimmed.strip_prefix("Custom Button ") {
+        return format!("C{num}");
+    }
+    trimmed.to_string()
+}
+
+/// Parse an Fn Menu slot name (`"<prefix>: Upper 1"` .. `"<prefix>: Lower 6"`), returning `(prefix, is_lower, slot_0..6)`.
+pub(crate) fn parse_fn_slot(name: &str, fallback_prefix: &str) -> Option<(String, bool, usize)> {
+    let (prefix, tail) = match name.split_once(": ") {
+        Some((p, t)) => (p.trim(), t.trim()),
+        None => (fallback_prefix.trim(), name.trim()),
+    };
+    let low = tail.to_ascii_lowercase();
+    let (is_lower, rest) = if let Some(r) = low.strip_prefix("upper ") {
+        (false, r)
+    } else {
+        (true, low.strip_prefix("lower ")?)
+    };
+    let num: usize = rest.trim().parse().ok()?;
+    if !(1..=6).contains(&num) {
+        return None;
+    }
+    Some((prefix.to_string(), is_lower, num - 1))
+}
+
+fn short_fn_prefix(prefix: &str, head_label: &str) -> String {
+    if let (Some(a), Some(b)) = (prefix.rfind('('), prefix.rfind(')')) {
+        if a < b {
+            let inner = prefix[a + 1..b].trim();
+            if !inner.is_empty() {
+                return inner.to_string();
+            }
+        }
+    }
+    prefix.strip_prefix(head_label).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(prefix).to_string()
+}
+
+/// One 2×6 mode bank inside an `Fn Menu Settings` heading (e.g. `Still`, `Movie`, or `Playback`).
+pub(crate) struct FnMenuGroup {
+    pub(crate) short_label: String,
+    pub(crate) upper: [Option<usize>; 6],
+    pub(crate) lower: [Option<usize>; 6],
+}
+
+/// Structural 2×6 tile layout extracted from a heading containing `<prefix>: Upper/Lower 1..6` rows.
+pub(crate) struct FnMenuGrid {
+    pub(crate) groups: Vec<FnMenuGroup>,
+    pub(crate) extra_lines: Vec<usize>,
+}
+
+/// Detect `>= 6` Fn Menu slot rows (`Upper 1..6` / `Lower 1..6`) under heading `lines[start_li]`.
+pub(crate) fn fn_menu_grid(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, FnMenuGrid)> {
+    let Line::Heading { depth: head_depth, label: head_label, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    let mut end_li = start_li + 1;
+    while end_li < lines.len() {
+        match &lines[end_li] {
+            Line::More | Line::Mode(_) => break,
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. }
+                if *depth <= *head_depth => break,
+            _ => end_li += 1,
+        }
+    }
+    let mut groups: Vec<(String, FnMenuGroup)> = Vec::new();
+    let mut extra_lines = Vec::new();
+    let mut matched = 0usize;
+
+    for (offset, l) in lines[(start_li + 1)..end_li].iter().enumerate() {
+        let li = start_li + 1 + offset;
+        let Line::Row { index, .. } = l else {
+            extra_lines.push(li);
+            continue;
+        };
+        let Some(s) = rows.get(*index).and_then(|r| r.first()) else {
+            extra_lines.push(li);
+            continue;
+        };
+        let Some((prefix, is_lower, slot)) = parse_fn_slot(&s.name, head_label) else {
+            extra_lines.push(li);
+            continue;
+        };
+        matched += 1;
+        let pos = match groups.iter().position(|(p, _)| p == &prefix) {
+            Some(p) => p,
+            None => {
+                groups.push((
+                    prefix.clone(),
+                    FnMenuGroup {
+                        short_label: short_fn_prefix(&prefix, head_label),
+                        upper: [None; 6],
+                        lower: [None; 6],
+                    },
+                ));
+                groups.len() - 1
+            }
+        };
+        if is_lower {
+            groups[pos].1.lower[slot] = Some(*index);
+        } else {
+            groups[pos].1.upper[slot] = Some(*index);
+        }
+    }
+    if matched < 6 {
+        return None;
+    }
+    // Keep only non-empty subheadings in extra_lines so fully-consumed headings don't leave empty labels.
+    extra_lines = filter_nonempty_extra_lines(lines, &extra_lines);
+    let groups = groups.into_iter().map(|(_, g)| g).collect();
+    Some((end_li, FnMenuGrid { groups, extra_lines }))
+}
+
+/// One physical control inside a `CustomKeyPanel`.
+pub(crate) struct CustomControl {
+    pub(crate) row_index: usize,
+    pub(crate) surface: Surface,
+    pub(crate) short: String,
+}
+
+/// Structural camera-surface panel for headings holding `>= 6` high-option custom button or dial assignments.
+pub(crate) struct CustomKeyPanel {
+    pub(crate) controls: Vec<CustomControl>,
+    pub(crate) extra_lines: Vec<usize>,
+}
+
+/// Whether `s` behaves like a custom key / dial assignment row rather than a boolean toggle or ordered scale.
+pub(crate) fn is_custom_control_setting(s: &Setting) -> bool {
+    if s.option_tree().is_some() || crate::pages::detail::is_ordered_scale(s) {
+        return false;
+    }
+    if s.values.len() >= 25 {
+        return true;
+    }
+    let low = s.name.to_ascii_lowercase();
+    s.values.len() >= 10 && (low.contains("dial") || low.contains("wheel"))
+}
+
+/// Detect `>= 6` button/dial assignment rows under heading `lines[start_li]` (excluding Fn Menu grids).
+pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, CustomKeyPanel)> {
+    let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    let mut end_li = start_li + 1;
+    while end_li < lines.len() {
+        match &lines[end_li] {
+            Line::More | Line::Mode(_) => break,
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. }
+                if *depth <= *head_depth => break,
+            _ => end_li += 1,
+        }
+    }
+    let mut controls = Vec::new();
+    let mut raw_extra = Vec::new();
+    for (offset, l) in lines[(start_li + 1)..end_li].iter().enumerate() {
+        let li = start_li + 1 + offset;
+        match l {
+            Line::Row { index, .. } => {
+                if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
+                    if is_custom_control_setting(s) {
+                        controls.push(CustomControl {
+                            row_index: *index,
+                            surface: Surface::classify(&s.name),
+                            short: short_control_label(&s.name),
+                        });
+                        continue;
+                    }
+                }
+                raw_extra.push(li);
+            }
+            Line::Heading { .. } | Line::NoRecord { .. } | Line::Screen { .. } => raw_extra.push(li),
+            _ => {}
+        }
+    }
+    if controls.len() < 6 {
+        return None;
+    }
+    let extra_lines = filter_nonempty_extra_lines(lines, &raw_extra);
+    Some((end_li, CustomKeyPanel { controls, extra_lines }))
+}
+
+fn filter_nonempty_extra_lines(lines: &[Line], raw: &[usize]) -> Vec<usize> {
+    raw.iter().copied().enumerate().filter_map(|(pos, li)| {
+        let Line::Heading { depth, .. } = &lines[li] else { return Some(li) };
+        let has_child = raw[pos + 1..].iter().any(|&next_li| match &lines[next_li] {
+            Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } | Line::NoRecord { depth: d, .. } => *d > *depth,
+            _ => false,
+        });
+        has_child.then_some(li)
+    }).collect()
+}
+
+fn line_depth(line: &Line) -> usize {
+    match line {
+        Line::Heading { depth, .. }
+        | Line::Row { depth, .. }
+        | Line::Screen { depth, .. }
+        | Line::NoRecord { depth, .. } => *depth,
+        Line::More | Line::Mode(_) => 0,
+    }
+}
+
+/// Resolve a semantic role keyword (like `"focus"`, `"expos"`, `"play"`, `"shoot"`, `"net"`, `"setup"`)
+/// to this schema's actual tab name, falling back to `fallback`.
+fn resolve_schema_tab(tabs: &[String], needle: &str, fallback: &str) -> String {
+    tabs.iter()
+        .find(|t| t.to_ascii_lowercase().contains(needle))
+        .cloned()
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+impl App {
+    fn categorize_option_in_tabs(&self, label: &str, tabs: &[String]) -> String {
+        let q = label.trim().to_ascii_lowercase();
+        if q.is_empty() || matches!(q.as_str(), "not set" | "off" | "follow custom (still)" | "follow custom (movie)") {
+            return "Other".to_string();
+        }
+        // 1. Exact case-insensitive match against schema setting/menu labels -> uses the camera's own tab!
+        if let Some(tab) = self.schema.settings.iter().find_map(|s| {
+            let matches_name = s.name.eq_ignore_ascii_case(q.as_str())
+                || s.row.last().is_some_and(|r| r.eq_ignore_ascii_case(q.as_str()))
+                || s.row.first().is_some_and(|r| r.eq_ignore_ascii_case(q.as_str()));
+            if matches_name {
+                Some(s.row_tab.as_ref().unwrap_or(&s.tab).clone())
+            } else {
+                None
+            }
+        }) {
+            return tab;
+        }
+        // 2. Generic photography domain fallback mapped to the schema's own tab list
+        let contains_any = |keys: &[&str]| keys.iter().any(|k| q.contains(k));
+        if contains_any(&[
+            "wi-fi", "wifi", "bluetooth", "network", "smartphone", "remote", "usb", "stream", "lan", "cloud",
+        ]) {
+            return resolve_schema_tab(tabs, "net", "Network");
+        }
+        if contains_any(&[
+            "playback", "protect", "rating", "delete", "ftp", "voice", "iptc", "crop", "clip flag", "send to", "enlarge", "slide",
+        ]) {
+            return resolve_schema_tab(tabs, "play", "Playback");
+        }
+        if contains_any(&[
+            "focus", "af", "mf", "peaking", "tracking", "subject", "eye", "dmf", "spot", "zone",
+        ]) {
+            return resolve_schema_tab(tabs, "focus", "Focus");
+        }
+        if contains_any(&[
+            "iso", "expos", "exp.", "meter", "flash", "white bal", "wb", "color", "colour", "creative",
+            "picture prof", "zebra", "ael", "fel", "aperture", "shutter", "dro", "gamma", "lut",
+            "flicker", "anti-flick", "step", "ev", "awb", "iris",
+        ]) {
+            return resolve_schema_tab(tabs, "expos", "Exposure/Color");
+        }
+        if contains_any(&[
+            "disp", "monitor", "finder", "bright", "touch", "dial", "wheel", "menu", "power",
+            "lock", "beep", "volume", "grid", "level", "custom", "fn", "live view", "panel", "deactivate",
+        ]) {
+            return resolve_schema_tab(tabs, "setup", "Setup");
+        }
+        if contains_any(&[
+            "drive", "bracket", "interval", "zoom", "steadyshot", "silent", "shoot", "rec", "movie",
+            "s&q", "aspect", "media", "folder", "memory", "pre-capture", "speed boost", "cnt sht",
+            "pixel shift", "selftimer", "self-timer", "audio", "mic", "timecode", "marker", "raw",
+            "jpeg", "heif", "file format", "aps-c", "recall", "release", "framing", "auto framing",
+        ]) {
+            return resolve_schema_tab(tabs, "shoot", "Shooting");
+        }
+        "Other".to_string()
+    }
+
+    /// Group `offered` `(value, label)` pairs into ordered categories following `menu_tabs`, with `"Other"` last.
+    pub(crate) fn option_categories(&self, offered: &[(i64, String)]) -> Vec<(String, Vec<usize>)> {
+        let tabs = self.menu_tabs();
+        let mut by_cat: Vec<(String, Vec<usize>)> = Vec::new();
+        for (idx, (_, label)) in offered.iter().enumerate() {
+            let cat = self.categorize_option_in_tabs(label, &tabs);
+            match by_cat.iter_mut().find(|(c, _)| c == &cat) {
+                Some((_, idxs)) => idxs.push(idx),
+                None => by_cat.push((cat, vec![idx])),
+            }
+        }
+        by_cat.sort_by_key(|(cat, _)| {
+            if cat == "Other" {
+                (2, usize::MAX)
+            } else if let Some(pos) = tabs.iter().position(|t| t == cat) {
+                (0, pos)
+            } else {
+                (1, usize::MAX)
+            }
+        });
+        by_cat
+    }
+
+    /// Whether a flat choice setting qualifies for the 2-column Categorized Function Picker (`>= 25` options,
+    /// not a tree or ordered numeric scale).
+    pub(crate) fn is_categorized_picker(s: &Setting, offered_count: usize) -> bool {
+        offered_count >= 25 && s.option_tree().is_none() && !crate::pages::detail::is_ordered_scale(s)
+    }
+
+    /// Shared collapsible heading renderer used by specialized menu layouts (`custom_hold_matrix`, `fn_menu_grid`,
+    /// `custom_key_panel`). Returns `true` when open and its contents should be rendered.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_collapsible_heading_ui(
+        &self,
+        ui: &mut egui::Ui,
+        label: &str,
+        depth: usize,
+        path: &[String],
+        at: &[i64],
+        tab: &str,
+        gname: &str,
+        moved: bool,
+        fold: &mut Option<Vec<String>>,
+    ) -> bool {
+        let id = menu_rows::fold_id(path, at);
+        let closed = self.folded.contains(&Self::fold_key(tab, gname, &id));
+        ui.horizontal(|ui| {
+            ui.add_space(14.0 * depth as f32);
+            let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
+            let chosen = self.item_head.as_ref() == Some(&id);
+            let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
+            let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                .on_hover_text(if closed {
+                    "A row of the camera's menu that holds the settings under it: click to show them"
+                } else {
+                    "A row of the camera's menu that holds the settings under it: click to fold them"
+                });
+            if r.clicked() {
+                *fold = Some(id.clone());
+            }
+            if chosen && moved {
+                r.scroll_to_me(None);
+            }
+        });
+        !closed
+    }
+
+    /// Render any ungrouped lines (`extra_lines`: headings + non-control rows) below a specialized panel.
+    #[allow(clippy::too_many_arguments)]
+    fn menu_extra_lines_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        lines: &[Line],
+        extra_lines: &[usize],
+        tab: &str,
+        gname: &str,
+        base_depth: usize,
+        active_rows: &[Vec<Setting>],
+        current: Option<usize>,
+        foreign: bool,
+        fold: &mut Option<Vec<String>>,
+        pick_item: &mut Option<(String, String)>,
+    ) {
+        if extra_lines.is_empty() {
+            return;
+        }
+        ui.add_space(4.0);
+        egui::Grid::new(("custom_extra", self.target, base_depth, extra_lines[0]))
+            .num_columns(2)
+            .spacing([16.0, 4.0])
+            .show(ui, |ui| {
+                let mut hidden_under: Option<usize> = None;
+                for &li in extra_lines {
+                    let row_depth = line_depth(&lines[li]);
+                    if hidden_under.is_some_and(|d| row_depth > d) {
+                        continue;
+                    }
+                    hidden_under = None;
+                    let rel_indent = 14.0 * row_depth.saturating_sub(base_depth) as f32;
+                    match &lines[li] {
+                        Line::Heading { label, depth, path, at } => {
+                            let id = menu_rows::fold_id(path, at);
+                            let closed = self.folded.contains(&Self::fold_key(tab, gname, &id));
+                            if closed {
+                                hidden_under = Some(*depth);
+                            }
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0 * depth.saturating_sub(base_depth) as f32);
+                                let chosen = self.item_head.as_ref() == Some(&id);
+                                let mut txt = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
+                                if chosen {
+                                    txt = txt.background_color(ui.visuals().selection.bg_fill);
+                                }
+                                if ui.add(egui::Label::new(txt).sense(egui::Sense::click())).clicked() {
+                                    *fold = Some(id);
+                                }
+                            });
+                            ui.label("");
+                            ui.end_row();
+                        }
+                        Line::NoRecord { label, .. } => {
+                            ui.horizontal(|ui| {
+                                ui.add_space(rel_indent);
+                                ui.label(RichText::new(label).color(tone::weak(ui.visuals())));
+                            });
+                            ui.label("");
+                            ui.end_row();
+                        }
+                        Line::Row { index, .. } | Line::Screen { index, .. } => {
+                            let row = &active_rows[*index];
+                            let s = &row[0];
+                            let edited = row.iter().any(|l| self.changed(l));
+                            let selected = Some(*index) == current;
+                            ui.horizontal(|ui| {
+                                ui.add_space(rel_indent);
+                                let label_txt = self.setting_title(s);
+                                let mut txt = RichText::new(if edited { format!("{EDIT_MARK} {label_txt}") } else { label_txt });
+                                if foreign && !selected {
+                                    txt = txt.weak();
+                                } else if edited {
+                                    txt = txt.color(tone::edit(ui.visuals())).strong();
+                                }
+                                if ui.selectable_label(selected, txt).clicked() {
+                                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    self.focus = Focus::Items;
+                                }
+                            });
+                            let mut vtxt = RichText::new(self.row_value(s));
+                            if foreign && !selected {
+                                vtxt = vtxt.weak();
+                            } else if edited {
+                                vtxt = vtxt.color(tone::edit(ui.visuals())).strong();
+                            }
+                            ui.label(vtxt);
+                            ui.end_row();
+                        }
+                        Line::More | Line::Mode(_) => {}
+                    }
+                }
+            });
+    }
+
+    /// Render a camera-style 2×6 tile grid for an `Fn Menu Settings` heading (`Upper 1..6` / `Lower 1..6`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_fn_menu_grid_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        depth: usize,
+        path: &[String],
+        at: &[i64],
+        lines: &[Line],
+        grid: &FnMenuGrid,
+        tab: &str,
+        gname: &str,
+        active_rows: &[Vec<Setting>],
+        current: Option<usize>,
+        moved: bool,
+        foreign: bool,
+        fold: &mut Option<Vec<String>>,
+        pick_item: &mut Option<(String, String)>,
+    ) {
+        if !self.menu_collapsible_heading_ui(ui, label, depth, path, at, tab, gname, moved, fold) {
+            return;
+        }
+        let fold_id = menu_rows::fold_id(path, at);
+        let tab_state_id = egui::Id::new(("fn_grid_tab", tab, gname, &fold_id));
+        let mut active_idx = ui.ctx().data(|d| d.get_temp::<usize>(tab_state_id)).unwrap_or(0);
+        if active_idx >= grid.groups.len() {
+            active_idx = 0;
+        }
+        // Reveal the tile containing `current` when jumping via search or arrow navigation.
+        if let Some(cur) = current {
+            if let Some(pos) = grid.groups.iter().position(|g| g.upper.contains(&Some(cur)) || g.lower.contains(&Some(cur))) {
+                active_idx = pos;
+                ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
+            }
+        }
+
+        let v = ui.visuals().clone();
+        ui.horizontal(|ui| {
+            ui.add_space(14.0 * (depth + 1) as f32);
+            ui.vertical(|ui| {
+                if grid.groups.len() >= 2 {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Fn set:").small().color(tone::weak(&v)));
+                        for (gi, g) in grid.groups.iter().enumerate() {
+                            if ui.selectable_label(gi == active_idx, &g.short_label).clicked() {
+                                active_idx = gi;
+                                ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
+                let grp = &grid.groups[active_idx];
+                let avail = ui.available_width();
+                let tile_w = ((avail - 5.0 * 6.0) / 6.0).clamp(72.0, 128.0);
+                egui::Grid::new(("fn_menu_grid", tab, gname, &fold_id, active_idx))
+                    .num_columns(6)
+                    .spacing([6.0, 6.0])
+                    .show(ui, |ui| {
+                        for (row_tag, slots) in [("U", &grp.upper), ("L", &grp.lower)] {
+                            for (si, slot_opt) in slots.iter().enumerate() {
+                                let slot_tag = format!("{row_tag}{}", si + 1);
+                                let Some(row_idx) = slot_opt else {
+                                    egui::Frame::new()
+                                        .fill(v.faint_bg_color)
+                                        .stroke(v.widgets.noninteractive.bg_stroke)
+                                        .corner_radius(5.0)
+                                        .inner_margin(egui::Margin::symmetric(6, 5))
+                                        .show(ui, |ui| {
+                                            ui.set_width(tile_w);
+                                            ui.label(RichText::new(slot_tag).small().color(tone::weak(&v)));
+                                            ui.label(RichText::new("—").small().color(tone::weak(&v)));
+                                        });
+                                    continue;
+                                };
+                                let row = &active_rows[*row_idx];
+                                let s = &row[0];
+                                let edited = row.iter().any(|l| self.changed(l));
+                                let selected = Some(*row_idx) == current;
+                                let val = self.row_value(s);
+                                let fill = if selected {
+                                    tone::mix(tone::raised(&v), v.selection.bg_fill, 0.24)
+                                } else {
+                                    tone::raised(&v)
+                                };
+                                let stroke = if selected {
+                                    egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                                } else if edited {
+                                    egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
+                                } else {
+                                    v.widgets.noninteractive.bg_stroke
+                                };
+                                let resp = egui::Frame::new()
+                                    .fill(fill)
+                                    .stroke(stroke)
+                                    .corner_radius(5.0)
+                                    .inner_margin(egui::Margin::symmetric(6, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(tile_w);
+                                        ui.set_min_height(36.0);
+                                        ui.horizontal(|ui| {
+                                            let tag_col = if selected { v.selection.stroke.color } else { tone::weak(&v) };
+                                            ui.label(RichText::new(slot_tag).small().strong().color(tag_col));
+                                            if edited {
+                                                ui.label(RichText::new(EDIT_MARK).small().color(tone::edit(&v)));
+                                            }
+                                        });
+                                        let mut val_txt = RichText::new(if val.is_empty() { "—" } else { &val }).small();
+                                        if edited {
+                                            val_txt = val_txt.color(tone::edit(&v)).strong();
+                                        } else if foreign && !selected {
+                                            val_txt = val_txt.weak();
+                                        }
+                                        ui.add(egui::Label::new(val_txt).truncate().selectable(false));
+                                    })
+                                    .response
+                                    .interact(egui::Sense::click())
+                                    .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if resp.clicked() {
+                                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    self.focus = Focus::Items;
+                                }
+                                if selected && moved {
+                                    resp.scroll_to_me(None);
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+                self.menu_extra_lines_ui(ui, lines, &grid.extra_lines, tab, gname, depth + 1, active_rows, current, foreign, fold, pick_item);
+            });
+        });
+        ui.add_space(4.0);
+    }
+
+    /// Render a camera-surface schematic diagram + surface filter pills + compact control list
+    /// for Custom Key / Dial sections (`>= 6` button or dial assignments).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_custom_key_panel_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        depth: usize,
+        path: &[String],
+        at: &[i64],
+        lines: &[Line],
+        panel: &CustomKeyPanel,
+        tab: &str,
+        gname: &str,
+        active_rows: &[Vec<Setting>],
+        current: Option<usize>,
+        moved: bool,
+        foreign: bool,
+        fold: &mut Option<Vec<String>>,
+        pick_item: &mut Option<(String, String)>,
+    ) {
+        if !self.menu_collapsible_heading_ui(ui, label, depth, path, at, tab, gname, moved, fold) {
+            return;
+        }
+        let fold_id = menu_rows::fold_id(path, at);
+        let surf_id = egui::Id::new(("ck_surface", tab, gname, &fold_id));
+        let mut active_surf = ui.ctx().data(|d| d.get_temp::<Option<Surface>>(surf_id)).unwrap_or(None);
+        if moved {
+            if let Some(cur) = current {
+                if let Some(ctrl) = panel.controls.iter().find(|c| c.row_index == cur) {
+                    if active_surf.is_some_and(|s| s != ctrl.surface) {
+                        active_surf = None;
+                        ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                    }
+                }
+            }
+        }
+        let populated: Vec<(Surface, usize)> = Surface::ALL
+            .iter()
+            .copied()
+            .filter_map(|sf| {
+                let n = panel.controls.iter().filter(|c| c.surface == sf).count();
+                (n > 0).then_some((sf, n))
+            })
+            .collect();
+
+        let v = ui.visuals().clone();
+        ui.horizontal(|ui| {
+            ui.add_space(14.0 * (depth + 1) as f32);
+            ui.vertical(|ui| {
+                // 1. Surface filter pills
+                if populated.len() >= 2 {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
+                        if ui.selectable_label(active_surf.is_none(), format!("All ({})", panel.controls.len())).clicked() {
+                            active_surf = None;
+                            ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                        }
+                        for &(sf, n) in &populated {
+                            if ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label())).clicked() {
+                                active_surf = Some(sf);
+                                ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
+
+                // 2. Interactive schematic surface diagram (zones populated in this heading)
+                egui::Frame::new()
+                    .fill(v.faint_bg_color)
+                    .stroke(v.widgets.noninteractive.bg_stroke)
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        for &(sf, _) in &populated {
+                            let zone_dim = active_surf.is_some_and(|f| f != sf);
+                            let mut ztitle = RichText::new(sf.zone_title()).small().strong();
+                            ztitle = if zone_dim { ztitle.color(tone::weak(&v)) } else { ztitle.color(tone::note(&v)) };
+                            ui.label(ztitle);
+                            ui.horizontal_wrapped(|ui| {
+                                for ctrl in panel.controls.iter().filter(|c| c.surface == sf) {
+                                    let row = &active_rows[ctrl.row_index];
+                                    let s = &row[0];
+                                    let edited = row.iter().any(|l| self.changed(l));
+                                    let selected = Some(ctrl.row_index) == current;
+                                    let val = self.row_value(s);
+                                    let chip_fill = if selected {
+                                        v.selection.bg_fill
+                                    } else {
+                                        tone::raised(&v)
+                                    };
+                                    let chip_stroke = if selected {
+                                        egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                                    } else if edited {
+                                        egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
+                                    } else {
+                                        v.widgets.noninteractive.bg_stroke
+                                    };
+                                    let chip_txt = if edited {
+                                        format!("{EDIT_MARK} {}: {val}", ctrl.short)
+                                    } else {
+                                        format!("{}: {val}", ctrl.short)
+                                    };
+                                    let mut rt = RichText::new(chip_txt).small();
+                                    if selected {
+                                        rt = rt.color(tone::chosen_text(&v)).strong();
+                                    } else if edited {
+                                        rt = rt.color(tone::edit(&v)).strong();
+                                    } else if zone_dim || foreign {
+                                        rt = rt.weak();
+                                    }
+                                    let chip_r = egui::Frame::new()
+                                        .fill(chip_fill)
+                                        .stroke(chip_stroke)
+                                        .corner_radius(5.0)
+                                        .inner_margin(egui::Margin::symmetric(7, 3))
+                                        .show(ui, |ui| {
+                                            ui.set_max_width(185.0);
+                                            ui.add(egui::Label::new(rt).truncate().selectable(false));
+                                        })
+                                        .response
+                                        .interact(egui::Sense::click())
+                                        .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    if chip_r.clicked() {
+                                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    if selected && moved {
+                                        chip_r.scroll_to_me(None);
+                                    }
+                                }
+                            });
+                            ui.add_space(3.0);
+                        }
+                    });
+                ui.add_space(4.0);
+
+                // 3. Compact filtered list below schematic
+                egui::Grid::new(("ck_list", tab, gname, &fold_id, active_surf.map(|s| s.label())))
+                    .num_columns(2)
+                    .striped(true)
+                    .spacing([14.0, 3.0])
+                    .show(ui, |ui| {
+                        for ctrl in panel.controls.iter().filter(|c| active_surf.is_none_or(|f| c.surface == f)) {
+                            let row = &active_rows[ctrl.row_index];
+                            let s = &row[0];
+                            let edited = row.iter().any(|l| self.changed(l));
+                            let selected = Some(ctrl.row_index) == current;
+                            let mut name_rt = RichText::new(if edited { format!("{EDIT_MARK} {}", ctrl.short) } else { ctrl.short.clone() });
+                            if edited {
+                                name_rt = name_rt.color(tone::edit(&v)).strong();
+                            } else if foreign && !selected {
+                                name_rt = name_rt.weak();
+                            }
+                            let r1 = ui.selectable_label(selected, name_rt).on_hover_text(&s.name);
+                            let val_str = self.row_value(s);
+                            let mut val_rt = RichText::new(&val_str);
+                            if edited {
+                                val_rt = val_rt.color(tone::edit(&v)).strong();
+                            } else if foreign && !selected {
+                                val_rt = val_rt.weak();
+                            }
+                            let r2 = ui.selectable_label(selected, val_rt);
+                            if r1.clicked() || r2.clicked() {
+                                *pick_item = Some((s.name.clone(), s.key.clone()));
+                                self.focus = Focus::Items;
+                            }
+                            ui.end_row();
+                        }
+                    });
+
+                self.menu_extra_lines_ui(ui, lines, &panel.extra_lines, tab, gname, depth + 1, active_rows, current, foreign, fold, pick_item);
+            });
+        });
+        ui.add_space(4.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fn_menu_grid_and_custom_key_panel_detect_operation_customize_structurally() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+
+        let rows = app.tab_groups("Setup").into_iter().find(|(g, _, _)| g == "Operation Customize").unwrap().2;
+        let lines = app.group_lines(&rows);
+
+        let mut fn_grids = Vec::new();
+        let mut key_panels = Vec::new();
+        for (li, l) in lines.iter().enumerate() {
+            if let Line::Heading { label, .. } = l {
+                if let Some((_, grid)) = fn_menu_grid(&lines, &rows, li) {
+                    fn_grids.push((label.clone(), grid));
+                } else if let Some((_, panel)) = custom_key_panel(&lines, &rows, li) {
+                    key_panels.push((label.clone(), panel));
+                }
+            }
+        }
+        assert_eq!(fn_grids.len(), 2, "Still/Movie and Playback Fn Menu Settings grids");
+        let still_mv = fn_grids.iter().find(|(lbl, _)| lbl.contains("Still")).unwrap();
+        assert_eq!(still_mv.1.groups.len(), 2, "Still + Movie mode tabs inside Fn Menu Settings");
+        assert!(still_mv.1.groups.iter().all(|g| g.upper.iter().all(Option::is_some) && g.lower.iter().all(Option::is_some)));
+
+        let pb_grid = fn_grids.iter().find(|(lbl, _)| lbl.contains("Playback")).unwrap();
+        assert_eq!(pb_grid.1.groups.len(), 1);
+        assert!(pb_grid.1.groups[0].upper.iter().all(Option::is_some));
+
+        assert_eq!(key_panels.len(), 3, "Still, Movie, and Playback Custom Key sections");
+        let still_keys = key_panels.iter().find(|(lbl, _)| lbl.contains("Still")).unwrap();
+        assert_eq!(still_keys.1.controls.len(), 14);
+        assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Top));
+        assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Rear));
+        assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::DPad));
+        assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Lens));
+        assert!(!still_keys.1.extra_lines.is_empty(), "Separate M mode toggle preserved in extra_lines");
+
+        // Categorized function picker covers Custom Button and Fn Menu options cleanly
+        let custom5 = &rows[still_keys.1.controls[0].row_index][0];
+        let offered = app.offered_values(custom5, 0);
+        assert!(App::is_categorized_picker(custom5, offered.len()));
+        let cats = app.option_categories(&offered);
+        assert!(cats.len() >= 5, "custom button options span multiple camera tabs: {cats:?}");
+        let other_count = cats.iter().find(|(c, _)| c == "Other").map_or(0, |(_, v)| v.len());
+        assert!(other_count * 5 < offered.len(), "at least 80% categorized into tabs ({other_count}/{})", offered.len());
+    }
+}

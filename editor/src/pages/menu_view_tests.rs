@@ -734,7 +734,7 @@ mod menus_window_tests {
             let said: Said = out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| {
                     let lbl = n.label().or(n.value())?;
-                    if n.role() == Role::Button && lbl == "Expand ⤢" {
+                    if n.role() == Role::Button && lbl == "Open in center pane" {
                         expand_rect = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
                     }
                     Some((*id, n.role(), lbl.to_string(), n.toggled()))
@@ -746,7 +746,7 @@ mod menus_window_tests {
         let (drawn, said, expand_before) = run_sized(&mut w, &mut app, vec![]);
         assert!(drawn.iter().any(|t| t == "Parameters:"), "hybrid inspector shows Parameters bar: {drawn:?}");
         assert!(drawn.iter().any(|t| t == "Black Level"), "hybrid inspector renders PP parameters inline at rest: {drawn:?}");
-        assert_eq!(buttons(&said, "Expand ⤢").len(), 1);
+        assert_eq!(buttons(&said, "Open in center pane").len(), 1);
         assert_eq!(buttons(&said, "Compare all").len(), 1);
 
         // Dragging the resizable divider bar between the top and bottom inspector sections moves the split cleanly.
@@ -765,9 +765,9 @@ mod menus_window_tests {
         let r1 = expand_after.expect("Expand button bounds after resize");
         assert!(r1.top() > r0.top() + 20.0, "dragging split bar downward increases top pane height: before={}, after={}", r0.top(), r1.top());
 
-        // Clicking Expand opens the center OptionPage sub-view.
+        // Clicking Open in center pane opens the center OptionPage sub-view.
         let (_, said) = w.settle(&mut app);
-        let _ = w.click(&mut app, &said, Role::Button, "Expand ⤢");
+        let _ = w.click(&mut app, &said, Role::Button, "Open in center pane");
         assert!(matches!(app.sub_view, Some(GroupSubView::OptionPage { ref owner_key, .. }) if owner_key == "global:0x0053"));
 
         // Selecting Creative Look shows all 8 parameter labels in full without truncation.
@@ -780,9 +780,201 @@ mod menus_window_tests {
             assert!(drawn_cl.iter().any(|t| t == full_label), "Creative Look label '{full_label}' must appear in full without truncation: {drawn_cl:?}");
         }
         assert!(!drawn_cl.iter().any(|t| (t.contains('…') || t.ends_with("...")) && t != "Open…" && t != "Save As…"), "no truncated inline labels at 1200x800: {drawn_cl:?}");
-        assert_eq!(buttons(&said_cl, "Expand ⤢").len(), 1);
+        assert_eq!(buttons(&said_cl, "Open in center pane").len(), 1);
         assert_eq!(buttons(&said_cl, "Compare all").len(), 1);
 
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn all_definition_and_ui_glyphs_have_font_coverage() {
+        fn walk_chars(v: &serde_json::Value, out: &mut std::collections::BTreeSet<char>) {
+            match v {
+                serde_json::Value::String(s) => {
+                    for ch in s.chars() {
+                        if !ch.is_control() && !ch.is_whitespace() && !matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
+                            out.insert(ch);
+                        }
+                    }
+                }
+                serde_json::Value::Array(arr) => for x in arr { walk_chars(x, out); },
+                serde_json::Value::Object(map) => for x in map.values() { walk_chars(x, out); },
+                _ => {}
+            }
+        }
+        let mut chars = std::collections::BTreeSet::new();
+        let defs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions");
+        for entry in std::fs::read_dir(&defs_dir).expect("definitions directory") {
+            let p = entry.unwrap().path();
+            if p.extension().and_then(|e| e.to_str()) == Some("json") {
+                let raw = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+                let val: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+                walk_chars(&val, &mut chars);
+            }
+        }
+        for ch in "±·×α–—•…›‹←→↔↩↺⇄−+⏵⏶⏷⏴▲▶▸▾◀●⚙⚠✏✔✖✨➡⬆⬇📂📷🔍🔒🔗★☆".chars() {
+            if !ch.is_control() && !ch.is_whitespace() && !matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
+                chars.insert(ch);
+            }
+        }
+        let ctx = egui::Context::default();
+        configure_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let font_id = egui::FontId::proportional(14.0);
+        let missing: Vec<String> = ctx.fonts(|f| {
+            chars.iter()
+                .filter(|&&c| !f.has_glyph(&font_id, c))
+                .map(|&c| format!("{c:?} (U+{:04X})", c as u32))
+                .collect()
+        });
+        assert!(missing.is_empty(), "Proportional font stack is missing glyphs: {missing:?}");
+    }
+
+    #[test]
+    fn ordered_scales_render_stepped_dropdown_and_exclude_plain_enums() {
+        let (mut app, dir, user) = sample_app("mv_scale", None);
+        let exp_comp = app.schema.settings.iter().find(|s| s.name == "Exposure Comp.").unwrap().clone();
+        let focus_mode = app.schema.settings.iter().find(|s| s.name == "Focus Mode").unwrap().clone();
+        assert!(crate::pages::detail::is_ordered_scale(&exp_comp));
+        assert!(!crate::pages::detail::is_ordered_scale(&focus_mode));
+
+        app.select(
+            Some(View::Tab(app.layout_tab(&exp_comp).to_string())),
+            Some(app.shown_group_of(&exp_comp)),
+            Some((&exp_comp.name, &exp_comp.key)),
+        );
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App| -> (Vec<String>, Vec<(String, Role, bool)>) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let nodes = out.platform_output.accesskit_update.map(|t| {
+                t.nodes.iter().filter_map(|(_, n)| {
+                    let lbl = n.label().or(n.value())?.to_string();
+                    Some((lbl, n.role(), n.is_disabled()))
+                }).collect()
+            }).unwrap_or_default();
+            (texts(&out.shapes), nodes)
+        };
+        let _ = step(&mut w, &mut app);
+        let (drawn, nodes) = step(&mut w, &mut app);
+        assert!(drawn.iter().any(|t| t == " − ") && drawn.iter().any(|t| t == " + "), "stepper buttons drawn: {drawn:?}");
+        assert!(nodes.iter().any(|(l, r, _)| *r == Role::Button && l == "Exposure Comp.: previous value"));
+        assert!(nodes.iter().any(|(l, r, _)| *r == Role::Button && l == "Exposure Comp.: next value"));
+
+        for s in app.schema.settings.iter_mut().filter(|x| x.key == exp_comp.key) {
+            s.proved = None;
+        }
+        app.schema_gen += 1;
+        let _ = step(&mut w, &mut app);
+        let (_, locked_nodes) = step(&mut w, &mut app);
+        assert_eq!(locked_nodes.iter().find(|(l, r, _)| *r == Role::Button && l == "Exposure Comp.: previous value").map(|(_, _, d)| *d), Some(true));
+        assert_eq!(locked_nodes.iter().find(|(l, r, _)| *r == Role::Button && l == "Exposure Comp.: next value").map(|(_, _, d)| *d), Some(true));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn keyboard_nav_moves_into_detail_panel_and_back() {
+        let (mut app, dir, user) = sample_app("mv_detail_nav", None);
+        let fm = app.schema.settings.iter()
+            .find(|s| s.name == "Focus Mode" && !crate::pages::detail::is_ordered_scale(s))
+            .unwrap()
+            .clone();
+        app.mode = Mode::Edit;
+        app.select(
+            Some(View::Tab(app.layout_tab(&fm).to_string())),
+            Some(app.shown_group_of(&fm)),
+            Some((&fm.name, &fm.key)),
+        );
+        app.focus = crate::window::keys::Focus::Items;
+        let mut w = Window::new();
+        let _ = w.settle(&mut app);
+
+        let before = app.col_value(Col::a(0), &fm);
+        w.key(&mut app, egui::Key::ArrowRight, false);
+        assert_eq!(app.focus, crate::window::keys::Focus::Detail, "Right from Items enters Focus::Detail");
+        let _ = w.settle(&mut app);
+
+        let offered = app.offered_values(&fm, 0);
+        let cur_pos = before.and_then(|v| offered.iter().position(|(x, _)| *x == v)).unwrap_or(0);
+        let step_key = if cur_pos == 0 { egui::Key::ArrowDown } else { egui::Key::ArrowUp };
+        w.key(&mut app, step_key, false);
+        let _ = w.settle(&mut app);
+        w.key(&mut app, egui::Key::Enter, false);
+        let _ = w.settle(&mut app);
+
+        assert_ne!(app.col_value(Col::a(0), &fm), before, "Enter in Focus::Detail commits stepped value");
+        assert!(!app.undo.is_empty());
+
+        w.key(&mut app, egui::Key::ArrowLeft, false);
+        assert_eq!(app.focus, crate::window::keys::Focus::Items, "Left returns to Focus::Items");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn hybrid_inline_expand_collapse_stays_in_right_pane_and_history_navigates_back_forward() {
+        let (mut app, dir, user) = sample_app("mv_hybrid_nav", None);
+        let tab = "Exposure/Color";
+        let group = "Color/Tone";
+        let rows = app.tab_groups(tab).into_iter().find(|(n, _, _)| n == group).unwrap().2;
+        let pp = rows.iter().find(|r| r[0].key == "global:0x0053").unwrap()[0].clone();
+        app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&pp.name, &pp.key)));
+
+        let mut w = Window::new();
+        type Positioned = Vec<(NodeId, Role, String, Option<egui::Rect>)>;
+        let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> (Vec<String>, Positioned) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+                events,
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let said: Positioned = out.platform_output.accesskit_update
+                .map(|t| t.nodes.iter().filter_map(|(id, n)| {
+                    let lbl = n.label().or(n.value())?;
+                    let rect = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
+                    Some((*id, n.role(), lbl.to_string(), rect))
+                }).collect())
+                .unwrap_or_default();
+            (texts(&out.shapes), said)
+        };
+        let click_right = |w: &mut Window, app: &mut App, said: &Positioned, label: &str| -> (Vec<String>, Positioned) {
+            let id = said.iter()
+                .find(|(_, r, l, rect)| *r == Role::Button && l == label && rect.is_some_and(|rc| rc.left() >= 700.0))
+                .map(|(id, ..)| *id)
+                .unwrap_or_else(|| panic!("missing right-pane button {label}: {said:?}"));
+            let _ = run_sized(w, app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id, data: None })]);
+            let _ = run_sized(w, app, vec![]);
+            run_sized(w, app, vec![])
+        };
+
+        let _ = run_sized(&mut w, &mut app, vec![]);
+        let (drawn0, said0) = run_sized(&mut w, &mut app, vec![]);
+        assert!(drawn0.iter().any(|t| t == "Black Gamma (2)"), "inline sub-group heading shown: {drawn0:?}");
+        assert!(!drawn0.iter().any(|t| t == "Black Gamma Range"), "sub-group parameters start collapsed at rest: {drawn0:?}");
+
+        let (drawn_exp, said_exp) = click_right(&mut w, &mut app, &said0, "Expand all");
+        assert!(app.sub_view.is_none(), "inline Expand all must not open center sub-view");
+        assert!(drawn_exp.iter().any(|t| t == "Black Gamma Range"), "inline Expand all reveals sub-group parameters: {drawn_exp:?}");
+
+        let (drawn_col, said_col) = click_right(&mut w, &mut app, &said_exp, "Collapse all");
+        assert!(app.sub_view.is_none(), "inline Collapse all must not open center sub-view");
+        assert!(!drawn_col.iter().any(|t| t == "Black Gamma Range"), "inline Collapse all hides sub-group parameters: {drawn_col:?}");
+
+        let _ = click_right(&mut w, &mut app, &said_col, "Open in center pane");
+        assert!(matches!(app.sub_view, Some(GroupSubView::OptionPage { ref owner_key, .. }) if owner_key == "global:0x0053"));
+        assert!(!app.nav_back.is_empty(), "navigating to sub_view pushes Back history");
+
+        assert!(app.nav_go_back());
+        assert!(app.sub_view.is_none(), "Back restores detail inspection without sub_view");
+        assert!(!app.nav_forward.is_empty());
+
+        assert!(app.nav_go_forward());
+        assert!(matches!(app.sub_view, Some(GroupSubView::OptionPage { ref owner_key, .. }) if owner_key == "global:0x0053"));
         done(&dir, &user);
     }
 }

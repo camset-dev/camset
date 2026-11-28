@@ -28,7 +28,7 @@ impl App {
     pub(crate) fn poll_camera_job(&mut self) {
         let Some(job) = &self.camera_job else { return };
         let done = job.result.lock().ok().and_then(|mut r| r.take());
-        let Some(JobDone { res, wrote, took }) = done else { return };
+        let Some(JobDone { res, wrote, took, ftp_bytes }) = done else { return };
         let (kind, elapsed, agreed, as_b) = (job.kind, job.started.elapsed().as_secs(), job.agreed, job.as_b);
         let backup = job.backup.clone();
         let job_target = job.target.clone();
@@ -49,6 +49,14 @@ impl App {
             (JobKind::Discover, Ok((_, text))) => {
                 self.discovered = text.lines().filter(|l| l.trim_start().starts_with('{'))
                     .filter_map(|l| serde_json::from_str::<Discovered>(l).ok()).collect();
+                let mut switched: Option<String> = None;
+                if self.discovered.len() == 1 && !self.active_matches_discovered(&self.discovered[0]) {
+                    let only = self.discovered[0].clone();
+                    if (only.is_network() && self.prefs.link == "network") || (!only.is_network() && self.prefs.link == "usb") {
+                        switched = Some(only.link_text());
+                        self.use_found_camera(&only);
+                    }
+                }
                 let direct_err = text.lines().find(|l| l.trim_start().starts_with("direct check of ")).map(|s| s.trim().to_string());
                 self.link_state = if self.discovered.is_empty() { LinkState::Down { why: "no camera found".into() } } else { LinkState::Up { at: now.clone() } };
                 #[cfg(not(test))]
@@ -66,6 +74,8 @@ impl App {
                 self.discover_msg = if self.discovered.is_empty() {
                     let said = cause_words(&text).unwrap_or_else(|| "No camera found. Check the steps for the chosen link, then search again.".into());
                     format!("{said}{tmux_note}")
+                } else if let Some(where_) = switched {
+                    format!("1 camera found — switched to {where_}.")
                 } else { format!("{} camera(s) found.", self.discovered.len()) };
                 if self.discovered.is_empty() { self.steps_shown = true; } else { self.connect_checks = vec![true; 16]; }
                 self.status = self.discover_msg.clone();
@@ -301,6 +311,89 @@ impl App {
                 self.camera_report = Some(CameraReport { title: "⚠ Written, but the camera did not answer afterwards".into(), ok: false,
                     lines: failure_lines_with(&text, network, vec![(said, true)], self.read_failed_hint(network).as_deref()), probe: text,
                     retry: Some((JobKind::Verify, None)), offer_usb: network, put_back: true });
+            }
+            (JobKind::ReadFtp, Ok((_, text))) => {
+                self.link_state = LinkState::Up { at: now.clone() };
+                let (_, link) = probe_camera(&text);
+                let link = link.unwrap_or_else(|| "unknown link".into());
+                let src = camset_editor::ftpset::FtpSource::Camera { link: link.clone(), read_at: now.clone() };
+                let open_res = match ftp_bytes {
+                    Some(plain) => self.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &plain, src),
+                    None => Err("FTP download produced no decrypted data".into()),
+                };
+                match open_res {
+                    Ok(()) => {
+                        self.camera_report = Some(CameraReport {
+                            title: "✔ FTP settings read from camera".into(),
+                            ok: true,
+                            lines: vec![(format!("Downloaded over {link} at {} and opened in FTP Settings.", when_words(&now)), false)],
+                            probe: text,
+                            retry: None,
+                            offer_usb: false,
+                            put_back: false,
+                        });
+                    }
+                    Err(why) => {
+                        self.status = why.clone();
+                        self.camera_report = Some(CameraReport {
+                            title: "✖ Could not read FTP settings from camera".into(),
+                            ok: false,
+                            lines: vec![(why, true)],
+                            probe: text,
+                            retry: Some((JobKind::ReadFtp, None)),
+                            offer_usb: false,
+                            put_back: false,
+                        });
+                    }
+                }
+            }
+            (JobKind::ReadFtp, Err(text)) => {
+                let network = self.prefs.link == "network";
+                let own = vec![("The camera's FTP transfer settings could not be read.".into(), true)];
+                let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
+                self.status = "Camera: FTP settings were not read (see the Camera link window)".into();
+                self.link_state = LinkState::Down { why: "not reached".into() };
+                self.camera_report = Some(CameraReport {
+                    title: "✖ FTP settings not read".into(),
+                    ok: false,
+                    lines,
+                    probe: text,
+                    retry: Some((JobKind::ReadFtp, None)),
+                    offer_usb: false,
+                    put_back: false,
+                });
+            }
+            (JobKind::WriteFtp, Ok((_, text))) => {
+                self.link_state = LinkState::Up { at: now.clone() };
+                if let Some(ftp) = &mut self.ftp_doc {
+                    ftp.original = ftp.edited.clone();
+                    ftp.rev = ftp.rev.wrapping_add(1);
+                }
+                self.status = "Camera accepted the FTP transfer settings.".into();
+                self.camera_report = Some(CameraReport {
+                    title: "✔ FTP settings written to camera".into(),
+                    ok: true,
+                    lines: vec![("The camera accepted the FTP transfer settings.".into(), false)],
+                    probe: text,
+                    retry: None,
+                    offer_usb: false,
+                    put_back: false,
+                });
+            }
+            (JobKind::WriteFtp, Err(text)) => {
+                let network = self.prefs.link == "network";
+                let own = vec![("The camera did not accept the FTP transfer settings.".into(), true)];
+                let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
+                self.status = "Camera: FTP settings were not written (see the Camera link window)".into();
+                self.camera_report = Some(CameraReport {
+                    title: "✖ FTP settings not written".into(),
+                    ok: false,
+                    lines,
+                    probe: text,
+                    retry: None,
+                    offer_usb: false,
+                    put_back: false,
+                });
             }
         }
     }

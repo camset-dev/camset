@@ -108,14 +108,29 @@ fn egui_font(name: &str) -> &'static [u8] {
 }
 
 
+/// Where the web server listens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WebBind {
+    /// Loopback only (`127.0.0.1`).
+    Local,
+    /// This computer's detected LAN address (`lan_address()`).
+    Lan,
+    /// An explicit bind address (for example `0.0.0.0`, `::`, or a specific interface IP).
+    Addr(IpAddr),
+}
+
 /// The server while the web page is on: the listening thread and the requests it hands over.
 /// Dropping it answers the requests still waiting (`WebReply::closed`) and closes the port.
 pub(crate) struct WebServer {
     /// The address to open in a browser, e.g. http://192.168.1.20:8642
     pub(crate) url: String,
+    /// When bound to `0.0.0.0` / `::` and `url` shows a detected LAN address, the loopback address too.
+    pub(crate) local_url: Option<String>,
+    /// The socket address the server bound to.
+    pub(crate) bind_addr: SocketAddr,
     /// The access code, as shown (ABCD-EFGH): new each time the page is turned on, never written to a file.
     pub(crate) code: String,
-    /// Open to the network (on this computer's network address), or to this computer only.
+    /// Open to the network (on this computer's network address or all interfaces), or to this computer only.
     pub(crate) everyone: bool,
     stop: Arc<AtomicBool>,
     gate: Arc<Gate>,
@@ -177,12 +192,35 @@ impl Drop for SlotGuard {
 impl WebServer {
     /// Listen on `port`: on this computer's address on its network (`everyone`), or for this computer only. Each
     /// connection gets its own thread; requests for the editor wake the window (`ctx`).
+    #[cfg(test)]
     pub(crate) fn start(port: u16, everyone: bool, code: &str, ctx: egui::Context) -> Result<WebServer, StartError> {
-        let host = if everyone { lan_address().ok_or(StartError::NoNetwork)? } else { IpAddr::from([127, 0, 0, 1]) };
+        Self::start_with(port, if everyone { WebBind::Lan } else { WebBind::Local }, code, ctx)
+    }
+
+    /// Listen on `port` using an explicit [`WebBind`] target (loopback, LAN address, or `0.0.0.0`/specific IP).
+    pub(crate) fn start_with(port: u16, bind: WebBind, code: &str, ctx: egui::Context) -> Result<WebServer, StartError> {
+        let host = match bind {
+            WebBind::Local => IpAddr::from([127, 0, 0, 1]),
+            WebBind::Lan => lan_address().ok_or(StartError::NoNetwork)?,
+            WebBind::Addr(ip) => ip,
+        };
         let listener = TcpListener::bind((host, port)).map_err(|e| StartError::Port(port, e))?;
         listener.set_nonblocking(true).map_err(|e| StartError::Port(port, e))?;
         let bound = listener.local_addr().map_err(|e| StartError::Port(port, e))?;
-        let url = format!("http://{}", SocketAddr::new(bound.ip(), bound.port()));
+        let (url, local_url) = if bound.ip().is_unspecified() {
+            let loop_url = if bound.is_ipv6() {
+                format!("http://[::1]:{}", bound.port())
+            } else {
+                format!("http://127.0.0.1:{}", bound.port())
+            };
+            match lan_address() {
+                Some(lan) => (format!("http://{}", SocketAddr::new(lan, bound.port())), Some(loop_url)),
+                None => (loop_url, None),
+            }
+        } else {
+            (format!("http://{}", SocketAddr::new(bound.ip(), bound.port())), None)
+        };
+        let everyone = !bound.ip().is_loopback();
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, requests) = mpsc::channel();
         let gate = Arc::new(Gate::new_on(code, bound.ip(), bound.port()));
@@ -215,7 +253,19 @@ impl WebServer {
                 }
             }
         });
-        Ok(WebServer { url, code: code.to_string(), everyone, stop, gate, open, requests, thread: Some(thread), last: None })
+        Ok(WebServer {
+            url,
+            local_url,
+            bind_addr: bound,
+            code: code.to_string(),
+            everyone,
+            stop,
+            gate,
+            open,
+            requests,
+            thread: Some(thread),
+            last: None,
+        })
     }
 
     /// Answer every request waiting for the editor: the page is closing.
@@ -852,6 +902,10 @@ mod tests {
         lan_gate.names = vec!["studio.local".into()];
         assert!(lan_gate.host_ok("192.168.1.20:8642") && lan_gate.host_ok("[::ffff:192.168.1.20]:8642") && lan_gate.host_ok("studio.local:8642"));
         assert!(!lan_gate.host_ok("192.168.1.77:8642") && !lan_gate.host_ok("8.8.8.8:8642"));
+        let all_gate = Gate::new_on("ABCD-EFGH", "0.0.0.0".parse().unwrap(), 8642);
+        assert!(all_gate.host_ok("127.0.0.1:8642") && all_gate.host_ok("localhost:9999"));
+        assert!(all_gate.host_ok("192.168.1.20:8642") && all_gate.host_ok("192.168.1.77:8642"));
+        assert!(!all_gate.host_ok("evil.example:8642") && !all_gate.host_ok("8.8.8.8:8642"));
         assert_eq!(post(&gate, "192.168.1.77", "/api/state", &[("host", "evil.example:8642"), ("x-camset-code", "ABCD-EFGH")]).status, 403);
         let cross = post(&gate, "192.168.1.77", "/api/login", &[("origin", "http://evil.example"), ("x-camset-code", "ABCD-EFGH")]);
         assert_eq!(cross.status, 403);
@@ -905,6 +959,7 @@ mod tests {
         let sources = [
             include_str!("mod.rs"),
             include_str!("dispatch.rs"),
+            include_str!("ftp.rs"),
             include_str!("menu.rs"),
             include_str!("compare.rs"),
             include_str!("memories.rs"),
@@ -1011,5 +1066,22 @@ mod tests {
             "POST /api/login HTTP/1.1\r\nHost: {addr}\r\nX-Camset-Code: ABCD-EFGH\r\nContent-Length: 2048\r\n\r\n"
         ));
         assert!(big_login.starts_with("HTTP/1.1 413"), "{big_login}");
+    }
+
+    /// Binding `0.0.0.0` exposes the web page on all interfaces, marks `everyone`, accepts loopback HTTP traffic,
+    /// and reports a localhost fallback when a LAN URL is shown.
+    #[test]
+    fn bind_all_interfaces() {
+        let w = WebServer::start_with(0, WebBind::Addr(std::net::IpAddr::from([0, 0, 0, 0])), "ABCD-EFGH", egui::Context::default()).unwrap();
+        assert_eq!(w.bind_addr.ip(), std::net::IpAddr::from([0, 0, 0, 0]));
+        assert!(w.everyone);
+        let port = w.bind_addr.port();
+        assert!(w.url.ends_with(&format!(":{port}")), "{}", w.url);
+        let mut s = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s.write_all(format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
     }
 }

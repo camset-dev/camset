@@ -27,28 +27,22 @@ impl Src {
     }
 }
 
-/// A column in the compare view: a section (0 = live, 1.. = memory sets) of one of the files.
-#[derive(Clone, Copy, PartialEq, Debug)]
+/// A column in the compare view: a section (0 = live, 1.. = memory sets) of one of the files, optionally pinned
+/// to a camera menu / shooting mode (`mode: Some(menu_idx)`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Col {
     pub(crate) src: Src,
     pub(crate) section: usize,
+    pub(crate) mode: Option<usize>,
 }
 
 impl Col {
-    pub(crate) fn a(section: usize) -> Col { Col { src: Src::A, section } }
-    pub(crate) fn b(section: usize) -> Col { Col { src: Src::B, section } }
-    pub(crate) fn base(section: usize) -> Col { Col { src: Src::Base, section } }
+    pub(crate) fn a(section: usize) -> Col { Col { src: Src::A, section, mode: None } }
+    pub(crate) fn b(section: usize) -> Col { Col { src: Src::B, section, mode: None } }
+    pub(crate) fn base(section: usize) -> Col { Col { src: Src::Base, section, mode: None } }
+    pub(crate) fn with_mode(src: Src, section: usize, mode: Option<usize>) -> Col { Col { src, section, mode } }
     /// Whether this column can be edited (A or B; Base is read-only).
     pub(crate) fn editable(self) -> bool { matches!(self.src, Src::A | Src::B) }
-}
-
-/// Active session inside Compare mode: traditional multi-file/memory-slot comparison
-/// or side-by-side comparison of live shooting-mode menus in one file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(crate) enum CompareSession {
-    #[default]
-    FilesAndMemories,
-    LiveModes,
 }
 
 /// One cell of a Shooting Modes comparison row (resolved for a camera menu's live or memory section).
@@ -399,7 +393,6 @@ impl App {
                 self.cols = cols;
                 self.matrix_only_diff = self.prefs.matrix_only_diff;
                 self.mode = Mode::Compare;
-                self.compare_session = CompareSession::FilesAndMemories;
                 self.diff_cursor = None;
                 // another firmware of the same camera: what that means, as Compare's line says it
                 if let Some(note) = self.firmware_note() {
@@ -435,7 +428,6 @@ impl App {
                 if self.compare.is_some() && !self.cols.iter().any(|c| c.src == Src::B) { self.cols.push(Col::b(section)); }
                 self.matrix_only_diff = self.prefs.matrix_only_diff;
                 self.mode = Mode::Compare;
-                self.compare_session = CompareSession::FilesAndMemories;
                 self.compare_records = false;
                 self.diff_cursor = None;
                 if let Some(note) = self.firmware_note() {
@@ -528,9 +520,85 @@ impl App {
         Some(format!("These files were saved with the camera set to different video systems ({}). The two use different frame rates, so settings that depend on them can differ for that reason alone.", each.join(", ")))
     }
 
-    /// A compare column's name: "A · Live", "A · Memory 1", "B · Live", "Base · Live"; the plain section
-    /// name when file A is the only file open. The Compare bar says once which file each letter is.
+    /// True when any column in `cols` pins a specific camera menu / shooting mode (`c.mode.is_some()`).
+    pub(crate) fn any_mode_col(cols: &[Col]) -> bool {
+        cols.iter().any(|c| c.mode.is_some())
+    }
+
+    /// Definition index in `self.menus()` for menu name `name`.
+    pub(crate) fn mode_index(&self, name: &str) -> Option<usize> {
+        self.menus().iter().position(|m| m.name == name)
+    }
+
+    /// Name of the pinned camera menu for column `c`, if any.
+    pub(crate) fn col_mode_name(&self, c: Col) -> Option<&str> {
+        c.mode.and_then(|i| self.menus().get(i).map(|m| m.name.as_str()))
+    }
+
+    /// Resolve the concrete definition record displayed/edited by column `c` for logical row setting `s`.
+    /// When no column in `cols` specifies a mode, rows were already rebound by `compare_rows_in`, so `s` stands.
+    pub(crate) fn col_record<'a>(&'a self, cols: &[Col], c: Col, s: &'a Setting) -> &'a Setting {
+        if !Self::any_mode_col(cols) {
+            return s;
+        }
+        if let Some(m) = self.col_mode_name(c) {
+            return self.mode_record_in(c.src, c.section, s, m);
+        }
+        let mode = if c.section == 0 {
+            self.compare_saved_mode()
+        } else {
+            self.set_mode_in(c.src, c.section)
+                .or_else(|| self.schema.camera.memory_mode(c.section).map(str::to_string))
+        };
+        mode.as_deref()
+            .and_then(|m| self.schema.camera.menu_of_mode(m))
+            .map(|menu| self.mode_record_in(c.src, c.section, s, &menu.name))
+            .unwrap_or(s)
+    }
+
+    /// Whether row `s` is present and stored in column `c` (`kept_in`, file section bounds, and mode menu membership).
+    pub(crate) fn col_present(&self, cols: &[Col], c: Col, s: &Setting) -> bool {
+        let rec = self.col_record(cols, c, s);
+        if c.section >= self.n_sections_for(c.src) || !kept_in(rec, c.section) {
+            return false;
+        }
+        if let Some(m) = self.col_mode_name(c) {
+            let rm = self.menus_of(rec);
+            return rm.is_empty() || rm.iter().any(|x| x == m);
+        }
+        true
+    }
+
+    /// Whether two columns point at the exact same storage record in the same file section (e.g., Movie & S&Q shared record).
+    pub(crate) fn same_storage(&self, cols: &[Col], a: Col, b: Col, s: &Setting) -> bool {
+        a.src == b.src
+            && a.section == b.section
+            && (!Self::any_mode_col(cols) || self.col_record(cols, a, s).key == self.col_record(cols, b, s).key)
+    }
+
+    /// Swap column `i` with `i + delta` (`-1` left, `+1` right). Returns true if reordered.
+    pub(crate) fn reorder_col(&mut self, i: usize, delta: isize) -> bool {
+        let to = i as isize + delta;
+        if i < self.cols.len() && to >= 0 && (to as usize) < self.cols.len() && to as usize != i {
+            self.cols.swap(i, to as usize);
+            self.diff_cursor = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A compare column's name: "A · Live", "A · Memory 1", "Still · Live", "A · Movie · M1";
+    /// the plain section name when file A is the only file open and no mode is pinned.
     pub(crate) fn col_name(&self, c: Col) -> String {
+        if let Some(m) = self.col_mode_name(c) {
+            let section = self.schema.camera.short_name(c.section);
+            return if c.src == Src::A && !self.letters_in_use() {
+                format!("{m} · {section}")
+            } else {
+                format!("{} · {m} · {section}", c.src.letter())
+            };
+        }
         if c.src == Src::A && !self.letters_in_use() {
             return self.schema.camera.target_name(c.section);
         }
@@ -545,18 +613,61 @@ impl App {
 
     /// The arrows a row gets between two adjacent compare columns, as (into the left column, into the
     /// right one): only an editable column (A or B, whose file allows editing) takes a value, and only
-    /// where both columns store the setting and hold different values.
+    /// where both columns store the setting, point at distinct records, and hold different values.
     pub(crate) fn arrows_between(&self, left: Col, right: Col, s: &Setting) -> (bool, bool) {
-        let place = self.compare_why(s).is_some();
-        let half = self.fraction_of(s).is_some_and(|(n, d, _)| [n, d].iter().any(|p| self.col_value(left, p).is_none() || self.col_value(right, p).is_none()));
-        let takes = |c: Col| c.editable() && self.editable_src(c.src) && !self.locked(s, c.section) && !place && !half;
-        let has_both = if s.text.is_some() {
-            self.col_text(left, s).is_some() && self.col_text(right, s).is_some()
+        self.arrows_between_cols(&self.cols, left, right, s)
+    }
+
+    pub(crate) fn arrows_between_cols(&self, cols: &[Col], left: Col, right: Col, s: &Setting) -> (bool, bool) {
+        if !Self::any_mode_col(cols) {
+            let place = self.compare_why(s).is_some();
+            let half = self.fraction_of(s).is_some_and(|(n, d, _)| [n, d].iter().any(|p| self.col_value(left, p).is_none() || self.col_value(right, p).is_none()));
+            let takes = |c: Col| c.editable() && self.editable_src(c.src) && !self.locked(s, c.section) && !place && !half;
+            let has_both = if s.text.is_some() {
+                self.col_text(left, s).is_some() && self.col_text(right, s).is_some()
+            } else {
+                self.col_value(left, s).is_some() && self.col_value(right, s).is_some()
+            };
+            return if has_both && !self.col_eq(left, right, s) {
+                (takes(left), takes(right))
+            } else {
+                (false, false)
+            };
+        }
+        if !self.col_present(cols, left, s) || !self.col_present(cols, right, s) || self.same_storage(cols, left, right, s) {
+            return (false, false);
+        }
+        let lr = self.col_record(cols, left, s);
+        let rr = self.col_record(cols, right, s);
+        if self.compare_why(lr).is_some() || self.compare_why(rr).is_some() {
+            return (false, false);
+        }
+        let takes = |c: Col, rec: &Setting| c.editable() && self.editable_src(c.src) && !self.locked(rec, c.section);
+        if let Some((n, d, _)) = self.fraction_of(s) {
+            let ln = self.col_record(cols, left, &n);
+            let ld = self.col_record(cols, left, &d);
+            let rn = self.col_record(cols, right, &n);
+            let rd = self.col_record(cols, right, &d);
+            let lv = (self.col_value(left, ln), self.col_value(left, ld));
+            let rv = (self.col_value(right, rn), self.col_value(right, rd));
+            if lv.0.is_none() || lv.1.is_none() || rv.0.is_none() || rv.1.is_none() || lv == rv {
+                return (false, false);
+            }
+            let lt = takes(left, ln) && !self.locked(ld, left.section);
+            let rt = takes(right, rn) && !self.locked(rd, right.section);
+            return (lt, rt);
+        }
+        let diff = if lr.text.is_some() || rr.text.is_some() {
+            let lt = self.col_text(left, lr);
+            let rt = self.col_text(right, rr);
+            lt.is_some() && rt.is_some() && lt != rt
         } else {
-            self.col_value(left, s).is_some() && self.col_value(right, s).is_some()
+            let lv = self.col_value(left, lr);
+            let rv = self.col_value(right, rr);
+            lv.is_some() && rv.is_some() && lv != rv
         };
-        if has_both && !self.col_eq(left, right, s) {
-            (takes(left), takes(right))
+        if diff {
+            (takes(left, lr), takes(right, rr))
         } else {
             (false, false)
         }
@@ -638,11 +749,33 @@ impl App {
     /// that allow editing, store the setting, and hold it, never the cell it comes from, nor a set where the setting
     /// is view only outside Expert mode (`locked_why`).
     pub(crate) fn copy_targets(&self, from: Col, s: &Setting) -> Vec<Col> {
-        if self.compare_why(s).is_some() {
+        if !Self::any_mode_col(&self.cols) {
+            if self.compare_why(s).is_some() {
+                return Vec::new();
+            }
+            return self.cols.iter().copied()
+                .filter(|c| c.editable() && *c != from && self.editable_src(c.src) && kept_in(s, c.section) && c.section < self.n_sections_for(c.src) && !self.locked(s, c.section))
+                .collect();
+        }
+        if !self.col_present(&self.cols, from, s) {
+            return Vec::new();
+        }
+        let s_rec = self.col_record(&self.cols, from, s);
+        if self.compare_why(s_rec).is_some() {
             return Vec::new();
         }
         self.cols.iter().copied()
-            .filter(|c| c.editable() && *c != from && self.editable_src(c.src) && kept_in(s, c.section) && c.section < self.n_sections_for(c.src) && !self.locked(s, c.section))
+            .filter(|c| {
+                c.editable()
+                    && *c != from
+                    && self.editable_src(c.src)
+                    && !self.same_storage(&self.cols, from, *c, s)
+                    && self.col_present(&self.cols, *c, s)
+                    && {
+                        let d_rec = self.col_record(&self.cols, *c, s);
+                        self.compare_why(d_rec).is_none() && !self.locked(d_rec, c.section)
+                    }
+            })
             .collect()
     }
 
@@ -829,25 +962,164 @@ impl App {
     /// another setting (`copy_of`) is changed as an edit changes it (`apply`): in step with its setting, it takes that
     /// setting and the copies in step with it along, as its row says (`copy_note`); a copy of several rows at once keeps
     /// each row's own value (`pin_families`).
+    /// Copy all rows of one group from column `from` into column `to` (`Copy group ▾` heading menu).
+    pub(crate) fn copy_group_rows(&self, group_rows: &[&Row], from: Col, to: Col, actions: &mut Vec<Action>) -> usize {
+        self.copying_over(group_rows.iter().copied());
+        let mut n = 0;
+        for (_, _, linked) in group_rows {
+            let r = self.copy_row(linked, from, to);
+            if !r.is_empty() {
+                n += 1;
+            }
+            actions.extend(r);
+        }
+        self.pin_families_for((from.src == to.src).then_some(from.section), to, actions);
+        n
+    }
+
     pub(crate) fn copy_row(&self, linked: &[Setting], from: Col, to: Col) -> Vec<Action> {
-        if !to.editable() { return Vec::new(); }
-        let wrap = |a: Action| if to.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
-        // a fraction tile's part (`fraction_of`) goes with its other part, from the same column, in this same step, or not
-        // at all: where one of the two is not kept in both columns, is view only there, has another shape, or is not
-        // among the rows a copy over rows shows (`copying_over`), neither is written, and the row is counted as left
-        let mut with_other: Vec<Setting>;
-        let linked = match linked.first().filter(|l| self.compare_why(l).is_none()).and_then(|l| self.fraction_of(l)) {
-            None => linked,
-            Some((num, den, _)) => {
-                let parts = [num, den];
-                let held: Vec<(Option<i64>, Option<i64>)> = parts.iter().map(|p| (self.col_value(from, p), self.col_value(to, p))).collect();
-                if held.iter().all(|(a, b)| a.is_none() || b.is_none()) || held.iter().all(|(a, b)| a == b) {
+        if !to.editable() || linked.is_empty() {
+            return Vec::new();
+        }
+        if from.mode.is_none() && to.mode.is_none() {
+            let wrap = |a: Action| if to.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
+            // a fraction tile's part (`fraction_of`) goes with its other part, from the same column, in this same step, or not
+            // at all: where one of the two is not kept in both columns, is view only there, has another shape, or is not
+            // among the rows a copy over rows shows (`copying_over`), neither is written, and the row is counted as left
+            let mut with_other: Vec<Setting>;
+            let linked = match linked.first().filter(|l| self.compare_why(l).is_none()).and_then(|l| self.fraction_of(l)) {
+                None => linked,
+                Some((num, den, _)) => {
+                    let parts = [num, den];
+                    let held: Vec<(Option<i64>, Option<i64>)> = parts.iter().map(|p| (self.col_value(from, p), self.col_value(to, p))).collect();
+                    if held.iter().all(|(a, b)| a.is_none() || b.is_none()) || held.iter().all(|(a, b)| a == b) {
+                        return Vec::new();
+                    }
+                    let src = self.set_for(from.src);
+                    let whole = held.iter().all(|(a, b)| a.is_some() && b.is_some())
+                        && parts.iter().all(|p| !self.locked(p, to.section) && self.shape_ok_for_src(p, to.section, to.src) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
+                    let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| parts.iter().all(|p| keys.contains(&p.key)));
+                    if !whole || !shown {
+                        let mut left = self.copy_skipped.get();
+                        left.fraction += 1;
+                        self.copy_skipped.set(left);
+                        return Vec::new();
+                    }
+                    with_other = linked.to_vec();
+                    with_other.extend(parts.into_iter().filter(|p| !linked.iter().any(|l| l.key == p.key)));
+                    &with_other
+                }
+            };
+            let covered = |places: &mut dyn Iterator<Item = Slot>| self.rows_set.borrow_mut().extend(places.map(|slot| (to.section, slot)));
+            let check_guards = |checks: &[&Setting], from_src: Option<&CamSet>| -> bool {
+                let mut left = self.copy_skipped.get();
+                if linked.iter().any(|l| self.place_why(l).is_some()) {
+                    left.places += 1;
+                    self.copy_skipped.set(left);
+                    return false;
+                }
+                if linked.iter().any(|l| self.expert_why(l).is_some()) {
+                    left.expert += 1;
+                    self.copy_skipped.set(left);
+                    return false;
+                }
+                let shaped = checks.iter().all(|l| from_src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_for_src(l, to.section, to.src));
+                if !shaped {
+                    left.shape += 1;
+                    self.copy_skipped.set(left);
+                    return false;
+                }
+                true
+            };
+            if linked.iter().any(|l| l.text.is_some()) {
+                let tpairs: Vec<(&Setting, String, String)> = linked.iter()
+                    .filter(|l| l.text.is_some() && kept_in(l, from.section) && kept_in(l, to.section))
+                    .filter_map(|l| Some((l, self.col_text(from, l)?, self.col_text(to, l)?)))
+                    .collect();
+                if tpairs.is_empty() {
                     return Vec::new();
                 }
+                if tpairs.iter().all(|(_, fv, tv)| fv == tv) {
+                    covered(&mut tpairs.iter().map(|(l, _, _)| l.slot()));
+                    return Vec::new();
+                }
+                let checks: Vec<&Setting> = tpairs.iter().map(|(l, _, _)| *l).collect();
                 let src = self.set_for(from.src);
-                let whole = held.iter().all(|(a, b)| a.is_some() && b.is_some())
-                    && parts.iter().all(|p| !self.locked(p, to.section) && self.shape_ok_for_src(p, to.section, to.src) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
-                let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| parts.iter().all(|p| keys.contains(&p.key)));
+                if !check_guards(&checks, src) {
+                    return Vec::new();
+                }
+                let mut locked = false;
+                let mut out = Vec::new();
+                covered(&mut tpairs.iter().filter(|(_, fv, tv)| fv == tv).map(|(l, _, _)| l.slot()));
+                for (l, fv, _) in tpairs.into_iter().filter(|(_, fv, tv)| fv != tv) {
+                    if self.locked(l, to.section) {
+                        locked = true;
+                    } else {
+                        out.push(wrap(Action::SetText(to.section, l.id, fv)));
+                        covered(&mut std::iter::once(l.slot()));
+                    }
+                }
+                let mut left = self.copy_skipped.get();
+                left.locked += usize::from(locked);
+                self.copy_skipped.set(left);
+                return out;
+            }
+            let pairs: Vec<(&Setting, i64, i64)> = linked.iter().filter_map(|l| Some((l, self.col_value(from, l)?, self.col_value(to, l)?))).collect();
+            if pairs.iter().all(|(_, v, cur)| v == cur) {
+                covered(&mut pairs.iter().map(|(l, _, _)| l.slot()));
+                return Vec::new();
+            }
+            let checks: Vec<&Setting> = pairs.iter().map(|(l, _, _)| *l).collect();
+            let src = self.set_for(from.src);
+            if !check_guards(&checks, src) {
+                return Vec::new();
+            }
+            let mut left = self.copy_skipped.get();
+            let sys = self.system_in_src(to.src, to.section);
+            let (mut locked, mut other) = (false, false);
+            let mut out = Vec::new();
+            covered(&mut pairs.iter().filter(|(_, v, cur)| v == cur).map(|(l, _, _)| l.slot()));
+            for (l, v, _) in pairs.into_iter().filter(|(_, v, cur)| v != cur) {
+                if self.locked(l, to.section) {
+                    locked = true;
+                } else if l.other_system(v, sys.as_deref()).is_some() {
+                    other = true;
+                } else {
+                    out.push(wrap(Action::Set(to.section, l.slot(), v)));
+                    covered(&mut std::iter::once(l.slot()));
+                }
+            }
+            left.locked += usize::from(locked);
+            left.other_system += usize::from(other);
+            self.copy_skipped.set(left);
+            return out;
+        }
+        // Cross-mode or mixed-column copy path: resolve each column's own record per mode/section.
+        let cols_ctx = if Self::any_mode_col(&[from, to]) { vec![from, to] } else { self.cols.clone() };
+        let lead = &linked[0];
+        if !self.col_present(&cols_ctx, from, lead) || !self.col_present(&cols_ctx, to, lead) {
+            return Vec::new();
+        }
+        let wrap = |a: Action| if to.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
+        let mut with_other: Vec<Setting>;
+        let parts: &[Setting] = match self.fraction_of(lead).filter(|_| self.compare_why(self.col_record(&cols_ctx, to, lead)).is_none()) {
+            None => linked,
+            Some((num, den, _)) => {
+                let frac_parts = [num, den];
+                let pairs: Vec<(Setting, Setting)> = frac_parts.iter()
+                    .map(|p| (self.col_record(&cols_ctx, from, p).clone(), self.col_record(&cols_ctx, to, p).clone()))
+                    .collect();
+                if pairs.iter().all(|(sr, dr)| (from.src == to.src && from.section == to.section && sr.key == dr.key) || self.col_value(from, sr) == self.col_value(to, dr)) {
+                    return Vec::new();
+                }
+                let whole = pairs.iter().all(|(sr, dr)| {
+                    self.col_value(from, sr).is_some()
+                        && self.col_value(to, dr).is_some()
+                        && !self.locked(dr, to.section)
+                        && self.shape_ok_for_src(sr, from.section, from.src)
+                        && self.shape_ok_for_src(dr, to.section, to.src)
+                });
+                let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| frac_parts.iter().all(|p| keys.contains(&p.key)));
                 if !whole || !shown {
                     let mut left = self.copy_skipped.get();
                     left.fraction += 1;
@@ -855,93 +1127,66 @@ impl App {
                     return Vec::new();
                 }
                 with_other = linked.to_vec();
-                with_other.extend(parts.into_iter().filter(|p| !linked.iter().any(|l| l.key == p.key)));
+                with_other.extend(frac_parts.into_iter().filter(|p| !linked.iter().any(|l| l.key == p.key)));
                 &with_other
             }
         };
-        let covered = |places: &mut dyn Iterator<Item = Slot>| self.rows_set.borrow_mut().extend(places.map(|slot| (to.section, slot)));
-        let check_guards = |checks: &[&Setting], from_src: Option<&CamSet>| -> bool {
-            let mut left = self.copy_skipped.get();
-            if linked.iter().any(|l| self.place_why(l).is_some()) {
-                left.places += 1;
-                self.copy_skipped.set(left);
-                return false;
-            }
-            if linked.iter().any(|l| self.expert_why(l).is_some()) {
-                left.expert += 1;
-                self.copy_skipped.set(left);
-                return false;
-            }
-            let shaped = checks.iter().all(|l| from_src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_for_src(l, to.section, to.src));
-            if !shaped {
-                left.shape += 1;
-                self.copy_skipped.set(left);
-                return false;
-            }
-            true
-        };
-        if linked.iter().any(|l| l.text.is_some()) {
-            let tpairs: Vec<(&Setting, String, String)> = linked.iter()
-                .filter(|l| l.text.is_some() && kept_in(l, from.section) && kept_in(l, to.section))
-                .filter_map(|l| Some((l, self.col_text(from, l)?, self.col_text(to, l)?)))
-                .collect();
-            if tpairs.is_empty() {
-                return Vec::new();
-            }
-            if tpairs.iter().all(|(_, fv, tv)| fv == tv) {
-                covered(&mut tpairs.iter().map(|(l, _, _)| l.slot()));
-                return Vec::new();
-            }
-            let checks: Vec<&Setting> = tpairs.iter().map(|(l, _, _)| *l).collect();
-            let src = self.set_for(from.src);
-            if !check_guards(&checks, src) {
-                return Vec::new();
-            }
-            let mut locked = false;
-            let mut out = Vec::new();
-            covered(&mut tpairs.iter().filter(|(_, fv, tv)| fv == tv).map(|(l, _, _)| l.slot()));
-            for (l, fv, _) in tpairs.into_iter().filter(|(_, fv, tv)| fv != tv) {
-                if self.locked(l, to.section) {
-                    locked = true;
-                } else {
-                    out.push(wrap(Action::SetText(to.section, l.id, fv)));
-                    covered(&mut std::iter::once(l.slot()));
-                }
-            }
-            let mut left = self.copy_skipped.get();
-            left.locked += usize::from(locked);
-            self.copy_skipped.set(left);
-            return out;
-        }
-        let pairs: Vec<(&Setting, i64, i64)> = linked.iter().filter_map(|l| Some((l, self.col_value(from, l)?, self.col_value(to, l)?))).collect();
-        if pairs.iter().all(|(_, v, cur)| v == cur) {
-            covered(&mut pairs.iter().map(|(l, _, _)| l.slot()));
-            return Vec::new();
-        }
-        let checks: Vec<&Setting> = pairs.iter().map(|(l, _, _)| *l).collect();
-        let src = self.set_for(from.src);
-        if !check_guards(&checks, src) {
-            return Vec::new();
-        }
+        let mut actions = Vec::new();
         let mut left = self.copy_skipped.get();
         let sys = self.system_in_src(to.src, to.section);
-        let (mut locked, mut other) = (false, false);
-        let mut out = Vec::new();
-        covered(&mut pairs.iter().filter(|(_, v, cur)| v == cur).map(|(l, _, _)| l.slot()));
-        for (l, v, _) in pairs.into_iter().filter(|(_, v, cur)| v != cur) {
-            if self.locked(l, to.section) {
-                locked = true;
-            } else if l.other_system(v, sys.as_deref()).is_some() {
-                other = true;
+        let (mut locked_hit, mut other_hit) = (false, false);
+        for part in parts {
+            let sr = self.col_record(&cols_ctx, from, part);
+            let dr = self.col_record(&cols_ctx, to, part);
+            if from.src == to.src && from.section == to.section && sr.key == dr.key {
+                continue;
+            }
+            if !kept_in(sr, from.section) || !kept_in(dr, to.section) {
+                continue;
+            }
+            if self.place_why(dr).is_some() {
+                left.places += 1;
+                continue;
+            }
+            if self.expert_why(dr).is_some() {
+                left.expert += 1;
+                continue;
+            }
+            if !self.shape_ok_for_src(sr, from.section, from.src) || !self.shape_ok_for_src(dr, to.section, to.src) {
+                left.shape += 1;
+                continue;
+            }
+            if dr.text.is_some() {
+                let Some(st) = self.col_text(from, sr) else { continue };
+                if self.col_text(to, dr).as_deref() == Some(st.as_str()) {
+                    continue;
+                }
+                if self.locked(dr, to.section) {
+                    locked_hit = true;
+                } else {
+                    actions.push(wrap(Action::SetText(to.section, dr.id, st)));
+                    self.rows_set.borrow_mut().push((to.section, dr.slot()));
+                }
+                continue;
+            }
+            let (Some(sv), Some(dv)) = (self.col_value(from, sr), self.col_value(to, dr)) else { continue };
+            if sv == dv {
+                self.rows_set.borrow_mut().push((to.section, dr.slot()));
+                continue;
+            }
+            if self.locked(dr, to.section) {
+                locked_hit = true;
+            } else if dr.other_system(sv, sys.as_deref()).is_some() {
+                other_hit = true;
             } else {
-                out.push(wrap(Action::Set(to.section, l.slot(), v)));
-                covered(&mut std::iter::once(l.slot()));
+                actions.push(wrap(Action::Set(to.section, dr.slot(), sv)));
+                self.rows_set.borrow_mut().push((to.section, dr.slot()));
             }
         }
-        left.locked += usize::from(locked);
-        left.other_system += usize::from(other);
+        left.locked += usize::from(locked_hit);
+        left.other_system += usize::from(other_hit);
         self.copy_skipped.set(left);
-        out
+        actions
     }
 
     /// The window's Compare rows: those of its Menu entry (`compare_key`) in the camera's menu it shows
@@ -993,7 +1238,27 @@ impl App {
     /// `compare_rows` for the columns `cols` (the page's own, a copy's, a merge's): with the settings only the memories
     /// keep where a memory of the menu is among them (`lists_memory_settings`), as Edit lists them for that memory.
     pub(crate) fn compare_rows_in(&self, menu: Option<&str>, entry: &BarKey, q: &str, cols: &[Col]) -> std::rc::Rc<Vec<Row>> {
-        self.rows_with(menu, entry, q, true, self.memory_column(menu, cols))
+        if !Self::any_mode_col(cols) {
+            return self.rows_with(menu, entry, q, true, self.memory_column(menu, cols));
+        }
+        let mut mode_cols: Vec<String> = Vec::new();
+        for c in cols {
+            if let Some(m) = self.col_mode_name(*c) {
+                if !mode_cols.iter().any(|x| x == m) {
+                    mode_cols.push(m.to_string());
+                }
+            }
+        }
+        if cols.iter().any(|c| c.mode.is_none()) || mode_cols.is_empty() {
+            for m in self.menus() {
+                if !mode_cols.iter().any(|x| x == &m.name) {
+                    mode_cols.push(m.name.clone());
+                }
+            }
+        }
+        let all_mem = !cols.is_empty() && cols.iter().all(|c| c.section > 0);
+        let has_mem = cols.iter().any(|c| c.section > 0);
+        std::rc::Rc::new(self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem))
     }
 
     /// Whether Compare lists the settings only the memories keep (`area` "set": a slot's focus frames, its stored
@@ -1180,13 +1445,39 @@ impl App {
     /// Whether a row differs between the columns `cols` (the first the baseline): a later column that keeps the setting
     /// holds another value (`RowInfo::differs`).
     pub(crate) fn row_differs(&self, cols: &[Col], s: &Setting) -> bool {
-        // the row's baseline is the first column that keeps the setting (`RowInfo::base`)
-        let Some(at) = cols.iter().position(|c| kept_in(s, c.section)) else { return false };
-        if let Some((n, d, _)) = self.combined_fraction(s) {
-            let b = (self.col_value(cols[at], &n), self.col_value(cols[at], &d));
-            return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && (self.col_value(*c, &n), self.col_value(*c, &d)) != b);
+        if !Self::any_mode_col(cols) {
+            // the row's baseline is the first column that keeps the setting (`RowInfo::base`)
+            let Some(at) = cols.iter().position(|c| kept_in(s, c.section)) else { return false };
+            if let Some((n, d, _)) = self.combined_fraction(s) {
+                let b = (self.col_value(cols[at], &n), self.col_value(cols[at], &d));
+                return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && (self.col_value(*c, &n), self.col_value(*c, &d)) != b);
+            }
+            return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && !self.col_eq(*c, cols[at], s));
         }
-        cols[at + 1..].iter().any(|c| kept_in(s, c.section) && !self.col_eq(*c, cols[at], s))
+        let Some(at) = cols.iter().position(|c| self.col_present(cols, *c, s)) else { return false };
+        if let Some((n, d, _)) = self.combined_fraction(s) {
+            let bn = self.col_record(cols, cols[at], &n);
+            let bd = self.col_record(cols, cols[at], &d);
+            let b = (self.col_value(cols[at], bn), self.col_value(cols[at], bd));
+            return cols[at + 1..].iter().any(|c| {
+                self.col_present(cols, *c, s) && {
+                    let cn = self.col_record(cols, *c, &n);
+                    let cd = self.col_record(cols, *c, &d);
+                    (self.col_value(*c, cn), self.col_value(*c, cd)) != b
+                }
+            });
+        }
+        let br = self.col_record(cols, cols[at], s);
+        cols[at + 1..].iter().any(|c| {
+            self.col_present(cols, *c, s) && {
+                let cr = self.col_record(cols, *c, s);
+                if cr.text.is_some() || br.text.is_some() {
+                    self.col_text(*c, cr) != self.col_text(cols[at], br)
+                } else {
+                    self.col_value(*c, cr) != self.col_value(cols[at], br)
+                }
+            }
+        })
     }
 
     /// Compare's entries of the Menu in the camera's menu `menu`, for the search `q`, the window's and the page's
@@ -1199,7 +1490,7 @@ impl App {
 
     /// `compare_bar` for the columns `cols` (the page's), whose memories decide the rows (`compare_rows_in`).
     pub(crate) fn compare_bar_in(&self, menu: Option<&str>, q: &str, cols: &[Col], differs: &dyn Fn(&Setting) -> bool) -> Vec<BarEntry> {
-        let menu = menu.filter(|m| self.menu_named(m).is_some());
+        let menu = (!Self::any_mode_col(cols)).then_some(menu).flatten().filter(|m| self.menu_named(m).is_some());
         let off = self.schema.camera.text.off_menu_name();
         self.bar_keys(true, 0, menu, q, false).into_iter().map(|key| {
             let rows = self.compare_rows_in(menu, &key, q, cols);
@@ -1323,17 +1614,62 @@ impl App {
     /// One compare row's values in each column, worked out once a frame: whether each column stores the setting,
     /// which hold your edits, whether it differs from the first column, its three-way standing and its change-map mark.
     pub(crate) fn row_info(&self, cols: &[Col], three: Option<(Col, Col, Col)>, s: &Setting) -> RowInfo {
-        let vals: Vec<Option<i64>> = cols.iter().map(|c| self.col_value(*c, s)).collect();
-        let stored: Vec<bool> = cols.iter().map(|c| kept_in(s, c.section)).collect();
-        let base = stored.iter().position(|s| *s);
+        if !Self::any_mode_col(cols) {
+            let vals: Vec<Option<i64>> = cols.iter().map(|c| self.col_value(*c, s)).collect();
+            let stored: Vec<bool> = cols.iter().map(|c| kept_in(s, c.section)).collect();
+            let base = stored.iter().position(|s| *s);
+            let (edited, col_differs) = if let Some((n, d, _)) = self.combined_fraction(s) {
+                let pvals: Vec<Option<(Option<i64>, Option<i64>)>> = cols.iter().zip(&stored)
+                    .map(|(c, st)| st.then(|| (self.col_value(*c, &n), self.col_value(*c, &d))))
+                    .collect();
+                let edited: Vec<bool> = cols.iter().zip(&pvals).zip(&stored)
+                    .map(|((c, pv), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|doc| {
+                        doc.original_value(c.section, n.slot()) != pv.and_then(|p| p.0)
+                            || doc.original_value(c.section, d.slot()) != pv.and_then(|p| p.1)
+                    }))
+                    .collect();
+                let col_differs: Vec<bool> = (0..cols.len())
+                    .map(|i| base.is_some_and(|b| b != i && stored[i] && pvals[i] != pvals[b]))
+                    .collect();
+                (edited, col_differs)
+            } else {
+                let edited: Vec<bool> = cols.iter().zip(&stored)
+                    .map(|(c, st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| Self::setting_changed_in(d, c.section, s)))
+                    .collect();
+                let col_differs: Vec<bool> = (0..cols.len())
+                    .map(|i| base.is_some_and(|b| b != i && stored[i] && !self.col_eq(cols[i], cols[b], s)))
+                    .collect();
+                (edited, col_differs)
+            };
+            // the first column that keeps the setting is the row's baseline: the live settings hold none of a memory's own
+            let differs = base.is_some_and(|b| (b + 1..cols.len()).any(|i| col_differs[i]));
+            let class = three.map(|tc| self.three_way(tc, s));
+            let mark = if edited.iter().any(|e| *e) { RowMark::Edited }
+                else if class == Some(Three::Conflict) { RowMark::Conflict }
+                else if differs { RowMark::Differs }
+                else { RowMark::Same };
+            return RowInfo { vals, stored, edited, col_differs, base, differs, class, mark };
+        }
+        let recs: Vec<&Setting> = cols.iter().map(|c| self.col_record(cols, *c, s)).collect();
+        let stored: Vec<bool> = cols.iter().map(|c| self.col_present(cols, *c, s)).collect();
+        let vals: Vec<Option<i64>> = cols.iter().zip(&recs).zip(&stored)
+            .map(|((c, r), st)| st.then(|| self.col_value(*c, r)).flatten())
+            .collect();
+        let base = stored.iter().position(|st| *st);
         let (edited, col_differs) = if let Some((n, d, _)) = self.combined_fraction(s) {
             let pvals: Vec<Option<(Option<i64>, Option<i64>)>> = cols.iter().zip(&stored)
-                .map(|(c, st)| st.then(|| (self.col_value(*c, &n), self.col_value(*c, &d))))
+                .map(|(c, st)| st.then(|| {
+                    let nr = self.col_record(cols, *c, &n);
+                    let dr = self.col_record(cols, *c, &d);
+                    (self.col_value(*c, nr), self.col_value(*c, dr))
+                }))
                 .collect();
             let edited: Vec<bool> = cols.iter().zip(&pvals).zip(&stored)
                 .map(|((c, pv), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|doc| {
-                    doc.original_value(c.section, n.slot()) != pv.and_then(|p| p.0)
-                        || doc.original_value(c.section, d.slot()) != pv.and_then(|p| p.1)
+                    let nr = self.col_record(cols, *c, &n);
+                    let dr = self.col_record(cols, *c, &d);
+                    doc.original_value(c.section, nr.slot()) != pv.and_then(|p| p.0)
+                        || doc.original_value(c.section, dr.slot()) != pv.and_then(|p| p.1)
                 }))
                 .collect();
             let col_differs: Vec<bool> = (0..cols.len())
@@ -1341,19 +1677,23 @@ impl App {
                 .collect();
             (edited, col_differs)
         } else {
-            let edited: Vec<bool> = cols.iter().zip(&stored)
-                .map(|(c, st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| Self::setting_changed_in(d, c.section, s)))
+            let edited: Vec<bool> = cols.iter().zip(&recs).zip(&stored)
+                .map(|((c, r), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| Self::setting_changed_in(d, c.section, r)))
                 .collect();
             let col_differs: Vec<bool> = (0..cols.len())
-                .map(|i| base.is_some_and(|b| b != i && stored[i] && !self.col_eq(cols[i], cols[b], s)))
+                .map(|i| base.is_some_and(|b| b != i && stored[i] && {
+                    if recs[i].text.is_some() || recs[b].text.is_some() {
+                        self.col_text(cols[i], recs[i]) != self.col_text(cols[b], recs[b])
+                    } else {
+                        vals[i] != vals[b]
+                    }
+                }))
                 .collect();
             (edited, col_differs)
         };
-        // the first column that keeps the setting is the row's baseline: the live settings hold none of a memory's own
         let differs = base.is_some_and(|b| (b + 1..cols.len()).any(|i| col_differs[i]));
-        let class = three.map(|tc| self.three_way(tc, s));
+        let class = None;
         let mark = if edited.iter().any(|e| *e) { RowMark::Edited }
-            else if class == Some(Three::Conflict) { RowMark::Conflict }
             else if differs { RowMark::Differs }
             else { RowMark::Same };
         RowInfo { vals, stored, edited, col_differs, base, differs, class, mark }

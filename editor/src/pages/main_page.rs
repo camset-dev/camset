@@ -225,7 +225,18 @@ impl App {
                             ui.data_mut(|d| d.insert_temp(id.with("num"), v));
                         } else {
                             for (v, label) in self.offered_values(&s, target) {
-                                if ui.selectable_label(cur == Some(v), label).clicked() && cur != Some(v) {
+                                let grey = self.option_grey(&s, v, target, self.menu_shown().as_deref());
+                                let shown = if grey.is_some() { format!("{label} (greyed)") } else { label };
+                                let text = if grey.is_some() && cur != Some(v) {
+                                    RichText::new(shown).color(tone::weak(ui.visuals()))
+                                } else {
+                                    RichText::new(shown)
+                                };
+                                let mut resp = ui.selectable_label(cur == Some(v), text);
+                                if let Some((why, _)) = grey {
+                                    resp = resp.on_hover_text(why);
+                                }
+                                if resp.clicked() && cur != Some(v) {
                                     set_to = Some(v);
                                 }
                             }

@@ -80,6 +80,8 @@ pub(crate) struct JobDone {
     /// A read (Read, BeforeWrite) that brought its file back: the link it went over ("usb", "network") and how long
     /// the helper took, in seconds, for `Prefs::read_times`.
     pub(crate) took: Option<(&'static str, f32)>,
+    /// Decrypted inner SONY1 bytes for `JobKind::ReadFtp` (kept in memory only).
+    pub(crate) ftp_bytes: Option<Vec<u8>>,
 }
 
 /// How a write ended.
@@ -154,6 +156,16 @@ pub(crate) fn no_console(cmd: &mut std::process::Command) -> &mut std::process::
 /// the other. A helper still running after `limit` is stopped (killed, then waited for), and the output it gave so far
 /// ends with the `HELPER_TIMEOUT` line. Err: it could not be started.
 pub(crate) fn run_helper(cmd: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<(Option<i32>, String)> {
+    run_helper_with_input(cmd, None, limit)
+}
+
+/// Like `run_helper`, optionally piping `stdin_bytes` to the child's stdin and closing stdin immediately.
+pub(crate) fn run_helper_with_input(
+    cmd: &mut std::process::Command,
+    stdin_bytes: Option<&[u8]>,
+    limit: std::time::Duration,
+) -> std::io::Result<(Option<i32>, String)> {
+    use std::io::Write;
     use std::process::Stdio;
     use std::sync::{mpsc, Arc, Mutex};
     /// Read `from` to its end on a thread of its own into the buffer returned, and say so on `done`.
@@ -176,7 +188,12 @@ pub(crate) fn run_helper(cmd: &mut std::process::Command, limit: std::time::Dura
         });
         got
     }
-    let mut child = no_console(cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let stdin_cfg = if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = no_console(cmd).stdin(stdin_cfg).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    if let (Some(bytes), Some(mut child_in)) = (stdin_bytes, child.stdin.take()) {
+        let _ = child_in.write_all(bytes);
+        let _ = child_in.flush();
+    }
     let (done_tx, done_rx) = mpsc::channel();
     let (out, err) = (pump(child.stdout.take(), &done_tx), pump(child.stderr.take(), &done_tx));
     drop(done_tx);
@@ -291,15 +308,15 @@ pub(crate) fn send_job(run: &mut dyn FnMut(Vec<std::ffi::OsString>) -> (Option<i
     } else {
         String::new()
     };
-    let Ok(copy) = std::fs::read(before) else { return JobDone { res: Err(read), wrote: Some(Wrote::NotRead), took: None } };
+    let Ok(copy) = std::fs::read(before) else { return JobDone { res: Err(read), wrote: Some(Wrote::NotRead), took: None, ftp_bytes: None } };
     let sent = std::fs::read(file).unwrap_or_default();
     if let Err(why) = write_check(&copy, &sent, format) {
-        return JobDone { res: Err(read), wrote: Some(why), took: None };
+        return JobDone { res: Err(read), wrote: Some(why), took: None, ftp_bytes: None };
     }
     let (code, text) = run(vec!["upload".into(), file.into()]);
     let wrote = upload_outcome(code, &text);
     let res = if wrote == Wrote::Confirmed { Ok((file.to_path_buf(), text)) } else { Err(text) };
-    JobDone { res, wrote: Some(wrote), took: None }
+    JobDone { res, wrote: Some(wrote), took: None, ftp_bytes: None }
 }
 
 impl CameraJob {
@@ -309,10 +326,28 @@ impl CameraJob {
         let s = secs as u64;
         let t = self.timing;
         let read = duration_words(t.read_s);
+        let slow_after = (u64::from(t.read_s) * 2).max(20);
         match self.kind {
+            JobKind::Read if s > slow_after => (
+                "Reading the camera…",
+                format!("Taking longer than usual (usually {read}; checking connection…) · {s} s"),
+                None,
+            ),
             JobKind::Read => ("Reading the camera…", format!("Usually about {read} · {s} s"), None),
+            JobKind::BeforeWrite if s > slow_after => (
+                "Reading the camera before the write…",
+                format!("Nothing is written yet · taking longer than usual (checking connection…) · {s} s"),
+                None,
+            ),
             JobKind::BeforeWrite => ("Reading the camera before the write…", format!("Nothing is written yet · usually about {read} · {s} s"), None),
+            JobKind::Discover if s > 20 => (
+                "Looking for cameras…",
+                format!("Still searching (checking saved address / network…) · {s} s"),
+                None,
+            ),
             JobKind::Discover => ("Looking for cameras…", format!("About {SEARCH_TIME} · {s} s"), None),
+            JobKind::ReadFtp => ("Reading FTP settings from camera…", format!("Usually about {read} · {s} s"), None),
+            JobKind::WriteFtp => ("Writing FTP settings to camera…", format!("Sending encrypted FTP transfer settings · {s} s"), None),
             JobKind::Send => ("Writing to the camera…", format!("It takes the file and restarts; its settings from just before are kept. {} · {s} s", check_words(&t)), None),
             JobKind::Verify if secs < t.restart_s as f32 => {
                 // counted down to the first try, when the camera is usually back
@@ -345,15 +380,16 @@ pub(crate) fn test_parse(d: &[u8]) -> Result<CamSet, camset::CamSetError> {
 impl CameraJob {
     /// A job whose thread is done, for tests of what `poll_camera_job` makes of its outcome.
     pub(crate) fn finished(kind: JobKind, res: Result<(PathBuf, String), String>, wrote: Option<Wrote>) -> CameraJob {
-        let result = std::sync::Arc::new(std::sync::Mutex::new(Some(JobDone { res, wrote, took: None })));
+        let result = std::sync::Arc::new(std::sync::Mutex::new(Some(JobDone { res, wrote, took: None, ftp_bytes: None })));
         CameraJob { kind, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: LinkTiming::default(), target: WriteTarget::default() }
     }
 }
 
 /// A camera job: a read (it opens as file A), the read the Write window makes before a write (`BeforeWrite`: it lists
-/// what the write changes and is kept for "Put the camera back"), a write, the read-back check after it, a search.
+/// what the write changes and is kept for "Put the camera back"), a write, the read-back check after it, a search,
+/// or reading/writing FTP transfer settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum JobKind { Read, BeforeWrite, Send, Verify, Discover }
+pub(crate) enum JobKind { Read, BeforeWrite, Send, Verify, Discover, ReadFtp, WriteFtp }
 
 /// The camera's settings the Write window read before asking (`JobKind::BeforeWrite`): when the read came back, its
 /// file, what it holds, and the target connection (`link`, `ip`, `mac`) it came from.
@@ -668,13 +704,16 @@ impl App {
             JobKind::Send if read_first => "Reading the camera, then writing to it… (it restarts afterwards)",
             JobKind::Send => "Writing to the camera… (it restarts afterwards)",
             JobKind::Read => "Reading the camera's settings…",
+            JobKind::ReadFtp => "Reading FTP settings from the camera…",
+            JobKind::WriteFtp => "Writing FTP settings to the camera…",
             JobKind::BeforeWrite => "Reading the camera, to list what the write changes…",
             JobKind::Verify if timing.restart_s == 0 => "Reading back what the camera holds…",
             JobKind::Verify => "Waiting for the camera to restart, then reading back what it holds…",
             JobKind::Discover => "Searching for cameras on USB and the network…",
         }.to_string();
+        let mut ftp_job_pw = self.ftp_job_pw.take();
         std::thread::spawn(move || {
-            let mut run = |args: Vec<std::ffi::OsString>| -> (Option<i32>, String) {
+            let run_in = |args: Vec<std::ffi::OsString>, stdin_data: Option<&[u8]>| -> (Option<i32>, String) {
                 let mut cmd = std::process::Command::new(&probe);
                 if let Some(d) = probe.parent() { cmd.current_dir(d); }
                 if !ip.is_empty() { cmd.env("CAMSET_IP", &ip); }
@@ -682,20 +721,68 @@ impl App {
                 if !model.is_empty() { cmd.env("CAMSET_MODEL", &model); }
                 cmd.args(&args);
                 let t = std::time::Instant::now();
-                let (code, text) = match run_helper(&mut cmd, limit) {
+                let (code, text) = match run_helper_with_input(&mut cmd, stdin_data, limit) {
                     Err(e) => (Some(NOT_RUN), format!("could not run {}: {e}", probe.display())),
                     Ok(done) => done,
                 };
                 log_probe(&args, &ip, code == Some(0), t.elapsed().as_secs_f32(), &text);
                 (code, text)
             };
+            let mut run = |args: Vec<std::ffi::OsString>| -> (Option<i32>, String) { run_in(args, None) };
             // a panic is an answer too, so the job never stays "running" for ever; a write that stopped
             // after sending may have reached the camera
             let job = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match (kind, &upload) {
                 (JobKind::Discover, _) => {
                     let (code, text) = run(vec!["discover".into()]);
                     let res = if code == Some(0) || text.contains("found ") { Ok((PathBuf::new(), text)) } else { Err(text) };
-                    JobDone { res, wrote: None, took: None }
+                    JobDone { res, wrote: None, took: None, ftp_bytes: None }
+                }
+                (JobKind::ReadFtp, _) => {
+                    let mut pw = camset_editor::ftpset::ephemeral_password();
+                    let mut stdin_buf = format!("{pw}\n").into_bytes();
+                    let tag = format!("ftpset_{}", file_stamp());
+                    let (code, text) = run_in(vec!["downloadftp".into(), tag.clone().into(), "--out".into(), dir.clone().into()], Some(&stdin_buf));
+                    camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
+                    let f = dir.join(format!("{tag}.DAT"));
+                    let outcome = if code == Some(0) && f.is_file() {
+                        match std::fs::read(&f).map_err(|e| e.to_string()).and_then(|enc| camset_editor::ftpset::decrypt_case(&enc, &pw).map_err(|e| e.to_string())) {
+                            Ok(plain) => Ok((plain, text)),
+                            Err(why) => Err(format!("FTP file downloaded could not be decrypted: {why}")),
+                        }
+                    } else {
+                        Err(text)
+                    };
+                    let _ = std::fs::remove_file(&f);
+                    camset_editor::ftpset::wipe_string(&mut pw);
+                    match outcome {
+                        Ok((plain, text)) => JobDone { res: Ok((PathBuf::from("FTPSET.DAT"), text)), wrote: None, took: None, ftp_bytes: Some(plain) },
+                        Err(text) => JobDone { res: Err(text), wrote: None, took: None, ftp_bytes: None },
+                    }
+                }
+                (JobKind::WriteFtp, Some(f)) => {
+                    let mut pw = ftp_job_pw.take().unwrap_or_default();
+                    let mut stdin_buf = format!("{pw}\n").into_bytes();
+                    let (code, text) = if pw.is_empty() {
+                        (Some(1), "missing FTP transfer password".to_string())
+                    } else {
+                        run_in(vec!["uploadftp".into(), f.clone().into()], Some(&stdin_buf))
+                    };
+                    camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
+                    camset_editor::ftpset::wipe_string(&mut pw);
+                    let _ = std::fs::remove_file(f);
+                    let ok = code == Some(0) && text.lines().any(|l| l.trim() == "FTP upload accepted.");
+                    JobDone {
+                        res: if ok { Ok((PathBuf::from("FTPSET.DAT"), text)) } else { Err(text) },
+                        wrote: None,
+                        took: None,
+                        ftp_bytes: None,
+                    }
+                }
+                (JobKind::WriteFtp, None) => {
+                    if let Some(mut pw) = ftp_job_pw.take() {
+                        camset_editor::ftpset::wipe_string(&mut pw);
+                    }
+                    JobDone { res: Err("no temporary FTP file provided".into()), wrote: None, took: None, ftp_bytes: None }
                 }
                 (JobKind::Send, Some(f)) => send_job(&mut run, &dir, &before, read_first, f, format.as_ref()),
                 (JobKind::BeforeWrite, _) => {
@@ -703,7 +790,7 @@ impl App {
                     let t = std::time::Instant::now();
                     let (_, text) = run(vec!["download".into(), tag, "--out".into(), dir.clone().into()]);
                     let took = before.is_file().then(|| (via, t.elapsed().as_secs_f32()));
-                    JobDone { res: if before.is_file() { Ok((before.clone(), text)) } else { Err(text) }, wrote: None, took }
+                    JobDone { res: if before.is_file() { Ok((before.clone(), text)) } else { Err(text) }, wrote: None, took, ftp_bytes: None }
                 }
                 (JobKind::Verify, _) => {
                     // the camera restarts after an upload (the job starts as it ends): each try when `read_back_at` says,
@@ -719,7 +806,7 @@ impl App {
                         let f = dir.join(format!("{tag}.DAT"));
                         if f.is_file() { break Ok((f, text)); }
                     };
-                    JobDone { res, wrote: None, took: None }
+                    JobDone { res, wrote: None, took: None, ftp_bytes: None }
                 }
                 _ => {
                     let tag = format!("camera_{}", file_stamp());
@@ -727,13 +814,17 @@ impl App {
                     let (_, text) = run(vec!["download".into(), tag.clone().into(), "--out".into(), dir.clone().into()]);
                     let f = dir.join(format!("{tag}.DAT"));
                     let took = (kind == JobKind::Read && f.is_file()).then(|| (via, t.elapsed().as_secs_f32()));
-                    JobDone { res: if f.is_file() { Ok((f, text)) } else { Err(text) }, wrote: None, took }
+                    JobDone { res: if f.is_file() { Ok((f, text)) } else { Err(text) }, wrote: None, took, ftp_bytes: None }
                 }
             }));
+            if let Some(mut pw) = ftp_job_pw.take() {
+                camset_editor::ftpset::wipe_string(&mut pw);
+            }
             let done = job.unwrap_or_else(|_| JobDone {
                 res: Err("The camera link stopped unexpectedly.".into()),
                 wrote: (kind == JobKind::Send).then_some(Wrote::Unconfirmed),
                 took: None,
+                ftp_bytes: None,
             });
             if let Ok(mut r) = r2.lock() { *r = Some(done); }
         });
@@ -922,9 +1013,19 @@ mod link_timing_tests {
         assert_eq!(app.job_timing(), LinkTiming { read_s: 9, ..app.link_timing() });
         let job = CameraJob { timing: app.job_timing(), ..CameraJob::finished(JobKind::BeforeWrite, Err(String::new()), None) };
         assert!(job.progress().1.starts_with("Nothing is written yet · usually about 9 seconds"), "{}", job.progress().1);
+        let slow_read = CameraJob {
+            started: std::time::Instant::now() - std::time::Duration::from_secs(25),
+            ..CameraJob::finished(JobKind::Read, Err(String::new()), None)
+        };
+        assert!(slow_read.progress().1.starts_with("Taking longer than usual (usually 5 seconds; checking connection…)"), "{}", slow_read.progress().1);
+        let slow_disc = CameraJob {
+            started: std::time::Instant::now() - std::time::Duration::from_secs(25),
+            ..CameraJob::finished(JobKind::Discover, Err(String::new()), None)
+        };
+        assert!(slow_disc.progress().1.starts_with("Still searching (checking saved address / network…)"), "{}", slow_disc.progress().1);
         // a read that brought its file back over USB: its time is kept for that link
         let job = CameraJob::finished(JobKind::Read, Err(String::new()), None);
-        *job.result.lock().unwrap() = Some(JobDone { res: Err("no camera\n".into()), wrote: None, took: Some(("usb", 6.4)) });
+        *job.result.lock().unwrap() = Some(JobDone { res: Err("no camera\n".into()), wrote: None, took: Some(("usb", 6.4)), ftp_bytes: None });
         app.camera_job = Some(job);
         app.poll_camera_job();
         assert_eq!(app.prefs.read_times["usb"], vec![6.4]);

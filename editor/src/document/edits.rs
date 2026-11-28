@@ -479,7 +479,7 @@ impl App {
                     };
                     (CopyBadgeKind::SplitOnCamera, format!("🔗 Linked here ({list}) · Split on camera"))
                 } else {
-                    (CopyBadgeKind::Separate, "⫶ Changes alone · Split on camera".into())
+                    (CopyBadgeKind::Separate, "• Changes alone · Split on camera".into())
                 }
             } else if !linked_names.is_empty() {
                 let list = match &menu {
@@ -488,9 +488,9 @@ impl App {
                 };
                 (CopyBadgeKind::Shared, format!("🔗 Shared across {list}"))
             } else if menu.is_some() {
-                (CopyBadgeKind::Separate, "⫶ Changes in this menu alone".into())
+                (CopyBadgeKind::Separate, "• Changes in this menu alone".into())
             } else {
-                (CopyBadgeKind::Separate, "⫶ Changes alone".into())
+                (CopyBadgeKind::Separate, "• Changes alone".into())
             };
 
             return Some(CopyBadge { kind, short, full, hover });
@@ -2395,10 +2395,10 @@ pub(crate) mod copies_tests {
         // as before menus, whatever the shipped definition lists (this test is not about the menus)
         crate::test_support::as_before_menus(&mut app);
         app.open_sample_now();
-        // a setting of the Main page's first tiles, kept in the memories, with named values, which the sample lets change
+        // a setting of the Main page's first tiles, kept in the memories, with named radio options inline, which the sample lets change
         let pages = app.schema.camera.main_tiles.clone().expect("the a1 II's Main page");
         let s = pages.0[0].tiles.iter().filter(|t| t.keys_for(0).len() == 1).filter_map(|t| app.schema.settings.iter().find(|s| s.key == t.keys_for(0)[0]))
-            .find(|s| s.in_sets && s.values.len() >= 2 && s.range.is_none() && s.option_tree().is_none() && app.tile_changes_in_place(s, 0)).cloned().expect("a tile of one setting");
+            .find(|s| s.in_sets && s.values.len() >= 2 && s.range.is_none() && s.option_tree().is_none() && !crate::pages::detail::is_ordered_scale(s) && app.tile_changes_in_place(s, 0)).cloned().expect("a tile of one setting");
         // its options but the one held now, whose words other controls show too (the row's value)
         let now = app.col_value(Col::a(0), &s);
         let options: Vec<String> = app.offered_values(&s, 0).into_iter().filter(|(v, _)| Some(*v) != now).map(|(_, l)| l).collect();

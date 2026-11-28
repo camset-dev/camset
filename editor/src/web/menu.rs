@@ -727,6 +727,21 @@ impl App {
                 }
                 row["kind"] = json!("choice");
                 row["options"] = json!(options);
+                if Self::is_categorized_picker(s, offered.len()) {
+                    let cats = self.option_categories(&offered);
+                    if cats.len() >= 2 {
+                        let cats_json: Vec<Value> = cats.into_iter().map(|(cat, idxs)| {
+                            let color = if cat == "Other" {
+                                "#8a8a8a".to_string()
+                            } else {
+                                css_color(tab_color(&self.schema.camera, &cat))
+                            };
+                            let vals: Vec<i64> = idxs.into_iter().map(|i| offered[i].0).collect();
+                            json!({ "name": cat, "color": color, "values": vals })
+                        }).collect();
+                        row["categories"] = json!(cats_json);
+                    }
+                }
                 // the values the camera refuses, which the page marks as the window does (`REFUSED_HOVER`)
                 if s.refused.iter().any(|v| offered.iter().any(|(o, _)| o == v) || Some(*v) == cur) {
                     row["refused"] = json!(s.refused);
@@ -752,6 +767,17 @@ impl App {
                     }).collect();
                     row["tree"] = json!(nodes);
                 }
+                if !s.option_inactive.is_empty() {
+                    let mut og = serde_json::Map::new();
+                    for v in offered.iter().map(|(v, _)| *v).chain(cur.into_iter().filter(|v| !offered.iter().any(|(o, _)| o == v))) {
+                        if let Some((text, dim)) = self.option_grey(s, v, target, now) {
+                            og.insert(v.to_string(), json!({ "text": text, "dim": dim }));
+                        }
+                    }
+                    if !og.is_empty() {
+                        row["option_grey"] = Value::Object(og);
+                    }
+                }
             } else {
                 row["kind"] = json!("fixed");
                 row["editable"] = json!(false);
@@ -764,18 +790,29 @@ impl App {
                 row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
             }
         }
-        if let Some((r, _sec, rec, bv)) = self.inactive_when_holds(s, target) {
+        if let Some((r, _sec, slot, bv)) = self.inactive_when_holds(s, target) {
             row["inactive"] = json!({
                 "text": format!("Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
-                    r.name, Self::describe_record(&self.schema, rec, bv), r.name),
+                    r.name, Self::describe_slot(&self.schema, slot, bv), r.name),
                 "unlock": if editable && !r.unlock_label.is_empty() { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
                 "menu": now,
             });
-        } else if let Some(line) = self.grey_lines(s, target, now).into_iter().find(|l| l.activate.is_some() || l.muted.is_some()) {
-            // greyed in some modes only, or with a device on the HDMI socket (`inactive_if`): the window's words, its
-            // Activate where its modes meet the menu's, else why there is none
-            let unlock = line.activate.as_ref().filter(|_| editable).map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
-            row["inactive"] = json!({ "text": line.text, "unlock": unlock, "muted": line.muted, "cable": line.cable, "menu": now });
+        } else {
+            let lines: Vec<_> = self.grey_lines(s, target, now).into_iter().filter(|l| l.is_rule).collect();
+            let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
+                let unlock = l.activate.as_ref().filter(|_| editable).map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
+                let mut obj = json!({ "text": l.text, "unlock": unlock, "muted": l.muted, "cable": l.cable, "menu": now });
+                if clause > 0 {
+                    obj["clause"] = json!(clause);
+                }
+                obj
+            };
+            if let Some((first, rest)) = lines.split_first() {
+                row["inactive"] = to_json(0, first);
+                if !rest.is_empty() {
+                    row["inactive_extra"] = json!(rest.iter().enumerate().map(|(i, l)| to_json(i + 1, l)).collect::<Vec<_>>());
+                }
+            }
         }
         // as the menu shown stands for it (`grey`): dimmed, or as usual with the words beside it; and where the camera
         // greys it whatever the file holds (`grey_in`), for the details
@@ -1041,15 +1078,16 @@ impl App {
         }
         let row = self.web_row_in(target, menu, &linked);
         // the rows greyed out (or no longer) by a record this change wrote, each once
-        let ids: Vec<u16> = linked.iter().map(|l| l.id).collect();
         let mut keys: Vec<String> = Vec::new();
         let hits = |r: &camset_editor::schema::InactiveRule| {
-            let (sec, rec) = self.blocker_target(target, r.record);
-            sec == target && ids.contains(&rec)
+            let (sec, slot) = self.blocker_target(target, r.record, r.index);
+            sec == target && linked.iter().any(|l| l.id == slot.0 && (slot.1.is_none() || l.index.is_none() || l.index == slot.1))
         };
         for o in self.settings_in(target, None) {
             if (o.inactive_when.as_ref().is_some_and(hits)
-                || o.inactive_if.as_ref().is_some_and(|r| hits(&r.rule)))
+                || o.inactive_if.as_ref().is_some_and(|r| hits(&r.rule))
+                || o.inactive_rules.iter().any(|c| c.all.iter().any(hits))
+                || o.option_inactive.iter().any(|e| e.all.iter().any(hits)))
                 && !linked.iter().any(|l| l.key == o.key)
             {
                 let first = self.web_linked_in(target, menu, &o.key).and_then(|l| l.first().map(|f| f.key.clone()));

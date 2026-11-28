@@ -33,14 +33,8 @@ impl App {
     /// mode's set with the search and Only edited.
     pub(crate) fn export_csv_to(&mut self, p: PathBuf) {
         if self.primary_doc().is_none() { return; }
-        let (text, n) = if self.mode == Mode::Compare && self.effective_compare_session() == CompareSession::LiveModes {
-            let src = self.effective_live_mode_src();
-            let modes = self.active_live_modes();
-            self.live_modes_csv_text(src, &modes, self.live_mode_slot, &self.compare_key(), &self.search, self.matrix_only_diff, self.live_mode_include_only, self.show_raw)
-        } else {
-            let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.matrix_only_diff, self.show_raw));
-            self.csv_text(compare, self.target, &self.search, &self.compare_key(), self.only_changed)
-        };
+        let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.matrix_only_diff, self.show_raw));
+        let (text, n) = self.csv_text(compare, self.target, &self.search, &self.compare_key(), self.only_changed);
         match std::fs::write(&p, text) {
             Ok(_) => self.status = format!("Exported {n} rows to {}", p.display()),
             Err(e) => self.status = format!("Not exported: {}{}", io_words(&e, true), details(self.expert_tech_details(), format_args!("{}: {e}", p.display()))),
@@ -151,17 +145,20 @@ impl App {
                 }
                 for (i, c) in cols.iter().enumerate() {
                     let stored = info.stored[i];
-                    let v = self.col_value(*c, s);
+                    let cs = self.col_record(cols, *c, s);
+                    let v = info.vals[i];
                     let text = if !stored {
                         String::new()
                     } else if let Some((n, d, _)) = &frac {
-                        Self::format_fraction(self.col_value(*c, n), self.col_value(*c, d))
-                    } else if s.text.is_some() {
-                        self.col_text(*c, s).unwrap_or_default()
+                        let nr = self.col_record(cols, *c, n);
+                        let dr = self.col_record(cols, *c, d);
+                        Self::format_fraction(self.col_value(*c, nr), self.col_value(*c, dr))
+                    } else if cs.text.is_some() {
+                        self.col_text(*c, cs).unwrap_or_default()
                     } else {
-                        Self::describe(s, v)
+                        Self::describe(cs, v)
                     };
-                    row.push(quote(&if raw && stored && s.text.is_none() && frac.is_none() { format!("{text} [{}]", v.map(|v| v.to_string()).unwrap_or_default()) } else { text }));
+                    row.push(quote(&if raw && stored && cs.text.is_none() && frac.is_none() { format!("{text} [{}]", v.map(|v| v.to_string()).unwrap_or_default()) } else { text }));
                 }
                 lines.push(row.join(","));
                 n += 1;

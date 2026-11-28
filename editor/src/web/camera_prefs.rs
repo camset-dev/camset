@@ -467,7 +467,7 @@ impl App {
         }).collect();
         let known: Vec<Value> = cams.iter().enumerate().map(|(i, k)| json!({ "index": i, "name": k.name, "model": k.model, "serial": k.serial,
             "mac": k.mac, "link": k.link_text(), "last_seen": when_words(&k.last_seen) })).collect();
-        let named = self.found_name();
+        let found_line = self.found_line();
         let (steps, note) = self.setup_steps();
         let checks: Vec<bool> = (0..steps.len()).map(|i| self.connect_checks.get(i).copied().unwrap_or(false)).collect();
         // the steps follow their rule when it changes (`follow_steps_rule`), else stay as they were left
@@ -478,7 +478,7 @@ impl App {
             (None, None) => "(not found)".into(),
         };
         // whether a login is saved for the camera the next action goes to: never the file's place, never the pair
-        let (own, default) = credentials_state(&Self::read_credentials().unwrap_or_default(), &p.camera_mac);
+        let (own, default) = credentials_state_for(&Self::read_credentials().unwrap_or_default(), &p.active_macs());
         let login_note = match (own, default) {
             (true, _) => "A user name and password are saved on the editor's computer for this camera.",
             (false, true) => "This camera has no user name and password of its own on the editor's computer; the default pair saved there is used.",
@@ -499,7 +499,7 @@ impl App {
             "detail_note": (!expert && !self.discover_detail.is_empty()).then_some(EXPERT_LINK_NOTE),
             "text": if expert { self.discover_text.as_str() } else { "" },
             "found": found,
-            "found_line": if named.is_empty() { "Camera found: the setup is complete.".to_string() } else { format!("{named} found: the setup is complete.") },
+            "found_line": found_line,
             "known": known, "learned": LEARNED_ON_CONNECT, "steps": steps, "steps_note": note.filter(|n| !n.is_empty()), "checks": checks,
             "steps_open": if rule != self.steps_rule { rule } else { self.steps_shown },
             "helper": helper,

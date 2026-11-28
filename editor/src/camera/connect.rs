@@ -284,9 +284,9 @@ impl App {
                 out.changed |= g.renamed;
                 out.names_done |= g.name_done;
                 out.picked = g.pick;
-                let name = self.found_name();
-                let said = if name.is_empty() { "Camera found: the setup is complete.".to_string() } else { format!("{name} found: the setup is complete.") };
-                ui.label(RichText::new(said).color(tone::ok(ui.visuals())));
+                let matched = self.discovered.iter().any(|d| self.active_matches_discovered(d));
+                let color = if matched { tone::ok(ui.visuals()) } else { tone::caution(ui.visuals()) };
+                ui.label(RichText::new(self.found_line()).color(color));
             }
             self.discover_text_ui(ui);
         });
@@ -335,7 +335,15 @@ impl App {
                                     });
                                     tr.col(|ui| { ui.add(egui::Label::new(k.model.clone()).truncate()); });
                                     tr.col(|ui| { id_cell(ui, &k.serial, LEARNED_ON_CONNECT); });
-                                    tr.col(|ui| { id_cell(ui, &k.mac, LEARNED_ON_CONNECT); });
+                                    tr.col(|ui| {
+                                        let all = k.all_macs();
+                                        let note = if all.len() > 1 {
+                                            format!("All MAC addresses seen for this camera: {}", all.join(", "))
+                                        } else {
+                                            LEARNED_ON_CONNECT.to_string()
+                                        };
+                                        id_cell(ui, &k.mac, &note);
+                                    });
                                     tr.col(|ui| { ui.add(egui::Label::new(k.link_text()).truncate()); });
                                     tr.col(|ui| { ui.add(egui::Label::new(when_words(&k.last_seen)).truncate()); });
                                     tr.col(|ui| {

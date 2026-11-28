@@ -287,11 +287,26 @@ impl Prefs {
         match self.link.as_str() {
             "network" => {
                 let (mac, ip) = (norm_mac(&self.camera_mac), self.camera_ip.trim());
-                latest(&|k| !mac.is_empty() && norm_mac(&k.mac) == mac).or_else(|| latest(&|k| !ip.is_empty() && k.ip.trim() == ip))
+                latest(&|k| !mac.is_empty() && k.has_mac(&mac)).or_else(|| latest(&|k| !ip.is_empty() && k.ip.trim() == ip))
             }
             "usb" => latest(&|k| k.link == "usb"),
             _ => None,
         }
+    }
+
+    /// All normalized MAC addresses belonging to the currently selected network camera, starting with `camera_mac`.
+    pub(crate) fn active_macs(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let active = norm_mac(&self.camera_mac);
+        if !active.is_empty() { out.push(active); }
+        if self.link == "network" {
+            if let Some(i) = self.current_camera() {
+                for m in self.cameras[i].all_macs() {
+                    if !out.contains(&m) { out.push(m); }
+                }
+            }
+        }
+        out
     }
 
     /// The model of the camera at the chosen address, when the editor has met it (the chosen camera over the network,
@@ -308,8 +323,8 @@ impl Prefs {
     /// After an address was typed: the chosen camera is the one last met at it, when the editor knows its MAC.
     pub(crate) fn address_typed(&mut self) {
         let ip = self.camera_ip.trim();
-        self.camera_mac = self.cameras.iter().filter(|k| !ip.is_empty() && k.ip.trim() == ip && !norm_mac(&k.mac).is_empty())
-            .max_by(|a, b| a.last_seen.cmp(&b.last_seen)).map(|k| norm_mac(&k.mac)).unwrap_or_default();
+        self.camera_mac = self.cameras.iter().filter(|k| !ip.is_empty() && k.ip.trim() == ip && !k.all_macs().is_empty())
+            .max_by(|a, b| a.last_seen.cmp(&b.last_seen)).and_then(|k| k.all_macs().into_iter().next()).unwrap_or_default();
     }
 
     /// A read over `link` ("usb", "network") brought its file back in `secs`: kept with the last `READ_TIMES_KEPT`.

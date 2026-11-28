@@ -74,6 +74,62 @@ pub(crate) fn proved_hover(s: &Setting) -> &'static str {
 /// The proof line of a setting the definition marks `disputed` (Expert mode), in the window and the page.
 pub(crate) const DISPUTED: &str = "Disputed: left out of the proofs until a mapper decides";
 
+fn parse_scale_number(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let main = t.split('(').next().unwrap_or(t).trim();
+    let s = if let Some(rest) = main.strip_prefix("ISO ") {
+        rest.trim()
+    } else if let Some(rest) = main.strip_prefix('F').or_else(|| main.strip_prefix('f')) {
+        if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) { rest } else { main }
+    } else {
+        main
+    };
+    let mut core = s.trim();
+    for suf in [" seconds", " second", " EV", "EV", " fps", "fps", " mm", "mm", " dB", "dB", " Hz", "Hz", " K", "K", " s", "s", "%", "\""] {
+        if let Some(stripped) = core.strip_suffix(suf) {
+            core = stripped.trim();
+            break;
+        }
+    }
+    let core = core.trim_start_matches(['+', '-', '−']).trim();
+    if core.is_empty() {
+        return false;
+    }
+    if let Some((num, den)) = core.split_once('/') {
+        return !num.is_empty()
+            && !den.is_empty()
+            && num.trim().parse::<f64>().is_ok_and(|x| x.is_finite())
+            && den.trim().parse::<f64>().is_ok_and(|x| x.is_finite() && x != 0.0);
+    }
+    core.parse::<f64>().is_ok_and(|x| x.is_finite())
+}
+
+fn is_scale_endpoint(raw: &str) -> bool {
+    matches!(raw.trim().to_ascii_uppercase().as_str(), "AUTO" | "OFF" | "BULB" | "STD" | "STANDARD" | "—")
+}
+
+/// Structural check (100% data-driven, no setting keys): true when a setting has `>= 10` flat values whose labels
+/// form an ordered numeric/stop/unit scale (e.g., Exposure Comp., Shutter Speed, Aperture, ISO, Focal Length).
+pub(crate) fn is_ordered_scale(s: &Setting) -> bool {
+    if s.values.len() < 10 || s.option_tree().is_some() {
+        return false;
+    }
+    let total = s.values.len();
+    let mut numeric = 0usize;
+    let mut endpoints = 0usize;
+    for (_, lbl) in &s.values {
+        if parse_scale_number(lbl) {
+            numeric += 1;
+        } else if is_scale_endpoint(lbl) {
+            endpoints += 1;
+        }
+    }
+    numeric >= 6 && (numeric + endpoints) * 4 >= total * 3
+}
+
 impl App {
     /// The video system file A was saved under, by the name its container block gives it (`CamSet::video_system`):
     /// what decides which of a setting's `video_system_values` are offered. None when no file is open, the block does
@@ -318,7 +374,20 @@ impl App {
                     .selected_text(Self::describe(s, cur))
                     .show_ui(ui, |ui| {
                         for (v, label) in self.offered_values(s, target) {
-                            ui.selectable_value(&mut chosen, Some(v), label);
+                            let grey = self.option_grey(s, v, target, self.menu_shown().as_deref());
+                            let shown = match &grey {
+                                Some(_) => format!("{label} (greyed)"),
+                                None => label,
+                            };
+                            let text = if grey.is_some() && Some(v) != chosen {
+                                RichText::new(shown).color(tone::weak(ui.visuals()))
+                            } else {
+                                RichText::new(shown)
+                            };
+                            let resp = ui.selectable_value(&mut chosen, Some(v), text);
+                            if let Some((why, _)) = grey {
+                                resp.on_hover_text(why);
+                            }
                         }
                     });
                 let r = named(r.response, &s.name);
@@ -429,7 +498,20 @@ impl App {
                                                             .selected_text(Self::describe(s, cur))
                                                             .show_ui(ui, |ui| {
                                                                 for (v, label) in self.offered_values(s, self.target) {
-                                                                    ui.selectable_value(&mut chosen, Some(v), label);
+                                                                    let grey = self.option_grey(s, v, self.target, self.menu_shown().as_deref());
+                                                                    let shown = match &grey {
+                                                                        Some(_) => format!("{label} (greyed)"),
+                                                                        None => label,
+                                                                    };
+                                                                    let text = if grey.is_some() && Some(v) != chosen {
+                                                                        RichText::new(shown).color(tone::weak(ui.visuals()))
+                                                                    } else {
+                                                                        RichText::new(shown)
+                                                                    };
+                                                                    let resp = ui.selectable_value(&mut chosen, Some(v), text);
+                                                                    if let Some((why, _)) = grey {
+                                                                        resp.on_hover_text(why);
+                                                                    }
                                                                 }
                                                             });
                                                         named(r.response, &spoken);
@@ -504,17 +586,17 @@ impl App {
         self.copy_badge_ui(ui, linked, editable, actions);
     }
 
-    /// Greyed-out rule banners (`inactive_when` and `inactive_if`) rendered compactly or inside frames.
+    /// Greyed-out rule banners (`inactive_when`, `inactive_if`, `inactive_rules`, `option_inactive`) rendered compactly or inside frames.
     fn detail_grey_notices_ui(&self, ui: &mut egui::Ui, s: &Setting, editable: bool, framed: bool, actions: &mut Vec<Action>) {
-        if let Some((r, sec, rec, bv)) = self.inactive_when_holds(s, self.target) {
+        if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, self.target) {
             let draw = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
                 let msg = if framed {
                     format!(
                         "Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
-                        r.name, Self::describe_record(&self.schema, rec, bv), r.name
+                        r.name, Self::describe_slot(&self.schema, slot, bv), r.name
                     )
                 } else {
-                    format!("Greyed out on the camera while {} = {}.", r.name, Self::describe_record(&self.schema, rec, bv))
+                    format!("Greyed out on the camera while {} = {}.", r.name, Self::describe_slot(&self.schema, slot, bv))
                 };
                 let lbl = RichText::new(msg);
                 ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
@@ -522,7 +604,7 @@ impl App {
                     let btn_lbl = format!("Activate (set {} to {})", r.name, r.unlock_label);
                     let clicked = if framed { ui.button(btn_lbl).clicked() } else { ui.small_button(btn_lbl).clicked() };
                     if clicked {
-                        actions.push(Action::Set(sec, (rec, None), r.unlock));
+                        actions.push(Action::Set(sec, slot, r.unlock));
                     }
                 }
             };
@@ -533,16 +615,16 @@ impl App {
                 draw(ui, actions);
             }
         }
-        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.activate.is_some() || l.muted.is_some()) {
+        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.is_rule) {
             let draw = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
                 let lbl = RichText::new(&line.text);
                 ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
-                if let Some((sec, record, unlock, name, label)) = &line.activate {
+                if let Some((sec, slot, unlock, name, label)) = &line.activate {
                     if editable {
                         let btn_lbl = format!("Activate (set {name} to {label})");
                         let clicked = if framed { ui.button(btn_lbl).clicked() } else { ui.small_button(btn_lbl).clicked() };
                         if clicked {
-                            actions.push(Action::Set(*sec, (*record, None), *unlock));
+                            actions.push(Action::Set(*sec, *slot, *unlock));
                         }
                     }
                 }
@@ -618,7 +700,7 @@ impl App {
 
     /// Right-pane hybrid inspector for drillable family rows (`Picture Profile`, `Creative Look`, ...):
     /// top scroll region holds the compact active-value pill grid + status notices; bottom region holds
-    /// a sticky `Parameters: [option] [Expand ⤢] [Compare all]` bar above an independently scrollable inline
+    /// a sticky `Parameters: [option] [Open in center pane] [Compare all]` bar above an independently scrollable inline
     /// parameter editor so parameters can be adjusted without losing place in the resting group list.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn hybrid_detail_panel(
@@ -634,15 +716,11 @@ impl App {
         let s = &linked[0];
         let drill = self.drill_pages(s);
         let Some(doc) = &self.doc else {
-            egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                self.detail_panel(ui, tab, group, linked, editable, actions);
-            });
+            self.detail_panel(ui, tab, group, linked, editable, actions);
             return;
         };
         if drill.is_empty() {
-            egui::ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                self.detail_panel(ui, tab, group, linked, editable, actions);
-            });
+            self.detail_panel(ui, tab, group, linked, editable, actions);
             return;
         }
         let cur = doc.value(self.target, s.slot());
@@ -688,30 +766,48 @@ impl App {
                         // Compact active-value pill grid
                         let sys = self.system_in(self.target);
                         let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
+                        let pill_opts: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
+                        let focus_pills = self.mode == Mode::Edit && self.focus == Focus::Detail && !self.detail_pane_sub.get();
+                        let pill_cursor = if focus_pills && !pill_opts.is_empty() {
+                            let cur_pos = cur.and_then(|c| pill_opts.iter().position(|(v, _)| *v == c));
+                            let base = self.detail_cursor.get().map(|i| i.min(pill_opts.len() - 1)).or(cur_pos).unwrap_or(0);
+                            let step = self.detail_key_step.replace(0);
+                            let next = crate::window::keys::step_in(pill_opts.len(), base, step);
+                            self.detail_cursor.set(next);
+                            next
+                        } else {
+                            None
+                        };
+                        let activate_pill = focus_pills && self.detail_key_activate.replace(false);
                         ui.horizontal_wrapped(|ui| {
-                            for &(v, ref label) in &s.values {
-                                if !shown(v) { continue; }
+                            for (pi, &(v, ref label)) in pill_opts.iter().enumerate() {
                                 let never = s.never_offered(v);
                                 let seen = s.established(v) && never.is_none();
                                 let refused = s.refused.contains(&v);
+                                let opt_grey = self.option_grey(s, v, self.target, self.menu_shown().as_deref());
                                 let dp = drill.iter().find(|d| d.option == *label);
                                 let base = match dp {
                                     Some(d) if d.edited > 0 => format!("{label} ·{}", d.edited),
                                     _ => label.clone(),
                                 };
+                                let base = if opt_grey.is_some() { format!("{base} (greyed)") } else { base };
                                 let shown_lbl = if self.show_raw { format!("{base} [{v}]") } else { base };
                                 let mut text = RichText::new(shown_lbl);
                                 if Some(v) == cur {
                                     text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
                                 } else if refused {
                                     text = text.color(tone::caution(ui.visuals()));
-                                } else if !seen {
-                                    text = text.color(tone::weak(ui.visuals())).italics();
+                                } else if opt_grey.is_some() || !seen {
+                                    text = text.color(tone::weak(ui.visuals()));
+                                    if !seen { text = text.italics(); }
                                 }
                                 if foreign.is_some() { text = text.weak(); }
                                 let mut hover = s.option_help(v)
                                     .map(|h| format!("{h}\n\n{}", self.help_hover(s.option_help_from_file.contains(&v), &self.schema.help_src)))
                                     .unwrap_or_default();
+                                if let Some((why, _)) = &opt_grey {
+                                    hover = if hover.is_empty() { why.clone() } else { format!("{hover}\n\n{why}") };
+                                }
                                 if !seen {
                                     let unseen = match never {
                                         Some(n) => format!("The camera's menus never offer this value: {}", n.why),
@@ -726,7 +822,14 @@ impl App {
                                     let hint = format!("Click to set active to {label}; edit its {} parameters below", d.count);
                                     hover = if hover.is_empty() { hint } else { format!("{hover}\n\n{hint}") };
                                 }
-                                if ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover).clicked() {
+                                let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover);
+                                if Some(pi) == pill_cursor {
+                                    ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                                    if self.detail_scroll_cursor.replace(false) {
+                                        resp.scroll_to_me(None);
+                                    }
+                                }
+                                if resp.clicked() || (can_edit && activate_pill && Some(pi) == pill_cursor) {
                                     chosen = Some(v);
                                     if dp.is_some() {
                                         self.inspect_opt.borrow_mut().insert(s.key.clone(), label.clone());
@@ -771,12 +874,28 @@ impl App {
             .or_else(|| cur.and_then(|v| s.label_for(v)).filter(|lbl| drill.iter().any(|d| d.option == *lbl)).map(str::to_string))
             .unwrap_or_else(|| drill[0].option.clone());
         let fam_title = drill[0].family_title.clone();
+        if self.mode == Mode::Edit && self.focus == Focus::Detail && self.detail_pane_sub.get() && !drill.is_empty() {
+            let step = self.detail_key_step.replace(0);
+            self.detail_scroll_cursor.set(false);
+            self.detail_key_activate.set(false);
+            if step != 0 {
+                let pos = drill.iter().position(|d| d.option == inspected_opt).unwrap_or(0);
+                if let Some(ni) = crate::window::keys::step_in(drill.len(), pos, step) {
+                    inspected_opt = drill[ni].option.clone();
+                    self.inspect_opt.borrow_mut().insert(s.key.clone(), inspected_opt.clone());
+                }
+            }
+        }
+
+        let sub_rows = self.option_page_rows(group_rows, s, &inspected_opt);
+        let sub_lines = self.option_page_lines(&sub_rows);
+        let has_inline_folds = sub_lines.iter().any(|l| matches!(l, Line::Heading { depth: 0, .. }));
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| {
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     ui.label(RichText::new("Parameters:").strong());
                     let mut picked_opt = inspected_opt.clone();
                     egui::ComboBox::from_id_salt(("inline_drill_opt", s.key.as_str(), self.target))
@@ -796,17 +915,31 @@ impl App {
                         inspected_opt = picked_opt.clone();
                         self.inspect_opt.borrow_mut().insert(s.key.clone(), picked_opt);
                     }
-                    if ui.small_button("Expand ⤢").on_hover_text("Open all parameters in the main list with full help text").clicked() {
+                    if ui.small_button("Open in center pane").on_hover_text("Open all parameters in the center list with full help text").clicked() {
                         *self.open_drill.borrow_mut() = Some((s.key.clone(), s.name.clone(), inspected_opt.clone()));
                     }
                     if ui.small_button("Compare all").on_hover_text(format!("Compare all columns side by side in {fam_title}")).clicked() {
                         *self.open_table.borrow_mut() = Some(fam_title);
                     }
                 });
+                if has_inline_folds || (self.mode == Mode::Edit && self.focus == Focus::Detail) {
+                    ui.horizontal_wrapped(|ui| {
+                        if has_inline_folds {
+                            if ui.small_button("Expand all").on_hover_text("Expand all parameter sections below").clicked() {
+                                self.inline_fold_cmd.set(Some(true));
+                            }
+                            if ui.small_button("Collapse all").on_hover_text("Collapse all parameter sections below").clicked() {
+                                self.inline_fold_cmd.set(Some(false));
+                            }
+                        }
+                        if self.mode == Mode::Edit && self.focus == Focus::Detail {
+                            let pane_hint = if self.detail_pane_sub.get() { "Params focused · Tab: options" } else { "Tab: switch to params" };
+                            ui.label(RichText::new(pane_hint).small().color(tone::weak(ui.visuals())));
+                        }
+                    });
+                }
                 ui.add_space(4.0);
 
-                let sub_rows = self.option_page_rows(group_rows, s, &inspected_opt);
-                let sub_lines = self.option_page_lines(&sub_rows);
                 egui::ScrollArea::vertical()
                     .id_salt(("detail_params", s.key.as_str(), inspected_opt.as_str()))
                     .auto_shrink([false, false])
@@ -937,9 +1070,11 @@ impl App {
                         } else {
                             RichText::new(format!("{label} ({total})")).strong()
                         };
+                        let id_salt = ("inline_head", owner_key, option, label.as_str(), i);
                         egui::CollapsingHeader::new(head_text)
-                            .id_salt(("inline_head", owner_key, option, label.as_str(), i))
+                            .id_salt(id_salt)
                             .default_open(edited_cnt > 0)
+                            .open(self.inline_fold_cmd.get())
                             .show(ui, |ui| {
                                 let mut sub_buf: Vec<usize> = Vec::new();
                                 for l in slice {
@@ -964,7 +1099,129 @@ impl App {
                 _ => i += 1,
             }
         }
+        self.inline_fold_cmd.set(None);
         flush_grid(ui, &mut flat_buf, &mut grid_seq, actions);
+    }
+
+    /// Compact stepped dropdown (`[ − ] [ ComboBox ▾ ] [ + ]`) for ordered numeric/stop enums (`is_ordered_scale`),
+    /// centering the active value on popup open and supporting `Focus::Detail` stepping + Enter/Space commit.
+    #[allow(clippy::too_many_arguments)]
+    fn stepped_scale_ui(
+        &self,
+        ui: &mut egui::Ui,
+        section: usize,
+        s: &Setting,
+        (cur, orig): (Option<i64>, Option<i64>),
+        can_edit: bool,
+        weak: bool,
+    ) -> Option<i64> {
+        let sys = self.system_in(section);
+        let shown = |v: i64| {
+            Some(v) == cur
+                || (s.offerable(v)
+                    && (s.established(v) || self.allow_unobserved)
+                    && s.other_system(v, sys.as_deref()).is_none())
+        };
+        let opts: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
+        if opts.is_empty() {
+            return None;
+        }
+        let cur_idx = cur.and_then(|c| opts.iter().position(|(v, _)| *v == c));
+        let in_focus = self.mode == Mode::Edit
+            && self.focus == Focus::Detail
+            && !self.detail_pane_sub.get()
+            && !ui.ctx().memory(|m| m.any_popup_open());
+        let cursor_idx = if in_focus {
+            let base = self.detail_cursor.get().map(|i| i.min(opts.len() - 1)).or(cur_idx).unwrap_or(0);
+            let step = self.detail_key_step.replace(0);
+            let next = crate::window::keys::step_in(opts.len(), base, step);
+            self.detail_cursor.set(next);
+            self.detail_scroll_cursor.set(false);
+            next
+        } else {
+            None
+        };
+        let activate = in_focus && self.detail_key_activate.replace(false);
+        let mut chosen: Option<i64> = None;
+        let step_down_ok = can_edit && cur_idx.is_some_and(|i| i > 0);
+        let step_up_ok = can_edit && cur_idx.is_some_and(|i| i + 1 < opts.len());
+        let selected_label = cur_idx
+            .map(|i| {
+                let l = &opts[i].1;
+                if self.show_raw { format!("{l} [{}]", opts[i].0) } else { l.clone() }
+            })
+            .unwrap_or_else(|| Self::describe(s, cur));
+
+        let resp = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if named(ui.add_enabled(step_down_ok, egui::Button::new(" − ")), &format!("{}: previous value", s.name)).clicked() {
+                if let Some(i) = cur_idx.filter(|&i| i > 0) {
+                    chosen = Some(opts[i - 1].0);
+                }
+            }
+            let cur_frame = ui.ctx().cumulative_pass_nr();
+            let pop_key = ui.id().with(("scale_pop_scroll", section, s.key.as_str()));
+            let need_scroll = {
+                let (last_frame, scrolled) = ui.ctx().data(|d| d.get_temp::<(u64, bool)>(pop_key)).unwrap_or((0, false));
+                last_frame + 1 < cur_frame || !scrolled
+            };
+            let combo_w = (ui.available_width() - 72.0).clamp(130.0, 230.0);
+            ui.add_enabled_ui(can_edit, |ui| {
+                egui::ComboBox::from_id_salt(("scale_combo", s.key.as_str(), section))
+                    .width(combo_w)
+                    .selected_text(selected_label.as_str())
+                    .show_ui(ui, |ui| {
+                        for &(v, ref label) in &opts {
+                            let never = s.never_offered(v);
+                            let seen = s.established(v) && never.is_none();
+                            let refused = s.refused.contains(&v);
+                            let changed = cur != orig;
+                            let disp = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
+                            let mut text = RichText::new(disp);
+                            if Some(v) == cur {
+                                text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
+                            } else if refused {
+                                text = text.color(tone::caution(ui.visuals()));
+                            } else if !seen {
+                                text = text.color(tone::weak(ui.visuals())).italics();
+                            }
+                            if weak { text = text.weak(); }
+                            let r = ui.horizontal(|ui| {
+                                let r = ui.selectable_label(Some(v) == cur, text);
+                                if changed && Some(v) == orig {
+                                    ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
+                                }
+                                r
+                            }).inner;
+                            if need_scroll && Some(v) == cur {
+                                r.scroll_to_me(Some(egui::Align::Center));
+                            }
+                            if r.clicked() {
+                                chosen = Some(v);
+                            }
+                        }
+                        ui.ctx().data_mut(|d| d.insert_temp(pop_key, (cur_frame, true)));
+                    });
+            });
+            if named(ui.add_enabled(step_up_ok, egui::Button::new(" + ")), &format!("{}: next value", s.name)).clicked() {
+                if let Some(i) = cur_idx.filter(|&i| i + 1 < opts.len()) {
+                    chosen = Some(opts[i + 1].0);
+                }
+            }
+        }).response;
+        if in_focus {
+            ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+            if let Some(ci) = cursor_idx {
+                if Some(ci) != cur_idx {
+                    ui.label(RichText::new(format!("Preview: {}  (Enter/Space to apply)", opts[ci].1)).small().color(tone::note(ui.visuals())));
+                }
+                if activate && can_edit {
+                    chosen = Some(opts[ci].0);
+                }
+            }
+        }
+        ui.label(RichText::new(format!("{} values (use − / + or dropdown)", opts.len())).small().color(tone::weak(ui.visuals())));
+        chosen
     }
 
     /// The selected setting: where it is, its options (listed like the camera's picker),
@@ -972,6 +1229,7 @@ impl App {
     /// setting; the first one drives the display and the others follow it.
     pub(crate) fn detail_panel(&self, ui: &mut egui::Ui, tab: &str, group: &str, linked: &[Setting], editable: bool, actions: &mut Vec<Action>) {
         let s = &linked[0];
+        // Sticky top header: setting name, badges, notices, and pinned current value + Revert
         self.detail_heading_ui(ui, tab, group, s, false);
         ui.horizontal_wrapped(|ui| {
             if !s.modes.is_empty() {
@@ -1028,7 +1286,7 @@ impl App {
         let cur = doc.value(self.target, s.slot());
         let orig = doc.original_value(self.target, s.slot());
         let changed = cur != orig;
-        ui.add_space(8.0);
+        ui.add_space(4.0);
 
         self.detail_grey_notices_ui(ui, s, editable, true, actions);
         let foreign = self.foreign_model(&doc.edited);
@@ -1036,112 +1294,171 @@ impl App {
         self.detail_access_notices_ui(ui, linked, editable, foreign.as_deref(), locked.as_ref(), true, actions);
         self.unnamed_line(ui, s, cur);
 
-        if let Some(rule) = &s.text {
-            let rec = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id));
-            let cur_text = rec.and_then(|r| r.text()).unwrap_or_default();
-            let editable_text = editable && rec.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
-            // what is typed belongs to this file as opened and to the text it held: another file, an undo, a revert
-            // or an edit from the page starts the field afresh, so it never applies text typed over something else
-            let id = egui::Id::new(("text", s.key.as_str(), self.target, doc.opened, cur_text.as_str()));
-            let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
-            ui.add_enabled_ui(editable_text, |ui| {
-                let resp = named(ui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0).char_limit(rule.max_len)), &s.name);
-                if rule.uppercase {
-                    buf = buf.to_uppercase();
-                }
-                match rule.check(&buf) {
-                    Ok(()) if buf != cur_text => {
-                        if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            actions.push(Action::SetText(self.target, s.id, buf.clone()));
-                        } else {
-                            ui.label(RichText::new("press Enter to apply").small().color(tone::weak(ui.visuals())));
-                        }
-                    }
-                    Ok(()) => {}
-                    Err(e) => {
-                        ui.label(RichText::new(e).small().color(tone::bad(ui.visuals())));
-                    }
-                }
-            });
-            ui.data_mut(|d| d.insert_temp(id, buf));
+        if let Some(_rule) = &s.text {
+            let cur_text = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
             let orig_text = doc.original.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
-            ui.add_space(8.0);
-            egui::Grid::new("text_info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-                ui.label(RichText::new("Original").color(tone::weak(ui.visuals())));
-                ui.label(&orig_text);
-                ui.end_row();
-                if let Some(c) = self.compare.as_ref().and_then(|d| d.edited.sections.get(self.target)?.get(s.id)?.text()) {
-                    ui.label(RichText::new("Compare file").color(tone::weak(ui.visuals())));
-                    ui.label(RichText::new(c).color(Src::B.tone(ui.visuals())));
-                    ui.end_row();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
+                let mut t = RichText::new(if cur_text.is_empty() { "—" } else { cur_text.as_str() }).strong();
+                if cur_text != orig_text {
+                    t = t.color(tone::edit(ui.visuals()));
+                }
+                ui.label(t);
+                if cur_text != orig_text && ui.add_enabled(editable, egui::Button::new("Revert").small())
+                    .on_hover_text(format!("Revert to {orig_text}"))
+                    .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
+                    .clicked()
+                {
+                    actions.push(Action::Revert(self.target, (s.id, None)));
                 }
             });
-            if cur_text != orig_text && ui.add_enabled(editable, egui::Button::new(format!("Revert to {orig_text}"))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
-                actions.push(Action::Revert(self.target, (s.id, None)));
-                ui.data_mut(|d| d.remove::<String>(id));
-            }
         } else {
-            let mut chosen = cur;
-            let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
-            if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
-                // numeric setting with a known range: only values the camera can produce
-                let step = s.step.unwrap_or(1).max(1);
-                ui.add_enabled_ui(can_edit, |ui| {
-                    ui.horizontal(|ui| {
-                        if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
-                            v = v.saturating_sub(step);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
+                let mut t = RichText::new(Self::describe(s, cur)).strong();
+                if changed {
+                    t = t.color(tone::edit(ui.visuals()));
+                }
+                ui.label(t);
+                if changed && ui.add_enabled(editable, egui::Button::new("Revert").small())
+                    .on_hover_text(format!("Revert to {}", Self::describe(s, orig)))
+                    .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
+                    .clicked()
+                {
+                    actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                }
+            });
+        }
+        ui.separator();
+
+        // Scrollable bottom editor
+        egui::ScrollArea::vertical()
+            .id_salt(("detail_scroll", s.key.as_str()))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if let Some(rule) = &s.text {
+                    let rec = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id));
+                    let cur_text = rec.and_then(|r| r.text()).unwrap_or_default();
+                    let editable_text = editable && rec.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
+                    // what is typed belongs to this file as opened and to the text it held: another file, an undo, a revert
+                    // or an edit from the page starts the field afresh, so it never applies text typed over something else
+                    let id = egui::Id::new(("text", s.key.as_str(), self.target, doc.opened, cur_text.as_str()));
+                    let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
+                    ui.add_enabled_ui(editable_text, |ui| {
+                        let resp = named(ui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0).char_limit(rule.max_len)), &s.name);
+                        if rule.uppercase {
+                            buf = buf.to_uppercase();
                         }
-                        named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
-                        if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
-                            v = v.saturating_add(step);
+                        match rule.check(&buf) {
+                            Ok(()) if buf != cur_text => {
+                                if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                    actions.push(Action::SetText(self.target, s.id, buf.clone()));
+                                } else {
+                                    ui.label(RichText::new("press Enter to apply").small().color(tone::weak(ui.visuals())));
+                                }
+                            }
+                            Ok(()) => {}
+                            Err(e) => {
+                                ui.label(RichText::new(e).small().color(tone::bad(ui.visuals())));
+                            }
                         }
                     });
-                });
-                ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
-                chosen = Some(snap_to_step(v, lo, hi, step));
-            } else if s.values.len() >= 2 {
-                let hidden = s.hidden_unproved(self.allow_unobserved);
-                if hidden > 0 && self.expert_tech_details() {
-                    ui.label(RichText::new(hidden_words(hidden)).small().color(tone::weak(ui.visuals())));
+                    ui.data_mut(|d| d.insert_temp(id, buf));
+                    let orig_text = doc.original.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                    ui.add_space(8.0);
+                    egui::Grid::new("text_info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                        ui.label(RichText::new("Original").color(tone::weak(ui.visuals())));
+                        ui.label(&orig_text);
+                        ui.end_row();
+                        if let Some(c) = self.compare.as_ref().and_then(|d| d.edited.sections.get(self.target)?.get(s.id)?.text()) {
+                            ui.label(RichText::new("Compare file").color(tone::weak(ui.visuals())));
+                            ui.label(RichText::new(c).color(Src::B.tone(ui.visuals())));
+                            ui.end_row();
+                        }
+                    });
+                    if cur_text != orig_text && ui.add_enabled(editable, egui::Button::new(format!("Revert to {orig_text}"))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
+                        actions.push(Action::Revert(self.target, (s.id, None)));
+                        ui.data_mut(|d| d.remove::<String>(id));
+                    }
+                } else {
+                    let mut chosen = cur;
+                    let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
+                    if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
+                        // numeric setting with a known range: only values the camera can produce
+                        let step = s.step.unwrap_or(1).max(1);
+                        if self.mode == Mode::Edit && self.focus == Focus::Detail && can_edit && !ui.ctx().memory(|m| m.any_popup_open()) {
+                            let d = self.detail_key_step.replace(0);
+                            if d != 0 {
+                                v = (v - (d as i64) * step).clamp(lo, hi);
+                            }
+                            self.detail_scroll_cursor.set(false);
+                            self.detail_key_activate.set(false);
+                        }
+                        ui.add_enabled_ui(can_edit, |ui| {
+                            ui.horizontal(|ui| {
+                                if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
+                                    v = v.saturating_sub(step);
+                                }
+                                named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                                if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
+                                    v = v.saturating_add(step);
+                                }
+                            });
+                        });
+                        ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
+                        chosen = Some(snap_to_step(v, lo, hi, step));
+                    } else if s.values.len() >= 2 {
+                        let hidden = s.hidden_unproved(self.allow_unobserved);
+                        if hidden > 0 && self.expert_tech_details() {
+                            ui.label(RichText::new(hidden_words(hidden)).small().color(tone::weak(ui.visuals())));
+                        }
+                        if is_ordered_scale(s)
+                            && self.beside(s).is_empty()
+                            && self.option_pages(s).is_empty()
+                            && self.drill_pages(s).is_empty()
+                        {
+                            if let Some(v) = self.stepped_scale_ui(ui, self.target, s, (cur, orig), can_edit, foreign.is_some()) {
+                                chosen = Some(v);
+                            }
+                        } else if let Some((v, _)) = self.option_choice_ui(ui, self.target, s, (cur, orig), can_edit, foreign.is_some()) {
+                            chosen = Some(v);
+                        }
+                        self.sub_choice_ui(ui, s, cur, editable, actions);
+                    } else {
+                        ui.label(RichText::new(Self::describe(s, cur)).strong());
+                        ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
+                    }
+                    // its other records follow it (`apply`)
+                    if chosen != cur {
+                        if let Some(v) = chosen {
+                            actions.push(Action::Set(self.target, s.slot(), v));
+                        }
+                    }
+                    ui.add_space(8.0);
+                    egui::Grid::new("value_info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                        if changed {
+                            ui.label(RichText::new("Original").color(tone::weak(ui.visuals())));
+                            ui.label(Self::describe(s, orig));
+                            ui.end_row();
+                        }
+                    });
+                    // a fraction tile's part goes back with its other part (`revert_actions`)
+                    if changed && ui.add_enabled(editable, egui::Button::new(format!("Revert to {}", Self::describe(s, orig)))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
+                        actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                    }
+                    // where the plain Revert does not serve: a value a Save As kept put back to what the camera wrote, a copy put
+                    // back in step with its setting (`put_back_choice`), its hover saying which (`put_back_hover`)
+                    if let Some((words, fix)) = self.put_back_choice(linked, self.target) {
+                        let hover = Self::put_back_hover(&words);
+                        if ui.add_enabled(editable, egui::Button::new(words)).on_hover_text(hover).on_disabled_hover_text("View only: this file cannot be edited, so nothing is changed.").clicked() {
+                            actions.extend(fix);
+                        }
+                    }
                 }
-                if let Some((v, _)) = self.option_choice_ui(ui, self.target, s, (cur, orig), can_edit, foreign.is_some()) {
-                    chosen = Some(v);
-                }
-                self.sub_choice_ui(ui, s, cur, editable, actions);
-            } else {
-                ui.label(RichText::new(Self::describe(s, cur)).strong());
-                ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
-            }
-            // its other records follow it (`apply`)
-            if chosen != cur {
-                if let Some(v) = chosen {
-                    actions.push(Action::Set(self.target, s.slot(), v));
-                }
-            }
-            ui.add_space(8.0);
-            egui::Grid::new("value_info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-                if changed {
-                    ui.label(RichText::new("Original").color(tone::weak(ui.visuals())));
-                    ui.label(Self::describe(s, orig));
-                    ui.end_row();
-                }
-            });
-            // a fraction tile's part goes back with its other part (`revert_actions`)
-            if changed && ui.add_enabled(editable, egui::Button::new(format!("Revert to {}", Self::describe(s, orig)))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
-                actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
-            }
-            // where the plain Revert does not serve: a value a Save As kept put back to what the camera wrote, a copy put
-            // back in step with its setting (`put_back_choice`), its hover saying which (`put_back_hover`)
-            if let Some((words, fix)) = self.put_back_choice(linked, self.target) {
-                let hover = Self::put_back_hover(&words);
-                if ui.add_enabled(editable, egui::Button::new(words)).on_hover_text(hover).on_disabled_hover_text("View only: this file cannot be edited, so nothing is changed.").clicked() {
-                    actions.extend(fix);
-                }
-            }
-        }
 
-        ui.add_space(12.0);
-        self.detail_expert_footer_ui(ui, doc, linked, cur, changed, true, actions);
+                ui.add_space(12.0);
+                self.detail_expert_footer_ui(ui, doc, linked, cur, changed, true, actions);
+            });
     }
 
     /// A setting's named values as the detail panel lists them, like the camera's picker: each option with how it was
@@ -1168,22 +1485,134 @@ impl App {
         // chosen or under the pointer (non-family pages in Edit; family pages use `drill_pages`)
         let pages = if self.mode == Mode::Edit && drill.is_empty() { self.option_pages(s) } else { Vec::new() };
         // one option: its label (and code), how it was seen, its help on hover, "original" beside it; true on a click
-        let option_line = |ui: &mut egui::Ui, v: i64, label: &str| -> bool {
+        let sys = self.system_in(section);
+        let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
+        let shown_vals: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
+        let offered_total = shown_vals.len();
+        let in_edit_detail = self.mode == Mode::Edit && !ui.ctx().memory(|m| m.any_popup_open());
+        let use_categorized = in_edit_detail && Self::is_categorized_picker(s, offered_total);
+        let cats = if use_categorized { self.option_categories(&shown_vals) } else { Vec::new() };
+        let use_categorized = use_categorized && cats.len() >= 2;
+        let cat_id = egui::Id::new(("detail_opt_cat", s.key.as_str()));
+        let mut cat_sel: Option<String> = if use_categorized {
+            ui.ctx().data(|d| d.get_temp::<Option<String>>(cat_id)).flatten().filter(|c| cats.iter().any(|(x, _)| x == c))
+        } else {
+            None
+        };
+        let opt_query = if offered_total > 20 {
+            let filter_id = egui::Id::new(("detail_opt_filter", s.key.as_str()));
+            let mut filt = ui.ctx().data_mut(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut filt).hint_text("Filter options…").desired_width(180.0));
+                if !filt.is_empty() && ui.small_button("×").on_hover_text("Clear option filter").clicked() {
+                    filt.clear();
+                }
+            });
+            ui.ctx().data_mut(|d| d.insert_temp(filter_id, filt.clone()));
+            filt.trim().to_ascii_lowercase()
+        } else {
+            String::new()
+        };
+        let allowed_vals: Option<std::collections::HashSet<i64>> = if use_categorized {
+            cat_sel.as_ref().and_then(|c| cats.iter().find(|(name, _)| name == c)).map(|(_, idxs)| {
+                idxs.iter().map(|&i| shown_vals[i].0).collect()
+            })
+        } else {
+            None
+        };
+        let matches_opt = |v: i64, lab: &str| {
+            let cat_ok = allowed_vals.as_ref().is_none_or(|set| set.contains(&v));
+            let query_ok = opt_query.is_empty() || lab.to_ascii_lowercase().contains(&opt_query)
+                || (allowed_vals.is_none() && Some(v) == cur);
+            cat_ok && query_ok
+        };
+        let mut vis_count = 0usize;
+        let mut active_pos: Option<usize> = None;
+        if let Some(tree) = s.option_tree() {
+            for node in tree {
+                if let Some(v) = node.value {
+                    let lab = s.label_for(v).unwrap_or(&node.label);
+                    if shown(v) && matches_opt(v, lab) {
+                        if Some(v) == cur && active_pos.is_none() {
+                            active_pos = Some(vis_count);
+                        }
+                        vis_count += 1;
+                    }
+                    continue;
+                }
+                let subs: Vec<&(i64, String)> = node.options.iter().filter(|(v, _)| shown(*v)).collect();
+                if subs.is_empty() {
+                    continue;
+                }
+                let here = cur.is_some_and(|c| node.holds(c));
+                let node_match = opt_query.is_empty() || here || node.label.to_ascii_lowercase().contains(&opt_query)
+                    || subs.iter().any(|(v, l)| matches_opt(*v, l));
+                if !node_match {
+                    continue;
+                }
+                if here && active_pos.is_none() {
+                    active_pos = Some(vis_count);
+                }
+                vis_count += 1;
+                if here {
+                    for (v, label) in &subs {
+                        if matches_opt(*v, label) {
+                            if Some(*v) == cur {
+                                active_pos = Some(vis_count);
+                            }
+                            vis_count += 1;
+                        }
+                    }
+                }
+            }
+        } else {
+            for (v, label) in &s.values {
+                if shown(*v) && matches_opt(*v, label) {
+                    if Some(*v) == cur && active_pos.is_none() {
+                        active_pos = Some(vis_count);
+                    }
+                    vis_count += 1;
+                }
+            }
+        }
+        let focus_opts = in_edit_detail && self.focus == Focus::Detail && !self.detail_pane_sub.get() && vis_count > 0;
+        let cursor_pos = if focus_opts {
+            let base = self.detail_cursor.get().map(|i| i.min(vis_count - 1)).or(active_pos).unwrap_or(0);
+            let step = self.detail_key_step.replace(0);
+            let next = crate::window::keys::step_in(vis_count, base, step);
+            self.detail_cursor.set(next);
+            next
+        } else {
+            None
+        };
+        let activate_cursor = focus_opts && self.detail_key_activate.replace(false);
+        let scroll_cursor = focus_opts && self.detail_scroll_cursor.replace(false);
+        let popup_open = !in_edit_detail && ui.ctx().memory(|m| m.any_popup_open());
+        let pop_scroll_key = ui.id().with(("opt_pop_scroll", section, s.key.as_str()));
+        let cur_frame = ui.ctx().cumulative_pass_nr();
+        let need_pop_scroll = popup_open && {
+            let (last_frame, scrolled) = ui.ctx().data(|d| d.get_temp::<(u64, bool)>(pop_scroll_key)).unwrap_or((0, false));
+            last_frame + 1 < cur_frame || !scrolled
+        };
+        let option_line = |ui: &mut egui::Ui, v: i64, label: &str, opt_idx: usize| -> bool {
             // a value the menus never offer is listed only while the file holds it, and says why
             let never = s.never_offered(v);
             let seen = s.established(v) && never.is_none();
             let refused = s.refused.contains(&v);
+            let opt_grey = self.option_grey(s, v, section, self.menu_shown().as_deref());
             let subs = opens(label);
             let dp = drill.iter().find(|d| d.option == label);
             let page = menu_rows::page_for(&pages, label);
-            let shown = if subs.is_empty() && page.is_none() { label.to_string() } else { format!("{label}  ›") };
+            let named = if subs.is_empty() && page.is_none() { label.to_string() } else { format!("{label}  ›") };
+            let shown = if opt_grey.is_some() { format!("{named} (greyed)") } else { named };
             let mut text = RichText::new(if self.show_raw { format!("{shown}  [{v}]") } else { shown });
             if Some(v) == cur {
                 text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
             } else if refused {
                 text = text.color(tone::caution(ui.visuals()));
-            } else if !seen {
-                text = text.color(tone::weak(ui.visuals())).italics();
+            } else if opt_grey.is_some() || !seen {
+                text = text.color(tone::weak(ui.visuals()));
+                if !seen { text = text.italics(); }
             }
             if weak { text = text.weak(); }
             // the option's help, and whose words it is, value by value (`option_help_from_file`)
@@ -1197,6 +1626,10 @@ impl App {
                 (Some(h), false) => format!("{}\n\n{unseen}", whose(h)),
                 (None, true) => String::new(),
                 (None, false) => unseen,
+            };
+            let hover = match &opt_grey {
+                Some((why, _)) => if hover.is_empty() { why.clone() } else { format!("{hover}\n\n{why}") },
+                None => hover,
             };
             let hover = if !refused { hover } else if hover.is_empty() { REFUSED_HOVER.to_string() } else { format!("{hover}\n\n{REFUSED_HOVER}") };
             // an option not chosen says what choosing it opens beside it, as Right does on the camera
@@ -1235,6 +1668,21 @@ impl App {
                 }
                 (resp, false)
             };
+            let is_cursor = Some(opt_idx) == cursor_pos;
+            if is_cursor {
+                ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                if scroll_cursor {
+                    resp.scroll_to_me(None);
+                }
+            }
+            if Some(v) == cur {
+                if in_edit_detail && !self.detail_scrolled.get() {
+                    resp.scroll_to_me(Some(egui::Align::Center));
+                    self.detail_scrolled.set(true);
+                } else if need_pop_scroll {
+                    resp.scroll_to_me(Some(egui::Align::Center));
+                }
+            }
             if drill_clicked {
                 *self.open_drill.borrow_mut() = Some((s.key.clone(), s.name.clone(), label.to_string()));
             }
@@ -1254,34 +1702,21 @@ impl App {
                 }
                 ui.ctx().data_mut(|d| d.insert_temp(id, near));
             }
-            resp.clicked()
+            resp.clicked() || (can_edit && activate_cursor && is_cursor)
         };
-        let sys = self.system_in(section);
-        let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
-        let offered_total = s.values.iter().filter(|(v, _)| shown(*v)).count();
-        let opt_query = if offered_total > 20 {
-            let filter_id = egui::Id::new(("detail_opt_filter", s.key.as_str()));
-            let mut filt = ui.ctx().data_mut(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut filt).hint_text("Filter options…").desired_width(180.0));
-                if !filt.is_empty() && ui.small_button("×").on_hover_text("Clear option filter").clicked() {
-                    filt.clear();
-                }
-            });
-            ui.ctx().data_mut(|d| d.insert_temp(filter_id, filt.clone()));
-            filt.trim().to_ascii_lowercase()
-        } else {
-            String::new()
-        };
-        let matches_opt = |v: i64, lab: &str| opt_query.is_empty() || Some(v) == cur || lab.to_ascii_lowercase().contains(&opt_query);
+        let mut opt_idx = 0usize;
         if let Some(tree) = s.option_tree() {
             // as the camera lays them out: the main options, and under the one the value belongs to, its choices
             let offered: Vec<i64> = s.values.iter().map(|(v, _)| *v).filter(|&v| shown(v)).collect();
             for node in tree {
                 if let Some(v) = node.value {
                     let lab = s.label_for(v).unwrap_or(&node.label);
-                    if shown(v) && matches_opt(v, lab) && option_line(ui, v, lab) {
-                        pick = Some((v, true));
+                    if shown(v) && matches_opt(v, lab) {
+                        let idx = opt_idx;
+                        opt_idx += 1;
+                        if option_line(ui, v, lab, idx) {
+                            pick = Some((v, true));
+                        }
                     }
                     continue;
                 }
@@ -1295,6 +1730,8 @@ impl App {
                 if !node_match {
                     continue;
                 }
+                let idx = opt_idx;
+                opt_idx += 1;
                 let mut text = RichText::new(&node.label);
                 if here {
                     text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
@@ -1304,29 +1741,105 @@ impl App {
                     format!("Has a choice of its own: {}", subs.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join(", "))
                 };
                 let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(here, text)).on_hover_text(hover);
+                let is_cursor = Some(idx) == cursor_pos;
+                if is_cursor {
+                    ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                    if scroll_cursor {
+                        resp.scroll_to_me(None);
+                    }
+                }
+                if here && !subs.iter().any(|(v, _)| Some(*v) == cur && matches_opt(*v, s.label_for(*v).unwrap_or(""))) {
+                    if in_edit_detail && !self.detail_scrolled.get() {
+                        resp.scroll_to_me(Some(egui::Align::Center));
+                        self.detail_scrolled.set(true);
+                    } else if need_pop_scroll {
+                        resp.scroll_to_me(Some(egui::Align::Center));
+                    }
+                }
                 if let Some(o) = orig.filter(|&o| changed && !here && node.holds(o)) {
                     let was = node.options.iter().find(|(v, _)| *v == o).map_or(String::new(), |(_, l)| format!(": {l}"));
                     ui.label(RichText::new(format!("   ↑ original{was}")).small().color(tone::note(ui.visuals())));
                 }
-                if resp.clicked() {
+                if resp.clicked() || (can_edit && activate_cursor && is_cursor) {
                     pick = node.pick(cur, &offered).map(|v| (v, false));
                 }
                 if here {
                     ui.indent(("option_tree", &node.label), |ui| {
                         for (v, label) in &subs {
-                            if matches_opt(*v, label) && option_line(ui, *v, label) {
-                                pick = Some((*v, true));
+                            if matches_opt(*v, label) {
+                                let sub_idx = opt_idx;
+                                opt_idx += 1;
+                                if option_line(ui, *v, label, sub_idx) {
+                                    pick = Some((*v, true));
+                                }
                             }
                         }
                     });
                 }
             }
+        } else if use_categorized {
+            let list_h = ui.available_height().clamp(210.0, 380.0);
+            let mut next_cat = cat_sel.clone();
+            let v = ui.visuals().clone();
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(126.0);
+                    if ui.selectable_label(cat_sel.is_none(), format!("All ({offered_total})")).clicked() {
+                        next_cat = None;
+                        self.detail_cursor.set(None);
+                    }
+                    for (cat, idxs) in &cats {
+                        let has_cur = cur.is_some_and(|cv| idxs.iter().any(|&i| shown_vals[i].0 == cv));
+                        let ink = if cat == "Other" { tone::weak(&v) } else { tab_ink(&v, &self.schema.camera, cat) };
+                        let suffix = if has_cur { " ●" } else { "" };
+                        let lbl = RichText::new(format!("{cat} ({}){suffix}", idxs.len())).small().color(ink);
+                        if ui.selectable_label(cat_sel.as_deref() == Some(cat.as_str()), lbl).clicked() {
+                            next_cat = Some(cat.clone());
+                            self.detail_cursor.set(None);
+                        }
+                    }
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("detail_opt_cat_list", s.key.as_str()))
+                        .max_height(list_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let mut drawn = 0usize;
+                            for (v_opt, label) in &s.values {
+                                if shown(*v_opt) && matches_opt(*v_opt, label) {
+                                    let idx = opt_idx;
+                                    opt_idx += 1;
+                                    drawn += 1;
+                                    if option_line(ui, *v_opt, label, idx) {
+                                        pick = Some((*v_opt, true));
+                                    }
+                                }
+                            }
+                            if drawn == 0 {
+                                ui.label(RichText::new("No matching options in this category.").small().color(tone::weak(&v)));
+                            }
+                        });
+                });
+            });
+            if next_cat != cat_sel {
+                cat_sel = next_cat;
+                ui.ctx().data_mut(|d| d.insert_temp(cat_id, cat_sel));
+            }
         } else {
             for (v, label) in &s.values {
-                if shown(*v) && matches_opt(*v, label) && option_line(ui, *v, label) {
-                    pick = Some((*v, true));
+                if shown(*v) && matches_opt(*v, label) {
+                    let idx = opt_idx;
+                    opt_idx += 1;
+                    if option_line(ui, *v, label, idx) {
+                        pick = Some((*v, true));
+                    }
                 }
             }
+        }
+        if popup_open {
+            ui.ctx().data_mut(|d| d.insert_temp(pop_scroll_key, (cur_frame, true)));
         }
         if !drill.is_empty() {
             ui.add_space(6.0);
@@ -1443,13 +1956,13 @@ pub(crate) struct Grey {
     pub(crate) note: Option<String>,
 }
 
-/// A line of the detail panel about a grey (`App::grey_lines`): its words; the Activate it offers (the record, the value
-/// that lifts the grey, the record's name and that value's label); why it offers none where its modes are none of the
-/// view's (`muted`: Activate would change nothing there); and, for a rule that needs a device on the HDMI socket, the
-/// words that say the cable is the owner's.
+/// A line of the detail panel about a grey (`App::grey_lines`): its words; whether it represents a conditional rule
+/// (`is_rule`, vs `grey_in` badge text); the Activate it offers (section, slot, unlock value, name, unlock_label);
+/// why it offers none where its modes are none of the view's (`muted`); and, for an HDMI condition, `cable`.
 pub(crate) struct GreyLine {
     pub(crate) text: String,
-    pub(crate) activate: Option<(usize, u16, i64, String, String)>,
+    pub(crate) is_rule: bool,
+    pub(crate) activate: Option<(usize, Slot, i64, String, String)>,
     pub(crate) muted: Option<String>,
     pub(crate) cable: Option<String>,
 }
@@ -1462,6 +1975,8 @@ fn modes_words(list: &[String]) -> String {
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
+
+type ClauseHit<'a> = (&'a camset_editor::schema::InactiveRule, usize, Slot, Option<i64>);
 
 impl App {
     /// The shooting modes the definition names (`camera.live_mode`, `memory_sets.modes`).
@@ -1508,117 +2023,240 @@ impl App {
         self.grey_in_modes(s).map(|l| format!("The camera greys this out in {}.", modes_words(&l)))
     }
 
-    /// Which section and record hold a grey blocker (`record`) when editing set `target`:
-    /// `target` itself when present there (`in_sets` blockers); otherwise the camera's memory
-    /// exposure mode (`exposure.memory_mode_key`, e.g. `set:0x0b8d`) when `record` is the live
-    /// exposure mode (`exposure.mode_key`, e.g. `global:0x10b6`) and values share numbering;
-    /// otherwise section `0` when the blocker is live-only (`in_sets: false`).
-    pub(crate) fn blocker_target(&self, target: usize, record: u16) -> (usize, u16) {
-        let Some(doc) = &self.doc else { return (target, record) };
-        if target == 0 || doc.value(target, (record, None)).is_some() {
-            return (target, record);
+    /// Format a blocker slot's held value using its array index when present.
+    pub(crate) fn describe_slot(schema: &Schema, slot: Slot, value: Option<i64>) -> String {
+        if let Some(s) = schema.settings.iter().find(|s| s.id == slot.0 && s.index == slot.1) {
+            return Self::describe(s, value);
         }
-        if let Some(ex) = &self.schema.camera.exposure {
-            let find = |k: &str| (!k.is_empty()).then(|| self.schema.settings.iter().find(|s| s.key == k)).flatten();
-            if let (Some(live), Some(mem)) = (find(&ex.mode_key), find(&ex.memory_mode_key)) {
-                if live.id == record && live.index.is_none() && mem.index.is_none() && mem.in_sets
-                    && doc.value(target, (mem.id, None)).is_some()
-                    && mem.values.iter().all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
-                {
-                    return (target, mem.id);
+        Self::describe_record(schema, slot.0, value)
+    }
+
+    /// Which section and slot hold a grey blocker (`record`, optional `index`) when editing set `target`:
+    /// `target` itself when present there (`in_sets` blockers); otherwise the camera's memory
+    /// exposure mode (`exposure.memory_mode_key`) when `index` is None and `record` is the live
+    /// exposure mode (`exposure.mode_key`) with matching value numbering; otherwise section `0` when live-only.
+    pub(crate) fn blocker_target(&self, target: usize, record: u16, index: Option<u16>) -> (usize, Slot) {
+        let Some(doc) = &self.doc else { return (target, (record, index)) };
+        let slot = (record, index);
+        if target == 0 || doc.value(target, slot).is_some() {
+            return (target, slot);
+        }
+        if index.is_none() {
+            if let Some(ex) = &self.schema.camera.exposure {
+                let find = |k: &str| (!k.is_empty()).then(|| self.schema.settings.iter().find(|s| s.key == k)).flatten();
+                if let (Some(live), Some(mem)) = (find(&ex.mode_key), find(&ex.memory_mode_key)) {
+                    if live.id == record && live.index.is_none() && mem.index.is_none() && mem.in_sets
+                        && doc.value(target, (mem.id, None)).is_some()
+                        && mem.values.iter().all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
+                    {
+                        return (target, (mem.id, None));
+                    }
                 }
             }
         }
-        if doc.value(0, (record, None)).is_some() {
-            return (0, record);
+        if doc.value(0, slot).is_some() {
+            return (0, slot);
         }
-        (target, record)
+        (target, slot)
     }
 
-    /// `s`'s `inactive_when` where its rule holds in set `target` by the file, with the blocker's section, record id,
+    /// `s`'s `inactive_when` where its rule holds in set `target` by the file, with the blocker's section, slot,
     /// and value there.
-    pub(crate) fn inactive_when_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveRule, usize, u16, Option<i64>)> {
+    pub(crate) fn inactive_when_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveRule, usize, Slot, Option<i64>)> {
         let r = s.inactive_when.as_ref()?;
-        let (sec, rec) = self.blocker_target(target, r.record);
-        let v = self.doc.as_ref()?.value(sec, (rec, None));
-        r.inactive(v).then_some((r, sec, rec, v))
+        let (sec, slot) = self.blocker_target(target, r.record, r.index);
+        let v = self.doc.as_ref()?.value(sec, slot);
+        r.inactive(v).then_some((r, sec, slot, v))
+    }
+
+    /// Evaluate a conjunction of `InactiveRule`s scoped optionally by `family`.
+    fn inactive_clause_holds<'a>(
+        &self,
+        all: &'a [camset_editor::schema::InactiveRule],
+        family: &[String],
+        target: usize,
+    ) -> Option<Vec<ClauseHit<'a>>> {
+        if all.is_empty() {
+            return None;
+        }
+        self.named_modes(family)?;
+        let doc = self.doc.as_ref()?;
+        let mut out = Vec::with_capacity(all.len());
+        for r in all {
+            let (sec, slot) = self.blocker_target(target, r.record, r.index);
+            let v = doc.value(sec, slot);
+            if !r.inactive(v) {
+                return None;
+            }
+            out.push((r, sec, slot, v));
+        }
+        Some(out)
     }
 
     /// `s`'s `inactive_if` where its rule holds in set `target` by the file (and the definition names its modes), with
-    /// the blocker's section, record id, and value there.
-    fn inactive_if_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveIf, usize, u16, Option<i64>)> {
+    /// the blocker's section, slot, and value there.
+    fn inactive_if_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveIf, usize, Slot, Option<i64>)> {
         let r = s.inactive_if.as_ref()?;
         self.named_modes(&r.family)?;
-        let (sec, rec) = self.blocker_target(target, r.rule.record);
-        let v = self.doc.as_ref()?.value(sec, (rec, None));
-        r.rule.inactive(v).then_some((r, sec, rec, v))
+        let (sec, slot) = self.blocker_target(target, r.rule.record, r.rule.index);
+        let v = self.doc.as_ref()?.value(sec, slot);
+        r.rule.inactive(v).then_some((r, sec, slot, v))
     }
 
-    /// What a row of `s` shows in a view of menu `menu` for set `target` (`view_modes`) of the greys the camera keeps:
-    /// `inactive_when` dimmed where its rule holds, as always; `grey_in` dimmed where it covers every mode the view stands
-    /// for, "grey in S&Q" beside it where it covers some; `inactive_if` where its rule holds: with `family` dimmed where it
-    /// covers every mode, the reason and "in S&Q" where it covers some, as usual where none; with `hdmi_device` never
-    /// dimmed, "greyed with an HDMI device connected" (and its modes where they cover some). Never hidden, never view only.
+    fn format_clause_hits(&self, hits: &[ClauseHit<'_>]) -> String {
+        hits.iter()
+            .map(|(r, _sec, slot, v)| format!("{} = {}", r.name, Self::describe_slot(&self.schema, *slot, *v)))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    }
+
+    /// Whether a specific option value `v` of `s` is conditionally greyed in `menu` / `target` (`option_inactive`),
+    /// returning `(reason_text, dim)`.
+    pub(crate) fn option_grey(&self, s: &Setting, v: i64, target: usize, menu: Option<&str>) -> Option<(String, bool)> {
+        if s.option_inactive.is_empty() {
+            return None;
+        }
+        let view = self.view_modes(target, menu);
+        let mut texts = Vec::new();
+        let mut dim = false;
+        for entry in &s.option_inactive {
+            if !entry.option_values.contains(&v) {
+                continue;
+            }
+            let Some(hits) = self.inactive_clause_holds(&entry.all, &entry.family, target) else {
+                continue;
+            };
+            let covered: Vec<String> = view.iter().filter(|m| entry.family.contains(m)).cloned().collect();
+            let all_modes = entry.family.is_empty() || (!covered.is_empty() && covered.len() == view.len());
+            let some_modes = !all_modes && !covered.is_empty();
+            if !all_modes && !some_modes {
+                continue;
+            }
+            let what = self.format_clause_hits(&hits);
+            let device = if entry.hdmi_device { " and a device is connected to the HDMI socket" } else { "" };
+            let only = if entry.family.is_empty() { String::new() } else { format!(", in {} only", modes_words(&entry.family)) };
+            texts.push(format!("Greyed out on the camera while {what}{device}{only}."));
+            if !entry.hdmi_device && all_modes {
+                dim = true;
+            }
+        }
+        (!texts.is_empty()).then(|| (texts.join("\n"), dim))
+    }
+
+    /// What a row of `s` shows in a view of menu `menu` for set `target` (`view_modes`) of the greys the camera keeps.
     pub(crate) fn grey(&self, s: &Setting, target: usize, menu: Option<&str>) -> Grey {
         let view = self.view_modes(target, menu);
         let covered = |list: &[String]| -> Vec<String> { view.iter().filter(|m| list.contains(m)).cloned().collect() };
         let mut dim = self.inactive_when_holds(s, target).is_some();
         let mut notes: Vec<String> = Vec::new();
+        let mut push_note = |n: String| {
+            if !notes.contains(&n) {
+                notes.push(n);
+            }
+        };
         if let Some(list) = self.grey_in_modes(s) {
             let c = covered(&list);
             if !c.is_empty() && c.len() == view.len() {
                 dim = true;
             } else if !c.is_empty() {
-                notes.push(format!("grey in {}", modes_words(&c)));
+                push_note(format!("grey in {}", modes_words(&c)));
             }
         }
-        if let Some((r, _sec, rec, v)) = self.inactive_if_holds(s, target) {
+        if let Some((r, _sec, slot, v)) = self.inactive_if_holds(s, target) {
             let c = covered(&r.family);
             let all = r.family.is_empty() || (!c.is_empty() && c.len() == view.len());
             let some = !all && !c.is_empty();
             if r.hdmi_device {
                 if all || some {
                     let modes = if some { format!(", in {}", modes_words(&c)) } else { String::new() };
-                    notes.push(format!("greyed with an HDMI device connected{modes}"));
+                    push_note(format!("greyed with an HDMI device connected{modes}"));
                 }
             } else if all {
                 dim = true;
             } else if some {
-                notes.push(format!("greyed while {} = {}, in {}", r.rule.name, Self::describe_record(&self.schema, rec, v), modes_words(&c)));
+                push_note(format!("greyed while {} = {}, in {}", r.rule.name, Self::describe_slot(&self.schema, slot, v), modes_words(&c)));
+            }
+        }
+        for clause in &s.inactive_rules {
+            if let Some(hits) = self.inactive_clause_holds(&clause.all, &clause.family, target) {
+                let c = covered(&clause.family);
+                let all = clause.family.is_empty() || (!c.is_empty() && c.len() == view.len());
+                let some = !all && !c.is_empty();
+                if clause.hdmi_device {
+                    if all || some {
+                        let modes = if some { format!(", in {}", modes_words(&c)) } else { String::new() };
+                        push_note(format!("greyed with an HDMI device connected{modes}"));
+                    }
+                } else if all {
+                    dim = true;
+                } else if some {
+                    push_note(format!("greyed while {}, in {}", self.format_clause_hits(&hits), modes_words(&c)));
+                }
             }
         }
         Grey { dim, note: (!notes.is_empty()).then(|| notes.join("; ")) }
     }
 
-    /// The detail panel's lines about `s`'s greys in set `target` as menu `menu` shows it, for every user: `grey_in`'s
-    /// modes (no Activate), and where `inactive_if`'s rule holds, when the camera greys it, with Activate where its modes
-    /// meet the view's (`view_modes`; else why there is none: it would change nothing here), and for a device on the
-    /// HDMI socket that the cable is the owner's.
+    fn build_rule_line(
+        &self,
+        prefix: &str,
+        family: &[String],
+        hdmi_device: bool,
+        hits: &[ClauseHit<'_>],
+        target: usize,
+        menu: Option<&str>,
+    ) -> GreyLine {
+        let what = self.format_clause_hits(hits);
+        let device = if hdmi_device { " and a device is connected to the HDMI socket" } else { "" };
+        let only = if family.is_empty() { String::new() } else { format!(", in {} only", modes_words(family)) };
+        let view = self.view_modes(target, menu);
+        let here = family.is_empty() || family.iter().any(|m| view.contains(m));
+        let activate = if here {
+            hits.iter().find(|(r, ..)| !r.unlock_label.is_empty()).map(|(r, sec, slot, _)| {
+                (*sec, *slot, r.unlock, r.name.clone(), r.unlock_label.clone())
+            })
+        } else {
+            None
+        };
+        GreyLine {
+            text: format!("{prefix}{what}{device}{only}."),
+            is_rule: true,
+            activate,
+            muted: (!here).then(|| format!("Nothing to activate in this menu: the camera greys it in {} only.", modes_words(family))),
+            cable: hdmi_device.then(|| "Unplugging the HDMI device is yours to do: Activate changes the setting only.".to_string()),
+        }
+    }
+
+    /// The detail panel's lines about `s`'s greys in set `target` as menu `menu` shows it.
     pub(crate) fn grey_lines(&self, s: &Setting, target: usize, menu: Option<&str>) -> Vec<GreyLine> {
-        let mut out: Vec<GreyLine> = self.grey_in_words(s).into_iter().map(|text| GreyLine { text, activate: None, muted: None, cable: None }).collect();
-        if let Some((r, sec, rec, v)) = self.inactive_if_holds(s, target) {
-            let what = format!("{} = {}", r.rule.name, Self::describe_record(&self.schema, rec, v));
-            let device = if r.hdmi_device { " and a device is connected to the HDMI socket" } else { "" };
-            let only = if r.family.is_empty() { String::new() } else { format!(", in {} only", modes_words(&r.family)) };
-            let view = self.view_modes(target, menu);
-            let here = r.family.is_empty() || r.family.iter().any(|m| view.contains(m));
-            out.push(GreyLine {
-                text: format!("Greyed out on the camera while {what}{device}{only}."),
-                activate: (here && !r.rule.unlock_label.is_empty()).then(|| (sec, rec, r.rule.unlock, r.rule.name.clone(), r.rule.unlock_label.clone())),
-                muted: (!here).then(|| format!("Nothing to activate in this menu: the camera greys it in {} only.", modes_words(&r.family))),
-                cable: r.hdmi_device.then(|| "Unplugging the HDMI device is yours to do: Activate changes the setting only.".to_string()),
-            });
+        let mut out: Vec<GreyLine> = self.grey_in_words(s).into_iter().map(|text| GreyLine {
+            text, is_rule: false, activate: None, muted: None, cable: None,
+        }).collect();
+        if let Some((r, sec, slot, v)) = self.inactive_if_holds(s, target) {
+            out.push(self.build_rule_line("Greyed out on the camera while ", &r.family, r.hdmi_device, &[(&r.rule, sec, slot, v)], target, menu));
+        }
+        for clause in &s.inactive_rules {
+            if let Some(hits) = self.inactive_clause_holds(&clause.all, &clause.family, target) {
+                out.push(self.build_rule_line("Greyed out on the camera while ", &clause.family, clause.hdmi_device, &hits, target, menu));
+            }
+        }
+        if let Some(cur) = self.doc.as_ref().and_then(|d| d.value(target, s.slot())) {
+            for entry in &s.option_inactive {
+                if entry.option_values.contains(&cur) {
+                    if let Some(hits) = self.inactive_clause_holds(&entry.all, &entry.family, target) {
+                        let prefix = format!("Option \"{}\" is greyed out on the camera while ", Self::describe(s, Some(cur)));
+                        out.push(self.build_rule_line(&prefix, &entry.family, entry.hdmi_device, &hits, target, menu));
+                    }
+                }
+            }
         }
         out
     }
 
-    /// The switch Activate sets for `s` in set `target` as menu `menu` shows it, the window's and the page's alike:
-    /// `inactive_when`'s where its rule holds, else `inactive_if`'s where its rule holds and its modes meet the view's
-    /// (`grey_lines`): the section, record, its value, the record's name and that value's label. None where nothing here
-    /// is greyed that a setting lifts.
-    pub(crate) fn activate_rule(&self, s: &Setting, target: usize, menu: Option<&str>) -> Option<(usize, u16, i64, String, String)> {
-        if let Some((r, sec, rec, _)) = self.inactive_when_holds(s, target) {
-            return (!r.unlock_label.is_empty()).then(|| (sec, rec, r.unlock, r.name.clone(), r.unlock_label.clone()));
+    /// The switch Activate sets for `s` in set `target` as menu `menu` shows it.
+    pub(crate) fn activate_rule(&self, s: &Setting, target: usize, menu: Option<&str>) -> Option<(usize, Slot, i64, String, String)> {
+        if let Some((r, sec, slot, _)) = self.inactive_when_holds(s, target) {
+            return (!r.unlock_label.is_empty()).then(|| (sec, slot, r.unlock, r.name.clone(), r.unlock_label.clone()));
         }
         self.grey_lines(s, target, menu).into_iter().find_map(|l| l.activate)
     }
@@ -1856,7 +2494,7 @@ mod grey_tests {
         assert!(app.grey(&zoom, 7, Some("S&Q")).dim, "an S&Q memory edited: dimmed");
         let lines = app.grey_lines(&zoom, 0, Some("S&Q"));
         assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Greyed out on the camera while S&Q Frame Rate = 120fps, in S&Q only."]);
-        assert_eq!(lines[0].activate.as_ref().map(|a| (a.0, a.1, a.2)), Some((0, 584, 4)));
+        assert_eq!(lines[0].activate.as_ref().map(|a| (a.0, a.1, a.2)), Some((0, (584, None), 4)));
         assert!(app.cell_editable(Col::a(0), std::slice::from_ref(&zoom)), "still editable");
         done(&dir, &user);
     }
@@ -1874,7 +2512,7 @@ mod grey_tests {
         }
         let lines = app.grey_lines(&touch, 0, Some("Still"));
         assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Greyed out on the camera while HDMI Info. Display = On and a device is connected to the HDMI socket."]);
-        assert!(lines[0].activate.as_ref().is_some_and(|a| a.0 == 0 && a.1 == 1180 && a.2 == 1) && lines[0].cable.is_some());
+        assert!(lines[0].activate.as_ref().is_some_and(|a| a.0 == 0 && a.1 == (1180, None) && a.2 == 1) && lines[0].cable.is_some());
         put(&mut app, 0, 1180, 1);
         assert!(app.grey(&touch, 0, Some("Still")).note.is_none() && app.grey_lines(&touch, 0, Some("Still")).is_empty(), "HDMI Info. Display Off");
         done(&dir, &user);
@@ -1904,7 +2542,7 @@ mod grey_tests {
         };
         let press = |app: &mut App, menu: &str| answer(app, "activate", serde_json::json!({ "target": 0, "key": "global:0x02ff", "menu": menu }));
         // only inactive_if's rule holds (S&Q Frame Rate 120fps, HDMI Info. Display Off)
-        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1, a.2)), Some((0, 584, 4)), "the window's switch");
+        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1, a.2)), Some((0, (584, None), 4)), "the window's switch");
         assert_eq!(row(&mut app, "S&Q")["inactive"]["unlock"], "Activate (set S&Q Frame Rate to 60fps)", "the page's button");
         assert_eq!(press(&mut app, "S&Q").status, 200);
         assert_eq!((value(&app, 584), value(&app, 1180)), (Some(4), Some(1)), "S&Q Frame Rate set, HDMI Info. Display left");
@@ -1912,7 +2550,7 @@ mod grey_tests {
         assert!(refused.status == 409 && String::from_utf8_lossy(&refused.body).contains("Nothing to activate here"), "neither holds now: refused");
         // inactive_when's holds: its own switch
         put(&mut app, 0, 1180, 0);
-        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1, a.2)), Some((0, 1180, 1)));
+        assert_eq!(app.activate_rule(&zoom, 0, Some("S&Q")).map(|a| (a.0, a.1, a.2)), Some((0, (1180, None), 1)));
         put(&mut app, 0, 1180, 1);
         // the Still menu, the rule of S&Q only holding: the line stays, no Activate, and why
         put(&mut app, 0, 584, 2);
@@ -1987,7 +2625,7 @@ mod grey_tests {
         // 1. Live-only blocker Touch Operation (0x0470) in section 0 greys Framing Stabilizer (0x116a) in Memory 1
         put(&mut app, 0, 0x0470, 2);
         assert!(app.grey(&framing, 1, Some("Movie")).dim);
-        assert_eq!(app.activate_rule(&framing, 1, Some("Movie")).map(|a| (a.0, a.1, a.2)), Some((0, 0x0470, 0)));
+        assert_eq!(app.activate_rule(&framing, 1, Some("Movie")).map(|a| (a.0, a.1, a.2)), Some((0, (0x0470, None), 0)));
         assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 1, "key": framing.key, "menu": "Movie" })).status, 200);
         assert_eq!(val(&app, 0, 0x0470), Some(0));
 
@@ -1995,16 +2633,101 @@ mod grey_tests {
         put(&mut app, 0, 0x10b6, 1);
         put(&mut app, 1, 0x0b8d, 4);
         assert!(app.grey(&iso_min, 1, Some("Still")).dim);
-        assert_eq!(app.activate_rule(&iso_min, 1, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((1, 0x0b8d, 1)));
+        assert_eq!(app.activate_rule(&iso_min, 1, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((1, (0x0b8d, None), 1)));
         assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 1, "key": iso_min.key, "menu": "Still" })).status, 200);
         assert_eq!((val(&app, 1, 0x0b8d), val(&app, 0, 0x10b6)), (Some(1), Some(1)));
 
         // 3. Live-only HDMI inactive_if on in_sets: true Aspect Marker Level (0x1476) works in Memory 1
         put(&mut app, 0, 0x049c, 0);
         assert_eq!(app.grey(&aspect, 1, Some("Still")).note.as_deref(), Some("greyed with an HDMI device connected"));
-        assert_eq!(app.activate_rule(&aspect, 1, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((0, 0x049c, 1)));
+        assert_eq!(app.activate_rule(&aspect, 1, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((0, (0x049c, None), 1)));
         assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 1, "key": aspect.key, "menu": "Still" })).status, 200);
         assert_eq!(val(&app, 0, 0x049c), Some(1));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn indexed_compound_and_option_inactive_work_in_desktop_and_web() {
+        use crate::document::Action;
+        use crate::web::tests::answer;
+        let (mut app, dir, user) = sample_app("grey_ext", Some(grey_stub));
+        let arr = app.schema.settings.iter().find(|s| {
+            s.index == Some(1) && !s.expert && !s.disputed && s.values.len() >= 2
+                && app.doc.as_ref().unwrap().value(0, (s.id, Some(0))).is_some()
+                && app.doc.as_ref().unwrap().value(0, (s.id, Some(1))).is_some()
+        }).expect("an editable array setting in sample").clone();
+        let (v0, v1) = (arr.values[0].0, arr.values[1].0);
+        let l0 = arr.values[0].1.clone();
+        let zoom_vals: Vec<i64> = by(&app, "global:0x02ff").values.iter().map(|(v, _)| *v).collect();
+        let (zv0, zv1) = (zoom_vals[0], zoom_vals[1]);
+
+        for s in app.schema.settings.iter_mut() {
+            if s.key == "global:0x02ff" {
+                s.inactive_if = None;
+                s.inactive_when = Some(serde_json::from_value(serde_json::json!({
+                    "record": arr.id, "index": 1, "name": arr.name, "values": [v1], "unlock": v0, "unlock_label": l0
+                })).unwrap());
+                s.option_inactive = vec![serde_json::from_value(serde_json::json!({
+                    "option_values": [zv1],
+                    "all": [{ "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off" }],
+                    "family": ["Movie"]
+                })).unwrap()];
+            } else if s.key == "global:0x0332" {
+                s.grey_in.clear();
+                s.inactive_rules = vec![
+                    serde_json::from_value(serde_json::json!({
+                        "all": [
+                            { "record": 584, "name": "S&Q Frame Rate", "values": [2], "unlock": 4, "unlock_label": "60fps" },
+                            { "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off" }
+                        ],
+                        "family": ["Movie", "S&Q"]
+                    })).unwrap(),
+                    serde_json::from_value(serde_json::json!({
+                        "all": [{ "record": 0x0470, "name": "Touch Operation", "values": [2], "unlock": 0, "unlock_label": "Off" }],
+                        "family": ["S&Q"]
+                    })).unwrap(),
+                ];
+            }
+        }
+        app.schema_gen += 1;
+
+        let zoom = by(&app, "global:0x02ff");
+        let slow = by(&app, "global:0x0332");
+        let slot_val = |app: &App, id: u16, idx: Option<u16>| app.doc.as_ref().unwrap().value(0, (id, idx));
+
+        // 1. Array index isolation: slot 0 holding v1 does NOT trigger rule bound to index 1
+        assert_eq!(app.apply(vec![Action::Set(0, (arr.id, Some(0)), v1), Action::Set(0, (arr.id, Some(1)), v0)]), None);
+        assert!(!app.grey(&zoom, 0, Some("Still")).dim);
+        assert!(app.activate_rule(&zoom, 0, Some("Still")).is_none());
+
+        // Putting v1 in slot 1 triggers inactive_when and Activate targets (arr.id, Some(1)) leaving slot 0 alone
+        assert_eq!(app.apply(vec![Action::Set(0, (arr.id, Some(1)), v1)]), None);
+        assert!(app.grey(&zoom, 0, Some("Still")).dim);
+        assert_eq!(app.activate_rule(&zoom, 0, Some("Still")).map(|a| (a.0, a.1, a.2)), Some((0, (arr.id, Some(1)), v0)));
+        assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 0, "key": zoom.key, "menu": "Still" })).status, 200);
+        assert_eq!((slot_val(&app, arr.id, Some(0)), slot_val(&app, arr.id, Some(1))), (Some(v1), Some(v0)));
+
+        // 2. Option-level greying in Movie (dim = true because family Movie covers Movie view; note present even when zoom holds zv0)
+        put(&mut app, 0, LIVE_MODE, 0);
+        put(&mut app, 0, 1180, 0);
+        assert!(app.option_grey(&zoom, zv0, 0, Some("Movie")).is_none());
+        let og = app.option_grey(&zoom, zv1, 0, Some("Movie")).expect("option zv1 greyed in Movie");
+        assert!(og.1 && og.0.contains("HDMI Info. Display"));
+        assert!(app.apply(vec![Action::Set(0, zoom.slot(), zv1)]).is_none());
+        assert!(app.grey_lines(&zoom, 0, Some("Movie")).iter().any(|l| l.is_rule && l.text.contains("Option \"")));
+
+        // 3. Compound AND/OR inactive_rules: partial AND does not trigger; two active clauses show two lines & clause 1 Activate
+        put(&mut app, 0, 584, 2);
+        put(&mut app, 0, 1180, 1);
+        put(&mut app, 0, 0x0470, 0);
+        assert!(app.grey_lines(&slow, 0, Some("S&Q")).is_empty(), "only one conjunct of clause 0 holds");
+
+        put(&mut app, 0, 1180, 0);
+        put(&mut app, 0, 0x0470, 2);
+        let lines: Vec<_> = app.grey_lines(&slow, 0, Some("S&Q")).into_iter().filter(|l| l.is_rule).collect();
+        assert_eq!(lines.len(), 2, "both OR clauses hold");
+        assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 0, "key": slow.key, "menu": "S&Q", "clause": 1 })).status, 200);
+        assert_eq!((slot_val(&app, 0x0470, None), slot_val(&app, 584, None), slot_val(&app, 1180, None)), (Some(0), Some(2), Some(0)));
         done(&dir, &user);
     }
 }

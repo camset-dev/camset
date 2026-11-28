@@ -63,11 +63,14 @@ impl Discovered {
     }
     /// The row as a known camera, met at `when`.
     pub(crate) fn as_known(&self, when: &str) -> KnownCamera {
+        let mac = norm_mac(&self.mac);
+        let macs = if mac.is_empty() { Vec::new() } else { vec![mac.clone()] };
         KnownCamera {
             name: String::new(),
             model: self.model.clone(),
             serial: self.serial().to_string(),
-            mac: norm_mac(&self.mac),
+            mac,
+            macs,
             ip: if self.is_network() { self.ip.clone() } else { String::new() },
             link: if self.is_network() { "network" } else { "usb" }.into(),
             last_seen: when.to_string(),
@@ -85,6 +88,8 @@ pub(crate) struct KnownCamera {
     #[serde(default)] pub(crate) serial: String,
     /// The MAC address, upper case with colons: from a network search, or from the helper's `mac:` line.
     #[serde(default)] pub(crate) mac: String,
+    /// All MAC addresses met for this body (e.g. Wi-Fi and Wired LAN interfaces).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub(crate) macs: Vec<String>,
     /// The last network address (empty for a camera met only over USB).
     #[serde(default)] pub(crate) ip: String,
     /// The last link: "usb" or "network".
@@ -94,15 +99,39 @@ pub(crate) struct KnownCamera {
 }
 
 impl KnownCamera {
+    /// All normalized, deduplicated MAC addresses known for this camera (active `mac` first).
+    pub(crate) fn all_macs(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for raw in std::iter::once(self.mac.as_str()).chain(self.macs.iter().map(String::as_str)) {
+            let m = norm_mac(raw);
+            if !m.is_empty() && !out.contains(&m) { out.push(m); }
+        }
+        out
+    }
+
+    pub(crate) fn has_mac(&self, mac: &str) -> bool {
+        let m = norm_mac(mac);
+        !m.is_empty() && self.all_macs().iter().any(|x| x == &m)
+    }
+
+    pub(crate) fn add_mac(&mut self, mac: &str) {
+        let m = norm_mac(mac);
+        if m.is_empty() { return; }
+        let mut all = self.all_macs();
+        if !all.contains(&m) { all.push(m); }
+        self.macs = all;
+    }
+
     /// This is the camera with that serial, MAC address and network address: by serial when both have one, else by
     /// MAC when both have one, else by address when one of the two has neither (a network camera the helper found
     /// only by its address).
     pub(crate) fn matches(&self, serial: &str, mac: &str, ip: &str) -> bool {
         if !serial.trim().is_empty() && !self.serial.trim().is_empty() { return same_serial(serial, &self.serial); }
-        let (a, b) = (norm_mac(mac), norm_mac(&self.mac));
-        if !a.is_empty() && !b.is_empty() { return a == b; }
-        let bare = |s: &str, m: &str| s.trim().is_empty() && norm_mac(m).is_empty();
-        (bare(serial, mac) || bare(&self.serial, &self.mac)) && !ip.trim().is_empty() && ip.trim() == self.ip.trim()
+        let m = norm_mac(mac);
+        let mine = self.all_macs();
+        if !m.is_empty() && !mine.is_empty() { return mine.iter().any(|x| x == &m); }
+        let bare = |s: &str| s.trim().is_empty();
+        ((bare(serial) && m.is_empty()) || (bare(&self.serial) && mine.is_empty())) && !ip.trim().is_empty() && ip.trim() == self.ip.trim()
     }
 
     /// What the person calls it: their name, else the model.
@@ -144,24 +173,31 @@ fn same_serial(a: &str, b: &str) -> bool {
 pub(crate) fn remember_camera(cams: &mut Vec<KnownCamera>, seen: &KnownCamera) -> usize {
     let hits: Vec<usize> = (0..cams.len()).filter(|&i| cams[i].matches(&seen.serial, &seen.mac, &seen.ip)).collect();
     let Some(&first) = hits.first() else {
-        cams.push(KnownCamera { mac: norm_mac(&seen.mac), ..seen.clone() });
+        let mut k = seen.clone();
+        k.mac = norm_mac(&k.mac);
+        for m in seen.all_macs() { k.add_mac(&m); }
+        cams.push(k);
         return cams.len() - 1;
     };
     for &j in hits[1..].iter().rev() {
         let other = cams.remove(j);
+        let other_macs = other.all_macs();
         let k = &mut cams[first];
         for (mine, theirs) in [(&mut k.name, other.name), (&mut k.model, other.model), (&mut k.serial, other.serial),
                                (&mut k.mac, other.mac), (&mut k.ip, other.ip), (&mut k.link, other.link)] {
             if mine.trim().is_empty() { *mine = theirs; }
         }
+        for m in other_macs { k.add_mac(&m); }
         if other.last_seen > k.last_seen { k.last_seen = other.last_seen; }
     }
     let k = &mut cams[first];
+    k.add_mac(&k.mac.clone());
     let mac = norm_mac(&seen.mac);
     for (mine, new) in [(&mut k.name, &seen.name), (&mut k.model, &seen.model), (&mut k.serial, &seen.serial),
                         (&mut k.mac, &mac), (&mut k.ip, &seen.ip), (&mut k.link, &seen.link), (&mut k.last_seen, &seen.last_seen)] {
         if !new.trim().is_empty() { *mine = new.trim().to_string(); }
     }
+    for m in seen.all_macs() { k.add_mac(&m); }
     first
 }
 
@@ -183,6 +219,7 @@ fn found_as_known(cams: &[KnownCamera], d: &Discovered, when: &str) -> KnownCame
     if let Some(i) = known_index(cams, d).filter(|_| d.by_address()) {
         let mac = norm_mac(&cams[i].mac);
         if !mac.is_empty() { seen.mac = mac; }
+        for m in cams[i].all_macs() { seen.add_mac(&m); }
     }
     seen
 }
@@ -190,7 +227,9 @@ fn found_as_known(cams: &[KnownCamera], d: &Discovered, when: &str) -> KnownCame
 /// The camera the helper connected to, from its `serial:`, `mac:` and `model:` lines (each printed only when known).
 fn helper_identity(text: &str) -> KnownCamera {
     let field = |key: &str| text.lines().find_map(|l| l.trim().strip_prefix(key)).map(|v| v.trim().to_string()).unwrap_or_default();
-    KnownCamera { serial: field("serial:"), mac: norm_mac(&field("mac:")), model: field("model:"), ..Default::default() }
+    let mac = norm_mac(&field("mac:"));
+    let macs = if mac.is_empty() { Vec::new() } else { vec![mac.clone()] };
+    KnownCamera { serial: field("serial:"), mac, macs, model: field("model:"), ..Default::default() }
 }
 
 /// How a report names the camera: "Studio a1 II (ILCE-1M2)" with the person's name for it, else the model.
@@ -246,33 +285,52 @@ fn credentials_text(doc: &serde_json::Map<String, serde_json::Value>) -> String 
 /// The credentials file with a pair saved: under the camera's MAC address when it has one (with the person's name
 /// for it), and as the default pair when there is no MAC or the file has no default pair yet. Every other entry
 /// is kept.
-fn credentials_with(existing: &str, mac: &str, name: &str, user: &str, password: &str) -> Result<String, String> {
+fn credentials_with_macs(existing: &str, macs: &[String], name: &str, user: &str, password: &str) -> Result<String, String> {
     let mut doc = credentials_doc(existing)?;
-    let mac = norm_mac(mac);
+    let mut clean: Vec<String> = Vec::new();
+    for raw in macs {
+        let m = norm_mac(raw);
+        if !m.is_empty() && !clean.contains(&m) { clean.push(m); }
+    }
     let has_default = doc.get("user").and_then(|u| u.as_str()).is_some_and(|u| !u.trim().is_empty());
-    if !mac.is_empty() {
+    if !clean.is_empty() {
         let cams = doc.entry("cameras").or_insert_with(|| serde_json::json!({}));
         if !cams.is_object() { *cams = serde_json::json!({}); }
         if let Some(m) = cams.as_object_mut() {
-            m.retain(|k, _| norm_mac(k) != mac);   // one entry per camera, whatever case it was written in
-            m.insert(mac.clone(), serde_json::json!({ "name": name.trim(), "user": user, "password": password }));
+            m.retain(|k, _| !clean.iter().any(|want| want == &norm_mac(k)));   // one entry per camera MAC
+            for mac in &clean {
+                m.insert(mac.clone(), serde_json::json!({ "name": name.trim(), "user": user, "password": password }));
+            }
         }
     }
-    if mac.is_empty() || !has_default {
+    if clean.is_empty() || !has_default {
         doc.insert("user".into(), user.into());
         doc.insert("password".into(), password.into());
     }
     Ok(credentials_text(&doc))
 }
 
-/// The credentials file without the entry for this MAC address; None when it holds none (or cannot be read).
-fn credentials_without(existing: &str, mac: &str) -> Option<String> {
+#[cfg(test)]
+fn credentials_with(existing: &str, mac: &str, name: &str, user: &str, password: &str) -> Result<String, String> {
+    let list = if mac.trim().is_empty() { Vec::new() } else { vec![mac.to_string()] };
+    credentials_with_macs(existing, &list, name, user, password)
+}
+
+/// The credentials file without entries matching any of these MAC addresses; None when nothing changes.
+fn credentials_without_macs(existing: &str, macs: &[String]) -> Option<String> {
     let mut doc = credentials_doc(existing).ok()?;
-    let mac = norm_mac(mac);
+    let clean: Vec<String> = macs.iter().map(|r| norm_mac(r)).filter(|m| !m.is_empty()).collect();
     let m = doc.get_mut("cameras")?.as_object_mut()?;
     let before = m.len();
-    m.retain(|k, _| mac.is_empty() || norm_mac(k) != mac);
+    m.retain(|k, _| clean.is_empty() || !clean.iter().any(|want| want == &norm_mac(k)));
     (m.len() != before).then(|| credentials_text(&doc))
+}
+
+/// The credentials file without the entry for this MAC address; None when it holds none (or cannot be read).
+#[cfg(test)]
+fn credentials_without(existing: &str, mac: &str) -> Option<String> {
+    let list = if mac.trim().is_empty() { Vec::new() } else { vec![mac.to_string()] };
+    credentials_without_macs(existing, &list)
 }
 
 /// The credentials file with each camera entry's "name" set to the person's name for that camera; None when nothing
@@ -282,7 +340,7 @@ fn credentials_renamed(existing: &str, cams: &[KnownCamera]) -> Option<String> {
     let m = doc.get_mut("cameras")?.as_object_mut()?;
     let mut changed = false;
     for (key, entry) in m.iter_mut() {
-        let Some(k) = cams.iter().find(|k| !norm_mac(key).is_empty() && norm_mac(&k.mac) == norm_mac(key)) else { continue };
+        let Some(k) = cams.iter().find(|k| !norm_mac(key).is_empty() && k.has_mac(key)) else { continue };
         let Some(e) = entry.as_object_mut() else { continue };
         if e.get("name").and_then(|n| n.as_str()).unwrap_or("") != k.name.trim() {
             e.insert("name".into(), k.name.trim().into());
@@ -292,14 +350,21 @@ fn credentials_renamed(existing: &str, cams: &[KnownCamera]) -> Option<String> {
     changed.then(|| credentials_text(&doc))
 }
 
-/// Which pairs the credentials file holds for the camera with this MAC address: (its own, a default).
-pub(crate) fn credentials_state(existing: &str, mac: &str) -> (bool, bool) {
+/// Which pairs the credentials file holds for any of this camera's MAC addresses: (its own, a default).
+pub(crate) fn credentials_state_for(existing: &str, macs: &[String]) -> (bool, bool) {
     let Ok(doc) = credentials_doc(existing) else { return (false, false) };
     let filled = |v: Option<&serde_json::Value>| v.and_then(|u| u.as_str()).is_some_and(|u| !u.trim().is_empty());
-    let mac = norm_mac(mac);
-    let own = !mac.is_empty() && doc.get("cameras").and_then(|c| c.as_object())
-        .is_some_and(|m| m.iter().any(|(k, e)| norm_mac(k) == mac && filled(e.get("user"))));
+    let clean: Vec<String> = macs.iter().map(|r| norm_mac(r)).filter(|m| !m.is_empty()).collect();
+    let own = !clean.is_empty() && doc.get("cameras").and_then(|c| c.as_object())
+        .is_some_and(|m| m.iter().any(|(k, e)| clean.iter().any(|want| want == &norm_mac(k)) && filled(e.get("user"))));
     (own, filled(doc.get("user")))
+}
+
+/// Which pairs the credentials file holds for the camera with this MAC address: (its own, a default).
+#[cfg(test)]
+pub(crate) fn credentials_state(existing: &str, mac: &str) -> (bool, bool) {
+    let list = if mac.trim().is_empty() { Vec::new() } else { vec![mac.to_string()] };
+    credentials_state_for(existing, &list)
 }
 
 // ---------- the cameras this computer trusts, ~/.config/camset/known_cameras.json ----------
@@ -307,13 +372,20 @@ pub(crate) fn credentials_state(existing: &str, mac: &str) -> (bool, bool) {
 // ("by_mac") and its address ("by_address"); the helpers write it and refuse a camera that shows another (cause
 // camera_changed). Its shape: kit/common/camera_net.h.
 
-/// The file without the camera known by this MAC address and address: their entries, and every other entry that
-/// holds the same fingerprint (the same camera under its other MAC address or an old address), so the next connection
-/// trusts it again. None when nothing changes or the file cannot be read.
-fn trusted_without(existing: &str, mac: &str, ip: &str) -> Option<String> {
+/// The file without the camera known by these MAC addresses and address: their entries, and every other entry that
+/// holds the same fingerprint, so the next connection trusts it again. None when nothing changes or unreadable.
+fn trusted_without_macs(existing: &str, macs: &[String], ip: &str) -> Option<String> {
     let serde_json::Value::Object(mut doc) = serde_json::from_str::<serde_json::Value>(existing).ok()? else { return None };
-    let (mac, ip) = (norm_mac(mac), ip.trim());
-    let named = |group: &str, k: &str| if group == "by_mac" { !mac.is_empty() && norm_mac(k) == mac } else { !ip.is_empty() && k == ip };
+    let clean: Vec<String> = macs.iter().map(|r| norm_mac(r)).filter(|m| !m.is_empty()).collect();
+    let ip = ip.trim();
+    let named = |group: &str, k: &str| {
+        if group == "by_mac" {
+            let nk = norm_mac(k);
+            !nk.is_empty() && clean.iter().any(|want| want == &nk)
+        } else {
+            !ip.is_empty() && k == ip
+        }
+    };
     let mut prints = Vec::new();
     for group in ["by_mac", "by_address"] {
         if let Some(m) = doc.get(group).and_then(|g| g.as_object()) {
@@ -329,6 +401,12 @@ fn trusted_without(existing: &str, mac: &str, ip: &str) -> Option<String> {
         }
     }
     changed.then(|| serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n")
+}
+
+#[cfg(test)]
+fn trusted_without(existing: &str, mac: &str, ip: &str) -> Option<String> {
+    let list = if mac.trim().is_empty() { Vec::new() } else { vec![mac.to_string()] };
+    trusted_without_macs(existing, &list, ip)
 }
 
 impl App {
@@ -361,18 +439,20 @@ impl App {
         format!("{}{}", own_file_words(e, writing, &folder), details(self.expert_tech_details(), format_args!("{}: {e}", shown_path(path))))
     }
 
-    /// Save the user name and password typed: under the chosen camera's MAC address when the editor knows it, and as
-    /// the default pair when it does not or the file has none yet. The password is written to that file only.
+    /// Save the user name and password typed: under all MAC addresses known for the chosen camera when the editor knows
+    /// them, and as the default pair when there is no MAC or the file has none yet. Password stays in that file only.
     pub(crate) fn save_credentials(&mut self) {
         let mac = norm_mac(&self.prefs.camera_mac);
-        let known = self.prefs.cameras.iter().find(|k| !mac.is_empty() && norm_mac(&k.mac) == mac);
+        let known = self.prefs.cameras.iter().find(|k| !mac.is_empty() && k.has_mac(&mac));
+        let save_macs = known.map(KnownCamera::all_macs)
+            .unwrap_or_else(|| if mac.is_empty() { Vec::new() } else { vec![mac.clone()] });
         let (name, label) = (known.map(|k| k.name.trim().to_string()).unwrap_or_default(), known.map(|k| k.label().to_string()).filter(|l| !l.is_empty()));
         let path = Self::credentials_path();
         let saved = Self::read_credentials().map_err(|e| self.own_file_problem(&path, &e, false))
-            .and_then(|old| credentials_with(&old, &mac, &name, self.net_user.trim(), &self.net_pass))
+            .and_then(|old| credentials_with_macs(&old, &save_macs, &name, self.net_user.trim(), &self.net_pass))
             .and_then(|text| write_private(&path, &text).map_err(|e| self.own_file_problem(&path, &e, true)));
         self.status = match saved {
-            Ok(()) if mac.is_empty() => "Camera login saved, for every camera without its own".into(),
+            Ok(()) if save_macs.is_empty() => "Camera login saved, for every camera without its own".into(),
             Ok(()) => format!("Camera login saved for {}", label.unwrap_or_else(|| format!("the camera {mac}"))),
             Err(why) => format!("The camera login was not saved: {why}"),
         };
@@ -382,8 +462,9 @@ impl App {
     /// Which pair the chosen camera gets, under the user name and password fields.
     /// The file itself is named on hover only (`credentials_path`).
     pub(crate) fn credentials_note(&self) -> String {
-        let (own, default) = credentials_state(&Self::read_credentials().unwrap_or_default(), &self.prefs.camera_mac);
-        let chosen = !norm_mac(&self.prefs.camera_mac).is_empty();
+        let macs = self.prefs.active_macs();
+        let (own, default) = credentials_state_for(&Self::read_credentials().unwrap_or_default(), &macs);
+        let chosen = !macs.is_empty();
         match (own, default, chosen) {
             (true, _, _) => "This camera's own login is saved, on this computer only.".into(),
             (false, true, true) => "This camera has no login of its own yet: the one saved for every camera is used; Save keeps one for this camera.".into(),
@@ -400,10 +481,37 @@ impl App {
         self.named(self.prefs.current_camera().filter(|c| found.contains(c)).or(only))
     }
 
+    /// True when discovered row `d` matches the editor's active link/IP target.
+    pub(crate) fn active_matches_discovered(&self, d: &Discovered) -> bool {
+        if self.prefs.link == "network" {
+            d.is_network() && !self.prefs.camera_ip.trim().is_empty() && d.ip.trim() == self.prefs.camera_ip.trim()
+        } else if self.prefs.link == "usb" {
+            !d.is_network()
+        } else {
+            false
+        }
+    }
+
+    /// Summary line under the found-cameras table.
+    pub(crate) fn found_line(&self) -> String {
+        if self.discovered.iter().any(|d| self.active_matches_discovered(d)) {
+            let named = self.found_name();
+            if named.is_empty() { "Camera found: the setup is complete.".to_string() } else { format!("{named} found: the setup is complete.") }
+        } else {
+            "Camera found above — click \"Use this one\" to switch the editor to it.".to_string()
+        }
+    }
+
     /// A row picked with "Use this one": the link, the address and the chosen camera, which the known cameras keep.
     pub(crate) fn use_found_camera(&mut self, d: &Discovered) {
-        if d.is_network() { self.prefs.link = "network".into(); self.prefs.camera_ip = d.ip.clone(); }
-        else { self.prefs.link = "usb".into(); }
+        if d.is_network() {
+            if self.prefs.link != "network" || self.prefs.camera_ip.trim() != d.ip.trim() { self.net_health = None; }
+            self.prefs.link = "network".into();
+            self.prefs.camera_ip = d.ip.clone();
+        } else {
+            self.prefs.link = "usb".into();
+            self.net_health = None;
+        }
         let seen = found_as_known(&self.prefs.cameras, d, &local_stamp());
         let i = remember_camera(&mut self.prefs.cameras, &seen);
         self.prefs.camera_mac = norm_mac(&self.prefs.cameras[i].mac);
@@ -429,22 +537,30 @@ impl App {
         Some(i)
     }
 
-    /// Forget a known camera: off the list, its entry in the credentials file, and the fingerprint this computer trusts
-    /// for it, so the next connection trusts it again (after a reset of its network settings).
+    /// Forget a known camera: off the list, its entries in the credentials file, active IP if it matches, and the
+    /// fingerprint this computer trusts for it, so the next connection trusts it again.
     pub(crate) fn forget_camera(&mut self, i: usize) {
         if i >= self.prefs.cameras.len() { return; }
         let k = self.prefs.cameras.remove(i);
-        let mac = norm_mac(&k.mac);
+        let macs = k.all_macs();
         // what went wrong, each a sentence of its own after the first
         let mut left: Vec<String> = Vec::new();
         let mut with_login = "";
         let trusted = Self::trusted_path();
-        if let Some(e) = std::fs::read_to_string(&trusted).ok().and_then(|t| trusted_without(&t, &mac, &k.ip)).and_then(|text| write_private(&trusted, &text).err()) {
+        if let Some(e) = std::fs::read_to_string(&trusted).ok().and_then(|t| trusted_without_macs(&t, &macs, &k.ip)).and_then(|text| write_private(&trusted, &text).err()) {
             left.push(format!("This computer still trusts it: {}", self.own_file_problem(&trusted, &e, true)));
         }
-        if !mac.is_empty() {
-            if norm_mac(&self.prefs.camera_mac) == mac { self.prefs.camera_mac.clear(); }
-            if let Some(text) = Self::read_credentials().ok().and_then(|t| credentials_without(&t, &mac)) {
+        if k.has_mac(&self.prefs.camera_mac) {
+            self.prefs.camera_mac.clear();
+            self.before_write = None;
+        }
+        if !k.ip.trim().is_empty() && self.prefs.camera_ip.trim() == k.ip.trim() {
+            self.prefs.camera_ip.clear();
+            self.net_health = None;
+            self.before_write = None;
+        }
+        if !macs.is_empty() {
+            if let Some(text) = Self::read_credentials().ok().and_then(|t| credentials_without_macs(&t, &macs)) {
                 let path = Self::credentials_path();
                 match write_private(&path, &text) {
                     Ok(()) => with_login = ", with its user name and password",
@@ -851,7 +967,7 @@ pub(crate) mod camera_link_tests {
     #[test]
     fn found_rows_match_known_cameras() {
         let cams = vec![
-            KnownCamera { name: "Studio a1 II".into(), model: "ILCE-0000".into(), serial: "1234567".into(), mac: "00:11:22:33:44:55".into(), ip: "192.168.1.50".into(), link: "network".into(), last_seen: "20261105_120000".into() },
+            KnownCamera { name: "Studio a1 II".into(), model: "ILCE-0000".into(), serial: "1234567".into(), mac: "00:11:22:33:44:55".into(), ip: "192.168.1.50".into(), link: "network".into(), last_seen: "20261105_120000".into(), ..Default::default() },
             KnownCamera { name: "Spare".into(), model: "ILCE-0000".into(), serial: "7654321".into(), ..Default::default() },
         ];
         let usb = found(r#"{"model":"ILCE-0000","ip":"","mac":"","id":"7654321","id_type":0}"#);
@@ -1145,5 +1261,98 @@ pub(crate) mod camera_link_tests {
         drag(use_div_x, use_div_x + 40.0, &mut nodes);
         let x_after_use = name_rect(&nodes).x0 as f32;
         assert!(x_after_use > x_narrower + 20.0, "widening Use this one shifts subsequent columns right: {x_narrower} -> {x_after_use}");
+    }
+
+    #[test]
+    fn wifi_and_lan_multi_mac_merge_credentials_and_forget() {
+        let wifi_mac = "00:11:22:33:44:55";
+        let lan_mac = "0A:1B:2C:3D:4E:5F";
+        let mut cams = vec![KnownCamera {
+            name: "Studio a1 II".into(),
+            model: "ILCE-1M2".into(),
+            serial: "1234567".into(),
+            mac: wifi_mac.into(),
+            macs: vec![wifi_mac.into()],
+            ip: "192.0.2.243".into(),
+            link: "network".into(),
+            last_seen: "20261125_120000".into(),
+        }];
+        // Camera reconnects over Wired LAN with same serial and a new MAC + IP.
+        let lan_seen = KnownCamera {
+            model: "ILCE-1M2".into(),
+            serial: "1234567".into(),
+            mac: lan_mac.into(),
+            macs: vec![lan_mac.into()],
+            ip: "192.0.2.9".into(),
+            link: "network".into(),
+            last_seen: "20261127_110000".into(),
+            ..Default::default()
+        };
+        let i = remember_camera(&mut cams, &lan_seen);
+        assert_eq!(i, 0);
+        assert_eq!(cams.len(), 1);
+        assert_eq!(cams[0].mac, lan_mac);
+        assert_eq!(cams[0].all_macs(), vec![lan_mac.to_string(), wifi_mac.to_string()]);
+
+        // Discovery row on EITHER Wi-Fi or LAN matches the merged body and Prefs::current_camera finds it via either MAC.
+        let wifi_row = found(r#"{"model":"ILCE-1M2","connection":"IP","ip":"192.0.2.243","mac":"00:11:22:33:44:55","ssh":true,"id_type":2,"found":"search"}"#);
+        let lan_row = found(r#"{"model":"ILCE-1M2","connection":"IP","ip":"192.0.2.9","mac":"0A:1B:2C:3D:4E:5F","ssh":true,"id_type":2,"found":"search"}"#);
+        assert_eq!(known_index(&cams, &wifi_row), Some(0));
+        assert_eq!(known_index(&cams, &lan_row), Some(0));
+        let prefs = Prefs { link: "network".into(), camera_mac: wifi_mac.into(), cameras: cams.clone(), ..Prefs::default() };
+        assert_eq!(prefs.current_camera(), Some(0));
+        assert_eq!(prefs.active_macs(), vec![wifi_mac.to_string(), lan_mac.to_string()]);
+
+        // Multi-MAC credentials & trust helpers store/check/remove both interfaces cleanly.
+        let creds = credentials_with_macs("", &cams[0].all_macs(), "Studio a1 II", "admin", "pw").unwrap();
+        assert_eq!(credentials_state_for(&creds, &[wifi_mac.into()]), (true, true));
+        assert_eq!(credentials_state_for(&creds, &[lan_mac.into()]), (true, true));
+        let stripped = credentials_without_macs(&creds, &cams[0].all_macs()).unwrap();
+        assert_eq!(credentials_state_for(&stripped, &cams[0].all_macs()), (false, true));
+
+        let trust = format!(
+            "{{\"by_mac\":{{\"{wifi_mac}\":\"SHA256:fp\",\"{lan_mac}\":\"SHA256:fp\",\"00:00:5E:00:53:01\":\"SHA256:other\"}},\"by_address\":{{\"192.0.2.9\":\"SHA256:fp\"}}}}"
+        );
+        let dropped = trusted_without_macs(&trust, &cams[0].all_macs(), "192.0.2.9").unwrap();
+        assert!(!dropped.contains(wifi_mac) && !dropped.contains(lan_mac) && !dropped.contains("192.0.2.9"));
+        assert!(dropped.contains("00:00:5E:00:53:01"));
+    }
+
+    #[test]
+    fn forget_clears_matching_ip_and_discover_switches_single_camera() {
+        let mut app = App::new(vec![], Prefs {
+            link: "network".into(),
+            camera_ip: "192.0.2.243".into(),
+            camera_mac: "00:11:22:33:44:55".into(),
+            cameras: vec![
+                KnownCamera { name: "Active".into(), mac: "00:11:22:33:44:55".into(), ip: "192.0.2.243".into(), link: "network".into(), ..Default::default() },
+                KnownCamera { name: "Other".into(), mac: "00:00:5E:00:53:02".into(), ip: "192.0.2.50".into(), link: "network".into(), ..Default::default() },
+            ],
+            ..Prefs::default()
+        });
+        // Forgetting a different camera preserves the active IP.
+        app.forget_camera(1);
+        assert_eq!(app.prefs.camera_ip, "192.0.2.243");
+        // Forgetting the active camera clears stale IP and MAC.
+        app.forget_camera(0);
+        assert_eq!((app.prefs.camera_ip.as_str(), app.prefs.camera_mac.as_str()), ("", ""));
+
+        // Discover finding 1 reachable LAN camera automatically switches camera_ip and sets found_line complete.
+        app.prefs.link = "network".into();
+        app.prefs.camera_ip = "192.0.2.243".into();
+        let text = "{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.9\",\"mac\":\"0A:1B:2C:3D:4E:5F\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\nfound 1 camera(s)\n";
+        app.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), text.into())), None));
+        app.poll_camera_job();
+        assert_eq!(app.prefs.camera_ip, "192.0.2.9");
+        assert_eq!(app.prefs.camera_mac, "0A:1B:2C:3D:4E:5F");
+        assert!(app.discover_msg.contains("switched to Network 192.0.2.9"), "{}", app.discover_msg);
+        assert!(app.found_line().contains("the setup is complete"), "{}", app.found_line());
+
+        // When multiple cameras are found and none matches active IP, found_line prompts to pick one.
+        let two = "{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.10\",\"mac\":\"00:11:22:33:44:55\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\n{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.11\",\"mac\":\"0A:1B:2C:3D:4E:5F\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\nfound 2 camera(s)\n";
+        app.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), two.into())), None));
+        app.poll_camera_job();
+        assert_eq!(app.prefs.camera_ip, "192.0.2.9");
+        assert!(app.found_line().contains("Use this one"), "{}", app.found_line());
     }
 }

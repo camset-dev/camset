@@ -1,6 +1,6 @@
 //! Camset Editor: view, edit and compare Sony camera settings files, as the camera definitions describe them.
 //!
-//! Usage: camset_editor [FILE.DAT [COMPARE.DAT]]
+//! Usage: camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]
 //!
 //! This file holds the window's state (`App`) and its frame (`update`); each part of the window and of what the editor
 //! does has a module of its own below, all of them adding to `App`. The web page (`web`) answers from the same state.
@@ -44,8 +44,113 @@ use document::*;
 use pages::*;
 use window::*;
 
+/// Command-line flags and positional file arguments.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CliOptions {
+    pub(crate) web: bool,
+    pub(crate) web_bind: Option<std::net::IpAddr>,
+    pub(crate) web_port: Option<u16>,
+    pub(crate) files: Vec<String>,
+}
+
+/// Early CLI exit for `--help` or an invalid option.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CliExit {
+    Help(String),
+    Error(String),
+}
+
+/// Startup web server configuration requested on the CLI (`--web`, `--web-bind`, `--web-port`, `--web-local`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WebCliStart {
+    pub(crate) bind: web::WebBind,
+    pub(crate) port: Option<u16>,
+    pub(crate) print_link: bool,
+}
+
+fn cli_usage() -> String {
+    format!(
+        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 0.0.0.0)\n                       and print the link with a random access code\n  --web-local          Like --web, but listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  -h, --help           Show this help message\n",
+        version_short()
+    )
+}
+
+fn parse_bind_addr(val: &str) -> Result<std::net::IpAddr, String> {
+    match val.trim().to_ascii_lowercase().as_str() {
+        "all" | "any" => Ok(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)),
+        "local" | "localhost" => Ok(std::net::IpAddr::from([127, 0, 0, 1])),
+        _ => val.trim().parse::<std::net::IpAddr>().map_err(|_| format!("invalid --web-bind address {val:?}: expected 0.0.0.0, 127.0.0.1, ::, or an IP address")),
+    }
+}
+
+pub(crate) fn parse_cli(raw: &[String]) -> Result<CliOptions, CliExit> {
+    let mut opts = CliOptions::default();
+    let mut i = 0;
+    let mut files_only = false;
+    while i < raw.len() {
+        let arg = &raw[i];
+        if files_only {
+            opts.files.push(arg.clone());
+            i += 1;
+            continue;
+        }
+        if arg == "--" {
+            files_only = true;
+            i += 1;
+        } else if arg == "-h" || arg == "--help" {
+            return Err(CliExit::Help(cli_usage()));
+        } else if arg == "--web" {
+            opts.web = true;
+            i += 1;
+        } else if arg == "--web-local" {
+            opts.web = true;
+            opts.web_bind = Some(std::net::IpAddr::from([127, 0, 0, 1]));
+            i += 1;
+        } else if let Some(v) = arg.strip_prefix("--web-bind=") {
+            opts.web = true;
+            opts.web_bind = Some(parse_bind_addr(v).map_err(CliExit::Error)?);
+            i += 1;
+        } else if arg == "--web-bind" {
+            let Some(v) = raw.get(i + 1) else {
+                return Err(CliExit::Error("--web-bind needs an IP address (for example 0.0.0.0)".into()));
+            };
+            opts.web = true;
+            opts.web_bind = Some(parse_bind_addr(v).map_err(CliExit::Error)?);
+            i += 2;
+        } else if let Some(v) = arg.strip_prefix("--web-port=") {
+            opts.web = true;
+            opts.web_port = Some(v.trim().parse::<u16>().map_err(|_| format!("invalid --web-port {v:?}: expected 0..=65535")).map_err(CliExit::Error)?);
+            i += 1;
+        } else if arg == "--web-port" {
+            let Some(v) = raw.get(i + 1) else {
+                return Err(CliExit::Error("--web-port needs a port number (0..=65535)".into()));
+            };
+            opts.web = true;
+            opts.web_port = Some(v.trim().parse::<u16>().map_err(|_| format!("invalid --web-port {v:?}: expected 0..=65535")).map_err(CliExit::Error)?);
+            i += 2;
+        } else if arg.starts_with('-') && arg != "-" {
+            return Err(CliExit::Error(format!("unknown option {arg:?}\n\n{}", cli_usage())));
+        } else {
+            opts.files.push(arg.clone());
+            i += 1;
+        }
+    }
+    Ok(opts)
+}
+
 fn main() -> eframe::Result {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = match parse_cli(&raw_args) {
+        Ok(c) => c,
+        Err(CliExit::Help(msg)) => {
+            print!("{msg}");
+            return Ok(());
+        }
+        Err(CliExit::Error(msg)) => {
+            eprintln!("{msg}");
+            std::process::exit(2);
+        }
+    };
     // an error that stops the editor leaves a short log and the journal of unsaved edits (`recovery`)
     recovery::crash_hook(camset_editor::schema::config_dir().join("crash.log"), version_words());
     let prefs = Prefs::load();
@@ -59,7 +164,21 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));    // the taskbar / dock icon when run unbundled
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("Camset Editor", options, Box::new(move |_cc| Ok(Box::new(App::new(args, prefs)))))
+    eframe::run_native("Camset Editor", options, Box::new(move |cc| {
+        configure_fonts(&cc.egui_ctx);
+        Ok(Box::new(App::new_with_cli(cli, prefs)))
+    }))
+}
+
+/// Wire the bundled monospace font (`Hack`, already in `epaint_default_fonts`) as a fallback in
+/// `FontFamily::Proportional` so UI directional arrows (`←`, `→`, `⇄`, `▾`) never render as tofu boxes.
+pub(crate) fn configure_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let prop = fonts.families.entry(egui::FontFamily::Proportional).or_default();
+    if !prop.iter().any(|f| f == "Hack") {
+        prop.push("Hack".to_owned());
+    }
+    ctx.set_fonts(fonts);
 }
 
 /// The application id: the compositor names the window by it and matches it to the menu entry
@@ -101,6 +220,17 @@ pub(crate) enum GroupSubView {
         group: String,
         family_title: String,
     },
+}
+
+/// One location visited in Edit mode for the Back / Forward navigation stack and clickable breadcrumbs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NavEntry {
+    pub(crate) view: View,
+    pub(crate) menu: Option<String>,
+    pub(crate) group: Option<String>,
+    pub(crate) item: Option<String>,
+    pub(crate) item_key: Option<String>,
+    pub(crate) sub_view: Option<GroupSubView>,
 }
 
 struct App {
@@ -233,8 +363,9 @@ struct App {
     mm_visible: Option<(usize, usize)>,
     /// Compare view: the tabs (tab, "") and groups (tab, group) folded shut.
     matrix_closed: std::collections::HashSet<(String, String)>,
-    /// The Memories page's active bank/comparison mode, tab filter, and last edited row key.
+    /// The Memories page's active bank/comparison mode, selected slot, tab filter, and last edited row key.
     mem_bank: memories::MemBank,
+    mem_selected_slot: Option<usize>,
     mem_tab_filter: Option<String>,
     mem_kept: Option<String>,
     /// The Memories page's groups folded, by "tab > group" (all open to start with, as the page has always been drawn).
@@ -297,6 +428,19 @@ struct App {
     inspect_opt: std::cell::RefCell<std::collections::HashMap<String, String>>,
     /// A family comparison table queued by clicking "Compare all in table" in the detail panel.
     open_table: std::cell::RefCell<Option<String>>,
+    /// Persistent Back / Forward history stack in Edit mode (`nav_go_back` / `nav_go_forward`).
+    nav_back: Vec<NavEntry>,
+    nav_forward: Vec<NavEntry>,
+    nav_tracking: bool,
+    /// Keyboard cursor and activation state inside the right detail panel (`Focus::Detail`).
+    detail_cursor: std::cell::Cell<Option<usize>>,
+    detail_key_step: std::cell::Cell<i32>,
+    detail_key_activate: std::cell::Cell<bool>,
+    detail_scroll_cursor: std::cell::Cell<bool>,
+    detail_scrolled: std::cell::Cell<bool>,
+    detail_pane_sub: std::cell::Cell<bool>,
+    /// Scoped Expand all / Collapse all trigger for collapsible parameter groups in `hybrid_detail_panel`.
+    inline_fold_cmd: std::cell::Cell<Option<bool>>,
     search: String,
     only_changed: bool,
     show_raw: bool,
@@ -307,16 +451,14 @@ struct App {
     /// Compare view: columns (the first is the baseline) and whether to hide identical rows.
     cols: Vec<Col>,
     matrix_only_diff: bool,
-    /// Compare view: active compare session (`FilesAndMemories` vs side-by-side `LiveModes`).
-    compare_session: CompareSession,
+    /// Unified column picker mode filter (`None` = Active/Auto, `Some(i)` = menu `i`).
+    cmp_pick_mode: Option<usize>,
     /// Live Modes session: which open file (`Src::A` or `Src::B`) is inspected.
     live_mode_src: Src,
-    /// Live Modes session: visible camera menu columns (in order, baseline first; empty = all menus).
-    live_mode_cols: Vec<String>,
-    /// Shooting Modes session: which set to compare across modes (None = Live settings; Some(k) = k-th memory set per mode).
-    live_mode_slot: Option<usize>,
     /// Shooting Modes session: include settings exclusive to a subset of modes when `Only rows that differ` is active.
     live_mode_include_only: bool,
+    /// Beyond Compare shortcut (`Alt+Left` = -1 Copy Left, `Alt+Right` = +1 Copy Right on cursor row).
+    cmp_key_copy: i32,
     /// Compare view: show every record in file order (mapped or not) instead of the settings list.
     compare_records: bool,
     /// Test hook: CAMSET_SCREENSHOT=out.png saves a screenshot of the window and quits.
@@ -326,6 +468,8 @@ struct App {
     web: Option<web::WebServer>,
     web_error: String,
     web_start_pending: bool,
+    /// CLI-requested web server startup parameters (bind address, port, and whether to print the code link once).
+    web_cli: Option<WebCliStart>,
     /// The web page's Write, from its read of the camera until it writes or the read ends it (`WebWrite`).
     web_write: Option<WebWrite>,
     /// File dialogs run on a helper thread (`ask`) and their answers come back here; one is open
@@ -375,10 +519,28 @@ struct App {
     recovered: Vec<recovery::Found>,
     /// Settings > About > Changes: the changelog's window is open.
     show_changes: bool,
+    /// Open encrypted FTP transfer settings (`FTPSET.DAT`) document, selection, and modals.
+    ftp_doc: Option<camset_editor::ftpset::FtpDoc>,
+    ftp_server: usize,
+    ftp_reveal_all: bool,
+    ftp_revealed: std::collections::HashSet<(u16, usize)>,
+    ftp_unlock: Option<pages::ftp::FtpUnlockModal>,
+    ftp_save_prompt: Option<pages::ftp::FtpSaveModal>,
+    ftp_save_pw: Option<String>,
+    ftp_write_confirm: bool,
+    ftp_job_pw: Option<String>,
+    /// Uploaded CASE container bytes awaiting an unlock password from the Web UI: `(filename, bytes)`.
+    web_ftp_pending: Option<(String, Vec<u8>)>,
 }
 
 impl App {
+    #[cfg(test)]
     fn new(args: Vec<String>, prefs: Prefs) -> Self {
+        Self::new_with_cli(CliOptions { files: args, ..Default::default() }, prefs)
+    }
+
+    fn new_with_cli(cli: CliOptions, prefs: Prefs) -> Self {
+        let args = cli.files;
         // no definition until a file picks one (`use_definition`)
         let schema = Schema::default();
         let first_tab = schema.tabs.first().cloned().unwrap_or_default();
@@ -460,6 +622,7 @@ impl App {
             mm_visible: None,
             matrix_closed: Default::default(),
             mem_bank: Default::default(),
+            mem_selected_slot: None,
             mem_tab_filter: None,
             mem_kept: None,
             mem_closed: Default::default(),
@@ -487,6 +650,16 @@ impl App {
             open_drill: Default::default(),
             inspect_opt: Default::default(),
             open_table: Default::default(),
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            nav_tracking: true,
+            detail_cursor: std::cell::Cell::new(None),
+            detail_key_step: std::cell::Cell::new(0),
+            detail_key_activate: std::cell::Cell::new(false),
+            detail_scroll_cursor: std::cell::Cell::new(false),
+            detail_scrolled: std::cell::Cell::new(false),
+            detail_pane_sub: std::cell::Cell::new(false),
+            inline_fold_cmd: std::cell::Cell::new(None),
             search: String::new(),
             only_changed: false,
             show_raw,
@@ -495,16 +668,20 @@ impl App {
             status: String::new(),
             cols,
             matrix_only_diff,
-            compare_session: CompareSession::default(),
+            cmp_pick_mode: None,
             live_mode_src: Src::A,
-            live_mode_cols: Vec::new(),
-            live_mode_slot: None,
             live_mode_include_only: false,
+            cmp_key_copy: 0,
             compare_records: std::env::var("CAMSET_VIEW").is_ok_and(|v| v == "compare_records"),
             screenshot: std::env::var("CAMSET_SCREENSHOT").ok().map(|p| (p, 0)),
             web: None,
             web_error: String::new(),
             web_start_pending: false,
+            web_cli: cli.web.then(|| WebCliStart {
+                bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))),
+                port: cli.web_port,
+                print_link: true,
+            }),
             web_write: None,
             dialog_tx,
             dialog_rx,
@@ -529,8 +706,18 @@ impl App {
             journal: recovery::Journal::new(Self::recovery_dir()),
             recovered: recovery::list(&Self::recovery_dir(), &recovery::running),
             show_changes: false,
+            ftp_doc: None,
+            ftp_server: 0,
+            ftp_reveal_all: false,
+            ftp_revealed: Default::default(),
+            ftp_unlock: None,
+            ftp_save_prompt: None,
+            ftp_save_pw: None,
+            ftp_write_confirm: false,
+            ftp_job_pw: None,
+            web_ftp_pending: None,
         };
-        app.web_start_pending = app.prefs.web_at_start;
+        app.web_start_pending = app.prefs.web_at_start || app.web_cli.is_some();
         if let Ok(v) = std::env::var("CAMSET_VIEW") {
             match v.as_str() {
                 "main" => app.view = View::Main,
@@ -676,12 +863,14 @@ impl eframe::App for App {
         }
         if let Some((owner_key, owner_name, option)) = self.open_drill.take() {
             if let (View::Tab(tab), Some(group)) = (self.view.clone(), self.group.clone()) {
+                self.nav_record_before_change();
                 self.sub_view = Some(GroupSubView::OptionPage { tab, group, owner_key, owner_name, option });
                 self.select(None, self.group.clone(), None);
             }
         }
         if let Some(family_title) = self.open_table.take() {
             if let (View::Tab(tab), Some(group)) = (self.view.clone(), self.group.clone()) {
+                self.nav_record_before_change();
                 self.sub_view = Some(GroupSubView::FamilyTable { tab, group, family_title });
             }
         }
@@ -735,9 +924,12 @@ impl eframe::App for App {
             ctx.set_zoom_factor(self.prefs.clean_zoom());
         }
 
-        // drag and drop: first file opens, a second one (or one dropped later) compares
+        // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         for p in dropped {
+            if matches!(self.maybe_open_ftp(&p), Ok(true)) {
+                continue;
+            }
             if self.doc.is_none() { self.open(p) } else { self.open_compare(p) }
         }
         // a file dialog's answer (they run on a helper thread: `ask`)
@@ -759,15 +951,20 @@ impl eframe::App for App {
         // Up and Down through the Menu's own entries, before the columns' keys (`bar_nav`)
         self.bar_nav(ctx);
         self.keyboard_nav(ctx);
-        // compare view: F3 / Shift+F3 (also Alt+Down / Alt+Up) step through the differences
+        // compare view: F3 / Shift+F3 (also Alt+Down / Alt+Up) step through the differences;
+        // Alt+Left / Alt+Right copy the cursor row's value between columns (Beyond Compare style)
         if self.mode == Mode::Compare && !typing(ctx) {
-            let (next, prev) = ctx.input(|i| (
+            let (next, prev, cp_left, cp_right) = ctx.input(|i| (
                 (i.key_pressed(egui::Key::F3) && !i.modifiers.shift) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowDown)),
                 (i.key_pressed(egui::Key::F3) && i.modifiers.shift) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp)),
+                i.modifiers.alt && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowLeft),
+                i.modifiers.alt && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowRight),
             ));
             if next { self.diff_step = 1; }
             if prev { self.diff_step = -1; }
-            if next || prev {
+            if cp_left { self.cmp_key_copy = -1; }
+            if cp_right { self.cmp_key_copy = 1; }
+            if next || prev || cp_left || cp_right {
                 self.keep_focus(ctx);
             }
         }
@@ -836,6 +1033,7 @@ impl eframe::App for App {
         self.recovery_window(ctx);
         self.changes_window(ctx);
         self.unsaved_window(ctx);
+        self.ftp_modals(ctx);
         self.shortcuts(ctx);
         self.poll_camera_job();
         self.poll_net_check();
@@ -857,11 +1055,15 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 let na = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
                 let nb = self.compare.as_ref().map(|d| d.changes().len()).unwrap_or(0);
-                let status_edits = match (na, nb) {
-                    (0, 0) => None,
-                    (a, 0) => Some(self.unsaved_words(a)),
-                    (0, b) => Some(self.unsaved_words_for(Src::B, b)),
-                    (a, b) => Some(format!("A: {a}, B: {b} unsaved edits")),
+                let nf = self.ftp_doc.as_ref().map(|f| f.changed_count()).unwrap_or(0);
+                let status_edits = match (na, nb, nf) {
+                    (0, 0, 0) => None,
+                    (a, 0, 0) => Some(self.unsaved_words(a)),
+                    (0, b, 0) => Some(self.unsaved_words_for(Src::B, b)),
+                    (0, 0, f) => Some(format!("FTP: {f} edit(s)")),
+                    (a, 0, f) => Some(format!("{} · FTP: {f}", self.unsaved_words(a))),
+                    (a, b, 0) => Some(format!("A: {a}, B: {b} unsaved edits")),
+                    (a, b, f) => Some(format!("A: {a}, B: {b}, FTP: {f} unsaved edits")),
                 };
                 ui.label(match status_edits {
                     Some(words) => RichText::new(format!("{EDIT_MARK} {words}")).color(tone::edit(ui.visuals())),
@@ -884,7 +1086,7 @@ impl eframe::App for App {
         });
         // the Menu on the left, Edit's and Compare's (not beside Compare's record map)
         let has_compare_any = self.doc.is_some() || self.compare.is_some();
-        if (self.mode == Mode::Edit && self.doc.is_some()) || (self.mode == Mode::Compare && !self.compare_records && has_compare_any) {
+        if (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp_doc.is_some())) || (self.mode == Mode::Compare && !self.compare_records && has_compare_any) {
             egui::SidePanel::left("tabs").resizable(true).default_width(190.0).show(ctx, |ui| match self.mode {
                 Mode::Edit => self.side_bar(ui),
                 Mode::Compare => self.compare_side_bar(ui),
@@ -893,10 +1095,7 @@ impl eframe::App for App {
         let show_compare_minimap = self.mode == Mode::Compare
             && !self.compare_records
             && has_compare_any
-            && match self.effective_compare_session() {
-                CompareSession::FilesAndMemories => self.cols.len() >= 2,
-                CompareSession::LiveModes => self.active_live_modes().len() >= 2,
-            };
+            && self.cols.len() >= 2;
         if show_compare_minimap {
             egui::SidePanel::right("minimap").resizable(false).exact_width(20.0).show_separator_line(false)
                 .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(3, 4)).fill(ctx.style().visuals.panel_fill))
@@ -920,8 +1119,12 @@ impl eframe::App for App {
                     });
                     ui.add_space(6.0);
                 }
-                if (self.mode == Mode::Edit && self.doc.is_none()) || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none()) {
+                if (self.mode == Mode::Edit && self.doc.is_none() && self.ftp_doc.is_none()) || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none()) {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.welcome_view(ui));
+                    return Vec::new();
+                }
+                if self.mode == Mode::Edit && (self.view == View::Ftp || (self.doc.is_none() && self.ftp_doc.is_some())) {
+                    egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.ftp_page(ui));
                     return Vec::new();
                 }
                 match (self.mode, self.view.clone()) {
@@ -935,6 +1138,10 @@ impl eframe::App for App {
                         View::Exposure => self.exposure_view(ui),
                         View::Search => self.search_view(ui),
                         View::Records => self.records_view(ui),
+                        View::Ftp => {
+                            self.ftp_page(ui);
+                            Vec::new()
+                        }
                         _ => self.unmapped_view(ui),
                     }).inner,
                 }
@@ -942,6 +1149,11 @@ impl eframe::App for App {
             .inner;
         // a Collapse all / Expand all request the view in front did not take this frame acts on no later one
         self.head_fold = None;
+        self.cmp_key_copy = 0;
+        self.detail_key_step.set(0);
+        self.detail_key_activate.set(false);
+        self.detail_scroll_cursor.set(false);
+        self.inline_fold_cmd.set(None);
         // a change that unticks a switch keeping copies apart waits for the question's answer (`untick_window`)
         let actions = self.hold_untick(actions);
         self.apply(actions);
@@ -966,5 +1178,50 @@ impl eframe::App for App {
     /// The window closes as it should: the journal of unsaved edits goes (they were saved, or thrown away when asked).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.end_session();
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    fn vecs(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| (*x).to_string()).collect()
+    }
+
+    #[test]
+    fn cli_parses_web_flags_and_files() {
+        let plain = parse_cli(&vecs(&["CAMSET01.DAT", "CAMSET02.DAT"])).unwrap();
+        assert_eq!(plain, CliOptions { web: false, web_bind: None, web_port: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
+
+        let web_default = parse_cli(&vecs(&["--web", "CAMSET01.DAT"])).unwrap();
+        assert!(web_default.web);
+        assert_eq!(web_default.web_bind, None);
+        assert_eq!(web_default.files, vecs(&["CAMSET01.DAT"]));
+
+        let app = App::new_with_cli(web_default, Prefs::default());
+        assert!(app.web_start_pending);
+        assert_eq!(
+            app.web_cli,
+            Some(WebCliStart {
+                bind: web::WebBind::Addr(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)),
+                port: None,
+                print_link: true,
+            })
+        );
+
+        let bind_port = parse_cli(&vecs(&["--web-bind", "0.0.0.0", "--web-port=9090", "--", "-weird.DAT"])).unwrap();
+        assert!(bind_port.web);
+        assert_eq!(bind_port.web_bind, Some("0.0.0.0".parse().unwrap()));
+        assert_eq!(bind_port.web_port, Some(9090));
+        assert_eq!(bind_port.files, vecs(&["-weird.DAT"]));
+
+        let local = parse_cli(&vecs(&["--web-local"])).unwrap();
+        assert_eq!(local.web_bind, Some("127.0.0.1".parse().unwrap()));
+
+        assert!(matches!(parse_cli(&vecs(&["--help"])), Err(CliExit::Help(_))));
+        assert!(matches!(parse_cli(&vecs(&["--unknown"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--web-port", "abc"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--web-bind", "not-an-ip"])), Err(CliExit::Error(_))));
     }
 }

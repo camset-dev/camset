@@ -30,13 +30,14 @@ use std::time::{Duration, Instant};
 mod camera_prefs;
 mod compare;
 mod dispatch;
+mod ftp;
 mod memories;
 mod menu;
 mod server;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(super) use server::WebServer;
+pub(super) use server::{WebBind, WebServer};
 use server::*;
 
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
@@ -77,9 +78,23 @@ impl App {
     /// Turn the web page on or off. Each time it is turned on it gets a new access code, kept in memory only, so every
     /// browser that had the old one, and every session, is out. It opens to the network (on this computer's address
     /// there) only when the person turns it on (`by_hand`) with "from the network" chosen; turned on as the editor
-    /// starts, it is for this computer only.
+    /// starts from preferences, it is for this computer only.
     pub(super) fn web_switch(&mut self, on: bool, by_hand: bool, ctx: &egui::Context) {
+        self.web_switch_with(on, by_hand, None, None, false, ctx);
+    }
+
+    /// Turn the web page on or off with optional explicit bind address / port (for CLI `--web*`) and optional CLI link output.
+    pub(super) fn web_switch_with(
+        &mut self,
+        on: bool,
+        by_hand: bool,
+        bind_override: Option<WebBind>,
+        port_override: Option<u16>,
+        print_cli: bool,
+        ctx: &egui::Context,
+    ) {
         if !on {
+            self.web_cli = None;
             if self.web.take().is_some() {
                 self.status = "Web page off".into();
             }
@@ -88,15 +103,32 @@ impl App {
         if self.web.is_some() {
             return;
         }
-        let everyone = by_hand && !self.prefs.web_local_only;
+        let bind = bind_override.unwrap_or(if by_hand && !self.prefs.web_local_only {
+            WebBind::Lan
+        } else {
+            WebBind::Local
+        });
+        let port = port_override.unwrap_or_else(|| self.prefs.web_port.unwrap_or(DEFAULT_PORT));
         let code = new_code();
-        match WebServer::start(self.prefs.web_port.unwrap_or(DEFAULT_PORT), everyone, &code, ctx.clone()) {
+        match WebServer::start_with(port, bind, &code, ctx.clone()) {
             Ok(w) => {
                 // test hook, for tests and screenshots only: CAMSET_WEB_CODE_FILE=path writes each new access code to
                 // that file (readable by this user only), so a script can sign in to the page; otherwise the code is
-                // kept nowhere but in memory and shown only in Settings
+                // kept nowhere but in memory and shown only in Settings or printed on explicit CLI --web
                 if let Some(p) = std::env::var_os("CAMSET_WEB_CODE_FILE") {
                     let _ = write_private(Path::new(&p), &code);
+                }
+                if print_cli {
+                    use std::io::Write;
+                    println!("Camset Editor web page listening on {}", w.bind_addr);
+                    if let Some(local) = &w.local_url {
+                        println!("  Network link: {}/#code={}", w.url, w.code);
+                        println!("  Local link:   {local}/#code={}", w.code);
+                    } else {
+                        println!("  Link:         {}/#code={}", w.url, w.code);
+                    }
+                    println!("  Access code:  {}", w.code);
+                    let _ = std::io::stdout().flush();
                 }
                 self.status = format!("{WEB_ON} {}", w.url);
                 self.web = Some(w);
@@ -105,6 +137,9 @@ impl App {
             Err(e) => {
                 let details = e.system_words().map(|w| details(self.expert_tech_details(), w)).unwrap_or_default();
                 self.web_error = format!("The web page could not start: {}{details}", e.words());
+                if print_cli {
+                    eprintln!("Camset Editor: {}", self.web_error);
+                }
                 self.status = self.web_error.clone();
             }
         }
@@ -114,7 +149,13 @@ impl App {
     pub(super) fn web_poll(&mut self, ctx: &egui::Context) {
         if self.web_start_pending {
             self.web_start_pending = false;
-            self.web_switch(true, false, ctx);
+            if let Some(cli) = self.web_cli.as_mut() {
+                let (bind, port, print_link) = (cli.bind, cli.port, cli.print_link);
+                cli.print_link = false;
+                self.web_switch_with(true, true, Some(bind), port, print_link, ctx);
+            } else {
+                self.web_switch(true, false, ctx);
+            }
         }
         let Some(w) = &self.web else { return };
         let requests: Vec<WebRequest> = w.requests.try_iter().collect();
@@ -154,7 +195,7 @@ impl App {
                 }
             });
         });
-        if let Some((url, code, last, everyone)) = self.web.as_ref().map(|w| (w.url.clone(), w.code.clone(), w.last.clone(), w.everyone)) {
+        if let Some((url, local_url, bind_addr, code, last, everyone)) = self.web.as_ref().map(|w| (w.url.clone(), w.local_url.clone(), w.bind_addr, w.code.clone(), w.last.clone(), w.everyone)) {
             let link = format!("{url}/#code={code}");
             ui.horizontal(|ui| {
                 ui.label("Open");
@@ -162,6 +203,9 @@ impl App {
                 ui.label("and enter the access code");
                 ui.label(RichText::new(&code).monospace().strong());
             });
+            if bind_addr.ip().is_unspecified() {
+                ui.label(RichText::new(format!("Listening on all interfaces ({bind_addr}){}.", local_url.as_ref().map_or_else(String::new, |l| format!(" · local link: {l}")))).small().color(tone::weak(ui.visuals())));
+            }
             if !everyone && !self.prefs.web_local_only {
                 ui.label(RichText::new("Turned on as the editor started, so for this computer only. Turn it off and on again to open it to the network.").small());
             }
@@ -192,7 +236,13 @@ impl App {
             if changed {
                 self.prefs.save();
             }
-            self.web_switch(on, true, ui.ctx());
+            if !on {
+                self.web_switch(false, true, ui.ctx());
+            } else if let Some(cli) = self.web_cli {
+                self.web_switch_with(true, true, Some(cli.bind), cli.port, true, ui.ctx());
+            } else {
+                self.web_switch(true, true, ui.ctx());
+            }
         }
         changed
     }
@@ -317,6 +367,11 @@ impl App {
             c.sections.iter().map(|s| s.records.len()).collect::<Vec<_>>().hash(&mut h);
         }
         self.base.is_some().hash(&mut h);
+        if let Some(ftp) = &self.ftp_doc {
+            ftp.path.hash(&mut h);
+            ftp.rev.hash(&mut h);
+        }
+        self.ftp_doc.is_some().hash(&mut h);
         format!("{:x}", h.finish())
     }
 
@@ -533,10 +588,17 @@ impl App {
             "works_with": self.defs.works_with(),
             "compare": self.web_compare_state(),
         });
+        let ftp_edits = self.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
+        out["ftp"] = self.web_ftp_summary();
         out["places"] = json!(self.places());
         // the lines All edits lists (`edit_lines`), which its entry counts, as the window's
         out["edits_b"] = json!(self.unsaved_for(Src::B));
-        out["total_edits"] = json!(self.total_unsaved());
+        out["total_edits"] = json!(self.total_unsaved() + ftp_edits);
+        if ftp_edits > 0 && self.total_unsaved() == 0 {
+            out["edits_text"] = json!(format!("FTP: {ftp_edits} edit(s)"));
+        } else if ftp_edits > 0 {
+            out["edits_text"] = json!(format!("{} · FTP: {ftp_edits}", out["edits_text"].as_str().unwrap_or("")));
+        }
         out["edit_lines"] = json!(self.doc.as_ref().map_or(0, |d| self.edit_lines(&d.original, &d.edited).len()));
         // help files of the open definition's name not used (another camera's), by file name and in Settings' words;
         // set apart, as the object above is as large as the json! macro takes
@@ -559,6 +621,10 @@ impl App {
         // other ones too), whether menus are shown or not: the page keeps a choice of menu for this opening only (a file
         // opened since, while the flat list is on too, opens on its own menu, as in the window)
         out["opened"] = json!(self.primary_doc().map(|d| format!("{}:{}", std::process::id(), d.opened)));
+        let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
+        if self.set_for(shown_src).is_some() {
+            out["all_column_sets"] = json!((0..self.n_sections_for(shown_src)).collect::<Vec<_>>());
+        }
         if let Some(m) = menu {
             out["menus"] = json!(self.menus().iter().map(|x| json!({ "name": x.name, "title": self.menu_hover(&x.name) })).collect::<Vec<_>>());
             out["menu"] = json!(m);
@@ -566,7 +632,6 @@ impl App {
             out["menus_hover"] = json!(self.schema.camera.text.menus_hover());
             // the sets a column of Compare may show (`shown_sections`): every menu's; the picker offers this menu's
             // (`sections` in Compare's answer, `column_sets_in`, as the window's)
-            let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
             out["column_sets"] = json!(self.shown_sections_for(shown_src));
         }
         out

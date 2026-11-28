@@ -130,6 +130,12 @@ pub struct Setting {
     /// no grey rather than a false one (`App::grey`).
     #[serde(default)]
     pub inactive_if: Option<InactiveIf>,
+    /// Compound OR-of-AND greyed-out clauses: the setting is greyed when any clause in `inactive_rules` holds.
+    #[serde(default)]
+    pub inactive_rules: Vec<InactiveClause>,
+    /// Conditional option-level greys proved on the camera: specific values greyed when a clause's conditions hold.
+    #[serde(default)]
+    pub option_inactive: Vec<OptionInactive>,
     /// For array records: which element this setting is (e.g. 0-10 for PP1-PP11).
     #[serde(default)]
     pub index: Option<u16>,
@@ -517,6 +523,8 @@ pub struct NotOffered {
 pub struct InactiveRule {
     pub record: u16,
     #[serde(default)]
+    pub index: Option<u16>,
+    #[serde(default)]
     pub name: String,
     /// Inactive while the blocker has one of these values ...
     #[serde(default)]
@@ -542,7 +550,32 @@ pub struct InactiveIf {
     pub hdmi_device: bool,
 }
 
+/// One compound AND clause of `Setting::inactive_rules`: holds when all rules in `all` (and `family`/`hdmi_device`) hold.
+#[derive(Clone, Debug, Deserialize)]
+pub struct InactiveClause {
+    pub all: Vec<InactiveRule>,
+    #[serde(default)]
+    pub family: Vec<String>,
+    #[serde(default)]
+    pub hdmi_device: bool,
+}
+
+/// Conditional option-level grey rule (`Setting::option_inactive`): specific `option_values` greyed when all conditions hold.
+#[derive(Clone, Debug, Deserialize)]
+pub struct OptionInactive {
+    pub option_values: Vec<i64>,
+    pub all: Vec<InactiveRule>,
+    #[serde(default)]
+    pub family: Vec<String>,
+    #[serde(default)]
+    pub hdmi_device: bool,
+}
+
 impl InactiveRule {
+    pub fn slot(&self) -> (u16, Option<u16>) {
+        (self.record, self.index)
+    }
+
     pub fn inactive(&self, blocker: Option<i64>) -> bool {
         match blocker {
             None => false,

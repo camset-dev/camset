@@ -210,7 +210,21 @@ impl App {
     /// Open a file as file A now, whatever edits are open (the guard asked first). Err: why not, for Expert mode;
     /// the status says it in plain words.
     pub(crate) fn open_now(&mut self, path: PathBuf) -> Result<(), String> {
-        let read = std::fs::read(&path).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, false).map(|o| (b, o)).map_err(LoadError::Parse));
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                let load_err = LoadError::Io(e);
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let saved = self.schema.camera.text.save_load_path.as_deref().filter(|p| !p.is_empty()).map(|p| format!(" ({p})")).unwrap_or_default();
+                self.status = format!("Could not open {name}: {} Choose a settings file the camera saved{saved}, or read it from the camera.", self.load_words(&path, &load_err));
+                return Err(format!("{}: {load_err}", path.display()));
+            }
+        };
+        if camset_editor::ftpset::is_case_file(&bytes) {
+            self.open_ftp_bytes(path, bytes);
+            return Ok(());
+        }
+        let read = self.defs.open(&bytes, false).map(|o| (bytes, o)).map_err(LoadError::Parse);
         match read {
             Ok((bytes, o)) => {
                 Self::keep_original(&path, &bytes);
@@ -383,11 +397,11 @@ impl App {
             Replace::ReadDone { path, at, .. } => {
                 // the camera's settings were read all the same: kept under Backups, and what the Write window compares with
                 if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
-                self.status = "Your edits stay open. The camera's settings just read are kept under 🗂 Backups.".into();
+                self.status = "Your edits stay open. The camera's settings just read are kept under 📂 Backups.".into();
             }
             Replace::ReadDoneB { path, at, .. } => {
                 if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
-                self.status = "Your edits to file B stay open. The camera's settings just read are kept under 🗂 Backups.".into();
+                self.status = "Your edits to file B stay open. The camera's settings just read are kept under 📂 Backups.".into();
             }
             Replace::Quit => self.status = "The editor stays open.".into(),
             Replace::Close => self.status = "The files stay open with your edits.".into(),

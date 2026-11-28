@@ -319,7 +319,7 @@ $("b-cmp-menu").addEventListener("click", () => openCmpTriggerMenu($("b-cmp-menu
 $("b-menu-base").addEventListener("click", () => openCmpTriggerMenu($("b-menu-base"), cmpBaseMenuItems()));
 $("b-menu-a").addEventListener("click", () => openCmpTriggerMenu($("b-menu-a"), cmpSlotMenuItems("a")));
 $("b-menu-b").addEventListener("click", () => openCmpTriggerMenu($("b-menu-b"), cmpSlotMenuItems("b")));
-onFile("f-open", (f) => replaceAct("open", {}, f, "Open a settings file", opening(f.name), "Open anyway"));
+onFile("f-open", (f) => openMaybeFtpFile(f, (file) => replaceAct("open", {}, file, "Open a settings file", opening(file.name), "Open anyway")));
 $("b-download").addEventListener("click", () => { if (!saysWhy($("b-download"))) downloadFile(); });
 $("b-recent").addEventListener("change", () => {
   const sel = $("b-recent");

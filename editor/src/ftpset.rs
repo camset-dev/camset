@@ -1,0 +1,1034 @@
+//! Sony `FTPSET.DAT` CASE container encryption/decryption and structural editor model.
+//!
+//! Format (matching `kit/camkit/ftpset.py`):
+//! - `0x00..0x04`: `b"CASE"`
+//! - `0x04..0x08`: 32-bit little-endian XOR checksum of `b"CASE"` and every 32-bit word from `0x08..EOF`
+//! - `0x08..0x18`: 16-byte random salt
+//! - `0x18..0x28`: 16-byte random IV
+//! - `0x28..EOF`:  AES-256-CBC ciphertext with PKCS#7 padding of `b"SIPS" + CamSet payload`
+//! - Key derivation: `SHA-256(password_utf8 + salt)` (`password_utf8.len() <= 256`)
+
+use crate::camset::CamSet;
+use crate::schema::FtpRecordDef;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+pub const CASE_MAGIC: [u8; 4] = *b"CASE";
+pub const INNER_MAGIC: [u8; 4] = *b"SIPS";
+pub const SALT_LEN: usize = 16;
+pub const IV_LEN: usize = 16;
+pub const HEADER_LEN: usize = 8 + SALT_LEN + IV_LEN;
+pub const MAX_PASSWORD_BYTES: usize = 256;
+
+/// Errors returned when reading or writing a Sony CASE container.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaseError {
+    TooShort,
+    BadMagic,
+    BadLength,
+    BadChecksum,
+    EmptyPassword,
+    PasswordTooLong,
+    WrongPassword,
+}
+
+impl fmt::Display for CaseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CaseError::TooShort => write!(f, "file is too short to be an encrypted FTP settings file"),
+            CaseError::BadMagic => write!(f, "not a Sony CASE container"),
+            CaseError::BadLength => write!(f, "encrypted payload has invalid block alignment"),
+            CaseError::BadChecksum => write!(f, "container checksum failed; file may be corrupt"),
+            CaseError::EmptyPassword => write!(f, "password cannot be empty"),
+            CaseError::PasswordTooLong => write!(f, "password exceeds {MAX_PASSWORD_BYTES} bytes"),
+            CaseError::WrongPassword => write!(f, "incorrect password or damaged encrypted FTP settings file"),
+        }
+    }
+}
+
+impl std::error::Error for CaseError {}
+
+/// Return `true` if `data` starts with the CASE container header and has valid 16-byte block alignment.
+pub fn is_case_file(data: &[u8]) -> bool {
+    data.len() >= HEADER_LEN + 16
+        && data[..4] == CASE_MAGIC
+        && data.len() % 4 == 0
+        && (data.len() - HEADER_LEN) % 16 == 0
+}
+
+/// Compute the 32-bit little-endian XOR checksum over `CASE_MAGIC` and `[0x08..EOF)`.
+pub fn case_checksum(data: &[u8]) -> Result<u32, CaseError> {
+    if data.len() < HEADER_LEN + 16 || data.len() % 4 != 0 {
+        return Err(CaseError::BadLength);
+    }
+    let mut acc = u32::from_le_bytes(CASE_MAGIC);
+    for chunk in data[8..].chunks_exact(4) {
+        acc ^= u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    }
+    Ok(acc)
+}
+
+// --- FIPS 180-4 SHA-256 ---
+
+const SHA256_K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+const SHA256_H0: [u32; 8] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+];
+
+/// Compute FIPS 180-4 SHA-256 digest of `data`.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut state = SHA256_H0;
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity(data.len() + 72);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for block in padded.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for (i, chunk) in block.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *s = s.wrapping_add(v);
+        }
+    }
+    let mut out = [0u8; 32];
+    for (i, word) in state.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+// --- FIPS 197 AES-256-CBC ---
+
+#[rustfmt::skip]
+const SBOX: [u8; 256] = [
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+];
+
+const INV_SBOX: [u8; 256] = {
+    let mut inv = [0u8; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        inv[SBOX[i] as usize] = i as u8;
+        i += 1;
+    }
+    inv
+};
+
+const RCON: [u8; 11] = [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+
+#[inline]
+const fn gf_mul(mut a: u8, mut b: u8) -> u8 {
+    let mut res = 0u8;
+    let mut i = 0;
+    while i < 8 {
+        if (b & 1) != 0 {
+            res ^= a;
+        }
+        let hi = a & 0x80;
+        a <<= 1;
+        if hi != 0 {
+            a ^= 0x1b;
+        }
+        b >>= 1;
+        i += 1;
+    }
+    res
+}
+
+const fn mul_table(factor: u8) -> [u8; 256] {
+    let mut t = [0u8; 256];
+    let mut x = 0usize;
+    while x < 256 {
+        t[x] = gf_mul(x as u8, factor);
+        x += 1;
+    }
+    t
+}
+
+const MUL2: [u8; 256] = mul_table(2);
+const MUL3: [u8; 256] = mul_table(3);
+const MUL9: [u8; 256] = mul_table(9);
+const MUL11: [u8; 256] = mul_table(11);
+const MUL13: [u8; 256] = mul_table(13);
+const MUL14: [u8; 256] = mul_table(14);
+
+struct RoundKeys([[u8; 16]; 15]);
+
+impl Drop for RoundKeys {
+    fn drop(&mut self) {
+        wipe_bytes(self.0.as_flattened_mut());
+    }
+}
+
+fn expand_key_256(key: &[u8; 32]) -> RoundKeys {
+    let mut w = [[0u8; 4]; 60];
+    for (i, chunk) in key.chunks_exact(4).enumerate() {
+        w[i] = [chunk[0], chunk[1], chunk[2], chunk[3]];
+    }
+    for i in 8..60 {
+        let [mut t0, mut t1, mut t2, mut t3] = w[i - 1];
+        if i % 8 == 0 {
+            let n0 = SBOX[t1 as usize] ^ RCON[i / 8];
+            let n1 = SBOX[t2 as usize];
+            let n2 = SBOX[t3 as usize];
+            let n3 = SBOX[t0 as usize];
+            (t0, t1, t2, t3) = (n0, n1, n2, n3);
+        } else if i % 8 == 4 {
+            t0 = SBOX[t0 as usize];
+            t1 = SBOX[t1 as usize];
+            t2 = SBOX[t2 as usize];
+            t3 = SBOX[t3 as usize];
+        }
+        let [p0, p1, p2, p3] = w[i - 8];
+        w[i] = [p0 ^ t0, p1 ^ t1, p2 ^ t2, p3 ^ t3];
+    }
+    let mut rkeys = [[0u8; 16]; 15];
+    for (r, rk) in rkeys.iter_mut().enumerate() {
+        for c in 0..4 {
+            rk[c * 4..c * 4 + 4].copy_from_slice(&w[4 * r + c]);
+        }
+    }
+    wipe_bytes(w.as_flattened_mut());
+    RoundKeys(rkeys)
+}
+
+fn aes_encrypt_block(block: &[u8; 16], rkeys: &RoundKeys) -> [u8; 16] {
+    let rk0 = &rkeys.0[0];
+    let mut s = [0u8; 16];
+    for i in 0..16 {
+        s[i] = block[i] ^ rk0[i];
+    }
+    for rnd in 1..14 {
+        let a = [
+            SBOX[s[0] as usize], SBOX[s[5] as usize], SBOX[s[10] as usize], SBOX[s[15] as usize],
+            SBOX[s[4] as usize], SBOX[s[9] as usize], SBOX[s[14] as usize], SBOX[s[3] as usize],
+            SBOX[s[8] as usize], SBOX[s[13] as usize], SBOX[s[2] as usize], SBOX[s[7] as usize],
+            SBOX[s[12] as usize], SBOX[s[1] as usize], SBOX[s[6] as usize], SBOX[s[11] as usize],
+        ];
+        let rk = &rkeys.0[rnd];
+        for c in 0..4 {
+            let b = c * 4;
+            let (x0, x1, x2, x3) = (a[b] as usize, a[b + 1] as usize, a[b + 2] as usize, a[b + 3] as usize);
+            s[b] = MUL2[x0] ^ MUL3[x1] ^ a[b + 2] ^ a[b + 3] ^ rk[b];
+            s[b + 1] = a[b] ^ MUL2[x1] ^ MUL3[x2] ^ a[b + 3] ^ rk[b + 1];
+            s[b + 2] = a[b] ^ a[b + 1] ^ MUL2[x2] ^ MUL3[x3] ^ rk[b + 2];
+            s[b + 3] = MUL3[x0] ^ a[b + 1] ^ a[b + 2] ^ MUL2[x3] ^ rk[b + 3];
+        }
+    }
+    let rk14 = &rkeys.0[14];
+    [
+        SBOX[s[0] as usize] ^ rk14[0], SBOX[s[5] as usize] ^ rk14[1],
+        SBOX[s[10] as usize] ^ rk14[2], SBOX[s[15] as usize] ^ rk14[3],
+        SBOX[s[4] as usize] ^ rk14[4], SBOX[s[9] as usize] ^ rk14[5],
+        SBOX[s[14] as usize] ^ rk14[6], SBOX[s[3] as usize] ^ rk14[7],
+        SBOX[s[8] as usize] ^ rk14[8], SBOX[s[13] as usize] ^ rk14[9],
+        SBOX[s[2] as usize] ^ rk14[10], SBOX[s[7] as usize] ^ rk14[11],
+        SBOX[s[12] as usize] ^ rk14[12], SBOX[s[1] as usize] ^ rk14[13],
+        SBOX[s[6] as usize] ^ rk14[14], SBOX[s[11] as usize] ^ rk14[15],
+    ]
+}
+
+fn aes_decrypt_block(block: &[u8; 16], rkeys: &RoundKeys) -> [u8; 16] {
+    let rk14 = &rkeys.0[14];
+    let mut x = [0u8; 16];
+    for i in 0..16 {
+        x[i] = block[i] ^ rk14[i];
+    }
+    let mut s = [
+        INV_SBOX[x[0] as usize], INV_SBOX[x[13] as usize], INV_SBOX[x[10] as usize], INV_SBOX[x[7] as usize],
+        INV_SBOX[x[4] as usize], INV_SBOX[x[1] as usize], INV_SBOX[x[14] as usize], INV_SBOX[x[11] as usize],
+        INV_SBOX[x[8] as usize], INV_SBOX[x[5] as usize], INV_SBOX[x[2] as usize], INV_SBOX[x[15] as usize],
+        INV_SBOX[x[12] as usize], INV_SBOX[x[9] as usize], INV_SBOX[x[6] as usize], INV_SBOX[x[3] as usize],
+    ];
+    for rnd in (1..14).rev() {
+        let rk = &rkeys.0[rnd];
+        let mut c = [0u8; 16];
+        for col in 0..4 {
+            let b = col * 4;
+            let b0 = (s[b] ^ rk[b]) as usize;
+            let b1 = (s[b + 1] ^ rk[b + 1]) as usize;
+            let b2 = (s[b + 2] ^ rk[b + 2]) as usize;
+            let b3 = (s[b + 3] ^ rk[b + 3]) as usize;
+            c[b] = MUL14[b0] ^ MUL11[b1] ^ MUL13[b2] ^ MUL9[b3];
+            c[b + 1] = MUL9[b0] ^ MUL14[b1] ^ MUL11[b2] ^ MUL13[b3];
+            c[b + 2] = MUL13[b0] ^ MUL9[b1] ^ MUL14[b2] ^ MUL11[b3];
+            c[b + 3] = MUL11[b0] ^ MUL13[b1] ^ MUL9[b2] ^ MUL14[b3];
+        }
+        s = [
+            INV_SBOX[c[0] as usize], INV_SBOX[c[13] as usize], INV_SBOX[c[10] as usize], INV_SBOX[c[7] as usize],
+            INV_SBOX[c[4] as usize], INV_SBOX[c[1] as usize], INV_SBOX[c[14] as usize], INV_SBOX[c[11] as usize],
+            INV_SBOX[c[8] as usize], INV_SBOX[c[5] as usize], INV_SBOX[c[2] as usize], INV_SBOX[c[15] as usize],
+            INV_SBOX[c[12] as usize], INV_SBOX[c[9] as usize], INV_SBOX[c[6] as usize], INV_SBOX[c[3] as usize],
+        ];
+    }
+    let rk0 = &rkeys.0[0];
+    let mut out = [0u8; 16];
+    for i in 0..16 {
+        out[i] = s[i] ^ rk0[i];
+    }
+    out
+}
+
+fn derive_key(password: &str, salt: &[u8; SALT_LEN]) -> Result<[u8; 32], CaseError> {
+    let pw = password.as_bytes();
+    if pw.len() > MAX_PASSWORD_BYTES {
+        return Err(CaseError::PasswordTooLong);
+    }
+    let mut buf = Vec::with_capacity(pw.len() + SALT_LEN);
+    buf.extend_from_slice(pw);
+    buf.extend_from_slice(salt);
+    let key = sha256(&buf);
+    wipe_bytes(&mut buf);
+    Ok(key)
+}
+
+/// Wipe a byte slice with volatile writes so sensitive material is not kept in memory.
+pub fn wipe_bytes(bytes: &mut [u8]) {
+    for b in bytes {
+        // SAFETY: `b` is a valid, aligned mutable reference to one byte inside `bytes`.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+}
+
+/// Wipe a string buffer holding sensitive text (for example a password) and clear it.
+pub fn wipe_string(s: &mut String) {
+    // SAFETY: writing ASCII zeroes preserves valid UTF-8 before clearing to empty.
+    unsafe { wipe_bytes(s.as_bytes_mut()) };
+    s.clear();
+}
+
+fn cbc_encrypt(key: &[u8; 32], iv: &[u8; IV_LEN], plaintext: &[u8]) -> Vec<u8> {
+    let pad = 16 - (plaintext.len() % 16);
+    let mut padded = Vec::with_capacity(plaintext.len() + pad);
+    padded.extend_from_slice(plaintext);
+    padded.resize(plaintext.len() + pad, pad as u8);
+    let rkeys = expand_key_256(key);
+    let mut out = Vec::with_capacity(padded.len());
+    let mut prev = *iv;
+    for chunk in padded.chunks_exact(16) {
+        let mut x = [0u8; 16];
+        for i in 0..16 {
+            x[i] = chunk[i] ^ prev[i];
+        }
+        let blk = aes_encrypt_block(&x, &rkeys);
+        out.extend_from_slice(&blk);
+        prev = blk;
+    }
+    wipe_bytes(&mut padded);
+    out
+}
+
+fn cbc_decrypt(key: &[u8; 32], iv: &[u8; IV_LEN], ciphertext: &[u8]) -> Result<Vec<u8>, CaseError> {
+    if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
+        return Err(CaseError::BadLength);
+    }
+    let rkeys = expand_key_256(key);
+    let mut out = Vec::with_capacity(ciphertext.len());
+    let mut prev = *iv;
+    for chunk in ciphertext.chunks_exact(16) {
+        let blk: [u8; 16] = chunk.try_into().map_err(|_| CaseError::BadLength)?;
+        let dec = aes_decrypt_block(&blk, &rkeys);
+        let mut pt = [0u8; 16];
+        for i in 0..16 {
+            pt[i] = dec[i] ^ prev[i];
+        }
+        out.extend_from_slice(&pt);
+        prev = blk;
+    }
+    let Some(&last) = out.last() else {
+        return Err(CaseError::WrongPassword);
+    };
+    let pad = last as usize;
+    let valid_len = usize::from((1..=16).contains(&pad) && out.len() >= pad);
+    let tail_start = out.len().saturating_sub(16);
+    let mut diff = valid_len ^ 1;
+    for (idx, &b) in out[tail_start..].iter().enumerate() {
+        let pos_from_end = out.len() - tail_start - idx;
+        let check = usize::from(pos_from_end <= pad);
+        diff |= check * usize::from(b ^ last);
+    }
+    if diff != 0 {
+        wipe_bytes(&mut out);
+        return Err(CaseError::WrongPassword);
+    }
+    out.truncate(out.len() - pad);
+    Ok(out)
+}
+
+/// Fill `N` bytes from the operating system CSPRNG (`/dev/urandom` on Unix, `BCryptGenRandom` on Windows).
+fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut out = [0u8; N];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut out)).is_ok() {
+            return out;
+        }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "bcrypt")]
+        unsafe extern "system" {
+            fn BCryptGenRandom(alg: *mut core::ffi::c_void, buf: *mut u8, len: u32, flags: u32) -> i32;
+        }
+        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+        if let Ok(len) = u32::try_from(out.len()) {
+            // SAFETY: `out` is a writable stack buffer of `len` bytes.
+            if unsafe { BCryptGenRandom(core::ptr::null_mut(), out.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } == 0 {
+                return out;
+            }
+        }
+    }
+    use std::hash::{BuildHasher, Hasher};
+    static DRAWN: AtomicUsize = AtomicUsize::new(0);
+    for (i, chunk) in out.chunks_mut(8).enumerate() {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_usize(DRAWN.fetch_add(1, Ordering::Relaxed));
+        h.write_usize(i);
+        chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
+    }
+    out
+}
+
+/// Generate a fresh random password for transient camera FTP transfers (never persisted or logged).
+pub fn ephemeral_password() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    let mut raw = random_bytes::<24>();
+    let pw: String = raw.iter().map(|&b| ALPHABET[(b as usize) % ALPHABET.len()] as char).collect();
+    wipe_bytes(&mut raw);
+    pw
+}
+
+/// Validate CASE framing and checksum, and decrypt the inner payload using `password`.
+pub fn decrypt_case(data: &[u8], password: &str) -> Result<Vec<u8>, CaseError> {
+    if data.len() < HEADER_LEN + 16 {
+        return Err(CaseError::TooShort);
+    }
+    if data[..4] != CASE_MAGIC {
+        return Err(CaseError::BadMagic);
+    }
+    if data.len() % 4 != 0 || (data.len() - HEADER_LEN) % 16 != 0 {
+        return Err(CaseError::BadLength);
+    }
+    let stored = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);
+    if stored != case_checksum(data)? {
+        return Err(CaseError::BadChecksum);
+    }
+    let salt: [u8; SALT_LEN] = data[8..24].try_into().map_err(|_| CaseError::BadLength)?;
+    let iv: [u8; IV_LEN] = data[24..40].try_into().map_err(|_| CaseError::BadLength)?;
+    let mut key = derive_key(password, &salt)?;
+    let res = cbc_decrypt(&key, &iv, &data[HEADER_LEN..]);
+    wipe_bytes(&mut key);
+    let plain = res?;
+    if !plain.starts_with(&INNER_MAGIC) {
+        return Err(CaseError::WrongPassword);
+    }
+    Ok(plain[INNER_MAGIC.len()..].to_vec())
+}
+
+/// Wrap `payload` with `SIPS` header, encrypt with explicit `salt` and `iv`, and frame as `CASE`.
+pub fn encrypt_case_with(payload: &[u8], password: &str, salt: [u8; SALT_LEN], iv: [u8; IV_LEN]) -> Result<Vec<u8>, CaseError> {
+    if password.is_empty() {
+        return Err(CaseError::EmptyPassword);
+    }
+    let mut key = derive_key(password, &salt)?;
+    let mut inner = Vec::with_capacity(INNER_MAGIC.len() + payload.len());
+    inner.extend_from_slice(&INNER_MAGIC);
+    inner.extend_from_slice(payload);
+    let ct = cbc_encrypt(&key, &iv, &inner);
+    wipe_bytes(&mut key);
+    wipe_bytes(&mut inner);
+    let mut out = Vec::with_capacity(HEADER_LEN + ct.len());
+    out.extend_from_slice(&CASE_MAGIC);
+    out.extend_from_slice(&[0u8; 4]);
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&iv);
+    out.extend_from_slice(&ct);
+    let sum = case_checksum(&out)?;
+    out[4..8].copy_from_slice(&sum.to_le_bytes());
+    Ok(out)
+}
+
+/// Wrap `payload` with `SIPS` header, encrypt under `password` with random salt/IV, and frame as `CASE`.
+pub fn encrypt_case(payload: &[u8], password: &str) -> Result<Vec<u8>, CaseError> {
+    encrypt_case_with(payload, password, random_bytes::<SALT_LEN>(), random_bytes::<IV_LEN>())
+}
+
+// --- Structural FTPSET.DAT Editor Model ---
+
+fn next_ftp_rev() -> u64 {
+    static REV: AtomicU64 = AtomicU64::new(1);
+    REV.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum FtpSource {
+    Disk,
+    Camera { link: String, read_at: String },
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum FtpFieldKind {
+    Text { max_bytes: usize, sensitive: bool },
+    Uint { bytes: u16 },
+    ByteFlag,
+    RawBytes { bytes: u16 },
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FtpFieldView {
+    pub record_id: u16,
+    pub id_hex: String,
+    pub slot: usize,
+    pub label: String,
+    pub kind: FtpFieldKind,
+    pub text: String,
+    pub uint: Option<u64>,
+    pub raw_hex: String,
+    pub original_text: String,
+    pub original_uint: Option<u64>,
+    pub changed: bool,
+    pub choices: Vec<(u64, String)>,
+}
+
+/// Decrypted FTP settings container in memory, supporting structural per-server and general editing.
+#[derive(Clone)]
+pub struct FtpDoc {
+    pub path: PathBuf,
+    pub source: FtpSource,
+    pub original: CamSet,
+    pub edited: CamSet,
+    pub signature: String,
+    pub rev: u64,
+}
+
+fn clean_nul_text(slice: &[u8]) -> Option<String> {
+    let end = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
+    let prefix = &slice[..end];
+    let text = std::str::from_utf8(prefix).ok()?;
+    if text.chars().any(|c| c.is_control() && c != '\t') {
+        return None;
+    }
+    // Check that unused tail after first NUL does not contain stray binary data when identifying unmapped text.
+    Some(text.to_string())
+}
+
+fn is_nul_clean_for_auto_text(slice: &[u8]) -> bool {
+    let Some(end) = slice.iter().position(|&b| b == 0) else {
+        return clean_nul_text(slice).is_some();
+    };
+    clean_nul_text(slice).is_some() && slice[end..].iter().all(|&b| b == 0)
+}
+
+fn read_uint_le(slice: &[u8]) -> Option<u64> {
+    match slice.len() {
+        1 => Some(u64::from(slice[0])),
+        2 => Some(u64::from(u16::from_le_bytes([slice[0], slice[1]]))),
+        4 => Some(u64::from(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))),
+        _ => None,
+    }
+}
+
+fn write_uint_le(slice: &mut [u8], value: u64) -> Result<(), String> {
+    match slice.len() {
+        1 => {
+            let v = u8::try_from(value).map_err(|_| format!("value {value} does not fit in 1 byte (0..={})", u8::MAX))?;
+            slice[0] = v;
+        }
+        2 => {
+            let v = u16::try_from(value).map_err(|_| format!("value {value} does not fit in 2 bytes (0..={})", u16::MAX))?;
+            slice.copy_from_slice(&v.to_le_bytes());
+        }
+        4 => {
+            let v = u32::try_from(value).map_err(|_| format!("value {value} does not fit in 4 bytes (0..={})", u32::MAX))?;
+            slice.copy_from_slice(&v.to_le_bytes());
+        }
+        other => return Err(format!("cannot write an integer into a {other}-byte field")),
+    }
+    Ok(())
+}
+
+fn format_hex_preview(slice: &[u8]) -> String {
+    let shown = slice.len().min(16);
+    let mut s = slice[..shown].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    if slice.len() > shown {
+        s.push_str(&format!(" … ({} B)", slice.len()));
+    }
+    s
+}
+
+impl FtpDoc {
+    pub fn from_camset(path: PathBuf, source: FtpSource, set: CamSet) -> Self {
+        let signature = set.layout_signature();
+        Self {
+            path,
+            source,
+            original: set.clone(),
+            edited: set,
+            signature,
+            rev: next_ftp_rev(),
+        }
+    }
+
+    pub fn records(&self) -> &[crate::camset::Record] {
+        self.edited.sections.first().map_or(&[], |s| s.records.as_slice())
+    }
+
+    /// Number of server profile slots found structurally across array records in section 0.
+    pub fn server_count(&self) -> usize {
+        let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+        for r in self.records() {
+            let c = r.count as usize;
+            if c >= 2 {
+                *counts.entry(c).or_default() += 1;
+            }
+        }
+        counts
+            .into_iter()
+            .max_by_key(|&(c, freq)| (freq, c))
+            .map_or(0, |(c, _)| c)
+    }
+
+    fn build_field_view(
+        &self,
+        rec: &crate::camset::Record,
+        slot: usize,
+        defs: &BTreeMap<String, FtpRecordDef>,
+    ) -> Option<FtpFieldView> {
+        let esz = rec.elem_size as usize;
+        let off = slot.checked_mul(esz)?;
+        let bytes = rec.value.get(off..off + esz)?;
+        let orig_bytes = self
+            .original
+            .sections
+            .first()
+            .and_then(|s| s.get(rec.id))
+            .and_then(|r| r.value.get(off..off + esz))
+            .unwrap_or(bytes);
+        let id_hex = format!("0x{:04x}", rec.id);
+        let def = defs.get(&id_hex);
+        let override_kind = def.and_then(|d| d.kind.as_deref());
+        let is_auto_text = rec.elem_size >= 8
+            && is_nul_clean_for_auto_text(bytes)
+            && is_nul_clean_for_auto_text(orig_bytes);
+        let kind = match override_kind {
+            Some("text") => FtpFieldKind::Text {
+                max_bytes: esz.saturating_sub(usize::from(esz > 1)),
+                sensitive: def.is_some_and(|d| d.sensitive),
+            },
+            Some("uint") if matches!(rec.elem_size, 1 | 2 | 4) => FtpFieldKind::Uint { bytes: rec.elem_size },
+            Some("flag") if rec.elem_size == 1 => FtpFieldKind::ByteFlag,
+            Some("bytes") => FtpFieldKind::RawBytes { bytes: rec.elem_size },
+            _ if is_auto_text => FtpFieldKind::Text {
+                max_bytes: esz.saturating_sub(usize::from(esz > 1)),
+                sensitive: def.is_some_and(|d| d.sensitive) || (def.is_none() && esz >= 64),
+            },
+            _ if rec.elem_size == 1 => FtpFieldKind::ByteFlag,
+            _ if rec.elem_size == 2 || rec.elem_size == 4 => FtpFieldKind::Uint { bytes: rec.elem_size },
+            _ => FtpFieldKind::RawBytes { bytes: rec.elem_size },
+        };
+        let label = match def.map(|d| d.name.as_str()).filter(|n| !n.is_empty()) {
+            Some(name) => name.to_string(),
+            None => match &kind {
+                FtpFieldKind::Text { .. } => format!("Text field {id_hex} ({esz} B)"),
+                FtpFieldKind::Uint { bytes } => format!("Integer {id_hex} (u{})", bytes * 8),
+                FtpFieldKind::ByteFlag => format!("Option {id_hex} (1 B)"),
+                FtpFieldKind::RawBytes { bytes } => format!("Data {id_hex} ({bytes} B)"),
+            },
+        };
+        let mut choices: Vec<(u64, String)> = def
+            .map(|d| {
+                d.values
+                    .iter()
+                    .filter_map(|(k, v)| k.parse::<u64>().ok().map(|n| (n, v.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        choices.sort_by_key(|(n, _)| *n);
+
+        let text = match &kind {
+            FtpFieldKind::Text { .. } => clean_nul_text(bytes).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let original_text = match &kind {
+            FtpFieldKind::Text { .. } => clean_nul_text(orig_bytes).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let uint = read_uint_le(bytes);
+        let original_uint = read_uint_le(orig_bytes);
+
+        Some(FtpFieldView {
+            record_id: rec.id,
+            id_hex,
+            slot,
+            label,
+            kind,
+            text,
+            uint,
+            raw_hex: format_hex_preview(bytes),
+            original_text,
+            original_uint,
+            changed: bytes != orig_bytes,
+            choices,
+        })
+    }
+
+    /// Return structured views for all fields of server profile `slot` (`0..self.server_count()`).
+    pub fn server_fields(&self, slot: usize, defs: &BTreeMap<String, FtpRecordDef>) -> Vec<FtpFieldView> {
+        let count = self.server_count();
+        if count == 0 || slot >= count {
+            return Vec::new();
+        }
+        self.records()
+            .iter()
+            .filter(|r| r.count as usize == count)
+            .filter_map(|r| self.build_field_view(r, slot, defs))
+            .collect()
+    }
+
+    /// Return structured views for general (non-per-server) FTP records in section 0.
+    pub fn general_fields(&self, defs: &BTreeMap<String, FtpRecordDef>) -> Vec<FtpFieldView> {
+        let count = self.server_count();
+        self.records()
+            .iter()
+            .filter(|r| r.count == 1 || (count >= 2 && (r.count as usize) != count))
+            .filter_map(|r| self.build_field_view(r, 0, defs))
+            .collect()
+    }
+
+    /// Short human-readable summary label for server `slot` from its shortest non-empty printable text slot.
+    pub fn server_summary(&self, slot: usize) -> String {
+        let count = self.server_count();
+        if count == 0 || slot >= count {
+            return String::new();
+        }
+        let short = self
+            .records()
+            .iter()
+            .filter(|r| (r.count as usize) == count && (8..=32).contains(&r.elem_size))
+            .find_map(|r| {
+                let esz = r.elem_size as usize;
+                let off = slot.checked_mul(esz)?;
+                let text = clean_nul_text(r.value.get(off..off + esz)?)?;
+                let t = text.trim();
+                (!t.is_empty()).then(|| t.chars().take(24).collect::<String>())
+            });
+        if let Some(s) = short {
+            return s;
+        }
+        self.records()
+            .iter()
+            .filter(|r| (r.count as usize) == count && r.elem_size >= 8)
+            .find_map(|r| {
+                let esz = r.elem_size as usize;
+                let off = slot.checked_mul(esz)?;
+                let slice = r.value.get(off..off + esz)?;
+                if !is_nul_clean_for_auto_text(slice) {
+                    return None;
+                }
+                let text = clean_nul_text(slice)?;
+                let t = text.trim();
+                (!t.is_empty()).then(|| t.chars().take(24).collect::<String>())
+            })
+            .unwrap_or_else(|| "(empty)".to_string())
+    }
+
+    /// Set a NUL-padded UTF-8 string value at `(record_id, slot)`.
+    pub fn set_text(&mut self, record_id: u16, slot: usize, text: &str) -> Result<(), String> {
+        if text.as_bytes().contains(&0) {
+            return Err("text cannot contain NUL bytes".into());
+        }
+        let sec = self.edited.sections.first_mut().ok_or("FTP settings file has no records section")?;
+        let rec = sec.get_mut(record_id).ok_or("record not found in FTP settings file")?;
+        if slot >= rec.count as usize {
+            return Err("server slot out of range".into());
+        }
+        let esz = rec.elem_size as usize;
+        let max_bytes = esz.saturating_sub(usize::from(esz > 1));
+        if text.len() > max_bytes {
+            return Err(format!("text is {} bytes; maximum for this field is {max_bytes} bytes", text.len()));
+        }
+        let off = slot * esz;
+        let dst = rec.value.get_mut(off..off + esz).ok_or("record element out of bounds")?;
+        dst.fill(0);
+        dst[..text.len()].copy_from_slice(text.as_bytes());
+        self.rev = next_ftp_rev();
+        Ok(())
+    }
+
+    /// Set an unsigned integer value (1, 2, or 4 bytes LE) at `(record_id, slot)`.
+    pub fn set_uint(&mut self, record_id: u16, slot: usize, val: u64) -> Result<(), String> {
+        let sec = self.edited.sections.first_mut().ok_or("FTP settings file has no records section")?;
+        let rec = sec.get_mut(record_id).ok_or("record not found in FTP settings file")?;
+        if slot >= rec.count as usize {
+            return Err("server slot out of range".into());
+        }
+        let esz = rec.elem_size as usize;
+        let off = slot * esz;
+        let dst = rec.value.get_mut(off..off + esz).ok_or("record element out of bounds")?;
+        write_uint_le(dst, val)?;
+        self.rev = next_ftp_rev();
+        Ok(())
+    }
+
+    /// Revert a single element `(record_id, slot)` back to its value in `self.original`.
+    pub fn revert_field(&mut self, record_id: u16, slot: usize) -> bool {
+        let Some(orig_rec) = self.original.sections.first().and_then(|s| s.get(record_id)) else {
+            return false;
+        };
+        let Some(edit_rec) = self.edited.sections.first_mut().and_then(|s| s.get_mut(record_id)) else {
+            return false;
+        };
+        let esz = edit_rec.elem_size as usize;
+        let Some(off) = slot.checked_mul(esz) else { return false };
+        let (Some(src), Some(dst)) = (orig_rec.value.get(off..off + esz), edit_rec.value.get_mut(off..off + esz)) else {
+            return false;
+        };
+        if dst == src {
+            return false;
+        }
+        dst.copy_from_slice(src);
+        self.rev = next_ftp_rev();
+        true
+    }
+
+    /// Revert all edits in this FTP document.
+    pub fn revert_all(&mut self) {
+        if self.edited.to_bytes() != self.original.to_bytes() {
+            self.edited = self.original.clone();
+            self.rev = next_ftp_rev();
+        }
+    }
+
+    /// Total number of modified record elements compared to `self.original`.
+    pub fn changed_count(&self) -> usize {
+        let (Some(orig), Some(edit)) = (self.original.sections.first(), self.edited.sections.first()) else {
+            return 0;
+        };
+        let mut total = 0usize;
+        for (a, b) in orig.records.iter().zip(&edit.records) {
+            if a.value == b.value {
+                continue;
+            }
+            let esz = (a.elem_size as usize).max(1);
+            total += a
+                .value
+                .chunks_exact(esz)
+                .zip(b.value.chunks_exact(esz))
+                .filter(|(x, y)| x != y)
+                .count();
+        }
+        total
+    }
+
+    /// Number of modified fields belonging to server `slot`.
+    pub fn slot_changed_count(&self, slot: usize) -> usize {
+        let count = self.server_count();
+        if count == 0 || slot >= count {
+            return 0;
+        }
+        let (Some(orig), Some(edit)) = (self.original.sections.first(), self.edited.sections.first()) else {
+            return 0;
+        };
+        orig.records
+            .iter()
+            .zip(&edit.records)
+            .filter(|(a, _)| a.count as usize == count)
+            .filter(|(a, b)| {
+                let esz = a.elem_size as usize;
+                let Some(off) = slot.checked_mul(esz) else { return false };
+                a.value.get(off..off + esz) != b.value.get(off..off + esz)
+            })
+            .count()
+    }
+
+    /// Serialize `self.edited`, verify `CamSet` roundtrip, encrypt as `CASE`, and verify decryption roundtrip.
+    pub fn encrypt_to_bytes(&self, password: &str) -> Result<Vec<u8>, String> {
+        let plain = self.edited.to_bytes();
+        CamSet::parse(&plain, self.edited.format())
+            .map_err(|e| format!("edited FTP settings file failed verification: {e}"))?;
+        let encrypted = encrypt_case(&plain, password).map_err(|e| e.to_string())?;
+        let decrypted = decrypt_case(&encrypted, password)
+            .map_err(|e| format!("encrypted FTP settings failed verification: {e}"))?;
+        if decrypted != plain {
+            return Err("encrypted FTP settings verification mismatch".into());
+        }
+        Ok(encrypted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camset::{FileFormat, Record, Section};
+    use std::sync::Arc;
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn sha256_standard_vectors() {
+        assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+    }
+
+    #[test]
+    fn aes256_fips197_appendix_c3_vector() {
+        let key: [u8; 32] = core::array::from_fn(|i| i as u8);
+        let pt: [u8; 16] = core::array::from_fn(|i| ((i as u8) << 4) | (i as u8));
+        let rk = expand_key_256(&key);
+        let ct = aes_encrypt_block(&pt, &rk);
+        assert_eq!(hex(&ct), "8ea2b7ca516745bfeafc49904b496089");
+        assert_eq!(aes_decrypt_block(&ct, &rk), pt);
+    }
+
+    #[test]
+    fn case_deterministic_vector_and_errors() {
+        // Known vector matching kit/camkit/ftpset.py with fixed salt & IV.
+        let payload = b"HELLO-CAMSET-FTP";
+        let password = "TestPassword!23";
+        let salt: [u8; 16] = core::array::from_fn(|i| (i as u8) + 1);
+        let iv: [u8; 16] = core::array::from_fn(|i| 0x20 + (i as u8));
+        let enc = encrypt_case_with(payload, password, salt, iv).unwrap();
+        assert!(is_case_file(&enc));
+        assert_eq!(
+            hex(&sha256(&enc)),
+            "860e7b85329aa4c618e37c6290208a450fae06ecd308ff48455760bba6a49e04"
+        );
+        assert_eq!(&enc[0..4], b"CASE");
+        assert_eq!(&enc[8..24], &salt);
+        assert_eq!(&enc[24..40], &iv);
+        let dec = decrypt_case(&enc, password).unwrap();
+        assert_eq!(dec, payload);
+
+        // Error paths.
+        assert_eq!(decrypt_case(&enc, "wrong-password"), Err(CaseError::WrongPassword));
+        let mut bad_sum = enc.clone();
+        bad_sum[40] ^= 0x01;
+        assert_eq!(decrypt_case(&bad_sum, password), Err(CaseError::BadChecksum));
+        let mut bad_magic = enc.clone();
+        bad_magic[0] = b'X';
+        assert_eq!(decrypt_case(&bad_magic, password), Err(CaseError::BadMagic));
+        assert_eq!(decrypt_case(&enc[..44], password), Err(CaseError::TooShort));
+        assert_eq!(encrypt_case(payload, ""), Err(CaseError::EmptyPassword));
+        let long_pw = "a".repeat(MAX_PASSWORD_BYTES + 1);
+        assert_eq!(encrypt_case(payload, &long_pw), Err(CaseError::PasswordTooLong));
+    }
+
+    fn test_format() -> Arc<FileFormat> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions").join("ILCE-1M2_fw4.00.json");
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        Arc::new(serde_json::from_value(v["camera"]["file"].clone()).unwrap())
+    }
+
+    #[test]
+    fn ftp_doc_structural_edit_and_encrypted_roundtrip() {
+        let format = test_format();
+        let sample = CamSet::parse(include_bytes!("../definitions/ILCE-1M2_fw4.00.DAT"), &format).unwrap();
+        let mut ftp_set = sample.clone();
+        let mut name_bytes = vec![0u8; 17 * 9];
+        name_bytes[..7].copy_from_slice(b"Studio1");
+        let mut host_bytes = vec![0u8; 257 * 9];
+        host_bytes[..11].copy_from_slice(b"192.0.2.10\0");
+        let mut port_bytes = vec![0u8; 4 * 9];
+        port_bytes[0..4].copy_from_slice(&21u32.to_le_bytes());
+        ftp_set.sections = vec![Section::new(vec![
+            Record { id: 0x0b98, elem_size: 17, count: 9, value: name_bytes },
+            Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_bytes },
+            Record { id: 0x0baa, elem_size: 4, count: 9, value: port_bytes },
+            Record { id: 0x0e38, elem_size: 1, count: 9, value: vec![1; 9] },
+            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+        ])];
+        let mut doc = FtpDoc::from_camset(PathBuf::from("FTPSET.DAT"), FtpSource::Disk, ftp_set);
+        assert_eq!(doc.server_count(), 9);
+        assert_eq!(doc.server_summary(0), "Studio1");
+        assert_eq!(doc.server_summary(1), "(empty)");
+        let defs = BTreeMap::new();
+        let s0 = doc.server_fields(0, &defs);
+        assert_eq!(s0.len(), 4);
+        assert!(matches!(s0[0].kind, FtpFieldKind::Text { max_bytes: 16, sensitive: false }));
+        assert!(matches!(s0[1].kind, FtpFieldKind::Text { max_bytes: 256, sensitive: true }));
+        assert_eq!(s0[2].uint, Some(21));
+
+        doc.set_text(0x0b98, 1, "BackupFTP").unwrap();
+        doc.set_uint(0x0baa, 1, 2222).unwrap();
+        assert_eq!(doc.server_summary(1), "BackupFTP");
+        assert_eq!(doc.slot_changed_count(1), 2);
+        assert_eq!(doc.changed_count(), 2);
+        assert!(doc.set_text(0x0b98, 1, &"x".repeat(17)).is_err(), "enforces trailing NUL");
+
+        let enc = doc.encrypt_to_bytes("CameraSecret99").unwrap();
+        let dec = decrypt_case(&enc, "CameraSecret99").unwrap();
+        let parsed = CamSet::parse(&dec, &format).unwrap();
+        assert_eq!(
+            parsed.sections[0].get(0x0baa).unwrap().value[4..8],
+            2222u32.to_le_bytes()
+        );
+
+        assert!(doc.revert_field(0x0b98, 1));
+        assert_eq!(doc.changed_count(), 1);
+        doc.revert_all();
+        assert_eq!(doc.changed_count(), 0);
+    }
+}
