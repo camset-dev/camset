@@ -201,31 +201,395 @@
     },
     "global:0x073b[1]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 1,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 1,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[2]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 2,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 2,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[3]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 3,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 3,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[4]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 4,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 4,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[5]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 5,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 5,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[9]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 9,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 9,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[10]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 10,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 10,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x0e04": {
       "name": "ISO AUTO Max (movie)",
@@ -237,20 +601,42 @@
     "global:0x0053": {
       "name": "Picture Profile",
       "note": "No 7-9: PP7-PP9 are not on this body's menu (see their records). 12-15, offered in Movie mode only, are the Help Guide's PPLUT1-PPLUT4: profiles that apply an imported user LUT, shown as User1-User4.",
-      "inactive_if": {
-        "record": 4127,
-        "name": "Log Shooting",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Off",
-        "family": [
-          "Movie",
-          "S&Q",
-          "Time-lapse"
-        ]
-      }
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                1
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 652,
+              "name": "HLG Still Image",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
     },
     "set:0x0f32": {
       "name": "Zone position memory (vertical, grip down, grid index)"
@@ -374,7 +760,7 @@
     },
     "global:0x0248": {
       "name": "S&Q Frame Rate",
-      "note": "One record for every movie format. XAVC S HD and XAVC S-I HD offered 240fps to 1fps, XAVC HS 4K and XAVC S-I 4K 120fps to 1fps; under XAVC HS 8K the camera offers no S&Q frame rate (its box draws a dash)."
+      "note": "One record for every movie format. XAVC S HD and XAVC S-I HD offered 240fps to 1fps under NTSC and 200fps to 1fps under PAL, XAVC HS 4K and XAVC S-I 4K 120fps to 1fps under NTSC and 100fps to 1fps under PAL; under XAVC HS 8K the camera offers no S&Q frame rate (its box draws a dash)."
     },
     "global:0x0dde": {
       "name": "Zebra Level > Custom 1 > Type",
@@ -1384,6 +1770,22 @@
             "S&Q",
             "Time-lapse"
           ]
+        },
+        {
+          "all": [
+            {
+              "record": 652,
+              "name": "HLG Still Image",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
         }
       ]
     },
@@ -1485,19 +1887,106 @@
     },
     "global:0x02ff": {
       "name": "Zoom Range",
-      "inactive_if": {
-        "record": 584,
-        "name": "S&Q Frame Rate",
-        "values": [
-          0,
-          2
-        ],
-        "unlock": 4,
-        "unlock_label": "60fps",
-        "family": [
-          "S&Q"
-        ]
-      }
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 584,
+              "name": "S&Q Frame Rate",
+              "values": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "unlock": 4,
+              "unlock_label": "60fps"
+            }
+          ],
+          "family": [
+            "S&Q"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "Sort Recording"
+            },
+            {
+              "record": 474,
+              "name": "File Format (one slot)",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 486,
+              "name": "File Format (Slot 1)",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 498,
+              "name": "File Format (Slot 2)",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
     },
     "global:0x02f4": {
       "name": "Time Code Run",
@@ -1852,6 +2341,22 @@
             "S&Q",
             "Time-lapse"
           ]
+        },
+        {
+          "all": [
+            {
+              "record": 652,
+              "name": "HLG Still Image",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
         }
       ]
     },
@@ -1870,6 +2375,372 @@
         "unlock": 0,
         "unlock_label": "Movie"
       }
+    },
+    "global:0x05af[1]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 1,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05af[2]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 2,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05af[3]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 3,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05af[4]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 4,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05af[5]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 5,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05af[9]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 9,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05af[10]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 10,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x0068": {
+      "name": "Grid Line Display",
+      "inactive_if": {
+        "record": 802,
+        "name": "Marker Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "family": [
+          "Movie",
+          "S&Q",
+          "Time-lapse"
+        ]
+      }
+    },
+    "global:0x006c": {
+      "name": "Grid Line Type",
+      "inactive_if": {
+        "record": 802,
+        "name": "Marker Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "family": [
+          "Movie",
+          "S&Q",
+          "Time-lapse"
+        ]
+      }
+    },
+    "global:0x028e": {
+      "name": "Color Space",
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "Sort Recording"
+            },
+            {
+              "record": 474,
+              "name": "File Format (one slot)",
+              "values": [
+                2,
+                4
+              ],
+              "unlock": 0,
+              "unlock_label": "RAW"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 486,
+              "name": "File Format (Slot 1)",
+              "values": [
+                2
+              ],
+              "unlock": 0,
+              "unlock_label": "RAW"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 498,
+              "name": "File Format (Slot 2)",
+              "values": [
+                2
+              ],
+              "unlock": 0,
+              "unlock_label": "RAW"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x028c": {
+      "name": "HLG Still Image",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "Sort Recording"
+            },
+            {
+              "record": 474,
+              "name": "File Format (one slot)",
+              "values": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "unlock": 4,
+              "unlock_label": "HEIF"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 486,
+              "name": "File Format (Slot 1)",
+              "values": [
+                0,
+                1
+              ],
+              "unlock": 2,
+              "unlock_label": "HEIF"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 498,
+              "name": "File Format (Slot 2)",
+              "values": [
+                0,
+                1
+              ],
+              "unlock": 2,
+              "unlock_label": "HEIF"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x0375": {
+      "name": "Soft Skin Effect",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "Sort Recording"
+            },
+            {
+              "record": 474,
+              "name": "File Format (one slot)",
+              "values": [
+                0
+              ],
+              "unlock": 3,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 486,
+              "name": "File Format (Slot 1)",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "JPEG"
+            },
+            {
+              "record": 498,
+              "name": "File Format (Slot 2)",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
     }
   },
   "FILTER_FLAGS": {

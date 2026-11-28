@@ -2614,6 +2614,7 @@ mod grey_tests {
         let iso_min = by(&app, "global:0x0336");
         // Add an HDMI inactive_if rule on Aspect Marker Level (an in_sets: true setting)
         for s in app.schema.settings.iter_mut().filter(|s| s.key == "global:0x1476") {
+            s.inactive_rules.clear();
             s.inactive_if = serde_json::from_value(serde_json::json!({
                 "record": 0x049c, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off", "hdmi_device": true
             })).unwrap();
@@ -2664,6 +2665,7 @@ mod grey_tests {
         for s in app.schema.settings.iter_mut() {
             if s.key == "global:0x02ff" {
                 s.inactive_if = None;
+                s.inactive_rules.clear();
                 s.inactive_when = Some(serde_json::from_value(serde_json::json!({
                     "record": arr.id, "index": 1, "name": arr.name, "values": [v1], "unlock": v0, "unlock_label": l0
                 })).unwrap());

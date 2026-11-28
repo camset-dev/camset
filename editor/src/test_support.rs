@@ -56,8 +56,22 @@ pub(crate) fn grey_stub(v: &mut serde_json::Value) {
             "global:0x02e9" => s["grey_in"] = serde_json::json!(["S&Q", "Time-lapse"]),
             "global:0x02f4" => s["grey_in"] = serde_json::json!(["S&Q"]),
             "global:0x0332" => s["grey_in"] = serde_json::json!(["Night"]),
-            "global:0x02ff" => s["inactive_if"] = serde_json::json!({ "record": 584, "name": "S&Q Frame Rate", "values": [0, 2], "unlock": 4, "unlock_label": "60fps", "family": ["S&Q"] }),
-            "global:0x0476" => s["inactive_if"] = serde_json::json!({ "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off", "hdmi_device": true }),
+            "global:0x02ff" => {
+                if let Some(o) = s.as_object_mut() {
+                    o.remove("inactive_when");
+                    o.remove("inactive_rules");
+                    o.remove("option_inactive");
+                }
+                s["inactive_if"] = serde_json::json!({ "record": 584, "name": "S&Q Frame Rate", "values": [0, 2], "unlock": 4, "unlock_label": "60fps", "family": ["S&Q"] });
+            }
+            "global:0x0476" => {
+                if let Some(o) = s.as_object_mut() {
+                    o.remove("inactive_when");
+                    o.remove("inactive_rules");
+                    o.remove("option_inactive");
+                }
+                s["inactive_if"] = serde_json::json!({ "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off", "hdmi_device": true });
+            }
             _ => {}
         }
     }
