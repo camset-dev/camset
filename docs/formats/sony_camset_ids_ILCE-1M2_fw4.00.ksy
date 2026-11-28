@@ -1548,7 +1548,7 @@ enums:
     0x04e5:
       id: disp_mode
       doc: 'DISP Mode [Setup > Other settings]: 0 Display All Information, 1 No Display Information, 2 Histogram,
-        3 Level, 4 For Viewfinder. live settings; 1 of 1 settings on it proved on the camera.'
+        3 Level, 4 For Viewfinder, 5 Monitor Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x04e6:
       id: finder_disp_mode
       doc: 'Finder DISP Mode [Setup > Operation Customize]: 0 Display All Info., 1 No Disp. Info., 2 Histogram,

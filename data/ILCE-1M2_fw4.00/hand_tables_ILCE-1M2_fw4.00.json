@@ -145,7 +145,59 @@
     },
     "global:0x073b[0]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 0,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 0,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
     },
     "global:0x073b[1]": {
       "name": "Color Mode",
@@ -184,7 +236,21 @@
     },
     "global:0x0053": {
       "name": "Picture Profile",
-      "note": "No 7-9: PP7-PP9 are not on this body's menu (see their records). 12-15, offered in Movie mode only, are the Help Guide's PPLUT1-PPLUT4: profiles that apply an imported user LUT, shown as User1-User4."
+      "note": "No 7-9: PP7-PP9 are not on this body's menu (see their records). 12-15, offered in Movie mode only, are the Help Guide's PPLUT1-PPLUT4: profiles that apply an imported user LUT, shown as User1-User4.",
+      "inactive_if": {
+        "record": 4127,
+        "name": "Log Shooting",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Off",
+        "family": [
+          "Movie",
+          "S&Q",
+          "Time-lapse"
+        ]
+      }
     },
     "set:0x0f32": {
       "name": "Zone position memory (vertical, grip down, grid index)"
@@ -546,7 +612,16 @@
     },
     "global:0x0284": {
       "name": "Proxy Rec. Settings",
-      "note": "Movie menu only. Under Proxy File Format XAVC HS HD the list offers 16M 4:2:0 10bit (0) and 9M 4:2:0 10bit (1). Under XAVC S HD the row is greyed and shows 6M 4:2:0 8bit whatever the record holds. Changing the Proxy File Format does not rewrite the record. Code 3 is what Initialize and Camera Settings Reset write, and no menu choice writes it; under XAVC HS HD a record holding 3 shows as 9M 4:2:0 10bit."
+      "inactive_when": {
+        "record": 642,
+        "name": "Proxy File Format",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "XAVC HS HD"
+      },
+      "note": "Movie and S&Q menus. Under Proxy File Format XAVC HS HD the list offers 16M 4:2:0 10bit (0) and 9M 4:2:0 10bit (1). Under XAVC S HD the row is greyed and shows 6M 4:2:0 8bit whatever the record holds. Changing the Proxy File Format does not rewrite the record. Code 3 is what Initialize and Camera Settings Reset write, and no menu choice writes it; under XAVC HS HD a record holding 3 shows as 9M 4:2:0 10bit."
     },
     "global:0x01dc": {
       "name": "RAW File Type (one slot)"
@@ -1234,6 +1309,84 @@
         "unlock_label": "On (Flexible ISO)"
       }
     },
+    "global:0x1032": {
+      "name": "Display LUT",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "On (Flexible ISO)"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 1154,
+              "name": "Gamma Display Assist",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
+    },
+    "global:0x036f": {
+      "name": "D-Range Optimizer",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 83,
+              "name": "Picture Profile",
+              "values": [],
+              "except": [
+                0
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                1
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        }
+      ]
+    },
     "global:0x02e9": {
       "name": "Audio Recording",
       "modes": "movie",
@@ -1260,7 +1413,11 @@
     },
     "global:0x0498": {
       "name": "Movie HDMI Output Time Code",
-      "modes": "still image, movie"
+      "modes": "still image, movie",
+      "grey_in": [
+        "S&Q",
+        "Time-lapse"
+      ]
     },
     "global:0x0476": {
       "name": "Touch Func. in Shooting",
@@ -1642,6 +1799,77 @@
         0,
         4095000
       ]
+    },
+    "global:0x0482": {
+      "name": "Gamma Display Assist",
+      "inactive_if": {
+        "record": 4127,
+        "name": "Log Shooting",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Off",
+        "family": [
+          "Movie",
+          "S&Q",
+          "Time-lapse"
+        ]
+      }
+    },
+    "global:0x0371": {
+      "name": "Creative Look",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 83,
+              "name": "Picture Profile",
+              "values": [],
+              "except": [
+                0
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                1
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        }
+      ]
+    },
+    "global:0x05af[0]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1323,
+        "index": 0,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
     }
   },
   "FILTER_FLAGS": {
@@ -2175,11 +2403,15 @@
           "Empty"
         ],
         [
+          3,
+          "Registered (PAL)"
+        ],
+        [
           4,
-          "Registered"
+          "Registered (NTSC)"
         ]
       ],
-      "note": "2 in a slot never registered (as Initialize leaves it); registering the slot in any family writes 4. Sets 1-3 are the Stills slots 1-3, 4-6 Movie's, 7-9 S&Q Motion's, 10-12 Time-lapse's; M1-M4 go to the card, not this file. A settings file does not set it."
+      "note": "2 in a slot never registered (as Initialize leaves it); registering the slot in any family writes 4 under NTSC and 3 under PAL. Sets 1-3 are the Stills slots 1-3, 4-6 Movie's, 7-9 S&Q Motion's, 10-12 Time-lapse's; M1-M4 go to the card, not this file. A settings file does not set it."
     },
     "global:0x023c": {
       "like": "global:0x1126",
@@ -9158,7 +9390,7 @@
       "note": "Focus Bracket's Number of Shots, 2 to 299, stored as the number: three digit boxes under Focus Bracket, in Drive Mode and in Bracket Type (Bracket Settings), one record for both. A number below 2 is kept as 2; the hundreds box goes no higher than 2."
     },
     "global:0x04e5": {
-      "note": "The DISP display mode on the monitor: Display All Info 0, No Disp. Info 1, Histogram 2, Level 3, For Viewfinder 4 (For Viewfinder is offered in Stills mode only). A settings file does not restore it.",
+      "note": "The DISP display mode on the monitor: Display All Info 0, No Disp. Info 1, Histogram 2, Level 3, For Viewfinder 4 (For Viewfinder is offered in Stills mode only), Monitor Off 5 (offered when enabled in DISP (Screen Disp) Set). A settings file does not restore it.",
       "values": [
         [
           0,
@@ -9179,6 +9411,10 @@
         [
           4,
           "For Viewfinder"
+        ],
+        [
+          5,
+          "Monitor Off"
         ]
       ]
     },
@@ -9941,15 +10177,19 @@
       "note": "The shutter speed's denominator. Written when Time-lapse slot 3 (memory set 12) is registered."
     },
     "set:0x023c": {
-      "note": "2 in a slot never registered (as Initialize leaves it); registering it in any family writes 4, which no settings file clears.",
+      "note": "2 in a slot never registered (as Initialize leaves it); registering it in any family writes 4 under NTSC and 3 under PAL, which no settings file clears.",
       "values": [
         [
           2,
           "Empty"
         ],
         [
+          3,
+          "Registered (PAL)"
+        ],
+        [
           4,
-          "Registered"
+          "Registered (NTSC)"
         ]
       ]
     },
@@ -10123,7 +10363,7 @@
       ]
     },
     "global:0x1465": {
-      "note": "Enlarge Screen. Setting it On also assigns Enlarge Menu Scrn to a custom key: on the body mapped, Custom Button 2 (0x0410 and 0x042a, 2547); whether the camera always takes that button, or the first free key, is not known. It also puts the monitor on Monitor(Manual) (0x047a 7).",
+      "note": "Enlarge Screen. Choosing On (Custom Btn 2) assigns Enlarge Menu Scrn (2547) to Custom Button 2 in Still and Movie (0x0410 and 0x042a), overwriting any function already on Custom Button 2, and then asks whether to switch Select Finder/Monitor (0x047a) to Monitor(Manual) (7) now or later.",
       "values": [
         [
           0,
