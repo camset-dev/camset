@@ -79,14 +79,15 @@ your owner, and the default is no.
    Format, Delete, Reset Network Set., SSID/PW Reset and the other actions by a dated owner decision, only as a
    `drive.py --owner --confirm` run's last press (rule 3); Initialize never. Ask yours: the default is no Format, no
    Delete and no reset.)
-3. **By hand only: USB, language and region, Auto Power OFF Temp., network identity and connections**
+3. **By hand only: USB, language, area and date, Auto Power OFF Temp., network identity and connections**
    ([decision 8](decisions/0008-by-hand-only-usb-language-region-and-network-identity.md); the look lap,
    [decision 24](decisions/0024-a-look-lap-opens-every-row-to-look-at.md)). A dated owner decision may also open those
    rows and the rest of the never-open list for `drive.py --owner` alone, one row per run, never a firmware update, what
    loads, Initialize, nor sound, light, motion or the Screen Reader (decisions 4, 5, 8 and 9); before such a run given
    `--confirm` connects, the person at the terminal types the row's name, the owner and never you (decision 4). (The
    a1 II's owner decided all this for their camera, and allowed Auto Power OFF Temp. remotely, a run naming it with
-   `--allow`; ask yours.)
+   `--allow`; ask yours.) NTSC/PAL Selector is allowed remotely: runs may switch between NTSC and PAL directly and
+   handle the camera's restart.
 4. **Credentials** ([decision 9](decisions/0009-credentials-are-never-read-or-stored.md)). (The a1 II's owner has a
    dated owner decision that opens their credentials screens for `drive.py --owner`; ask yours: the default is never.)
 5. **The start file and its restore**
@@ -388,7 +389,7 @@ and `kit/tools/coverage.py --record` for the row it settles.
 - **DISP on the monitor and in the finder:** the display layouts.
 - **NTSC/PAL Selector:** runs may switch between NTSC and PAL directly (handling the restart); the rows whose lists change in it are
   walked and proved through `kit/pass3_run.py --only` entries (the ILCE-1M2 only, Phase 3) over the OSD (`CAMSET_EYES=osd`), the two-box screens
-  with `kit/provers/boxes_run.py`; then the owner switches back, and a download checks the camera is as before.
+  with `kit/provers/boxes_run.py`; then the run switches back, and a download checks the camera is as before.
 - **Camera Settings Reset, then Initialize,** run by the owner: a download before and after each, the test values set
   through the menus, never by a file (rule 12), and never sound, light, motion, network, keys or dials. (The a1 II's
   owner allowed Camera Settings Reset only, decision 5; ask yours.) Then write

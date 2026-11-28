@@ -1,6 +1,6 @@
 # 8. By hand only: USB, language, region and network identity
 
-- **Date:** 2026-10 (first kit); changed 2026-11-02, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19, 2026-11-26 and 2026-11-27
+- **Date:** 2026-10 (first kit); changed 2026-11-02, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19, 2026-11-26, 2026-11-27 and 2026-11-28
 - **Status:** accepted
 - **Never broken:** 8th in AGENTS.md's list
 - **Rule:** USB settings, language, area and date, and the camera's network identity and connection settings
@@ -11,7 +11,8 @@
   the camera's reviewed scope chooses there only with `"link_loss": true`, as the armed last press of a
   `kit/drive.py --owner --confirm` run, after the person at the terminal has typed the row's name, never an agent for
   them. Auto Power OFF Temp. is changed by the owner's hand too, unless a run names that row with `--allow`, the
-  owner's word.
+  owner's word. NTSC/PAL Selector is allowed remotely: runs may switch between NTSC and PAL directly and handle the
+  camera's restart.
 
 ## Context
 
@@ -186,7 +187,8 @@ Before 2026-11-27 NTSC/PAL Selector stayed on the by-hand list (on the hard neve
 back and forth between PAL and NTSC directly. On 2026-11-27 the owner also authorized mapping Smartphone Transfer
 (`Select on Cam & Send`, `Smartphone Connection` settings), `Playback > Copy` filter settings, and non-credential
 FTP transfer settings (while keeping bare `Send`, `Pairing`, `Server Setting` login credentials, `FTP Function`, and
-`Save/Load FTP Settings` guarded).
+`Save/Load FTP Settings` guarded). On 2026-11-28 the Rule line itself (and the generated lists in AGENTS.md and
+docs/decisions/index.md) was updated to state explicitly that NTSC/PAL Selector is allowed remotely.
 Before 2026-11-19 AGENTS.md and the playbook's rule 3 each stated the rule by hand beside a shorter Rule line; the
 playbook's rule said that a `--network` run never chooses in a row whose choice drops a link, starts a connection or a
 pairing, or changes what no file puts back, which the Rule line now says beside the one way an owner decision reaches
