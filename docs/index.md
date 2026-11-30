@@ -15,7 +15,7 @@ Camset opens Sony camera settings files (`CAMSET*.DAT`), displays settings under
 
 | Camera | Firmware | Status |
 | --- | --- | --- |
-| ILCE-1M2 (a1 II) | 4.00 | Over 2,100 settings named (about 1,900 proved on camera). See [Status](STATUS.md) for exact counts. |
+| ILCE-1M2 (a1 II) | 4.00 | Over 2,300 settings named (over 2,000 proved on camera). See [Status](STATUS.md) for exact counts. |
 
 To add another Sony body, check SDK compatibility in [Check the body](QUICKSTART.md#check-the-body) and follow the [Mapping playbook](REMAPPING_PLAYBOOK.md).
 
@@ -45,4 +45,4 @@ To map your own camera, clone the repository, open an AI coding agent, and ask i
 
 ## Version
 
-0.3.0 (released 2026-11-22; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).
+0.4.0 (released 2026-11-30; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).

@@ -5,6 +5,65 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.4.0 (2026-11-30)
+
+Live camera FTP server reading and writing, camera-exact menu drill-down with resizable tables and Operation Customize
+matrix, desktop and web layout parity with preference resets, and an expanded a1 II definition (2,344 settings, 2,076
+proved on camera).
+
+### The editor
+
+- **FTP settings (`FTPSET.DAT`) and live camera FTP server editing:** Open and save password-encrypted Sony `CASE` FTP
+  containers, read live FTP transfer settings directly from camera memory over USB or network, and write edits back
+  to the camera without rebooting. When connected to the camera, all 9 FTP server slots are read and updated through
+  Sony's live FTP server API (Display Name, Host Name, Port No, User Name, Use Password, Password, Passive Mode,
+  Destination Directory, Secure Protocol, Directory Hierarchy, Same File Name, and Root Certificate Error), validating
+  required passwords when Use Password is On and keeping entered server passwords in memory only (never saved to disk,
+  logs, or Web API JSON). Camera-encrypted blobs inside disk `FTPSET.DAT` backups (`Host Name`, `User Name`,
+  `Password`, `Fingerprint`) are marked read-only so unencrypted text cannot overwrite them on the camera.
+- **Operation Customize matrix and S&Q / Time-lapse clarity:** View and edit Custom Key/Dial assignments and Fn Menu
+  slots across Stills, Movie, S&Q, and Playback in one cross-mode table, toggle S&Q vs Time-lapse context cleanly, and
+  export tabular summaries consistently across desktop and web.
+- **Camera-exact menu drill-down and resizable tables:** Nested option sub-pages and multi-slot families (`Picture
+  Profile`, `Creative Look`, `Focus Area` two-pane master–detail per decision 0028, custom keys, and self-timers) drill
+  down in the exact menu tree order, include `Camera only` rows (toggleable in **Settings > Appearance**), remember
+  folded groups across restarts, and support drag-resizable columns with saved widths across all 12 native tables
+  (`egui_extras`) and 13 web tables.
+- **Layout parity, navigation polish, and preference resets:** Desktop and web views now match pane structure, give
+  the right Detail inspector pane a wider responsive default width, add **All settings** to Edit mode, streamline Tab
+  and arrow navigation between panes, add a **Save All** shortcut, support `--headless` mode with tokenized web URLs,
+  remove the separate Exposure (stills) page and Compare's redundant bottom copy box, and add **Reset display & layout
+  defaults…** and **Reset all preferences…** in Settings.
+- **Compare, grey rules, link health, and web hardening:** Compare columns bind to the mode each file was saved in;
+  Expert toggles are finer-grained; inactive/greyed conditions (`inactive_if`, global blockers, and memory blockers)
+  propagate cleanly with actionable explanations; network health and recovery/write verification checks are stronger; and
+  the embedded web server tightens pre-auth, host header, and token entropy handling.
+- **The a1 II's (`ILCE-1M2`, firmware 4.00) definition expands to 2,344 settings (2,076 proved on camera):** Adds full
+  `PPLUT1`–`PPLUT4` Basic Look mappings, PAL frame rates including 200fps S&Q, Movie raw aperture and shutter stops,
+  Recall Custom hold sweeps across ISO 100–102400, Custom WB scales, Auto Recog. Target, Soft Skin Effect, Playback
+  filters, Enlarge Screen Mag., AF Area Reg. Zone, Different Set for Still/Mv ISO and Metering, For Viewfinder
+  placement, proved grey rules, camera-accurate menu labels/orders, and camera-encrypted FTP record definitions.
+
+### The mapping kit
+
+- **Live FTP capture and server commands:** `camset_probe` adds `downloadftp --servers`, `uploadftp --servers`, and
+  `setftpserver` over Sony's `CrFTPServerSetting` API alongside secret-wiping input handling.
+- **Grey discovery, new provers, and safety allowances:** Adds grey-rule discovery and harvesting, expanded provers and
+  staging helpers, and allows `NTSC/PAL Selector` remotely via `--allow` under decision 8 while keeping automatic
+  clearing of stale mode-switch records during read-only probes.
+- **Proof viewer, modularity, and safety hardening:** Gives `proof_viewer.py` matching per-menu layouts, two-pane
+  screens, and resizable tables; splits large Python, Rust, and Web UI files into focused modules; hardens `camlink`
+  lifecycle and `make_sample.py` scrubbing; and tightens `check_public.py` against private IPv4/IPv6 variants,
+  UTF-16/binary leaks, and case mismatches.
+
+### The project
+
+- **Documentation, schemas, and CI parity:** Reorganizes the documentation site by audience (Photographers, Camera
+  mappers, Reference), adds schemas for reviewed scope and Help Guide menu lines, hash-locks `rapidocr_onnxruntime`
+  with `opencv-python-headless`, adds cross-platform ASan C++ self-tests (`camera_net_test`, `guards_test`,
+  `lut_file_test`) and a macOS Python 3.11–3.14 CI matrix, and enforces `--locked` across all Cargo builds, tests,
+  Clippy, and `cargo about` checks.
+
 ## 0.3.0 (2026-11-22)
 
 The editor shows the camera's own menus for Still, Movie and S&Q and switches between them, says why the camera greys
