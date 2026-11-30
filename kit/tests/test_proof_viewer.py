@@ -2466,7 +2466,7 @@ def test_text_shows_ascii(clone, monkeypatch, capsys):
     raw[rec[3] + 8:rec[3] + 12] = b"TAL\x00"
     dat.write_bytes(BLOCK.sealed(bytes(raw)))
     out = build(monkeypatch, capsys, "--values", str(dat))
-    assert out[-1].endswith("_viewer/index.html")
+    assert Path(out[-1]).parts[-2:] == ("_viewer", "index.html")
     data = page_data_of(Path(out[-1]))
     assert data["records"][key]["cur"] == "TAL" and data["records"][key].get("txt") is True
     view = page_run(Path(out[-1]), """
