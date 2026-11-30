@@ -1,5 +1,5 @@
 //! What the pages show: the welcome and Main pages, the Menu and its rows, a row's detail, Compare, Memories, My Menu,
-//! the exposure page, and Expert mode's pages.
+//! and Expert mode's pages.
 
 pub(crate) mod compare;
 pub(crate) mod compare_modes;
@@ -7,7 +7,6 @@ pub(crate) mod customize;
 pub(crate) mod detail;
 pub(crate) mod compare_view;
 pub(crate) mod expert;
-pub(crate) mod exposure;
 pub(crate) mod ftp;
 pub(crate) mod main_page;
 pub(crate) mod memories;

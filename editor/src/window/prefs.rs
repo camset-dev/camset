@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// Default main window size in points at 100% text scale.
+pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1280.0, 860.0];
+
 fn default_zoom() -> f32 {
     1.0
 }
@@ -90,6 +93,9 @@ pub(crate) struct Prefs {
     pub(crate) window: Option<[f32; 2]>,
     #[serde(default)]
     pub(crate) window_pos: Option<[f32; 2]>,
+    /// User-dragged right Detail inspector width in points (`None` = responsive default).
+    #[serde(default)]
+    pub(crate) detail_width: Option<f32>,
     #[serde(default)]
     pub(crate) compare_mode: bool,
     #[serde(default)]
@@ -180,6 +186,7 @@ impl Default for Prefs {
             recent: Vec::new(),
             window: None,
             window_pos: None,
+            detail_width: None,
             compare_mode: false,
             target: 0,
             view: None,
@@ -361,6 +368,39 @@ impl Prefs {
 
     pub(crate) fn reset_zoom(&mut self) {
         self.zoom = 1.0;
+    }
+
+    /// Reset display, appearance, menu layout, Expert switches, folded headings, window size/place,
+    /// and inspector width to defaults while keeping saved cameras, recent files, session restore,
+    /// backups, and web server settings intact.
+    pub(crate) fn reset_display_and_layout(&mut self) {
+        *self = Prefs {
+            reopen_last: self.reopen_last,
+            backup_on_save: self.backup_on_save,
+            last_a: self.last_a.clone(),
+            last_b: self.last_b.clone(),
+            last_base: self.last_base.clone(),
+            recent: self.recent.clone(),
+            compare_mode: self.compare_mode,
+            target: self.target,
+            view: self.view.clone(),
+            link: self.link.clone(),
+            probe_path: self.probe_path.clone(),
+            camera_ip: self.camera_ip.clone(),
+            camera_mac: self.camera_mac.clone(),
+            cameras: self.cameras.clone(),
+            read_times: self.read_times.clone(),
+            web_port: self.web_port,
+            web_local_only: self.web_local_only,
+            web_at_start: self.web_at_start,
+            ..Prefs::default()
+        };
+    }
+
+    /// Reset all stored preferences (display, layout, recent files, session restore, saved cameras,
+    /// and web server settings) back to `Prefs::default()`.
+    pub(crate) fn reset_all(&mut self) {
+        *self = Prefs::default();
     }
 
     /// Write the preferences whole and private (`write_private`: a temporary file renamed into place, readable by this
@@ -816,5 +856,131 @@ pub(crate) mod prefs_tests {
         assert!(!app.expert_quiet_link(), "requires master Expert mode on");
         app.prefs.expert = true;
         assert!(app.expert_quiet_link());
+    }
+
+    #[test]
+    fn detail_width_defaults_to_none_and_round_trips() {
+        let p = Prefs::default();
+        assert_eq!(p.detail_width, None);
+        let legacy: Prefs = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.detail_width, None);
+
+        let custom = Prefs { detail_width: Some(460.0), ..Default::default() };
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&custom).unwrap()).unwrap();
+        assert_eq!(back.detail_width, Some(460.0));
+    }
+
+    #[test]
+    fn reset_display_and_layout_preserves_files_cameras_and_web() {
+        let mut p = Prefs {
+            theme: "dracula".into(),
+            light: true,
+            zoom: 1.3,
+            density: 2,
+            show_record_ids: true,
+            show_proof: true,
+            show_raw: true,
+            allow_unobserved: true,
+            allow_raw_edits: true,
+            matrix_only_diff: false,
+            memories_only_diff: false,
+            flat_list: true,
+            show_no_record: false,
+            search_all_tabs: false,
+            search_tab: Some("Shooting".into()),
+            all_memory_cols: true,
+            window: Some([1440.0, 920.0]),
+            window_pos: Some([120.0, 80.0]),
+            detail_width: Some(475.0),
+            expert: true,
+            expert_mode_copies: false,
+            expert_all_memories: false,
+            expert_hidden_settings: false,
+            expert_record_pages: false,
+            expert_tech_details: false,
+            expert_unlock_edits: false,
+            expert_quiet_link: true,
+            reopen_last: true,
+            backup_on_save: false,
+            last_a: Some("/tmp/A.DAT".into()),
+            last_b: Some("/tmp/B.DAT".into()),
+            last_base: Some("/tmp/BASE.DAT".into()),
+            recent: vec!["/tmp/A.DAT".into(), "/tmp/C.DAT".into()],
+            compare_mode: true,
+            target: 2,
+            view: Some("compare".into()),
+            link: "network".into(),
+            probe_path: Some("/opt/camset_probe".into()),
+            camera_ip: "192.0.2.10".into(),
+            camera_mac: "02:00:00:00:00:01".into(),
+            cameras: vec![KnownCamera {
+                name: "Body A".into(),
+                model: "CAM-TEST".into(),
+                serial: "TEST0001".into(),
+                mac: "02:00:00:00:00:01".into(),
+                ip: "192.0.2.10".into(),
+                link: "network".into(),
+                ..Default::default()
+            }],
+            read_times: [("network".into(), vec![3.5])].into_iter().collect(),
+            web_port: Some(8123),
+            web_local_only: true,
+            web_at_start: true,
+            folded: Default::default(),
+        };
+        p.folded.remember("cam_fw1", ["k1".into(), "k2".into()]);
+
+        p.reset_display_and_layout();
+
+        let d = Prefs::default();
+        assert_eq!(p.theme, d.theme);
+        assert_eq!(p.light, d.light);
+        assert_eq!(p.zoom, d.zoom);
+        assert_eq!(p.density, d.density);
+        assert!((p.show_record_ids, p.show_proof, p.show_raw, p.allow_unobserved, p.allow_raw_edits) == (false, false, false, false, false));
+        assert!((p.matrix_only_diff, p.memories_only_diff, p.flat_list, p.show_no_record, p.search_all_tabs) == (true, true, false, true, true));
+        assert_eq!(p.search_tab, None);
+        assert!(p.folded.restore("cam_fw1").is_empty());
+        assert!(!p.all_memory_cols);
+        assert_eq!((p.window, p.window_pos, p.detail_width), (None, None, None));
+        assert!(!p.expert && p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits && !p.expert_quiet_link);
+
+        // Preserved non-display preferences
+        assert!(p.reopen_last && !p.backup_on_save);
+        assert_eq!(p.last_a.as_deref(), Some("/tmp/A.DAT"));
+        assert_eq!(p.last_b.as_deref(), Some("/tmp/B.DAT"));
+        assert_eq!(p.last_base.as_deref(), Some("/tmp/BASE.DAT"));
+        assert_eq!(p.recent, vec!["/tmp/A.DAT", "/tmp/C.DAT"]);
+        assert!(p.compare_mode && p.target == 2 && p.view.as_deref() == Some("compare"));
+        assert_eq!(p.link, "network");
+        assert_eq!(p.probe_path.as_deref(), Some("/opt/camset_probe"));
+        assert_eq!(p.camera_ip, "192.0.2.10");
+        assert_eq!(p.camera_mac, "02:00:00:00:00:01");
+        assert_eq!(p.cameras.len(), 1);
+        assert_eq!(p.read_times.get("network").map(Vec::as_slice), Some(&[3.5][..]));
+        assert_eq!((p.web_port, p.web_local_only, p.web_at_start), (Some(8123), true, true));
+    }
+
+    #[test]
+    fn reset_all_restores_every_pref_to_default() {
+        let mut p = Prefs {
+            theme: "nord".into(),
+            zoom: 1.25,
+            reopen_last: true,
+            backup_on_save: false,
+            last_a: Some("/tmp/A.DAT".into()),
+            recent: vec!["/tmp/A.DAT".into()],
+            camera_ip: "192.0.2.10".into(),
+            camera_mac: "02:00:00:00:00:01".into(),
+            cameras: vec![KnownCamera { model: "CAM-TEST".into(), ..Default::default() }],
+            web_port: Some(8123),
+            web_local_only: true,
+            web_at_start: true,
+            detail_width: Some(460.0),
+            window: Some([1400.0, 900.0]),
+            ..Default::default()
+        };
+        p.reset_all();
+        assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::to_value(Prefs::default()).unwrap());
     }
 }

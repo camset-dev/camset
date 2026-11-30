@@ -9,17 +9,17 @@ impl App {
         let action = body["action"].as_str().unwrap_or(r.name.as_str());
         let target = body["target"].as_u64().unwrap_or(0) as usize;
         let edit_only = matches!(action,
-            "tab" | "main" | "activate" | "unmapped" | "records" | "raw_set"
+            "all_settings" | "tab" | "main" | "activate" | "unmapped" | "records" | "raw_set"
             | "memories" | "recall" | "register" | "memory_copy"
-            | "mymenu_page" | "mymenu" | "mymenu_slot" | "exposure" | "changes"
+            | "mymenu_page" | "mymenu" | "mymenu_slot" | "changes"
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
-            | "prefs" | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
+            | "prefs" | "reset_display_prefs" | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
             | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
-            | "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_revert" | "ftp_revert_all"
-            | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write"
+            | "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_set_server" | "ftp_revert"
+            | "ftp_revert_server" | "ftp_revert_all" | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write"
         );
         if edit_only && self.doc.is_none() {
             return WebReply::error(409, "No file A is open in the editor. Read the camera or open a file first.");
@@ -40,7 +40,7 @@ impl App {
         if matches!(action, "set" | "revert" | "restore") && self.doc_for(target_src).is_none() {
             return WebReply::error(409, if target_src == Src::B { "No file B is open." } else { "No file A is open." });
         }
-        let needs_target = matches!(action, "tab" | "main" | "set" | "revert" | "restore" | "activate" | "unmapped" | "records" | "raw_set" | "csv");
+        let needs_target = matches!(action, "all_settings" | "tab" | "main" | "set" | "revert" | "restore" | "activate" | "unmapped" | "records" | "raw_set" | "csv");
         let target_ok = if matches!(action, "set" | "revert" | "restore") {
             target < self.n_sections_for(target_src)
         } else {
@@ -66,8 +66,8 @@ impl App {
         let menu = self.web_menu(&body, target);
         let menu = menu.as_deref();
         match action {
-            "state" | "tab" | "option_page" | "family_table" | "main" | "set" | "revert" | "restore"
-            | "revert_record" | "revert_flagged" | "activate" | "undo" | "redo" | "exposure" | "changes"
+            "state" | "all_settings" | "tab" | "option_page" | "family_table" | "main" | "set" | "revert" | "restore"
+            | "revert_record" | "revert_flagged" | "activate" | "undo" | "redo" | "changes"
             | "changelog" | "mymenu_page" | "mymenu" | "mymenu_slot" => {
                 self.web_answer_menu_edit(action, target, target_src, menu, &body, &from)
             }
@@ -80,8 +80,8 @@ impl App {
             | "camera_link" | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" => {
                 self.web_answer_camera_link(action, discard, &body, &from)
             }
-            "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_revert" | "ftp_revert_all"
-            | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write" => {
+            "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_set_server" | "ftp_revert"
+            | "ftp_revert_server" | "ftp_revert_all" | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write" => {
                 self.web_answer_ftp(action, &body, &from)
             }
             _ => self.web_answer_files_prefs(action, r, target, discard, &body, &from),
@@ -94,6 +94,7 @@ impl App {
                 let t = if self.shown_sections().contains(&target) { target } else { 0 };
                 WebReply::json(self.web_state_in(t, self.web_menu(body, t).as_deref()))
             }
+            "all_settings" => WebReply::json(self.web_all_settings(target, menu)),
             "tab" => WebReply::json(self.web_tab(target, menu, body["tab"].as_str(), body["q"].as_str().unwrap_or(""))),
             "option_page" => WebReply::json(self.web_option_page(target, menu, body)),
             "family_table" => WebReply::json(self.web_family_table(target, menu, body)),
@@ -210,8 +211,6 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "undo" | "redo" => self.web_answer_undo_redo(action == "undo"),
-            "exposure" if self.schema.camera.exposure.is_none() => WebReply::error(409, "This camera's definition has no exposure page."),
-            "exposure" => WebReply::json(self.web_exposure(menu)),
             "changes" => WebReply::json(self.web_changes()),
             "changelog" => WebReply::json(json!({ "blocks": changelog_blocks(CHANGELOG) })),
             "mymenu_page" if !self.has_mymenu_page() => WebReply::error(409, &format!("This camera's definition has no {}.", self.schema.camera.text.my_menu_name())),
@@ -976,6 +975,11 @@ impl App {
                 }
                 Err((status, why)) => WebReply::error(status, &why),
             },
+            "reset_display_prefs" => {
+                let said = self.web_reset_display_prefs();
+                self.status = format!("{said} {from}");
+                WebReply::json(json!({ "ok": true, "prefs": self.web_prefs() }))
+            }
             "backups" => WebReply::json(self.web_backups()),
             "open_backup" => match Self::listed_backup(Self::list_backups(), body["folder"].as_str(), body["name"].as_str()) {
                 Ok(b) => match Self::parse_src_str(body["src"].as_str()) {

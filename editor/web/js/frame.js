@@ -58,6 +58,52 @@ function setPageDensity(d) {
   for (const i of [0, 1, 2]) document.body.classList.toggle("density-" + i, i === d);
 }
 
+/** Reset browser-local theme, text size, row spacing, split heights, dragged column widths, and ephemeral page folds/filters
+ *  while preserving the active sign-in session (`camset_session*` / `camset_code`). */
+function resetPageDisplayDefaults() {
+  setPageTheme("system");
+  setFontScale(1.0);
+  setPageDensity(1);
+  store.remove("drill_split");
+  let tracked = [];
+  try {
+    const raw = JSON.parse(store.get("cw_keys") || "[]");
+    if (Array.isArray(raw)) tracked = raw;
+  } catch {}
+  for (const k of tracked) store.remove("cw_" + k);
+  store.remove("cw_keys");
+  try {
+    if (typeof localStorage !== "undefined" && typeof localStorage.length === "number" && typeof localStorage.key === "function") {
+      const dead = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("camset_cw_")) dead.push(k);
+      }
+      for (const k of dead) localStorage.removeItem(k);
+    }
+  } catch {}
+  xp.folds.clear();
+  xp.rowFolds.clear();
+  xp.detail.clear();
+  xp.fnTab.clear();
+  xp.ckSurface.clear();
+  xp.ckCrossMode.clear();
+  xp.ckCrossDiffOnly.clear();
+  xp.inspectOpt.clear();
+  xp.screenRail.clear();
+  xp.screenAlso.clear();
+  openGroups.clear();
+  allTabsClosed.clear();
+  cmp.folded.clear();
+  cmp.only = null;
+  cmp.raw = null;
+  memView.closed.clear();
+  memView.all = null;
+  memView.only = null;
+  drawn = null;
+  xp.keys = {};
+}
+
 // --- the frame: the toolbar, the Editing row, the Menu column and the status bar ---
 
 /** The set, page and tab the page shows, kept to what the state has: the live settings for a set the file does not
@@ -72,7 +118,7 @@ function keepViewValid(s) {
   }
   if (!s.targets.some(([i]) => i === view.target)) view.target = 0;
   if (view.page === "tab" && view.tab && !s.tabs.includes(view.tab)) Object.assign(view, menuPlace(view.tab));
-  if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories) || (view.page === "exposure" && !s.exposure)) view.page = "main";
+  if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories)) view.page = "main";
   if (!view.tab || !s.tabs.includes(view.tab)) view.tab = s.tabs[0] || null;
   if (view.page === "tab" && !view.tab) view.page = "main";
   if (view.page !== "tab" || (view.sub && view.sub.tab && view.sub.tab !== view.tab)) view.sub = null;
@@ -431,7 +477,7 @@ function drawSide() {
   const compare = view.mode === "compare";
   const recPages = expOpt(s.prefs, "expert_record_pages");
   const tech = expOpt(s.prefs, "expert_tech_details");
-  const key = JSON.stringify([s.tab_info, s.my_menu, s.edits, s.memories, s.exposure, s.known, s.definition, s.help_src, s.help_refused,
+  const key = JSON.stringify([s.all_settings, s.tab_info, s.my_menu, s.edits, s.memories, s.known, s.definition, s.help_src, s.help_refused,
     s.ftp, !!s.file,
     recPages, tech,
     view.page, view.tab, view.q, view.only, hits, s.menus, s.menu, s.menus_label, s.menus_hover, view.menu, compare,
@@ -491,6 +537,15 @@ function drawSide() {
   ] : [
     menuSelector(),
     el("h1", { class: "menu-title" }, "Menu"),
+    s.all_settings ? item({
+      label: `All settings  (${view.only ? s.all_settings.edited : s.all_settings.count})`,
+      on: showing("all"),
+      onclick: go("all"),
+      edited: s.all_settings.edited,
+      title: "Every setting across all tabs in one scrollable list",
+      badgeTitle: "edited settings across all tabs",
+      ctl: "page:all",
+    }) : null,
     item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }),
     // My Menu, a tab of its own on the camera, under Main as in the window
     mm ? item({ label: mm.label, color: mm.color, on: showing("mymenu"), onclick: go("mymenu"), edited: mm.edited, title: mm.title,
@@ -501,8 +556,6 @@ function drawSide() {
     searching ? item({ label: `Search results${hits === null ? "" : ` (${hits})`}`, on: true }) : null,
     s.memories ? item({ label: s.memories, on: showing("memories"), onclick: memOpen, ctl: "page:memories",
       title: "The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one" }) : null,
-    s.exposure ? item({ label: s.exposure, on: showing("exposure"), onclick: go("exposure"), ctl: "page:exposure",
-      title: "Aperture, shutter speed and ISO for the live settings and each memory: who sets each in that exposure mode, and the limits on what the camera may choose" }) : null,
     item({ label: `All edits (${s.edit_lines ?? s.edits ?? 0})`, on: showing("edits"), onclick: go("edits"), ctl: "page:edits" }),
     // the Expert record pages stay shown under a search, which filters them
     recPages ? item({ label: "Unmapped records", on: view.page === "unmapped", onclick: go("unmapped"), ctl: "page:unmapped" }) : null,
@@ -632,6 +685,11 @@ function maybeDraw() {
  *  of settings how a newer answer is patched in (false when its rows are not the same ones: the page is drawn anew). */
 // the pages that list rows or link to them ask in the camera's menu the page shows, as every request does (`placed`)
 const pages = {
+  all: {
+    load: () => api("all_settings", { target: view.target }),
+    draw: (j) => drawAll(j),
+    patch: (a, b) => patchGroups(a.groups, b.groups),
+  },
   main: { load: () => api("main", { target: view.target, set: view.set }), draw: (j) => drawMain(j), patch: patchMain },
   tab: {
     load: () => {
@@ -660,7 +718,6 @@ const pages = {
     ...(memView.selected === null ? {} : { selected: memView.selected }), ...(memView.tab === null ? {} : { tab: memView.tab }),
     ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: (j) => drawMemories(j) },
-  exposure: { load: () => api("exposure"), draw: (j) => drawExposure(j) },
   mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: (j) => drawMyMenu(j) },
   ftp: { load: () => api("ftp_state", { server: ftpView.slot }), draw: (j) => drawFtp(j) },
   unmapped: { load: () => api("unmapped", { target: view.target, q: view.q, only: view.only }), draw: (j) => drawUnmapped(j) },
@@ -763,7 +820,7 @@ function patchMain(a, b) {
  *  and cells that changed drawn in place; a group still folded draws its rows as they are now when it opens. */
 function patchGroups(a, b) {
   const [da, db] = [onlyEdited(a), onlyEdited(b)];
-  const plan = (gs) => JSON.stringify(gs.map((g) => [g.name, g.family ? [g.profiles, g.params, g.cells] : 0, g.rows.map((r) => r.key), g.layout || 0]));
+  const plan = (gs) => JSON.stringify(gs.map((g) => [g.menu_tab || g.tab || "", g.name, g.family ? [g.profiles, g.params, g.cells] : 0, g.rows.map((r) => r.key), g.layout || 0]));
   if (plan(da) !== plan(db)) return false;
   const boxes = $("content").querySelectorAll("details.grp[data-group]");
   if (boxes.length !== db.length) return false;
@@ -786,6 +843,10 @@ function patchGroups(a, b) {
       }
     }
   });
+  for (const tabEl of $("content").querySelectorAll("details.all-tab[data-tab]")) {
+    const tabGroups = [...tabEl.querySelectorAll(":scope > .all-tab-body > details.grp")].map((x) => x._group).filter(Boolean);
+    tabEl.querySelector(":scope > summary").replaceChildren(...allTabHead(tabEl.dataset.tab, tabGroups));
+  }
   return true;
 }
 
@@ -899,7 +960,7 @@ function welcome() {
     el("div", { class: "cards" },
       card("⬇ Read from camera", s.read_sub || "Over USB or the network.",
         () => { if (s.camera && !s.camera.link) openWindow("connect"); else $("b-read").click(); }),
-      card("📡 Read FTP from camera", "Download encrypted FTP transfer settings from the connected camera.",
+      card("📡 Read FTP from camera", "Download live internal FTP transfer settings from camera memory (no memory card file needed).",
         () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); }),
       card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
       s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",

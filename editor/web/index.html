@@ -90,9 +90,6 @@ html.theme-dark { color-scheme: dark; --if-light: ; --if-dark: initial; }
   --cmp-map-conflict: var(--if-light, #b02820) var(--if-dark, #f06e64);
   --cmp-map-frame: var(--if-light, rgba(0, 0, 0, 0.16)) var(--if-dark, rgba(255, 255, 255, 0.16));
   --cmp-map-line: var(--if-light, rgba(0, 0, 0, 0.52)) var(--if-dark, rgba(255, 255, 255, 0.52));
-  /* the Exposure page: YOU (235, 235, 235) for a value you set, CAMERA (120, 180, 255) for one the camera sets */
-  --ex-you:    var(--if-light, #3c3c3c) var(--if-dark, #ebebeb);
-  --ex-camera: var(--if-light, #1f66b5) var(--if-dark, #78b4ff);
 }
 * { box-sizing: border-box; }
 html { font-size: 14px; -webkit-text-size-adjust: 100%; }
@@ -300,6 +297,14 @@ details.grp > summary::before { content: ""; flex: none; width: 0; height: 0; ma
 details.grp > summary:hover::before { border-left-color: var(--h-fg); }
 details.grp[open] > summary::before { transform: rotate(90deg); }
 details.grp > .grid { margin-left: 6px; padding: 2px 0 6px 11px; border-left: 1px solid var(--sep); }
+/* All settings tab sections: bold colored collapsible headers enclosing each tab's groups */
+details.all-tab { margin: 4px 0; }
+details.all-tab > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 1.05em; font-weight: 700; color: var(--c, var(--text)); }
+details.all-tab > summary::-webkit-details-marker { display: none; }
+details.all-tab > summary::before { content: ""; flex: none; width: 0; height: 0; margin: 0 2px; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 9px solid var(--w-fg); transition: transform 0.1s; }
+details.all-tab > summary:hover::before { border-left-color: var(--h-fg); }
+details.all-tab[open] > summary::before { transform: rotate(90deg); }
+details.all-tab > .all-tab-body { margin-left: 6px; padding: 2px 0 6px 11px; border-left: 1px solid var(--sep); }
 /* tables (All edits, the write check): egui's striped Grid with a header */
 table.egrid { border-collapse: collapse; }
 .egrid td, .egrid th { text-align: left; padding: 3px 18px 3px 0; vertical-align: top; }
@@ -316,16 +321,6 @@ table.egrid { border-collapse: collapse; }
   background: linear-gradient(var(--sep), var(--sep)) center / 2px 100% no-repeat;
 }
 .egrid .colgrip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
-/* exposure grid resize grips (same look, on the grid's column-header cells) */
-.ex-colname { position: relative; }
-.ex-colname .colgrip {
-  position: absolute; top: 0; right: -9px; width: 8px; height: 100%;
-  cursor: col-resize; z-index: 2; user-select: none; touch-action: none;
-}
-.ex-colname .colgrip:hover, .ex-colname .colgrip.drag {
-  background: linear-gradient(var(--sep), var(--sep)) center / 2px 100% no-repeat;
-}
-.ex-colname .colgrip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
 /* the wide tables (Compare, Memories, Picture Profiles and Creative Looks) keep the setting's name in view while
    they scroll sideways; a heading row keeps its words in view */
 :is(.cmp-scroll, .mem-scroll, .fam .scrollx) :is(td, th):first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
@@ -458,15 +453,6 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
 .cmp-amber { color: var(--unmapped); }
 .cmp-mode-chip, .cmp-sys-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
 .cmp-sys-chip.warn { color: var(--unmapped); border-color: var(--unmapped); }
-.cmp-detail { position: sticky; bottom: 0; z-index: 3; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--sep); border-radius: 6px; background: var(--panel); box-shadow: 0 -2px 10px color-mix(in srgb, #000 18%, transparent); }
-.cmp-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
-.cmp-detail-body { margin-top: 6px; max-height: 140px; overflow-y: auto; }
-.cmp-detail-grid { width: 100%; border-collapse: collapse; font-size: 0.929rem; }
-.cmp-detail-grid td { padding: 2px 8px 2px 0; vertical-align: top; border-top: 1px solid color-mix(in srgb, var(--sep) 60%, transparent); }
-.cmp-detail-col { white-space: nowrap; font-weight: 600; width: 1%; }
-.cmp-detail-val { user-select: text; -webkit-user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 3px; padding: 1px 4px; }
-.cmp-detail-val.diff { background: var(--cmp-diff); }
-.cmp-detail-val.edited { background: var(--cmp-edited); }
 .cell-pop { position: fixed; z-index: 20; max-width: min(36rem, calc(100vw - 16px)); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--win-line); background: var(--panel); color: var(--text); box-shadow: 0 6px 20px color-mix(in srgb, #000 35%, transparent); display: flex; align-items: flex-start; gap: 8px; }
 .cell-pop-txt { user-select: text; -webkit-user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; flex: 1; }
 .tile-num input[type=number] { width: 100%; max-width: 7rem; }
@@ -496,9 +482,7 @@ button.card { flex-direction: column; align-items: flex-start; justify-content: 
 button.card:hover:not(:disabled) { border-radius: 6px; }
 button.card .ct { font-size: 1.429rem; color: var(--strong); }
 button.card .weak { max-width: 100%; overflow-wrap: anywhere; }   /* a card path (PRIVATE/SONY/…) breaks inside the card */
-/* memories, exposure. The exposure page's colours are the window's (pages/exposure.rs): YOU (235, 235, 235)
-   for a value you set and CAMERA (120, 180, 255) for one the camera sets, darker on light where those
-   would not show (the window draws the same on both) */
+/* memories */
 .mem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 10px; }
 .mem-banks, .mem-tabs, .mem-slot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 6px; margin: 6px 0 8px; }
 .mem-tab-btn { display: inline-flex; align-items: center; gap: 5px; }
@@ -539,38 +523,6 @@ td.mem-td.take:hover .mem-v, td.mem-td.take:focus-visible .mem-v { outline: 1px 
 .copy-info-btn { padding: 0 5px; font-size: 0.857rem; min-height: 20px; }
 .share-toggle { font-size: 0.857rem; }
 .copy-full { margin-top: 3px; }
-/* the exposure page: egui's striped Grid (spacing 18 × 8), a cell at most 250 px (CELL_W) wide */
-.ex-wrap { padding-bottom: 4px; }
-.ex-grid { display: grid; column-gap: 18px; align-items: start; }
-.ex-stripe { grid-column: 1 / -1; align-self: stretch; background: var(--stripe); }
-.ex-head, .ex-colname, .ex-cell { padding: 4px 0; min-width: 0; }
-.ex-cell { display: flex; flex-direction: column; gap: 2px; }
-.ex-lab { display: none; }
-.ex-chip { display: flex; align-items: center; gap: 8px; font-size: 0.857rem; }
-.ex-dot { width: 8px; height: 8px; margin: 1px; border-radius: 50%; flex: none; box-sizing: border-box; }
-.ex-chip.ex-you { color: var(--ex-you); } .ex-chip.ex-you .ex-dot { background: var(--ex-you); }
-.ex-chip.ex-camera { color: var(--ex-camera); } .ex-chip.ex-camera .ex-dot { border: 1.5px solid var(--ex-camera); }
-.ex-chip.ex-unknown { color: var(--weak); } .ex-chip.ex-unknown .ex-dot { border: 1px solid var(--weak); }
-.ex-strip { display: block; width: 15rem; height: 2.143rem; max-width: 100%; overflow: visible; }
-.ex-strip .ex-axis { stroke: var(--weak); stroke-width: 1; }
-.ex-strip .ex-band { fill: var(--ex-camera); fill-opacity: 0.25; }
-.ex-strip .ex-bound { stroke: var(--ex-camera); stroke-width: 2; }
-.ex-strip .ex-at.ex-you { fill: var(--ex-you); }
-.ex-strip .ex-at.ex-camera { fill: none; stroke: var(--ex-camera); stroke-width: 2; }
-.ex-strip .ex-at.ex-unknown { fill: none; stroke: var(--weak); stroke-width: 1.5; }
-.ex-whats { margin-top: 10px; }
-details.grp.ex > .ex-decides { margin-left: 6px; padding: 2px 0 6px 11px; border-left: 1px solid var(--sep); display: flex; flex-direction: column; gap: 2px; }
-.ex-set { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.ex-proved { color: var(--proof-ok); }
-/* a phone: each column of the exposure page stacks under its name, each cell named */
-@media (max-width: 699px) {
-  .ex-grid { display: block; }
-  .ex-grid .ex-stripe, .ex-grid .ex-head { display: none; }
-  .ex-grid .ex-colname { font-size: 1.143rem; margin-top: 12px; border-bottom: 1px solid var(--sep); }
-  .ex-grid .ex-cell { padding: 6px 0; }
-  .ex-grid .ex-lab { display: block; }
-  .ex-strip { width: 100%; max-width: 21rem; height: auto; aspect-ratio: 7 / 1; }
-}
 /* windows: egui's Window, floating over the page */
 #windows { position: fixed; top: 68px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 16px; pointer-events: none; z-index: 4; }
 #backdrop { position: fixed; inset: 0; background: var(--backdrop); pointer-events: auto; }

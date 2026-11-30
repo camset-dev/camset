@@ -17,6 +17,9 @@ pub(crate) type Filter = (&'static str, &'static [&'static str]);
 /// The files the dialogs that open or save camera settings list.
 const DAT_FILTER: Filter = ("Settings files (CAMSET*.DAT)", &["DAT", "dat"]);
 
+/// The files the dialogs that open or save encrypted FTP transfer settings list.
+const FTP_DAT_FILTER: Filter = ("FTP settings files (FTPSET*.DAT)", &["DAT", "dat"]);
+
 /// The files Add definition… lists.
 const DEFINITION_FILTER: Filter = ("Camera definition", &["json", "JSON"]);
 
@@ -51,8 +54,10 @@ impl DialogKind {
         match self {
             DialogKind::ProbePath => (Verb::Open, None),
             DialogKind::AddDefinition => (Verb::Open, Some(DEFINITION_FILTER)),
-            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => (Verb::Open, Some(DAT_FILTER)),
-            DialogKind::SaveAs(_, _) | DialogKind::SaveFtp => (Verb::Save, Some(DAT_FILTER)),
+            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => (Verb::Open, Some(DAT_FILTER)),
+            DialogKind::OpenFtp => (Verb::Open, Some(FTP_DAT_FILTER)),
+            DialogKind::SaveAs(_, _) => (Verb::Save, Some(DAT_FILTER)),
+            DialogKind::SaveFtp => (Verb::Save, Some(FTP_DAT_FILTER)),
             DialogKind::ExportCsv => (Verb::Save, Some(("CSV", &["csv"]))),
             DialogKind::ExportLayout(_) => (Verb::Save, None),
         }
@@ -220,12 +225,13 @@ pub(crate) mod dialog_tests {
     /// and for Save As, CSV for that export, every file for the helper program and the layout.
     #[test]
     fn each_dialog_asks_for_what_it_did() {
-        for k in [DialogKind::OpenA, DialogKind::OpenB, DialogKind::OpenBase, DialogKind::OpenFtp] {
+        for k in [DialogKind::OpenA, DialogKind::OpenB, DialogKind::OpenBase] {
             assert_eq!(k.spec(), (Verb::Open, Some(DAT_FILTER)));
         }
+        assert_eq!(DialogKind::OpenFtp.spec(), (Verb::Open, Some(FTP_DAT_FILTER)));
         assert_eq!(DialogKind::SaveAs(Src::A, PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
         assert_eq!(DialogKind::SaveAs(Src::B, PathBuf::new()).spec(), (Verb::Save, Some(DAT_FILTER)));
-        assert_eq!(DialogKind::SaveFtp.spec(), (Verb::Save, Some(DAT_FILTER)));
+        assert_eq!(DialogKind::SaveFtp.spec(), (Verb::Save, Some(FTP_DAT_FILTER)));
         assert_eq!(DialogKind::ExportCsv.spec(), (Verb::Save, Some(("CSV", &["csv"][..]))));
         assert_eq!(DialogKind::ExportLayout(String::new()).spec(), (Verb::Save, None));
         assert_eq!(DialogKind::ProbePath.spec(), (Verb::Open, None));

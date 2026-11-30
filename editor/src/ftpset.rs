@@ -529,6 +529,157 @@ pub enum FtpFieldKind {
     Uint { bytes: u16 },
     ByteFlag,
     RawBytes { bytes: u16 },
+    EncryptedBlob { bytes: u16, populated: bool },
+}
+
+pub const PASSIVE_CHOICES: &[(u64, &str)] = &[(2, "On"), (1, "Off")];
+pub const SECURE_PROTOCOL_CHOICES: &[(u64, &str)] = &[(1, "Off"), (2, "On: FTPS"), (3, "On: SFTP")];
+pub const DIR_HIERARCHY_CHOICES: &[(u64, &str)] = &[(1, "Standard"), (2, "Same as in Camera")];
+pub const OVERWRITE_CHOICES: &[(u64, &str)] = &[(1, "Overwrite"), (2, "Does Not Overwrite")];
+pub const ROOT_CERT_CHOICES: &[(u64, &str)] = &[(1, "Connect"), (2, "Does Not Connect")];
+
+fn default_service_type() -> u8 {
+    1
+}
+
+/// Live FTP server profile fetched/updated via Sony's `CrFTPServerSetting` API.
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct LiveFtpServer {
+    pub server_id: u16,
+    #[serde(default = "default_service_type")]
+    pub service_type: u8,
+    pub display_name: String,
+    pub host_name: String,
+    pub port: u16,
+    pub user_name: String,
+    pub password_exists: bool,
+    #[serde(default)]
+    pub password: String,
+    pub passive_mode: u8,
+    pub destination_dir: String,
+    pub secure_protocol: u8,
+    pub directory_hierarchy: u8,
+    pub overwrite: u8,
+    pub root_cert_error: u8,
+}
+
+impl Drop for LiveFtpServer {
+    fn drop(&mut self) {
+        wipe_string(&mut self.user_name);
+        wipe_string(&mut self.password);
+    }
+}
+
+impl LiveFtpServer {
+    /// Names of fields modified relative to `orig` (passwords are never read back from the camera).
+    pub fn changed_fields(&self, orig: &Self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.display_name != orig.display_name {
+            out.push("display_name");
+        }
+        if self.host_name != orig.host_name {
+            out.push("host_name");
+        }
+        if self.port != orig.port {
+            out.push("port");
+        }
+        if self.destination_dir != orig.destination_dir {
+            out.push("destination_dir");
+        }
+        if self.user_name != orig.user_name {
+            out.push("user_name");
+        }
+        if self.password_exists != orig.password_exists {
+            out.push("password_exists");
+        }
+        if self.password != orig.password {
+            out.push("password");
+        }
+        if self.passive_mode != orig.passive_mode {
+            out.push("passive_mode");
+        }
+        if self.secure_protocol != orig.secure_protocol {
+            out.push("secure_protocol");
+        }
+        if self.directory_hierarchy != orig.directory_hierarchy {
+            out.push("directory_hierarchy");
+        }
+        if self.overwrite != orig.overwrite {
+            out.push("overwrite");
+        }
+        if self.root_cert_error != orig.root_cert_error {
+            out.push("root_cert_error");
+        }
+        out
+    }
+
+    pub fn diff_count(&self, orig: &Self) -> usize {
+        self.changed_fields(orig).len()
+    }
+
+    /// Validate all fields before sending to the camera via `SetFTPServerSetting`.
+    pub fn validate_for_write(&self) -> Result<(), String> {
+        let id = self.server_id;
+        if !(1..=9).contains(&id) {
+            return Err(format!("Server ID {id} must be between 1 and 9."));
+        }
+        for (name, val) in [
+            ("Display Name", &self.display_name),
+            ("Host Name", &self.host_name),
+            ("Destination Directory", &self.destination_dir),
+            ("User Name", &self.user_name),
+            ("Password", &self.password),
+        ] {
+            if val.as_bytes().contains(&0) {
+                return Err(format!("Server {id} {name} cannot contain NUL bytes."));
+            }
+        }
+        if self.display_name.len() > 8 {
+            return Err(format!("Server {id} Display Name exceeds 8 bytes ({} B).", self.display_name.len()));
+        }
+        if self.host_name.is_empty() || self.host_name.len() > 255 {
+            return Err(format!("Server {id} Host Name must be 1 to 255 bytes."));
+        }
+        if self.port == 0 {
+            return Err(format!("Server {id} Port No must be between 1 and 65535."));
+        }
+        if self.user_name.is_empty() || self.user_name.len() > 64 {
+            return Err(format!("Server {id} User Name must be 1 to 64 bytes."));
+        }
+        if self.destination_dir.len() > 128 {
+            return Err(format!("Server {id} Destination Directory exceeds 128 bytes."));
+        }
+        if self.password.len() > 64 {
+            return Err(format!("Server {id} Password exceeds 64 bytes."));
+        }
+        if self.password_exists && self.password.is_empty() {
+            return Err(format!(
+                "Server {id} has Use Password turned on — enter the server password before writing (the camera does not read back existing passwords)."
+            ));
+        }
+        if !(1..=2).contains(&self.passive_mode) {
+            return Err(format!("Server {id} Passive Mode value ({}) is not valid.", self.passive_mode));
+        }
+        if !(1..=3).contains(&self.secure_protocol) {
+            return Err(format!("Server {id} Secure Protocol value ({}) is not valid.", self.secure_protocol));
+        }
+        if !(1..=2).contains(&self.directory_hierarchy) {
+            return Err(format!(
+                "Server {id} Directory Hierarchy value ({}) is not valid.",
+                self.directory_hierarchy
+            ));
+        }
+        if !(1..=2).contains(&self.overwrite) {
+            return Err(format!("Server {id} Same File Name value ({}) is not valid.", self.overwrite));
+        }
+        if !(1..=2).contains(&self.root_cert_error) {
+            return Err(format!(
+                "Server {id} Root Certificate Error value ({}) is not valid.",
+                self.root_cert_error
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -547,13 +698,15 @@ pub struct FtpFieldView {
     pub choices: Vec<(u64, String)>,
 }
 
-/// Decrypted FTP settings container in memory, supporting structural per-server and general editing.
+/// Decrypted FTP settings container in memory, supporting structural per-server, live server, and general editing.
 #[derive(Clone)]
 pub struct FtpDoc {
     pub path: PathBuf,
     pub source: FtpSource,
     pub original: CamSet,
     pub edited: CamSet,
+    pub original_servers: Vec<LiveFtpServer>,
+    pub live_servers: Vec<LiveFtpServer>,
     pub signature: String,
     pub rev: u64,
 }
@@ -621,17 +774,33 @@ impl FtpDoc {
             source,
             original: set.clone(),
             edited: set,
+            original_servers: Vec::new(),
+            live_servers: Vec::new(),
             signature,
             rev: next_ftp_rev(),
         }
+    }
+
+    /// Attach live server profiles fetched via the SDK (clearing any password fields).
+    pub fn with_live_servers(mut self, mut servers: Vec<LiveFtpServer>) -> Self {
+        for s in &mut servers {
+            wipe_string(&mut s.password);
+        }
+        self.original_servers = servers.clone();
+        self.live_servers = servers;
+        self.rev = next_ftp_rev();
+        self
+    }
+
+    pub fn has_live_servers(&self) -> bool {
+        !self.live_servers.is_empty()
     }
 
     pub fn records(&self) -> &[crate::camset::Record] {
         self.edited.sections.first().map_or(&[], |s| s.records.as_slice())
     }
 
-    /// Number of server profile slots found structurally across array records in section 0.
-    pub fn server_count(&self) -> usize {
+    fn structural_server_count(&self) -> usize {
         let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
         for r in self.records() {
             let c = r.count as usize;
@@ -643,6 +812,14 @@ impl FtpDoc {
             .into_iter()
             .max_by_key(|&(c, freq)| (freq, c))
             .map_or(0, |(c, _)| c)
+    }
+
+    /// Number of server profile slots (from live servers if loaded, else structurally across section 0).
+    pub fn server_count(&self) -> usize {
+        if self.has_live_servers() {
+            return self.live_servers.len();
+        }
+        self.structural_server_count()
     }
 
     fn build_field_view(
@@ -664,20 +841,32 @@ impl FtpDoc {
         let id_hex = format!("0x{:04x}", rec.id);
         let def = defs.get(&id_hex);
         let override_kind = def.and_then(|d| d.kind.as_deref());
+        let is_sensitive = def.is_some_and(|d| d.sensitive);
+        let populated = bytes.iter().any(|&b| b != 0);
         let is_auto_text = rec.elem_size >= 8
             && is_nul_clean_for_auto_text(bytes)
             && is_nul_clean_for_auto_text(orig_bytes);
         let kind = match override_kind {
+            Some("text") if !is_nul_clean_for_auto_text(bytes) || !is_nul_clean_for_auto_text(orig_bytes) => {
+                FtpFieldKind::EncryptedBlob {
+                    bytes: rec.elem_size,
+                    populated,
+                }
+            }
             Some("text") => FtpFieldKind::Text {
                 max_bytes: esz.saturating_sub(usize::from(esz > 1)),
-                sensitive: def.is_some_and(|d| d.sensitive),
+                sensitive: is_sensitive,
             },
             Some("uint") if matches!(rec.elem_size, 1 | 2 | 4) => FtpFieldKind::Uint { bytes: rec.elem_size },
             Some("flag") if rec.elem_size == 1 => FtpFieldKind::ByteFlag,
+            Some("bytes") if is_sensitive => FtpFieldKind::EncryptedBlob {
+                bytes: rec.elem_size,
+                populated,
+            },
             Some("bytes") => FtpFieldKind::RawBytes { bytes: rec.elem_size },
             _ if is_auto_text => FtpFieldKind::Text {
                 max_bytes: esz.saturating_sub(usize::from(esz > 1)),
-                sensitive: def.is_some_and(|d| d.sensitive) || (def.is_none() && esz >= 64),
+                sensitive: is_sensitive || (def.is_none() && esz >= 64),
             },
             _ if rec.elem_size == 1 => FtpFieldKind::ByteFlag,
             _ if rec.elem_size == 2 || rec.elem_size == 4 => FtpFieldKind::Uint { bytes: rec.elem_size },
@@ -690,6 +879,7 @@ impl FtpDoc {
                 FtpFieldKind::Uint { bytes } => format!("Integer {id_hex} (u{})", bytes * 8),
                 FtpFieldKind::ByteFlag => format!("Option {id_hex} (1 B)"),
                 FtpFieldKind::RawBytes { bytes } => format!("Data {id_hex} ({bytes} B)"),
+                FtpFieldKind::EncryptedBlob { bytes, .. } => format!("Encrypted field {id_hex} ({bytes} B)"),
             },
         };
         let mut choices: Vec<(u64, String)> = def
@@ -710,6 +900,10 @@ impl FtpDoc {
             FtpFieldKind::Text { .. } => clean_nul_text(orig_bytes).unwrap_or_default(),
             _ => String::new(),
         };
+        let raw_hex = match &kind {
+            FtpFieldKind::EncryptedBlob { .. } => String::new(),
+            _ => format_hex_preview(bytes),
+        };
         let uint = read_uint_le(bytes);
         let original_uint = read_uint_le(orig_bytes);
 
@@ -721,7 +915,7 @@ impl FtpDoc {
             kind,
             text,
             uint,
-            raw_hex: format_hex_preview(bytes),
+            raw_hex,
             original_text,
             original_uint,
             changed: bytes != orig_bytes,
@@ -729,9 +923,9 @@ impl FtpDoc {
         })
     }
 
-    /// Return structured views for all fields of server profile `slot` (`0..self.server_count()`).
+    /// Return structured views for all fields of server profile `slot` (`0..self.structural_server_count()`).
     pub fn server_fields(&self, slot: usize, defs: &BTreeMap<String, FtpRecordDef>) -> Vec<FtpFieldView> {
-        let count = self.server_count();
+        let count = self.structural_server_count();
         if count == 0 || slot >= count {
             return Vec::new();
         }
@@ -744,7 +938,7 @@ impl FtpDoc {
 
     /// Return structured views for general (non-per-server) FTP records in section 0.
     pub fn general_fields(&self, defs: &BTreeMap<String, FtpRecordDef>) -> Vec<FtpFieldView> {
-        let count = self.server_count();
+        let count = self.structural_server_count();
         self.records()
             .iter()
             .filter(|r| r.count == 1 || (count >= 2 && (r.count as usize) != count))
@@ -752,9 +946,23 @@ impl FtpDoc {
             .collect()
     }
 
-    /// Short human-readable summary label for server `slot` from its shortest non-empty printable text slot.
+    /// Short human-readable summary label for server `slot`.
     pub fn server_summary(&self, slot: usize) -> String {
-        let count = self.server_count();
+        if self.has_live_servers() {
+            let Some(s) = self.live_servers.get(slot) else {
+                return String::new();
+            };
+            let name = s.display_name.trim();
+            let host = s.host_name.trim();
+            if !name.is_empty() {
+                return if host.is_empty() { name.to_string() } else { format!("{name} •") };
+            }
+            if !host.is_empty() {
+                return host.chars().take(24).collect();
+            }
+            return "(empty)".to_string();
+        }
+        let count = self.structural_server_count();
         if count == 0 || slot >= count {
             return String::new();
         }
@@ -848,16 +1056,225 @@ impl FtpDoc {
         true
     }
 
-    /// Revert all edits in this FTP document.
+    /// Update a single field of live server `slot`.
+    pub fn set_live_server_field(
+        &mut self,
+        slot: usize,
+        field: &str,
+        text: Option<&str>,
+        uint: Option<u64>,
+        flag: Option<bool>,
+    ) -> Result<(), String> {
+        let srv = self.live_servers.get_mut(slot).ok_or("server slot out of range")?;
+        let check_text = |s: &str, label: &str, max_bytes: usize| -> Result<String, String> {
+            if s.as_bytes().contains(&0) {
+                return Err(format!("{label} cannot contain NUL bytes"));
+            }
+            if s.len() > max_bytes {
+                return Err(format!("{label} is {} bytes; maximum is {max_bytes} bytes", s.len()));
+            }
+            Ok(s.to_string())
+        };
+        match field {
+            "display_name" => srv.display_name = check_text(text.ok_or("missing text")?, "Display Name", 8)?,
+            "host_name" => srv.host_name = check_text(text.ok_or("missing text")?, "Host Name", 255)?,
+            "destination_dir" => {
+                srv.destination_dir = check_text(text.ok_or("missing text")?, "Destination Directory", 128)?;
+            }
+            "user_name" => srv.user_name = check_text(text.ok_or("missing text")?, "User Name", 64)?,
+            "password" => {
+                let next = check_text(text.ok_or("missing text")?, "Password", 64)?;
+                wipe_string(&mut srv.password);
+                srv.password = next;
+            }
+            "password_exists" => {
+                let b = flag
+                    .or_else(|| uint.map(|u| u != 0))
+                    .ok_or("missing boolean value for password_exists")?;
+                srv.password_exists = b;
+            }
+            "port" => {
+                let v = uint.ok_or("missing integer value for port")?;
+                srv.port = u16::try_from(v)
+                    .ok()
+                    .filter(|&p| p >= 1)
+                    .ok_or_else(|| format!("Port No {v} must be between 1 and 65535"))?;
+            }
+            "passive_mode" => {
+                let v = uint.ok_or("missing integer value for passive_mode")?;
+                if !(1..=2).contains(&v) {
+                    return Err(format!("Passive Mode {v} is out of range"));
+                }
+                srv.passive_mode = v as u8;
+            }
+            "secure_protocol" => {
+                let v = uint.ok_or("missing integer value for secure_protocol")?;
+                if !(1..=3).contains(&v) {
+                    return Err(format!("Secure Protocol {v} is out of range"));
+                }
+                srv.secure_protocol = v as u8;
+            }
+            "directory_hierarchy" => {
+                let v = uint.ok_or("missing integer value for directory_hierarchy")?;
+                if !(1..=2).contains(&v) {
+                    return Err(format!("Directory Hierarchy {v} is out of range"));
+                }
+                srv.directory_hierarchy = v as u8;
+            }
+            "overwrite" => {
+                let v = uint.ok_or("missing integer value for overwrite")?;
+                if !(1..=2).contains(&v) {
+                    return Err(format!("Same File Name {v} is out of range"));
+                }
+                srv.overwrite = v as u8;
+            }
+            "root_cert_error" => {
+                let v = uint.ok_or("missing integer value for root_cert_error")?;
+                if !(1..=2).contains(&v) {
+                    return Err(format!("Root Certificate Error {v} is out of range"));
+                }
+                srv.root_cert_error = v as u8;
+            }
+            _ => return Err(format!("unknown FTP server field: {field}")),
+        }
+        self.rev = next_ftp_rev();
+        Ok(())
+    }
+
+    /// Revert one field on live server `slot` back to `self.original_servers`.
+    pub fn revert_live_server_field(&mut self, slot: usize, field: &str) -> bool {
+        let (Some(orig), Some(cur)) = (self.original_servers.get(slot), self.live_servers.get_mut(slot)) else {
+            return false;
+        };
+        let changed = match field {
+            "display_name" if cur.display_name != orig.display_name => {
+                cur.display_name = orig.display_name.clone();
+                true
+            }
+            "host_name" if cur.host_name != orig.host_name => {
+                cur.host_name = orig.host_name.clone();
+                true
+            }
+            "port" if cur.port != orig.port => {
+                cur.port = orig.port;
+                true
+            }
+            "destination_dir" if cur.destination_dir != orig.destination_dir => {
+                cur.destination_dir = orig.destination_dir.clone();
+                true
+            }
+            "user_name" if cur.user_name != orig.user_name => {
+                wipe_string(&mut cur.user_name);
+                cur.user_name = orig.user_name.clone();
+                true
+            }
+            "password_exists" if cur.password_exists != orig.password_exists => {
+                cur.password_exists = orig.password_exists;
+                true
+            }
+            "password" if cur.password != orig.password => {
+                wipe_string(&mut cur.password);
+                cur.password = orig.password.clone();
+                true
+            }
+            "passive_mode" if cur.passive_mode != orig.passive_mode => {
+                cur.passive_mode = orig.passive_mode;
+                true
+            }
+            "secure_protocol" if cur.secure_protocol != orig.secure_protocol => {
+                cur.secure_protocol = orig.secure_protocol;
+                true
+            }
+            "directory_hierarchy" if cur.directory_hierarchy != orig.directory_hierarchy => {
+                cur.directory_hierarchy = orig.directory_hierarchy;
+                true
+            }
+            "overwrite" if cur.overwrite != orig.overwrite => {
+                cur.overwrite = orig.overwrite;
+                true
+            }
+            "root_cert_error" if cur.root_cert_error != orig.root_cert_error => {
+                cur.root_cert_error = orig.root_cert_error;
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            self.rev = next_ftp_rev();
+        }
+        changed
+    }
+
+    /// Revert all fields of live server `slot` back to `self.original_servers`.
+    pub fn revert_live_server(&mut self, slot: usize) -> bool {
+        let (Some(orig), Some(cur)) = (self.original_servers.get(slot), self.live_servers.get_mut(slot)) else {
+            return false;
+        };
+        if cur == orig {
+            return false;
+        }
+        cur.user_name = orig.user_name.clone();
+        wipe_string(&mut cur.password);
+        *cur = orig.clone();
+        self.rev = next_ftp_rev();
+        true
+    }
+
+    /// Return all modified live server profiles.
+    pub fn changed_live_servers(&self) -> Vec<&LiveFtpServer> {
+        self.live_servers
+            .iter()
+            .zip(&self.original_servers)
+            .filter(|(cur, orig)| cur.diff_count(orig) > 0)
+            .map(|(cur, _)| cur)
+            .collect()
+    }
+
+    /// Number of live server slots with pending edits.
+    pub fn changed_live_server_count(&self) -> usize {
+        self.changed_live_servers().len()
+    }
+
+    /// Validate all edited live server profiles before sending to the camera.
+    pub fn validate_changed_servers(&self) -> Result<(), String> {
+        for srv in self.changed_live_servers() {
+            srv.validate_for_write()?;
+        }
+        Ok(())
+    }
+
+    /// Revert all edits in this FTP document (both container records and live servers).
     pub fn revert_all(&mut self) {
+        let mut changed = false;
         if self.edited.to_bytes() != self.original.to_bytes() {
             self.edited = self.original.clone();
+            changed = true;
+        }
+        if self.live_servers != self.original_servers {
+            for s in &mut self.live_servers {
+                wipe_string(&mut s.user_name);
+                wipe_string(&mut s.password);
+            }
+            self.live_servers = self.original_servers.clone();
+            changed = true;
+        }
+        if changed {
             self.rev = next_ftp_rev();
         }
     }
 
-    /// Total number of modified record elements compared to `self.original`.
-    pub fn changed_count(&self) -> usize {
+    /// Mark current edits as committed on the camera and wipe transient server passwords.
+    pub fn commit_written(&mut self) {
+        self.original = self.edited.clone();
+        for s in &mut self.live_servers {
+            wipe_string(&mut s.password);
+        }
+        self.original_servers = self.live_servers.clone();
+        self.rev = next_ftp_rev();
+    }
+
+    /// Number of modified record elements compared to `self.original`.
+    pub fn general_changed_count(&self) -> usize {
         let (Some(orig), Some(edit)) = (self.original.sections.first(), self.edited.sections.first()) else {
             return 0;
         };
@@ -877,9 +1294,27 @@ impl FtpDoc {
         total
     }
 
+    /// Total number of modified record elements plus modified live server fields.
+    pub fn changed_count(&self) -> usize {
+        let live: usize = self
+            .live_servers
+            .iter()
+            .zip(&self.original_servers)
+            .map(|(cur, orig)| cur.diff_count(orig))
+            .sum();
+        self.general_changed_count() + live
+    }
+
     /// Number of modified fields belonging to server `slot`.
     pub fn slot_changed_count(&self, slot: usize) -> usize {
-        let count = self.server_count();
+        if self.has_live_servers() {
+            return self
+                .live_servers
+                .get(slot)
+                .zip(self.original_servers.get(slot))
+                .map_or(0, |(cur, orig)| cur.diff_count(orig));
+        }
+        let count = self.structural_server_count();
         if count == 0 || slot >= count {
             return 0;
         }
@@ -1030,5 +1465,120 @@ mod tests {
         assert_eq!(doc.changed_count(), 1);
         doc.revert_all();
         assert_eq!(doc.changed_count(), 0);
+    }
+
+    #[test]
+    fn encrypted_blob_and_live_server_edits_validate_revert_and_commit() {
+        let format = test_format();
+        let sample = CamSet::parse(include_bytes!("../definitions/ILCE-1M2_fw4.00.DAT"), &format).unwrap();
+        let mut ftp_set = sample.clone();
+        // Simulated camera-encrypted binary blob with non-UTF-8 bytes in slot 0 and zeros in slot 1.
+        let mut host_blob = vec![0u8; 257 * 9];
+        host_blob[0..4].copy_from_slice(&[0xff, 0xfe, 0x00, 0xa5]);
+        let mut user_blob = vec![0u8; 256 * 9];
+        user_blob[0..3].copy_from_slice(b"abc");
+        ftp_set.sections = vec![Section::new(vec![
+            Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_blob },
+            Record { id: 0x0bbc, elem_size: 256, count: 9, value: user_blob },
+            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+        ])];
+
+        let mut defs = BTreeMap::new();
+        defs.insert(
+            "0x0ba1".to_string(),
+            FtpRecordDef {
+                name: "Host Name".into(),
+                kind: Some("text".into()), // defensive fallback even if marked text
+                sensitive: true,
+                values: BTreeMap::new(),
+            },
+        );
+        defs.insert(
+            "0x0bbc".to_string(),
+            FtpRecordDef {
+                name: "User Name".into(),
+                kind: Some("bytes".into()),
+                sensitive: true,
+                values: BTreeMap::new(),
+            },
+        );
+
+        let servers = vec![
+            LiveFtpServer {
+                server_id: 1,
+                service_type: 1,
+                display_name: "FTP1".into(),
+                host_name: "192.0.2.50".into(),
+                port: 21,
+                user_name: "camuser".into(),
+                password_exists: true,
+                password: "must-be-cleared-on-attach".into(),
+                passive_mode: 2,
+                destination_dir: String::new(),
+                secure_protocol: 1,
+                directory_hierarchy: 1,
+                overwrite: 1,
+                root_cert_error: 2,
+            },
+            LiveFtpServer {
+                server_id: 2,
+                service_type: 1,
+                display_name: "FTP2".into(),
+                host_name: String::new(),
+                port: 21,
+                user_name: String::new(),
+                password_exists: false,
+                password: String::new(),
+                passive_mode: 2,
+                destination_dir: String::new(),
+                secure_protocol: 1,
+                directory_hierarchy: 1,
+                overwrite: 1,
+                root_cert_error: 2,
+            },
+        ];
+
+        let mut doc = FtpDoc::from_camset(PathBuf::from("FTPSET.DAT"), FtpSource::Disk, ftp_set)
+            .with_live_servers(servers);
+        assert!(doc.has_live_servers());
+        assert_eq!(doc.server_count(), 2);
+        assert!(doc.live_servers[0].password.is_empty());
+        assert_eq!(doc.server_summary(0), "FTP1 •");
+        assert_eq!(doc.server_summary(1), "FTP2");
+        assert_eq!(doc.changed_count(), 0);
+
+        // EncryptedBlob checks: slot 0 non-UTF-8 triggers fallback on "text"; "bytes"+sensitive always gives EncryptedBlob.
+        let s0 = doc.server_fields(0, &defs);
+        assert_eq!(s0[0].kind, FtpFieldKind::EncryptedBlob { bytes: 257, populated: true });
+        assert_eq!(s0[0].raw_hex, "");
+        assert_eq!(s0[1].kind, FtpFieldKind::EncryptedBlob { bytes: 256, populated: true });
+        assert_eq!(s0[1].raw_hex, "");
+        let s1 = doc.server_fields(1, &defs);
+        assert_eq!(s1[0].kind, FtpFieldKind::Text { max_bytes: 256, sensitive: true });
+        assert_eq!(s1[1].kind, FtpFieldKind::EncryptedBlob { bytes: 256, populated: false });
+
+        // Edit port on server 1 without re-entering password while password_exists=true -> validation error.
+        doc.set_live_server_field(0, "port", None, Some(2121), None).unwrap();
+        assert_eq!(doc.slot_changed_count(0), 1);
+        assert_eq!(doc.changed_live_server_count(), 1);
+        assert!(doc.validate_changed_servers().is_err());
+
+        // Enter password and verify validation passes; check invalid lengths/port=0 fail.
+        doc.set_live_server_field(0, "password", Some("pw123"), None, None).unwrap();
+        assert!(doc.validate_changed_servers().is_ok());
+        assert!(doc.set_live_server_field(0, "display_name", Some("123456789"), None, None).is_err());
+        assert!(doc.set_live_server_field(0, "port", None, Some(0), None).is_err());
+
+        // Empty host/user on server 2 fails validation.
+        doc.set_live_server_field(1, "display_name", Some("SRV2"), None, None).unwrap();
+        assert!(doc.validate_changed_servers().is_err());
+        assert!(doc.revert_live_server(1));
+        assert!(doc.validate_changed_servers().is_ok());
+
+        // Commit clears pending edits and wipes entered password.
+        doc.commit_written();
+        assert_eq!(doc.changed_count(), 0);
+        assert!(doc.live_servers[0].password.is_empty());
+        assert_eq!(doc.live_servers[0].port, 2121);
     }
 }

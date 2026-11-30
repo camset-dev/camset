@@ -286,17 +286,54 @@ impl App {
         g
     }
 
-    pub(super) fn web_entry_groups(&self, target: usize, menu: Option<&str>, tab: &str) -> Value {
+    fn web_tab_groups_vec(&self, target: usize, menu: Option<&str>, tab: &str) -> Vec<Value> {
         let camera = self.camera_layout();
-        let groups: Vec<Value> = self.tab_groups_in(target, menu, tab, "", false).into_iter().map(|(name, family, rows)| {
-            if family {
-                let pp: Vec<Setting> = rows.into_iter().flatten().collect();
-                return self.web_family(target, menu, &name, &pp);
-            }
-            let tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_default();
-            self.web_normal_group(target, menu, &name, rows, &tab, camera, true)
-        }).collect();
+        self.tab_groups_in(target, menu, tab, "", false)
+            .into_iter()
+            .map(|(name, family, rows)| {
+                let mut g = if family {
+                    let pp: Vec<Setting> = rows.into_iter().flatten().collect();
+                    self.web_family(target, menu, &name, &pp)
+                } else {
+                    let grp_tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_default();
+                    self.web_normal_group(target, menu, &name, rows, &grp_tab, camera, true)
+                };
+                g["menu_tab"] = json!(tab);
+                g["tab_color"] = json!(css_color(tab_color(&self.schema.camera, tab)));
+                g
+            })
+            .collect()
+    }
+
+    pub(super) fn web_entry_groups(&self, target: usize, menu: Option<&str>, tab: &str) -> Value {
+        let groups = self.web_tab_groups_vec(target, menu, tab);
         // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
+        json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
+    }
+
+    /// All groups across every Menu tab in order, matching `web_state`'s listed tabs for `target` and `menu`.
+    pub(super) fn web_all_settings(&self, target: usize, menu: Option<&str>) -> Value {
+        let tabs: Vec<String> = match menu.filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => self
+                .edit_entries(target, Some(m), "", false)
+                .into_iter()
+                .filter_map(|e| match e.key {
+                    BarKey::Tab(t) => Some(t),
+                    _ => None,
+                })
+                .collect(),
+            None => {
+                let sections = self.shown_sections();
+                self.menu_tabs()
+                    .into_iter()
+                    .filter(|t| sections.iter().any(|&si| self.settings_in(si, Some(t.as_str())).next().is_some()))
+                    .collect()
+            }
+        };
+        let groups: Vec<Value> = tabs
+            .into_iter()
+            .flat_map(|t| self.web_tab_groups_vec(target, menu, &t))
+            .collect();
         json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
     }
 
@@ -1183,79 +1220,6 @@ impl App {
             }
         };
         made.map_or(Ok(()), |why| Err(Err(why)))
-    }
-
-    /// The Exposure page as the window's (`exposure_view`, from the same helpers): per column (the
-    /// live settings and each dial memory) the exposure mode and who sets what, the three sides with
-    /// what the page draws their stop scales from, compensation and the EV they expose for; then the
-    /// "What decides …" lists. Whether each of those settings was proved comes only while the
-    /// proof lines are on (Settings), as in the window. A setting's link lands where Edit shows it in the page's camera
-    /// menu `menu` (`web_place`).
-    pub(super) fn web_exposure(&self, menu: Option<&str>) -> Value {
-        use super::exposure::{proved_words, EFFECTS, EV_HOVER, INTRO, SIDES};
-        use camset_editor::stops::Side;
-        let Some(ex) = self.schema.camera.exposure.clone() else { return Value::Null };
-        let word = |side: Side| match side { Side::Aperture => "aperture", Side::Shutter => "shutter", Side::Iso => "iso" };
-        let sections = self.ex_sections();
-        let modes: Vec<Option<String>> = sections.iter().map(|&s| self.ex_mode(&ex, s)).collect();
-        let cells = self.ex_cells(&ex, &sections, &modes);
-        let columns: Vec<Value> = sections.iter().zip(&modes).zip(&cells).map(|((&sec, mode), row)| {
-            let mut sides = serde_json::Map::new();
-            for (k, (side, name)) in SIDES.iter().enumerate() {
-                sides.insert(word(*side).into(), Self::web_cell(&row[k], name));
-            }
-            json!({
-                "section": sec, "name": self.schema.camera.target_name(sec),
-                "mode": mode,
-                "control": mode.as_ref().and_then(|m| ex.control.get(m)).map(Self::ex_control),
-                "mode_note": Some(&ex.mode_note).filter(|n| sec == 0 && !n.is_empty()),
-                "cells": sides,
-                "comp": { "text": self.ex_comp(&ex, sec), "note": Self::ex_comp_note(row) },
-                "exposes": Self::ex_exposes(row).map(|ev| format!("EV {ev:.1} at ISO 100")),
-                "exposes_hover": EV_HOVER,
-            })
-        }).collect();
-        let mut scales = serde_json::Map::new();
-        for (side, _) in SIDES {
-            let scale = self.ex_scale(side, &Self::ex_side(&ex, side).scale_key).map(|((lo, lo_label), (hi, hi_label))| json!({
-                "lo": lo, "hi": hi, "lo_label": lo_label, "hi_label": hi_label,
-                // one tick per whole stop, as the window draws them
-                "ticks": ((lo.ceil() as i64)..=(hi.floor() as i64)).collect::<Vec<_>>(),
-            }));
-            scales.insert(word(side).into(), scale.unwrap_or(Value::Null));
-        }
-        let decides: Vec<Value> = EFFECTS.iter().map(|(side, name, effect)| json!({
-            "side": word(*side), "name": name, "effect": effect,
-            "settings": self.ex_decides(&ex, *side).iter().map(|s| self.with_place(json!({
-                "key": s.key, "name": s.name, "tab": s.tab, "group": s.group,
-                // a setting the memory sets only keep shows in the menu while a memory is edited
-                "live": s.area == "global",
-                "proved": self.shows_proof().then_some(s.proved.is_some()),
-                // its proof in the window's words (`proved_words`: a list proved partly on another setting says so)
-                "proved_words": self.shows_proof().then(|| proved_words(s)),
-            }), s, 0, menu)).collect::<Vec<_>>(),
-        })).collect();
-        json!({
-            "title": Self::ex_title(&ex), "intro": INTRO,
-            "columns": columns,
-            "scales": scales,
-            "sides": SIDES.iter().map(|(side, name)| json!([word(*side), name])).collect::<Vec<_>>(),
-            "decides": decides,
-            "show_proof": self.shows_proof(),
-        })
-    }
-
-    /// One side of one column on the Exposure page: who sets it, its value (in stops too), the band
-    /// and bound the limits leave the camera, the limits in words, and the scale's hover text.
-    pub(super) fn web_cell(c: &super::exposure::Cell, name: &str) -> Value {
-        json!({
-            "who": c.who.word(), "text": c.text, "at": c.at,
-            "band": c.band.map(|(a, b)| json!([a, b])),
-            "bound": c.bound.as_ref().map(|(x, how)| json!([x, how])),
-            "notes": c.notes,
-            "odd": c.odd,
-            "hover": Self::ex_hover(name, c),
-        })
     }
 
     /// The hover texts of a row's detail lines, the same for every row, so they are sent once.

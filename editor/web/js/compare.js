@@ -620,65 +620,6 @@ function wireCmpOverflowPop(table) {
   });
 }
 
-function cmpDetailNode(j) {
-  const rows = (j && j.rows) || [];
-  if (!rows.length) return null;
-  const i = (cmp.cursor !== null && cmp.cursor >= 0 && cmp.cursor < rows.length) ? cmp.cursor : 0;
-  const r = rows[i];
-  const cols = j.cols || [];
-  if (typeof cmp.detailOpen !== "boolean") cmp.detailOpen = true;
-  const open = cmp.detailOpen;
-  const txtOf = (c) => (c.text_full || c.text || "");
-  const toggleBtn = el("button", {
-    class: "small",
-    type: "button",
-    "aria-expanded": String(open),
-    title: "Click to collapse or expand the selected row's full values",
-    onclick: () => { cmp.detailOpen = !cmp.detailOpen; refreshCmpDetail(); },
-  }, `${open ? "⏷" : "⏵"} Selected row:`);
-  const copyRowBtn = el("button", {
-    class: "small",
-    type: "button",
-    title: "Copy this row's values across all columns to the clipboard",
-    onclick: async () => {
-      const summary = `${r.name}\n` + cols.map((c, ci) => `${c.name}: ${txtOf(r.cells[ci] || {})}`).join("\n");
-      try { await navigator.clipboard.writeText(summary); copyRowBtn.textContent = "Copied all"; } catch {}
-    },
-  }, "Copy all text");
-  const grid = open ? el("div", { class: "cmp-detail-body" }, el("table", { class: "cmp-detail-grid" }, ...cols.map((c, ci) => {
-    const cell = r.cells[ci] || {};
-    const valText = txtOf(cell);
-    const hasVal = cell.stored !== false && cell.present !== false;
-    const cls = "cmp-detail-val" + (cell.edited ? " edited" : cell.differs ? " diff" : "") + (hasVal ? "" : " weak");
-    const cBtn = hasVal ? el("button", {
-      class: "small",
-      type: "button",
-      title: "Copy this value to the clipboard",
-      onclick: async () => {
-        try { await navigator.clipboard.writeText(valText); cBtn.textContent = "Copied"; } catch {}
-      },
-    }, "Copy text") : null;
-    return el("tr", {},
-      el("td", { class: "cmp-detail-col " + (c.src ? "cmp-src-" + c.src : (j.src ? "cmp-src-" + j.src : "")) }, c.name),
-      el("td", {}, el("div", { class: cls }, valText)),
-      el("td", { style: { width: "1%" } }, cBtn));
-  }))) : null;
-  return el("section", { id: "cmp-detail", class: "cmp-detail", "aria-label": "Selected row details" },
-    el("div", { class: "cmp-detail-head" },
-      toggleBtn,
-      el("strong", {}, r.name),
-      r.mode ? el("span", { class: "cmp-mode-chip" }, r.mode) : null,
-      el("span", { class: "small weak" }, `${r.tab} › ${r.group}`),
-      r.record ? el("span", { class: "small weak cmp-mono" }, r.record) : null,
-      copyRowBtn),
-    grid);
-}
-function refreshCmpDetail() {
-  const cur = $("cmp-detail");
-  if (!cur || !cmp.last) return;
-  const fresh = cmpDetailNode(cmp.last);
-  if (fresh) cur.replaceWith(fresh);
-}
 function cmpSelectCursor(j, i) {
   cmp.cursor = i;
   for (const x of document.querySelectorAll("#content tr.cmp-cursor")) x.classList.remove("cmp-cursor");
@@ -688,7 +629,6 @@ function cmpSelectCursor(j, i) {
   if (at) setText(at, cmpAtText());
   cmpMapCursor();
   cmpUpdateCopyButtons(j);
-  refreshCmpDetail();
 }
 
 /** The compare page (the window's `matrix_view`). */
@@ -741,8 +681,6 @@ function drawCompare() {
     el("span", { id: "cmp-at" }, cmpAtText())));
   const { table, marks } = cmpTable(j);
   out.push(el("div", { class: "cmp-scroll" }, table));
-  const detailNode = cmpDetailNode(j);
-  if (detailNode) out.push(detailNode);
   wireCmpOverflowPop(table);
   cmpMap(marks);
   cmpWatch(table);
@@ -944,7 +882,8 @@ function cmpRow(j, r, i) {
   const openMode = into && into.mode ? into.mode : null;
   // where it is kept, in the editor's words (the record in Expert mode only)
   const canOpenEdit = !!((j.files && j.files.a) || (state && state.file));
-  const link = el("span", { class: canOpenEdit ? "cmp-link" : null, title: canOpenEdit ? `${r.where}\nClick to open it in Edit` : r.where }, r.name);
+  const linkTitle = [r.help, r.where, canOpenEdit ? "Click to open it in Edit" : null].filter(Boolean).join("\n\n");
+  const link = el("span", { class: canOpenEdit ? "cmp-link" : null, title: linkTitle }, r.name);
   // the setting's key and each cell's column (`data-ctl`) let the keyboard's place be found again once the compare is
   // drawn anew with the cell's new value (its words, which name the value, change)
   const tr = el("tr", { "data-i": String(i), "data-key": r.key, class: cmp.cursor === i ? "cmp-cursor" : null },
@@ -1356,7 +1295,6 @@ function cmpJump(i) {
     if (at) setText(at, cmpAtText());
     cmpMapCursor();
     cmpUpdateCopyButtons(cmp.last);
-    refreshCmpDetail();
   }
   const tr = document.querySelector(`#content tr[data-i="${i}"]`);
   if (tr) tr.scrollIntoView({ block: "center", inline: "nearest" });

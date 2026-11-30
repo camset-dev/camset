@@ -278,6 +278,13 @@ impl SettingsTab {
     }
 }
 
+/// Pending confirmation inside Settings > Appearance > Reset to defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResetAsk {
+    DisplayLayout,
+    AllPrefs,
+}
+
 impl App {
     /// The proof line and badges are drawn only in Expert mode, with Settings' switch on (the window's and the page's rule).
     pub(crate) fn shows_proof(&self) -> bool { self.prefs.expert && self.prefs.show_proof }
@@ -347,6 +354,56 @@ impl App {
         self.allow_raw_edits = false;
     }
 
+    /// Apply display & layout defaults while keeping open/recent files, saved cameras, backups, and web server settings.
+    pub(crate) fn apply_reset_display_and_layout(&mut self, ctx: &egui::Context) {
+        self.prefs.reset_display_and_layout();
+        self.apply_post_reset_runtime(ctx);
+        self.status = "Display and layout settings reset to defaults.".into();
+        self.toast = Some((self.status.clone(), std::time::Instant::now()));
+    }
+
+    /// Reset all preferences (`Prefs::default()`) and live layout while keeping open/saved files, backups, and camera login.
+    pub(crate) fn apply_reset_all_prefs(&mut self, ctx: &egui::Context) {
+        self.prefs.reset_all();
+        self.session_reset_at = Some((self.mode == Mode::Compare, self.target, self.view.key().to_string()));
+        self.follow_steps_rule();
+        self.apply_post_reset_runtime(ctx);
+        self.status = "All preferences reset to defaults (open files, backups, and camera login kept).".into();
+        self.toast = Some((self.status.clone(), std::time::Instant::now()));
+    }
+
+    fn apply_post_reset_runtime(&mut self, ctx: &egui::Context) {
+        self.show_raw = self.prefs.show_raw;
+        self.matrix_only_diff = self.prefs.matrix_only_diff;
+        self.matrix_only_same = false;
+        self.sync_expert_state();
+        self.folded = self.all_fold_keys();
+        self.matrix_closed.clear();
+        self.all_closed.clear();
+        self.all_head = None;
+        self.mem_closed.clear();
+        self.inspect_opt.borrow_mut().clear();
+        self.item_strip = None;
+        self.detail_pane_sub.set(false);
+        self.sub_view = None;
+        self.rows_cache.borrow_mut().clear();
+        *self.open_page.borrow_mut() = None;
+        *self.open_drill.borrow_mut() = None;
+        *self.open_table.borrow_mut() = None;
+        if self.doc.is_some() && self.cols.iter().all(|c| c.src == Src::A) {
+            self.cols = self.start_cols();
+        }
+        self.window_changed = None;
+        self.place_to_restore = None;
+        self.window_save = WindowSave::PendingReset;
+        ctx.set_zoom_factor(self.prefs.clean_zoom());
+        ctx.data_mut(|d| d.clear());
+        ctx.memory_mut(|m| m.reset_areas());
+        self.settings_reset_ask = None;
+        self.prefs.save();
+        ctx.request_repaint();
+    }
+
     pub(crate) fn settings_card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
         let ret = egui::Frame::group(ui.style())
             .inner_margin(egui::Margin::same(12))
@@ -389,6 +446,8 @@ impl App {
         let mut reload = false;
         let mut open_file: Option<PathBuf> = None;
         let mut cards = CameraCardsOutcome::default();
+        let mut pending_reset: Option<ResetAsk> = None;
+        let prev_tab = self.settings_tab;
         let id = settings_window_id();
         if std::mem::take(&mut self.raise_settings) && open {
             // opened from the status bar's version: over the other windows, and unfolded if its title bar folded it
@@ -484,8 +543,8 @@ impl App {
                                         (f(&KEY_SETTINGS), "Settings"),
                                         (format!("{} / {}", f(&undo), f(&redo)), "Undo / Redo"),
                                         ("F3 / Shift+F3".into(), "Edit: the next / previous edit. Compare: the next / previous difference (also Alt+Down / Alt+Up)"),
-                                        ("← → ↑ ↓".into(), "Edit: move through the menu's columns, as on the camera, wherever the focus is but in a text field"),
-                                        ("Tab / Shift+Tab".into(), "The next / previous control; Enter or Space press it, and the arrows go on moving the menu's choice"),
+                                        ("← → ↑ ↓".into(), "Edit: move through menu panes, horizontal option/filter strips, option boxes and Detail split panes"),
+                                        ("Tab / Shift+Tab".into(), "Edit: cycle forward / backward through panes and Detail sub-panes (or move through focused toolbar controls)"),
                                         (format!("{} / {}", f(&KEY_COLLAPSE_ALL), f(&KEY_EXPAND_ALL)), "Collapse all / expand all, where the view in front has groups that fold (elsewhere they do nothing)"),
                                         ("Esc".into(), "Close the window on top, step back from a drilled-in menu page, or clear the search"),
                                         ("Cmd/Ctrl + / − / 0".into(), "Larger / smaller text / 100%"),
@@ -527,6 +586,77 @@ impl App {
                                                 self.set_flat_list(true);
                                             }
                                         });
+                                    }
+                                });
+
+                                Self::settings_card(ui, "Reset to defaults", |ui| {
+                                    ui.add(egui::Label::new(
+                                        RichText::new("Open files, unsaved edits, saved files, backups on disk, custom definitions, and camera login credentials are never removed.")
+                                            .small()
+                                            .color(tone::weak(ui.visuals())),
+                                    ).wrap());
+                                    ui.add_space(6.0);
+                                    match self.settings_reset_ask {
+                                        None => {
+                                            ui.horizontal_wrapped(|ui| {
+                                                if ui.button("Reset display & layout defaults…")
+                                                    .on_hover_text("Reset theme, text size, row spacing, menu/compare/Expert display options, folded sections, window size and position, and pane/column widths. Keeps open and recent files, backups, saved cameras, and web page settings.")
+                                                    .clicked()
+                                                {
+                                                    self.settings_reset_ask = Some(ResetAsk::DisplayLayout);
+                                                }
+                                                if ui.button("Reset all preferences…")
+                                                    .on_hover_text("Reset every stored preference (display, layout, recent files, start-up restore, saved cameras, and web page settings) to defaults. Keeps open files, backups, and camera login credentials.")
+                                                    .clicked()
+                                                {
+                                                    self.settings_reset_ask = Some(ResetAsk::AllPrefs);
+                                                }
+                                            });
+                                        }
+                                        Some(ResetAsk::DisplayLayout) => {
+                                            egui::Frame::group(ui.style())
+                                                .fill(tone::boxed(ui.visuals()))
+                                                .inner_margin(egui::Margin::same(10))
+                                                .corner_radius(4.0)
+                                                .show(ui, |ui| {
+                                                    ui.label(RichText::new("Reset display & layout defaults?").strong());
+                                                    ui.add(egui::Label::new(
+                                                        RichText::new("Resets theme, text size, row spacing, menu/compare/Expert display switches, folded headings, window size and position, and pane/table column widths. Keeps open and recent files, saved cameras, backup/start-up, and web page settings.")
+                                                            .small(),
+                                                    ).wrap());
+                                                    ui.add_space(6.0);
+                                                    ui.horizontal(|ui| {
+                                                        if ui.button("Confirm reset").clicked() {
+                                                            pending_reset = Some(ResetAsk::DisplayLayout);
+                                                        }
+                                                        if ui.button("Cancel").clicked() {
+                                                            self.settings_reset_ask = None;
+                                                        }
+                                                    });
+                                                });
+                                        }
+                                        Some(ResetAsk::AllPrefs) => {
+                                            egui::Frame::group(ui.style())
+                                                .fill(tone::boxed(ui.visuals()))
+                                                .inner_margin(egui::Margin::same(10))
+                                                .corner_radius(4.0)
+                                                .show(ui, |ui| {
+                                                    ui.label(RichText::new("Reset all preferences?").strong().color(tone::bad(ui.visuals())));
+                                                    ui.add(egui::Label::new(
+                                                        RichText::new("Resets all display and layout settings, plus recent files, start-up session restore, saved cameras/link settings, and web page settings. Open files, unsaved edits, backups, custom definitions, and camera login credentials are kept.")
+                                                            .small(),
+                                                    ).wrap());
+                                                    ui.add_space(6.0);
+                                                    ui.horizontal(|ui| {
+                                                        if ui.button("Reset all preferences").clicked() {
+                                                            pending_reset = Some(ResetAsk::AllPrefs);
+                                                        }
+                                                        if ui.button("Cancel").clicked() {
+                                                            self.settings_reset_ask = None;
+                                                        }
+                                                    });
+                                                });
+                                        }
                                     }
                                 });
 
@@ -850,6 +980,16 @@ impl App {
                     .on_hover_text(format!("Preferences file: {}", shown_path(&Prefs::path())));
             });
         self.show_settings = open;
+        if !open || self.settings_tab != prev_tab {
+            self.settings_reset_ask = None;
+        }
+        if let Some(ask) = pending_reset {
+            match ask {
+                ResetAsk::DisplayLayout => self.apply_reset_display_and_layout(ctx),
+                ResetAsk::AllPrefs => self.apply_reset_all_prefs(ctx),
+            }
+            changed = false;
+        }
         if reload {
             self.reload_definitions();
             self.status = self.definitions_loaded();

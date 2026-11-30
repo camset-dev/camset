@@ -153,6 +153,7 @@ impl Doc {
 
 impl App {
     pub(crate) fn remember_session(&mut self) {
+        self.session_reset_at = None;
         self.prefs.last_a = self.doc.as_ref().filter(|d| d.source != Source::Sample).map(|d| d.path.display().to_string());
         self.prefs.last_b = self.compare.as_ref().filter(|d| d.source != Source::Sample).map(|d| d.path.display().to_string());
         self.prefs.last_base = self.base.as_ref().map(|(p, _)| p.display().to_string());

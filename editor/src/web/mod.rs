@@ -496,6 +496,8 @@ impl App {
                 }).unzip()
             }
         };
+        let all_count: usize = tab_info.iter().filter_map(|t| t["count"].as_u64()).sum::<u64>() as usize;
+        let all_edited: usize = tab_info.iter().filter_map(|t| t["edited"].as_u64()).sum::<u64>() as usize;
         let main_sets: Vec<&str> = self.schema.camera.main_tiles.as_ref().map(|m| m.0.iter().map(|s| s.name.as_str()).collect()).unwrap_or_default();
         let job = self.camera_job.as_ref().map(|j| {
             let (title, line, progress) = j.progress();
@@ -590,7 +592,6 @@ impl App {
             "main_sets": main_sets,
             // the window's pages the page does not have, named as its menu names them
             "memories": (!self.dial_sets().is_empty()).then(|| self.memories_title()),
-            "exposure": self.schema.camera.exposure.as_ref().map(|e| if e.title.is_empty() { "Exposure".to_string() } else { e.title.clone() }),
             "known": self.schema.settings.len(),
             "definition": self.schema.origin.path().map(|p| file_name_of(&p.to_string_lossy())).unwrap_or_default(),
             // the help file by its name alone: `help_src` is "path (the file's own source line)", and that line can hold a path too
@@ -607,6 +608,7 @@ impl App {
         out["has_last_report"] = json!(self.last_camera_report.is_some());
         out["ftp"] = self.web_ftp_summary();
         out["places"] = json!(self.places());
+        out["all_settings"] = json!({ "count": all_count, "edited": all_edited });
         out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| json!([m, secs])).collect::<Vec<_>>());
         // the lines All edits lists (`edit_lines`), which its entry counts, as the window's
         out["edits_b"] = json!(self.unsaved_for(Src::B));

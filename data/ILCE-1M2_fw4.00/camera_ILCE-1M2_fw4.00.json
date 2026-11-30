@@ -1058,8 +1058,8 @@
     },
     "0x0ba1": {
       "name": "Host Name",
-      "kind": "text",
-      "sensitive": false,
+      "kind": "bytes",
+      "sensitive": true,
       "values": {}
     },
     "0x0baa": {
@@ -1076,13 +1076,13 @@
     },
     "0x0bbc": {
       "name": "User Name",
-      "kind": "text",
+      "kind": "bytes",
       "sensitive": true,
       "values": {}
     },
     "0x0bc5": {
       "name": "Password",
-      "kind": "text",
+      "kind": "bytes",
       "sensitive": true,
       "values": {}
     },
@@ -1252,8 +1252,8 @@
     },
     "0x16f9": {
       "name": "Fingerprint",
-      "kind": "text",
-      "sensitive": false,
+      "kind": "bytes",
+      "sensitive": true,
       "values": {}
     },
     "0x1706": {

@@ -3,6 +3,8 @@
 use crate::*;
 use camset_editor::ftpset::{
     decrypt_case, ephemeral_password, is_case_file, wipe_string, FtpDoc, FtpFieldKind, FtpFieldView, FtpSource,
+    LiveFtpServer, DIR_HIERARCHY_CHOICES, OVERWRITE_CHOICES, PASSIVE_CHOICES, ROOT_CERT_CHOICES,
+    SECURE_PROTOCOL_CHOICES,
 };
 use camset_editor::schema::FtpRecordDef;
 use std::collections::BTreeMap;
@@ -92,6 +94,17 @@ impl App {
         plain: &[u8],
         source: FtpSource,
     ) -> Result<(), String> {
+        self.open_ftp_plain_bytes_with_servers(path, plain, source, Vec::new())
+    }
+
+    /// Open already-decrypted inner `SONY1` payload bytes alongside optional live camera server profiles.
+    pub(crate) fn open_ftp_plain_bytes_with_servers(
+        &mut self,
+        path: PathBuf,
+        plain: &[u8],
+        source: FtpSource,
+        servers: Vec<LiveFtpServer>,
+    ) -> Result<(), String> {
         let opened = self.defs.open(plain, false).map_err(|e| {
             format!(
                 "Decrypted file did not match a known camera container: {}",
@@ -102,10 +115,15 @@ impl App {
         if self.doc.is_none() {
             self.adopt(opened.def);
         }
-        let doc = FtpDoc::from_camset(path.clone(), source, opened.set);
+        let mut doc = FtpDoc::from_camset(path.clone(), source, opened.set);
+        if !servers.is_empty() {
+            doc = doc.with_live_servers(servers);
+        }
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
         let count = doc.server_count();
-        self.status = if count > 0 {
+        self.status = if doc.has_live_servers() {
+            format!("Opened encrypted FTP settings ({name}, {count} live server profiles)")
+        } else if count > 0 {
             format!("Opened encrypted FTP settings ({name}, {count} server slots)")
         } else {
             format!("Opened encrypted FTP settings ({name})")
@@ -114,6 +132,8 @@ impl App {
         self.ftp_server = 0;
         self.ftp_reveal_all = false;
         self.ftp_revealed.clear();
+        self.ftp_live_revealed.clear();
+        self.ftp_job_servers.clear();
         self.ftp_write_confirm = false;
         self.mode = Mode::Edit;
         self.view = View::Ftp;
@@ -126,6 +146,8 @@ impl App {
         self.ftp_server = 0;
         self.ftp_reveal_all = false;
         self.ftp_revealed.clear();
+        self.ftp_live_revealed.clear();
+        self.ftp_job_servers.clear();
         self.ftp_write_confirm = false;
         self.ftp_unlock = None;
         self.ftp_save_prompt = None;
@@ -158,7 +180,7 @@ impl App {
         self.run_job(JobKind::ReadFtp, None, None, None);
     }
 
-    /// Encrypt the current `FtpDoc` with a transient password and upload it to the camera via `camset_probe`.
+    /// Encrypt changed general FTP settings and/or stage edited live FTP server profiles for upload to the camera.
     pub(crate) fn start_write_ftp(&mut self) {
         if self.camera_job.is_some() {
             self.status = "The camera link is busy: wait for the current camera action to finish, then try again.".into();
@@ -167,6 +189,26 @@ impl App {
         let Some(ftp) = &self.ftp_doc else {
             self.status = "No FTP settings file is open.".into();
             return;
+        };
+        let staged_servers = if ftp.has_live_servers() {
+            if let Err(why) = ftp.validate_changed_servers() {
+                self.status = why;
+                return;
+            }
+            let general_changed = ftp.general_changed_count() > 0;
+            let changed_servers: Vec<LiveFtpServer> = ftp.changed_live_servers().into_iter().cloned().collect();
+            if !general_changed && changed_servers.is_empty() {
+                self.status = "No FTP edits to write to the camera.".into();
+                return;
+            }
+            if !general_changed {
+                self.ftp_job_servers = changed_servers;
+                self.run_job(JobKind::WriteFtp, None, None, None);
+                return;
+            }
+            changed_servers
+        } else {
+            Vec::new()
         };
         let mut pw = ephemeral_password();
         let encrypted = match ftp.encrypt_to_bytes(&pw) {
@@ -186,6 +228,7 @@ impl App {
             return;
         }
         self.ftp_job_pw = Some(pw);
+        self.ftp_job_servers = staged_servers;
         self.run_job(JobKind::WriteFtp, Some(tmp_path), None, None);
     }
 
@@ -206,7 +249,7 @@ impl App {
                 ui.add_space(36.0);
                 ui.heading("FTP Transfer Settings");
                 ui.add_space(8.0);
-                ui.label("Open an encrypted FTPSET.DAT file or read FTP settings directly from the camera.");
+                ui.label("Open an encrypted FTPSET.DAT file or read the camera's live internal FTP settings directly from camera memory (no file on the memory card needed).");
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui.button("Open FTPSET.DAT…").clicked() {
@@ -257,16 +300,11 @@ impl App {
                 .on_hover_text("Choose an encryption password and save as a Sony CASE FTPSET.DAT file")
                 .clicked()
             {
-                self.ftp_save_prompt = Some(FtpSaveModal {
-                    password: String::new(),
-                    confirm: String::new(),
-                    error: String::new(),
-                    focused: false,
-                });
+                self.open_ftp_save_prompt();
             }
             if helper {
                 if ui.add_enabled(!busy, egui::Button::new("⬇ Read FTP from camera"))
-                    .on_hover_text("Download current FTP transfer settings from the connected camera")
+                    .on_hover_text("Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)")
                     .clicked()
                 {
                     self.start_read_ftp();
@@ -327,8 +365,18 @@ impl App {
                 }
             });
             ui.add_space(8.0);
-            let fields = ftp.server_fields(self.ftp_server, &defs);
-            self.ftp_fields_grid(ui, "ftp_server_grid", &fields);
+            if ftp.has_live_servers() {
+                self.ftp_live_server_grid(ui, self.ftp_server);
+            } else {
+                ui.label(
+                    RichText::new("Encrypted server credentials in an FTPSET.DAT backup file cannot be viewed or edited directly. Use Read FTP from camera to view and edit live server profiles.")
+                        .small()
+                        .color(tone::weak(ui.visuals())),
+                );
+                ui.add_space(4.0);
+                let fields = ftp.server_fields(self.ftp_server, &defs);
+                self.ftp_fields_grid(ui, "ftp_server_grid", &fields);
+            }
             ui.add_space(10.0);
         }
 
@@ -339,6 +387,218 @@ impl App {
                 .show(ui, |ui| {
                     self.ftp_fields_grid(ui, "ftp_general_grid", &general);
                 });
+        }
+    }
+
+    /// Render the editable 12-field live FTP server form for server slot `slot`.
+    fn ftp_live_server_grid(&mut self, ui: &mut egui::Ui, slot: usize) {
+        enum LiveRow<'a> {
+            Text {
+                key: &'static str,
+                label: &'a str,
+                val: &'a str,
+                max_bytes: usize,
+                sensitive: bool,
+                enabled: bool,
+                note: Option<(&'a str, bool)>,
+            },
+            Port {
+                key: &'static str,
+                label: &'a str,
+                val: u16,
+            },
+            Bool {
+                key: &'static str,
+                label: &'a str,
+                val: bool,
+            },
+            Choice {
+                key: &'static str,
+                label: &'a str,
+                val: u8,
+                choices: &'static [(u64, &'static str)],
+            },
+        }
+
+        let Some((cur, orig)) = self.ftp_doc.as_ref().and_then(|d| {
+            Some((d.live_servers.get(slot)?.clone(), d.original_servers.get(slot)?.clone()))
+        }) else {
+            return;
+        };
+        let reveal_all = self.ftp_reveal_all;
+        let changed = cur.changed_fields(&orig);
+        let has_edits = !changed.is_empty();
+        let is_changed = |k: &str| changed.contains(&k);
+
+        let mut revert_server_cmd = false;
+        let mut set_text_cmd: Option<(&'static str, String)> = None;
+        let mut set_uint_cmd: Option<(&'static str, u64)> = None;
+        let mut set_flag_cmd: Option<(&'static str, bool)> = None;
+        let mut revert_field_cmd: Option<&'static str> = None;
+
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("Server {} (ID {})", slot + 1, cur.server_id))
+                    .small()
+                    .color(tone::weak(ui.visuals())),
+            );
+            if has_edits && ui.small_button(format!("↩ Revert server {}", slot + 1)).clicked() {
+                revert_server_cmd = true;
+            }
+        });
+        ui.add_space(4.0);
+
+        let pw_note = if cur.password_exists && cur.password.is_empty() {
+            Some(if has_edits {
+                ("Required before writing edits (camera omits saved passwords)", true)
+            } else {
+                ("Not read from camera — enter if changing this server", false)
+            })
+        } else {
+            None
+        };
+        let rows = [
+            LiveRow::Text { key: "display_name", label: "Display Name", val: &cur.display_name, max_bytes: 8, sensitive: false, enabled: true, note: None },
+            LiveRow::Text { key: "host_name", label: "Host Name", val: &cur.host_name, max_bytes: 255, sensitive: false, enabled: true, note: None },
+            LiveRow::Port { key: "port", label: "Port No", val: cur.port },
+            LiveRow::Text { key: "user_name", label: "User Name", val: &cur.user_name, max_bytes: 64, sensitive: true, enabled: true, note: None },
+            LiveRow::Bool { key: "password_exists", label: "Use Password", val: cur.password_exists },
+            LiveRow::Text { key: "password", label: "Password", val: &cur.password, max_bytes: 64, sensitive: true, enabled: cur.password_exists, note: pw_note },
+            LiveRow::Choice { key: "passive_mode", label: "Passive Mode", val: cur.passive_mode, choices: PASSIVE_CHOICES },
+            LiveRow::Text { key: "destination_dir", label: "Destination Directory", val: &cur.destination_dir, max_bytes: 128, sensitive: false, enabled: true, note: None },
+            LiveRow::Choice { key: "secure_protocol", label: "Secure Protocol", val: cur.secure_protocol, choices: SECURE_PROTOCOL_CHOICES },
+            LiveRow::Choice { key: "directory_hierarchy", label: "Directory Hierarchy", val: cur.directory_hierarchy, choices: DIR_HIERARCHY_CHOICES },
+            LiveRow::Choice { key: "overwrite", label: "Same File Name", val: cur.overwrite, choices: OVERWRITE_CHOICES },
+            LiveRow::Choice { key: "root_cert_error", label: "Root Certificate Error", val: cur.root_cert_error, choices: ROOT_CERT_CHOICES },
+        ];
+
+        egui::Grid::new(("ftp_live_server_grid", slot))
+            .num_columns(3)
+            .striped(true)
+            .spacing([14.0, 6.0])
+            .show(ui, |ui| {
+                for row in &rows {
+                    let (key, label) = match row {
+                        LiveRow::Text { key, label, .. }
+                        | LiveRow::Port { key, label, .. }
+                        | LiveRow::Bool { key, label, .. }
+                        | LiveRow::Choice { key, label, .. } => (*key, *label),
+                    };
+                    let row_changed = is_changed(key);
+                    ui.label(if row_changed {
+                        RichText::new(label).color(tone::edit(ui.visuals()))
+                    } else {
+                        RichText::new(label)
+                    });
+
+                    match *row {
+                        LiveRow::Text { key, val, max_bytes, sensitive, enabled, note, .. } => {
+                            let is_revealed = reveal_all || self.ftp_live_revealed.contains(&(slot, key.to_string()));
+                            let mut buf = val.to_string();
+                            ui.horizontal(|ui| {
+                                let resp = ui.add_enabled(
+                                    enabled,
+                                    egui::TextEdit::singleline(&mut buf)
+                                        .id_salt(("ftp_live_txt", slot, key))
+                                        .password(sensitive && !is_revealed)
+                                        .desired_width(280.0),
+                                );
+                                if enabled && resp.changed() && buf != val {
+                                    set_text_cmd = Some((key, buf.clone()));
+                                }
+                                wipe_string(&mut buf);
+                                if sensitive {
+                                    let eye = if is_revealed { "Hide" } else { "Show" };
+                                    if ui
+                                        .add_enabled(enabled, egui::Button::new(eye).small())
+                                        .on_hover_text("Toggle showing this masked field")
+                                        .clicked()
+                                    {
+                                        let rkey = (slot, key.to_string());
+                                        if !self.ftp_live_revealed.remove(&rkey) {
+                                            self.ftp_live_revealed.insert(rkey);
+                                        }
+                                    }
+                                }
+                                ui.label(
+                                    RichText::new(format!("{}/{max_bytes} B", val.len()))
+                                        .small()
+                                        .color(tone::weak(ui.visuals())),
+                                );
+                                if let Some((msg, caution)) = note {
+                                    let col = if caution { tone::caution(ui.visuals()) } else { tone::weak(ui.visuals()) };
+                                    ui.label(RichText::new(msg).small().color(col));
+                                }
+                            });
+                        }
+                        LiveRow::Port { key, val, .. } => {
+                            let mut v = val as u64;
+                            if ui.add(egui::DragValue::new(&mut v).range(1..=u16::MAX as u64)).changed() {
+                                set_uint_cmd = Some((key, v));
+                            }
+                        }
+                        LiveRow::Bool { key, val, .. } => {
+                            let mut b = val;
+                            let state_label = if val { "On" } else { "Off" };
+                            if ui.checkbox(&mut b, state_label).changed() {
+                                set_flag_cmd = Some((key, b));
+                            }
+                        }
+                        LiveRow::Choice { key, val, choices, .. } => {
+                            let cur_v = u64::from(val);
+                            let cur_label = choices
+                                .iter()
+                                .find(|(n, _)| *n == cur_v)
+                                .map_or_else(|| cur_v.to_string(), |(_, l)| (*l).to_string());
+                            egui::ComboBox::from_id_salt(("ftp_live_opt", slot, key))
+                                .selected_text(cur_label)
+                                .show_ui(ui, |ui| {
+                                    for &(n, l) in choices {
+                                        if ui.selectable_label(n == cur_v, format!("{l} ({n})")).clicked() {
+                                            set_uint_cmd = Some((key, n));
+                                        }
+                                    }
+                                });
+                        }
+                    }
+
+                    if row_changed {
+                        if ui.small_button("↩").on_hover_text("Revert this field").clicked() {
+                            revert_field_cmd = Some(key);
+                        }
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                }
+            });
+
+        if let Some(ftp) = &mut self.ftp_doc {
+            if revert_server_cmd {
+                if ftp.revert_live_server(slot) {
+                    self.status = format!("Reverted server {} edits", slot + 1);
+                }
+                return;
+            }
+            if let Some((field, mut text)) = set_text_cmd {
+                if let Err(why) = ftp.set_live_server_field(slot, field, Some(&text), None, None) {
+                    self.status = why;
+                }
+                wipe_string(&mut text);
+            }
+            if let Some((field, val)) = set_uint_cmd {
+                if let Err(why) = ftp.set_live_server_field(slot, field, None, Some(val), None) {
+                    self.status = why;
+                }
+            }
+            if let Some((field, flag)) = set_flag_cmd {
+                if let Err(why) = ftp.set_live_server_field(slot, field, None, None, Some(flag)) {
+                    self.status = why;
+                }
+            }
+            if let Some(field) = revert_field_cmd {
+                ftp.revert_live_server_field(slot, field);
+            }
         }
     }
 
@@ -438,6 +698,11 @@ impl App {
                         }
                         FtpFieldKind::RawBytes { .. } => {
                             ui.label(RichText::new(&f.raw_hex).monospace().small().color(tone::weak(ui.visuals())));
+                        }
+                        FtpFieldKind::EncryptedBlob { populated, .. } => {
+                            let msg = if *populated { "Camera-encrypted (set)" } else { "Camera-encrypted (empty)" };
+                            ui.label(RichText::new(msg).small().color(tone::weak(ui.visuals())))
+                                .on_hover_text("Stored camera-encrypted inside FTPSET.DAT. Use Read FTP from camera to view and edit live server profiles.");
                         }
                     }
 
@@ -541,6 +806,7 @@ impl App {
             let mut open = true;
             let mut proceed_pw: Option<String> = None;
             let mut cancel = false;
+            let unsaved_live_servers = self.ftp_doc.as_ref().map_or(0, |d| d.changed_live_server_count());
             egui::Window::new("Save Encrypted FTP Settings")
                 .open(&mut open)
                 .collapsible(false)
@@ -548,6 +814,16 @@ impl App {
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     let Some(m) = &mut self.ftp_save_prompt else { return };
+                    if unsaved_live_servers > 0 {
+                        ui.label(
+                            RichText::new(format!(
+                                "Note: {unsaved_live_servers} edited live server profile(s) are written directly to the camera and will not be included in a saved FTPSET.DAT backup until written to the camera and read back."
+                            ))
+                            .small()
+                            .color(tone::caution(ui.visuals())),
+                        );
+                        ui.add_space(6.0);
+                    }
                     ui.label("Choose a password to encrypt this FTPSET.DAT file:");
                     ui.add_space(6.0);
                     ui.label("Password:");
@@ -605,29 +881,55 @@ impl App {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new("Write FTP Settings to Camera")
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(ctx, |ui| {
-                    ui.label("Write the current FTP transfer settings to the connected camera?");
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("The camera replaces its FTP server profiles and settings in memory without rebooting.")
-                            .small()
-                            .color(tone::weak(ui.visuals())),
-                    );
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Write FTP to camera").clicked() {
-                            confirm = true;
+            let summary = self.ftp_doc.as_ref().map(|ftp| {
+                if ftp.has_live_servers() {
+                    let live = ftp.changed_live_server_count();
+                    let general = ftp.general_changed_count();
+                    let err = ftp.validate_changed_servers().err();
+                    let can_write = err.is_none() && (live > 0 || general > 0);
+                    let prompt = match (live, general) {
+                        (0, 0) => "No FTP changes have been made to write to the camera.".to_string(),
+                        (l, 0) => format!("Write {l} edited FTP server profile(s) to the connected camera?"),
+                        (0, g) => format!("Write {g} general FTP setting edit(s) to the connected camera?"),
+                        (l, g) => format!("Write {l} edited FTP server profile(s) and {g} general FTP setting edit(s) to the connected camera?"),
+                    };
+                    (true, can_write, prompt, err)
+                } else {
+                    (false, true, "Write the current FTP transfer settings to the connected camera?".to_string(), None)
+                }
+            });
+            if let Some((has_live, can_write, prompt, validation_err)) = summary {
+                egui::Window::new("Write FTP Settings to Camera")
+                    .open(&mut open)
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ctx, |ui| {
+                        ui.label(prompt);
+                        ui.add_space(4.0);
+                        let sub = if has_live {
+                            "Updates the camera in memory without rebooting. Entered server passwords stay in memory only until written."
+                        } else {
+                            "The camera replaces its FTP server profiles and settings in memory without rebooting."
+                        };
+                        ui.label(RichText::new(sub).small().color(tone::weak(ui.visuals())));
+                        if let Some(err) = &validation_err {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(err).small().color(tone::bad(ui.visuals())));
                         }
-                        if ui.button("Cancel").clicked() {
-                            cancel = true;
-                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(can_write, egui::Button::new("Write FTP to camera")).clicked() {
+                                confirm = true;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                cancel = true;
+                            }
+                        });
                     });
-                });
+            } else {
+                cancel = true;
+            }
             if !open || cancel {
                 self.ftp_write_confirm = false;
             } else if confirm {
@@ -635,5 +937,155 @@ impl App {
                 self.start_write_ftp();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{done, sample_app};
+    use camset_editor::camset::Record;
+    use eframe::App as _;
+    use egui::accesskit::{Action as Ak, ActionRequest, Role};
+
+    #[test]
+    fn ftp_save_shortcuts_and_top_bar_save_open_ftp_save_prompt() {
+        let (mut app, dir, user) = sample_app("ftp_save_ui", None);
+        let mut ftp_set = app.doc.take().unwrap().edited;
+        ftp_set.sections.truncate(1);
+        ftp_set.sections[0].records = vec![Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] }];
+        app.ftp_doc = Some(FtpDoc::from_camset(PathBuf::from("FTPSET.DAT"), FtpSource::Disk, ftp_set));
+        app.view = View::Ftp;
+
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = eframe::Frame::_new_kittest();
+        let out = ctx.run(egui::RawInput::default(), |c| app.update(c, &mut frame));
+        assert!(app.ftp_save_prompt.is_none());
+
+        let save_id = out
+            .platform_output
+            .accesskit_update
+            .expect("accesskit tree")
+            .nodes
+            .into_iter()
+            .find_map(|(id, n)| (n.role() == Role::Button && n.label() == Some("Save")).then_some(id))
+            .expect("top bar Save button in View::Ftp");
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                    action: Ak::Click,
+                    target: save_id,
+                    data: None,
+                })],
+                ..Default::default()
+            },
+            |c| app.update(c, &mut frame),
+        );
+        assert!(app.ftp_save_prompt.is_some(), "top bar Save opens FTP save prompt");
+        app.ftp_save_prompt = None;
+
+        for modifiers in [egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key: egui::Key::S,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    ..Default::default()
+                },
+                |c| app.update(c, &mut frame),
+            );
+            assert!(app.ftp_save_prompt.is_some(), "shortcut {modifiers:?} opens FTP save prompt");
+            app.ftp_save_prompt = None;
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn start_write_ftp_validates_live_servers_and_routes_server_only_or_general_writes() {
+        let (mut app, dir, user) = sample_app("ftp_live_write", None);
+        let mut ftp_set = app.doc.take().unwrap().edited;
+        ftp_set.sections.truncate(1);
+        ftp_set.sections[0].records = vec![
+            Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34] },
+            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+        ];
+        let servers = vec![LiveFtpServer {
+            server_id: 1,
+            service_type: 1,
+            display_name: "Lab".into(),
+            host_name: "192.0.2.50".into(),
+            port: 21,
+            user_name: "cam".into(),
+            password_exists: true,
+            password: String::new(),
+            passive_mode: 2,
+            destination_dir: "/incoming".into(),
+            secure_protocol: 1,
+            directory_hierarchy: 1,
+            overwrite: 1,
+            root_cert_error: 2,
+        }];
+        app.open_ftp_plain_bytes_with_servers(PathBuf::from("FTPSET.DAT"), &ftp_set.to_bytes(), FtpSource::Disk, servers)
+            .unwrap();
+        let doc = app.ftp_doc.as_ref().unwrap();
+        assert!(doc.has_live_servers());
+
+        // 0 edits with live servers stops before running any job.
+        app.start_write_ftp();
+        assert!(app.camera_job.is_none());
+        assert!(app.status.contains("No FTP edits"), "{}", app.status);
+
+        // Editing host without re-entering password fails client-side validation when password_exists is on.
+        app.ftp_doc.as_mut().unwrap().set_live_server_field(0, "host_name", Some("192.0.2.51"), None, None).unwrap();
+        app.start_write_ftp();
+        assert!(app.camera_job.is_none());
+        assert!(app.status.contains("Use Password"), "{}", app.status);
+
+        // Entering password makes validation pass and routes server-only edit to setftpserver.
+        app.ftp_doc.as_mut().unwrap().set_live_server_field(0, "password", Some("pw123"), None, None).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let log_path = dir.join("probe_call.txt");
+            let script = dir.join("fake_probe.sh");
+            std::fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"{}\"\ncat >> \"{}\"\necho \"FTP server settings accepted.\"\n",
+                    log_path.display(),
+                    log_path.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            app.prefs.probe_path = Some(script.display().to_string());
+            app.prefs.link = "usb".into();
+
+            app.start_write_ftp();
+            assert!(app.camera_job.is_some());
+            while app.camera_job.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                app.poll_camera_job();
+            }
+            let rep = app.camera_report.take().expect("report");
+            assert!(rep.ok, "{:?}", rep.lines);
+            let called = std::fs::read_to_string(&log_path).unwrap();
+            assert!(called.lines().next().unwrap_or("").starts_with("setftpserver"), "{called}");
+            assert!(called.contains("192.0.2.51"), "{called}");
+            assert_eq!(app.ftp_doc.as_ref().unwrap().changed_count(), 0);
+            assert!(app.ftp_doc.as_ref().unwrap().live_servers[0].password.is_empty());
+        }
+
+        // Disk backup document (no live servers) still renders and stays writeable even with 0 edits.
+        app.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &ftp_set.to_bytes(), FtpSource::Disk).unwrap();
+        assert!(!app.ftp_doc.as_ref().unwrap().has_live_servers());
+
+        done(&dir, &user);
     }
 }

@@ -686,127 +686,6 @@ impl App {
         shown
     }
 
-    /// Docked bottom full-value inspector for Compare's selected / cursor row.
-    fn compare_detail_dock_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        ri: usize,
-        row: &Row,
-        info: &RowInfo,
-        cols: &[Col],
-        mode_chip: Option<String>,
-    ) {
-        let (tab, group, linked) = row;
-        let s = &linked[0];
-        let title = self.compare_title(row);
-        let frac = self.combined_fraction(s);
-        struct DockEntry {
-            name: String,
-            tone: Color32,
-            val: String,
-            stored: bool,
-            edited: bool,
-            differs: bool,
-            orig: Option<String>,
-        }
-        let entries: Vec<DockEntry> = cols
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let (v, stored, edited) = (info.vals[i], info.stored[i], info.edited[i]);
-                let cell_s = self.col_record(cols, *c, s);
-                let val = self.format_compare_cell(cols, *c, cell_s, v, stored, frac.as_ref());
-                let orig = (stored && edited).then(|| self.col_was(*c, cell_s));
-                DockEntry {
-                    name: self.col_name(*c),
-                    tone: c.src.tone(ui.visuals()),
-                    val,
-                    stored,
-                    edited,
-                    differs: info.differs_at(i),
-                    orig,
-                }
-            })
-            .collect();
-        ui.horizontal_wrapped(|ui| {
-            let arrow = if self.cmp_detail_open { "⏷" } else { "⏵" };
-            if ui
-                .small_button(format!("{arrow} Selected row:"))
-                .on_hover_text("Click to collapse or expand the selected row's full values")
-                .clicked()
-            {
-                self.cmp_detail_open = !self.cmp_detail_open;
-            }
-            ui.strong(&title);
-            if let Some(ref m) = mode_chip {
-                ui.label(RichText::new(format!("[{m}]")).small().color(tone::weak(ui.visuals())));
-            }
-            ui.label(RichText::new(format!("{tab} › {group}")).small().color(tone::weak(ui.visuals())));
-            if self.shows_record_ids() {
-                ui.label(RichText::new(s.record_id_hex()).small().monospace().color(tone::weak(ui.visuals())));
-            }
-            if ui
-                .small_button("Copy all text")
-                .on_hover_text("Copy this row's values across all columns to the clipboard")
-                .clicked()
-            {
-                let mut lines = vec![title.clone()];
-                for e in &entries {
-                    lines.push(format!("{}: {}", e.name, e.val));
-                }
-                ui.ctx().copy_text(lines.join("\n"));
-                self.status = format!("Copied all values for {title} to clipboard");
-            }
-        });
-        if !self.cmp_detail_open {
-            return;
-        }
-        if !s.help.is_empty() {
-            ui.label(RichText::new(&s.help).small().color(tone::weak(ui.visuals())));
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("cmp_detail_scroll")
-            .max_height(130.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                egui::Grid::new(("cmp_dock_detail", ri, s.key.as_str()))
-                    .num_columns(3)
-                    .spacing([12.0, 3.0])
-                    .show(ui, |ui| {
-                        for e in entries {
-                            ui.label(RichText::new(&e.name).small().strong().color(e.tone));
-                            let mut rtxt = RichText::new(&e.val);
-                            if !e.stored {
-                                rtxt = rtxt.weak();
-                            } else if e.edited {
-                                rtxt = rtxt.color(tone::edit(ui.visuals())).strong();
-                            } else if e.differs {
-                                rtxt = rtxt.color(tone::note(ui.visuals())).strong();
-                            }
-                            ui.vertical(|ui| {
-                                ui.add(egui::Label::new(rtxt).wrap().selectable(true));
-                                if let Some(was) = e.orig {
-                                    ui.label(RichText::new(format!("was {was}")).small().color(tone::weak(ui.visuals())));
-                                }
-                            });
-                            if e.stored {
-                                if ui
-                                    .small_button("Copy text")
-                                    .on_hover_text("Copy this value to the clipboard")
-                                    .clicked()
-                                {
-                                    ui.ctx().copy_text(e.val);
-                                    self.status = format!("Copied {title} ({}) to clipboard", e.name);
-                                }
-                            } else {
-                                ui.label("");
-                            }
-                            ui.end_row();
-                        }
-                    });
-            });
-    }
-
     /// Previous/Next difference navigation buttons shared between matrix views.
     fn diff_nav_buttons_ui(&mut self, ui: &mut egui::Ui, diff_rows: &[usize]) {
         ui.separator();
@@ -1088,20 +967,6 @@ impl App {
         let tally = Self::build_matrix_tally(shown.iter().zip(&shown_info).map(|((t, g, _), x)| (t.as_str(), g.as_str(), x.differs)));
         // the change map's marks: every row shown, folded or not
         let marks: Vec<RowMark> = shown_info.iter().map(|x| x.mark).collect();
-        let detail_idx = self.diff_cursor.filter(|&i| i < shown.len()).or_else(|| (!shown.is_empty()).then_some(0));
-        if let Some(ri) = detail_idx {
-            let (tab, group, linked) = shown[ri];
-            let row_owned = (tab.clone(), group.clone(), linked.clone());
-            let info_ref = shown_info[ri];
-            let mode_chip = (!any_mode).then(|| self.compare_mode_label(&linked[0], cmp_menu.as_deref())).flatten();
-            let bg = ui.visuals().panel_fill;
-            egui::TopBottomPanel::bottom("cmp_detail_dock")
-                .resizable(false)
-                .frame(egui::Frame::NONE.fill(bg).inner_margin(egui::Margin::symmetric(8, 6)))
-                .show_inside(ui, |ui| {
-                    self.compare_detail_dock_ui(ui, ri, &row_owned, info_ref, &cols, mode_chip);
-                });
-        }
         let mut visible: Option<(usize, usize)> = None;
         // the setting, the 3-way tag, then the columns with a narrow gap between each two for the copy arrows
         let ncols = 2 * cols.len() + usize::from(three.is_some());
@@ -1336,8 +1201,14 @@ impl App {
                                     if r.hovered() {
                                         ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(1.0_f32, ui.visuals().text_color()));
                                     }
+                                    let mut tip = String::new();
+                                    if !s.help.is_empty() {
+                                        tip.push_str(&s.help);
+                                        tip.push_str("\n\n");
+                                    }
+                                    tip.push_str(&format!("{}\nClick to open it in Edit ({})", self.where_kept(s), self.schema.camera.target_name(a_sec)));
                                     as_button(r, &format!("Open {} in Edit", s.name))
-                                        .on_hover_text(format!("{}\nClick to open it in Edit ({})", self.where_kept(s), self.schema.camera.target_name(a_sec)))
+                                        .on_hover_text(tip)
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 }).inner;
                                 name_rect = Some(name_r.rect);

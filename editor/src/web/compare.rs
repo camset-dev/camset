@@ -390,6 +390,9 @@ impl App {
                 "where": self.where_kept(self.def_of(s)),
                 "three": class.map(word), "differs": d, "mark": mark, "arrows": arrows, "cells": cells,
             });
+            if !s.help.is_empty() {
+                row["help"] = json!(s.help);
+            }
             if let Some(o) = row.as_object_mut() {
                 o.extend(self.compare_place(open_s, into, open_menu));
                 if let Some(m) = first_a.and_then(|fc| self.col_mode_name(fc)) {
@@ -549,6 +552,9 @@ impl App {
                 "first_mode": first_mode,
                 "share_switch": share_switch,
             });
+            if !first_rec.help.is_empty() {
+                row["help"] = json!(first_rec.help);
+            }
             if let Some(o) = row.as_object_mut() {
                 o.extend(self.compare_place(first_rec, first_sec, first_mode));
             }

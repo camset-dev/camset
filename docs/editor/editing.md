@@ -19,7 +19,7 @@ Click any row to inspect its description, applicable shooting modes, memory stor
 ## Linked and constrained settings
 
 - **Shared shooting-mode copies:** Settings such as ISO, White Balance, and Picture Profile parameters can keep separate copies for stills and movie while sharing one value when linked. In a camera menu view, editing a row updates other modes that shared its starting value; the row note lists which modes will move. Use the inline **Separate per mode** checkbox (or **Expert mode**) to unlink modes—turning off a separation switch (`Different Set for Still/Mv`) prompts before applying the camera's reset behavior.
-- **Paired limits kept in order:** Paired bounds such as ISO Range Limit (lower/upper) and ISO AUTO Minimum/Maximum stay ordered across all copies and memories. Moving one limit past the other pulls the paired limit with it and notes the change in the status bar; out-of-order pairs loaded from disk are flagged in the Exposure page and before saving.
+- **Paired limits kept in order:** Paired bounds such as ISO Range Limit (lower/upper) and ISO AUTO Minimum/Maximum stay ordered across all copies and memories. Moving one limit past the other pulls the paired limit with it and notes the change in the status bar; out-of-order pairs loaded from disk are flagged before saving.
 - **Frame rates and video system:** NTSC and PAL frame-rate lists are filtered to match the system stored in the file header, and mismatched stored values are flagged.
 
 ## My Menu

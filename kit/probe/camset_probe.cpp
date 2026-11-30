@@ -285,6 +285,25 @@ public:
             g_wait.finish("uploadftp", false, msg);
             return;
         }
+        if (w == SCRSDK::CrWarning_RequestFTPServerSettingList_Success) {
+            g_wait.finish("ftpservers", true, "ok");
+            return;
+        }
+        if (w == SCRSDK::CrWarning_RequestFTPServerSettingList_DeviceBusy ||
+            w == SCRSDK::CrWarning_RequestFTPServerSettingList_Error) {
+            g_wait.finish("ftpservers", false, CrErrorString(static_cast<SCRSDK::CrError>(w)));
+            return;
+        }
+        if (w == SCRSDK::CrWarning_SetFTPServerSetting_Result_OK) {
+            g_wait.finish("setftpserver", true, "ok");
+            return;
+        }
+        if (w == SCRSDK::CrWarning_SetFTPServerSetting_Result_NG ||
+            w == SCRSDK::CrWarning_SetFTPServerSetting_Result_Invalid ||
+            w == SCRSDK::CrWarning_SetFTPServerSetting_Result_DeviceBusy) {
+            g_wait.finish("setftpserver", false, CrErrorString(static_cast<SCRSDK::CrError>(w)));
+            return;
+        }
     }
     void OnPropertyChangedCodes(CrInt32u num, CrInt32u* codes) override { g_wait.changed(num, codes); }
 };
@@ -718,7 +737,7 @@ struct Options {
     std::string cmd, outDir = "probe_out", include, exclude = kDefaultExclude, valuesMode = "one";
     std::vector<std::string> args;   // the arguments that are no option: NAME, VALUE, TEXT, FILE, the buttons
     int maxProps = 100000, maxValues = 0, maxSeconds = 600;
-    bool maxGiven = false, dryRun = false;
+    bool maxGiven = false, dryRun = false, withServers = false;
     std::string arg(size_t k) const { return k < args.size() ? args[k] : std::string(); }
 };
 
@@ -750,6 +769,7 @@ static bool parseOptions(const std::vector<std::string>& argv, Options* o, std::
         else if (a == "--max-values") ok = number(&o->maxValues);
         else if (a == "--max-seconds") ok = number(&o->maxSeconds);
         else if (a == "--dry-run") o->dryRun = true;
+        else if (a == "--servers") o->withServers = true;
         else if (a.rfind("--", 0) == 0) { *why = "unknown option " + a; return false; }
         else o->args.push_back(a);   // a negative VALUE ("-3") is an argument too
         if (!ok) return false;
@@ -758,9 +778,9 @@ static bool parseOptions(const std::vector<std::string>& argv, Options* o, std::
 }
 
 static void usage() {
-    std::cerr << "usage: camset_probe discover|list|download NAME|downloadftp NAME|upload FILE|uploadftp FILE|sweep|watch|osd [FILE]|press BTN..|"
-                 "serve|set NAME VALUE|setstr NAME TEXT [--out DIR] [--include RE] [--exclude RE] [--values one|all] "
-                 "[--max N] [--max-values N] [--max-seconds N] [--dry-run]\n";
+    std::cerr << "usage: camset_probe discover|list|download NAME|downloadftp NAME [--servers]|upload FILE|uploadftp FILE [--servers]|setftpserver|"
+                 "sweep|watch|osd [FILE]|press BTN..|serve|set NAME VALUE|setstr NAME TEXT [--out DIR] [--include RE] [--exclude RE] "
+                 "[--values one|all] [--max N] [--max-values N] [--max-seconds N] [--dry-run]\n";
 }
 
 // ---------- the commands ----------
@@ -900,17 +920,244 @@ static bool readPasswordFromStdin(std::string* out, std::string* why) {
     return true;
 }
 
-static int cmdDownloadFtp(const fs::path& out, const std::string& name, std::string* password) {
+static std::string ftpServersJson(const std::vector<sdk_session::FtpServerItem>& list) {
+    std::ostringstream o;
+    o << "[\n";
+    for (size_t i = 0; i < list.size(); ++i) {
+        const auto& s = list[i];
+        o << "  {\"server_id\":" << s.serverId
+          << ",\"service_type\":" << static_cast<unsigned>(s.serviceType)
+          << ",\"display_name\":" << jsonText(s.displayName)
+          << ",\"host_name\":" << jsonText(s.hostName)
+          << ",\"port\":" << s.portNumber
+          << ",\"user_name\":" << jsonText(s.userName)
+          << ",\"password_exists\":" << (s.passwordExists != 0 ? "true" : "false")
+          << ",\"passive_mode\":" << static_cast<unsigned>(s.passiveMode)
+          << ",\"destination_dir\":" << jsonText(s.destinationDir)
+          << ",\"secure_protocol\":" << static_cast<unsigned>(s.secureProtocol)
+          << ",\"directory_hierarchy\":" << static_cast<unsigned>(s.directoryHierarchy)
+          << ",\"overwrite\":" << static_cast<unsigned>(s.overwrite)
+          << ",\"root_cert_error\":" << static_cast<unsigned>(s.rootCertError)
+          << "}" << (i + 1 < list.size() ? "," : "") << "\n";
+    }
+    o << "]\n";
+    return o.str();
+}
+
+static bool parseUintField(const std::string& s, size_t& i, uint64_t* out) {
+    creds::ws(s, i);
+    if (i >= s.size() || !std::isdigit(static_cast<unsigned char>(s[i]))) return false;
+    uint64_t v = 0;
+    while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) {
+        const uint64_t d = static_cast<uint64_t>(s[i] - '0');
+        if (v > (UINT64_MAX - d) / 10) return false;
+        v = v * 10 + d;
+        ++i;
+    }
+    *out = v;
+    return true;
+}
+
+static bool parseFtpServerLine(const std::string& line, sdk_session::FtpServerItem* out, std::string* why) {
+    *out = sdk_session::FtpServerItem{};
+    size_t i = 0;
+    creds::ws(line, i);
+    if (i >= line.size() || line[i] != '{') {
+        *why = "FTP server entry must be a JSON object";
+        return false;
+    }
+    ++i;
+    creds::ws(line, i);
+    if (i < line.size() && line[i] == '}') {
+        out->wipe();
+        *why = "FTP server entry cannot be empty";
+        return false;
+    }
+    for (;;) {
+        std::string key;
+        creds::ws(line, i);
+        if (!creds::str(line, i, key)) {
+            out->wipe();
+            *why = "invalid JSON key in FTP server entry";
+            return false;
+        }
+        creds::ws(line, i);
+        if (i >= line.size() || line[i] != ':') {
+            out->wipe();
+            *why = "expected ':' after key in FTP server entry";
+            return false;
+        }
+        ++i;
+        creds::ws(line, i);
+        if (i >= line.size()) {
+            out->wipe();
+            *why = "unexpected end of FTP server entry";
+            return false;
+        }
+        if (line[i] == '"') {
+            std::string val;
+            if (!creds::str(line, i, val) || val.find('\0') != std::string::npos) {
+                wipeString(&val);
+                out->wipe();
+                *why = "invalid string value in FTP server entry";
+                return false;
+            }
+            if (key == "display_name") out->displayName = std::move(val);
+            else if (key == "host_name") out->hostName = std::move(val);
+            else if (key == "user_name") out->userName = std::move(val);
+            else if (key == "password") out->password = std::move(val);
+            else if (key == "destination_dir") out->destinationDir = std::move(val);
+            else wipeString(&val);
+        } else if (line.compare(i, 4, "true") == 0) {
+            i += 4;
+            if (key == "password_exists") out->passwordExists = 1;
+        } else if (line.compare(i, 5, "false") == 0) {
+            i += 5;
+            if (key == "password_exists") out->passwordExists = 0;
+        } else if (line.compare(i, 4, "null") == 0) {
+            i += 4;
+        } else if (std::isdigit(static_cast<unsigned char>(line[i]))) {
+            uint64_t v = 0;
+            if (!parseUintField(line, i, &v)) {
+                out->wipe();
+                *why = "invalid integer value in FTP server entry";
+                return false;
+            }
+            if (key == "server_id" && v <= UINT16_MAX) out->serverId = static_cast<uint16_t>(v);
+            else if (key == "service_type" && v <= UINT8_MAX) out->serviceType = static_cast<uint8_t>(v);
+            else if (key == "port" && v <= UINT16_MAX) out->portNumber = static_cast<uint16_t>(v);
+            else if (key == "password_exists" && v <= 1) out->passwordExists = static_cast<uint8_t>(v);
+            else if (key == "passive_mode" && v <= UINT8_MAX) out->passiveMode = static_cast<uint8_t>(v);
+            else if (key == "secure_protocol" && v <= UINT8_MAX) out->secureProtocol = static_cast<uint8_t>(v);
+            else if (key == "directory_hierarchy" && v <= UINT8_MAX) out->directoryHierarchy = static_cast<uint8_t>(v);
+            else if (key == "overwrite" && v <= UINT8_MAX) out->overwrite = static_cast<uint8_t>(v);
+            else if (key == "root_cert_error" && v <= UINT8_MAX) out->rootCertError = static_cast<uint8_t>(v);
+        } else {
+            out->wipe();
+            *why = "unsupported value type in FTP server entry";
+            return false;
+        }
+        creds::ws(line, i);
+        if (i < line.size() && line[i] == ',') { ++i; continue; }
+        if (i < line.size() && line[i] == '}') { ++i; break; }
+        out->wipe();
+        *why = "malformed FTP server JSON object";
+        return false;
+    }
+    creds::ws(line, i);
+    if (i != line.size()) {
+        out->wipe();
+        *why = "trailing characters after FTP server JSON object";
+        return false;
+    }
+    auto fail = [&](const char* msg) {
+        out->wipe();
+        *why = msg;
+        return false;
+    };
+    if (out->serverId < 1 || out->serverId > 9) return fail("FTP server_id must be between 1 and 9");
+    if (out->serviceType != static_cast<uint8_t>(SCRSDK::CrFTPServerServiceType_FTP))
+        return fail("FTP service_type must be 1");
+    if (out->displayName.size() > 16) return fail("FTP display_name exceeds 16 bytes");
+    if (out->hostName.empty() || out->hostName.size() > 255)
+        return fail("FTP host_name must be 1 to 255 bytes");
+    if (out->portNumber < 1) return fail("FTP port must be between 1 and 65535");
+    if (out->userName.empty() || out->userName.size() > 64)
+        return fail("FTP user_name must be 1 to 64 bytes");
+    if (out->password.size() > 64) return fail("FTP password exceeds 64 bytes");
+    if (out->passwordExists != 0 && out->password.empty())
+        return fail("FTP password cannot be empty when Use Password is enabled");
+    if (out->destinationDir.size() > 128) return fail("FTP destination_dir exceeds 128 bytes");
+    if (out->passiveMode < 1 || out->passiveMode > 2) return fail("FTP passive_mode out of range");
+    if (out->secureProtocol < 1 || out->secureProtocol > 3) return fail("FTP secure_protocol out of range");
+    if (out->directoryHierarchy < 1 || out->directoryHierarchy > 2)
+        return fail("FTP directory_hierarchy out of range");
+    if (out->overwrite < 1 || out->overwrite > 2) return fail("FTP overwrite out of range");
+    if (out->rootCertError < 1 || out->rootCertError > 2) return fail("FTP root_cert_error out of range");
+    return true;
+}
+
+static bool readFtpServersFromStdin(std::vector<sdk_session::FtpServerItem>* out, std::string* why) {
+    out->clear();
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        size_t p = 0;
+        creds::ws(line, p);
+        if (p == line.size()) {
+            wipeString(&line);
+            continue;
+        }
+        sdk_session::FtpServerItem item;
+        const bool ok = parseFtpServerLine(line, &item, why);
+        wipeString(&line);
+        if (!ok) {
+            for (auto& s : *out) s.wipe();
+            out->clear();
+            return false;
+        }
+        out->push_back(std::move(item));
+    }
+    if (out->empty()) {
+        *why = "expected at least one FTP server JSON line on stdin";
+        return false;
+    }
+    return true;
+}
+
+static int cmdDownloadFtp(const fs::path& out, const std::string& name, std::string* password, bool withServers) {
+    const std::string base = name.empty() ? "FTPSET" : name;
+    std::vector<sdk_session::FtpServerItem> servers;
+    std::string srvErr;
+    bool haveServers = false;
+    if (withServers) {
+        haveServers = sdk_session::fetchFtpServers(g_dev, g_wait, &servers, &srvErr);
+    }
     const sdk_session::Download d = sdk_session::downloadFtpSettings(
-        g_dev, g_wait, out, name.empty() ? "FTPSET" : name, {"_probe_ftp_tmp", true, true}, *password);
+        g_dev, g_wait, out, base, {"_probe_ftp_tmp", true, true}, *password);
     wipeString(password);
     if (!d.error.empty()) {
+        for (auto& s : servers) s.wipe();
         if (d.refused) printCause("download_refused");
         std::cerr << "  " << d.error << "\n";
         std::cout << "downloadftp failed\n";
         return 1;
     }
     std::cout << "saved " << d.path.u8string() << "\n";
+    if (withServers) {
+        if (haveServers) {
+            std::string json = ftpServersJson(servers);
+            const fs::path srvPath = out / fs::u8path(base + ".servers.json");
+            const bool wrote = writePrivateFile(srvPath, json);
+            wipeString(&json);
+            const size_t count = servers.size();
+            for (auto& s : servers) s.wipe();
+            if (wrote) {
+                std::cout << "saved_servers " << count << "\n";
+            } else {
+                std::cout << "note: live FTP server list could not be written privately\n";
+            }
+        } else {
+            for (auto& s : servers) s.wipe();
+            std::cout << "note: live FTP server list unavailable: " << srvErr << "\n";
+        }
+    }
+    return 0;
+}
+
+static int cmdSetFtpServer(std::vector<sdk_session::FtpServerItem>* servers) {
+    for (auto& item : *servers) {
+        std::string err;
+        const bool ok = sdk_session::applyFtpServer(g_dev, g_wait, item, &err);
+        item.wipe();
+        if (!ok) {
+            for (auto& rest : *servers) rest.wipe();
+            printCause("upload_refused");
+            std::cerr << "setftpserver: " << err << "\n";
+            return 1;
+        }
+    }
+    std::cout << "FTP server settings accepted.\n";
     return 0;
 }
 
@@ -1137,11 +1384,12 @@ static int cmdUpload(const std::string& file) {
     return 0;
 }
 
-static int cmdUploadFtp(const std::string& file, std::string* password) {
+static int cmdUploadFtp(const std::string& file, std::string* password, std::vector<sdk_session::FtpServerItem>* servers) {
     const fs::path f = fs::u8path(file);
     std::error_code ec;
     if (file.empty() || !fs::exists(f, ec)) {
         wipeString(password);
+        for (auto& s : *servers) s.wipe();
         std::cerr << "uploadftp needs an existing .DAT path\n";
         return 2;
     }
@@ -1149,6 +1397,7 @@ static int cmdUploadFtp(const std::string& file, std::string* password) {
     if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_FTPTransferSetting_ReadOperationEnableStatus, &st) &&
         st.GetCurrentValue() != SCRSDK::CrFTPTransferSettingReadOperation_Enable) {
         wipeString(password);
+        for (auto& s : *servers) s.wipe();
         printCause("upload_refused");
         std::cerr << "camera does not allow an FTP settings upload now\n";
         return 1;
@@ -1157,11 +1406,38 @@ static int cmdUploadFtp(const std::string& file, std::string* password) {
     std::cout << "Uploading FTP settings from " << (ec ? f : abs).u8string() << ".\n";
     const sdk_session::Upload u = sdk_session::uploadFtpSettings(g_dev, g_wait, f, *password);
     wipeString(password);
-    if (!u.called) { printCause("upload_refused"); std::cerr << u.detail << "\n"; return 1; }
+    if (!u.called) {
+        for (auto& s : *servers) s.wipe();
+        printCause("upload_refused");
+        std::cerr << u.detail << "\n";
+        return 1;
+    }
     switch (u.ended) {
-        case CallbackWait::Ended::ok: std::cout << "FTP upload accepted.\n"; return 0;
-        case CallbackWait::Ended::failed: printCause("upload_refused"); std::cerr << "uploadftp: " << u.detail << "\n"; return 1;
-        case CallbackWait::Ended::timedOut: break;
+        case CallbackWait::Ended::ok:
+            if (!servers->empty()) {
+                std::this_thread::sleep_for(500ms);
+                for (auto& item : *servers) {
+                    std::string err;
+                    const bool ok = sdk_session::applyFtpServer(g_dev, g_wait, item, &err);
+                    item.wipe();
+                    if (!ok) {
+                        for (auto& rest : *servers) rest.wipe();
+                        printCause("upload_refused");
+                        std::cerr << "setftpserver: " << err << "\n";
+                        return 1;
+                    }
+                }
+            }
+            std::cout << "FTP upload accepted.\n";
+            return 0;
+        case CallbackWait::Ended::failed:
+            for (auto& s : *servers) s.wipe();
+            printCause("upload_refused");
+            std::cerr << "uploadftp: " << u.detail << "\n";
+            return 1;
+        case CallbackWait::Ended::timedOut:
+            for (auto& s : *servers) s.wipe();
+            break;
     }
     std::cout << "No confirmation received; check the camera.\n";
     return 0;
@@ -1298,16 +1574,40 @@ int main(int argc, char** argv) {
     const std::string& cmd = o.cmd;
     if (cmd == "discover") return cmdDiscover();
 
-    static const std::set<std::string> kCommands = {"list", "download", "downloadftp", "watch", "osd", "press", "serve", "set", "setstr", "upload", "uploadftp", "sweep"};
+    static const std::set<std::string> kCommands = {
+        "list", "download", "downloadftp", "watch", "osd", "press", "serve", "set", "setstr", "upload", "uploadftp",
+        "setftpserver", "sweep"
+    };
     if (!kCommands.count(cmd)) { std::cerr << "unknown command " << cmd << "\n"; usage(); return 2; }
     std::error_code ec;
     const fs::path out = fs::absolute(fs::u8path(o.outDir), ec);
     if (ec) { std::cerr << "--out " << o.outDir << ": " << ec.message() << "\n"; return 2; }
     std::string ftpPassword;
+    std::vector<sdk_session::FtpServerItem> ftpServers;
+    auto wipeFtpInputs = [&]() {
+        wipeString(&ftpPassword);
+        for (auto& s : ftpServers) s.wipe();
+        ftpServers.clear();
+    };
     if (cmd == "downloadftp" || cmd == "uploadftp") {
         std::string pwWhy;
         if (!readPasswordFromStdin(&ftpPassword, &pwWhy)) {
             std::cerr << pwWhy << "\n";
+            return 2;
+        }
+        if (cmd == "uploadftp" && o.withServers) {
+            std::string srvWhy;
+            if (!readFtpServersFromStdin(&ftpServers, &srvWhy)) {
+                wipeFtpInputs();
+                std::cerr << srvWhy << "\n";
+                return 2;
+            }
+        }
+    } else if (cmd == "setftpserver") {
+        std::string srvWhy;
+        if (!readFtpServersFromStdin(&ftpServers, &srvWhy)) {
+            wipeFtpInputs();
+            std::cerr << srvWhy << "\n";
             return 2;
         }
     }
@@ -1342,7 +1642,7 @@ int main(int argc, char** argv) {
     if (cmd == "uploadftp") {
         const std::string bad = o.arg(0).empty() ? std::string("no file named") : settings_file::caseProblemOfFile(fs::u8path(o.arg(0)));
         if (!bad.empty()) {
-            wipeString(&ftpPassword);
+            wipeFtpInputs();
             printCause("not_a_settings_file");
             std::cerr << "Not sent: " << bad << "\n";
             return 2;
@@ -1359,10 +1659,15 @@ int main(int argc, char** argv) {
                            (cmd == "osd" && o.arg(0).empty());
     if (writesOut) {
         fs::create_directories(out, ec);
-        if (ec) { std::cerr << "could not make the folder " << out.u8string() << ": " << ec.message() << "\n"; return 2; }
+        if (ec) {
+            wipeFtpInputs();
+            std::cerr << "could not make the folder " << out.u8string() << ": " << ec.message() << "\n";
+            return 2;
+        }
     }
 
     if (!connectCamera()) {
+        wipeFtpInputs();
         printCause("connect_failed");   // the fallback: a cause found on the way was printed first
         disconnectCamera();
         return 1;
@@ -1380,7 +1685,7 @@ int main(int argc, char** argv) {
     try {
         if (cmd == "list") rc = cmdList(out);
         else if (cmd == "download") rc = cmdDownload(out, o.arg(0));
-        else if (cmd == "downloadftp") rc = cmdDownloadFtp(out, o.arg(0), &ftpPassword);
+        else if (cmd == "downloadftp") rc = cmdDownloadFtp(out, o.arg(0), &ftpPassword, o.withServers);
         else if (cmd == "watch") rc = cmdWatch(out, o.maxGiven ? o.maxProps : 8);
         else if (cmd == "osd") rc = cmdOsd(out, o.arg(0));
         else if (cmd == "press") rc = cmdPress(o.args);
@@ -1388,13 +1693,14 @@ int main(int argc, char** argv) {
         else if (cmd == "set") rc = cmdSet(o.arg(0), o.arg(1));
         else if (cmd == "setstr") rc = cmdSetStr(o.arg(0), o.arg(1), o.args.size() >= 2);
         else if (cmd == "upload") rc = cmdUpload(o.arg(0));
-        else if (cmd == "uploadftp") rc = cmdUploadFtp(o.arg(0), &ftpPassword);
+        else if (cmd == "uploadftp") rc = cmdUploadFtp(o.arg(0), &ftpPassword, &ftpServers);
+        else if (cmd == "setftpserver") rc = cmdSetFtpServer(&ftpServers);
         else if (cmd == "sweep") rc = cmdSweep(out, o, rules);
     } catch (const std::exception& e) {   // said, and the session still closed below: never dropped by an exception
         std::cerr << cmd << " stopped: " << e.what() << "\n";
         rc = 1;
     }
-    wipeString(&ftpPassword);
+    wipeFtpInputs();
     disconnectCamera();
     return rc;
 }

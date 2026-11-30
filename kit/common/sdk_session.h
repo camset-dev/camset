@@ -430,6 +430,161 @@ inline Upload uploadFtpSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, 
                              password.c_str());
 }
 
+// ---------- live FTP server profiles (CrFTPServerSetting) ----------
+
+inline void wipeSecretString(std::string* s) {
+    if (!s) return;
+    volatile char* p = s->data();
+    for (std::size_t i = 0; i < s->size(); ++i) p[i] = 0;
+    s->clear();
+}
+
+struct FtpServerItem {
+    uint16_t serverId = 0;
+    uint8_t serviceType = static_cast<uint8_t>(SCRSDK::CrFTPServerServiceType_FTP);
+    std::string displayName;
+    std::string hostName;
+    uint16_t portNumber = 21;
+    std::string userName;
+    uint8_t passwordExists = static_cast<uint8_t>(SCRSDK::CrFTPServerPassword_NotUse);
+    std::string password;
+    uint8_t passiveMode = static_cast<uint8_t>(SCRSDK::CrFTPServerPassiveMode_On);
+    std::string destinationDir;
+    uint8_t secureProtocol = static_cast<uint8_t>(SCRSDK::CrFTPServerUsingSecureProtocol_Off);
+    uint8_t directoryHierarchy = static_cast<uint8_t>(SCRSDK::CrFTPServerDirectoryHierarchyType_Standard);
+    uint8_t overwrite = static_cast<uint8_t>(SCRSDK::CrFTPServerSameNameFileOverwriteType_Overwrite);
+    uint8_t rootCertError = static_cast<uint8_t>(SCRSDK::CrFTPServerRootCertificateErrorSetting_NotConnect);
+
+    void wipe() {
+        wipeSecretString(&userName);
+        wipeSecretString(&password);
+    }
+};
+
+inline bool waitFtpServerOpEnabled(SCRSDK::CrDeviceHandle dev) {
+    SCRSDK::CrDeviceProperty st;
+    for (int k = 0; k < 50; ++k) {
+        if (fetch(dev, SCRSDK::CrDeviceProperty_FTPServerSettingOperationEnableStatus, &st) &&
+            st.GetCurrentValue() == SCRSDK::CrFTPServerSettingOperation_Enable) {
+            return true;
+        }
+        std::this_thread::sleep_for(100ms);
+    }
+    return false;
+}
+
+// Fetch live FTP server profiles via RequestFTPServerSettingList / GetFTPServerSettingList (passwords never read).
+inline bool fetchFtpServers(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
+                            std::vector<FtpServerItem>* out, std::string* error) {
+    out->clear();
+    if (!waitFtpServerOpEnabled(dev)) {
+        if (error) *error = "camera does not allow reading FTP server settings now";
+        return false;
+    }
+    std::string got;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        if (attempt > 0) std::this_thread::sleep_for(600ms);
+        wait.arm("ftpservers");
+        if (const SCRSDK::CrError err = SCRSDK::RequestFTPServerSettingList(dev)) {
+            wait.arm("");
+            if (error) *error = "RequestFTPServerSettingList: " + CrErrorString(err);
+            return false;
+        }
+        got.clear();
+        if (wait.until(30s, &got)) {
+            got.clear();
+            break;
+        }
+        if (got.find("DeviceBusy") == std::string::npos) {
+            if (error) *error = "ftpservers: " + got;
+            return false;
+        }
+    }
+    if (!got.empty()) {
+        if (error) *error = "ftpservers: " + got;
+        return false;
+    }
+    SCRSDK::CrFTPServerSetting* list = nullptr;
+    CrInt32u num = 0;
+    const SCRSDK::CrError getErr = SCRSDK::GetFTPServerSettingList(dev, &list, &num);
+    if (getErr != SCRSDK::CrError_None) {
+        if (list) SCRSDK::ReleaseFTPServerSettingList(dev, list);
+        if (error) *error = "GetFTPServerSettingList: " + CrErrorString(getErr);
+        return false;
+    }
+    auto safeStr = [](const char* p) { return p ? std::string(p) : std::string(); };
+    if (list) {
+        out->reserve(num);
+        for (CrInt32u i = 0; i < num; ++i) {
+            SCRSDK::CrFTPServerSetting& src = list[i];
+            FtpServerItem item;
+            item.serverId = static_cast<uint16_t>(src.serverId);
+            item.serviceType = static_cast<uint8_t>(src.serviceType);
+            item.displayName = safeStr(src.GetDisplayName());
+            item.hostName = safeStr(src.GetHostName());
+            item.portNumber = static_cast<uint16_t>(src.portNumber);
+            item.userName = safeStr(src.GetUserName_());
+            item.passwordExists = static_cast<uint8_t>(src.passwordExists);
+            item.password.clear();
+            item.passiveMode = static_cast<uint8_t>(src.passiveMode);
+            item.destinationDir = safeStr(src.GetDestinationDir());
+            item.secureProtocol = static_cast<uint8_t>(src.secureProtocol);
+            item.directoryHierarchy = static_cast<uint8_t>(src.directoryHierarchyType);
+            item.overwrite = static_cast<uint8_t>(src.overwriteType);
+            item.rootCertError = static_cast<uint8_t>(src.rootCertificateErrorSetting);
+            out->push_back(std::move(item));
+        }
+        SCRSDK::ReleaseFTPServerSettingList(dev, list);
+    }
+    return true;
+}
+
+// Update one live FTP server slot via SetFTPServerSetting.
+inline bool applyFtpServer(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
+                           const FtpServerItem& item, std::string* error) {
+    if (!waitFtpServerOpEnabled(dev)) {
+        if (error) *error = "camera does not allow writing FTP server settings now";
+        return false;
+    }
+    const char* pw = item.passwordExists ? item.password.c_str() : "";
+    SCRSDK::CrFTPServerSetting setting(
+        static_cast<CrInt16u>(item.serverId),
+        SCRSDK::CrFTPServerServiceType_FTP,
+        item.displayName.c_str(),
+        item.hostName.c_str(),
+        static_cast<CrInt16u>(item.portNumber),
+        item.userName.c_str(),
+        static_cast<SCRSDK::CrFTPServerPasswordExists>(item.passwordExists),
+        pw,
+        static_cast<SCRSDK::CrFTPServerPassiveMode>(item.passiveMode),
+        item.destinationDir.c_str(),
+        static_cast<SCRSDK::CrFTPServerUsingSecureProtocol>(item.secureProtocol),
+        static_cast<SCRSDK::CrFTPServerDirectoryHierarchyType>(item.directoryHierarchy),
+        static_cast<SCRSDK::CrFTPServerSameNameFileOverwriteType>(item.overwrite),
+        static_cast<SCRSDK::CrFTPServerRootCertificateErrorSetting>(item.rootCertError));
+    std::string detail;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        if (attempt > 0) std::this_thread::sleep_for(600ms);
+        wait.arm("setftpserver");
+        if (const SCRSDK::CrError err = SCRSDK::SetFTPServerSetting(dev, &setting)) {
+            wait.arm("");
+            if (error) *error = "SetFTPServerSetting: " + CrErrorString(err);
+            return false;
+        }
+        detail.clear();
+        const CallbackWait::Ended ended = wait.wait(30s, &detail);
+        if (ended == CallbackWait::Ended::ok) {
+            return true;
+        }
+        if (detail.find("DeviceBusy") == std::string::npos) {
+            if (error) *error = detail.empty() ? "SetFTPServerSetting failed" : detail;
+            return false;
+        }
+    }
+    if (error) *error = detail.empty() ? "SetFTPServerSetting failed" : detail;
+    return false;
+}
+
 // ---------- the connection ----------
 
 // macOS's camera service (ptpcamerad) takes a USB camera for itself, and launchd starts it again within seconds, so

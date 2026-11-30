@@ -61,7 +61,7 @@ impl App {
     pub(crate) fn poll_camera_job(&mut self) {
         let Some(job) = &self.camera_job else { return };
         let done = job.result.lock().ok().and_then(|mut r| r.take());
-        let Some(JobDone { res, wrote, took, ftp_bytes }) = done else { return };
+        let Some(JobDone { res, wrote, took, ftp_bytes, ftp_servers }) = done else { return };
         let (kind, elapsed, agreed, as_b) = (job.kind, job.started.elapsed().as_secs(), job.agreed, job.as_b);
         let backup = job.backup.clone();
         let job_target = job.target.clone();
@@ -350,17 +350,27 @@ impl App {
                 let (_, link) = probe_camera(&text);
                 let link = link.unwrap_or_else(|| "unknown link".into());
                 let src = camset_editor::ftpset::FtpSource::Camera { link: link.clone(), read_at: now.clone() };
+                let servers = ftp_servers.unwrap_or_default();
+                let server_len = servers.len();
                 let open_res = match ftp_bytes {
-                    Some(plain) => self.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &plain, src),
+                    Some(plain) => self.open_ftp_plain_bytes_with_servers(PathBuf::from("FTPSET.DAT"), &plain, src, servers),
                     None => Err("FTP download produced no decrypted data".into()),
                 };
                 match open_res {
                     Ok(()) => {
                         self.status = format!("Read FTP settings from camera over {link}.");
+                        let msg = if server_len > 0 {
+                            format!(
+                                "Downloaded over {link} at {} with {server_len} live server profile(s) and opened in FTP Settings.",
+                                when_words(&now)
+                            )
+                        } else {
+                            format!("Downloaded over {link} at {} and opened in FTP Settings.", when_words(&now))
+                        };
                         self.set_camera_report(CameraReport {
                             title: "✔ FTP settings read from camera".into(),
                             ok: true,
-                            lines: vec![(format!("Downloaded over {link} at {} and opened in FTP Settings.", when_words(&now)), false)],
+                            lines: vec![(msg, false)],
                             probe: text,
                             retry: None,
                             offer_usb: false,
@@ -400,8 +410,7 @@ impl App {
             (JobKind::WriteFtp, Ok((_, text))) => {
                 self.link_state = LinkState::Up { at: now.clone() };
                 if let Some(ftp) = &mut self.ftp_doc {
-                    ftp.original = ftp.edited.clone();
-                    ftp.rev = ftp.rev.wrapping_add(1);
+                    ftp.commit_written();
                 }
                 self.status = "Camera accepted the FTP transfer settings.".into();
                 self.set_camera_report(CameraReport {
@@ -416,8 +425,17 @@ impl App {
             }
             (JobKind::WriteFtp, Err(text)) => {
                 let network = self.prefs.link == "network";
-                let own = vec![("The camera did not accept the FTP transfer settings.".into(), true)];
-                let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
+                let ftp_msg = ftp_write_failure_line(&text);
+                let lines = match ftp_msg {
+                    Some(msg) if probe_cause(&text) == Some("upload_refused") => vec![(msg, true)],
+                    Some(msg) => failure_lines_with(&text, network, vec![(msg, true)], self.read_failed_hint(network).as_deref()),
+                    None => failure_lines_with(
+                        &text,
+                        network,
+                        vec![("The camera did not accept the FTP transfer settings.".into(), true)],
+                        self.read_failed_hint(network).as_deref(),
+                    ),
+                };
                 self.status = "Camera: FTP settings were not written (see the Camera link window)".into();
                 self.set_camera_report(CameraReport {
                     title: "✖ FTP settings not written".into(),
@@ -719,6 +737,31 @@ impl App {
     }
 }
 
+/// Plain-language diagnosis for camera-returned FTP upload warnings.
+pub(crate) fn ftp_write_failure_line(text: &str) -> Option<String> {
+    if text.contains("SetFTPServerSetting_Result_Invalid") {
+        Some("One or more FTP server fields are invalid or exceed the camera's allowed length.".into())
+    } else if text.contains("SetFTPServerSetting_Result_DeviceBusy") {
+        Some("The camera is busy (an FTP transfer or menu operation may be in progress). Finish or cancel it on the camera and try again.".into())
+    } else if text.contains("SetFTPServerSetting_Result_NG") {
+        Some("The camera rejected the FTP server settings. Check Host Name, Port, User Name, Password, and Directory values, then try again.".into())
+    } else if text.contains("FTPTransferSetting_Read_Result_NG_password") {
+        Some("The camera rejected the FTP transfer encryption password.".into())
+    } else if text.contains("FTPTransferSetting_Read_Result_Invalid") {
+        Some("The camera rejected this FTP settings file as invalid or meant for a different camera.".into())
+    } else if text.contains("FTPTransferSetting_Read_Result_DeviceBusy") {
+        Some("The camera is busy (an FTP transfer or menu operation may be in progress). Finish or cancel it on the camera and try again.".into())
+    } else if text.contains("FTPTransferSetting_SaveRead_PasswordLengthOverMax") {
+        Some("The FTP transfer encryption password exceeds the camera's maximum length.".into())
+    } else if text.contains("FTPTransferSetting_SaveRead_PasswordIncludesInvalidCharacter") {
+        Some("The FTP transfer encryption password contains a character the camera does not allow.".into())
+    } else if text.contains("FTPTransferSetting_Read_Result_NG") {
+        Some("The camera refused the FTP settings file during validation. Check any edited server fields (or try leaving Server Password blank, as Sony cameras omit server passwords from FTP setting files), leave the camera on the shooting screen, and make sure a memory card is inserted.".into())
+    } else {
+        None
+    }
+}
+
 /// What a camera job's report says with the definition's link timing and words: a gap between the clocks, the
 /// hints after a failed read and after a write the camera did not answer, the records it changes on every load.
 #[cfg(test)]
@@ -887,6 +930,39 @@ mod link_report_tests {
         app.poll_camera_job();
         assert!(app.camera_report.is_some());
 
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn ftp_write_failure_translates_warnings_to_plain_words() {
+        for (probe, expect) in [
+            ("cause: upload_refused\nsetftpserver: SetFTPServerSetting_Result_NG\n", "Host Name, Port, User Name, Password, and Directory"),
+            ("cause: upload_refused\nsetftpserver: SetFTPServerSetting_Result_Invalid\n", "allowed length"),
+            ("cause: upload_refused\nsetftpserver: SetFTPServerSetting_Result_DeviceBusy\n", "camera is busy"),
+            ("cause: upload_refused\nuploadftp: FTPTransferSetting_Read_Result_NG\n", "during validation"),
+            ("cause: upload_refused\nuploadftp: FTPTransferSetting_Read_Result_NG_password\n", "encryption password"),
+            ("cause: upload_refused\nuploadftp: FTPTransferSetting_Read_Result_Invalid\n", "different camera"),
+            ("cause: upload_refused\nuploadftp: FTPTransferSetting_Read_Result_DeviceBusy\n", "camera is busy"),
+            ("uploadftp: FTPTransferSetting_SaveRead_PasswordLengthOverMax\n", "maximum length"),
+            ("uploadftp: FTPTransferSetting_SaveRead_PasswordIncludesInvalidCharacter\n", "does not allow"),
+        ] {
+            let line = ftp_write_failure_line(probe).expect(probe);
+            assert!(line.contains(expect), "{probe} -> {line}");
+            assert!(!line.contains("SDK") && !line.contains("CrWarning"), "{line}");
+        }
+        assert!(ftp_write_failure_line("cause: no_answer\n").is_none());
+
+        let (mut app, dir, user) = sample_app("ftp_write_report", None);
+        app.camera_job = Some(CameraJob::finished(
+            JobKind::WriteFtp,
+            Err("cause: upload_refused\nuploadftp: FTPTransferSetting_Read_Result_NG\n".into()),
+            None,
+        ));
+        app.poll_camera_job();
+        let rep = app.camera_report.as_ref().expect("report opened");
+        assert!(!rep.ok);
+        assert_eq!(rep.lines.len(), 1, "should not duplicate generic upload_refused line: {:?}", rep.lines);
+        assert!(rep.lines[0].1 && rep.lines[0].0.contains("during validation"), "{:?}", rep.lines);
         done(&dir, &user);
     }
 }

@@ -144,7 +144,7 @@ function groupFolds(where) {
 /** Collapse all (`collapse`) or expand all, by the buttons or the keys, as the window's (`fold_all`): in Compare its
  *  tabs and groups (`cmp.folded`, as its Collapse all and Expand all have always done); in Edit every group of the view
  *  in front, whichever it is (a tab, the search results, My Menu's tab: `openGroups`), and the camera's rows that hold
- *  others in them (`xp.rowFolds`), and the exposure page's "What decides" sections (`exOpen`); the window draws the
+ *  others in them (`xp.rowFolds`); the window draws the
  *  search results and My Menu as lists, with nothing to fold. The
  *  page keeps them as it keeps any fold, while it is open. A control with the keyboard in a group a fold closes gives
  *  it to that group's head. False where nothing folds, so the browser keeps the keys there. */
@@ -189,9 +189,9 @@ function foldAll(collapse) {
     redraw();
     return true;
   }
+  const allTabs = [...$("content").querySelectorAll("details.all-tab[data-tab]")];
   const groups = [...$("content").querySelectorAll("details.grp")].filter((d) => d._where !== undefined);
-  const sections = [...$("content").querySelectorAll("details.ex")].filter((d) => d._side !== undefined);
-  if (!groups.length && !sections.length) {
+  if (!allTabs.length && !groups.length) {
     const subHeads = [...$("content").querySelectorAll(".rowhead[data-fold]")];
     if (!subHeads.length) return false;
     for (const h of subHeads) {
@@ -202,8 +202,8 @@ function foldAll(collapse) {
     foldRows($("content").querySelector(".grid"));
     return true;
   }
-  for (const d of sections) {
-    if (collapse) exOpen.delete(d._side); else exOpen.add(d._side);
+  for (const d of allTabs) {
+    if (collapse) allTabsClosed.add(d.dataset.tab); else allTabsClosed.delete(d.dataset.tab);
     d.open = !collapse;
   }
   for (const d of groups) {
@@ -236,8 +236,10 @@ function foldAll(collapse) {
     for (const d of groups) for (const r of (d._group && d._group.rows) || []) xp.detail.delete(r.key);
     for (const row of $("content").querySelectorAll(".row")) if (row._show && row.dataset.key) row._show(xp.detail.has(row.dataset.key));
   }
-  // the keyboard where it can still be seen: a group closed over it gives it to that group's head
+  // the keyboard where it can still be seen: a group or tab closed over it gives it to that section's head
   const a = document.activeElement;
+  const shutTab = a && a.closest && a.closest("details.all-tab");
+  if (shutTab && !shutTab.open && !shutTab.firstChild.contains(a)) { shutTab.firstChild.focus(); return true; }
   const shut = a && a.closest && a.closest("details.grp");
   if (shut && !shut.open && !shut.firstChild.contains(a)) shut.firstChild.focus();
   return true;

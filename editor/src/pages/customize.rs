@@ -641,12 +641,20 @@ impl App {
             active_idx = 0;
         }
         // Reveal the tile containing `current` when jumping via search or arrow navigation.
-        if let Some(cur) = current {
-            if let Some(pos) = grid.groups.iter().position(|g| g.upper.contains(&Some(cur)) || g.lower.contains(&Some(cur))) {
-                active_idx = pos;
-                ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
+        if self.item_strip.is_none() {
+            if let Some(cur) = current {
+                if let Some(pos) = grid.groups.iter().position(|g| g.upper.contains(&Some(cur)) || g.lower.contains(&Some(cur))) {
+                    active_idx = pos;
+                    ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
+                }
             }
         }
+        let mode_strip_idx = match &self.item_strip {
+            Some(ItemStrip::FnMode { fold_id: f, idx }) if self.focus == Focus::Items && f == &fold_id => {
+                Some((*idx).min(grid.groups.len().saturating_sub(1)))
+            }
+            _ => None,
+        };
 
         let v = ui.visuals().clone();
         let indent = 14.0 * (depth + 1) as f32;
@@ -659,9 +667,19 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Fn set:").small().color(tone::weak(&v)));
                         for (gi, g) in grid.groups.iter().enumerate() {
-                            if ui.selectable_label(gi == active_idx, &g.short_label).clicked() {
+                            let r = ui.selectable_label(gi == active_idx, &g.short_label);
+                            if mode_strip_idx == Some(gi) {
+                                ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                                if moved {
+                                    r.scroll_to_me(None);
+                                }
+                            }
+                            if r.clicked() {
                                 active_idx = gi;
                                 ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
+                                self.focus = Focus::Items;
+                                self.item_strip = Some(ItemStrip::FnMode { fold_id: fold_id.clone(), idx: gi });
+                                self.item_head = None;
                             }
                         }
                     });
@@ -669,6 +687,7 @@ impl App {
                 }
                 let grp = &grid.groups[active_idx];
                 let cols: usize = if inner_w >= 460.0 { 6 } else if inner_w >= 250.0 { 3 } else { 2 };
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(("fn_grid_cols", tab, gname, &fold_id)), cols));
                 // Each tile has 6 px left/right inner margin (12 px total), and cols-1 horizontal gaps of 6 px.
                 let outer_tile_w = ((inner_w - (cols.saturating_sub(1) as f32) * 6.0) / cols as f32).max(60.0);
                 let tile_w = (outer_tile_w - 12.0).max(48.0);
@@ -742,6 +761,8 @@ impl App {
                                         if resp.clicked() {
                                             *pick_item = Some((s.name.clone(), s.key.clone()));
                                             self.focus = Focus::Items;
+                                            self.item_strip = None;
+                                            self.cross_col = si % cols;
                                         }
                                         if selected && moved {
                                             resp.scroll_to_me(None);
@@ -788,7 +809,7 @@ impl App {
         let fold_id = menu_rows::fold_id(path, at);
         let surf_id = egui::Id::new(("ck_surface", tab, gname, &fold_id));
         let mut active_surf = ui.ctx().data(|d| d.get_temp::<Option<Surface>>(surf_id)).unwrap_or(None);
-        if moved {
+        if moved && self.item_strip.is_none() {
             if let Some(cur) = current {
                 if let Some(ctrl) = panel.controls.iter().find(|c| c.row_index == cur) {
                     if active_surf.is_some_and(|s| s != ctrl.surface) {
@@ -806,6 +827,12 @@ impl App {
                 (n > 0).then_some((sf, n))
             })
             .collect();
+        let surf_strip_idx = match &self.item_strip {
+            Some(ItemStrip::CustomKeySurface { fold_id: f, idx }) if self.focus == Focus::Items && f == &fold_id => {
+                Some((*idx).min(populated.len()))
+            }
+            _ => None,
+        };
 
         let v = ui.visuals().clone();
         let indent = 14.0 * (depth + 1) as f32;
@@ -819,14 +846,34 @@ impl App {
                 if populated.len() >= 2 {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
-                        if ui.selectable_label(active_surf.is_none(), format!("All ({})", panel.controls.len())).clicked() {
+                        let r_all = ui.selectable_label(active_surf.is_none(), format!("All ({})", panel.controls.len()));
+                        if surf_strip_idx == Some(0) {
+                            ui.painter().rect_stroke(r_all.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                            if moved {
+                                r_all.scroll_to_me(None);
+                            }
+                        }
+                        if r_all.clicked() {
                             active_surf = None;
                             ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                            self.focus = Focus::Items;
+                            self.item_strip = Some(ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: 0 });
+                            self.item_head = None;
                         }
-                        for &(sf, n) in &populated {
-                            if ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label())).clicked() {
+                        for (pi, &(sf, n)) in populated.iter().enumerate() {
+                            let r = ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label()));
+                            if surf_strip_idx == Some(1 + pi) {
+                                ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                                if moved {
+                                    r.scroll_to_me(None);
+                                }
+                            }
+                            if r.clicked() {
                                 active_surf = Some(sf);
                                 ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                                self.focus = Focus::Items;
+                                self.item_strip = Some(ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: 1 + pi });
+                                self.item_head = None;
                             }
                         }
                     });
@@ -871,6 +918,7 @@ impl App {
                             if r1.clicked() || r2.clicked() {
                                 *pick_item = Some((s.name.clone(), s.key.clone()));
                                 self.focus = Focus::Items;
+                                self.item_strip = None;
                             }
                             if selected && moved {
                                 r1.scroll_to_me(None);
@@ -910,24 +958,60 @@ impl App {
                 (n > 0).then_some((sf, n))
             })
             .collect();
+        let filter_count = if populated.len() >= 2 { 1 + populated.len() + 1 } else { 1 };
+        let cross_strip_idx = match self.item_strip {
+            Some(ItemStrip::CrossFilter { idx }) if self.focus == Focus::Items => Some(idx.min(filter_count - 1)),
+            _ => None,
+        };
         let v = ui.visuals().clone();
         ui.horizontal_wrapped(|ui| {
             if populated.len() >= 2 {
                 ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
-                if ui.selectable_label(active_surf.is_none(), format!("All ({})", matrix.rows.len())).clicked() {
+                let r_all = ui.selectable_label(active_surf.is_none(), format!("All ({})", matrix.rows.len()));
+                if cross_strip_idx == Some(0) {
+                    ui.painter().rect_stroke(r_all.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                    if moved {
+                        r_all.scroll_to_me(None);
+                    }
+                }
+                if r_all.clicked() {
                     active_surf = None;
                     ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                    self.focus = Focus::Items;
+                    self.item_strip = Some(ItemStrip::CrossFilter { idx: 0 });
+                    self.item_head = None;
                 }
-                for &(sf, n) in &populated {
-                    if ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label())).clicked() {
+                for (pi, &(sf, n)) in populated.iter().enumerate() {
+                    let r = ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label()));
+                    if cross_strip_idx == Some(1 + pi) {
+                        ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                        if moved {
+                            r.scroll_to_me(None);
+                        }
+                    }
+                    if r.clicked() {
                         active_surf = Some(sf);
                         ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                        self.focus = Focus::Items;
+                        self.item_strip = Some(ItemStrip::CrossFilter { idx: 1 + pi });
+                        self.item_head = None;
                     }
                 }
                 ui.separator();
             }
-            if ui.checkbox(&mut diff_only, format!("Only differences ({})", matrix.diff_count)).changed() {
+            let cb_idx = filter_count - 1;
+            let cb = ui.checkbox(&mut diff_only, format!("Only differences ({})", matrix.diff_count));
+            if cross_strip_idx == Some(cb_idx) {
+                ui.painter().rect_stroke(cb.rect.expand(1.5_f32), 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                if moved {
+                    cb.scroll_to_me(None);
+                }
+            }
+            if cb.changed() {
                 ui.ctx().data_mut(|d| d.insert_temp(diff_id, diff_only));
+                self.focus = Focus::Items;
+                self.item_strip = Some(ItemStrip::CrossFilter { idx: cb_idx });
+                self.item_head = None;
             }
         });
         ui.add_space(4.0);
@@ -967,7 +1051,7 @@ impl App {
                         }
                         ui.label(rt).on_hover_text(format!("{} ({})", row.short, row.surface.label()));
                     });
-                    for cell in &row.cells {
+                    for (col_i, cell) in row.cells.iter().enumerate() {
                         let Some(ri) = *cell else {
                             ui.label(RichText::new("—").color(tone::weak(&v)));
                             continue;
@@ -994,6 +1078,8 @@ impl App {
                         if resp.clicked() {
                             *pick_item = Some((s.name.clone(), s.key.clone()));
                             self.focus = Focus::Items;
+                            self.item_strip = None;
+                            self.cross_col = col_i;
                         }
                         if selected && moved {
                             resp.scroll_to_me(None);

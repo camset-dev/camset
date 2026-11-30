@@ -188,7 +188,7 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
-    let size = prefs.window.unwrap_or([1280.0, 860.0]);
+    let size = prefs.window.unwrap_or(DEFAULT_WINDOW_SIZE);
     let mut viewport = egui::ViewportBuilder::default().with_inner_size(size).with_title(window_title()).with_app_id(APP_ID);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));    // the taskbar / dock icon when run unbundled
@@ -263,6 +263,17 @@ pub(crate) struct NavEntry {
     pub(crate) sub_view: Option<GroupSubView>,
 }
 
+/// How window size and position changes persist to `Prefs::window` / `Prefs::window_pos`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WindowSave {
+    /// Track normal user resize/move events after a short debounce.
+    Track,
+    /// Send default inner size and centered position on the next frame, then settle briefly.
+    PendingReset,
+    /// Wait `frames` frames after a reset before recording the settled baseline, then stay idle until moved/resized.
+    Hold { frames: u8, size: Option<[f32; 2]>, pos: Option<[f32; 2]> },
+}
+
 struct App {
     /// The camera definition the open file is read with (`Schema::default()`, no definition, before one is picked).
     schema: Schema,
@@ -274,6 +285,8 @@ struct App {
     prefs: Prefs,
     show_settings: bool,
     settings_tab: SettingsTab,
+    /// Pending inline confirmation in Settings > Appearance > Reset to defaults.
+    settings_reset_ask: Option<settings::ResetAsk>,
     /// Settings comes over the other windows, unfolded, at its next frame (`open_about`, the status bar's version).
     raise_settings: bool,
     /// Snapshots of file A or file B before each edit (undo) and after each undo (redo), in chronological order.
@@ -378,6 +391,10 @@ struct App {
     window_changed: Option<std::time::Instant>,
     /// The window's place from the last session, put back on one of the first frames (`restore_place`).
     place_to_restore: Option<([f32; 2], u32)>,
+    /// Suppress overwriting `window` / `window_pos` right after resetting layout defaults.
+    window_save: WindowSave,
+    /// Session tuple captured on "Reset all preferences" so session metadata stays cleared until navigation or file open.
+    session_reset_at: Option<(bool, usize, String)>,
     doc: Option<Doc>,
     compare: Option<Doc>,
     /// Three-way compare: the file both A and B started from.
@@ -398,7 +415,6 @@ struct App {
     cmp_nav_activate: bool,
     cmp_enter_matrix: bool,
     cmp_scroll_soft: bool,
-    cmp_detail_open: bool,
     /// Compare view: active in-place value picker popup id and 1-frame Left/Right step inside numeric pickers.
     cmp_picker_id: std::cell::Cell<Option<egui::Id>>,
     cmp_picker_x_step: std::cell::Cell<i32>,
@@ -415,6 +431,11 @@ struct App {
     mm_visible: Option<(usize, usize)>,
     /// Compare view: the tabs (tab, "") and groups (tab, group) folded shut.
     matrix_closed: std::collections::HashSet<(String, String)>,
+    /// Edit `All settings` view: tabs (tab, "") and groups (tab, group) folded shut, focused heading, 1-frame nav step, and scroll flag.
+    all_closed: std::collections::HashSet<(String, String)>,
+    all_head: Option<(String, String)>,
+    all_nav_y: i32,
+    all_scroll_to: bool,
     /// The Memories page's active bank/comparison mode, selected slot, tab filter, and last edited row key.
     mem_bank: memories::MemBank,
     mem_selected_slot: Option<usize>,
@@ -427,7 +448,7 @@ struct App {
     /// The Memories group whose row control had egui's focus last frame, so a fold that hides it gives the focus to the
     /// group's heading.
     mem_focus_group: Option<String>,
-    /// The view in front's own folds (the exposure page's "What decides" sections, a family group's table, the record
+    /// The view in front's own folds (a family group's table, the record
     /// map's records), all to fold (true) or all to open (false) as it is drawn this frame (`fold_all`, by the keys before
     /// the panel, or a button above them); dropped after the central panel, so it never acts on a later view. Each keeps
     /// its state where a click leaves it (egui's, the record map's).
@@ -491,6 +512,18 @@ struct App {
     detail_scroll_cursor: std::cell::Cell<bool>,
     detail_scrolled: std::cell::Cell<bool>,
     detail_pane_sub: std::cell::Cell<bool>,
+    detail_sub_kind: std::cell::Cell<DetailSubKind>,
+    detail_key_x: std::cell::Cell<i32>,
+    detail_key_val_step: std::cell::Cell<i32>,
+    detail_sub_cursor: std::cell::Cell<Option<usize>>,
+    detail_sub_scroll: std::cell::Cell<bool>,
+    detail_next_focus: std::cell::Cell<Option<(Focus, bool)>>,
+    /// Horizontal option/filter strip & 2D grid navigation inside `Focus::Items`.
+    item_strip: Option<ItemStrip>,
+    items_horiz_step: i32,
+    items_activate: bool,
+    items_has_grid_row: std::cell::Cell<bool>,
+    cross_col: usize,
     /// Scoped Expand all / Collapse all trigger for collapsible parameter groups in `hybrid_detail_panel`.
     inline_fold_cmd: std::cell::Cell<Option<bool>>,
     search: String,
@@ -577,11 +610,13 @@ struct App {
     ftp_server: usize,
     ftp_reveal_all: bool,
     ftp_revealed: std::collections::HashSet<(u16, usize)>,
+    ftp_live_revealed: std::collections::HashSet<(usize, String)>,
     ftp_unlock: Option<pages::ftp::FtpUnlockModal>,
     ftp_save_prompt: Option<pages::ftp::FtpSaveModal>,
     ftp_save_pw: Option<String>,
     ftp_write_confirm: bool,
     ftp_job_pw: Option<String>,
+    ftp_job_servers: Vec<camset_editor::ftpset::LiveFtpServer>,
     /// Uploaded CASE container bytes awaiting an unlock password from the Web UI: `(filename, bytes)`.
     web_ftp_pending: Option<(String, Vec<u8>)>,
     /// Last viewport title sent to the OS window (`ViewportCommand::Title`).
@@ -614,6 +649,7 @@ impl App {
             prefs,
             show_settings: false,
             settings_tab: SettingsTab::Appearance,
+            settings_reset_ask: None,
             raise_settings: false,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -667,6 +703,8 @@ impl App {
             last_edit: None,
             window_changed: None,
             place_to_restore,
+            window_save: WindowSave::Track,
+            session_reset_at: None,
             doc: None,
             compare: None,
             base: None,
@@ -681,7 +719,6 @@ impl App {
             cmp_nav_activate: false,
             cmp_enter_matrix: false,
             cmp_scroll_soft: false,
-            cmp_detail_open: true,
             cmp_picker_id: std::cell::Cell::new(None),
             cmp_picker_x_step: std::cell::Cell::new(0),
             from_compare: None,
@@ -690,6 +727,10 @@ impl App {
             mm_rows: Vec::new(),
             mm_visible: None,
             matrix_closed: Default::default(),
+            all_closed: Default::default(),
+            all_head: None,
+            all_nav_y: 0,
+            all_scroll_to: false,
             mem_bank: Default::default(),
             mem_selected_slot: None,
             mem_tab_filter: None,
@@ -728,6 +769,17 @@ impl App {
             detail_scroll_cursor: std::cell::Cell::new(false),
             detail_scrolled: std::cell::Cell::new(false),
             detail_pane_sub: std::cell::Cell::new(false),
+            detail_sub_kind: std::cell::Cell::new(DetailSubKind::None),
+            detail_key_x: std::cell::Cell::new(0),
+            detail_key_val_step: std::cell::Cell::new(0),
+            detail_sub_cursor: std::cell::Cell::new(None),
+            detail_sub_scroll: std::cell::Cell::new(false),
+            detail_next_focus: std::cell::Cell::new(None),
+            item_strip: None,
+            items_horiz_step: 0,
+            items_activate: false,
+            items_has_grid_row: std::cell::Cell::new(false),
+            cross_col: 0,
             inline_fold_cmd: std::cell::Cell::new(None),
             search: String::new(),
             only_changed: false,
@@ -780,22 +832,24 @@ impl App {
             ftp_server: 0,
             ftp_reveal_all: false,
             ftp_revealed: Default::default(),
+            ftp_live_revealed: Default::default(),
             ftp_unlock: None,
             ftp_save_prompt: None,
             ftp_save_pw: None,
             ftp_write_confirm: false,
             ftp_job_pw: None,
+            ftp_job_servers: Vec::new(),
             web_ftp_pending: None,
             last_title: window_title(),
         };
         app.web_start_pending = app.prefs.web_at_start || app.web_cli.is_some();
         if let Ok(v) = std::env::var("CAMSET_VIEW") {
             match v.as_str() {
+                "all" => app.view = View::All,
                 "main" => app.view = View::Main,
                 "changes" => app.view = View::Changes,
                 "unmapped" => app.view = View::Unmapped,
                 "records" => app.view = View::Records,
-                "exposure" => app.view = View::Exposure,
                 "memories" => app.view = View::Memories,
                 "mymenu" => app.view = View::MyMenu,
                 "settings" => app.show_settings = true,
@@ -904,7 +958,7 @@ impl App {
         let Some((pos, tries)) = self.place_to_restore else { return };
         let zoom = ctx.zoom_factor();
         let screen = ctx.input(|i| i.viewport().monitor_size).map(|s| [s.x * zoom, s.y * zoom]);
-        let size = self.prefs.window.unwrap_or([1280.0, 860.0]);
+        let size = self.prefs.window.unwrap_or(DEFAULT_WINDOW_SIZE);
         match screen {
             Some(screen) => {
                 if place_on_screen(pos, size, screen) {
@@ -1023,16 +1077,42 @@ impl eframe::App for App {
             self.open_page_of(&key);
         }
         if let Some((owner_key, owner_name, option)) = self.open_drill.take() {
-            if let (View::Tab(tab), Some(group)) = (self.view.clone(), self.group.clone()) {
-                self.nav_record_before_change();
-                self.sub_view = Some(GroupSubView::OptionPage { tab, group, owner_key, owner_name, option });
-                self.select(None, self.group.clone(), None);
+            match (self.view.clone(), self.group.clone()) {
+                (View::Tab(tab), Some(group)) => {
+                    self.nav_record_before_change();
+                    self.sub_view = Some(GroupSubView::OptionPage { tab, group, owner_key, owner_name, option });
+                    self.select(None, self.group.clone(), None);
+                }
+                (View::All, cur_group) => {
+                    if let Some(s) = self.index_of_key(&owner_key).map(|i| self.schema.settings[i].clone()) {
+                        let tab = self.entry_here(&s);
+                        let group = cur_group.unwrap_or_else(|| self.group_here(&s));
+                        self.nav_record_before_change();
+                        self.view = View::Tab(tab.clone());
+                        self.sub_view = Some(GroupSubView::OptionPage { tab, group: group.clone(), owner_key, owner_name, option });
+                        self.select(None, Some(group), None);
+                    }
+                }
+                _ => {}
             }
         }
         if let Some(family_title) = self.open_table.take() {
-            if let (View::Tab(tab), Some(group)) = (self.view.clone(), self.group.clone()) {
-                self.nav_record_before_change();
-                self.sub_view = Some(GroupSubView::FamilyTable { tab, group, family_title });
+            match (self.view.clone(), self.group.clone()) {
+                (View::Tab(tab), Some(group)) => {
+                    self.nav_record_before_change();
+                    self.sub_view = Some(GroupSubView::FamilyTable { tab, group, family_title });
+                }
+                (View::All, cur_group) => {
+                    if let Some(s) = self.item_key.as_deref().and_then(|k| self.index_of_key(k)).map(|i| self.schema.settings[i].clone()) {
+                        let tab = self.entry_here(&s);
+                        let group = cur_group.unwrap_or_else(|| self.group_here(&s));
+                        self.nav_record_before_change();
+                        self.view = View::Tab(tab.clone());
+                        self.sub_view = Some(GroupSubView::FamilyTable { tab, group: group.clone(), family_title });
+                        self.select(None, Some(group), None);
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -1136,29 +1216,70 @@ impl eframe::App for App {
         // (the window reports them in the editor's points, which the text size scales: kept at 100%, as it opens)
         self.restore_place(ctx);
         let zoom = ctx.zoom_factor();
-        if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
-            let size = [(r.width() * zoom).round(), (r.height() * zoom).round()];
-            if self.prefs.window != Some(size) && size[0] > 200.0 && size[1] > 200.0 {
-                self.prefs.window = Some(size);
-                self.window_changed = Some(std::time::Instant::now());
+        let mut track_now = matches!(self.window_save, WindowSave::Track);
+        if !track_now {
+            match self.window_save {
+                WindowSave::PendingReset => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(DEFAULT_WINDOW_SIZE[0], DEFAULT_WINDOW_SIZE[1])));
+                    if let Some(screen) = ctx.input(|i| i.viewport().monitor_size).map(|s| [s.x * zoom, s.y * zoom]) {
+                        let pos = [
+                            ((screen[0] - DEFAULT_WINDOW_SIZE[0]) * 0.5).max(0.0),
+                            ((screen[1] - DEFAULT_WINDOW_SIZE[1]) * 0.5).max(0.0),
+                        ];
+                        if place_on_screen(pos, DEFAULT_WINDOW_SIZE, screen) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(pos[0] / zoom, pos[1] / zoom)));
+                        }
+                    }
+                    self.window_changed = None;
+                    self.place_to_restore = None;
+                    self.window_save = WindowSave::Hold { frames: 6, size: None, pos: None };
+                    ctx.request_repaint();
+                }
+                WindowSave::Hold { frames, size, pos } => {
+                    if frames > 0 {
+                        self.window_save = WindowSave::Hold { frames: frames - 1, size, pos };
+                        ctx.request_repaint();
+                    } else {
+                        let cur_size = ctx.input(|i| i.viewport().inner_rect)
+                            .map(|r| [(r.width() * zoom).round(), (r.height() * zoom).round()]);
+                        let cur_pos = ctx.input(|i| i.viewport().outer_rect)
+                            .map(|r| [(r.min.x * zoom).round(), (r.min.y * zoom).round()]);
+                        if size.is_none() && pos.is_none() {
+                            self.window_save = WindowSave::Hold { frames: 0, size: cur_size, pos: cur_pos };
+                        } else if cur_size != size || cur_pos != pos {
+                            self.window_save = WindowSave::Track;
+                            track_now = true;
+                        }
+                    }
+                }
+                WindowSave::Track => {}
             }
         }
-        // the place once it is put back (or there is none to put back), so the first frame's default place is not kept
-        if let (None, Some(r)) = (self.place_to_restore, ctx.input(|i| i.viewport().outer_rect)) {
-            let pos = [(r.min.x * zoom).round(), (r.min.y * zoom).round()];
-            if self.prefs.window_pos != Some(pos) {
-                self.prefs.window_pos = Some(pos);
-                self.window_changed = Some(std::time::Instant::now());
+        if track_now {
+            if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
+                let size = [(r.width() * zoom).round(), (r.height() * zoom).round()];
+                if self.prefs.window != Some(size) && size[0] > 200.0 && size[1] > 200.0 {
+                    self.prefs.window = Some(size);
+                    self.window_changed = Some(std::time::Instant::now());
+                }
             }
-        }
-        // saved once the size has stayed put for a second, not on every frame of a resize
-        if let Some(at) = self.window_changed {
-            let wait = std::time::Duration::from_secs(1);
-            if at.elapsed() >= wait {
-                self.window_changed = None;
-                self.prefs.save();
-            } else {
-                ctx.request_repaint_after(wait - at.elapsed());
+            // the place once it is put back (or there is none to put back), so the first frame's default place is not kept
+            if let (None, Some(r)) = (self.place_to_restore, ctx.input(|i| i.viewport().outer_rect)) {
+                let pos = [(r.min.x * zoom).round(), (r.min.y * zoom).round()];
+                if self.prefs.window_pos != Some(pos) {
+                    self.prefs.window_pos = Some(pos);
+                    self.window_changed = Some(std::time::Instant::now());
+                }
+            }
+            // saved once the size has stayed put for a second, not on every frame of a resize
+            if let Some(at) = self.window_changed {
+                let wait = std::time::Duration::from_secs(1);
+                if at.elapsed() >= wait {
+                    self.window_changed = None;
+                    self.prefs.save();
+                } else {
+                    ctx.request_repaint_after(wait - at.elapsed());
+                }
             }
         }
         // closing: unsaved edits, or a camera write and its check, are not given up without a question (`guard`)
@@ -1180,10 +1301,14 @@ impl eframe::App for App {
             self.remember_folds();
         }
         let session = (self.mode == Mode::Compare, self.target, self.view.clone());
-        if closing || (self.prefs.compare_mode, self.prefs.target) != (session.0, session.1)
-            || self.prefs.view.as_deref() != Some(session.2.key())
-        {
-            self.remember_session();
+        let session_key = (session.0, session.1, session.2.key().to_string());
+        if self.session_reset_at.as_ref() != Some(&session_key) {
+            self.session_reset_at = None;
+            if closing || (self.prefs.compare_mode, self.prefs.target) != (session.0, session.1)
+                || self.prefs.view.as_deref() != Some(session.2.key())
+            {
+                self.remember_session();
+            }
         }
         self.settings_window(ctx);
         self.pending_window(ctx);
@@ -1235,12 +1360,24 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 self.camera_status_pill(ui);
-                if self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) {
+                if self.mode == Mode::Edit && matches!(self.view, View::Tab(_) | View::All) {
                     let pane_txt = match self.focus {
                         Focus::Tabs => "Pane: Menu",
                         Focus::Groups => "Pane: Groups",
+                        Focus::Items if self.view == View::All && self.all_head.is_some() => "Pane: All settings · ↑/↓ move · ←/→/Enter fold",
+                        Focus::Items if self.view == View::All => "Pane: All settings · ↑/↓ move · → detail · ← menu",
+                        Focus::Items if self.item_strip.is_some() => "Pane: Items · ←/→ options · ↑/↓ move",
+                        Focus::Items if self.items_has_grid_row.get() => "Pane: Items · ↑/↓/←/→ grid · → detail",
                         Focus::Items => "Pane: Items",
-                        Focus::Detail => "Pane: Detail · ↑/↓ move · Enter select · ←/Esc back",
+                        Focus::Detail => match (self.detail_sub_kind.get(), self.detail_pane_sub.get()) {
+                            (DetailSubKind::HybridParams, false) => "Pane: Detail · ←/→/↑/↓ options · Enter select · Tab next pane",
+                            (DetailSubKind::HybridParams, true) => "Pane: Parameters · ↑/↓ rows · Enter edit · −/+ step · ←/Esc options · Tab next pane",
+                            (DetailSubKind::SubChoices, false) => "Pane: Detail · ↑/↓ move · Enter select · →/Tab sub-option",
+                            (DetailSubKind::SubChoices, true) => "Pane: Sub-option · ↑/↓ move · Enter edit · −/+ step · ←/Esc options · Tab next pane",
+                            (DetailSubKind::Categorized, false) => "Pane: Categories · ↑/↓ filter · →/Enter options · ← back",
+                            (DetailSubKind::Categorized, true) => "Pane: Options · ↑/↓ move · Enter select · ← categories · Esc back",
+                            (DetailSubKind::None, _) => "Pane: Detail · ↑/↓ move · Enter select · ←/Esc back",
+                        },
                     };
                     ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
                     ui.separator();
@@ -1323,13 +1460,13 @@ impl eframe::App for App {
                             Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| self.matrix_view(ui))
                         }
                     }
+                    (Mode::Edit, View::All) => self.all_settings_view(ui),
                     (Mode::Edit, View::Tab(t)) => self.menu_view(ui, &t),
                     (Mode::Edit, v) => egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match v {
                         View::Main => self.main_view(ui),
                         View::Changes => self.changes_view(ui),
                         View::Memories => self.memories_view(ui),
                         View::MyMenu => self.mymenu_view(ui),
-                        View::Exposure => self.exposure_view(ui),
                         View::Search => self.search_view(ui),
                         View::Records => self.records_view(ui),
                         View::Ftp => {
@@ -1343,6 +1480,8 @@ impl eframe::App for App {
             .inner;
         // a Collapse all / Expand all request the view in front did not take this frame acts on no later one
         self.head_fold = None;
+        self.all_nav_y = 0;
+        self.all_scroll_to = false;
         self.cmp_key_copy = 0;
         self.cmp_nav_y = 0;
         self.cmp_nav_activate = false;

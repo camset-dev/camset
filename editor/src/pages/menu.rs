@@ -60,7 +60,7 @@ const MENUS_KEPT: usize = 12;
 /// An entry of the Menu, the left bar, the same in Edit and in Compare (`App::bar_keys`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BarKey {
-    /// Compare only, first: every setting.
+    /// First in both Edit and Compare: every setting across all tabs.
     All,
     /// The camera's Main page (`camera.main_tiles`), by `text.main_title`.
     Main,
@@ -84,7 +84,7 @@ pub(crate) struct BarEntry {
     pub(crate) badge: usize,
 }
 
-/// The words of Compare's first entry, which lists every setting.
+/// The label of the Menu's first entry, which lists every setting.
 pub(crate) const ALL_SETTINGS: &str = "All settings";
 
 /// A tab's colour from the camera definition (camera.tab_colors); grey when not listed.
@@ -109,6 +109,8 @@ pub(crate) enum Mode {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum View {
+    /// Every setting across all tabs in one scrollable list.
+    All,
     Main,
     Tab(String),
     Changes,
@@ -116,8 +118,6 @@ pub(crate) enum View {
     Memories,
     /// My Menu as the camera shows it (camera.my_menu): its pages and items, then the settings of its own tab.
     MyMenu,
-    /// The exposure triangle per column (camera.exposure).
-    Exposure,
     /// Matches of the search box across every tab.
     Search,
     Unmapped,
@@ -131,13 +131,13 @@ impl View {
     /// The name the preferences keep the page by (`Prefs::view`): a tab's own name for a tab; a search is kept as Main.
     pub(crate) fn key(&self) -> &str {
         match self {
+            View::All => "All",
             View::Main | View::Search | View::Ftp => "Main",
             View::Changes => "Changes",
             View::Unmapped => "Unmapped",
             View::Records => "Records",
             View::Memories => "Memories",
             View::MyMenu => "MyMenu",
-            View::Exposure => "Exposure",
             View::Tab(t) => t,
         }
     }
@@ -146,11 +146,11 @@ impl View {
     /// pages for mapping work only in Expert mode (`expert`). None for a name that is none of them.
     pub(crate) fn from_key(key: &str, expert: bool, tabs: &[String]) -> Option<View> {
         Some(match key {
+            "All" => View::All,
             "Main" => View::Main,
             "Changes" => View::Changes,
             "Memories" => View::Memories,
             "MyMenu" => View::MyMenu,
-            "Exposure" => View::Exposure,
             "Unmapped" | "Records" if !expert => return None,
             "Unmapped" => View::Unmapped,
             "Records" => View::Records,
@@ -158,6 +158,16 @@ impl View {
             _ => return None,
         })
     }
+}
+
+/// One group inside Edit's `All settings` view (`App::all_edit_groups`).
+pub(crate) struct AllEditGroup {
+    pub(crate) tab: String,
+    pub(crate) group: String,
+    /// Rows displayed in the continuous `All settings` list for this group.
+    pub(crate) rows: Vec<Vec<Setting>>,
+    /// Full resting rows of this group (passed to `hybrid_detail_panel` for drill-down inspection).
+    pub(crate) group_rows: Vec<Vec<Setting>>,
 }
 
 /// A family option's drill-down summary (`drill_pages_in`), unifying both page-based (`on_page`) and
@@ -1305,7 +1315,12 @@ impl App {
         if next_key != self.item_key {
             self.detail_scrolled.set(false);
             self.detail_cursor.set(None);
+            self.detail_sub_cursor.set(None);
             self.detail_pane_sub.set(false);
+            self.detail_sub_kind.set(DetailSubKind::None);
+        }
+        if view.is_some() || group.as_ref() != self.group.as_ref() || row.is_some() {
+            self.item_strip = None;
         }
         if let Some(v) = view {
             self.view = v;
@@ -1778,15 +1793,13 @@ impl App {
         menu_rows::sub_choices(s, among.iter().filter(|o| menu_rows::camera_group(o) == group)).into_iter().map(|(x, o)| (x.clone(), o)).collect()
     }
 
-    /// The Menu's entries a section shows (`compare`: Compare's, else Edit's) for set `target` in menu `menu`, the one
-    /// function both build their bar from: Compare's "All settings" first; Main, where the definition has its tiles; My
-    /// Menu, where it has My Menu; then the tabs, Other and the entry for what the camera's menus do not hold as
-    /// `side_bar_lists_in` lists them (the search `q` and Only edited count for Other and that entry, as in the window).
-    pub(crate) fn bar_keys(&self, compare: bool, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarKey> {
-        let mut out = Vec::new();
-        if compare {
-            out.push(BarKey::All);
-        }
+    /// The Menu's entries a section shows (`_compare`: kept for call compatibility) for set `target` in menu `menu`, the
+    /// one function both Edit and Compare build their bar from: "All settings" first; Main, where the definition has
+    /// its tiles; My Menu, where it has My Menu; then the tabs, Other and the entry for what the camera's menus do not
+    /// hold as `side_bar_lists_in` lists them (the search `q` and Only edited count for Other and that entry, as in the
+    /// window).
+    pub(crate) fn bar_keys(&self, _compare: bool, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarKey> {
+        let mut out = vec![BarKey::All];
         if self.schema.camera.main_tiles.as_ref().is_some_and(|t| !t.0.is_empty()) {
             out.push(BarKey::Main);
         }
@@ -1798,12 +1811,24 @@ impl App {
     }
 
     /// Edit's entries of the Menu (`bar_keys`) for set `target` in menu `menu`, with the search `q` and Only edited:
-    /// Main by `text.main_title`; My Menu by its words and hover (`mymenu_entry_words`) and its edits; each tab by name
-    /// with its colour, how many settings it lists (`visible_count_in`) and how many are edited (`counts_in`), the entry
-    /// for what the menus do not hold with its hover. The window's and the page's bar alike.
+    /// All settings first with total count & edits across listed tabs; Main by `text.main_title`; My Menu by its words
+    /// and hover (`mymenu_entry_words`) and its edits; each tab by name with its colour, how many settings it lists
+    /// (`visible_count_in`) and how many are edited (`counts_in`), the entry for what the menus do not hold with its
+    /// hover. The window's and the page's bar alike.
     pub(crate) fn edit_entries(&self, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarEntry> {
         let off = self.schema.camera.text.off_menu_name();
-        self.bar_keys(false, target, menu, q, only_changed).into_iter().map(|key| match &key {
+        let keys = self.bar_keys(false, target, menu, q, only_changed);
+        let (all_count, all_badge) = keys
+            .iter()
+            .filter_map(|k| match k {
+                BarKey::Tab(t) => Some((
+                    self.visible_count_in(target, menu, Some(t), q, only_changed),
+                    self.counts_in(target, menu, Some(t)),
+                )),
+                _ => None,
+            })
+            .fold((0usize, 0usize), |(c, b), (dc, db)| (c + dc, b + db));
+        keys.into_iter().map(|key| match &key {
             BarKey::Main => BarEntry { label: self.schema.camera.text.main_title().to_string(), color: None, hover: None, count: None, badge: 0, key },
             BarKey::MyMenu => {
                 let (label, hover) = self.mymenu_entry_words();
@@ -1814,7 +1839,14 @@ impl App {
                 label: t.clone(), color: Some(tab_color(&self.schema.camera, t)), hover: (t == off).then(|| Self::off_menu_hover().to_string()),
                 count: Some(self.visible_count_in(target, menu, Some(t), q, only_changed)), badge: self.counts_in(target, menu, Some(t)), key: key.clone(),
             },
-            BarKey::All => BarEntry { label: ALL_SETTINGS.to_string(), color: None, hover: None, count: None, badge: 0, key },
+            BarKey::All => BarEntry {
+                label: ALL_SETTINGS.to_string(),
+                color: None,
+                hover: Some("Every setting across all tabs in one scrollable list".to_string()),
+                count: Some(all_count),
+                badge: all_badge,
+                key,
+            },
         }).collect()
     }
 
@@ -1975,5 +2007,98 @@ impl App {
                 out
             }
         }
+    }
+
+    /// All groups and editable rows shown in Edit mode's `All settings` view (`View::All`), ordered by Menu tab and
+    /// group, following the active camera menu, search filter, and Only edited toggle.
+    pub(crate) fn all_edit_groups(&self) -> Vec<AllEditGroup> {
+        let link = |list: Vec<Setting>| -> Vec<Vec<Setting>> {
+            let mut rows: Vec<Vec<Setting>> = Vec::new();
+            for s in list {
+                match rows.iter_mut().find(|r| r[0].links_with(&s)) {
+                    Some(r) => r.push(s),
+                    None => rows.push(vec![s]),
+                }
+            }
+            rows
+        };
+        let menu = self.menu_shown();
+        let clean_mode = !self.expert_hidden_settings() && !self.prefs.flat_list;
+        let camera_layout = self.camera_layout();
+        let mut out = Vec::new();
+        for key in self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed) {
+            let BarKey::Tab(tab) = key else { continue };
+            let groups = self.tab_groups(&tab);
+            let on_pages: std::collections::HashSet<String> = groups
+                .iter()
+                .filter(|(_, family, _)| !family)
+                .flat_map(|(_, _, rows)| rows.iter().flatten().map(|s| s.key.clone()))
+                .collect();
+            for (gname, family, rows) in groups {
+                if family {
+                    let mut by_group: Vec<(String, Vec<Setting>)> = Vec::new();
+                    for s in rows.into_iter().flatten().filter(|s| !on_pages.contains(&s.key)) {
+                        match by_group.iter_mut().find(|(g, _)| *g == s.group) {
+                            Some((_, v)) => v.push(s),
+                            None => by_group.push((s.group.clone(), vec![s])),
+                        }
+                    }
+                    for (g, list) in by_group {
+                        let linked = link(list);
+                        if !linked.is_empty() {
+                            out.push(AllEditGroup {
+                                tab: tab.clone(),
+                                group: g,
+                                rows: linked.clone(),
+                                group_rows: linked,
+                            });
+                        }
+                    }
+                    continue;
+                }
+                let display_rows: Vec<Vec<Setting>> = if camera_layout {
+                    let lines = self.view_lines(&rows);
+                    let mut seq = Vec::new();
+                    let mut seen_idx = std::collections::HashSet::new();
+                    let mut push_idx = |i: usize| {
+                        if seen_idx.insert(i) {
+                            seq.push(i);
+                        }
+                    };
+                    for l in &lines {
+                        match l {
+                            Line::Row { index, .. } => push_idx(*index),
+                            Line::Screen { index, .. } => {
+                                push_idx(*index);
+                                for p in menu_rows::screen_panes(&rows[*index][0], &rows) {
+                                    for i in p.rows {
+                                        push_idx(i);
+                                    }
+                                }
+                                for i in menu_rows::also_kept(&rows[*index][0], &rows) {
+                                    push_idx(i);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    seq.into_iter()
+                        .filter(|&i| !(clean_mode && rows[i][0].not_on_camera() && !rows[i].iter().any(|s| self.changed(s))))
+                        .map(|i| rows[i].clone())
+                        .collect()
+                } else {
+                    rows.clone()
+                };
+                if !display_rows.is_empty() {
+                    out.push(AllEditGroup {
+                        tab: tab.clone(),
+                        group: gname,
+                        rows: display_rows,
+                        group_rows: rows,
+                    });
+                }
+            }
+        }
+        out
     }
 }

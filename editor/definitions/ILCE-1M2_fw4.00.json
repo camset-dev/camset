@@ -3082,11 +3082,11 @@
     "values": {"0": "All", "1": "Only Shot Mark", "2": "Protect Only"}
    },
    "0x0b98": {"name": "Display Name", "kind": "text", "sensitive": false, "values": {}},
-   "0x0ba1": {"name": "Host Name", "kind": "text", "sensitive": false, "values": {}},
+   "0x0ba1": {"name": "Host Name", "kind": "bytes", "sensitive": true, "values": {}},
    "0x0baa": {"name": "Port No", "kind": "uint", "sensitive": false, "values": {}},
    "0x0bb3": {"name": "Specify Directory", "kind": "text", "sensitive": false, "values": {}},
-   "0x0bbc": {"name": "User Name", "kind": "text", "sensitive": true, "values": {}},
-   "0x0bc5": {"name": "Password", "kind": "text", "sensitive": true, "values": {}},
+   "0x0bbc": {"name": "User Name", "kind": "bytes", "sensitive": true, "values": {}},
+   "0x0bc5": {"name": "Password", "kind": "bytes", "sensitive": true, "values": {}},
    "0x0e27": {
     "name": "Auto FTP Transfer: Still Images",
     "kind": "flag",
@@ -3195,7 +3195,7 @@
     "sensitive": false,
     "values": {"0": "All", "1": "Protect Only"}
    },
-   "0x16f9": {"name": "Fingerprint", "kind": "text", "sensitive": false, "values": {}},
+   "0x16f9": {"name": "Fingerprint", "kind": "bytes", "sensitive": true, "values": {}},
    "0x1706": {"name": "SSH Fingerprint Accepted", "kind": "flag", "sensitive": false, "values": {"0": "Off", "1": "On"}}
   }
  }

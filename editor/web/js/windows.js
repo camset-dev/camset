@@ -184,6 +184,7 @@ function openSettings(tab) {
 function closeWindow(name) {
   xp.windows[name] = false;
   xp.keys[name] = null;
+  if (name === "settings") xp.settingsResetAsk = false;
   $(name).hidden = true;
   $(name).replaceChildren();
   setDialog($(name), false);
@@ -285,13 +286,13 @@ function deskButton(label, where) {
 function drawSettings() {
   const s = state;
   const tabs = s.settings_tabs || [];
-  const key = JSON.stringify([xp.settingsTab, s.prefs, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url, pageTheme(), pageDensity(), getFontScale(), session.token,
+  const key = JSON.stringify([xp.settingsTab, xp.settingsResetAsk, s.prefs, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url, pageTheme(), pageDensity(), getFontScale(), session.token,
     s.version, s.version_short, s.build, s.works_with, s.not_sony, s.about]);
   if (drawnFor("settings", key)) return;
   const tab = Math.max(0, Math.min(xp.settingsTab, tabs.length - 1));
   const draw = [settingsAppearance, () => cameraCards("settings"), settingsEditing, settingsFiles, settingsDefinitions, settingsAbout][tab] || (() => []);
   fillWindow("settings", "Settings",
-    el("div", { class: "set-tabs" }, ...tabs.map(([label], i) => selButton(i === tab, plain(label), () => { xp.settingsTab = i; if (i === 1) loadCameraCards(); drawSettings(); }))),
+    el("div", { class: "set-tabs" }, ...tabs.map(([label], i) => selButton(i === tab, plain(label), () => { xp.settingsTab = i; xp.settingsResetAsk = false; if (i === 1) loadCameraCards(); drawSettings(); }))),
     el("hr"),
     el("div", { class: "small weak set-row" }, tabs[tab] ? tabs[tab][1] : ""),
     el("div", {}, ...draw()),
@@ -350,6 +351,27 @@ function settingsAppearance() {
         { title: "Display the raw integer stored in the settings file next to the camera's value" }),
       prefBox("show_no_record", "Show rows the file does not hold",
         { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
+    setCard("Reset to defaults",
+      el("div", { class: "small weak" }, "Resets this browser's theme, text size, row spacing, column/split widths, folded sections, and shared menu/compare display switches. Keeps your sign-in session, open files, recent files, saved cameras, backups, and desktop-only settings."),
+      xp.settingsResetAsk
+        ? el("div", { class: "set-row" },
+            el("span", { class: "strong" }, "Reset display & layout defaults?"),
+            el("button", { onclick: () => {
+              xp.settingsResetAsk = false;
+              resetPageDisplayDefaults();
+              drawSettings();
+              act("reset_display_prefs", {}, null, {
+                done: (j) => {
+                  if (j && j.prefs && state) state.prefs = j.prefs;
+                  toast("Display and layout settings reset to defaults.");
+                  drawSettings();
+                },
+              });
+            } }, "Confirm reset"),
+            el("button", { onclick: () => { xp.settingsResetAsk = false; drawSettings(); } }, "Cancel"))
+        : el("div", { class: "buttons" },
+            el("button", { onclick: () => { xp.settingsResetAsk = true; drawSettings(); } }, "Reset display & layout defaults…"),
+            deskButton("Reset all preferences…", "Resets saved cameras, recent files, window size, and all desktop preferences: available in the desktop app"))),
   ];
 }
 

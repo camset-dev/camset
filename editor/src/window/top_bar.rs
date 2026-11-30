@@ -185,18 +185,26 @@ impl App {
 
             match self.mode {
                 Mode::Edit => {
+                    let ftp_active = self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
                     // File group: File menu + Save button directly on the bar
                     self.file_menu(ui, can_save, has_edits);
                     let ctx = ui.ctx().clone();
-                    let save_tip = if self.can_quick_save_for(Src::A) {
-                        format!("Save edits to {} ({})", self.display_name_for(Src::A), ctx.format_shortcut(&KEY_SAVE))
-                    } else if self.doc.as_ref().is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
-                        format!("Save the camera's settings to a .DAT file ({})", ctx.format_shortcut(&KEY_SAVE))
-                    } else {
-                        format!("Save edited file (opens Save As on first save to protect the original file; {})", ctx.format_shortcut(&KEY_SAVE))
-                    };
-                    if has_doc && ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
-                        self.save_for(Src::A, ui.ctx());
+                    if ftp_active {
+                        let tip = format!("Choose an encryption password and save as an encrypted FTPSET.DAT file ({})", ctx.format_shortcut(&KEY_SAVE));
+                        if ui.button("Save").on_hover_text(tip).clicked() {
+                            self.open_ftp_save_prompt();
+                        }
+                    } else if has_doc {
+                        let save_tip = if self.can_quick_save_for(Src::A) {
+                            format!("Save edits to {} ({})", self.display_name_for(Src::A), ctx.format_shortcut(&KEY_SAVE))
+                        } else if self.doc.as_ref().is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
+                            format!("Save the camera's settings to a .DAT file ({})", ctx.format_shortcut(&KEY_SAVE))
+                        } else {
+                            format!("Save edited file (opens Save As on first save to protect the original file; {})", ctx.format_shortcut(&KEY_SAVE))
+                        };
+                        if ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
+                            self.save_for(Src::A, ui.ctx());
+                        }
                     }
 
                     // Undo and Redo: always shown when a file is open, so the row does not jump
@@ -500,6 +508,7 @@ impl App {
     fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, has_edits: bool) {
         let ctx = ui.ctx().clone();
         let has_doc = self.doc.is_some();
+        let ftp_active = self.mode == Mode::Edit && self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
         let n_changes = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
         let mut open: Option<PathBuf> = None;
         ui.menu_button("File ⏷", |ui| {
@@ -517,7 +526,7 @@ impl App {
             }
             if self.have_helper()
                 && ui.add_enabled(self.camera_job.is_none(), egui::Button::new("⬇ Read FTP from camera"))
-                    .on_hover_text("Download current FTP transfer settings from the connected camera")
+                    .on_hover_text("Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)")
                     .clicked()
             {
                 self.start_read_ftp();
@@ -538,15 +547,29 @@ impl App {
                     }
                 });
             });
-            if ui.add_enabled(has_doc && can_save, egui::Button::new("Save").shortcut_text(ctx.format_shortcut(&KEY_SAVE)))
-                .on_hover_text("Save edits in place, or open Save As… on first save to protect the original file")
+            let save_enabled = ftp_active || (has_doc && can_save);
+            let save_hover = if ftp_active {
+                "Choose an encryption password and save the open FTP settings as a Sony CASE FTPSET.DAT file"
+            } else {
+                "Save edits in place, or open Save As… on first save to protect the original file"
+            };
+            if ui.add_enabled(save_enabled, egui::Button::new("Save").shortcut_text(ctx.format_shortcut(&KEY_SAVE)))
+                .on_hover_text(save_hover)
                 .clicked()
             {
-                self.save_for(Src::A, ui.ctx());
+                if ftp_active {
+                    self.open_ftp_save_prompt();
+                } else {
+                    self.save_for(Src::A, ui.ctx());
+                }
                 ui.close_menu();
             }
-            if ui.add_enabled(has_doc && can_save, egui::Button::new("Save As…").shortcut_text(ctx.format_shortcut(&KEY_SAVE_AS))).clicked() {
-                self.save_as(ui.ctx());
+            if ui.add_enabled(save_enabled, egui::Button::new("Save As…").shortcut_text(ctx.format_shortcut(&KEY_SAVE_AS))).clicked() {
+                if ftp_active {
+                    self.open_ftp_save_prompt();
+                } else {
+                    self.save_as(ui.ctx());
+                }
                 ui.close_menu();
             }
             let csv_hover = if self.mode == Mode::Compare { "The comparison as shown, as a spreadsheet (export only)" } else { "The settings of this set as a spreadsheet (export only)" };

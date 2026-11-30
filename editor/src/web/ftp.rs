@@ -1,14 +1,18 @@
 //! HTTP API endpoints for encrypted Sony FTP transfer settings (`FTPSET.DAT`).
 
 use super::*;
-use camset_editor::ftpset::{is_case_file, wipe_bytes, FtpFieldKind, FtpFieldView, FtpSource};
+use camset_editor::ftpset::{
+    is_case_file, wipe_bytes, FtpFieldKind, FtpFieldView, FtpSource, DIR_HIERARCHY_CHOICES, OVERWRITE_CHOICES,
+    PASSIVE_CHOICES, ROOT_CERT_CHOICES, SECURE_PROTOCOL_CHOICES,
+};
 
 fn ftp_field_json(f: &FtpFieldView) -> Value {
-    let (kind, max_bytes, sensitive, bytes) = match &f.kind {
-        FtpFieldKind::Text { max_bytes, sensitive } => ("text", Some(*max_bytes), *sensitive, None),
-        FtpFieldKind::Uint { bytes } => ("uint", None, false, Some(*bytes)),
-        FtpFieldKind::ByteFlag => ("flag", None, false, Some(1)),
-        FtpFieldKind::RawBytes { bytes } => ("bytes", None, false, Some(*bytes)),
+    let (kind, max_bytes, sensitive, bytes, populated, raw_hex) = match &f.kind {
+        FtpFieldKind::Text { max_bytes, sensitive } => ("text", Some(*max_bytes), *sensitive, None, None, f.raw_hex.as_str()),
+        FtpFieldKind::Uint { bytes } => ("uint", None, false, Some(*bytes), None, f.raw_hex.as_str()),
+        FtpFieldKind::ByteFlag => ("flag", None, false, Some(1), None, f.raw_hex.as_str()),
+        FtpFieldKind::RawBytes { bytes } => ("bytes", None, false, Some(*bytes), None, f.raw_hex.as_str()),
+        FtpFieldKind::EncryptedBlob { bytes, populated } => ("encrypted", None, true, Some(*bytes), Some(*populated), ""),
     };
     json!({
         "record_id": f.record_id,
@@ -19,11 +23,23 @@ fn ftp_field_json(f: &FtpFieldView) -> Value {
         "max_bytes": max_bytes,
         "sensitive": sensitive,
         "bytes": bytes,
+        "populated": populated,
         "text": f.text,
         "uint": f.uint,
-        "raw_hex": f.raw_hex,
+        "raw_hex": raw_hex,
         "changed": f.changed,
         "choices": f.choices.iter().map(|(v, l)| json!([v, l])).collect::<Vec<_>>(),
+    })
+}
+
+fn live_choices_json() -> Value {
+    let pack = |c: &[(u64, &str)]| -> Vec<Value> { c.iter().map(|(v, l)| json!([v, l])).collect() };
+    json!({
+        "passive_mode": pack(PASSIVE_CHOICES),
+        "secure_protocol": pack(SECURE_PROTOCOL_CHOICES),
+        "directory_hierarchy": pack(DIR_HIERARCHY_CHOICES),
+        "overwrite": pack(OVERWRITE_CHOICES),
+        "root_cert_error": pack(ROOT_CERT_CHOICES),
     })
 }
 
@@ -38,6 +54,7 @@ impl App {
             "model": ftp.edited.model(),
             "firmware": ftp.edited.firmware(),
             "servers": ftp.server_count(),
+            "live_servers": ftp.has_live_servers(),
             "edits": ftp.changed_count(),
             "rev": ftp.rev,
         })
@@ -51,6 +68,7 @@ impl App {
         let defs = self.ftp_record_defs(ftp);
         let server_count = ftp.server_count();
         let slot = if server_count > 0 { server_slot.min(server_count - 1) } else { 0 };
+        let has_live = ftp.has_live_servers();
         let servers: Vec<Value> = (0..server_count)
             .map(|i| {
                 json!({
@@ -61,8 +79,45 @@ impl App {
                 })
             })
             .collect();
-        let server_fields: Vec<Value> = ftp.server_fields(slot, defs).iter().map(ftp_field_json).collect();
+        let server_fields: Vec<Value> = if has_live {
+            Vec::new()
+        } else {
+            ftp.server_fields(slot, defs).iter().map(ftp_field_json).collect()
+        };
         let general_fields: Vec<Value> = ftp.general_fields(defs).iter().map(ftp_field_json).collect();
+        let live_server = if has_live {
+            ftp.live_servers
+                .get(slot)
+                .zip(ftp.original_servers.get(slot))
+                .map(|(srv, orig)| {
+                    json!({
+                        "slot": slot,
+                        "server_id": srv.server_id,
+                        "display_name": srv.display_name,
+                        "host_name": srv.host_name,
+                        "port": srv.port,
+                        "destination_dir": srv.destination_dir,
+                        "user_name": srv.user_name,
+                        "password_exists": srv.password_exists,
+                        "password_entered": !srv.password.is_empty(),
+                        "password_len": srv.password.len(),
+                        "passive_mode": srv.passive_mode,
+                        "secure_protocol": srv.secure_protocol,
+                        "directory_hierarchy": srv.directory_hierarchy,
+                        "overwrite": srv.overwrite,
+                        "root_cert_error": srv.root_cert_error,
+                        "changed_fields": srv.changed_fields(orig),
+                    })
+                })
+                .unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        let write_error = if has_live {
+            ftp.validate_changed_servers().err()
+        } else {
+            None
+        };
         json!({
             "open": true,
             "name": ftp.path.file_name().unwrap_or_default().to_string_lossy(),
@@ -70,6 +125,12 @@ impl App {
             "firmware": ftp.edited.firmware(),
             "records": ftp.records().len(),
             "edits": ftp.changed_count(),
+            "live_servers": has_live,
+            "live_server_edits": ftp.changed_live_server_count(),
+            "general_edits": ftp.general_changed_count(),
+            "write_error": write_error,
+            "live_choices": if has_live { live_choices_json() } else { Value::Null },
+            "live_server": live_server,
             "slot": slot,
             "servers": servers,
             "server_fields": server_fields,
@@ -143,6 +204,25 @@ impl App {
                 }
                 WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(slot) }))
             }
+            "ftp_set_server" => {
+                let server_slot = body["slot"].as_u64().or_else(|| body["server"].as_u64()).unwrap_or(slot as u64) as usize;
+                let Some(field) = body["field"].as_str() else {
+                    return WebReply::error(400, "Name a field to update.");
+                };
+                let Some(ftp) = &mut self.ftp_doc else {
+                    return WebReply::error(409, "No FTP settings file is open.");
+                };
+                if let Err(why) = ftp.set_live_server_field(
+                    server_slot,
+                    field,
+                    body["text"].as_str(),
+                    body["uint"].as_u64(),
+                    body["flag"].as_bool(),
+                ) {
+                    return WebReply::error(400, &why);
+                }
+                WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(server_slot) }))
+            }
             "ftp_revert" => {
                 let Some(record_id) = body["record"].as_u64().and_then(|v| u16::try_from(v).ok()) else {
                     return WebReply::error(400, "Name a record number.");
@@ -155,6 +235,20 @@ impl App {
                     self.status = format!("FTP field reverted {from}");
                 }
                 WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(slot) }))
+            }
+            "ftp_revert_server" => {
+                let server_slot = body["slot"].as_u64().or_else(|| body["server"].as_u64()).unwrap_or(slot as u64) as usize;
+                let Some(ftp) = &mut self.ftp_doc else {
+                    return WebReply::error(409, "No FTP settings file is open.");
+                };
+                let changed = match body["field"].as_str() {
+                    Some(field) => ftp.revert_live_server_field(server_slot, field),
+                    None => ftp.revert_live_server(server_slot),
+                };
+                if changed {
+                    self.status = format!("FTP server field reverted {from}");
+                }
+                WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(server_slot) }))
             }
             "ftp_revert_all" => {
                 let Some(ftp) = &mut self.ftp_doc else {
@@ -205,8 +299,16 @@ impl App {
                 WebReply::json(json!({ "ok": true }))
             }
             "ftp_write" => {
-                if self.ftp_doc.is_none() {
+                let Some(ftp) = &self.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
+                };
+                if ftp.has_live_servers() {
+                    if ftp.changed_count() == 0 {
+                        return WebReply::error(400, "No FTP edits to write to the camera.");
+                    }
+                    if let Err(why) = ftp.validate_changed_servers() {
+                        return WebReply::error(400, &why);
+                    }
                 }
                 if !self.have_helper() {
                     return WebReply::error(409, "Camera link program not found.");

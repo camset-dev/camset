@@ -10,8 +10,7 @@ pub(crate) mod facts_tests {
     use crate::test_support::{done, sample_app, texts};
 
     /// The camera's own words and the pages: where the modes come from, the Main and My Menu
-    /// names, a tile's live text, the exposure page's columns, live notes and ISO rule, the family tables, the
-    /// save name.
+    /// names, a tile's live text, the family tables, the save name.
     #[test]
     fn page_words_from_the_definition() {
         let (mut app, dir, user) = sample_app("pages", None);
@@ -24,10 +23,6 @@ pub(crate) mod facts_tests {
         let tiles = &app.schema.camera.main_tiles.as_ref().unwrap().0[0].tiles;
         let shutter = tiles.iter().find(|t| t.kind == TileKind::Fraction).unwrap();
         assert_eq!(App::live_text(shutter), "on the camera");
-        assert_eq!(app.ex_sections(), vec![0, 1, 2, 3]);
-        let ex = app.schema.camera.exposure.clone().unwrap();
-        let cell = app.ex_cell(&ex, 0, camset_editor::stops::Side::Aperture, None, exposure::Who::Unknown);
-        assert_eq!(cell.text, "on the camera's dials, not in the file");
         let pp: Vec<Setting> = app.schema.settings.iter().filter(|s| s.group.starts_with("Picture Profile PP")).cloned().collect();
         assert_eq!((app.family_column(&pp, "Picture Profile PP3"), app.family_note(&pp)), ("PP3".to_string(), "Each column is one profile. ".to_string()));
         let doc = app.doc.as_ref().unwrap();
@@ -43,30 +38,17 @@ pub(crate) mod facts_tests {
             let (acts, _) = app.mymenu_remove(code).unwrap();
             assert_eq!(acts.len(), 1, "only the slot emptied");
         }
-        // ISO by the mode's own word, when the definition gives one
-        if let Some(e) = app.schema.camera.exposure.as_mut() {
-            for c in e.control.values_mut() { c.iso = "you".into(); }
-        }
-        let ex = app.schema.camera.exposure.clone().unwrap();
-        let mode = app.ex_mode(&ex, 1);
-        let iso = app.ex_cell(&ex, 1, camset_editor::stops::Side::Iso, mode.as_deref(), exposure::Who::Unknown);
-        assert!(mode.is_none() || iso.who == exposure::Who::You);
         done(&dir, &user);
         // without them: the editor's plain words
         let (app, dir, user) = sample_app("pages_bare", Some(|v| {
             let c = v["camera"].as_object_mut().unwrap();
             for k in ["modes_source", "main_title", "my_menu_name"] { c["text"].as_object_mut().unwrap().remove(k); }
             c.remove("save_name");
-            c["exposure"].as_object_mut().unwrap().remove("sections");
-            c["exposure"]["aperture"].as_object_mut().unwrap().remove("live_note");
             for f in c["families"].as_array_mut().unwrap() { f.as_object_mut().unwrap().remove("column_label"); f.as_object_mut().unwrap().remove("note"); }
             for ts in c["main_tiles"].as_array_mut().unwrap() { for t in ts["tiles"].as_array_mut().unwrap() { t.as_object_mut().unwrap().remove("live_text"); } }
         }));
         assert_eq!(app.modes_hover(), "The shooting modes in which this item appears in the camera's menu");
         assert_eq!(app.suggested_name(app.doc.as_ref().unwrap()), "CAMSET01.DAT");
-        assert_eq!(app.ex_sections(), vec![0, 1, 2, 3], "the live settings and the dial's memories");
-        let ex = app.schema.camera.exposure.clone().unwrap();
-        assert_eq!(app.ex_cell(&ex, 0, camset_editor::stops::Side::Aperture, None, exposure::Who::Unknown).text, "not in the file");
         let pp: Vec<Setting> = app.schema.settings.iter().filter(|s| s.group.starts_with("Picture Profile PP")).cloned().collect();
         assert_eq!((app.family_column(&pp, "Picture Profile PP3"), app.family_note(&pp)), ("Picture Profile PP3".to_string(), String::new()));
         let tiles = &app.schema.camera.main_tiles.as_ref().unwrap().0[0].tiles;
@@ -561,12 +543,12 @@ pub(crate) mod facts_tests {
         assert!(hits.iter().any(|(s, m)| s.key == tc.key && m.as_deref() == Some("Movie")), "{hits:?}");
         assert!(app.where_in(&tc, 0, Some("Still")).starts_with("Movie > Shooting > TC/UB"));
         done(&dir, &user);
-        // without menus: none, and Edit's bar as before
+        // without menus: none, and Edit's bar with All settings first
         let (app, dir, user) = sample_app("menus_none", Some(crate::test_support::strip_menus));
         assert!(app.menus().is_empty() && app.menu_shown().is_none());
         let keys: Vec<BarKey> = app.edit_entries(0, None, "", false).into_iter().map(|e| e.key).collect();
         let tabs: Vec<BarKey> = app.menu_tabs().into_iter().filter(|t| app.side_bar_lists(t)).map(BarKey::Tab).collect();
-        assert_eq!(keys, [vec![BarKey::Main, BarKey::MyMenu], tabs].concat());
+        assert_eq!(keys, [vec![BarKey::All, BarKey::Main, BarKey::MyMenu], tabs].concat());
         done(&dir, &user);
     }
 
@@ -928,7 +910,7 @@ pub(crate) mod facts_tests {
             (app.view, app.focus) = (View::Tab(unlisted), Focus::Tabs);
             let down = egui::RawInput { events: vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], ..Default::default() };
             let _ = egui::Context::default().run(down, |ctx| app.bar_nav(ctx));
-            let want = match &keys[0] { BarKey::Main => View::Main, BarKey::MyMenu => View::MyMenu, BarKey::Tab(t) => View::Tab(t.clone()), BarKey::All => unreachable!() };
+            let want = match &keys[0] { BarKey::All => View::All, BarKey::Main => View::Main, BarKey::MyMenu => View::MyMenu, BarKey::Tab(t) => View::Tab(t.clone()) };
             assert_eq!(app.view, want);
             done(&dir, &user);
         }
@@ -1707,40 +1689,6 @@ pub(crate) mod facts_tests {
 
     /// The exposure page's "What decides" sections fold and open by Cmd/Ctrl+Shift+↑ / ↓ as by its own Collapse all and
     /// Expand all (every foldable group of the view in front), and a text field with the keyboard keeps the keys.
-    #[test]
-    fn the_exposure_pages_sections_fold_by_the_keys_and_the_buttons() {
-        use egui::accesskit::Role;
-        let (mut app, dir, user) = sample_app("fold_keys_ex", None);
-        let mut w = Win::new();
-        let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-        app.view = View::Exposure;
-        // which sections show what they hold, once the header's animation is over
-        let open = |w: &mut Win, app: &mut App| {
-            for _ in 0..8 {
-                let _ = w.run(app, vec![]);
-            }
-            let drawn = w.drawn(app);
-            crate::pages::exposure::EFFECTS.iter().map(|(_, _, effect)| drawn.iter().any(|t| t.contains(&effect[..24]))).collect::<Vec<_>>()
-        };
-        assert_eq!(open(&mut w, &mut app), [false; 3], "folded to start with");
-        let heads = w.drawn(&mut app);
-        assert!(["What decides the aperture", "What decides the shutter speed", "What decides ISO"].iter().all(|h| heads.iter().any(|t| t == h)), "the page is drawn: {heads:?}");
-        w.key_with(&mut app, egui::Key::ArrowDown, cs);
-        assert_eq!(open(&mut w, &mut app), [true; 3], "Expand all by the keys");
-        w.key_with(&mut app, egui::Key::ArrowUp, cs);
-        assert_eq!(open(&mut w, &mut app), [false; 3], "Collapse all by the keys");
-        w.click(&mut app, Role::Button, "Expand all");
-        assert_eq!(open(&mut w, &mut app), [true; 3], "the button leaves what the keys leave");
-        w.click(&mut app, Role::Button, "Collapse all");
-        assert_eq!(open(&mut w, &mut app), [false; 3]);
-        // a text field with the keyboard keeps the keys for its text
-        w.ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
-        let _ = w.run(&mut app, vec![]);
-        w.key_with(&mut app, egui::Key::ArrowDown, cs);
-        assert_eq!(open(&mut w, &mut app), [false; 3], "the search box had the keyboard");
-        done(&dir, &user);
-    }
-
     /// Integration review finding 1: with a row chosen, Up/Down in the groups column move to the next group, with menus
     /// as without ("JPEG/HEIF Switch" chosen, Left, Down: the group after Image Quality/Rec); a row picked on the My Menu
     /// page and then a click on Setup in the Menu opens Setup; and a menu picked with a row chosen keeps that row where
@@ -1789,11 +1737,11 @@ pub(crate) mod facts_tests {
         }
     }
 
-    /// Review finding 2: the record map's and the Exposure page's jumps land on the setting clicked and stay there, the
+    /// Review finding 2: the record map's jumps land on the setting clicked and stay there, the
     /// row chosen before (SteadyShot) not taking the selection back; one to a row only Movie's menu has opens Movie's;
     /// and a jump made by hand with only `item` set (no `item_key`) is left alone by `follow_selection`.
     #[test]
-    fn the_record_maps_and_the_exposure_pages_jumps_land() {
+    fn the_record_maps_jumps_land() {
         use egui::accesskit::Role;
         let (mut app, dir, user) = sample_app("menus_jumps_land", Some(crate::test_support::stub_menus));
         let (steady, lower, audio) = (setting(&app, "global:0x02f7"), setting(&app, "global:0x0b65"), setting(&app, "global:0x02e9"));
@@ -1818,27 +1766,6 @@ pub(crate) mod facts_tests {
         }
         app.prefs.expert = false;
         app.search.clear();
-        // the Exposure page, with one setting under "What decides ISO" alone
-        {
-            let ex = app.schema.camera.exposure.as_mut().unwrap();
-            (ex.mode_key, ex.memory_mode_key) = (String::new(), String::new());
-            for side in [&mut ex.aperture, &mut ex.shutter, &mut ex.iso] {
-                (side.key, side.memory_key, side.memory_numerator_key, side.memory_denominator_key) = (String::new(), String::new(), String::new(), String::new());
-                side.limits.clear();
-            }
-        }
-        for (i, (s, menu)) in [(&lower, "Still"), (&audio, "Movie")].into_iter().enumerate() {
-            app.schema.camera.exposure.as_mut().unwrap().iso.key = s.key.clone();
-            choose_steady(&mut app);
-            app.view = View::Exposure;
-            if i == 0 {
-                // opened once, it stays open
-                w.click(&mut app, Role::Button, "What decides ISO");
-            }
-            w.click(&mut app, Role::Button, "Show in menu");
-            assert_eq!(app.menu_shown().as_deref(), Some(menu), "{}", s.name);
-            assert!(landed(&app, s), "{}: {:?} {:?} {:?} {:?}", s.name, app.view, app.group, app.item, app.item_key);
-        }
         // a jump made by hand that sets `item` alone: the row chosen before does not take the selection back
         choose_steady(&mut app);
         (app.view, app.group, app.item) = (View::Tab("Exposure/Color".into()), Some("Exposure".into()), Some(lower.name.clone()));
@@ -2033,8 +1960,10 @@ pub(crate) mod facts_tests {
         press(&mut app, egui::Key::ArrowUp);
         assert_eq!(app.view, View::MyMenu);
         press(&mut app, egui::Key::ArrowUp);
+        assert_eq!(app.view, View::Main);
         press(&mut app, egui::Key::ArrowUp);
-        assert_eq!(app.view, View::Main, "Main first, and no further");
+        press(&mut app, egui::Key::ArrowUp);
+        assert_eq!(app.view, View::All, "All settings first, and no further");
         for _ in 0..20 {
             press(&mut app, egui::Key::ArrowDown);
         }
@@ -2051,13 +1980,13 @@ pub(crate) mod facts_tests {
         let all: Vec<BarKey> = app.bar_keys(false, 0, Some("Still"), "", false);
         assert!(listed.len() <= all.len() && listed.contains(&BarKey::Tab("Shooting".into())));
         app.set_menu("Movie");
-        (app.mode, app.view, app.focus) = (Mode::Edit, View::Main, Focus::Tabs);
+        (app.mode, app.view, app.focus) = (Mode::Edit, View::All, Focus::Tabs);
         let mut seen = Vec::new();
         for _ in 0..listed.len() {
             press(&mut app, egui::Key::ArrowDown);
             seen.push(app.view.clone());
         }
-        let want: Vec<View> = listed[1..].iter().map(|k| match k { BarKey::MyMenu => View::MyMenu, BarKey::Tab(t) => View::Tab(t.clone()), _ => View::Main }).collect();
+        let want: Vec<View> = listed[1..].iter().map(|k| match k { BarKey::All => View::All, BarKey::Main => View::Main, BarKey::MyMenu => View::MyMenu, BarKey::Tab(t) => View::Tab(t.clone()) }).collect();
         assert_eq!(seen[..want.len()], want[..]);
         done(&dir, &user);
     }
@@ -2098,9 +2027,10 @@ mod tests {
     #[test]
     fn a_page_comes_back_by_its_name() {
         let tabs = vec!["Shooting".to_string()];
-        for v in [View::Main, View::Changes, View::Memories, View::MyMenu, View::Exposure, View::Unmapped, View::Records, View::Tab("Shooting".into())] {
+        for v in [View::All, View::Main, View::Changes, View::Memories, View::MyMenu, View::Unmapped, View::Records, View::Tab("Shooting".into())] {
             assert_eq!(View::from_key(v.key(), true, &tabs), Some(v.clone()), "{v:?}");
         }
+        assert_eq!(View::from_key("Exposure", true, &tabs), None);
         assert_eq!(View::Search.key(), "Main", "a search is not kept");
         assert_eq!(View::from_key("Records", false, &tabs), None);
         assert_eq!(View::from_key("Unmapped", false, &tabs), None);

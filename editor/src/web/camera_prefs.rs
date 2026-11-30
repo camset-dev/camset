@@ -293,6 +293,34 @@ impl App {
         Ok(format!("{said}: {}", if v { "on" } else { "off" }))
     }
 
+    /// Reset only the switches the web page may change (`WEB_DISPLAY_PREFS`) back to `Prefs::default()`,
+    /// preserving all desktop-only preferences, recent files, backups settings, saved cameras, and web settings.
+    pub(super) fn web_reset_display_prefs(&mut self) -> String {
+        let d = Prefs::default();
+        self.prefs.show_record_ids = d.show_record_ids;
+        self.prefs.show_proof = d.show_proof;
+        self.prefs.show_raw = d.show_raw;
+        self.show_raw = d.show_raw;
+        self.set_flat_list(d.flat_list);
+        self.set_show_no_record(d.show_no_record);
+        self.set_search_all_tabs(d.search_all_tabs);
+        self.prefs.matrix_only_diff = d.matrix_only_diff;
+        self.matrix_only_diff = d.matrix_only_diff;
+        self.matrix_only_same = false;
+        self.prefs.all_memory_cols = d.all_memory_cols;
+        if self.doc.is_some() && self.cols.iter().all(|c| c.src == Src::A) {
+            self.cols = self.start_cols();
+        }
+        self.prefs.expert_all_memories = d.expert_all_memories;
+        self.prefs.expert_hidden_settings = d.expert_hidden_settings;
+        self.prefs.expert_record_pages = d.expert_record_pages;
+        self.prefs.expert_quiet_link = d.expert_quiet_link;
+        self.rows_cache.borrow_mut().clear();
+        self.sync_expert_state();
+        self.prefs.save();
+        "Display preferences reset to defaults".into()
+    }
+
     /// The Unmapped records page (`unmapped_view`): every record of the set no setting names, its shape and value,
     /// changeable as a number while Allow raw edits is on. `q` matches the record id, `only` keeps the edited ones.
     pub(super) fn web_unmapped(&self, target: usize, q: &str, only: bool) -> Value {

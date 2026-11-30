@@ -705,85 +705,6 @@ fn memories_page_and_recall() {
 /// set all three, and the settings that decide each side, their proof only while it is shown.
 #[test]
 fn exposure_page_as_the_window_has_it() {
-    use camset_editor::stops::{self, Side};
-    let mut app = App::new(vec![], Prefs::default());
-    app.open_sample();
-    let Some(ex) = app.schema.camera.exposure.clone() else { return };
-    let j = ask(&mut app, "exposure", json!({}));
-    assert_eq!(j["title"], App::ex_title(&ex));
-    let columns = j["columns"].as_array().unwrap();
-    assert_eq!(columns.len(), 1 + app.dial_sets().len());
-    assert_eq!(j["sides"], json!([["aperture", "Aperture"], ["shutter", "Shutter speed"], ["iso", "ISO"]]));
-    // the scales: the lowest and highest stops among the scale record's labels, a tick per whole stop
-    for (side, word) in [(Side::Aperture, "aperture"), (Side::Shutter, "shutter"), (Side::Iso, "iso")] {
-        let sc = &j["scales"][word];
-        let s = app.schema.settings.iter().find(|s| s.key == App::ex_side(&ex, side).scale_key).unwrap();
-        let st: Vec<f64> = s.values.iter().filter_map(|(_, l)| stops::stops(side, l)).collect();
-        let (lo, hi) = (st.iter().copied().fold(f64::MAX, f64::min), st.iter().copied().fold(f64::MIN, f64::max));
-        // (serde_json reads a float back to within its last bit)
-        let near = |v: &Value, want: f64| v.as_f64().is_some_and(|x| (x - want).abs() < 1e-9);
-        assert!(near(&sc["lo"], lo) && near(&sc["hi"], hi), "{word}: {sc} for {lo}..{hi}");
-        let ticks: Vec<i64> = ((lo.ceil() as i64)..=(hi.floor() as i64)).collect();
-        assert!(ticks.len() >= 3, "{word}: {} ticks", ticks.len());
-        assert_eq!(sc["ticks"], json!(ticks), "{word}");
-        assert!(!sc["lo_label"].as_str().unwrap().is_empty() && !sc["hi_label"].as_str().unwrap().is_empty());
-    }
-    for (c, &sec) in columns.iter().zip(&app.ex_sections()) {
-        assert_eq!(c["section"], sec);
-        assert_eq!(c["name"], app.schema.camera.target_name(sec).as_str());
-        let cells = c["cells"].as_object().unwrap();
-        assert_eq!(cells.len(), 3, "three sides in every column");
-        for (word, name) in [("aperture", "Aperture"), ("shutter", "Shutter speed"), ("iso", "ISO")] {
-            let cell = &cells[word];
-            assert!(matches!(cell["who"].as_str(), Some("you" | "camera" | "unknown")), "{word}: {}", cell["who"]);
-            assert!(cell["hover"].as_str().unwrap().starts_with(&format!("{name}: {}", cell["text"].as_str().unwrap())));
-            if let Some([a, b]) = cell["band"].as_array().map(|b| [b[0].as_f64().unwrap(), b[1].as_f64().unwrap()]) {
-                assert!(a <= b, "{word}: band {a}..{b}");
-            }
-        }
-        // the mode and who sets what in it, in the window's words
-        match c["mode"].as_str().and_then(|m| ex.control.get(m)) {
-            Some(ctl) => assert_eq!(c["control"], App::ex_control(ctl).as_str()),
-            None => assert!(c["control"].is_null()),
-        }
-        assert_eq!(c["mode_note"].is_string(), sec == 0 && !ex.mode_note.is_empty());
-        assert!(!c["comp"]["text"].as_str().unwrap().is_empty() && !c["comp"]["note"].as_str().unwrap().is_empty());
-        // the EV only when you set all three and each has a value in stops
-        let all_you = ["aperture", "shutter", "iso"].iter().all(|w| cells[*w]["who"] == "you" && cells[*w]["at"].is_f64());
-        assert_eq!(c["exposes"].is_string(), all_you, "column {sec}");
-        if all_you {
-            let at = |w: &str| cells[w]["at"].as_f64().unwrap();
-            assert_eq!(c["exposes"], format!("EV {:.1} at ISO 100", stops::ev100(at("aperture"), at("shutter"), at("iso"))).as_str());
-        }
-    }
-    // What decides …: settings of the definition, their proof only while the proof lines are on
-    let decides = j["decides"].as_array().unwrap();
-    assert_eq!(decides.len(), 3);
-    assert_eq!(j["show_proof"], false);
-    for d in decides {
-        let list = d["settings"].as_array().unwrap();
-        assert!(!list.is_empty(), "{}", d["name"]);
-        for s in list {
-            let found = app.schema.settings.iter().find(|x| x.key == s["key"].as_str().unwrap()).unwrap();
-            assert_eq!((&s["name"], &s["tab"], &s["group"]), (&json!(found.name), &json!(found.tab), &json!(found.group)));
-            assert!(s["proved"].is_null(), "proof shown while the proof lines are off");
-        }
-    }
-    app.prefs.show_proof = true;
-    assert_eq!(ask(&mut app, "exposure", json!({}))["show_proof"], false, "the proof lines are for Expert mode");
-    app.prefs.expert = true;
-    let j = ask(&mut app, "exposure", json!({}));
-    assert_eq!(j["show_proof"], true);
-    assert!(j["decides"].as_array().unwrap().iter().flat_map(|d| d["settings"].as_array().unwrap().clone()).all(|s| s["proved"].is_boolean()));
-    // a definition with no exposure page
-    app.schema.camera.exposure = None;
-    assert_eq!(answer(&mut app, "exposure", json!({})).status, 409);
-}
-
-/// The line saying whether a setting was proved on the camera comes with each row while Settings
-/// turns it on (it is off by default), and turning it off changes the state, so the page draws again.
-#[test]
-fn proof_line_follows_the_setting() {
     let mut app = App::new(vec![], Prefs { show_proof: true, expert: true, ..Prefs::default() });
     app.open_sample();
     let first = app.schema.tabs[0].clone();
@@ -2460,11 +2381,9 @@ fn the_page_lists_each_camera_menu_as_the_window() {
         let main = ask(&mut app, "main", json!({ "target": 0, "menu": m, "set": set }));
         assert_eq!((main["set"].as_u64(), !main["sets"].as_array().unwrap().is_empty()), (Some(at as u64), buttons), "{m}");
         links += links_as_the_windows_jumps(&mut app, &main, m);
-        // the other answers' links: My Menu's items, the exposure page's settings
+        // the other answers' links: My Menu's items
         let mm = ask(&mut app, "mymenu_page", json!({ "target": 0, "menu": m }));
         links += links_as_the_windows_jumps(&mut app, &mm, m);
-        let ex = ask(&mut app, "exposure", json!({ "menu": m }));
-        links += links_as_the_windows_jumps(&mut app, &ex, m);
     }
     assert!(rows_seen > 500 && links > 50, "{rows_seen} rows, {links} links");
     // a menu not in the definition: the state answers in the one the set opens on (it is how the page learns them)
@@ -2682,7 +2601,7 @@ fn without_camera_menus_the_page_names_no_menu_and_refuses_one_named() {
     let text = |v: &Value| v.to_string();
     let tab = app.schema.tabs[0].clone();
     for (name, body) in [("tab", json!({ "target": 0, "tab": tab })), ("tab", json!({ "target": 0, "q": "iso" })), ("main", json!({ "target": 0, "set": 1 })),
-        ("mymenu_page", json!({ "target": 0 })), ("exposure", json!({}))] {
+        ("mymenu_page", json!({ "target": 0 }))] {
         let plain = ask(&mut app, name, body.clone());
         let mut none = body.clone();
         none["menu"] = Value::Null;
@@ -3628,9 +3547,9 @@ mod odd_file_tests {
     fn draw_everything(app: &mut App, what: &str, depth: Depth) {
         let ctx = egui::Context::default();
         let mut frame = eframe::Frame::_new_kittest();
-        let mut views = vec![View::Main, View::Changes, View::Memories, View::MyMenu, View::Records];
+        let mut views = vec![View::All, View::Main, View::Changes, View::Memories, View::MyMenu, View::Records];
         if depth != Depth::Light {
-            views.extend([View::Unmapped, View::Exposure, View::Search]);
+            views.extend([View::Unmapped, View::Search]);
             views.extend(app.schema.tabs.iter().cloned().map(View::Tab));
         }
         let mut frame_of = |app: &mut App, how: &str| {
@@ -3656,11 +3575,11 @@ mod odd_file_tests {
                 app.target = target;
                 for (name, body) in [
                     ("state", json!({ "target": target })),
+                    ("all_settings", json!({ "target": target })),
                     ("main", json!({ "target": target, "set": 0 })),
                     ("main", json!({ "target": target, "set": 1 })),
                     ("memories", json!({})),
                     ("mymenu_page", json!({ "target": target })),
-                    ("exposure", json!({})),
                     ("changes", json!({})),
                     ("unmapped", json!({ "target": target })),
                     ("records", json!({ "target": target })),
@@ -3957,6 +3876,133 @@ fn ftp_web_api_unlock_edit_and_download() {
 }
 
 #[test]
+fn ftp_live_servers_web_api_edits_reverts_validates_and_never_leaks_password() {
+    use camset_editor::camset::{Record, Section};
+    use camset_editor::ftpset::{FtpSource, LiveFtpServer};
+
+    let mut app = App::new(vec![], Prefs::default());
+    let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+    ftp_set.sections = vec![Section::new(vec![
+        Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34] },
+        Record { id: 0x0ba1, elem_size: 257, count: 2, value: vec![0xaa; 514] },
+        Record { id: 0x16f9, elem_size: 257, count: 1, value: vec![0xbb; 257] },
+        Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+    ])];
+
+    // Disk backup view exposes camera-encrypted records as kind "encrypted" without leaking hex bytes.
+    app.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &ftp_set.to_bytes(), FtpSource::Disk)
+        .unwrap();
+    let disk_state = ask(&mut app, "ftp_state", json!({ "server": 0 }));
+    assert_eq!(disk_state["live_servers"], false);
+    let enc_field = disk_state["server_fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["record_id"] == 0x0ba1)
+        .expect("encrypted server field");
+    assert_eq!(enc_field["kind"], "encrypted");
+    assert_eq!(enc_field["populated"], true);
+    assert_eq!(enc_field["raw_hex"], "");
+
+    // Live camera servers mode attaches live server profiles and uses ftp_set_server / ftp_revert_server.
+    let servers = vec![
+        LiveFtpServer {
+            server_id: 1,
+            service_type: 1,
+            display_name: "Lab".into(),
+            host_name: "192.0.2.50".into(),
+            port: 21,
+            user_name: "cam".into(),
+            password_exists: true,
+            password: String::new(),
+            passive_mode: 2,
+            destination_dir: "/incoming".into(),
+            secure_protocol: 1,
+            directory_hierarchy: 1,
+            overwrite: 1,
+            root_cert_error: 2,
+        },
+        LiveFtpServer {
+            server_id: 2,
+            service_type: 1,
+            display_name: String::new(),
+            host_name: String::new(),
+            port: 21,
+            user_name: String::new(),
+            password_exists: false,
+            password: String::new(),
+            passive_mode: 2,
+            destination_dir: String::new(),
+            secure_protocol: 1,
+            directory_hierarchy: 1,
+            overwrite: 1,
+            root_cert_error: 2,
+        },
+    ];
+    app.open_ftp_plain_bytes_with_servers(
+        PathBuf::from("FTPSET.DAT"),
+        &ftp_set.to_bytes(),
+        FtpSource::Disk,
+        servers,
+    )
+    .unwrap();
+
+    let init = ask(&mut app, "ftp_state", json!({ "server": 0 }));
+    assert_eq!(init["live_servers"], true);
+    assert_eq!(init["server_fields"].as_array().map(Vec::len), Some(0));
+    assert_eq!(init["live_server"]["server_id"], 1);
+    assert_eq!(init["live_server"]["host_name"], "192.0.2.50");
+    assert_eq!(init["live_server"]["password_exists"], true);
+    assert_eq!(init["live_server"]["password_entered"], false);
+    assert_eq!(answer(&mut app, "ftp_write", json!({})).status, 400);
+
+    // Editing host without password fails write_error and ftp_write returns 400.
+    let edited = ask(
+        &mut app,
+        "ftp_set_server",
+        json!({ "slot": 0, "field": "host_name", "text": "ftp.example.test" }),
+    );
+    assert_eq!(edited["ftp"]["edits"], 1);
+    assert!(
+        edited["ftp"]["write_error"].as_str().unwrap_or("").contains("Use Password"),
+        "{}",
+        edited["ftp"]
+    );
+    assert_eq!(answer(&mut app, "ftp_write", json!({})).status, 400);
+
+    // Entering password clears write_error without ever leaking the raw password into JSON.
+    let secret = "s3cr3t-live-ftp-pw";
+    let with_pw = ask(
+        &mut app,
+        "ftp_set_server",
+        json!({ "slot": 0, "field": "password", "text": secret }),
+    );
+    assert!(with_pw["ftp"]["write_error"].is_null());
+    assert_eq!(with_pw["ftp"]["live_server"]["password_entered"], true);
+    assert_eq!(with_pw["ftp"]["live_server"]["password_len"], secret.len());
+    let serialized = serde_json::to_string(&with_pw).unwrap();
+    assert!(!serialized.contains(secret), "raw server password must never appear in Web JSON");
+    assert!(with_pw["ftp"]["live_server"].get("password").is_none());
+
+    // Choice + bool updates and partial vs full slot reverts.
+    let toggled = ask(
+        &mut app,
+        "ftp_set_server",
+        json!({ "slot": 0, "field": "passive_mode", "uint": 1 }),
+    );
+    assert_eq!(toggled["ftp"]["live_server"]["passive_mode"], 1);
+    let rev_one = ask(
+        &mut app,
+        "ftp_revert_server",
+        json!({ "slot": 0, "field": "passive_mode" }),
+    );
+    assert_eq!(rev_one["ftp"]["live_server"]["passive_mode"], 2);
+    assert_eq!(rev_one["ftp"]["edits"], 2);
+    let rev_slot = ask(&mut app, "ftp_revert_server", json!({ "slot": 0 }));
+    assert_eq!(rev_slot["ftp"]["edits"], 0);
+}
+
+#[test]
 fn quiet_link_web_pref_and_open_last_report() {
     let mut app = App::new(vec![], Prefs::default());
     app.open_sample();
@@ -4134,4 +4180,109 @@ fn web_state_reports_sq_timelapse_display_label() {
     assert_eq!(sq["label"], json!("S&Q / Time-lapse"));
     assert_eq!(answer(&mut app, "tab", json!({ "target": 0, "menu": "S&Q", "tab": "Shooting" })).status, 200);
     assert_eq!(answer(&mut app, "tab", json!({ "target": 0, "menu": "S&Q / Time-lapse", "tab": "Shooting" })).status, 400);
+}
+
+#[test]
+fn web_reset_display_prefs_resets_only_web_allowed_switches() {
+    let mut app = App::new(vec![], Prefs::default());
+    assert!(app.doc.is_none(), "must work without an open file");
+
+    // Mutate every Web-editable display pref to a non-default value.
+    app.prefs.show_record_ids = true;
+    app.prefs.show_proof = true;
+    app.prefs.show_raw = true;
+    app.show_raw = true;
+    app.prefs.flat_list = true;
+    app.prefs.show_no_record = false;
+    app.prefs.search_all_tabs = false;
+    app.prefs.matrix_only_diff = false;
+    app.matrix_only_diff = false;
+    app.matrix_only_same = true;
+    app.prefs.all_memory_cols = true;
+    app.prefs.expert_all_memories = false;
+    app.prefs.expert_hidden_settings = false;
+    app.prefs.expert_record_pages = false;
+    app.prefs.expert_quiet_link = true;
+
+    // Also mutate desktop-only, session, camera, and web server settings.
+    app.prefs.expert = true;
+    app.prefs.expert_mode_copies = false;
+    app.prefs.expert_tech_details = false;
+    app.prefs.expert_unlock_edits = false;
+    app.prefs.allow_unobserved = true;
+    app.prefs.allow_raw_edits = true;
+    app.prefs.backup_on_save = false;
+    app.prefs.reopen_last = true;
+    app.prefs.theme = "dracula".into();
+    app.prefs.zoom = 1.3;
+    app.prefs.density = 2;
+    app.prefs.detail_width = Some(470.0);
+    app.prefs.recent = vec!["/tmp/A.DAT".into()];
+    app.prefs.camera_ip = "192.0.2.10".into();
+    app.prefs.web_port = Some(9123);
+
+    let r = ask(&mut app, "reset_display_prefs", json!({}));
+    assert_eq!(r["ok"], json!(true));
+
+    let d = Prefs::default();
+    assert_eq!(app.prefs.show_record_ids, d.show_record_ids);
+    assert_eq!(app.prefs.show_proof, d.show_proof);
+    assert_eq!((app.prefs.show_raw, app.show_raw), (d.show_raw, d.show_raw));
+    assert_eq!(app.prefs.flat_list, d.flat_list);
+    assert_eq!(app.prefs.show_no_record, d.show_no_record);
+    assert_eq!(app.prefs.search_all_tabs, d.search_all_tabs);
+    assert_eq!((app.prefs.matrix_only_diff, app.matrix_only_diff, app.matrix_only_same), (d.matrix_only_diff, d.matrix_only_diff, false));
+    assert_eq!(app.prefs.all_memory_cols, d.all_memory_cols);
+    assert_eq!(app.prefs.expert_all_memories, d.expert_all_memories);
+    assert_eq!(app.prefs.expert_hidden_settings, d.expert_hidden_settings);
+    assert_eq!(app.prefs.expert_record_pages, d.expert_record_pages);
+    assert_eq!(app.prefs.expert_quiet_link, d.expert_quiet_link);
+
+    for name in WEB_DISPLAY_PREFS {
+        let def_val = matches!(
+            name,
+            "show_no_record" | "search_all_tabs" | "matrix_only_diff"
+                | "expert_all_memories" | "expert_hidden_settings" | "expert_record_pages"
+        );
+        assert_eq!(r["prefs"][name], json!(def_val), "response prefs[{name}]");
+    }
+
+    // Desktop-only & non-display preferences must stay untouched.
+    assert!(app.prefs.expert);
+    assert!(!app.prefs.expert_mode_copies);
+    assert!(!app.prefs.expert_tech_details);
+    assert!(!app.prefs.expert_unlock_edits);
+    assert!(app.prefs.allow_unobserved && app.prefs.allow_raw_edits);
+    assert!(!app.prefs.backup_on_save && app.prefs.reopen_last);
+    assert_eq!(app.prefs.theme, "dracula");
+    assert_eq!(app.prefs.zoom, 1.3);
+    assert_eq!(app.prefs.density, 2);
+    assert_eq!(app.prefs.detail_width, Some(470.0));
+    assert_eq!(app.prefs.recent, vec!["/tmp/A.DAT"]);
+    assert_eq!(app.prefs.camera_ip, "192.0.2.10");
+    assert_eq!(app.prefs.web_port, Some(9123));
+}
+
+#[test]
+fn web_all_settings_lists_all_tabs_and_matches_state_counts() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    let s = ask(&mut app, "state", json!({ "target": 0 }));
+    let sum_count: u64 = s["tab_info"].as_array().unwrap().iter().filter_map(|t| t["count"].as_u64()).sum();
+    let sum_edited: u64 = s["tab_info"].as_array().unwrap().iter().filter_map(|t| t["edited"].as_u64()).sum();
+    assert_eq!(s["all_settings"]["count"].as_u64(), Some(sum_count));
+    assert_eq!(s["all_settings"]["edited"].as_u64(), Some(sum_edited));
+
+    let j = ask(&mut app, "all_settings", json!({ "target": 0 }));
+    let groups = j["groups"].as_array().expect("all_settings returns groups array");
+    assert!(!groups.is_empty());
+    let tabs_seen: std::collections::BTreeSet<&str> = groups
+        .iter()
+        .filter_map(|g| g["menu_tab"].as_str())
+        .collect();
+    assert!(tabs_seen.len() >= 2, "all_settings spans multiple tabs: {tabs_seen:?}");
+    for g in groups {
+        assert!(g["tab_color"].is_string(), "group carries tab_color: {g}");
+        assert!(g["rows"].as_array().is_some_and(|r| !r.is_empty()), "non-empty rows in {g}");
+    }
 }

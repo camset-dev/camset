@@ -251,47 +251,6 @@ console.log(JSON.stringify({ search, mymenu, nothing, none }));
 
 
 @needs_node
-def test_the_keys_fold_the_exposure_pages_sections(tmp_path):
-    """The exposure page's "What decides" sections fold and open by the keys as by its own Collapse all and Expand all
-    (every foldable group of the view in front), kept as a click keeps them; the keyboard in a section that closes goes
-    to its head; a text field with the keyboard keeps the keys."""
-    got = run(tmp_path, """
-const key = (k) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: true, altKey: false, preventDefault() {} });
-if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-const set = (key) => ({ key, name: key, tab: "T", group: "G", open_group: "G", open_tab: "T", live: true, proved: null });
-const j = { title: "Exposure", intro: "i", sides: [["aperture", "Aperture"], ["shutter", "Shutter speed"], ["iso", "ISO"]],
-  scales: { aperture: null, shutter: null, iso: null }, columns: [],
-  decides: [{ side: "aperture", name: "the aperture", effect: "e", settings: [set("a")] },
-            { side: "iso", name: "ISO", effect: "e", settings: [set("b")] }] };
-view.mode = "edit"; view.page = "exposure"; view.q = "";
-const drawn = drawExposure(j);
-$("content").replaceChildren(...drawn);
-const opened = () => $("content").querySelectorAll("details.ex").map((d) => d.open);
-const out = { start: opened() };
-out.taken = shortcut(key("ArrowDown"));
-out.keys_expanded = opened(); out.kept = [...exOpen].sort();
-$("content").querySelector("details.ex .ex-set button").focus();
-shortcut(key("ArrowUp"));
-out.keys_collapsed = opened(); out.kept_after = [...exOpen];
-out.focus_to_head = document.activeElement === $("content").querySelector("details.ex").firstChild;
-const bs = $("content").querySelectorAll(".ex-whats > .fold-all button");
-out.buttons = bs.map((b) => [b.textContent, b.getAttribute("aria-keyshortcuts"), b.title]);
-bs[1].click(); out.button_expanded = opened();
-bs[0].click(); out.button_collapsed = opened();
-const input = el("input"); $("content").append(input); input.focus();
-out.typing = shortcut(key("ArrowDown")); out.after_typing = opened();
-console.log(JSON.stringify(out));
-""")
-    assert got["start"] == [False, False] and got["taken"] is True
-    assert got["keys_expanded"] == [True, True] and got["kept"] == ["aperture", "iso"]
-    assert got["keys_collapsed"] == [False, False] and got["kept_after"] == [] and got["focus_to_head"] is True
-    assert got["buttons"] == [["Collapse all", "Control+Shift+ArrowUp", 'Fold every "What decides" section (Ctrl+Shift+\u2191)'],
-                              ["Expand all", "Control+Shift+ArrowDown", 'Open every "What decides" section (Ctrl+Shift+\u2193)']]
-    assert got["button_expanded"] == got["keys_expanded"] and got["button_collapsed"] == got["keys_collapsed"]
-    assert got["typing"] is False and got["after_typing"] == [False, False]
-
-
-@needs_node
 def test_the_fold_keys_work_from_every_pane(tmp_path):
     """The owner's report: the keys fold and open from wherever the focus is on the page (the Menu, a row's control, a
     heading, a tick box, Compare's table), and only a box to type in keeps them."""
@@ -1149,12 +1108,12 @@ console.log(JSON.stringify({ kinds, rows, buttons, texts, unedited, clear }));
 
 
 def test_every_element_the_script_asks_for_is_in_the_page():
-    """Each `$("id")` in the script names an element of index.html (but dynamically created Compare elements
-    `cmp-at` and `cmp-detail`, which the script makes itself). The windows the script opens by name are checked
+    """Each `$("id")` in the script names an element of index.html (but dynamically created Compare element
+    `cmp-at`, which the script makes itself). The windows the script opens by name are checked
     from the running script, in `test_the_page_loads_whole_and_asks_for_the_access_code`."""
     script, page = app_text(), PAGE.read_text(encoding="utf-8")
     ids = set(re.findall(r'id="([^"]+)"', page))
-    asked = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script)) - {"cmp-at", "cmp-detail"}
+    asked = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script)) - {"cmp-at"}
     assert asked and asked <= ids, sorted(asked - ids)
     # the window "Edit a file from another firmware" is the desktop app's alone: the page has no section for it
     assert "unchecked" not in ids
@@ -1339,18 +1298,18 @@ const rawShown = ["", "1.5", "7", "12"].map((t) => type(raw, t));
 
 @needs_node
 def test_a_page_the_file_lost_and_a_refused_page(tmp_path):
-    """A page the open file or its definition does not have (Memories, Exposure, My Menu) gives way to Main, and a set
+    """A page the open file or its definition does not have (Memories, My Menu) gives way to Main, and a set
     it does not show to the live settings; a page the editor refuses says why in its place and counts as drawn (it
     is not asked for, and toasted, again at every poll); a page asked for after the session ended brings up the
     login."""
     got = run(tmp_path, """
 state.tabs = ["Shoot"];
-const kept = (page, extra) => { view.page = page; view.target = 0; Object.assign(state, { memories: null, exposure: null, my_menu: null }, extra); keepViewValid(state); return view.page; };
-const pages = { memories: kept("memories", {}), exposure: kept("exposure", {}), mymenu: kept("mymenu", {}), kept: kept("exposure", { exposure: "Exposure" }) };
+const kept = (page, extra) => { view.page = page; view.target = 0; Object.assign(state, { memories: null, my_menu: null }, extra); keepViewValid(state); return view.page; };
+const pages = { memories: kept("memories", {}), mymenu: kept("mymenu", {}), kept: kept("memories", { memories: "Memories" }) };
 view.target = 7; keepViewValid(state); const target = view.target;
 (async () => {
   view.page = "edits"; view.q = "";
-  api = async () => { throw new Refused("This camera's definition has no exposure page.", 409, {}); };
+  api = async () => { throw new Refused("This camera's definition has no My Menu.", 409, {}); };
   await drawContent("k1");
   const refused = { text: $("content").textContent, drawn, toast: $("toast").textContent };
   api = async () => { throw new CodeError("Your session ended: enter the access code again."); };
@@ -1359,18 +1318,17 @@ view.target = 7; keepViewValid(state); const target = view.target;
   console.log(JSON.stringify({ pages, target, refused, login: [$("login").hidden, $("app").hidden, $("login-msg").textContent] }));
 })();
 """)
-    assert got["pages"] == {"memories": "main", "exposure": "main", "mymenu": "main", "kept": "exposure"}
+    assert got["pages"] == {"memories": "main", "mymenu": "main", "kept": "memories"}
     assert got["target"] == 0
-    assert got["refused"] == {"text": "This camera's definition has no exposure page.", "drawn": "k1", "toast": ""}
+    assert got["refused"] == {"text": "This camera's definition has no My Menu.", "drawn": "k1", "toast": ""}
     assert got["login"] == [False, True, "Your session ended: enter the access code again."]
 
 
 @needs_node
-def test_the_record_map_and_the_exposure_page_open_a_setting_by_its_key(tmp_path):
+def test_the_record_map_opens_a_setting_by_its_key(tmp_path):
     """Compare's record map opens a setting in the baseline column's set, as `openSetting` does: by its key, so in
     Expert mode with the record id beside its name, and in a group that is a page an option opens ("› …"), its row is
-    found and brought into view with its details unfolded. The Exposure page's Show in menu finds "ISO" by its key,
-    not the first row whose name starts with it, and marks it."""
+    found and brought into view with its details unfolded."""
     got = run(tmp_path, """
 state.prefs = { expert: true, show_record_ids: true };
 const page = { name: "Profile P1", color: "#000", page: "P1", rows: [row("k:bl", "Black Level", { record_id: "0x0123" })] };
@@ -1381,14 +1339,10 @@ drawContent = async () => { $("content").replaceChildren(...drawGroups([page, ex
   await cmpOpenSetting({ key: "k:bl", name: "Black Level", tab: "Shoot", group: "Profile P1", open_group: "Profile P1" }, 3);
   const bl = document.querySelector('[data-key="k:bl"]');
   const record = { mode: view.mode, target: view.target, page: view.page, tab: view.tab, seen: !!bl.scrolledTo, detail: xp.detail.has("k:bl") };
-  view.target = 0;
-  await exShowInMenu({ key: "k:iso", name: "ISO", tab: "Shoot", group: "ISO", live: true });
-  const iso = document.querySelector('[data-key="k:iso"]'), min = document.querySelector('[data-key="k:min"]');
-  console.log(JSON.stringify({ record, exposure: { focus: iso.classList.contains("focus"), seen: !!iso.scrolledTo, other: min.classList.contains("focus") || !!min.scrolledTo } }));
+  console.log(JSON.stringify({ record }));
 })();
 """)
     assert got["record"] == {"mode": "edit", "target": 3, "page": "tab", "tab": "Shoot", "seen": True, "detail": True}
-    assert got["exposure"] == {"focus": True, "seen": True, "other": False}
 
 
 @needs_node
@@ -2366,49 +2320,6 @@ def test_copy_details_falls_back_to_the_copy_command(tmp_path):
     assert got["toast"] == "This browser did not let the page copy: select the lines above and copy them"
 
 
-@needs_node
-def test_the_exposure_page_marks_a_pair_out_of_order(tmp_path):
-    """The Exposure page draws a limit pair as the editor sends it, as the file holds it, and its line saying the pair
-    is out of order in the caution colour, apart from the plain notes; a cell with none draws none."""
-    got = run(tmp_path, """
-const cell = (odd) => ({ who: "you", text: "ISO 800", at: 3, band: null, bound: null, notes: ["Range: ISO 6400 to ISO 3200"], hover: "h", ...(odd ? { odd } : {}) });
-const side = (odd) => ({ aperture: cell(), shutter: cell(), iso: cell(odd) });
-const j = { title: "Exposure", intro: "i", sides: [["aperture", "Aperture"], ["shutter", "Shutter speed"], ["iso", "ISO"]], decides: [],
-  scales: { aperture: null, shutter: null, iso: null },
-  columns: [{ section: 0, name: "Live", mode: "M", control: null, mode_note: null, cells: side(["Range: out of order, the lower end above the upper one."]), comp: { text: "0", note: "n" }, exposes: null },
-            { section: 1, name: "Memory 1", mode: "M", control: null, mode_note: null, cells: side(), comp: { text: "0", note: "n" }, exposes: null }] };
-const box = document.createElement("div");
-box.append(...drawExposure(j));
-const odd = box.querySelectorAll("[data-odd]").map((n) => [n.textContent, n.className]);
-const notes = box.querySelectorAll(".small.weak").map((n) => n.textContent).filter((t) => t.startsWith("Range:"));
-console.log(JSON.stringify({ odd, notes }));
-""")
-    assert got["odd"] == [["Range: out of order, the lower end above the upper one.", "small warn"]]
-    assert got["notes"].count("Range: ISO 6400 to ISO 3200") == 6, "every cell's notes as sent, the pair as the file holds it"
-
-
-@needs_node
-def test_the_exposure_page_says_a_settings_proof_in_the_editors_words(tmp_path):
-    """"What decides" shows each setting's proof in the words the editor sends (`proved_words`: a list proved partly on
-    another setting says so, docs/decisions/0025), and the plain words for an editor that sends none; nothing while
-    the proof lines are off (proved null)."""
-    got = run(tmp_path, """
-const set = (key, proved, words) => ({ key, name: key, tab: "T", group: "G", open_group: "G", open_tab: "T", live: true,
-  proved, ...(words ? { proved_words: words } : {}) });
-const j = { title: "Exposure", intro: "i", sides: [["aperture", "Aperture"], ["shutter", "Shutter speed"], ["iso", "ISO"]],
-  scales: { aperture: null, shutter: null, iso: null }, columns: [],
-  decides: [{ side: "iso", name: "ISO", effect: "e", settings: [
-    set("a", true, "proved on the camera, partly on another setting of the same kind"), set("b", true), set("c", false),
-    set("d", null)] }] };
-const box = document.createElement("div");
-box.append(...drawExposure(j));
-const lines = box.querySelectorAll(".ex-set").map((n) => n.children[2] && n.children[2].tagName === "SPAN" ? n.children[2].textContent : null);
-console.log(JSON.stringify({ lines }));
-""")
-    assert got["lines"] == ["proved on the camera, partly on another setting of the same kind", "proved on the camera",
-                            "not proved on the camera yet", None]
-
-
 # the camera's menus as the editor's state names them (`menus`, `menu`, the selector's words), on a definition with three;
 # the page's own `api` runs (it says where the page is: `placed`), and the editor behind `fetch` keeps each request's name
 # and the body it went out with (`bodies`, `sentTo`), answering from `replies` by name
@@ -2451,7 +2362,7 @@ def test_the_camera_menu_selector_heads_the_menu_column(tmp_path):
   out.before = pressed();
   buttons()[2].click();
   out.after = { menu: view.menu, cur: curMenu(), refreshed, pressed: pressed().map((p) => p[1]), sent: sent.length };
-  await pages.tab.load(); await pages.main.load(); await pages.search.load(); await pages.mymenu.load(); await pages.exposure.load();
+  await pages.tab.load(); await pages.main.load(); await pages.search.load(); await pages.mymenu.load();
   out.asked = bodies.map(([n, b]) => [n, b.menu]);
   // the keyboard: each button in the Tab order, Enter on it picks it
   out.reach = buttons().map((b) => [b.tagName, b.disabled, b.getAttribute("tabindex")]);
@@ -2477,7 +2388,7 @@ def test_the_camera_menu_selector_heads_the_menu_column(tmp_path):
     assert got["before"] == [["Still", "false", "The camera's menu shows other settings in each shooting mode."],
                              ["Movie", "true", "Movies. This file was saved in Movie mode."], ["S&Q", "false", "Slow"]]
     assert got["after"] == {"menu": "S&Q", "cur": "S&Q", "refreshed": 1, "pressed": ["false", "false", "true"], "sent": 0}
-    assert got["asked"] == [["tab", "S&Q"], ["main", "S&Q"], ["tab", "S&Q"], ["mymenu_page", "S&Q"], ["exposure", "S&Q"]]
+    assert got["asked"] == [["tab", "S&Q"], ["main", "S&Q"], ["tab", "S&Q"], ["mymenu_page", "S&Q"]]
     assert got["reach"] == [["BUTTON", False, None]] * 3
     assert got["enter"] == {"menu": "Still", "pressed": ["true", "false", "false"]}
     assert got["again"] == 0
@@ -3727,6 +3638,106 @@ const payload = {
 
 
 @needs_node
+def test_ftp_page_renders_encrypted_blobs_and_live_server_form(tmp_path):
+    """drawFtp renders camera-encrypted disk records read-only and renders the 12-field live server form with
+    ftp_set_server / ftp_revert_server dispatches and write_error blocking."""
+    got = run(tmp_path, """
+redraw = () => {};
+const diskPayload = {
+  open: true,
+  name: "FTPSET.DAT",
+  model: "Camera",
+  firmware: "1.00",
+  records: 4,
+  edits: 0,
+  slot: 0,
+  live_servers: false,
+  record_ids: false,
+  has_helper: true,
+  busy: false,
+  servers: [{ index: 0, label: "Server 1", summary: "Lab", edits: 0 }],
+  server_fields: [
+    { record_id: 2977, id_hex: "0x0ba1", slot: 0, label: "Host Name", kind: "encrypted", max_bytes: null, sensitive: true, bytes: 257, populated: true, text: "", uint: null, raw_hex: "", changed: false, choices: [] },
+    { record_id: 2980, id_hex: "0x0bc5", slot: 0, label: "Password", kind: "encrypted", max_bytes: null, sensitive: true, bytes: 65, populated: false, text: "", uint: null, raw_hex: "", changed: false, choices: [] },
+  ],
+  general_fields: [],
+};
+$("content").replaceChildren(...drawFtp(diskPayload));
+const diskText = $("content").textContent;
+
+const livePayload = {
+  open: true,
+  name: "FTPSET.DAT",
+  model: "Camera",
+  firmware: "1.00",
+  records: 4,
+  edits: 1,
+  live_servers: true,
+  write_error: "Server 1 has Use Password turned on — enter password.",
+  live_choices: {
+    passive_mode: [[2, "On"], [1, "Off"]],
+    secure_protocol: [[1, "Off"], [2, "On"]],
+    directory_hierarchy: [[1, "Standard"], [2, "Same as in Camera"]],
+    overwrite: [[1, "Overwrite"], [2, "Do Not Overwrite"]],
+    root_cert_error: [[1, "Connect"], [2, "Does Not Connect"]],
+  },
+  live_server: {
+    slot: 0,
+    server_id: 1,
+    display_name: "Lab",
+    host_name: "192.0.2.50",
+    port: 21,
+    destination_dir: "/incoming",
+    user_name: "cam",
+    password_exists: true,
+    password_entered: false,
+    password_len: 0,
+    passive_mode: 2,
+    secure_protocol: 1,
+    directory_hierarchy: 1,
+    overwrite: 1,
+    root_cert_error: 2,
+    changed_fields: ["host_name"],
+  },
+  slot: 0,
+  record_ids: false,
+  has_helper: true,
+  busy: false,
+  servers: [{ index: 0, label: "Server 1", summary: "Lab •", edits: 1 }],
+  server_fields: [],
+  general_fields: [],
+};
+$("content").replaceChildren(...drawFtp(livePayload));
+const badText = ($("content").querySelector(".bad") || {}).textContent || "";
+const writeBtn = $("content").querySelectorAll(".ftp-bar button").find((b) => b.textContent.includes("Write FTP"));
+const writeDisabled = !!(writeBtn && writeBtn.disabled);
+const hostInput = $("content").querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Host Name");
+hostInput.value = "ftp.example.test";
+hostInput.dispatchEvent({ type: "change" });
+const usePwChk = $("content").querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Use Password");
+usePwChk.checked = false;
+usePwChk.dispatchEvent({ type: "change" });
+const passiveSel = $("content").querySelectorAll("select").find((s) => s.getAttribute("aria-label") === "Passive Mode");
+passiveSel.value = "1";
+passiveSel.dispatchEvent({ type: "change" });
+const revFieldBtn = $("content").querySelectorAll("button").find((b) => b.title === "Revert this field");
+revFieldBtn.click();
+const revSrvBtn = $("content").querySelectorAll("button").find((b) => b.textContent.includes("Revert server 1"));
+revSrvBtn.click();
+console.log(JSON.stringify({ diskText, badText, writeDisabled, sent }));
+""")
+    assert "Camera-encrypted (set)" in got["diskText"]
+    assert "Camera-encrypted (empty)" in got["diskText"]
+    assert "Use Password" in got["badText"]
+    assert got["writeDisabled"] is True
+    assert got["sent"][0] == ["ftp_set_server", {"slot": 0, "field": "host_name", "text": "ftp.example.test"}]
+    assert got["sent"][1] == ["ftp_set_server", {"slot": 0, "field": "password_exists", "flag": False}]
+    assert got["sent"][2] == ["ftp_set_server", {"slot": 0, "field": "passive_mode", "uint": 1}]
+    assert got["sent"][3] == ["ftp_revert_server", {"slot": 0, "field": "host_name"}]
+    assert got["sent"][4] == ["ftp_revert_server", {"slot": 0}]
+
+
+@needs_node
 def test_edit_mode_active_file_banner_and_swap(tmp_path):
     """When both A and B (or Base) are open, Edit mode renders `#edit-file-bar` identifying File A and offering a
     one-click Swap to File B button, prefixes `#file` with `A · `, updates `document.title`, and hides `#edit-file-bar`
@@ -4102,6 +4113,327 @@ def test_sq_timelapse_label_save_all_shortcut_and_cross_mode_matrix(tmp_path):
     assert got["lensFilterCount"] == 1
     assert got["diffOnlyCount"] == 1
     assert got["pickerOpened"] is True and got["sentSet"] is True
+
+
+@needs_node
+def test_strips_and_fn_grid_keyboard_navigation(tmp_path):
+    """WAI-ARIA roving toolbar navigation on Fn set, Custom Key Surface, View, and CrossFilter strips plus 2D FnMenu tile arrows."""
+    got = run(tmp_path, """
+  const bigOpts = Array.from({ length: 30 }, (_, i) => [i, `Func ${i}`, true, null]);
+  const bigCats = [{ name: "Focus", color: "#58a6ff", values: bigOpts.map((o) => o[0]) }];
+  const fnRows = [];
+  const fnLayout = [{ head: "Fn Menu Settings", depth: 0, path: ["Fn Menu Settings"], at: [1] }];
+  for (const [pfx, base] of [["Fn Menu (Still)", 0], ["Fn Menu (Movie)", 12]]) {
+    for (let i = 1; i <= 6; i++) {
+      const ku = `k:${pfx}_u${i}`;
+      fnRows.push(row(ku, `${pfx}: Upper ${i}`, { kind: "choice", editable: true, value: base + i, options: bigOpts, label: `Func ${base + i}` }));
+      fnLayout.push({ key: ku, depth: 1 });
+      const kl = `k:${pfx}_l${i}`;
+      fnRows.push(row(kl, `${pfx}: Lower ${i}`, { kind: "choice", editable: true, value: base + i + 6, options: bigOpts, label: `Func ${base + i + 6}` }));
+      fnLayout.push({ key: kl, depth: 1 });
+    }
+  }
+
+  const ckCtrls = [
+    ["c1", "Custom Button 1", 1, 1],
+    ["c3", "Custom Button 3", 2, 2],
+    ["afon", "AF-ON Button", 3, 15],
+    ["center", "Center Button", 4, 4],
+    ["left", "Left Button", 5, 5],
+    ["lens", "Focus Hold Button", 6, null],
+    ["front", "Front Dial", 7, 7],
+  ];
+  const ckRows = [];
+  const ckLayout = [{ head: "Custom Key/Dial Set. (Still)", depth: 0, path: ["Custom Key/Dial Set."], at: [5] }];
+  for (const [slug, label, vStill] of ckCtrls) {
+    const k = `k:s_${slug}`;
+    ckRows.push(row(k, `Custom Key (Still): ${label}`, { kind: "choice", editable: true, value: vStill, options: bigOpts, categories: bigCats, label: bigOpts[vStill][1] }));
+    ckLayout.push({ key: k, depth: 1 });
+  }
+  ckLayout.push({ head: "Custom Key/Dial Set. (Movie)", depth: 0, path: ["Custom Key/Dial Set."], at: [6] });
+  for (const [slug, label, , vMovie] of ckCtrls) {
+    if (vMovie == null) continue;
+    const k = `k:m_${slug}`;
+    ckRows.push(row(k, `Custom Key (Movie): ${label}`, { kind: "choice", editable: true, value: vMovie, options: bigOpts, categories: bigCats, label: bigOpts[vMovie][1] }));
+    ckLayout.push({ key: k, depth: 1 });
+  }
+
+  state = { ...state, rev: 1, file: { editable: true }, prefs: {}, targets: [[0, "Live"]], menu: "Still" };
+  view.mode = "edit"; view.page = "tab"; view.tab = "Setup"; view.target = 0; view.only = false;
+  xp.rowFolds.clear(); xp.fnTab.clear(); xp.ckSurface.clear(); xp.ckCrossMode.clear(); xp.ckCrossDiffOnly.clear();
+
+  const fnGrp = { name: "Fn Menu", color: "#888", clean_mode: true, rows: fnRows, layout: fnLayout };
+  const opGrp = { name: "Operation Customize", color: "#888", clean_mode: true, rows: ckRows, layout: ckLayout };
+  $("content").replaceChildren(...drawTab([fnGrp, opGrp], { places: true, flat: false }));
+  const details = $("content").querySelectorAll("details.grp");
+  details.forEach((d) => { d.open = true; d.dispatchEvent({ type: "toggle" }); });
+
+  const key = (el, k) => el.dispatchEvent({ type: "keydown", key: k, preventDefault() {} });
+
+  // 1. Fn set strip roving toolbar
+  const fnTabBar = $("content").querySelector(".fn-tabs");
+  const fnBtns = fnTabBar.querySelectorAll("button.sel");
+  const out = {
+    fnRole: fnTabBar.getAttribute("role"),
+    fnInitTabs: fnBtns.map((b) => b.getAttribute("tabindex")),
+  };
+  fnBtns[0].focus();
+  key(fnBtns[0], "ArrowRight");
+  out.fnRightActive = document.activeElement === fnBtns[1];
+  out.fnRightOn = fnBtns.map((b) => b.classList.contains("on"));
+  out.fnRightTabs = fnBtns.map((b) => b.getAttribute("tabindex"));
+  key(fnBtns[1], "ArrowLeft");
+  out.fnLeftOn = fnBtns[0].classList.contains("on") && document.activeElement === fnBtns[0];
+  key(fnBtns[0], "End");
+  out.fnEndOn = fnBtns[1].classList.contains("on") && document.activeElement === fnBtns[1];
+  key(fnBtns[1], "Home");
+  out.fnHomeOn = fnBtns[0].classList.contains("on") && document.activeElement === fnBtns[0];
+
+  // 2. 2D .fn-grid tile arrow navigation
+  const tiles = $("content").querySelectorAll(".fn-grid button.fn-tile");
+  tiles[0].focus();
+  key(tiles[0], "ArrowRight");
+  out.tileRight = document.activeElement === tiles[1] && tiles[1].getAttribute("tabindex") === "0";
+  key(tiles[1], "ArrowDown");
+  out.tileDownRow = document.activeElement.dataset.row;
+  out.tileDownSlot = document.activeElement.dataset.slot;
+  key(document.activeElement, "ArrowUp");
+  out.tileUpRow = document.activeElement.dataset.row;
+  out.tileUpSlot = document.activeElement.dataset.slot;
+  key(document.activeElement, "End");
+  out.tileEnd = document.activeElement === tiles[tiles.length - 1];
+  key(document.activeElement, "Home");
+  out.tileHome = document.activeElement === tiles[0];
+
+  // 3. Custom Key Surface strip live filter + roving tabindex
+  const surfBar = $("content").querySelector(".ck-surfaces");
+  const surfBtns = surfBar.querySelectorAll("button.sel");
+  out.surfRole = surfBar.getAttribute("role");
+  const rowsBefore = $("content").querySelectorAll(".ck-list-row").length;
+  surfBtns[0].focus();
+  key(surfBtns[0], "ArrowRight");
+  out.surfRightOn = document.activeElement === surfBtns[1] && surfBtns[1].classList.contains("on");
+  const rowsTop = $("content").querySelectorAll(".ck-list-row").length;
+  key(surfBtns[1], "ArrowRight");
+  const rowsRear = $("content").querySelectorAll(".ck-list-row").length;
+  out.surfFiltered = rowsTop < rowsBefore && rowsRear < rowsBefore;
+  key(surfBtns[2], "Home");
+  out.surfHomeRows = $("content").querySelectorAll(".ck-list-row").length === rowsBefore;
+
+  // 4. Compare across modes View + CrossFilter focus preservation
+  const modeBtns0 = $("content").querySelectorAll(".ck-mode-bar button.sel");
+  modeBtns0[0].focus();
+  key(modeBtns0[0], "ArrowRight");
+  const modeBtns1 = $("content").querySelectorAll(".ck-mode-bar button.sel");
+  out.crossFocusKept = document.activeElement === modeBtns1[1] && modeBtns1[1].classList.contains("on");
+
+  const crossCtrls = $("content").querySelectorAll('.ck-cross-tools button.sel, .ck-cross-tools input[type="checkbox"]');
+  crossCtrls[0].focus();
+  for (let i = 0; i < crossCtrls.length - 1; i++) {
+    const curEl = document.activeElement;
+    key(curEl, "ArrowRight");
+  }
+  const chkAfterRight = $("content").querySelector('.ck-cross-tools input[type="checkbox"]');
+  out.chkFocusedWithoutToggle = document.activeElement === chkAfterRight && chkAfterRight.checked === false;
+  chkAfterRight.checked = true;
+  chkAfterRight.dispatchEvent({ type: "change" });
+  const chkAfterChange = $("content").querySelector('.ck-cross-tools input[type="checkbox"]');
+  out.chkFocusKeptAfterChange = document.activeElement === chkAfterChange && chkAfterChange.checked === true;
+
+  console.log(JSON.stringify(out));
+""")
+    assert got["fnRole"] == "toolbar"
+    assert got["fnInitTabs"] == ["0", "-1"]
+    assert got["fnRightActive"] is True and got["fnRightOn"] == [False, True] and got["fnRightTabs"] == ["-1", "0"]
+    assert got["fnLeftOn"] is True and got["fnEndOn"] is True and got["fnHomeOn"] is True
+    assert got["tileRight"] is True
+    assert (got["tileDownRow"], got["tileDownSlot"]) == ("1", "1")
+    assert (got["tileUpRow"], got["tileUpSlot"]) == ("0", "1")
+    assert got["tileEnd"] is True and got["tileHome"] is True
+    assert got["surfRole"] == "toolbar" and got["surfRightOn"] is True
+    assert got["surfFiltered"] is True and got["surfHomeRows"] is True
+    assert got["crossFocusKept"] is True
+    assert got["chkFocusedWithoutToggle"] is True and got["chkFocusKeptAfterChange"] is True
+
+
+@needs_node
+def test_settings_reset_display_defaults(tmp_path):
+    """Settings -> Appearance -> Reset to defaults clears browser display/layout/column-width keys,
+    keeps auth session/code, confirms before acting, dispatches reset_display_prefs, and leaves
+    Reset all preferences as a desktop-only button."""
+    got = run(tmp_path, """
+state.settings_tabs = [["🎨 Appearance", "Theme, text size..."]];
+state.dirs = {}; state.recent = []; state.schemas = [];
+state.prefs = { ...state.prefs, theme: "dark", zoom: 1.3, density: 2, prefs_path: "prefs.json",
+  page_sets: ["show_raw", "flat_list", "show_no_record"], desktop: [] };
+xp.settingsTab = 0;
+xp.folds.add("step_1");
+
+localStorage.setItem("camset_theme", "dracula");
+localStorage.setItem("camset_font_scale", "1.30");
+localStorage.setItem("camset_density", "2");
+localStorage.setItem("camset_drill_split", "260");
+localStorage.setItem("camset_cw_cmp", "[120,240]");
+localStorage.setItem("camset_cw_edits", "[100,150]");
+localStorage.setItem("camset_session", "tok123");
+localStorage.setItem("camset_code", "abc999");
+
+drawSettings();
+const resetBtn = () => $("settings").querySelectorAll("button").find((b) => b.textContent === "Reset display & layout defaults…");
+const allBtn = () => $("settings").querySelectorAll("button").find((b) => b.textContent === "Reset all preferences…");
+const out = {
+  initialEnabled: !!resetBtn() && !resetBtn().disabled,
+  allDisabled: !!allBtn() && !!allBtn().disabled,
+};
+
+// Cancel leaves storage and sent actions intact
+resetBtn().click();
+const cancelBtn = $("settings").querySelectorAll("button").find((b) => b.textContent === "Cancel");
+const confirmBeforeCancel = $("settings").querySelectorAll("button").find((b) => b.textContent === "Confirm reset");
+out.askVisible = !!cancelBtn && !!confirmBeforeCancel;
+cancelBtn.click();
+out.afterCancel = {
+  theme: localStorage.getItem("camset_theme"),
+  scale: localStorage.getItem("camset_font_scale"),
+  cw: localStorage.getItem("camset_cw_cmp"),
+  sent: sent.length,
+};
+
+// Confirm resets display/layout localStorage, keeps session/code, and posts reset_display_prefs
+resetBtn().click();
+$("settings").querySelectorAll("button").find((b) => b.textContent === "Confirm reset").click();
+out.afterConfirm = {
+  theme: localStorage.getItem("camset_theme"),
+  scale: localStorage.getItem("camset_font_scale"),
+  density: localStorage.getItem("camset_density"),
+  split: localStorage.getItem("camset_drill_split"),
+  cwCmp: localStorage.getItem("camset_cw_cmp"),
+  cwEdits: localStorage.getItem("camset_cw_edits"),
+  session: localStorage.getItem("camset_session"),
+  code: localStorage.getItem("camset_code"),
+  foldsSize: xp.folds.size,
+  askOpen: xp.settingsResetAsk,
+  sent,
+};
+console.log(JSON.stringify(out));
+""")
+    assert got["initialEnabled"] is True and got["allDisabled"] is True
+    assert got["askVisible"] is True
+    assert got["afterCancel"] == {"theme": "dracula", "scale": "1.30", "cw": "[120,240]", "sent": 0}
+    assert got["afterConfirm"] == {
+        "theme": "system",
+        "scale": "1.00",
+        "density": "1",
+        "split": None,
+        "cwCmp": None,
+        "cwEdits": None,
+        "session": "tok123",
+        "code": "abc999",
+        "foldsSize": 0,
+        "askOpen": False,
+        "sent": [["reset_display_prefs", {}]],
+    }
+
+
+@needs_node
+def test_compare_omits_bottom_selected_row_dock_and_shows_help_on_hover(tmp_path):
+    """Compare omits the bottom Selected row text-copy box and includes setting help in the row name tooltip."""
+    got = run(tmp_path, """
+view.mode = "compare";
+cmp.cols = [["a", 0], ["b", 0]];
+cmp.last = {
+  cols: [{ src: "a", section: 0, name: "File A", editable: true }, { src: "b", section: 0, name: "File B", editable: false }],
+  sections: [],
+  counts: [0, 1],
+  entries: [],
+  files: { a: "A.DAT", b: "B.DAT" },
+  rows: [{
+    tab: "Shoot", group: "Exposure", color: "#123456", key: "k:iso", name: "ISO",
+    where: "Exposure › ISO", help: "Adjusts sensor sensitivity.",
+    differs: true, mark: "differs", arrows: [[false, false]],
+    cells: [{ text: "Auto", editable: true }, { text: "100", editable: false }],
+  }],
+};
+$("content").replaceChildren(...drawCompare());
+const detail = $("content").querySelector("#cmp-detail");
+const nameSpan = $("content").querySelector("tbody td.cmp-name > span");
+const title = nameSpan ? nameSpan.getAttribute("title") : "";
+console.log(JSON.stringify({ hasDetail: !!detail, hasSelectedText: ($("content").textContent || "").includes("Selected row"), title }));
+""")
+    assert got["hasDetail"] is False and got["hasSelectedText"] is False
+    assert "Adjusts sensor sensitivity." in got["title"] and "Exposure › ISO" in got["title"]
+
+
+@needs_node
+def test_edit_all_settings_sidebar_tabs_fold_and_filter(tmp_path):
+    """Web Edit mode includes All settings at the top of Menu, renders collapsible colored tab sections + groups,
+    supports foldAll(true/false) across both tabs and groups, and filters cleanly with Only edited."""
+    got = run(tmp_path, """
+drawSide = pageDrawSide;
+state = {
+  rev: 1,
+  file: { editable: true },
+  prefs: {},
+  targets: [[0, "Live"]],
+  all_settings: { count: 3, edited: 1 },
+  tabs: ["Shoot", "Setup"],
+  tab_info: [
+    { name: "Shoot", color: "#c0392b", count: 2, edited: 1 },
+    { name: "Setup", color: "#2980b9", count: 1, edited: 0 },
+  ],
+  routes: {},
+  row_hovers: {},
+  menus: [],
+};
+api = async (name, body) => {
+  sent.push([name, body]);
+  if (name === "all_settings") {
+    return {
+      editable: true,
+      places: true,
+      flat: false,
+      groups: [
+        { name: "Quality", menu_tab: "Shoot", tab: "Shoot", tab_color: "#c0392b", color: "#c0392b", rows: [row("k:raw", "File Format"), row("k:iso", "ISO", { changed: true, original: "Auto" })] },
+        { name: "Display", menu_tab: "Setup", tab: "Setup", tab_color: "#2980b9", color: "#2980b9", rows: [row("k:disp", "Monitor Brightness")] },
+      ],
+    };
+  }
+  return {};
+};
+(async () => {
+  drawSide();
+  const sideBtns = [...$("side").querySelectorAll(".mi button")].map((b) => [b.dataset.ctl, b.textContent]);
+  const allBtn = $("side").querySelector('button[data-ctl="page:all"]');
+  allBtn.click();
+  await tick(); await tick();
+  const tabs = [...$("content").querySelectorAll("details.all-tab")].map((d) => ({ tab: d.dataset.tab, open: d.open, text: d.querySelector(":scope > summary").textContent }));
+  const groups = [...$("content").querySelectorAll("details.grp")].map((d) => ({ grp: d.dataset.group, open: d.open }));
+  foldAll(true);
+  const afterCollapse = { tabsOpen: [...$("content").querySelectorAll("details.all-tab")].map((d) => d.open), groupsOpen: [...$("content").querySelectorAll("details.grp")].map((d) => d.open) };
+  foldAll(false);
+  const afterExpand = { tabsOpen: [...$("content").querySelectorAll("details.all-tab")].map((d) => d.open), groupsOpen: [...$("content").querySelectorAll("details.grp")].map((d) => d.open) };
+  view.only = true;
+  drawSide();
+  const sideAllOnly = $("side").querySelector('button[data-ctl="page:all"]').textContent;
+  await drawContent(contentKey());
+  const onlyTabs = [...$("content").querySelectorAll("details.all-tab")].map((d) => d.dataset.tab);
+  console.log(JSON.stringify({ firstCtl: sideBtns[0], allCtlIndex: sideBtns.findIndex(([c]) => c === "page:all"), mainCtlIndex: sideBtns.findIndex(([c]) => c === "page:main"),
+    apiCalled: sent.filter(([n]) => n === "all_settings").length, tabs, groups, afterCollapse, afterExpand, sideAllOnly, onlyTabs }));
+})();
+""")
+    assert got["allCtlIndex"] == 0 and got["mainCtlIndex"] == 1
+    assert got["firstCtl"] == ["page:all", "All settings  (3)1"]
+    assert got["apiCalled"] >= 1
+    assert [t["tab"] for t in got["tabs"]] == ["Shoot", "Setup"]
+    assert got["tabs"][0]["text"] == "Shoot  (2)1" and got["tabs"][1]["text"] == "Setup  (1)"
+    assert got["groups"] == [{"grp": "Quality", "open": True}, {"grp": "Display", "open": False}]
+    assert got["afterCollapse"] == {"tabsOpen": [False, False], "groupsOpen": [False, False]}
+    assert got["afterExpand"] == {"tabsOpen": [True, True], "groupsOpen": [True, True]}
+    assert got["sideAllOnly"] == "All settings  (1)1"
+    assert got["onlyTabs"] == ["Shoot"]
+
+
+
 
 
 

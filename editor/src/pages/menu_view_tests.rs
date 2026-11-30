@@ -119,8 +119,9 @@ mod menus_window_tests {
         let (drawn, _) = w.settle(&mut app);
         let label = app.schema.camera.text.menus_label().to_string();
         assert!(!drawn.contains(&label), "no selector");
-        // the Menu's words as before: Main, My Menu, then each tab with how many settings it lists
-        let mut want = vec![app.schema.camera.text.main_title().to_string(), app.mymenu_entry_words().0];
+        // the Menu's words: All settings, Main, My Menu, then each tab with how many settings it lists
+        let all_n: usize = app.menu_tabs().into_iter().filter(|t| app.side_bar_lists(t)).map(|t| app.visible_count(Some(&t))).sum();
+        let mut want = vec![format!("{ALL_SETTINGS}  ({all_n})"), app.schema.camera.text.main_title().to_string(), app.mymenu_entry_words().0];
         want.extend(app.menu_tabs().into_iter().filter(|t| app.side_bar_lists(t)).map(|t| format!("{t}  ({})", app.visible_count(Some(&t)))));
         assert!(in_order(&drawn, &want), "{want:?} in {drawn:?}");
         let edit = app.bar_keys(false, 0, None, "", false);
@@ -157,7 +158,7 @@ mod menus_window_tests {
         assert_eq!(app.mm_rows.len(), rows.len() + tiles.len());
         let cols = app.cols.clone();
         let entries = app.compare_bar(None, "", &|s| app.row_differs(&cols, s));
-        assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), [vec![BarKey::All], edit.clone()].concat(), "Edit's entries, All settings first");
+        assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), edit, "Compare and Edit share the Menu bar keys, All settings first");
         assert!(drawn.contains(&format!("{ALL_SETTINGS}  ({})", rows.len() + tiles.len())), "{drawn:?}");
         assert!(entries[0].badge >= 1, "the row that differs");
         // a tab's rows: those of All settings Edit lists under it, under its name; each of them under one entry only
@@ -292,7 +293,7 @@ mod menus_window_tests {
         let label = {
             let differs = |s: &Setting| app.row_differs(&cols, s);
             let entries = app.compare_bar(Some(&menu), "", &differs);
-            assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), [vec![BarKey::All], edit.clone()].concat(), "Edit's entries, All settings first");
+            assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), edit, "Compare and Edit share the Menu bar keys, All settings first");
             for e in &entries {
                 let rows = app.compare_rows(Some(&menu), &e.key, "");
                 assert_eq!((e.count, e.badge), (Some(rows.len()), rows.iter().filter(|r| differs(&r.2[0])).count()), "{}", e.label);
@@ -560,14 +561,15 @@ mod menus_window_tests {
             let menu = app.menu_shown();
             let keys = app.bar_keys(false, 0, menu.as_deref(), "", false);
             let off = BarKey::Tab(app.schema.camera.text.off_menu_name().to_string());
-            assert!(keys[0] == BarKey::Main && keys[1] == BarKey::MyMenu && keys.last() == Some(&off), "{tag}: {keys:?}");
+            assert!(keys[0] == BarKey::All && keys[1] == BarKey::Main && keys[2] == BarKey::MyMenu && keys.last() == Some(&off), "{tag}: {keys:?}");
             let entry = |app: &App| match &app.view {
+                View::All => BarKey::All,
                 View::Main => BarKey::Main,
                 View::MyMenu => BarKey::MyMenu,
                 View::Tab(t) => BarKey::Tab(t.clone()),
                 _ => BarKey::All,
             };
-            (app.view, app.focus) = (View::Main, Focus::Tabs);
+            (app.view, app.focus) = (View::All, Focus::Tabs);
             let mut w = Window::new();
             let _ = w.settle(&mut app);
             for k in &keys[1..] {
@@ -751,7 +753,7 @@ mod menus_window_tests {
 
         // Dragging the resizable divider bar between the top and bottom inspector sections moves the split cleanly.
         let r0 = expand_before.expect("Expand button bounds");
-        let bar_pos = egui::pos2(r0.center().x, r0.top() - 6.0);
+        let bar_pos = egui::pos2(r0.center().x, r0.top() - 12.0);
         let drag_to = egui::pos2(bar_pos.x, bar_pos.y + 60.0);
         let _ = run_sized(&mut w, &mut app, vec![
             egui::Event::PointerMoved(bar_pos),
@@ -1221,14 +1223,14 @@ mod menus_window_tests {
         let _ = w.click(&mut app, &said, Role::Button, "Dracula");
         assert_eq!(app.prefs.theme(), "dracula");
 
-        // 3. Every theme + "system" renders cleanly across Settings, Edit pages, Memories, Exposure, and Compare.
+        // 3. Every theme + "system" renders cleanly across Settings, Edit pages, Memories, and Compare.
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let mut empty_app = App::new(vec![], Prefs::default());
         for slug in std::iter::once("system").chain(tone::ThemeId::ALL.iter().map(|t| t.slug())) {
             app.prefs.set_theme(slug);
             app.show_settings = true;
             app.mode = Mode::Edit;
-            for view in [View::Main, View::Tab(tab0.clone()), View::Memories, View::Exposure] {
+            for view in [View::Main, View::Tab(tab0.clone()), View::Memories] {
                 app.view = view;
                 let _ = w.settle(&mut app);
             }
@@ -1532,15 +1534,16 @@ mod menus_window_tests {
         done(&dir, &user);
     }
 
+    /// Compare omits the redundant bottom "Selected row:" text-copy dock so the comparison matrix keeps
+    /// full vertical space, while keyboard row cursor navigation stays active and setting help appears on hover.
     #[test]
-    fn compare_detail_strip_is_docked_collapsible_and_non_redundant() {
+    fn compare_omits_bottom_selected_row_dock_and_keeps_row_cursor() {
         let (mut app, dir, user) = sample_app("mv_cmp_dock", Some(stub_menus));
         app.recovered.clear();
         let mut b = app.doc.as_ref().unwrap().edited.clone();
         let cmp_menu = app.schema.camera.menus.first().map(|m| m.name.as_str());
         let first_rows = app.compare_rows(cmp_menu, &BarKey::All, "");
         let s0 = first_rows[0].2[0].clone();
-        let s1 = first_rows[1].2[0].clone();
         other_value(&app, &mut b, &s0);
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
@@ -1558,55 +1561,27 @@ mod menus_window_tests {
 
         let out0 = run_view(&mut w, &mut app, vec![]);
         let drawn0 = texts(&out0.shapes);
-        assert!(drawn0.iter().any(|t| t == "⏷ Selected row:"), "docked detail strip should be visible immediately: {drawn0:?}");
-        assert!(drawn0.iter().any(|t| t == "Copy all text"));
-        assert!(drawn0.iter().any(|t| t == "Copy text"));
-        assert!(!drawn0.iter().any(|t| t.starts_with("← from ")), "redundant column-copy buttons removed");
-        assert!(!drawn0.iter().any(|t| t == "Copy"), "bare Copy button replaced with explicit Copy text");
+        assert!(!drawn0.iter().any(|t| t.contains("Selected row:")), "bottom Selected row dock must be removed: {drawn0:?}");
+        assert!(!drawn0.iter().any(|t| t == "Copy all text" || t == "Copy text"), "bottom copy buttons must be removed");
 
-        // Verify the dock actually sits in the bottom region of the 900 px viewport rather than scrolled past 1,300 rows.
-        let toggle_bnd = out0.platform_output.accesskit_update.as_ref()
-            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⏷ Selected row:")))
-            .and_then(|(_, n)| n.bounds())
-            .expect("dock toggle button bounds");
-        assert!(toggle_bnd.y0 > 500.0 && toggle_bnd.y1 < 900.0, "detail strip must be docked near viewport bottom: {toggle_bnd:?}");
-
-        // Stepping down with ArrowDown from row 0 onto row 1 updates the docked detail header to row 1's setting title.
-        let title0 = app.compare_title(&first_rows[0]);
-        let title1 = app.compare_title(&first_rows[1]);
-        assert!(title0 != title1 && !s1.name.is_empty());
+        // Stepping down with ArrowDown from row 0 onto row 1 still updates diff_cursor cleanly without any bottom dock.
         app.diff_cursor = Some(0);
         let _ = run_view(&mut w, &mut app, vec![]);
         let mut out1 = out0;
         for _ in 0..4 {
-            out1 = run_view(&mut w, &mut app, vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+            out1 = run_view(&mut w, &mut app, vec![egui::Event::Key {
+                key: egui::Key::ArrowDown,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
             if app.diff_cursor == Some(1) && app.cmp_head.is_none() {
                 break;
             }
         }
         assert_eq!(app.diff_cursor, Some(1));
-        let drawn1 = texts(&out1.shapes);
-        assert!(drawn1.iter().any(|t| t == &title1), "expected updated row title {title1:?} in docked detail");
-
-        // Collapsing hides Copy text rows while keeping the Selected row header + Copy all text visible; expanding restores them.
-        let toggle_id = out1.platform_output.accesskit_update.as_ref()
-            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⏷ Selected row:")))
-            .map(|(id, _)| *id)
-            .expect("expanded dock button");
-        let out_collapsed = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: toggle_id, data: None })]);
-        let drawn_collapsed = texts(&out_collapsed.shapes);
-        assert!(!app.cmp_detail_open);
-        assert!(drawn_collapsed.iter().any(|t| t == "⏵ Selected row:"));
-        assert!(drawn_collapsed.iter().any(|t| t == "Copy all text"));
-        assert!(!drawn_collapsed.iter().any(|t| t == "Copy text"), "collapsed dock should hide per-column grid");
-
-        let reexpand_id = out_collapsed.platform_output.accesskit_update.as_ref()
-            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⏵ Selected row:")))
-            .map(|(id, _)| *id)
-            .expect("collapsed dock button");
-        let out_reexpanded = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: reexpand_id, data: None })]);
-        assert!(app.cmp_detail_open);
-        assert!(texts(&out_reexpanded.shapes).iter().any(|t| t == "Copy text"));
+        assert!(!texts(&out1.shapes).iter().any(|t| t.contains("Selected row:")));
 
         done(&dir, &user);
     }
@@ -2097,6 +2072,788 @@ mod menus_window_tests {
         }]);
         assert_eq!(save_app.unsaved_for(Src::A), 0, "KEY_SAVE_ALL saved File A");
         assert_eq!(save_app.unsaved_for(Src::B), 0, "KEY_SAVE_ALL saved File B");
+        done(&dir, &user);
+    }
+
+    fn collect_test_focus_bars(shapes: &[egui::epaint::ClippedShape], accent: Color32) -> (Vec<egui::Rect>, Vec<(egui::Pos2, String)>) {
+        fn walk(s: &egui::Shape, accent: Color32, bars: &mut Vec<egui::Rect>, txt: &mut Vec<(egui::Pos2, String)>) {
+            match s {
+                egui::Shape::Rect(r) if r.fill == accent && (r.rect.height() - 2.0).abs() < 0.25 && r.rect.width() > 60.0 => {
+                    bars.push(r.rect);
+                }
+                egui::Shape::Text(t) => txt.push((t.pos, t.galley.text().to_string())),
+                egui::Shape::Vec(v) => v.iter().for_each(|c| walk(c, accent, bars, txt)),
+                _ => {}
+            }
+        }
+        let (mut bars, mut txt) = (Vec::new(), Vec::new());
+        shapes.iter().for_each(|c| walk(&c.shape, accent, &mut bars, &mut txt));
+        (bars, txt)
+    }
+
+    fn sized_step(w: &mut Window, app: &mut App, events: Vec<egui::Event>) -> egui::FullOutput {
+        let frame = &mut w.frame;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+            events,
+            ..Default::default()
+        };
+        w.ctx.run(input, |ctx| app.update(ctx, frame))
+    }
+
+    fn sized_settle(w: &mut Window, app: &mut App) -> egui::FullOutput {
+        let _ = sized_step(w, app, vec![]);
+        sized_step(w, app, vec![])
+    }
+
+    fn sized_key(w: &mut Window, app: &mut App, key: egui::Key) -> egui::FullOutput {
+        let _ = sized_step(w, app, vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        sized_step(w, app, vec![])
+    }
+
+    #[test]
+    fn detail_hybrid_params_subpane_focus_and_keyboard_navigation() {
+        let (mut app, dir, user) = sample_app("mv_detail_hybrid", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let (tab, group, pp, opt_val, opt_label, head_idx, param) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                rows.iter().find_map(|r| {
+                    let s = &r[0];
+                    let dp = app.drill_pages(s);
+                    dp.iter().find_map(|page| {
+                        let (ov, _) = s.values.iter().find(|(v, l)| *l == page.option && s.offerable(*v) && s.established(*v))?;
+                        let sub_rows = app.option_page_rows(&rows, s, &page.option);
+                        let sub_lines = app.option_page_lines(&sub_rows);
+                        let mut stop_i = 1usize;
+                        let mut k = 0usize;
+                        while k < sub_lines.len() {
+                            match &sub_lines[k] {
+                                Line::Heading { depth: 0, .. } => {
+                                    let mut end = k + 1;
+                                    while end < sub_lines.len() {
+                                        match &sub_lines[end] {
+                                            Line::Heading { depth: 0, .. } | Line::Row { depth: 0, .. } | Line::Screen { depth: 0, .. } | Line::More | Line::Mode(_) => break,
+                                            _ => end += 1,
+                                        }
+                                    }
+                                    let slice = &sub_lines[(k + 1)..end];
+                                    let first_edit = slice.iter().find_map(|l| match l {
+                                        Line::Row { index, .. } => {
+                                            let p = &sub_rows[*index][0];
+                                            (p.scalar
+                                                && app.doc.as_ref().unwrap().value(0, p.slot()).is_some()
+                                                && app.locked_why(p, 0).is_none()
+                                                && (app.edit_range(p).is_some() || p.offered(false).len() >= 2))
+                                                .then(|| p.clone())
+                                        }
+                                        _ => None,
+                                    });
+                                    if slice.iter().any(|l| matches!(l, Line::Row { .. })) {
+                                        if let Some(p) = first_edit {
+                                            return Some((t.clone(), g.clone(), s.clone(), *ov, page.option.clone(), stop_i, p));
+                                        }
+                                        stop_i += 1;
+                                    }
+                                    k = end;
+                                }
+                                Line::Row { .. } => {
+                                    stop_i += 1;
+                                    k += 1;
+                                }
+                                _ => k += 1,
+                            }
+                        }
+                        None
+                    })
+                })
+            })
+        }).expect("hybrid drillable setting with collapsible parameter heading");
+
+        let _ = app.apply(vec![Action::Set(0, pp.slot(), opt_val)]);
+        app.undo.clear();
+        app.inspect_opt.borrow_mut().insert(pp.key.clone(), opt_label);
+        app.select(Some(View::Tab(tab)), Some(group), Some((&pp.name, &pp.key)));
+        app.focus = Focus::Items;
+
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+        let out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail, "Right enters Detail pane");
+        assert!(!app.detail_pane_sub.get(), "Detail starts in top pill pane");
+        assert_eq!(app.detail_sub_kind.get(), DetailSubKind::HybridParams);
+        assert!(
+            !texts(&out_top.shapes).iter().any(|t| t.contains("Tab: switch to params") || t.contains("Params focused")),
+            "inline Tab/Params hint should not clutter Detail header"
+        );
+        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
+        assert_eq!(bars_top.len(), 1, "expected 1 active focus bar on Detail top pane");
+        let top_bar = bars_top[0];
+
+        let out_bot = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Detail);
+        assert!(app.detail_pane_sub.get(), "Tab moves focus to bottom Parameters box");
+        assert!(
+            !texts(&out_bot.shapes).iter().any(|t| t.contains("Params focused") || t.contains("Tab: options")),
+            "inline Params focused hint should not clutter Detail header"
+        );
+        let (bars_bot, txt_bot) = collect_test_focus_bars(&out_bot.shapes, accent);
+        assert_eq!(bars_bot.len(), 1, "expected 1 active focus bar on bottom Parameters box");
+        let bot_bar = bars_bot[0];
+        assert!(bot_bar.top() > top_bar.bottom(), "bottom Parameters bar sits below top pane bar");
+        let min_text_top = txt_bot.iter()
+            .filter(|(p, t)| !t.trim().is_empty() && p.y >= bot_bar.top() - 1.0 && p.x >= bot_bar.left() - 2.0 && p.x <= bot_bar.right() + 2.0)
+            .map(|(p, _)| p.y)
+            .fold(f32::INFINITY, f32::min);
+        assert!(min_text_top - bot_bar.bottom() >= 7.5, "bottom focus bar needs clear breathing room: bar={}, text={min_text_top}", bot_bar.bottom());
+
+        for _ in 0..head_idx {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        }
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let out_expanded = sized_settle(&mut w, &mut app);
+        let drawn_exp = texts(&out_expanded.shapes);
+        assert!(drawn_exp.iter().any(|t| t == &param.name), "ArrowRight expands inline section revealing {}", param.name);
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let val_before = app.doc.as_ref().unwrap().value(0, param.slot());
+        let adj_key = match (app.edit_range(&param), val_before) {
+            (Some((_, hi)), Some(cur)) if cur >= hi => egui::Key::Minus,
+            _ => egui::Key::Equals,
+        };
+        let _ = sized_key(&mut w, &mut app, adj_key);
+        let val_after = app.doc.as_ref().unwrap().value(0, param.slot());
+        assert_ne!(val_after, val_before, "step key edited inline parameter value");
+        assert!(!app.undo.is_empty());
+
+        let out_esc = sized_key(&mut w, &mut app, egui::Key::Escape);
+        assert_eq!(app.focus, Focus::Detail, "Esc returns to Detail top pane first");
+        assert!(!app.detail_pane_sub.get(), "Esc exits bottom Parameters box");
+        let (bars_back, _) = collect_test_focus_bars(&out_esc.shapes, accent);
+        assert_eq!(bars_back.len(), 1);
+        assert!((bars_back[0].top() - top_bar.top()).abs() < 1.0, "top focus bar restored cleanly");
+
+        app.detail_cursor.set(Some(0));
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "ArrowLeft from first pill returns to Items");
+
+        // Linear Tab / Shift+Tab pane navigation (no focus trap inside Detail)
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, false));
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, true));
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Tabs, false), "Tab exits Detail bottom to Tabs");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Groups);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Items);
+
+        let shift_tab = |w: &mut Window, app: &mut App| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                modifiers: egui::Modifiers::SHIFT,
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                }],
+                ..Default::default()
+            };
+            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            let _ = sized_step(w, app, vec![]);
+        };
+        shift_tab(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Groups, "Shift+Tab returns from Items to Groups");
+        shift_tab(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Tabs, "Shift+Tab returns from Groups to Tabs");
+        shift_tab(&mut w, &mut app);
+        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, true), "Shift+Tab wraps from Tabs into Detail bottom");
+        shift_tab(&mut w, &mut app);
+        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, false), "Shift+Tab moves from Detail bottom to Detail top");
+        shift_tab(&mut w, &mut app);
+        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Items, false), "Shift+Tab exits Detail top to Items");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn detail_sub_choices_subpane_focus_and_keyboard_navigation() {
+        let (mut app, dir, user) = sample_app("mv_detail_subchoices", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let (tab, group, s, opt_val, sub) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                rows.iter().find_map(|r| {
+                    let s = &r[0];
+                    if s.text.is_some() || app.edit_range(s).is_some() || s.values.len() < 2 || !app.drill_pages(s).is_empty() || !app.option_pages(s).is_empty() {
+                        return None;
+                    }
+                    let beside = if app.camera_layout() {
+                        app.beside(s).into_iter().filter(|(x, _)| !app.is_family(x)).collect::<Vec<_>>()
+                    } else {
+                        app.beside(s)
+                    };
+                    beside.into_iter().find_map(|(sub, opt)| {
+                        let (ov, _) = s.values.iter().find(|(v, l)| *l == opt && s.offerable(*v) && s.established(*v))?;
+                        (sub.scalar
+                            && app.doc.as_ref().unwrap().value(0, sub.slot()).is_some()
+                            && app.locked_why(&sub, 0).is_none()
+                            && (app.edit_range(&sub).is_some() || sub.offered(false).len() >= 2))
+                            .then(|| (t.clone(), g.clone(), s.clone(), *ov, sub))
+                    })
+                })
+            })
+        }).expect("setting with visible editable sub-choice");
+
+        let _ = app.apply(vec![Action::Set(0, s.slot(), opt_val)]);
+        app.undo.clear();
+        app.select(Some(View::Tab(tab)), Some(group), Some((&s.name, &s.key)));
+        app.focus = Focus::Items;
+
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+        let out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail);
+        assert_eq!(app.detail_sub_kind.get(), DetailSubKind::SubChoices);
+        assert!(!app.detail_pane_sub.get());
+        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
+        assert_eq!(bars_top.len(), 1);
+        let top_bar = bars_top[0];
+
+        let out_bot = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail);
+        assert!(app.detail_pane_sub.get(), "Right moves into bottom SubChoices box");
+        let (bars_bot, txt_bot) = collect_test_focus_bars(&out_bot.shapes, accent);
+        assert_eq!(bars_bot.len(), 1, "single focus bar on bottom SubChoices box");
+        let bot_bar = bars_bot[0];
+        assert!(bot_bar.top() > top_bar.bottom());
+        let min_text_top = txt_bot.iter()
+            .filter(|(p, t)| !t.trim().is_empty() && p.y >= bot_bar.top() - 1.0 && p.x >= bot_bar.left() - 2.0 && p.x <= bot_bar.right() + 2.0)
+            .map(|(p, _)| p.y)
+            .fold(f32::INFINITY, f32::min);
+        assert!(min_text_top - bot_bar.bottom() >= 7.5);
+
+        let sub_before = app.doc.as_ref().unwrap().value(0, sub.slot());
+        let adj_key = match (app.edit_range(&sub), sub_before) {
+            (Some((_, hi)), Some(cur)) if cur >= hi => egui::Key::Minus,
+            _ => egui::Key::Equals,
+        };
+        let _ = sized_key(&mut w, &mut app, adj_key);
+        assert_ne!(app.doc.as_ref().unwrap().value(0, sub.slot()), sub_before, "step key updated sub-choice value");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert!(!app.detail_pane_sub.get(), "ArrowUp from first sub-choice returns to top options");
+        assert_eq!(app.focus, Focus::Detail);
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert!(app.detail_pane_sub.get(), "Tab re-enters SubChoices box");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        assert!(!app.detail_pane_sub.get(), "Escape steps back to top options");
+        assert_eq!(app.focus, Focus::Detail);
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "ArrowLeft returns to Items");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn items_strips_carets_and_grids_keyboard_navigation() {
+        let (mut app, dir, user) = sample_app("mv_items_strips", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+
+        let (ck_tab, ck_group, ck_fold_id, ck_surf_count) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(&rows);
+                crate::pages::customize::cross_mode_matrix(&app, &lines, &rows)?;
+                lines.iter().enumerate().find_map(|(li, l)| {
+                    let Line::Heading { path, at, .. } = l else { return None };
+                    let (_, panel) = crate::pages::customize::custom_key_panel(&lines, &rows, li)?;
+                    let cnt = crate::pages::customize::Surface::ALL.iter()
+                        .filter(|&&sf| panel.controls.iter().any(|c| c.surface == sf))
+                        .count();
+                    (cnt >= 2).then(|| (t.clone(), g.clone(), menu_rows::fold_id(path, at), cnt))
+                })
+            })
+        }).expect("Custom Key group with >= 2 surfaces and cross-mode matrix");
+
+        app.select(Some(View::Tab(ck_tab.clone())), Some(ck_group.clone()), None);
+        app.fold_all(false);
+        app.focus = Focus::Items;
+        app.select(None, app.group.clone(), None);
+        app.item_head = Some(ck_fold_id.clone());
+
+        let _ = sized_settle(&mut w, &mut app);
+        let accent = w.ctx.style().visuals.selection.stroke.color;
+
+        // Caret Right enters horizontal Surface strip (`All`, then each surface pill) without jumping to Detail.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(
+            matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx: 0, .. })),
+            "expected CustomKeySurface idx=0, got strip={:?} head={:?} item={:?} has_grid={}",
+            app.item_strip, app.item_head, app.item, app.items_has_grid_row.get()
+        );
+
+        for want_idx in 1..=ck_surf_count {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+            assert_eq!(app.focus, Focus::Items, "stepping Surface strip idx={want_idx} stays in Items");
+            assert!(matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx, .. }) if idx == want_idx));
+        }
+
+        // Down enters filtered rows; Up returns to strip; Left past All exits to Groups.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert!(app.item_strip.is_none());
+        assert!(app.item.is_some());
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert!(matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx, .. }) if idx == ck_surf_count));
+
+        for _ in 0..ck_surf_count {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        }
+        assert!(matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx: 0, .. })));
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Groups, "Left past All exits to Groups");
+
+        // Enter strip again and walk Right past last surface pill into Categorized Detail (`Categories` <-> `Options`).
+        app.focus = Focus::Items;
+        app.select(None, app.group.clone(), None);
+        app.item_head = Some(ck_fold_id);
+        let _ = sized_settle(&mut w, &mut app);
+        for _ in 0..=(ck_surf_count + 1) {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        }
+        assert_eq!(app.focus, Focus::Detail, "Right past last surface enters Detail");
+        assert_eq!(app.detail_sub_kind.get(), DetailSubKind::Categorized);
+        assert!(!app.detail_pane_sub.get());
+        let out_cat = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let (cat_bars, _) = collect_test_focus_bars(&out_cat.shapes, accent);
+        assert_eq!(cat_bars.len(), 1);
+        let out_opts = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert!(app.detail_pane_sub.get(), "Right moves from Categories column to Options column");
+        let (opt_bars, _) = collect_test_focus_bars(&out_opts.shapes, accent);
+        assert_eq!(opt_bars.len(), 1);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert!(!app.detail_pane_sub.get(), "Left returns from Options column to Categories column");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "Left from Categories exits back to Items");
+
+        // CrossView strip -> Compare across modes -> CrossFilter checkbox -> 2D CrossRow navigation -> Detail.
+        app.item_strip = Some(ItemStrip::CrossView { idx: 0 });
+        app.item_head = None;
+        let _ = sized_settle(&mut w, &mut app);
+        let out_mat = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(matches!(app.item_strip, Some(ItemStrip::CrossView { idx: 1 })));
+        let drawn_mat = texts(&out_mat.shapes);
+        assert!(drawn_mat.iter().any(|t| t == "Control"), "CrossView Right switches live to cross-mode matrix");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert!(matches!(app.item_strip, Some(ItemStrip::CrossFilter { .. })));
+        for _ in 0..8 {
+            if let Some(ItemStrip::CrossFilter { idx }) = app.item_strip {
+                let prev = idx;
+                let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+                if matches!(app.item_strip, Some(ItemStrip::CrossFilter { idx: next }) if next == prev) || app.focus == Focus::Detail {
+                    break;
+                }
+                if app.focus == Focus::Detail {
+                    break;
+                }
+            }
+        }
+        // Explicitly test focusing checkbox index and toggling with Space.
+        app.focus = Focus::Items;
+        app.item_strip = Some(ItemStrip::CrossFilter { idx: 0 });
+        let _ = sized_settle(&mut w, &mut app);
+        for _ in 0..=ck_surf_count {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        }
+        let out_sp = sized_key(&mut w, &mut app, egui::Key::Space);
+        let (sp_bars, drawn_diff) = collect_test_focus_bars(&out_sp.shapes, accent);
+        assert_eq!(sp_bars.len(), 1);
+        assert!(drawn_diff.iter().all(|(_, t)| t != "Control") || drawn_diff.len() <= drawn_mat.len());
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert!(app.item_strip.is_none());
+        assert!(app.items_has_grid_row.get(), "Down from CrossFilter enters CrossRow 2D grid");
+        let cell0 = app.item_key.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items, "Right inside CrossRow moves to next mode column");
+        assert_ne!(app.item_key, cell0);
+        for _ in 0..4 {
+            if app.focus == Focus::Detail {
+                break;
+            }
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        }
+        assert_eq!(app.focus, Focus::Detail, "Right past last CrossRow column enters Detail");
+
+        // Switch CrossView back from Compare across modes to By section via ArrowLeft.
+        app.focus = Focus::Items;
+        app.item_strip = Some(ItemStrip::CrossView { idx: 1 });
+        let _ = sized_settle(&mut w, &mut app);
+        let out_by_sec = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert!(matches!(app.item_strip, Some(ItemStrip::CrossView { idx: 0 })));
+        assert!(!texts(&out_by_sec.shapes).iter().any(|t| t == "Control"), "CrossView Left switches back to By section");
+
+        // Fn Menu: Fn set strip + 2D FnTile grid navigation.
+        let (fn_tab, fn_group, fn_fold_id) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(&rows);
+                lines.iter().enumerate().find_map(|(li, l)| {
+                    let Line::Heading { path, at, .. } = l else { return None };
+                    let (_, grid) = crate::pages::customize::fn_menu_grid(&lines, &rows, li)?;
+                    (grid.groups.len() >= 2).then(|| (t.clone(), g.clone(), menu_rows::fold_id(path, at)))
+                })
+            })
+        }).expect("Fn Menu group with >= 2 Fn set tabs");
+
+        app.select(Some(View::Tab(fn_tab)), Some(fn_group), None);
+        app.fold_all(false);
+        app.focus = Focus::Items;
+        app.select(None, app.group.clone(), None);
+        app.item_head = Some(fn_fold_id);
+        let _ = sized_settle(&mut w, &mut app);
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(matches!(app.item_strip, Some(ItemStrip::FnMode { idx: 0, .. })));
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(matches!(app.item_strip, Some(ItemStrip::FnMode { idx: 1, .. })));
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert!(app.item_strip.is_none());
+        assert!(app.items_has_grid_row.get(), "Down from Fn set strip lands on FnTile grid");
+        let t0 = app.item_key.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items, "Right inside FnTile moves to adjacent tile");
+        assert_ne!(app.item_key, t0);
+        let t1 = app.item_key.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert_eq!(app.focus, Focus::Items);
+        assert_ne!(app.item_key, t1, "Down inside FnTile moves vertically in grid");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn detail_panel_responsive_default_width_and_saved_pref() {
+        use crate::pages::menu_view::detail_panel_bounds;
+
+        // Pure sizing math across viewport widths and saved values.
+        assert_eq!(detail_panel_bounds(594.0, None), (334.0, 300.0, 334.0));
+        assert_eq!(detail_panel_bounds(770.0, None), (385.0, 300.0, 510.0));
+        assert_eq!(detail_panel_bounds(850.0, None), (425.0, 300.0, 590.0));
+        assert_eq!(detail_panel_bounds(1010.0, None), (505.0, 300.0, 750.0));
+        assert_eq!(detail_panel_bounds(1300.0, None), (520.0, 300.0, 1040.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(f32::NAN)), (425.0, 300.0, 590.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(-10.0)), (425.0, 300.0, 590.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(999.0)), (590.0, 300.0, 590.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(150.0)), (300.0, 300.0, 590.0));
+
+        // Rendering at 1280x900 opens wider than the legacy 330px fixed width.
+        let (mut app, dir, user) = sample_app("mv_detail_width_default", None);
+        app.recovered.clear();
+        let tab0 = app.schema.tabs[0].clone();
+        app.view = View::Tab(tab0);
+        app.focus = Focus::Detail;
+        let mut w = Window::new();
+        let out_default = sized_settle(&mut w, &mut app);
+        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let (bars_default, _) = collect_test_focus_bars(&out_default.shapes, accent);
+        assert_eq!(bars_default.len(), 1);
+        let default_bar_w = bars_default[0].width();
+        assert!(default_bar_w >= 400.0, "1280px window should open Detail wider than legacy 330px (bar_w={default_bar_w})");
+
+        // Saved user splitter preference is respected on startup.
+        app.prefs.detail_width = Some(480.0);
+        let mut w_saved = Window::new();
+        let out_saved = sized_settle(&mut w_saved, &mut app);
+        let (bars_saved, _) = collect_test_focus_bars(&out_saved.shapes, accent);
+        assert_eq!(bars_saved.len(), 1);
+        let saved_bar_w = bars_saved[0].width();
+        assert!(
+            ((saved_bar_w - default_bar_w) - 55.0).abs() <= 4.0,
+            "expected saved Detail width 480px vs default ~425px (+55px): default_bar={default_bar_w}, saved_bar={saved_bar_w}"
+        );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn settings_reset_display_layout_and_all_prefs_ui_flow() {
+        use crate::window::settings::ResetAsk;
+
+        let (mut app, dir, user) = sample_app("mv_settings_reset", None);
+        app.recovered.clear();
+        let tab0 = app.schema.tabs[0].clone();
+        app.view = View::Tab(tab0);
+        app.prefs.detail_width = Some(480.0);
+
+        let mut w = Window::new();
+        // Settle once on a tab view so `PanelState` for `detail` is persisted in egui memory at ~480pt.
+        let _ = sized_settle(&mut w, &mut app);
+        let before_w = w.ctx
+            .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+            .expect("Detail panel state should be persisted after rendering")
+            .rect
+            .width();
+        assert!(before_w >= 475.0, "expected custom Detail panel width ~480pt, got {before_w:.1}");
+        // Also seed a persisted split-panel state to verify non-active PanelState entries are wiped.
+        let split_id = egui::Id::new("detail_split_top");
+        w.ctx.data_mut(|d| d.insert_persisted(split_id, egui::containers::panel::PanelState {
+            rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 220.0)),
+        }));
+
+        app.prefs.set_theme("dracula");
+        app.prefs.zoom = 1.3;
+        app.prefs.density = 2;
+        app.prefs.show_raw = true;
+        app.show_raw = true;
+        app.prefs.flat_list = true;
+        app.prefs.expert = true;
+        app.prefs.window = Some([1500.0, 950.0]);
+        app.prefs.window_pos = Some([80.0, 60.0]);
+        app.prefs.recent = vec!["/tmp/A.DAT".into()];
+        app.prefs.camera_ip = "192.0.2.10".into();
+        app.prefs.web_port = Some(9090);
+        app.prefs.backup_on_save = false;
+        app.prefs.reopen_last = true;
+
+        app.show_settings = true;
+        app.settings_tab = SettingsTab::Appearance;
+
+        let read_said = |out: &egui::FullOutput| -> Said {
+            out.platform_output.accesskit_update.as_ref()
+                .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
+                .unwrap_or_default()
+        };
+        let find_btn = |said: &Said, name: &str| -> NodeId {
+            let hits: Vec<NodeId> = said.iter().filter(|(_, r, l, _)| *r == Role::Button && l == name).map(|(id, ..)| *id).collect();
+            assert_eq!(hits.len(), 1, "expected unique button `{name}` in {said:?}");
+            hits[0]
+        };
+
+        // Cancel flow preserves customized theme and prefs
+        let out = sized_settle(&mut w, &mut app);
+        let id_reset_disp = find_btn(&read_said(&out), "Reset display & layout defaults…");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_reset_disp, data: None })]);
+        let out = sized_settle(&mut w, &mut app);
+        assert_eq!(app.settings_reset_ask, Some(ResetAsk::DisplayLayout));
+
+        let id_cancel = find_btn(&read_said(&out), "Cancel");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_cancel, data: None })]);
+        let out = sized_settle(&mut w, &mut app);
+        assert_eq!(app.settings_reset_ask, None);
+        assert_eq!(app.prefs.theme(), "dracula");
+
+        // Confirm display & layout reset: inspect immediately after click frame before next frame's menu_view recreates PanelState
+        let id_reset_disp = find_btn(&read_said(&out), "Reset display & layout defaults…");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_reset_disp, data: None })]);
+        let out = sized_settle(&mut w, &mut app);
+        let id_confirm_disp = find_btn(&read_said(&out), "Confirm reset");
+        let out_reset = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_confirm_disp, data: None })]);
+
+        assert_eq!(app.settings_reset_ask, None);
+        assert_eq!(app.prefs.theme(), "system");
+        assert!((app.prefs.zoom - 1.0).abs() < 0.001);
+        assert_eq!(app.prefs.density, 1);
+        assert!(!app.prefs.show_raw && !app.show_raw);
+        assert!(!app.prefs.flat_list);
+        assert!(!app.prefs.expert);
+        assert_eq!((app.prefs.detail_width, app.prefs.window, app.prefs.window_pos), (None, None, None));
+        assert!(
+            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(split_id)).is_none(),
+            "persisted split panel state must be cleared immediately on reset"
+        );
+        assert!(matches!(app.window_save, crate::WindowSave::PendingReset | crate::WindowSave::Hold { .. }));
+        // If egui ran a second pass inside the click frame, PendingReset already emitted InnerSize([1280, 860])
+        if matches!(app.window_save, crate::WindowSave::Hold { .. }) {
+            let cmds = &out_reset.viewport_output.get(&egui::ViewportId::ROOT).expect("root viewport output").commands;
+            assert!(cmds.iter().any(|c| matches!(c, egui::ViewportCommand::InnerSize(s) if *s == egui::vec2(1280.0, 860.0))));
+        }
+        // Preserved non-display preferences
+        assert_eq!(app.prefs.recent, vec!["/tmp/A.DAT"]);
+        assert_eq!(app.prefs.camera_ip, "192.0.2.10");
+        assert_eq!(app.prefs.web_port, Some(9090));
+        assert!(!app.prefs.backup_on_save);
+        assert!(app.prefs.reopen_last);
+
+        // Settle into Hold and verify live Detail panel width snapped back to responsive default (~425pt vs 480pt)
+        let out = sized_settle(&mut w, &mut app);
+        assert!(matches!(app.window_save, crate::WindowSave::Hold { .. }));
+        let after_w = w.ctx
+            .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+            .expect("Detail panel state re-populated after settle")
+            .rect
+            .width();
+        assert!(
+            after_w <= before_w - 40.0,
+            "Detail panel should snap back to responsive default width: before={before_w:.1}, after={after_w:.1}"
+        );
+        app.prefs.last_a = Some("/tmp/A.DAT".into());
+        let id_reset_all = find_btn(&read_said(&out), "Reset all preferences…");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_reset_all, data: None })]);
+        let out = sized_settle(&mut w, &mut app);
+        assert_eq!(app.settings_reset_ask, Some(ResetAsk::AllPrefs));
+
+        let id_confirm_all = find_btn(&read_said(&out), "Reset all preferences");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_confirm_all, data: None })]);
+        let _ = sized_settle(&mut w, &mut app);
+
+        assert_eq!(app.settings_reset_ask, None);
+        assert!(app.prefs.recent.is_empty());
+        assert!(app.prefs.camera_ip.is_empty());
+        assert_eq!(app.prefs.web_port, None);
+        assert_eq!(app.prefs.last_a, None);
+        assert!(app.prefs.backup_on_save);
+        assert!(!app.prefs.reopen_last);
+        assert!(app.doc.is_some(), "open document must remain open");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn edit_all_settings_lists_folds_selects_and_edits() {
+        let (mut app, dir, user) = sample_app("mv_edit_all_settings", None);
+        app.recovered.clear();
+        assert_ne!(app.view, View::All, "default opening view stays on first tab");
+
+        let read_said = |out: &egui::FullOutput| -> Said {
+            out.platform_output.accesskit_update.as_ref()
+                .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
+                .unwrap_or_default()
+        };
+        let find_btn = |said: &Said, name: &str| -> NodeId {
+            let hits: Vec<NodeId> = said.iter().filter(|(_, r, l, _)| *r == Role::Button && l == name).map(|(id, ..)| *id).collect();
+            assert_eq!(hits.len(), 1, "expected unique button `{name}` in {said:?}");
+            hits[0]
+        };
+
+        let mut w = Window::new();
+        let out_start = sized_settle(&mut w, &mut app);
+        let said_start = read_said(&out_start);
+        let entries = app.edit_entries(0, app.menu_shown().as_deref(), "", false);
+        let all_entry = entries.iter().find(|e| e.key == BarKey::All).expect("All settings sidebar entry");
+        let tab_sum: usize = entries.iter().filter_map(|e| matches!(e.key, BarKey::Tab(_)).then_some(e.count?)).sum();
+        assert_eq!(all_entry.count, Some(tab_sum));
+        let all_btn_lbl = format!("{ALL_SETTINGS}  ({tab_sum})");
+        let id_all = find_btn(&said_start, &all_btn_lbl);
+
+        // Clicking `All settings` switches into `View::All` and focuses `Focus::Items`.
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_all, data: None })]);
+        let out_all = sized_settle(&mut w, &mut app);
+        assert_eq!(app.view, View::All);
+        assert_eq!(app.focus, Focus::Items);
+        let drawn_all = texts(&out_all.shapes);
+        assert!(drawn_all.iter().any(|t| t == ALL_SETTINGS));
+        assert!(drawn_all.iter().any(|t| t.contains("settings")));
+
+        // `Collapse all` / `Expand all` (via fold_all & keyboard shortcuts) collapse and expand tabs + groups cleanly.
+        app.fold_all(true);
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(!app.all_closed.is_empty(), "Collapse all closes all tab and group headings");
+        assert!(app.all_head.is_some(), "Collapse all moves focus to a visible heading");
+
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
+            key: KEY_EXPAND_ALL.logical_key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: KEY_EXPAND_ALL.modifiers,
+        }]);
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(app.all_closed.is_empty(), "KEY_EXPAND_ALL expands all headings");
+
+        // Down from the first Tab heading steps through headings to the first setting row and reveals it in Detail.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        for _ in 0..8 {
+            if app.all_head.is_none() && app.item.is_some() {
+                break;
+            }
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        }
+        assert!(app.all_head.is_none() && app.item.is_some() && app.item_key.is_some(), "Down reaches a setting row");
+
+        // Linear Tab cycles Menu -> All settings -> Detail (-> bottom sub-pane if present) -> Menu cleanly.
+        app.focus = Focus::Tabs;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Items, "Tab in View::All skips Groups and moves from Menu to All settings");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Detail, "Tab moves from All settings row into Detail");
+        if app.detail_sub_kind.get() != DetailSubKind::None {
+            let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+            assert!(app.detail_pane_sub.get(), "Tab reaches Detail bottom sub-pane when split");
+        }
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Tabs, "Tab wraps linearly back to Menu without trapping inside Detail");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }]);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail, "Shift+Tab wraps back to Detail");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }]);
+        let _ = sized_settle(&mut w, &mut app);
+        if app.detail_sub_kind.get() != DetailSubKind::None {
+            assert_eq!(app.focus, Focus::Detail);
+            let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            }]);
+            let _ = sized_settle(&mut w, &mut app);
+        }
+        assert_eq!(app.focus, Focus::Items);
+
+        // Editing an item visible in `all_edit_groups` updates the All settings badge cleanly.
+        let editable_s = app.all_edit_groups().into_iter().flat_map(|g| g.rows.into_iter().map(move |r| (g.group.clone(), r)))
+            .find(|(_, r)| r[0].scalar && app.locked_why(&r[0], 0).is_none() && r[0].offered(false).len() >= 2)
+            .expect("editable choice row in View::All");
+        let s0 = &editable_s.1[0];
+        let cur = app.doc.as_ref().unwrap().value(0, s0.slot()).unwrap();
+        let next = s0.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur).unwrap();
+        app.apply(vec![Action::Set(0, s0.slot(), next)]);
+        let _ = sized_settle(&mut w, &mut app);
+        let entries_after = app.edit_entries(0, app.menu_shown().as_deref(), "", false);
+        assert!(entries_after.iter().find(|e| e.key == BarKey::All).unwrap().badge >= 1);
+
         done(&dir, &user);
     }
 }

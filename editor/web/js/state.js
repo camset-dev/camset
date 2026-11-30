@@ -160,6 +160,7 @@ let drawn = null;          // what the page was last drawn for
 let loading = 0;           // the newest page request; answers to older ones are dropped
 let hits = null;           // settings the search found
 const openGroups = new Map();  // per tab: the groups left open
+const allTabsClosed = new Set();  // All settings: tab sections folded shut
 // The page's own Compare view, kept here as the window keeps its own, so neither moves the other:
 // the columns ([file, set], the first the baseline; null until the state gives the window's), the
 // search, the entry of the Menu column shown ("all", "main", "mymenu" or "tab:<name>", as the editor names its
@@ -168,7 +169,7 @@ const openGroups = new Map();  // per tab: the groups left open
 // the Edit page to go back to, the last answer drawn and the change map's marks. The camera's menu is Edit's
 // (`view.menu`): one choice for both.
 const cmp = { cols: null, q: "", entry: "all", only: null, filter: null, raw: null, three: "all", folded: new Set(), cursor: null,
-  detailOpen: true, records: false, files: null, back: null, last: null, marks: [],
+  records: false, files: null, back: null, last: null, marks: [],
   pickMode: null,
   // "Open in Edit" from a row: where Edit was opened (setting key, tab, set) while it offers "← Back to Compare",
   // and the row (setting key) that Back puts under the cursor once the comparison is drawn
@@ -213,6 +214,7 @@ const xp = {
   changelog: null, changelogFailed: false,                    // the changelog the Changes window shows, and whether asking failed
   historyAsked: 0,                                            // the newest Edit history request; older answers are dropped
   settingsTab: 0,                                             // the Settings tab shown (`SETTINGS_ABOUT` the last)
+  settingsResetAsk: false,                                    // inline confirmation inside Settings > Appearance > Reset to defaults
   folds: new Set(),                                           // the folding parts of the windows left open
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
   fnTab: new Map(),                                           // Fn Menu active prefix tab per heading fold key
@@ -239,6 +241,4 @@ let searchTimer = null;    // the search box's wait for the typing to stop
 const memView = { q: "", all: null, only: null, bank: null, slot: null, selected: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
 /** The FTP Settings page's own selection & mask-reveal state (none kept across page reloads). */
 const ftpView = { slot: 0, revealAll: false, revealed: new Set() };
-/** The "What decides …" lists left open on the Exposure page. */
-const exOpen = new Set();
 

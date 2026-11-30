@@ -417,121 +417,6 @@ function memValue(c, differs) {
   return el("span", { class: "mem-v" + (differs ? " diff" : "") + (c.edited ? " edited" : ""), title: c.why || null }, c.edited ? plain("✏ " + c.text) : c.text);
 }
 
-// --- Exposure ---
-
-const EX_SVG_NS = "http://www.w3.org/2000/svg";
-/** An SVG element with attributes and children. */
-function exSvg(tag, attrs = {}, ...kids) {
-  const e = document.createElementNS(EX_SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) e.setAttribute(k, String(v));
-  for (const k of kids) if (k !== null && k !== undefined) e.append(k);
-  return e;
-}
-
-/** One side on its stop scale, as the window draws it (210 × 30, 7 at each end): a tick per whole
- *  stop, the band the limits leave the camera, a bar at a one-sided limit, and the value (a filled
- *  dot: you set it; a ring: the camera does). */
-function exStrip(cell, scale) {
-  const [w, pad, y] = [210, 7, 15];
-  const span = scale.hi - scale.lo || 1;   // a scale of a single stop draws everything at its left end, not nowhere
-  const x = (s) => pad + Math.min(1, Math.max(0, (s - scale.lo) / span)) * (w - 2 * pad);
-  const out = exSvg("svg", { class: "ex-strip", viewBox: "0 0 210 30", role: "img", "aria-label": cell.hover }, exSvg("title", {}, cell.hover));
-  if (cell.band) {
-    const [a, b] = cell.band.map(x);
-    out.append(exSvg("rect", { class: "ex-band", x: a, y: y - 7, width: Math.max(b, a + 2) - a, height: 14, rx: 3 }));
-  }
-  out.append(exSvg("line", { class: "ex-axis", x1: pad, y1: y, x2: w - pad, y2: y }));
-  for (const t of scale.ticks) out.append(exSvg("line", { class: "ex-axis", x1: x(t), y1: y - 3, x2: x(t), y2: y + 3 }));
-  if (cell.bound) out.append(exSvg("line", { class: "ex-bound", x1: x(cell.bound[0]), y1: y - 9, x2: x(cell.bound[0]), y2: y + 9 }));
-  if (cell.at !== null && cell.at !== undefined) out.append(exSvg("circle", { class: "ex-at ex-" + cell.who, cx: x(cell.at), cy: y, r: 5 }));
-  return out;
-}
-
-/** "Show in menu": the setting's tab with its group open and its row in view and marked, as the window's button
- *  selects it there (found by its key, as `openSetting` finds it). A setting only the memory sets keep is in the menu
- *  while a memory is edited. */
-async function exShowInMenu(s) {
-  const target = view.target;
-  if (!s.live && view.target === 0) {
-    const m = state.targets.find(([i, , own]) => i !== 0 && own !== false);
-    if (m) view.target = m[0];
-  }
-  const at = await openSetting(s);
-  if (view.target !== target) {
-    const name = (state.targets.find(([i]) => i === view.target) || [])[1];
-    toast(`${s.name} is kept in the memory sets only: now editing ${name}. Live settings are one tap away on the Editing row.`);
-    refresh();
-  }
-  const row = at && at.closest(".row");
-  if (row) row.classList.add("focus");
-}
-
-/** The Exposure page, as the window's: per column (the live settings and each dial memory) the
- *  exposure mode, the three sides on aligned stop scales, compensation and the EV they expose for;
- *  then what decides each side. On a phone the columns stack, each cell named. */
-function drawExposure(j) {
-  const n = j.columns.length;
-  const grid = el("div", { class: "ex-grid" });
-  const at = (row, col) => ({ "grid-row": String(row), "grid-column": String(col) });
-  const rowNames = ["", "Exposure mode", ...j.sides.map(([, name]) => name), "Exposure comp.", "Exposes for"];
-  const range = (side) => { const sc = j.scales[side]; return sc ? `${sc.lo_label} to ${sc.hi_label}` : ""; };
-  // egui's striped grid: every other row shaded, the header row not
-  for (let r = 2; r <= rowNames.length; r += 2) grid.append(el("div", { class: "ex-stripe", style: { "grid-row": String(r) } }));
-  rowNames.forEach((name, i) => {
-    const side = j.sides[i - 2];
-    if (name) grid.append(el("div", { class: "ex-head", style: at(i + 1, 1) }, el("div", { class: "strong" }, name),
-      side && range(side[0]) ? el("div", { class: "small weak" }, range(side[0])) : null));
-  });
-  // a cell's own name, shown only where the columns stack (a phone)
-  const lab = (name, sub) => el("div", { class: "ex-lab" }, el("span", { class: "strong" }, name), sub ? el("span", { class: "small weak" }, "  " + sub) : null);
-  const chip = (who) => el("div", { class: "ex-chip ex-" + who }, el("span", { class: "ex-dot" }),
-    who === "you" ? "you set it" : who === "camera" ? "the camera sets it" : "not known");
-  j.columns.forEach((c, i) => {
-    const col = i + 2;
-    grid.append(el("div", { class: "ex-colname strong", style: at(1, col) }, c.name));
-    grid.append(el("div", { class: "ex-cell", style: at(2, col) }, lab("Exposure mode"),
-      el("div", { class: "strong" }, c.mode ?? "—"),
-      c.control ? el("div", { class: "small" }, c.control) : null,
-      c.mode_note ? el("div", { class: "small weak" }, c.mode_note) : null));
-    j.sides.forEach(([side, name], k) => {
-      const cell = c.cells[side];
-      const scale = j.scales[side];
-      grid.append(el("div", { class: "ex-cell", style: at(3 + k, col) }, lab(name, range(side)),
-        el("div", { class: "strong" }, cell.text),
-        chip(cell.who),
-        scale ? exStrip(cell, scale) : null,
-        ...cell.notes.map((t) => el("div", { class: "small weak" }, t)),
-        ...(cell.odd || []).map((t) => el("div", { class: "small warn", "data-odd": "" }, t))));
-    });
-    grid.append(el("div", { class: "ex-cell", style: at(3 + j.sides.length, col) }, lab("Exposure comp."),
-      el("div", { class: "strong" }, c.comp.text),
-      el("div", { class: "small weak" }, c.comp.note)));
-    grid.append(el("div", { class: "ex-cell", style: at(4 + j.sides.length, col) }, lab("Exposes for"),
-      c.exposes ? el("div", { title: c.exposes_hover }, c.exposes) : el("div", { class: "small weak" }, "the camera meters the scene")));
-  });
-  const decides = j.decides.map((d) => {
-    const det = el("details", { class: "grp ex", open: exOpen.has(d.side) },
-      el("summary", {}, `What decides ${d.name}`),
-      el("div", { class: "ex-decides" },
-        el("div", { class: "small" }, d.effect),
-        ...d.settings.map((s) => el("div", { class: "ex-set" },
-          el("span", {}, s.name),
-          el("span", { class: "small weak" }, `${s.tab} > ${s.group}`),
-          // the proof only while Settings shows the proof lines (null otherwise), in the window's words (`proved_words`:
-          // a list proved partly on another setting says so)
-          typeof s.proved === "boolean" ? el("span", { class: "small " + (s.proved ? "ex-proved" : "weak") }, s.proved_words || (s.proved ? "proved on the camera" : "not proved on the camera yet")) : null,
-          el("button", { class: "small", onclick: () => exShowInMenu(s) }, "Show in menu")))));
-    det.addEventListener("toggle", () => { if (det.open) exOpen.add(d.side); else exOpen.delete(d.side); });
-    det._side = d.side;
-    return det;
-  });
-  wireGridGrips(grid, "exposure", 240);
-  return [el("div", { class: "head" }, el("h1", {}, j.title)),
-    el("p", { class: "small weak" }, j.intro),
-    el("div", { class: "scrollx ex-wrap" }, grid),
-    el("div", { class: "ex-whats" }, decides.length ? foldButtons("Fold every \"What decides\" section", "Open every \"What decides\" section") : null, ...decides)];
-}
-
 // --- My Menu ---
 
 /** A My Menu request, its answer's words (`message`: what moved where) said in the toast. */
@@ -744,7 +629,7 @@ function drawRecords(j) {
 /** Render the encrypted Sony FTP transfer settings (`FTPSET.DAT`) page. */
 function drawFtp(j) {
   if (!j || !j.open) {
-    return [el("p", { class: "weak" }, "No FTP settings file is open.")];
+    return [el("p", { class: "weak" }, "No FTP settings file is open. Open an encrypted FTPSET.DAT file or read live internal FTP settings directly from camera memory (no memory card file needed).")];
   }
   const slot = j.slot || 0;
   const enc = new TextEncoder();
@@ -825,6 +710,12 @@ function drawFtp(j) {
       });
       return num;
     }
+    if (f.kind === "encrypted") {
+      return el("span", {
+        class: "small weak",
+        title: "Stored camera-encrypted inside FTPSET.DAT. Use Read FTP from camera to view and edit live server profiles.",
+      }, f.populated ? "Camera-encrypted (set)" : "Camera-encrypted (empty)");
+    }
     return el("span", { class: "mono small weak" }, f.raw_hex || "");
   };
 
@@ -846,6 +737,145 @@ function drawFtp(j) {
     return el("div", { class: "scrollx" }, t);
   };
 
+  const liveServerTable = (srv, serverSlot, choices) => {
+    const changed = new Set(Array.isArray(srv.changed_fields) ? srv.changed_fields : []);
+    const liveRow = (key, label, control) => el("tr", {},
+      el("td", { class: changed.has(key) ? "edit" : undefined }, label),
+      el("td", {}, control),
+      el("td", {}, changed.has(key) ? el("button", {
+        type: "button",
+        class: "small",
+        title: "Revert this field",
+        onclick: () => act("ftp_revert_server", { slot: serverSlot, field: key }),
+      }, plain("↩")) : null));
+
+    const liveText = (key, label, value, maxBytes, sensitive, enabled, opts = {}) => {
+      const isPw = key === "password";
+      const fk = `live:${serverSlot}:${key}`;
+      const shown = !sensitive || ftpView.revealAll || ftpView.revealed.has(fk);
+      const inp = el("input", {
+        type: shown ? "text" : "password",
+        value: value || "",
+        autocomplete: "off",
+        spellcheck: "false",
+        "aria-label": label,
+        disabled: !enabled,
+        ...(opts.placeholder ? { placeholder: opts.placeholder } : {}),
+      });
+      const countText = () => (isPw && !inp.value && srv.password_entered
+        ? `${srv.password_len || 0}/${maxBytes} B (staged)`
+        : `${enc.encode(inp.value).length}/${maxBytes} B`);
+      const count = el("span", { class: "small weak" }, countText());
+      inp.addEventListener("input", () => { count.textContent = countText(); });
+      inp.addEventListener("change", () => {
+        if (!enabled) return;
+        if (isPw) {
+          if (inp.value.length > 0) act("ftp_set_server", { slot: serverSlot, field: key, text: inp.value });
+        } else if (inp.value !== (value || "")) {
+          act("ftp_set_server", { slot: serverSlot, field: key, text: inp.value });
+        }
+      });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          inp.blur();
+        }
+      });
+      const toggleBtn = sensitive
+        ? el("button", {
+            type: "button",
+            class: "small",
+            disabled: !enabled,
+            title: "Toggle showing this masked field",
+            onclick: () => {
+              if (ftpView.revealed.has(fk)) ftpView.revealed.delete(fk);
+              else ftpView.revealed.add(fk);
+              redraw();
+            },
+          }, shown ? "Hide" : "Show")
+        : null;
+      const noteEl = opts.note ? el("span", { class: opts.noteWarn ? "small warn" : "small weak" }, opts.note) : null;
+      return liveRow(key, label, el("div", { class: "ftp-field" }, inp, toggleBtn, count, noteEl));
+    };
+
+    const liveChoice = (key, label, curVal) => {
+      const list = Array.isArray(choices && choices[key]) ? choices[key] : [];
+      const cur = Number.isFinite(curVal) ? curVal : 0;
+      const hasCur = list.some(([v]) => v === cur);
+      const sel = el("select", { "aria-label": label },
+        ...(hasCur ? [] : [el("option", { value: String(cur) }, `${cur} (current)`)]),
+        ...list.map(([v, lbl]) => el("option", { value: String(v) }, `${lbl} (${v})`)));
+      sel.value = String(cur);
+      sel.addEventListener("change", () => {
+        const v = Number(sel.value);
+        if (Number.isInteger(v) && v >= 0) act("ftp_set_server", { slot: serverSlot, field: key, uint: v });
+      });
+      return liveRow(key, label, el("span", { class: "combo narrow" }, sel));
+    };
+
+    const portNum = el("input", {
+      type: "number",
+      min: "1",
+      max: "65535",
+      step: "1",
+      value: String(srv.port || 21),
+      "aria-label": "Port No",
+    });
+    portNum.addEventListener("change", () => {
+      const v = Number(portNum.value);
+      if (Number.isInteger(v) && v >= 1 && v <= 65535) {
+        act("ftp_set_server", { slot: serverSlot, field: "port", uint: v });
+      } else {
+        portNum.value = String(srv.port || 21);
+      }
+    });
+
+    const pwExists = el("input", { type: "checkbox", "aria-label": "Use Password" });
+    pwExists.checked = !!srv.password_exists;
+    pwExists.addEventListener("change", () => {
+      act("ftp_set_server", { slot: serverSlot, field: "password_exists", flag: pwExists.checked });
+    });
+
+    const pwOpts = !srv.password_exists
+      ? { placeholder: "Use Password is Off" }
+      : srv.password_entered
+        ? { placeholder: "Password staged in memory", note: "Staged in memory (cleared once written)", noteWarn: false }
+        : {
+            placeholder: "Not read from camera",
+            note: changed.size > 0
+              ? "Required before writing edits (camera omits saved passwords)"
+              : "Not read from camera — enter if changing this server",
+            noteWarn: changed.size > 0,
+          };
+
+    const header = el("div", { class: "head" },
+      el("span", { class: "small weak" }, `Server ${serverSlot + 1} (ID ${srv.server_id || serverSlot + 1})`),
+      changed.size > 0
+        ? el("button", {
+            type: "button",
+            class: "small",
+            onclick: () => act("ftp_revert_server", { slot: serverSlot }),
+          }, plain(`↩ Revert server ${serverSlot + 1}`))
+        : null);
+
+    const t = el("table", { class: "egrid" },
+      el("thead", {}, el("tr", {}, ...["Field", "Value", ""].map((h) => el("th", {}, h)))),
+      el("tbody", {},
+        liveText("display_name", "Display Name", srv.display_name, 8, false, true),
+        liveText("host_name", "Host Name", srv.host_name, 255, false, true),
+        liveRow("port", "Port No", portNum),
+        liveText("user_name", "User Name", srv.user_name, 64, true, true),
+        liveRow("password_exists", "Use Password", el("label", { class: "check" }, pwExists, srv.password_exists ? "On" : "Off")),
+        liveText("password", "Password", "", 64, true, !!srv.password_exists, pwOpts),
+        liveChoice("passive_mode", "Passive Mode", srv.passive_mode),
+        liveText("destination_dir", "Destination Directory", srv.destination_dir, 128, false, true),
+        liveChoice("secure_protocol", "Secure Protocol", srv.secure_protocol),
+        liveChoice("directory_hierarchy", "Directory Hierarchy", srv.directory_hierarchy),
+        liveChoice("overwrite", "Same File Name", srv.overwrite),
+        liveChoice("root_cert_error", "Root Certificate Error", srv.root_cert_error)));
+    return [header, el("div", { class: "scrollx" }, t)];
+  };
+
   const head = el("div", { class: "head" },
     el("h1", {}, "FTP Settings"),
     el("strong", {}, j.name || "FTPSET.DAT"),
@@ -859,14 +889,25 @@ function drawFtp(j) {
     redraw();
   });
 
+  const liveBlocked = !!j.live_servers && (!!j.write_error || !(j.edits > 0));
+  const writeTitle = j.write_error
+    ? j.write_error
+    : (j.live_servers && !(j.edits > 0))
+      ? "Make an edit before writing live FTP settings to the camera"
+      : "Send these FTP transfer settings to the connected camera (without rebooting)";
+  const writePrompt = j.live_servers
+    ? "Write the edited FTP server profiles and/or general FTP settings to the connected camera? It updates them in memory without rebooting."
+    : "Write the current FTP transfer settings to the connected camera? It updates server profiles and settings in memory without rebooting.";
+
   const bar = el("div", { class: "ftp-bar" },
     el("button", { type: "button", onclick: () => askFtpDownload(j.name) }, "Download Encrypted…"),
-    j.has_helper ? el("button", { type: "button", disabled: !!j.busy, onclick: () => act("ftp_read") }, plain("⬇ Read FTP from camera")) : null,
+    j.has_helper ? el("button", { type: "button", disabled: !!j.busy, title: "Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)", onclick: () => act("ftp_read") }, plain("⬇ Read FTP from camera")) : null,
     j.has_helper ? el("button", {
       type: "button",
-      disabled: !!j.busy,
+      disabled: !!j.busy || liveBlocked,
+      title: writeTitle,
       onclick: async () => {
-        if (await ask("Write FTP settings to camera", "Write the current FTP transfer settings to the connected camera? It updates server profiles and settings in memory without rebooting.", "Write FTP to camera")) {
+        if (await ask("Write FTP settings to camera", writePrompt, "Write FTP to camera")) {
           act("ftp_write");
         }
       },
@@ -879,6 +920,7 @@ function drawFtp(j) {
     head,
     bar,
     el("p", { class: "small weak" }, "CASE decryption keys and passwords stay in memory only and are never saved to disk or logs."),
+    j.write_error ? el("p", { class: "small bad" }, j.write_error) : null,
     el("hr"),
   ];
 
@@ -893,7 +935,12 @@ function drawFtp(j) {
         redraw();
       },
     }, s.edits > 0 ? `${s.label}: ${s.summary} (${s.edits})` : `${s.label}: ${s.summary}`))));
-    out.push(fieldsTable(j.server_fields || []));
+    if (j.live_servers && j.live_server) {
+      out.push(...liveServerTable(j.live_server, slot, j.live_choices || {}));
+    } else {
+      out.push(el("p", { class: "small weak" }, "Encrypted server credentials in an FTPSET.DAT backup file cannot be viewed or edited directly. Use Read FTP from camera to view and edit live server profiles."));
+      out.push(fieldsTable(j.server_fields || []));
+    }
   }
 
   const general = Array.isArray(j.general_fields) ? j.general_fields : [];

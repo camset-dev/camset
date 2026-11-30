@@ -1239,13 +1239,7 @@ pub(crate) mod memory_settings_tests {
         assert!(info.differs && info.differs_at(2) && !info.differs_at(1));
         assert_eq!(app.compare_rows_in(Some("Still"), &BarKey::Main, "", &cols).iter().filter(|r| r.2[0].key == num.key || r.2[0].key == den.key).count(), 1);
 
-        // 2. Exposure 'What decides...' hides expert-only fraction halves outside Expert mode
-        let ex = app.schema.camera.exposure.clone().unwrap();
-        assert!(app.ex_decides(&ex, camset_editor::stops::Side::Shutter).iter().all(|s| !App::expert_only(s)));
-        app.prefs.expert = true;
-        assert!(app.ex_decides(&ex, camset_editor::stops::Side::Shutter).iter().any(App::expert_only));
-
-        // 3. Raw integer bounds editing only when Expert mode + Allow raw edits, never overriding choices or fractions
+        // 2. Raw integer bounds editing only when Expert mode + Allow raw edits, never overriding choices or fractions
         app.prefs.expert = true;
         app.allow_raw_edits = false;
         let raw_s = app.schema.settings.iter()

@@ -484,29 +484,4 @@ pub(crate) mod limits_tests {
         assert!(app.apply(vec![Action::Set(0, setting(&app, LOWER[0]).slot(), code(&app, LOWER[0], 12))]).is_none());
         assert_eq!(at(&app, &UPPER, 0), vec![Some(12); 3]);
     }
-
-    /// The Exposure page shows a pair as the file holds it and, out of order, says so in its own line and draws no band
-    /// for it, never the two swapped; in order, the band as before. The page's JSON carries the same line.
-    #[test]
-    fn the_exposure_page_marks_a_pair_out_of_order() {
-        use camset_editor::stops::Side;
-        let cell = |app: &App| {
-            let ex = app.schema.camera.exposure.clone().unwrap();
-            app.ex_cell(&ex, 0, Side::Iso, None, crate::pages::exposure::Who::You)
-        };
-        let ok = cell(&with_pairs(3, 10));
-        assert!(ok.odd.is_empty() && ok.band.is_some(), "{:?}", ok.notes);
-        let app = with_pairs(20, 8);
-        let odd = cell(&app);
-        let (lo, up) = (setting(&app, LOWER[0]), setting(&app, UPPER[0]));
-        let shown = format!("{} to {}", App::describe(&lo, Some(code(&app, LOWER[0], 20))), App::describe(&up, Some(code(&app, UPPER[0], 8))));
-        assert!(odd.notes.iter().any(|n| n.contains(&shown)), "as the file holds it: {:?}", odd.notes);
-        assert!(odd.odd.iter().any(|n| n.contains("out of order, the lower end above the upper one")), "{:?}", odd.odd);
-        assert!(odd.band.is_none(), "no band drawn from a pair out of order");
-        assert!(App::ex_hover("ISO", &odd).contains("out of order"));
-        let mut app = app;
-        let r = answer(&mut app, "exposure", json!({}));
-        let page: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-        assert!(page["columns"].as_array().unwrap().iter().any(|c| c["cells"]["iso"]["odd"].as_array().is_some_and(|o| !o.is_empty())), "{page}");
-    }
 }

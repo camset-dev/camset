@@ -994,12 +994,17 @@ impl App {
         let text: RichText = text.into();
         let full = text.text().to_string();
         let shown = if edited { RichText::new(format!("{EDIT_MARK} {full}")).color(tone::edit(&v)) } else { text };
+        let mut clipped = false;
         let r = egui::Frame::new().fill(fill).stroke(stroke).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(3.0)
             .show(ui, |ui| {
                 match width { Some(w) => ui.set_width(w), None => ui.set_max_width(300.0) }
-                ui.add(egui::Label::new(shown).truncate().selectable(false));
+                let plain_len_text = if edited { format!("{EDIT_MARK} {full}") } else { full.clone() };
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let text_w = ui.fonts(|f| f.layout_no_wrap(plain_len_text, font, Color32::WHITE).size().x);
+                let label_r = ui.add(egui::Label::new(shown).truncate().selectable(false));
+                clipped = text_w > label_r.rect.width() + 0.5;
             }).response;
-        if full.chars().count() > 30 { r.on_hover_text(full) } else { r }
+        if clipped || full.chars().count() > 30 { r.on_hover_text(full) } else { r }
     }
 
     /// Every setting the memory sets keep, whatever the search and the Compare tab filter show: what recalling or

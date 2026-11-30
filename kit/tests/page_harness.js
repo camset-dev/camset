@@ -229,6 +229,8 @@ const sandbox = {
   console,
   document: doc,
   localStorage: {
+    get length() { return kept.size; },
+    key: (i) => Array.from(kept.keys())[i] ?? null,
     getItem: (k) => (kept.has(k) ? kept.get(k) : null),
     setItem: (k, v) => kept.set(k, String(v)),
     removeItem: (k) => kept.delete(k),

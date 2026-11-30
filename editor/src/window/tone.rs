@@ -1411,9 +1411,6 @@ pub fn file_b(v: &Visuals) -> Color32 { palette_of(v).file_b }
 /// Compare baseline file colour.
 pub fn file_base(v: &Visuals) -> Color32 { palette_of(v).file_base }
 
-/// Camera-controlled setting accent (such as Exposure's CAMERA mode).
-pub fn camera(v: &Visuals) -> Color32 { palette_of(v).camera }
-
 /// Subtle card fill just distinct from `panel_fill`.
 pub fn raised(v: &Visuals) -> Color32 { palette_of(v).card }
 

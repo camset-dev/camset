@@ -69,6 +69,37 @@ function onlyEdited(groups) {
   })).filter((g) => g.rows.length || g.drill_edited > 0);
 }
 
+/** All settings: every group across every tab under colored collapsible Tab sections, reusing `drawGroups` so groups
+ *  build their rows lazily when opened. */
+function drawAll(j = {}) {
+  const groups = onlyEdited(j.groups || []);
+  const head = el("div", { class: "head" }, cmpBackButton(), el("h1", {}, "All settings"), groups.length ? groupFolds("of all settings") : null, j.places ? layoutSwitch(j.flat) : null);
+  if (!groups.length) return [head, el("p", {}, "No settings match.")];
+  const buckets = [];
+  for (const g of groups) {
+    const tab = g.menu_tab || g.tab || "";
+    const color = g.tab_color || g.color;
+    let bucket = buckets.length && buckets[buckets.length - 1].tab === tab ? buckets[buckets.length - 1] : null;
+    if (!bucket) {
+      bucket = { tab, color, groups: [] };
+      buckets.push(bucket);
+    }
+    bucket.groups.push(g);
+  }
+  const sections = buckets.map((b, bi) => {
+    const where = `all:${b.tab}`;
+    if (!openGroups.has(where)) openGroups.set(where, bi === 0 && b.groups.length ? new Set([b.groups[0].name]) : new Set());
+    const body = el("div", { class: "all-tab-body" }, ...drawGroups(b.groups, where, view.only));
+    const d = el("details", { class: "all-tab", open: !allTabsClosed.has(b.tab), "data-tab": b.tab },
+      el("summary", { style: { "--c": b.color } }, ...allTabHead(b.tab, b.groups)), body);
+    d.addEventListener("toggle", () => {
+      if (d.open) allTabsClosed.delete(b.tab); else allTabsClosed.add(b.tab);
+    });
+    return d;
+  });
+  return [head, ...sections];
+}
+
 /** A tab: its name (and the layout switch when the definition says where its settings sit on the camera), then its
  *  groups as the window's collapsing headers in the tab's colour. */
 function drawTab(groups, j = {}) {
@@ -420,6 +451,31 @@ function groupRows(g, where) {
     }
     return outNodes;
   };
+  const wireRovingStrip = (bar, { autoActivate = true } = {}) => {
+    bar.setAttribute("role", "toolbar");
+    const ctrls = [...bar.querySelectorAll('button.sel, input[type="checkbox"]')];
+    if (!ctrls.length) return;
+    let init = ctrls.findIndex((c) => c.classList.contains("on"));
+    if (init < 0) init = 0;
+    ctrls.forEach((c, ci) => {
+      c.setAttribute("tabindex", ci === init ? "0" : "-1");
+      c.addEventListener("keydown", (e) => {
+        const cur = ctrls.indexOf(c);
+        let next = -1;
+        if (e.key === "ArrowRight") next = Math.min(ctrls.length - 1, cur + 1);
+        else if (e.key === "ArrowLeft") next = Math.max(0, cur - 1);
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = ctrls.length - 1;
+        else return;
+        e.preventDefault();
+        const target = ctrls[next];
+        if (!target) return;
+        ctrls.forEach((x, xi) => x.setAttribute("tabindex", xi === next ? "0" : "-1"));
+        target.focus({ preventScroll: true });
+        if (autoActivate && target.tagName === "BUTTON" && target !== c) target.click();
+      });
+    });
+  };
   const drawFnMenuGrid = (startIdx) => {
     const headLine = lines[startIdx];
     const headDepth = headLine.depth;
@@ -459,10 +515,15 @@ function groupRows(g, where) {
     const renderGrid = (gi) => {
       activeIdx = gi;
       xp.fnTab.set(stateKey, gi);
-      if (tabBar) [...tabBar.querySelectorAll("button.sel")].forEach((b, bi) => b.classList.toggle("on", bi === gi));
+      if (tabBar) {
+        [...tabBar.querySelectorAll("button.sel")].forEach((b, bi) => {
+          b.classList.toggle("on", bi === gi);
+          b.setAttribute("tabindex", bi === gi ? "0" : "-1");
+        });
+      }
       const grp = fnGroups[gi];
       const tiles = [];
-      for (const [tag, slots] of [["U", grp.upper], ["L", grp.lower]]) {
+      [["U", grp.upper, 0], ["L", grp.lower, 1]].forEach(([tag, slots, rIdx]) => {
         slots.forEach((r, si) => {
           const slotTag = `${tag}${si + 1}`;
           if (!r) {
@@ -474,6 +535,8 @@ function groupRows(g, where) {
               class: "fn-tile" + (curRow.changed ? " changed" : "") + (curRow.key === xp.reveal ? " focus" : ""),
               type: "button",
               "data-key": curRow.key,
+              "data-row": String(rIdx),
+              "data-slot": String(si),
               title: `${curRow.name}\nCurrent: ${curRow.label}\nClick to choose function`,
               onclick: () => openRowChoiceOrPicker(curRow, tile),
             },
@@ -491,14 +554,45 @@ function groupRows(g, where) {
           };
           tiles.push(makeTile(r));
         });
-      }
+      });
       gridEl.replaceChildren(...tiles);
+      const btns = [...gridEl.querySelectorAll("button.fn-tile")];
+      if (btns.length) {
+        let initBtn = btns.findIndex((b) => b.classList.contains("focus"));
+        if (initBtn < 0) initBtn = 0;
+        btns.forEach((b, bi) => {
+          b.setAttribute("tabindex", bi === initBtn ? "0" : "-1");
+          b.addEventListener("keydown", (e) => {
+            const cur = btns.indexOf(b);
+            const curRow = Number(b.dataset.row);
+            const curSlot = Number(b.dataset.slot);
+            let target = null;
+            if (e.key === "ArrowRight") target = btns[Math.min(btns.length - 1, cur + 1)];
+            else if (e.key === "ArrowLeft") target = btns[Math.max(0, cur - 1)];
+            else if (e.key === "Home") target = btns[0];
+            else if (e.key === "End") target = btns[btns.length - 1];
+            else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              const wantRow = e.key === "ArrowDown" ? 1 : 0;
+              if (curRow !== wantRow) {
+                const rowBtns = btns.filter((x) => Number(x.dataset.row) === wantRow);
+                target = rowBtns.reduce((best, cand) =>
+                  !best || Math.abs(Number(cand.dataset.slot) - curSlot) < Math.abs(Number(best.dataset.slot) - curSlot) ? cand : best, null);
+              }
+            } else return;
+            e.preventDefault();
+            if (!target) return;
+            btns.forEach((x) => x.setAttribute("tabindex", x === target ? "0" : "-1"));
+            target.focus({ preventScroll: true });
+          });
+        });
+      }
     };
     let tabBar = null;
     if (fnGroups.length >= 2) {
       tabBar = el("div", { class: "fn-tabs" },
         el("span", { class: "small weak" }, "Fn set:"),
         ...fnGroups.map((fg, gi) => selButton(gi === activeIdx, fg.label, () => renderGrid(gi))));
+      wireRovingStrip(tabBar);
       wrap.append(tabBar);
     }
     wrap.append(gridEl);
@@ -633,7 +727,9 @@ function groupRows(g, where) {
       if (surfBar) {
         for (const b of surfBar.querySelectorAll("button.sel")) {
           const sf = b.dataset.surface || null;
-          b.classList.toggle("on", sf === activeSurf);
+          const on = sf === activeSurf;
+          b.classList.toggle("on", on);
+          b.setAttribute("tabindex", on ? "0" : "-1");
         }
       }
       diagram.replaceChildren(...populated.map(([sf, list]) => {
@@ -673,6 +769,7 @@ function groupRows(g, where) {
           b.dataset.surface = sf;
           return b;
         }));
+      wireRovingStrip(surfBar);
       panel.append(surfBar);
     }
     panel.append(diagram, listWrap);
@@ -693,32 +790,44 @@ function groupRows(g, where) {
   let modeWrap = null;
   if (crossMat) {
     modeWrap = el("div", { class: "ck-mode-wrap" });
-    const rerenderCross = () => {
+    const rerenderCross = (focusSel, focusIdx) => {
       const body = modeWrap.parentElement;
       if (!body) return;
+      const keepFocus = focusSel && Number.isInteger(focusIdx)
+        && document.activeElement && modeWrap.contains(document.activeElement);
       body.replaceChildren(...groupRows(g, where));
       foldRows(body);
+      if (keepFocus) {
+        const ctrls = body.querySelectorAll(`${focusSel} button.sel, ${focusSel} input[type="checkbox"]`);
+        ctrls.forEach((c, ci) => c.setAttribute("tabindex", ci === focusIdx ? "0" : "-1"));
+        if (ctrls[focusIdx]) ctrls[focusIdx].focus({ preventScroll: true });
+      }
     };
-    modeWrap.append(el("div", { class: "ck-mode-bar" },
+    const modeBar = el("div", { class: "ck-mode-bar" },
       el("span", { class: "small weak" }, "View:"),
-      selButton(!crossModeOn, "By section", () => { xp.ckCrossMode.set(crossKey, false); rerenderCross(); }, "Show each mode's Surface Map separately"),
-      selButton(crossModeOn, `Compare across modes (${crossMat.diffCount} differ)`, () => { xp.ckCrossMode.set(crossKey, true); rerenderCross(); }, "Compare custom controls side by side across modes")));
+      selButton(!crossModeOn, "By section", () => { xp.ckCrossMode.set(crossKey, false); rerenderCross(".ck-mode-bar", 0); }, "Show each mode's Surface Map separately"),
+      selButton(crossModeOn, `Compare across modes (${crossMat.diffCount} differ)`, () => { xp.ckCrossMode.set(crossKey, true); rerenderCross(".ck-mode-bar", 1); }, "Compare custom controls side by side across modes"));
+    wireRovingStrip(modeBar);
+    modeWrap.append(modeBar);
     if (crossModeOn) {
       const presentSurfs = SURFACES.filter((sf) => crossMat.rows.some((r) => r.surface === sf));
       let activeSurf = xp.ckSurface.get(crossKey) || null;
       if (activeSurf && !presentSurfs.includes(activeSurf)) { activeSurf = null; xp.ckSurface.set(crossKey, null); }
       const diffOnly = !!xp.ckCrossDiffOnly.get(crossKey);
+      const diffIdx = 1 + presentSurfs.length;
       const diffChk = el("input", { type: "checkbox", "aria-label": "Only differences",
-        onchange: () => { xp.ckCrossDiffOnly.set(crossKey, diffChk.checked); rerenderCross(); } });
+        onchange: () => { xp.ckCrossDiffOnly.set(crossKey, diffChk.checked); rerenderCross(".ck-cross-tools", diffIdx); } });
       diffChk.checked = diffOnly;
-      modeWrap.append(el("div", { class: "ck-cross-tools" },
+      const crossBar = el("div", { class: "ck-cross-tools" },
         el("span", { class: "small weak" }, "Surface:"),
-        selButton(activeSurf === null, `All (${crossMat.rows.length})`, () => { xp.ckSurface.set(crossKey, null); rerenderCross(); }),
-        ...presentSurfs.map((sf) => {
+        selButton(activeSurf === null, `All (${crossMat.rows.length})`, () => { xp.ckSurface.set(crossKey, null); rerenderCross(".ck-cross-tools", 0); }),
+        ...presentSurfs.map((sf, si) => {
           const n = crossMat.rows.filter((x) => x.surface === sf).length;
-          return selButton(activeSurf === sf, `${sf} (${n})`, () => { xp.ckSurface.set(crossKey, sf); rerenderCross(); });
+          return selButton(activeSurf === sf, `${sf} (${n})`, () => { xp.ckSurface.set(crossKey, sf); rerenderCross(".ck-cross-tools", 1 + si); });
         }),
-        el("label", { class: "small", style: { display: "inline-flex", alignItems: "center", gap: "4px", marginLeft: "6px" } }, diffChk, "Only differences")));
+        el("label", { class: "small", style: { display: "inline-flex", alignItems: "center", gap: "4px", marginLeft: "6px" } }, diffChk, "Only differences"));
+      wireRovingStrip(crossBar);
+      modeWrap.append(crossBar);
       const shownRows = crossMat.rows.filter((x) => (!activeSurf || x.surface === activeSurf) && (!diffOnly || x.differs));
       if (!shownRows.length) {
         modeWrap.append(el("p", { class: "small weak" }, "No controls match."));
@@ -973,11 +1082,24 @@ function redrawRow(node, r) {
   swapNode(node, fresh);
 }
 
-/** A group's head: its name and count, and how many of its settings are edited. */
-function groupHead(g) {
-  const edited = g.rows.filter((r) => r.changed).length
+/** How many settings in a group hold edits (direct rows, sub-choices shown beside owners, and placed drill-down settings). */
+function groupEditedCount(g) {
+  return g.rows.filter((r) => r.changed).length
     + (g.beside ? g.rows.reduce((n, r) => n + ownSubs(r).filter((x) => x.changed).length, 0) : 0)
     + (g.drill_edited || 0);
+}
+
+/** A tab section's head in `All settings`: its name, setting count, and edit count badge. */
+function allTabHead(tab, tabGroups) {
+  const total = tabGroups.reduce((n, g) => n + groupCount(g), 0);
+  const edited = tabGroups.reduce((n, g) => n + groupEditedCount(g), 0);
+  return [el("span", {}, `${tab}  (${total})`),
+    edited ? el("span", { class: "badge", title: "settings edited in this tab" }, String(edited)) : null].filter(Boolean);
+}
+
+/** A group's head: its name and count, and how many of its settings are edited. */
+function groupHead(g) {
+  const edited = groupEditedCount(g);
   // the page an option opens (`page`), marked as the window's group column marks it
   return [el("span", { style: { "white-space": "pre-wrap" }, title: g.page ? "A page of settings an option opens on the camera (Right on it)" : undefined }, `${g.page ? "› " : ""}${g.name}  (${groupCount(g)})`),
     edited ? el("span", { class: "badge", title: "settings edited in this group" }, String(edited)) : null].filter(Boolean);
@@ -1651,6 +1773,20 @@ function rowDetail(r) {
 
 // --- Resizable table columns ---
 
+/** Persist dragged column widths under `camset_cw_<key>` and index `<key>` in `camset_cw_keys` for reset cleanup. */
+function saveColWidths(key, widths) {
+  store.set("cw_" + key, JSON.stringify(widths));
+  let keys = [];
+  try {
+    const raw = JSON.parse(store.get("cw_keys") || "[]");
+    if (Array.isArray(raw)) keys = raw;
+  } catch {}
+  if (!keys.includes(key)) {
+    keys.push(key);
+    store.set("cw_keys", JSON.stringify(keys));
+  }
+}
+
 /** Make a `<table>`'s columns drag-resizable, replicating the proof viewer's structure-tree grip pattern.
  *  A grip at each header cell's right edge (except the last resizable column, and any column whose `<th>`
  *  carries `skipClass`) can be dragged to resize; double-click resets to default; ArrowLeft/ArrowRight
@@ -1677,7 +1813,7 @@ function wireTableGrips(table, key, defaults, skipClass) {
       "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
     ths[i].append(grip);
   }
-  const save = () => store.set("cw_" + key, JSON.stringify(widths));
+  const save = () => saveColWidths(key, widths);
   table.addEventListener("pointerdown", (e) => {
     const grip = e.target.closest && e.target.closest(".colgrip");
     if (!grip || !table.contains(grip)) return;
@@ -1707,52 +1843,6 @@ function wireTableGrips(table, key, defaults, skipClass) {
     e.preventDefault();
     const i = +grip.dataset.col;
     widths[i] = Math.max(36, widths[i] + delta); cols[i].style.width = widths[i] + "px"; syncTableW(); save();
-  });
-}
-
-/** Same mechanism for a CSS-grid container (the Exposure page): each data column's width is a CSS variable,
- *  the first (label) column stays `max-content`, and grips sit in the column-header cells (`.ex-colname`). */
-function wireGridGrips(grid, key, defaultW) {
-  const headers = [...grid.querySelectorAll(".ex-colname")];
-  const n = headers.length;
-  if (!n) return;
-  let stored = null;
-  try { stored = JSON.parse(store.get("cw_" + key) || "null"); } catch {}
-  const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : Array(n).fill(defaultW || 240);
-  const apply = () => { grid.style.gridTemplateColumns = `max-content ${widths.map((w) => w + "px").join(" ")}`; };
-  apply();
-  headers.forEach((h, i) => {
-    const grip = el("span", { class: "colgrip", role: "separator", tabindex: "0",
-      "aria-label": "Resize column", "data-col": String(i), title: "Drag to resize; double-click to reset" });
-    h.append(grip);
-  });
-  const save = () => store.set("cw_" + key, JSON.stringify(widths));
-  grid.addEventListener("pointerdown", (e) => {
-    const grip = e.target.closest && e.target.closest(".colgrip");
-    if (!grip || !grid.contains(grip)) return;
-    e.preventDefault(); e.stopPropagation();
-    const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
-    grip.classList.add("drag");
-    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
-    const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); apply(); };
-    const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
-    grip.addEventListener("pointermove", onMove);
-    grip.addEventListener("pointerup", onUp, { once: true });
-    grip.addEventListener("pointercancel", onUp, { once: true });
-  });
-  grid.addEventListener("dblclick", (e) => {
-    const grip = e.target.closest && e.target.closest(".colgrip");
-    if (!grip || !grid.contains(grip)) return;
-    widths[+grip.dataset.col] = defaultW || 240; apply(); save();
-  });
-  grid.addEventListener("keydown", (e) => {
-    const grip = e.target.closest && e.target.closest(".colgrip");
-    if (!grip || !grid.contains(grip)) return;
-    const step = 16; let delta = 0;
-    if (e.key === "ArrowLeft") delta = -step; else if (e.key === "ArrowRight") delta = step; else return;
-    e.preventDefault();
-    const i = +grip.dataset.col;
-    widths[i] = Math.max(36, widths[i] + delta); apply(); save();
   });
 }
 
