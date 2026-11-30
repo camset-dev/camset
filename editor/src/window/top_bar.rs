@@ -17,7 +17,14 @@ impl App {
         };
         // the definition the file is read with, under where it came from
         let src_tip = match self.definition_words() { Some((_, how)) => format!("{src_tip}\n{how}"), None => src_tip };
-        let filename = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let filename = self.display_name_for(Src::A);
+        let multi = self.letters_in_use();
+        let a_tone = Src::A.tone(ui.visuals());
+        let name_rich = if multi {
+            RichText::new(format!("A · {filename}")).strong().color(a_tone)
+        } else {
+            RichText::new(&filename).strong()
+        };
         let is_rtl = ui.layout().prefer_right_to_left();
         let show_edit_anyway = self.offers_edit_anyway(d);
 
@@ -30,10 +37,10 @@ impl App {
                 self.show_unchecked = true;
             }
             let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
-            ui.label(RichText::new(filename).strong()).on_hover_text(format!("{}\n{src_tip}", d.path.display()));
+            ui.label(name_rich).on_hover_text(format!("{}\n{src_tip}", d.path.display()));
             m
         } else {
-            ui.label(RichText::new(filename).strong()).on_hover_text(format!("{}\n{src_tip}", d.path.display()));
+            ui.label(name_rich).on_hover_text(format!("{}\n{src_tip}", d.path.display()));
             let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
             if show_edit_anyway
                 && ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked").clicked()
@@ -156,29 +163,40 @@ impl App {
 
         ui.horizontal_wrapped(|ui| {
             // Mode switcher
-            for (m, label) in [(Mode::Edit, "Edit"), (Mode::Compare, "Compare")] {
-                let text = RichText::new(label).strong();
-                if ui.add(egui::Button::new(text).selected(self.mode == m).min_size(egui::vec2(76.0, 26.0))).clicked() {
-                    self.mode = m;
-                }
+            let edit_allowed = self.doc.is_some() || self.compare.is_none();
+            let edit_tip = if !edit_allowed {
+                "File A is closed. Open a file as A (or move B to A in Compare) to use Edit mode.".to_string()
+            } else if self.doc.is_some() && self.letters_in_use() {
+                format!("Edit File A ({})", self.display_name_for(Src::A))
+            } else if self.doc.is_some() {
+                format!("Edit {}", self.display_name_for(Src::A))
+            } else {
+                "Edit the open file".to_string()
+            };
+            let edit_btn = egui::Button::new(RichText::new("Edit").strong()).selected(self.mode == Mode::Edit).min_size(egui::vec2(76.0, 26.0));
+            if ui.add_enabled(edit_allowed, edit_btn).on_hover_text(&edit_tip).on_disabled_hover_text(&edit_tip).clicked() {
+                self.mode = Mode::Edit;
+            }
+            let cmp_btn = egui::Button::new(RichText::new("Compare").strong()).selected(self.mode == Mode::Compare).min_size(egui::vec2(76.0, 26.0));
+            if ui.add(cmp_btn).on_hover_text("Compare settings side by side (files A, B, Base, live vs memories, or shooting modes)").clicked() {
+                self.mode = Mode::Compare;
             }
             ui.separator();
 
             match self.mode {
                 Mode::Edit => {
-                    // File group: the daily ones as buttons, the rest in the File menu
+                    // File group: File menu + Save button directly on the bar
                     self.file_menu(ui, can_save, has_edits);
                     let ctx = ui.ctx().clone();
-                    if ui.button("Open…").on_hover_text(format!("Open a settings file ({})", ctx.format_shortcut(&KEY_OPEN))).clicked() {
-                        self.ask(ui.ctx(), DialogKind::OpenA, None);
-                    }
-                    let save_tip = if self.doc.as_ref().is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
+                    let save_tip = if self.can_quick_save_for(Src::A) {
+                        format!("Save edits to {} ({})", self.display_name_for(Src::A), ctx.format_shortcut(&KEY_SAVE))
+                    } else if self.doc.as_ref().is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
                         format!("Save the camera's settings to a .DAT file ({})", ctx.format_shortcut(&KEY_SAVE))
                     } else {
-                        format!("Save the edited file under a new name ({})", ctx.format_shortcut(&KEY_SAVE))
+                        format!("Save edited file (opens Save As on first save to protect the original file; {})", ctx.format_shortcut(&KEY_SAVE))
                     };
-                    if has_doc && ui.add_enabled(can_save, egui::Button::new("Save As…")).on_hover_text(save_tip).clicked() {
-                        self.save_as(ui.ctx());
+                    if has_doc && ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
+                        self.save_for(Src::A, ui.ctx());
                     }
 
                     // Undo and Redo: always shown when a file is open, so the row does not jump
@@ -195,6 +213,9 @@ impl App {
                     // Camera group (deduplicated)
                     ui.separator();
                     let (dot_color, state_text, state_desc) = match &self.link_state {
+                        LinkState::Up { at } if self.last_camera_report.as_ref().is_some_and(|r| !r.ok) => {
+                            (tone::caution(ui.visuals()), "warning".to_string(), format!("The camera answered at {} with warnings", self.stamp_words(at)))
+                        }
                         LinkState::Up { at } => {
                             (tone::ok(ui.visuals()), format!("last read {}", when_words(at)), format!("The camera answered at {}", self.stamp_words(at)))
                         }
@@ -278,17 +299,41 @@ impl App {
                 ui.label("Editing:");
                 let others: Vec<usize> = (1..self.n_sections()).filter(|s| !self.schema.camera.is_dial(*s)).collect();
                 for s in self.editing_sets() {
-                    ui.selectable_value(&mut self.target, s, self.schema.camera.target_name(s));
+                    let lbl = self.schema.camera.target_name(s);
+                    let tip = self.section_tooltip(s);
+                    ui.selectable_value(&mut self.target, s, lbl).on_hover_text(tip);
                 }
                 if self.expert_all_memories() && !others.is_empty() {
+                    struct OtherGroup {
+                        mode: Option<String>,
+                        items: Vec<(usize, String, String)>,
+                    }
+                    let (_, raw_groups) = self.schema.camera.grouped_sections(&others);
+                    let other_groups: Vec<OtherGroup> = raw_groups.into_iter().map(|(m, secs)| {
+                        let items = secs.into_iter().map(|s| (s, self.schema.camera.target_name(s), self.section_tooltip(s))).collect();
+                        OtherGroup { mode: m.map(str::to_string), items }
+                    }).collect();
+                    let combo_tip = if others.contains(&self.target) {
+                        self.section_tooltip(self.target)
+                    } else {
+                        "Choose a memory set from another shooting mode".to_string()
+                    };
                     let r = egui::ComboBox::from_id_salt("other_sets")
                         .selected_text(if others.contains(&self.target) { self.schema.camera.target_name(self.target) } else { "Other memories".into() })
                         .show_ui(ui, |ui| {
-                            for s in others {
-                                ui.selectable_value(&mut self.target, s, self.schema.camera.target_name(s));
+                            for (idx, g) in other_groups.iter().enumerate() {
+                                if idx > 0 {
+                                    ui.separator();
+                                }
+                                if let Some(mode) = &g.mode {
+                                    ui.label(RichText::new(mode).small().strong().color(tone::weak(ui.visuals())));
+                                }
+                                for (s, lbl, tip) in &g.items {
+                                    ui.selectable_value(&mut self.target, *s, lbl).on_hover_text(tip);
+                                }
                             }
                         });
-                    named(r.response, "Other memories to edit");
+                    named(r.response, "Other memories to edit").on_hover_text(combo_tip);
                 }
                 ui.separator();
                 let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings, groups or values").color(tone::weak(ui.visuals()))).desired_width(220.0)), "Search settings, groups or values");
@@ -311,23 +356,56 @@ impl App {
                 });
             }
             Mode::Compare => {
-                if self.compare.is_some() && self.doc.is_some()
-                    && ui.button("Swap A/B").on_hover_text("Swap files A and B (keeps unsaved edits in both files)").clicked()
-                {
-                    if let Err(why) = self.swap_ab() {
-                        self.status = why;
+                let ctx = ui.ctx().clone();
+                if self.doc.is_some() && self.compare.is_some() {
+                    if ui.button("⇄ Swap A ↔ B")
+                        .on_hover_text(format!("Swap File A and File B in place ({}; keeps unsaved edits on both files)", ctx.format_shortcut(&KEY_SWAP)))
+                        .clicked()
+                    {
+                        self.swap_a_b();
                     }
+                    ui.separator();
+                } else if self.doc.is_none() && self.compare.is_some() {
+                    if ui.button("Move B → A")
+                        .on_hover_text("Move File B into File A so you can edit it in Edit mode")
+                        .clicked()
+                    {
+                        self.swap_a_b();
+                    }
+                    ui.separator();
                 }
-                if ui.add_enabled(self.primary_doc().is_some() && self.cols.len() >= 2, egui::Button::new("Export CSV…")).on_hover_text("The comparison as shown, as a spreadsheet (export only)").clicked() {
-                    self.export_csv(ui.ctx());
+                if self.can_save_as_for(Src::A) && self.can_save_as_for(Src::B) {
+                    if ui.button("Save All")
+                        .on_hover_text(format!("Save both File A and File B ({})", ctx.format_shortcut(&KEY_SAVE_ALL)))
+                        .clicked()
+                    {
+                        self.save_all(&ctx);
+                    }
+                    ui.separator();
                 }
-                ui.separator();
                 // which settings are compared is the Menu's on the left (`compare_side_bar`), as in Edit
                 named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings or values").color(tone::weak(ui.visuals()))).desired_width(220.0)), "Search settings or values");
-                if ui.checkbox(&mut self.matrix_only_diff, "Only rows that differ").changed() {
-                    self.cmp_kept = None;
-                    self.prefs.matrix_only_diff = self.matrix_only_diff;
-                    self.prefs.save();
+                ui.separator();
+                let mut cur_filter = self.diff_filter();
+                let mut picked_filter = None;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (f, lbl, tip) in [
+                        (DiffFilter::All, "All", "Show every setting (both differing and matching)"),
+                        (DiffFilter::Diffs, "Diffs", "Show only settings that differ between columns"),
+                        (DiffFilter::Same, "Same", "Show only settings that match across columns"),
+                    ] {
+                        if ui.selectable_value(&mut cur_filter, f, lbl).on_hover_text(tip).clicked() {
+                            picked_filter = Some(f);
+                        }
+                    }
+                });
+                if let Some(f) = picked_filter {
+                    self.set_diff_filter(f);
+                    if f != DiffFilter::Same {
+                        self.prefs.matrix_only_diff = f == DiffFilter::Diffs;
+                        self.prefs.save();
+                    }
                 }
                 if ui.checkbox(&mut self.show_raw, "Show raw values").changed() {
                     self.prefs.show_raw = self.show_raw;
@@ -339,6 +417,49 @@ impl App {
                 }
             }
         });
+        // Dedicated active-file identity banner in Edit mode whenever Compare files (B or Base) are also open
+        if self.mode == Mode::Edit && self.doc.is_some() && self.letters_in_use() {
+            let a_name = self.display_name_for(Src::A);
+            let a_edits = self.unsaved_for(Src::A);
+            let a_hover = self.doc.as_ref().map(|d| format!("File A: {}", d.path.display())).unwrap_or_default();
+            let swap_target = self.compare.is_some().then(|| self.display_name_for(Src::B));
+            let base_name = self.base.is_some().then(|| self.display_name_for(Src::Base));
+            let v = ui.visuals().clone();
+            let mut do_swap = false;
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                egui::Frame::new()
+                    .fill(tone::boxed(&v))
+                    .stroke(egui::Stroke::new(1.0_f32, v.selection.stroke.color))
+                    .corner_radius(4.0)
+                    .inner_margin(egui::Margin::symmetric(8, 2))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.label(RichText::new(format!("Editing File A: {a_name}")).strong().color(Src::A.tone(&v)))
+                                .on_hover_text(&a_hover);
+                            if a_edits > 0 {
+                                ui.label(RichText::new(format!("· {EDIT_MARK} {a_edits}")).small().color(tone::edit(&v)));
+                            }
+                        });
+                    });
+                if let Some(b_name) = swap_target {
+                    if ui.button(RichText::new(format!("⇄ Swap to File B ({b_name})")).color(Src::B.tone(&v)))
+                        .on_hover_text(format!("Swap File A and File B so you edit {b_name} here (keeps unsaved edits on both files)"))
+                        .clicked()
+                    {
+                        do_swap = true;
+                    }
+                }
+                if let Some(base) = base_name {
+                    ui.label(RichText::new(format!("Base: {base} (read-only)")).small().color(Src::Base.tone(&v)));
+                }
+            });
+            if do_swap {
+                self.swap_a_b();
+            }
+        }
         // which file each letter of the compare's column names is, said once
         if self.mode == Mode::Compare && self.letters_in_use() {
             ui.horizontal_wrapped(|ui| {
@@ -417,7 +538,14 @@ impl App {
                     }
                 });
             });
-            if ui.add_enabled(has_doc && can_save, egui::Button::new("Save As…").shortcut_text(ctx.format_shortcut(&KEY_SAVE))).clicked() {
+            if ui.add_enabled(has_doc && can_save, egui::Button::new("Save").shortcut_text(ctx.format_shortcut(&KEY_SAVE)))
+                .on_hover_text("Save edits in place, or open Save As… on first save to protect the original file")
+                .clicked()
+            {
+                self.save_for(Src::A, ui.ctx());
+                ui.close_menu();
+            }
+            if ui.add_enabled(has_doc && can_save, egui::Button::new("Save As…").shortcut_text(ctx.format_shortcut(&KEY_SAVE_AS))).clicked() {
                 self.save_as(ui.ctx());
                 ui.close_menu();
             }
@@ -467,14 +595,51 @@ impl App {
 
     fn compare_menu_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let can_swap = self.doc.is_some() && self.compare.is_some();
         let can_csv = self.primary_doc().is_some() && self.cols.len() >= 2;
         let has_any = self.doc.is_some() || self.compare.is_some() || self.base.is_some();
+        let n_changes = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0)
+            + self.compare.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+        let has_history = has_any && (!self.undo.is_empty() || !self.redo.is_empty() || n_changes > 0);
         ui.menu_button("Compare ⏷", |ui| {
             ui.set_min_width(210.0);
-            if ui.add_enabled(can_swap, egui::Button::new("Swap A ↔ B")).on_hover_text("Swap files A and B (keeps unsaved edits in both files)").clicked() {
-                if let Err(why) = self.swap_ab() { self.status = why; }
-                ui.close_menu();
+            let can_save_a = self.can_save_as_for(Src::A);
+            let can_save_b = self.can_save_as_for(Src::B);
+            if can_save_a && can_save_b {
+                if ui.add(egui::Button::new("Save All").shortcut_text(ctx.format_shortcut(&KEY_SAVE_ALL)))
+                    .on_hover_text("Save both File A and File B")
+                    .clicked()
+                {
+                    self.save_all(ui.ctx());
+                    ui.close_menu();
+                }
+                ui.separator();
+            } else if can_save_a || can_save_b {
+                let src = if can_save_a { Src::A } else { Src::B };
+                let label = format!("Save {}", src.letter());
+                if ui.add(egui::Button::new(label).shortcut_text(ctx.format_shortcut(&KEY_SAVE)))
+                    .on_hover_text("Save edits (opens Save As… on first save to protect the original)")
+                    .clicked()
+                {
+                    self.save_for(src, ui.ctx());
+                    ui.close_menu();
+                }
+                ui.separator();
+            }
+            if self.doc.is_some() && self.compare.is_some() {
+                if ui.add(egui::Button::new("⇄ Swap A ↔ B").shortcut_text(ctx.format_shortcut(&KEY_SWAP)))
+                    .on_hover_text("Swap File A and File B in place (keeps unsaved edits on both files)")
+                    .clicked()
+                {
+                    self.swap_a_b();
+                    ui.close_menu();
+                }
+                ui.separator();
+            } else if self.doc.is_none() && self.compare.is_some() {
+                if ui.button("Move B to File A (for Edit)").on_hover_text("Move File B into File A so you can edit it in Edit mode").clicked() {
+                    self.swap_a_b();
+                    ui.close_menu();
+                }
+                ui.separator();
             }
             if ui.add_enabled(can_csv, egui::Button::new("Export CSV…")).on_hover_text("The comparison as shown, as a spreadsheet (export only)").clicked() {
                 self.export_csv(ui.ctx());
@@ -484,6 +649,11 @@ impl App {
             if ui.button("📂 Backups…").on_hover_text("Every settings file as first opened, and the camera's settings at each read and around each write").clicked() {
                 self.show_backups = true;
                 self.backups = Self::list_backups();
+                ui.close_menu();
+            }
+            let hist_label = if n_changes > 0 { format!("🕓 Edit history ({n_changes})…") } else { "🕓 Edit history…".to_string() };
+            if ui.add_enabled(has_history, egui::Button::new(hist_label)).on_hover_text("Every edit of this session, with before and after, each revertable").clicked() {
+                self.show_history = true;
                 ui.close_menu();
             }
             ui.separator();
@@ -529,7 +699,6 @@ impl App {
         let n_changes = self.doc_for(src).map(|d| d.changes().len()).unwrap_or(0);
         let n_unsaved = self.unsaved_for(src);
         let blocked = self.send_blocked_for(src);
-        let has_history = has_src && (!self.undo.is_empty() || !self.redo.is_empty());
         let mut recent = None;
 
         ui.menu_button(RichText::new(format!("{letter} ⏷")).strong().color(src.tone(ui.visuals())), |ui| {
@@ -544,12 +713,21 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            let save_tip = if self.doc_for(src).is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
+            let save_as_tip = if self.doc_for(src).is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
                 format!("Save the camera's settings from file {letter} to a .DAT file")
             } else {
                 format!("Save file {letter} under a new name")
             };
-            if ui.add_enabled(can_save, egui::Button::new("Save As…")).on_hover_text(save_tip).clicked() {
+            let save_tip = if self.can_quick_save_for(src) {
+                format!("Save edits to {}", self.display_name_for(src))
+            } else {
+                format!("Save file {letter} (opens Save As… on first save to protect the original)")
+            };
+            if ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
+                self.save_for(src, ui.ctx());
+                ui.close_menu();
+            }
+            if ui.add_enabled(can_save, egui::Button::new("Save As…")).on_hover_text(save_as_tip).clicked() {
                 self.save_as_for(src, ui.ctx());
                 ui.close_menu();
             }
@@ -564,10 +742,6 @@ impl App {
                 }
             }
             ui.separator();
-            if ui.add_enabled(has_history, egui::Button::new("🕓 Edit history…")).on_hover_text("Every edit of this session, with before and after, each revertable").clicked() {
-                self.show_history = true;
-                ui.close_menu();
-            }
             if ui.add_enabled(n_unsaved > 0 && self.editable_src(src), egui::Button::new("↩ Revert all edits")).on_hover_text(format!("Revert all edits in file {letter} back to when it was opened")).clicked() {
                 self.revert_all_for(src);
                 ui.close_menu();
@@ -591,6 +765,16 @@ impl App {
             if edits > 0 {
                 ui.label(RichText::new(format!("{EDIT_MARK}{edits}")).small().color(tone::edit(ui.visuals())))
                     .on_hover_text(format!("{edits} unsaved edit(s) in file {letter}"));
+            }
+            if can_save {
+                let quick_tip = if self.can_quick_save_for(src) {
+                    format!("Save edits to {}", self.display_name_for(src))
+                } else {
+                    format!("Save file {letter} (opens Save As… on first save to protect the original)")
+                };
+                if named(ui.small_button("Save"), &format!("Save {letter}")).on_hover_text(quick_tip).clicked() {
+                    self.save_for(src, ui.ctx());
+                }
             }
             if let Some(l) = self.firmware_badge(ui, &badge, &layout_json.0, layout_json.1) {
                 *layout_out = Some(l);

@@ -305,7 +305,7 @@ impl App {
                     ui.label(RichText::new(&badge.short).small().color(chip_color))
                         .on_hover_text(format!("{}\n\n{}", badge.full, badge.hover));
                 });
-            if ui.small_button(if show_full { "ⓘ Hide" } else { "ⓘ" })
+            if ui.small_button(if show_full { "Hide" } else { "?" })
                 .on_hover_text(format!("{}\n\nClick to show/hide full details", badge.full))
                 .clicked()
             {
@@ -430,16 +430,26 @@ impl App {
 
     pub(crate) fn pp_table(&self, ui: &mut egui::Ui, title: &str, pp: &[Setting], editable: bool, actions: &mut Vec<Action>) {
         let Some(doc) = &self.doc else { return };
+        let show_noc = self.expert_hidden_settings();
+        let visible_pp: Vec<&Setting> = pp.iter()
+            .filter(|s| show_noc || !s.not_on_camera())
+            .collect();
         let mut params: Vec<String> = Vec::new();
-        for s in pp {
+        for s in &visible_pp {
             if !params.contains(&s.name) {
                 params.push(s.name.clone());
             }
         }
-        let n_profiles = pp.iter().filter_map(|s| s.index).max().map(|m| m as usize + 1).unwrap_or(0);
+        let mut indices: Vec<usize> = visible_pp.iter()
+            .filter_map(|s| s.index)
+            .filter(|i| i & camset::FIELD == 0)
+            .map(|i| i as usize)
+            .collect();
+        indices.sort_unstable();
+        indices.dedup();
         // column titles from the group names, as the family says ("Picture Profile PP3" -> "PP3" with group_suffix)
         let col_title = |i: usize| -> String {
-            pp.iter().find(|s| s.index == Some(i as u16)).map(|s| self.family_column(pp, &s.group)).unwrap_or_default()
+            visible_pp.iter().find(|s| s.index == Some(i as u16)).map(|s| self.family_column(pp, &s.group)).unwrap_or_default()
         };
         egui::CollapsingHeader::new(RichText::new(title).strong().color(tab_ink(ui.visuals(), &self.schema.camera, pp.first().map_or("", |s| s.tab.as_str()))))
             .id_salt((title, self.target))
@@ -460,13 +470,13 @@ impl App {
                             .resizable(true)
                             .vscroll(false)
                             .column(Column::initial(140.0).clip(true).at_least(TEXT_MIN));   // Parameter
-                        for _ in 0..n_profiles {
+                        for _ in &indices {
                             // a profile's column holds a number box or a picker: it never drags narrower than those
                             t = t.column(Column::initial(124.0));
                         }
                         t.header(row_h, |mut h| {
                             h.col(|ui| { ui.strong("Parameter"); });
-                            for i in 0..n_profiles {
+                            for &i in &indices {
                                 h.col(|ui| { ui.strong(col_title(i)); });
                             }
                         })
@@ -474,10 +484,10 @@ impl App {
                                 for name in &params {
                                     body.row(row_h, |mut tr| {
                                         tr.col(|ui| { ui.add(egui::Label::new(name.as_str()).truncate()); });
-                                        for i in 0..n_profiles {
+                                        for &i in &indices {
                                             tr.col(|ui| {
                                                 // the linked copies of this parameter for profile i
-                                                let linked: Vec<&Setting> = pp.iter().filter(|s| &s.name == name && s.index == Some(i as u16)).collect();
+                                                let linked: Vec<&Setting> = visible_pp.iter().copied().filter(|s| &s.name == name && s.index == Some(i as u16)).collect();
                                                 let Some(s) = linked.first() else { ui.label(""); return };
                                                 let cur = doc.value(self.target, s.slot());
                                                 let changed = cur != doc.original_value(self.target, s.slot());
@@ -1575,7 +1585,10 @@ impl App {
                 }
             }
         }
-        let focus_opts = in_edit_detail && self.focus == Focus::Detail && !self.detail_pane_sub.get() && vis_count > 0;
+        let in_cmp_picker = self.mode == Mode::Compare
+            && self.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)))
+            && !typing(ui.ctx());
+        let focus_opts = ((in_edit_detail && self.focus == Focus::Detail && !self.detail_pane_sub.get()) || in_cmp_picker) && vis_count > 0;
         let cursor_pos = if focus_opts {
             let base = self.detail_cursor.get().map(|i| i.min(vis_count - 1)).or(active_pos).unwrap_or(0);
             let step = self.detail_key_step.replace(0);

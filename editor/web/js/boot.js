@@ -260,8 +260,18 @@ function textBox(a) {
 function shortcut(e) {
   const a = document.activeElement;
   if (textBox(a)) return false;
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  if (!(e.ctrlKey || e.metaKey)) return false;
   const k = e.key.toLowerCase();
+  if (e.altKey) {
+    if (k === "s" && !e.shiftKey && pageInUse()) {
+      if (view.mode === "compare") cmpSaveAll();
+      else if (state.file) downloadFile("a");
+      else return false;
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
   // Collapse all / Expand all (`foldAll`), as the window takes them: Cmd+Shift on a Mac, Ctrl+Shift elsewhere, never
   // with Alt (refused above); a list with the keyboard keeps its arrows, an open menu or the picker the keys
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -275,6 +285,19 @@ function shortcut(e) {
     // `act` is async: a failure inside it ends its promise too, so the count always comes down again
     undoKeys += 1;
     act(k === "z" && !e.shiftKey ? "undo" : "redo").finally(() => { undoKeys -= 1; });
+  } else if (k === "u" && !e.shiftKey && pageInUse() && view.mode === "compare" && state.file && state.compare && state.compare.b) {
+    act("swap_ab");
+  } else if (k === "s" && !e.shiftKey && pageInUse()) {
+    const cmpB = state.compare && state.compare.b;
+    const canA = !!(state.file && (state.file.can_save ?? ((state.file.changes || 0) > 0 || state.file.source === "camera")));
+    const canB = !!(cmpB && (cmpB.can_save ?? ((cmpB.changes || 0) > 0 || cmpB.source === "camera")));
+    if (view.mode === "compare") {
+      if (canA && canB) cmpSaveAll();
+      else if (canB || (!state.file && cmpB)) downloadFile("b");
+      else if (state.file) downloadFile("a");
+    } else if (state.file) {
+      downloadFile("a");
+    }
   } else return false;
   e.preventDefault();
   return true;
@@ -377,6 +400,7 @@ onFile("f-open-a", (f) => replaceAct("open", {}, f, "Open a settings file", open
 onFile("f-open-b", (f) => replaceActFor("b", "open_b", {}, f, "Open file B", opening(`${f.name} as file B`), "Open anyway"));
 onFile("f-open-base", (f) => act("open_base", {}, f));
 $("b-swap").addEventListener("click", () => { if (!saysWhy($("b-swap"))) act("swap_ab"); });
+$("b-save-all-cmp").addEventListener("click", () => { cmpSaveAll(); });
 $("b-csv-cmp").addEventListener("click", () => {
   if (saysWhy($("b-csv-cmp"))) return;
   const csv = cmpCsvPayload();
@@ -386,7 +410,19 @@ $("cmp-q").addEventListener("input", () => {
   clearTimeout(cmpSearchTimer);
   cmpSearchTimer = setTimeout(() => { cmp.q = $("cmp-q").value.trim(); maybeDraw(); }, 300);
 });
-$("cmp-only").addEventListener("change", () => { cmp.only = $("cmp-only").checked; cmp.kept = null; maybeDraw(); });
+for (const [id, filterMode] of [["cmp-f-all", "all"], ["cmp-f-diff", "diff"], ["cmp-f-same", "same"]]) {
+  const b = $(id);
+  if (b) {
+    b.addEventListener("click", () => {
+      cmp.filter = filterMode;
+      cmp.only = null;
+      cmp.kept = null;
+      if (state) drawCompareBar(state, state.file);
+      if (typeof drawSide === "function") drawSide();
+      maybeDraw();
+    });
+  }
+}
 $("cmp-raw").addEventListener("change", () => { cmp.raw = $("cmp-raw").checked; maybeDraw(); });
 $("cmp-records").addEventListener("change", () => { cmp.records = $("cmp-records").checked; render(); });
 $("cmp-map").addEventListener("pointerdown", (e) => { e.preventDefault(); $("cmp-map").setPointerCapture(e.pointerId); cmpMapAt(e); });
@@ -406,6 +442,14 @@ $("statusbar").addEventListener("click", () => {
 $("foot-version").addEventListener("click", (e) => {
   e.stopPropagation();
   openSettings(SETTINGS_ABOUT);
+});
+$("foot-link").addEventListener("click", async (e) => {
+  e.stopPropagation();
+  if (state && state.has_last_report) {
+    try { await api("open_last_report"); await refresh(); } catch (_) { openWindow("connect"); }
+  } else {
+    openWindow("connect");
+  }
 });
 
 // how the focus is reached (`focusOrigin`): the last key or tap before it moved. A tap or a click elsewhere also ends
@@ -474,6 +518,16 @@ document.addEventListener("drop", (e) => {
 });
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) refresh(); });
+
+function shouldWarnBeforeUnload() {
+  return pageInUse() && ((state.total_edits ?? state.edits) > 0);
+}
+window.addEventListener("beforeunload", (e) => {
+  if (shouldWarnBeforeUnload()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 
 // --- start ---
 

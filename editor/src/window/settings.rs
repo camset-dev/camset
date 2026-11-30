@@ -303,6 +303,9 @@ impl App {
     /// Expert feature: unlock view-only, unproved, disputed, and protected settings for editing.
     pub(crate) fn expert_unlock_edits(&self) -> bool { self.prefs.expert && self.prefs.expert_unlock_edits }
 
+    /// Expert feature: suppress automatic Camera link popups and surface status in the bottom bar pill instead.
+    pub(crate) fn expert_quiet_link(&self) -> bool { self.prefs.expert && self.prefs.expert_quiet_link }
+
     /// Sync runtime flags and active pages/columns after toggling Expert mode or any individual Expert setting.
     pub(crate) fn sync_expert_state(&mut self) {
         if !self.prefs.expert {
@@ -394,12 +397,14 @@ impl App {
             fold.set_open(true);
             fold.store(ctx);
         }
+        let max_w = (ctx.screen_rect().width() - 16.0).max(280.0);
         egui::Window::new("Settings")
             .id(id)
             .open(&mut open)
             .resizable(true)
-            .default_width(860.0)
-            .min_width(660.0)
+            .default_width(860.0_f32.min(max_w))
+            .min_width(660.0_f32.min(max_w))
+            .max_width(max_w)
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
@@ -418,19 +423,11 @@ impl App {
                         match self.settings_tab {
                             SettingsTab::Appearance => {
                                 Self::settings_card(ui, "Theme and text size", |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label("Theme:");
-                                        for (t, label, hover) in [("system", "Follow the system", Some("Dark or light as this computer is set, changing when it does")), ("dark", "Dark", None), ("light", "Light", None)] {
-                                            let r = ui.selectable_label(self.prefs.theme() == t, label);
-                                            let r = match hover { Some(h) => r.on_hover_text(h), None => r };
-                                            if r.clicked() {
-                                                self.prefs.set_theme(t);
-                                                changed = true;
-                                            }
-                                        }
-                                    });
-                                    ui.add_space(4.0);
-                                    ui.horizontal(|ui| {
+                                    if self.draw_theme_selector(ui) {
+                                        changed = true;
+                                    }
+                                    ui.add_space(6.0);
+                                    ui.horizontal_wrapped(|ui| {
                                         ui.label("Text size:");
                                         let presets = [(0.9, "90%"), (1.0, "100%"), (1.15, "115%"), (1.3, "130%"), (1.5, "150%")];
                                         for (val, label) in presets {
@@ -454,7 +451,7 @@ impl App {
                                     });
                                     ui.label(RichText::new("Shortcut: Cmd/Ctrl + and −, or Cmd/Ctrl 0 for 100%.").small().color(tone::weak(ui.visuals())));
                                     ui.add_space(4.0);
-                                    ui.horizontal(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
                                         ui.label("Row spacing:");
                                         if ui.selectable_label(self.prefs.density == 0, "Compact").clicked() {
                                             self.prefs.density = 0;
@@ -477,7 +474,10 @@ impl App {
                                     let redo = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z);
                                     let rows: Vec<(String, &str)> = vec![
                                         (f(&KEY_OPEN), "Open a settings file"),
-                                        (f(&KEY_SAVE), "Save As"),
+                                        (f(&KEY_SAVE), "Save (prompts Save As on first save to protect the original file)"),
+                                        (f(&KEY_SAVE_AS), "Save As"),
+                                        (f(&KEY_SAVE_ALL), "Compare: Save All open edited files"),
+                                        (f(&KEY_SWAP), "Compare: swap File A and File B"),
                                         (f(&KEY_FIND), "Search"),
                                         (f(&KEY_CLOSE), "Close the file (with unsaved edits it asks first)"),
                                         (f(&KEY_READ), "Read the camera (with the camera link program)"),
@@ -493,7 +493,7 @@ impl App {
                                     egui::Grid::new("shortcuts").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
                                         for (keys, what) in rows {
                                             ui.label(RichText::new(keys).monospace());
-                                            ui.label(what);
+                                            ui.add(egui::Label::new(what).wrap());
                                             ui.end_row();
                                         }
                                     });
@@ -540,6 +540,7 @@ impl App {
                                 Self::settings_card(ui, "Compare and Memories", |ui| {
                                     if ui.checkbox(&mut self.prefs.matrix_only_diff, "Compare starts with only the rows that differ").changed() {
                                         self.matrix_only_diff = self.prefs.matrix_only_diff;
+                                        self.matrix_only_same = false;
                                         changed = true;
                                     }
                                     // the first two shooting modes the definition names (Stills, Movie, …)
@@ -576,6 +577,7 @@ impl App {
                                                 self.prefs.expert_record_pages = false;
                                                 self.prefs.expert_tech_details = false;
                                                 self.prefs.expert_unlock_edits = false;
+                                                self.prefs.expert_quiet_link = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
@@ -593,6 +595,7 @@ impl App {
                                                 self.prefs.expert_record_pages = true;
                                                 self.prefs.expert_tech_details = true;
                                                 self.prefs.expert_unlock_edits = true;
+                                                self.prefs.expert_quiet_link = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
@@ -631,6 +634,13 @@ impl App {
                                                 changed = true;
                                             }
                                             if ui.checkbox(&mut self.prefs.show_proof, "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))").changed() {
+                                                changed = true;
+                                            }
+                                            if ui.checkbox(&mut self.prefs.expert_quiet_link, "Skip camera connection popups (show live status in the bottom bar instead)")
+                                                .on_hover_text("Reads, writes, and connection failures update the bottom status bar pill instead of opening a blocking popup. Click the bottom camera pill whenever you want the full report or Retry controls.")
+                                                .changed()
+                                            {
+                                                self.sync_expert_state();
                                                 changed = true;
                                             }
                                             ui.add_space(4.0);
@@ -851,6 +861,117 @@ impl App {
         if let Some(p) = open_file {
             self.open(p);
             self.show_settings = false;
+        }
+    }
+
+    /// Theme picker card contents: Follow the system, quick dropdown, and grouped 4-swatch theme chips.
+    fn draw_theme_selector(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        let current = self.prefs.theme().to_string();
+        let active_label = if current == "system" {
+            "Follow the system"
+        } else {
+            tone::ThemeId::from_slug(&current).map_or("Dark", tone::ThemeId::label)
+        };
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Theme:");
+            let sys = ui.selectable_label(current == "system", "Follow the system")
+                .on_hover_text("Dark or light as this computer is set, changing when it does");
+            if sys.clicked() {
+                self.prefs.set_theme("system");
+                changed = true;
+            }
+            let combo_resp = egui::ComboBox::from_id_salt("settings_theme_combo")
+                .selected_text(active_label)
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current == "system", "Follow the system").clicked() {
+                        self.prefs.set_theme("system");
+                        changed = true;
+                    }
+                    for group in tone::ThemeGroup::ALL {
+                        ui.separator();
+                        ui.label(RichText::new(group.label()).small().strong().color(tone::weak(ui.visuals())));
+                        for theme in tone::ThemeId::ALL.iter().copied().filter(|t| t.group() == *group) {
+                            if ui.selectable_label(current == theme.slug(), theme.label()).clicked() {
+                                self.prefs.set_theme(theme.slug());
+                                changed = true;
+                            }
+                        }
+                    }
+                });
+            named(combo_resp.response, "Theme selector");
+        });
+
+        let avail = ui.available_width();
+        let row_w = if avail.is_finite() { avail.clamp(240.0, 780.0) } else { 780.0 };
+        let cols = (row_w / 188.0).floor().clamp(1.0, 4.0) as usize;
+        let chip_w = ((row_w - (cols.saturating_sub(1) as f32) * 8.0) / cols as f32).floor().clamp(140.0, 220.0);
+
+        for group in tone::ThemeGroup::ALL {
+            ui.add_space(2.0);
+            ui.label(RichText::new(group.label()).small().strong().color(tone::weak(ui.visuals())));
+            let items: Vec<tone::ThemeId> = tone::ThemeId::ALL.iter().copied().filter(|t| t.group() == *group).collect();
+            for chunk in items.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                    for theme in chunk {
+                        if self.draw_theme_chip(ui, *theme, current == theme.slug(), chip_w) {
+                            changed = true;
+                        }
+                    }
+                });
+            }
+        }
+        changed
+    }
+
+    /// Clickable theme chip with 4 preview swatches (panel, card, text, accent).
+    fn draw_theme_chip(&mut self, ui: &mut egui::Ui, theme: tone::ThemeId, selected: bool, width: f32) -> bool {
+        let v = ui.visuals();
+        let active_p = tone::palette_of(v);
+        let fill = if selected { tone::chosen(v) } else { tone::boxed(v) };
+        let stroke = if selected {
+            egui::Stroke::new(1.5_f32, active_p.focus)
+        } else {
+            egui::Stroke::new(1.0_f32, active_p.sep)
+        };
+        let ink = if selected { tone::chosen_text(v) } else { v.text_color() };
+        let swatches = theme.palette().preview_swatches();
+        let inner_w = (width - 18.0).max(120.0);
+        let frame_resp = egui::Frame::new()
+            .fill(fill)
+            .stroke(stroke)
+            .corner_radius(5.0)
+            .inner_margin(egui::Margin::symmetric(8, 5))
+            .show(ui, |ui| {
+                ui.set_min_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.horizontal(|ui| {
+                    ui.set_min_height(15.0);
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (sw_rect, _) = ui.allocate_exact_size(egui::vec2(46.0, 12.0), egui::Sense::empty());
+                    let painter = ui.painter_at(sw_rect);
+                    let sw_border = egui::Stroke::new(0.75_f32, active_p.sep);
+                    for (idx, col) in swatches.iter().enumerate() {
+                        let x = sw_rect.left() + (idx as f32) * 12.0;
+                        let r = egui::Rect::from_min_size(egui::pos2(x, sw_rect.top() + 1.0), egui::vec2(10.0, 10.0));
+                        painter.rect_filled(r, 2.0, *col);
+                        painter.rect_stroke(r, 2.0, sw_border, egui::StrokeKind::Inside);
+                    }
+                    ui.add(egui::Label::new(RichText::new(theme.label()).color(ink)).truncate());
+                });
+            })
+            .response;
+        let resp = as_button(frame_resp.interact(egui::Sense::click()), theme.label())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{} ({})", theme.label(), theme.group().label()));
+        if resp.clicked() {
+            self.prefs.set_theme(theme.slug());
+            true
+        } else {
+            false
         }
     }
 

@@ -26,9 +26,15 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
     let mut out = GridOutcome::default();
     // a table with drag-resizable columns: each starts at its initial width, clips its cell with ellipsis when
     // narrowed, and keeps its dragged widths for the session (egui_extras' own ui.data temp storage)
-    let row_h = ui.spacing().interact_size.y;
-    let body_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
-    let small_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Small.resolve(ui.style())));
+    let (body_lh, small_lh, button_lh) = ui.fonts(|f| (
+        f.row_height(&egui::TextStyle::Body.resolve(ui.style())),
+        f.row_height(&egui::TextStyle::Small.resolve(ui.style())),
+        f.row_height(&egui::TextStyle::Button.resolve(ui.style())),
+    ));
+    let stroke_pad = (ui.visuals().widgets.hovered.expansion + ui.visuals().widgets.hovered.bg_stroke.width).max(2.0);
+    let btn_h = button_lh + 2.0 * ui.spacing().button_padding.y + 2.0 * stroke_pad;
+    let head_h = ui.spacing().interact_size.y.max(body_lh + 4.0);
+    let row_h = ui.spacing().interact_size.y.max(btn_h);
     egui::ScrollArea::horizontal().id_salt((id, "scroll")).auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);
@@ -43,7 +49,7 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
                 .column(Column::initial(144.0).clip(true).at_least(80.0))     // Your name (a text field)
                 .column(Column::initial(86.0).clip(true).at_least(TEXT_MIN))  // Serial
                 .column(Column::initial(134.0).clip(true).at_least(TEXT_MIN)) // MAC address
-                .header(row_h, |mut h| {
+                .header(head_h, |mut h| {
                     h.col(|ui| { ui.strong(""); });
                     h.col(|ui| { ui.strong("Model"); });
                     h.col(|ui| { ui.strong("Link"); });
@@ -56,10 +62,16 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
                         let k = known_index(cams, d);
                         let (link, by_address) = d.link_lines();
                         // a link told in two lines is the row's height too, so its stripe covers it
-                        let h = if by_address.is_some() { body_lh + small_lh + 6.0 } else { row_h };
+                        let h = if by_address.is_some() { (body_lh + small_lh + 6.0).max(row_h) } else { row_h };
                         body.row(h, |mut tr| {
                             tr.col(|ui| {
-                                if ui.button("Use this one").clicked() { out.pick = Some(d.clone()); }
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(ui.available_width(), h),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        if ui.button("Use this one").clicked() { out.pick = Some(d.clone()); }
+                                    },
+                                );
                             });
                             tr.col(|ui| {
                                 let model = ui.add(egui::Label::new(&d.model).truncate());
@@ -304,7 +316,8 @@ impl App {
             ui.label(RichText::new("Give each camera a name of your own. Each camera's user name and password are kept separately, under its MAC address.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             // a table with drag-resizable columns, as the found cameras' (which says how the widths are kept)
-            let row_h = ui.spacing().interact_size.y;
+            let body_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
+            let row_h = ui.spacing().interact_size.y.max(body_lh + 6.0);
             egui::ScrollArea::horizontal().id_salt("known_cameras_scroll").auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);

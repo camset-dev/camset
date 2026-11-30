@@ -658,7 +658,7 @@ impl App {
     pub(crate) fn run_job(&mut self, kind: JobKind, upload: Option<PathBuf>, agreed: Option<u64>, before: Option<PathBuf>) {
         if self.link_busy() { return; }
         let Some(probe) = self.probe_path() else {
-            self.camera_report = Some(CameraReport { title: "✖ Camera link program not found".into(), ok: false,
+            self.set_camera_report(CameraReport { title: "✖ Camera link program not found".into(), ok: false,
                 lines: vec![("Choose the camera link program under ⚙ Settings. Nothing was read or written.".into(), true)], probe: String::new(), retry: None, offer_usb: false, put_back: false });
             self.status = "Camera link program not found: choose it in Settings".into();
             return;
@@ -672,7 +672,7 @@ impl App {
         let format = self.sent.as_ref().map(|(_, c)| c.format().clone());
         let model = if ip.is_empty() { String::new() } else { self.prefs.camera_model() };
         if network && ip.is_empty() && kind != JobKind::Discover {
-            self.camera_report = Some(CameraReport { title: "✖ No camera address".into(), ok: false,
+            self.set_camera_report(CameraReport { title: "✖ No camera address".into(), ok: false,
                 lines: vec![("The link is set to Network but no address is given. Open Connect to the camera, search for the camera or type its address.".into(), true)], probe: String::new(), retry: None, offer_usb: false, put_back: false });
             self.status = "Camera: no address set".into();
             return;

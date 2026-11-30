@@ -332,6 +332,11 @@ impl App {
         if n == 1 { "Your edit is written to the camera but not saved to a file.".into() } else { format!("Your {n} edits are written to the camera but not saved to a file.") }
     }
 
+    /// Unsaved field edits in an open encrypted FTP settings file.
+    pub(crate) fn ftp_unsaved(&self) -> usize {
+        self.ftp_doc.as_ref().map_or(0, |f| f.changed_count())
+    }
+
     /// A write to the camera, or the read-back check after it, is running.
     pub(crate) fn writing(&self) -> bool {
         self.camera_job.as_ref().is_some_and(|j| matches!(j.kind, JobKind::Send | JobKind::Verify))
@@ -340,7 +345,13 @@ impl App {
     /// The one guard before file A or file B is replaced, closed, or the window closes: go ahead when nothing would
     /// be lost, else ask first (`unsaved_window`).
     pub(crate) fn guard(&mut self, then: Replace) {
-        let unsaved = if then.closes_all() { self.total_unsaved() } else { self.unsaved_for(then.target_src()) };
+        let unsaved = if matches!(then, Replace::Quit) {
+            self.total_unsaved() + self.ftp_unsaved()
+        } else if then.closes_all() {
+            self.total_unsaved()
+        } else {
+            self.unsaved_for(then.target_src())
+        };
         if unsaved == 0 && !(matches!(then, Replace::Quit) && self.writing()) {
             self.go(then);
         } else {
@@ -419,7 +430,8 @@ impl App {
         let closes_all = then.closes_all();
         let target = then.target_src();
         let (na, nb) = (self.unsaved_for(Src::A), self.unsaved_for(Src::B));
-        let n = if closes_all { na + nb } else { self.unsaved_for(target) };
+        let nf = if quit { self.ftp_unsaved() } else { 0 };
+        let n = (if closes_all { na + nb } else { self.unsaved_for(target) }) + nf;
         let writing = quit && self.writing();
         if n == 0 && !quit {
             // saved or undone meanwhile: nothing would be lost any more
@@ -440,12 +452,16 @@ impl App {
             Replace::Recover(_) => "Opening the recovered edits replaces them.".into(),
         };
         let have = if closes_all {
+            let ftp_note = if nf > 0 { format!(", and {nf} in FTP Settings") } else { String::new() };
             match (na, nb) {
-                (a, 0) if self.edits_on_camera_for(Src::A) => Self::on_camera_words(a),
-                (a, 0) => format!("You have {a} {} not saved.", if a == 1 { "edit that is" } else { "edits that are" }),
-                (0, b) if self.edits_on_camera_for(Src::B) => Self::on_camera_words(b),
-                (0, b) => format!("You have {b} {} in file B that {} not saved.", if b == 1 { "edit" } else { "edits" }, if b == 1 { "is" } else { "are" }),
-                (a, b) => format!("You have {a} unsaved edit(s) in file A and {b} in file B."),
+                (0, 0) if nf > 0 => format!("You have {nf} unsaved {} in FTP Settings.", if nf == 1 { "edit" } else { "edits" }),
+                (a, 0) if self.edits_on_camera_for(Src::A) && nf == 0 => Self::on_camera_words(a),
+                (a, 0) if nf == 0 => format!("You have {a} {} not saved.", if a == 1 { "edit that is" } else { "edits that are" }),
+                (a, 0) => format!("You have {a} unsaved edit(s) in file A{ftp_note}."),
+                (0, b) if self.edits_on_camera_for(Src::B) && nf == 0 => Self::on_camera_words(b),
+                (0, b) if nf == 0 => format!("You have {b} {} in file B that {} not saved.", if b == 1 { "edit" } else { "edits" }, if b == 1 { "is" } else { "are" }),
+                (0, b) => format!("You have {b} unsaved edit(s) in file B{ftp_note}."),
+                (a, b) => format!("You have {a} unsaved edit(s) in file A and {b} in file B{ftp_note}."),
             }
         } else if self.edits_on_camera_for(target) {
             Self::on_camera_words(n)
@@ -456,8 +472,10 @@ impl App {
         };
         // a camera read replacing A can sit beside the edits instead: as file B in Compare
         let read = matches!(then, Replace::Read | Replace::ReadDone { .. }) && na > 0;
-        let (mut save_src, mut discard, mut cancel) = (None, false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+        let (mut save_src, mut save_all, mut save_ftp, mut discard, mut cancel) = (None, false, false, false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
         let mut compare = false;
+        let quick_a = self.can_quick_save_for(Src::A);
+        let quick_b = self.can_quick_save_for(Src::B);
         egui::Window::new(if quit { "Close the editor?" } else { "Unsaved edits" })
             .collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 if writing {
@@ -469,13 +487,38 @@ impl App {
                     ui.label("The camera write is done and nothing is left unsaved: see its report, or close the editor.");
                 }
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if closes_all {
-                        if na > 0 && ui.button(if nb > 0 { "Save A As…" } else { "Save As…" }).on_hover_text("Save file A's edits as a new file first").clicked() { save_src = Some(Src::A); }
-                        if nb > 0 && ui.button("Save B As…").on_hover_text("Save file B's edits as a new file first").clicked() { save_src = Some(Src::B); }
+                        if na > 0 && nb > 0 && ui.button("Save All").on_hover_text("Save both file A and file B first (prompts Save As where a file has not been saved yet)").clicked() {
+                            save_all = true;
+                        }
+                        if na > 0 {
+                            let lbl = match (quick_a, nb > 0) {
+                                (true, true) => "Save A",
+                                (true, false) => "Save",
+                                (false, true) => "Save A As…",
+                                (false, false) => "Save As…",
+                            };
+                            let tip = if quick_a { "Save file A's edits first" } else { "Save file A's edits as a new file first" };
+                            if ui.button(lbl).on_hover_text(tip).clicked() { save_src = Some(Src::A); }
+                        }
+                        if nb > 0 {
+                            let lbl = if quick_b { "Save B" } else { "Save B As…" };
+                            let tip = if quick_b { "Save file B's edits first" } else { "Save file B's edits as a new file first" };
+                            if ui.button(lbl).on_hover_text(tip).clicked() { save_src = Some(Src::B); }
+                        }
+                        if nf > 0 && ui.button("Save FTP…").on_hover_text("Open FTP Settings to encrypt and save your FTP changes before closing").clicked() {
+                            save_ftp = true;
+                        }
                     } else if n > 0 {
-                        let label = if target == Src::B { "Save B As…" } else { "Save As…" };
-                        if ui.button(label).on_hover_text("Save the edits as a new file first, then carry on").clicked() { save_src = Some(target); }
+                        let quick = self.can_quick_save_for(target);
+                        let lbl = match (quick, target == Src::B) {
+                            (true, true) => "Save B",
+                            (true, false) => "Save",
+                            (false, true) => "Save B As…",
+                            (false, false) => "Save As…",
+                        };
+                        if ui.button(lbl).on_hover_text("Save the edits first, then carry on").clicked() { save_src = Some(target); }
                     }
                     if read && ui.button("Compare with what the camera holds").on_hover_text("Keep your edits open as file A and open the camera's settings as file B beside them, in Compare").clicked() { compare = true; }
                     let label = match (n > 0, quit, writing) { (true, true, _) => "Discard edits and close", (true, false, _) => "Discard edits", (false, _, true) => "Close anyway", _ => "Close" };
@@ -493,18 +536,41 @@ impl App {
                 }
                 None => {}
             }
-        } else if let Some(src) = save_src {
-            if self.dialog_open {
-                self.status = "A file dialog is already open".into();
+        } else if save_ftp {
+            self.unsaved_ask = None;
+            self.mode = Mode::Edit;
+            self.view = View::Ftp;
+            self.open_ftp_save_prompt();
+        } else if save_all {
+            if self.dialog_open || self.pending.is_some() {
+                self.status = "A save or review window is already open".into();
             } else {
                 self.after_save = self.unsaved_ask.take();
-                self.save_as_for(src, ctx);
+                self.save_all(ctx);
+            }
+        } else if let Some(src) = save_src {
+            if self.dialog_open || self.pending.is_some() {
+                self.status = "A save or review window is already open".into();
+            } else {
+                self.after_save = self.unsaved_ask.take();
+                self.save_for(src, ctx);
             }
         } else if discard {
             if let Some(then) = self.unsaved_ask.take() { self.go(then); }
         } else if cancel {
             if let Some(then) = self.unsaved_ask.take() { self.keep(then); }
         }
+    }
+
+    /// Whether `src` can be quick-saved in place (`doc.saved == true`, editable working copy with unsaved edits,
+    /// not in the editor's private backups/camera folders).
+    pub(crate) fn can_quick_save_for(&self, src: Src) -> bool {
+        self.doc_for(src).is_some_and(|d| {
+            d.saved
+                && self.doc_editable(d)
+                && d.unsaved() > 0
+                && !d.path.parent().is_some_and(Self::is_own_folder)
+        })
     }
 
     /// Whether Save As is offered for file A (the top bar's button, the File menu, Cmd/Ctrl+S).
@@ -519,6 +585,60 @@ impl App {
         })
     }
 
+    /// Quick Save for `src`: saves in place if `src` already targets a saved working file, otherwise opens Save As
+    /// so the original opened/camera file is never silently overwritten.
+    pub(crate) fn save_for(&mut self, src: Src, ctx: &egui::Context) {
+        if src == Src::Base || !self.can_save_as_for(src) {
+            return;
+        }
+        if !self.can_quick_save_for(src) {
+            self.save_as_for(src, ctx);
+            return;
+        }
+        self.review_src = src;
+        let path_to_save = self.with_active_src(src, |app| {
+            let Some(doc) = &app.doc else { return None };
+            let issues = app.acceptance_issues();
+            if !issues.is_empty() || app.override_line().is_some() || app.is_sample_doc() {
+                app.review_in_place = true;
+                app.pending = Some((Review::Save, issues));
+                return None;
+            }
+            Some(doc.path.clone())
+        });
+        if let Some(p) = path_to_save {
+            self.review_in_place = false;
+            self.save_to_for(src, p);
+        }
+    }
+
+    /// Queue Save across all open edited files (`A` then `B`) and execute sequentially.
+    pub(crate) fn save_all(&mut self, ctx: &egui::Context) {
+        self.save_queue.clear();
+        let dirty: Vec<Src> = [Src::A, Src::B].into_iter()
+            .filter(|&s| self.unsaved_for(s) > 0 && self.can_save_as_for(s))
+            .collect();
+        let targets = if dirty.is_empty() {
+            [Src::A, Src::B].into_iter().filter(|&s| self.can_save_as_for(s)).collect()
+        } else {
+            dirty
+        };
+        for s in targets {
+            self.save_queue.push_back(s);
+        }
+        self.continue_save_queue(ctx);
+    }
+
+    /// Process the next queued file save whenever no dialog or acceptance review window is blocking.
+    pub(crate) fn continue_save_queue(&mut self, ctx: &egui::Context) {
+        while !self.dialog_open && self.pending.is_none() {
+            let Some(src) = self.save_queue.pop_front() else { break };
+            if self.can_save_as_for(src) {
+                self.save_for(src, ctx);
+            }
+        }
+    }
+
     /// Save As for file A, after the acceptance check: issues go to a window first.
     pub(crate) fn save_as(&mut self, ctx: &egui::Context) {
         self.save_as_for(Src::A, ctx);
@@ -527,6 +647,7 @@ impl App {
     pub(crate) fn save_as_for(&mut self, src: Src, ctx: &egui::Context) {
         if src == Src::Base || self.doc_for(src).is_none() { return; }
         self.review_src = src;
+        self.review_in_place = false;
         let show_review = self.with_active_src(src, |app| {
             let Some(doc) = &app.doc else { return false };
             if matches!(doc.source, Source::Camera { .. }) && doc.unsaved() == 0 && app.override_line().is_none() && !app.is_sample_doc() {
@@ -595,11 +716,20 @@ impl App {
 
     pub(crate) fn save_to_for(&mut self, src: Src, p: PathBuf) {
         let (saved_ok, then) = self.with_active_src(src, |app| app.save_to_inner(p));
-        if saved_ok {
-            self.remember_session();
+        if !saved_ok {
+            self.save_queue.clear();
+            self.after_save = None;
+            return;
         }
+        self.remember_session();
         if let Some(then) = then {
-            if then.closes_all() { self.guard(then); } else { self.go(then); }
+            if !self.save_queue.is_empty() {
+                self.after_save = Some(then);
+            } else if then.closes_all() {
+                self.guard(then);
+            } else {
+                self.go(then);
+            }
         }
     }
 
@@ -917,5 +1047,115 @@ pub(crate) mod file_menu_tests {
         seen.dedup();
         assert_eq!(seen.len(), live, "each edit once");
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn quick_save_protects_original_then_saves_in_place_and_close_guard_saves_all() {
+        use egui::accesskit::{Action as Ak, ActionRequest, Role};
+
+        let dir = std::env::temp_dir().join(format!("camset_quick_save_guard_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cam_bytes = crate::test_support::camera_file();
+        let orig_a = dir.join("CAMSET01.DAT");
+        let orig_b = dir.join("CAMSET02.DAT");
+        std::fs::write(&orig_a, &cam_bytes).unwrap();
+        std::fs::write(&orig_b, &cam_bytes).unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_now(orig_a.clone()).unwrap();
+
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+
+        // First edit on an opened original disk file: quick save refuses silent overwrite and routes to Save As dialog.
+        let edit_live_a = app.demo_edits();
+        assert!(!edit_live_a.is_empty());
+        assert!(app.apply(edit_live_a).is_none());
+        assert!(!app.can_quick_save_for(Src::A));
+        app.dialog_open = true;
+        app.save_for(Src::A, &ctx);
+        assert_eq!(app.status, "A file dialog is already open", "first save on opened original file must open Save As dialog");
+        assert_eq!(std::fs::read(&orig_a).unwrap(), cam_bytes, "original file untouched");
+        app.dialog_open = false;
+
+        // After Save As to a working copy, subsequent edits quick-save in place with no dialog.
+        let saved_a = dir.join("CAMSET11.DAT");
+        app.save_to_for(Src::A, saved_a.clone());
+        assert_eq!(app.unsaved_for(Src::A), 0);
+        let s = app.schema.settings.iter()
+            .find(|x| x.area == "global" && x.scalar && x.range.is_none() && x.text.is_none()
+                && x.copies.is_empty() && x.copy_of.is_none() && x.proved.is_some()
+                && x.offered(false).len() >= 2 && app.shape_ok_in(x, 0) && app.locked_why(x, 0).is_none())
+            .cloned().unwrap();
+        let v0 = app.col_value(Col::a(0), &s).unwrap();
+        let v1 = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v0).unwrap();
+        app.last_edit = None;
+        assert!(app.apply(vec![Action::Set(0, s.slot(), v1)]).is_none());
+        assert!(app.can_quick_save_for(Src::A));
+        app.save_for(Src::A, &ctx);
+        assert!(!app.dialog_open, "already-saved working copy quick-saves in place without dialog");
+        assert_eq!(app.unsaved_for(Src::A), 0);
+        assert_eq!(std::fs::read(&orig_a).unwrap(), cam_bytes);
+
+        // Open File B, edit & Save As to a working copy, then test pending_window Save in place for File B.
+        app.open_compare_now(orig_b.clone()).unwrap();
+        let vb0 = app.col_value(Col::b(0), &s).unwrap();
+        let vb1 = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != vb0).unwrap();
+        app.last_edit = None;
+        assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), vb1)))]).is_none());
+        let saved_b = dir.join("CAMSET12.DAT");
+        app.save_to_for(Src::B, saved_b.clone());
+        assert_eq!(app.unsaved_for(Src::B), 0);
+
+        // Make A and B both dirty again; verify Review::Save in_place for Src::B writes B (not A!).
+        app.last_edit = None;
+        assert!(app.apply(vec![Action::Set(0, s.slot(), v0)]).is_none());
+        app.last_edit = None;
+        assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), vb0)))]).is_none());
+        assert!(app.unsaved_for(Src::A) > 0 && app.unsaved_for(Src::B) > 0);
+        app.review_src = Src::B;
+        app.review_in_place = true;
+        app.pending = Some((crate::write::Review::Save, Vec::new()));
+        let out_rev = ctx.run(egui::RawInput::default(), |ctx| app.pending_window(ctx));
+        let save_id = out_rev.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Save")))
+            .map(|(id, _)| *id)
+            .expect("Save button in Before saving file B");
+        let _ = ctx.run(egui::RawInput {
+            events: vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: save_id, data: None })],
+            ..Default::default()
+        }, |ctx| app.pending_window(ctx));
+        assert_eq!(app.unsaved_for(Src::B), 0, "Review::Save for B must save File B");
+        assert!(app.unsaved_for(Src::A) > 0, "File A must stay dirty");
+
+        // Re-dirty File B, trigger close guard (Replace::Quit), and run Save All before closing.
+        app.last_edit = None;
+        assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), vb1)))]).is_none());
+        app.close_ok = false;
+        app.guard(Replace::Quit);
+        assert!(!app.close_ok && matches!(app.unsaved_ask, Some(Replace::Quit)));
+        app.after_save = app.unsaved_ask.take();
+        app.save_all(&ctx);
+        assert_eq!(app.unsaved_for(Src::A), 0);
+        assert_eq!(app.unsaved_for(Src::B), 0);
+        assert!(app.close_ok, "Save All on quit guard must finish saving both files and allow closing");
+
+        // Unsaved encrypted FTP changes also block quitting without confirmation.
+        app.close_ok = false;
+        let mut ftp = camset_editor::ftpset::FtpDoc::from_camset(
+            dir.join("FTPSET01.DAT"),
+            camset_editor::ftpset::FtpSource::Disk,
+            crate::test_parse(&cam_bytes).unwrap(),
+        );
+        let ftp_rid = ftp.records().iter().find(|r| r.elem_size == 1 && r.count >= 1).map(|r| (r.id, r.value[0])).unwrap();
+        ftp.set_uint(ftp_rid.0, 0, u64::from(ftp_rid.1 ^ 1)).unwrap();
+        app.ftp_doc = Some(ftp);
+        assert!(app.ftp_unsaved() > 0);
+        app.guard(Replace::Quit);
+        assert!(!app.close_ok && matches!(app.unsaved_ask, Some(Replace::Quit)));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

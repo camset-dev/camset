@@ -7,8 +7,42 @@ use egui_extras::{Column, TableBuilder};
 /// (with an ellipsis). The settings matrix keeps its own floors (its name column and its copy-arrow gap column).
 const TEXT_MIN: f32 = 24.0;
 
+/// One navigable stop in the Compare matrix's vertical outline: a tab heading, a group heading, or a shown row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CmpStop {
+    Tab(String),
+    Group(String, String),
+    Row(usize),
+}
+
+impl CmpStop {
+    fn head_key(&self) -> Option<(String, String)> {
+        match self {
+            CmpStop::Tab(t) => Some((t.clone(), String::new())),
+            CmpStop::Group(t, g) => Some((t.clone(), g.clone())),
+            CmpStop::Row(_) => None,
+        }
+    }
+}
+
 impl App {
-    /// Unified column picker: mode filter (`Auto` or any shooting-mode menu) + every section (`Live`, `M1–M3`, `S4–S12`)
+    fn picker_toggle(&mut self, ui: &mut egui::Ui, src: Src, section: usize, short_lbl: &str) {
+        let c = Col::with_mode(src, section, self.cmp_pick_mode);
+        let mut on = self.cols.contains(&c);
+        let tip = self.col_hover(c);
+        let full_short = self.schema.camera.short_name(section);
+        let a11y = match self.col_mode_name(c) {
+            Some(m) => format!("{} {m} {full_short}", src.letter()),
+            None => format!("{} {full_short}", src.letter()),
+        };
+        if named(ui.toggle_value(&mut on, short_lbl), &a11y).on_hover_text(tip).changed() {
+            if on { self.cols.push(c) } else { self.cols.retain(|x| *x != c) }
+            self.diff_cursor = None;
+            self.cmp_head = None;
+        }
+    }
+
+    /// Unified column picker: mode filter (`Auto` or any shooting-mode menu) + every section grouped by shooting mode
     /// per open file, plus chips for any active mode-pinned columns.
     fn column_picker(&mut self, ui: &mut egui::Ui) {
         self.prune_cols();
@@ -38,23 +72,45 @@ impl App {
         if self.base.is_some() { sources.push(Src::Base); }
         if self.doc.is_some() { sources.push(Src::A); }
         if self.compare.is_some() { sources.push(Src::B); }
-        let pick_mode_name = self.cmp_pick_mode.and_then(|i| menus.get(i).cloned());
         for src in sources {
             let max_sec = self.n_sections_for(src);
+            let avail: Vec<usize> = sections.iter().copied().filter(|&s| s < max_sec).collect();
+            let (has_live, groups_ref) = self.schema.camera.grouped_sections(&avail);
+            let live_lbl = has_live.then(|| self.schema.camera.short_name(0));
+            struct PickGroup {
+                mode: Option<String>,
+                items: Vec<(usize, String)>,
+            }
+            let groups: Vec<PickGroup> = groups_ref.into_iter().map(|(m, secs)| {
+                let items = secs.into_iter().map(|sec| {
+                    let lbl = m.map_or_else(|| self.schema.camera.short_name(sec), |mode| self.schema.camera.slot_in_mode_label(mode, sec));
+                    (sec, lbl)
+                }).collect();
+                PickGroup { mode: m.map(str::to_string), items }
+            }).collect();
+            let file = self.file_name_of(src);
             ui.horizontal_wrapped(|ui| {
-                let file = self.file_name_of(src);
                 ui.label(RichText::new(format!("{} {file}:", src.letter())).strong().color(src.tone(ui.visuals())));
-                for &section in sections.iter().filter(|&&s| s < max_sec) {
-                    let c = Col::with_mode(src, section, self.cmp_pick_mode);
-                    let mut on = self.cols.contains(&c);
-                    let short = self.schema.camera.short_name(section);
-                    let tip = match &pick_mode_name {
-                        Some(m) => format!("{m} · {}", self.schema.camera.target_name(section)),
-                        None => self.schema.camera.target_name(section),
-                    };
-                    if ui.toggle_value(&mut on, short).on_hover_text(tip).changed() {
-                        if on { self.cols.push(c) } else { self.cols.retain(|x| *x != c) }
-                        self.diff_cursor = None;
+                if let Some(lbl) = &live_lbl {
+                    self.picker_toggle(ui, src, 0, lbl);
+                }
+                for g in &groups {
+                    match &g.mode {
+                        Some(mode) => {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
+                                ui.label(RichText::new(format!("{mode}:")).small().color(tone::weak(ui.visuals())));
+                                for (section, slot_lbl) in &g.items {
+                                    self.picker_toggle(ui, src, *section, slot_lbl);
+                                }
+                            });
+                        }
+                        None => {
+                            for (section, short) in &g.items {
+                                self.picker_toggle(ui, src, *section, short);
+                            }
+                        }
                     }
                 }
                 let extra: Vec<Col> = self.cols.iter().copied()
@@ -68,6 +124,7 @@ impl App {
                     {
                         self.cols.retain(|x| *x != ec);
                         self.diff_cursor = None;
+                        self.cmp_head = None;
                     }
                 }
             });
@@ -99,6 +156,7 @@ impl App {
         let offsets = base_set.record_offsets(base.section);
         let in_set = base.section != 0;
         let q = self.search.to_lowercase();
+        let diff_filter = self.diff_filter();
         let mut jump: Option<Setting> = None;
         let diff_fill = tone::differs(ui.visuals());
         // a table with drag-resizable columns, as the settings matrix (which says how the widths are kept)
@@ -147,7 +205,7 @@ impl App {
                             (cell(rec), rec.is_some_and(|x| x.value != r.value))
                         }).collect();
                         let differs = values.iter().any(|(_, d)| *d);
-                        if self.matrix_only_diff && !differs { continue; }
+                        if !diff_filter.keeps(differs) { continue; }
                         let id = format!("0x{:04x}", r.id);
                         if !q.is_empty() && !id.contains(&q) && !setting.as_ref().is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q)) && !values.iter().any(|(v, _)| v.to_lowercase().contains(&q)) {
                             continue;
@@ -196,7 +254,8 @@ impl App {
     /// A compare column's name as a header, in its file's colour; Base and view-only files carry a lock.
     pub(crate) fn col_title(&self, ui: &mut egui::Ui, c: Col) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(self.col_name(c)).strong().color(c.src.tone(ui.visuals())));
+            ui.label(RichText::new(self.col_name(c)).strong().color(c.src.tone(ui.visuals())))
+                .on_hover_text(self.col_hover(c));
             if self.video_systems_note().is_some() {
                 if let Some(sys) = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n)) {
                     ui.label(RichText::new(sys).small().color(tone::note(ui.visuals())))
@@ -333,6 +392,7 @@ impl App {
                 let i = (((p.y - rect.top()) / rect.height()) * n as f32).floor().clamp(0.0, (n - 1) as f32) as usize;
                 self.scroll_to_row = Some(i);
                 self.diff_cursor = Some(i);
+                self.cmp_head = None;
             }
         }
         resp.on_hover_text("Change map: every row of the comparison, differences in pale amber, your edits orange, changes that clash red. Click to jump.");
@@ -352,21 +412,11 @@ impl App {
         ui.separator();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn col_header_menu(
-        &mut self,
-        ui: &mut egui::Ui,
-        c: Col,
-        i: usize,
-        cols: &[Col],
-        editable_cols: &[bool],
-        shown: &[&Row],
-        is_filtered: bool,
-        actions: &mut Vec<Action>,
-    ) {
+    fn col_header_menu(&mut self, ui: &mut egui::Ui, c: Col, i: usize, cols: &[Col]) {
         if i > 0 && ui.button("Make baseline").on_hover_text("Compare the other columns with this column").clicked() {
             self.cols.swap(0, i);
             self.diff_cursor = None;
+            self.cmp_head = None;
             ui.close_menu();
         }
         if i > 0 && ui.button("Move left").on_hover_text("Move this column one position to the left").clicked() {
@@ -380,28 +430,8 @@ impl App {
         if ui.button("Remove column").clicked() {
             self.cols.retain(|x| x != &c);
             self.diff_cursor = None;
+            self.cmp_head = None;
             ui.close_menu();
-        }
-        for (ti, tc2) in cols.iter().enumerate().filter(|(ti, tc2)| editable_cols[*ti] && **tc2 != c) {
-            let _ = ti;
-            let dst_name = self.col_name(*tc2);
-            if ui.button(format!("Copy all shown rows to {dst_name}")).clicked() {
-                self.copying_over(shown.iter().copied());
-                for (_, _, linked) in shown {
-                    actions.extend(self.copy_row(linked, c, *tc2));
-                }
-                self.pin_families_for((c.src == tc2.src).then_some(c.section), *tc2, actions);
-                ui.close_menu();
-            }
-            if is_filtered && ui.button(format!("Copy ALL settings to {dst_name}")).clicked() {
-                let all_rows = self.compare_rows_in(self.compare_menu().as_deref(), &BarKey::All, "", cols);
-                self.copying_over(all_rows.iter());
-                for (_, _, linked) in all_rows.iter() {
-                    actions.extend(self.copy_row(linked, c, *tc2));
-                }
-                self.pin_families_for((c.src == tc2.src).then_some(c.section), *tc2, actions);
-                ui.close_menu();
-            }
         }
     }
 
@@ -426,6 +456,7 @@ impl App {
                 {
                     self.cols = target;
                     self.diff_cursor = None;
+        self.cmp_head = None;
                 }
             }
             if has_modes {
@@ -437,6 +468,7 @@ impl App {
                 {
                     self.cols = target;
                     self.diff_cursor = None;
+        self.cmp_head = None;
                 }
             }
             if has_extra {
@@ -447,6 +479,7 @@ impl App {
                 {
                     self.cols = target;
                     self.diff_cursor = None;
+        self.cmp_head = None;
                 }
             }
             if has_b {
@@ -461,10 +494,146 @@ impl App {
                 {
                     self.cols = target;
                     self.diff_cursor = None;
+        self.cmp_head = None;
                 }
             }
         });
         ui.add_space(2.0);
+    }
+
+    /// Ordered vertical keyboard stops in the Compare matrix, matching visible headings and unfolded rows.
+    fn compare_nav_stops(&self, shown: &[&Row]) -> Vec<CmpStop> {
+        let mut stops = Vec::new();
+        let mut last_tab = String::new();
+        let mut last_group = String::new();
+        for (ri, (tab, group, _)) in shown.iter().enumerate() {
+            if *tab != last_tab {
+                stops.push(CmpStop::Tab(tab.clone()));
+                last_tab = tab.clone();
+                last_group.clear();
+            }
+            if self.matrix_closed.contains(&(tab.clone(), String::new())) {
+                continue;
+            }
+            if *group != last_group {
+                stops.push(CmpStop::Group(tab.clone(), group.clone()));
+                last_group = group.clone();
+            }
+            if self.matrix_closed.contains(&(tab.clone(), group.clone())) {
+                continue;
+            }
+            stops.push(CmpStop::Row(ri));
+        }
+        stops
+    }
+
+    /// Resolve this frame's matrix entry or vertical keyboard step across visible Compare headings and rows.
+    fn apply_compare_nav(&mut self, shown: &[&Row], ncols: usize) {
+        self.cmp_col = self.cmp_col.min(ncols.saturating_sub(1));
+        if !self.cmp_enter_matrix && self.cmp_nav_y == 0 && self.cmp_head.is_none() {
+            return;
+        }
+        let stops = self.compare_nav_stops(shown);
+        if let Some(hk) = &self.cmp_head {
+            if !stops.iter().any(|st| st.head_key().as_ref() == Some(hk)) {
+                self.cmp_head = None;
+            }
+        }
+        if stops.is_empty() {
+            self.cmp_enter_matrix = false;
+            self.cmp_nav_y = 0;
+            return;
+        }
+        let find_pos = |app: &App| {
+            if let Some(hk) = &app.cmp_head {
+                stops.iter().position(|st| st.head_key().as_ref() == Some(hk))
+            } else {
+                app.diff_cursor.and_then(|ri| stops.iter().position(|st| matches!(st, CmpStop::Row(r) if *r == ri)))
+            }
+        };
+        if self.cmp_enter_matrix {
+            self.cmp_enter_matrix = false;
+            if find_pos(self).is_none() {
+                let first = stops.iter().position(|st| matches!(st, CmpStop::Row(_))).unwrap_or(0);
+                match &stops[first] {
+                    CmpStop::Tab(t) => self.cmp_head = Some((t.clone(), String::new())),
+                    CmpStop::Group(t, g) => self.cmp_head = Some((t.clone(), g.clone())),
+                    CmpStop::Row(ri) => {
+                        self.cmp_head = None;
+                        self.diff_cursor = Some(*ri);
+                        self.scroll_to_row = Some(*ri);
+                    }
+                }
+            } else if self.cmp_head.is_none() {
+                self.scroll_to_row = self.diff_cursor;
+            }
+            self.cmp_scroll_soft = true;
+        }
+        if self.cmp_nav_y != 0 {
+            let step = std::mem::take(&mut self.cmp_nav_y);
+            let pos = find_pos(self);
+            let to = match step {
+                i32::MIN => 0,
+                i32::MAX => stops.len() - 1,
+                d => match pos {
+                    Some(p) => crate::window::keys::step_in(stops.len(), p, d).unwrap_or(0),
+                    None if d > 0 => 0,
+                    None => stops.len() - 1,
+                },
+            };
+            match &stops[to] {
+                CmpStop::Tab(t) => self.cmp_head = Some((t.clone(), String::new())),
+                CmpStop::Group(t, g) => self.cmp_head = Some((t.clone(), g.clone())),
+                CmpStop::Row(ri) => {
+                    self.cmp_head = None;
+                    self.diff_cursor = Some(*ri);
+                    self.scroll_to_row = Some(*ri);
+                }
+            }
+            self.cmp_scroll_soft = true;
+        }
+    }
+
+    /// Plain-language status message when the user presses Enter on a read-only or absent Compare cell.
+    fn readonly_cell_why(&self, c: Col, s: &Setting, stored: bool) -> String {
+        if !stored {
+            return match self.col_mode_name(c) {
+                Some(m) => format!("Not kept in {m} / {}", self.schema.camera.target_name(c.section)),
+                None => format!("Not kept in {}", self.schema.camera.target_name(c.section)),
+            };
+        }
+        if c.src == Src::Base {
+            return "Base file is read-only.".into();
+        }
+        if !c.editable() || !self.editable_src(c.src) {
+            return self.with_active_ref_why(c.src);
+        }
+        if let Some((why, _)) = self.locked_why(s, c.section) {
+            return why;
+        }
+        if let Some(why) = self.compare_why(s) {
+            return why;
+        }
+        if let Some(why) = self.fraction_words(s) {
+            return why;
+        }
+        format!("{} is view only here.", s.name)
+    }
+
+    /// Pick an adjacent column copy pair (`from`, `to`) for `Alt+←`/`Alt+→`, preferring gutters touching `cmp_col`.
+    fn adjacent_copy_pair(&self, cols: &[Col], s: &Setting, left_dir: bool) -> Option<(Col, Col)> {
+        let can = |wi: usize| {
+            let (l, r) = (cols[wi], cols[wi + 1]);
+            let (into_l, into_r) = self.arrows_between_cols(cols, l, r, s);
+            if left_dir { into_l.then_some((r, l)) } else { into_r.then_some((l, r)) }
+        };
+        let n_pairs = cols.len().saturating_sub(1);
+        [self.cmp_col.checked_sub(1), Some(self.cmp_col)]
+            .into_iter()
+            .flatten()
+            .filter(|&wi| wi < n_pairs)
+            .chain(0..n_pairs)
+            .find_map(can)
     }
 
     /// Advance `diff_cursor` and `scroll_to_row` by `diff_step` over `diff_rows`, clearing out-of-range cursors.
@@ -477,12 +646,165 @@ impl App {
                 (None, _) => diff_rows.len() - 1,
             };
             self.diff_cursor = Some(diff_rows[pos]);
+            self.cmp_head = None;
             self.scroll_to_row = self.diff_cursor;
         }
         self.diff_step = 0;
         if self.diff_cursor.is_some_and(|c| c >= shown_len) {
             self.diff_cursor = None;
+            self.cmp_head = None;
         }
+    }
+
+    /// Format a Compare cell's value string across fraction, text, enum/scalar, and raw-number display.
+    fn format_compare_cell(
+        &self,
+        cols: &[Col],
+        c: Col,
+        cell_s: &Setting,
+        v: Option<i64>,
+        stored: bool,
+        frac: Option<&(Setting, Setting, String)>,
+    ) -> String {
+        if !stored {
+            return "—".into();
+        }
+        let shown = if let Some((n, d, _)) = frac {
+            let nr = self.col_record(cols, c, n);
+            let dr = self.col_record(cols, c, d);
+            Self::format_fraction(self.col_value(c, nr), self.col_value(c, dr))
+        } else if cell_s.text.is_some() {
+            self.col_text(c, cell_s).unwrap_or_default()
+        } else {
+            Self::describe(cell_s, v)
+        };
+        if self.show_raw && cell_s.text.is_none() && frac.is_none() {
+            if let Some(rv) = v {
+                return format!("{shown}  [{rv}]");
+            }
+        }
+        shown
+    }
+
+    /// Docked bottom full-value inspector for Compare's selected / cursor row.
+    fn compare_detail_dock_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        ri: usize,
+        row: &Row,
+        info: &RowInfo,
+        cols: &[Col],
+        mode_chip: Option<String>,
+    ) {
+        let (tab, group, linked) = row;
+        let s = &linked[0];
+        let title = self.compare_title(row);
+        let frac = self.combined_fraction(s);
+        struct DockEntry {
+            name: String,
+            tone: Color32,
+            val: String,
+            stored: bool,
+            edited: bool,
+            differs: bool,
+            orig: Option<String>,
+        }
+        let entries: Vec<DockEntry> = cols
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let (v, stored, edited) = (info.vals[i], info.stored[i], info.edited[i]);
+                let cell_s = self.col_record(cols, *c, s);
+                let val = self.format_compare_cell(cols, *c, cell_s, v, stored, frac.as_ref());
+                let orig = (stored && edited).then(|| self.col_was(*c, cell_s));
+                DockEntry {
+                    name: self.col_name(*c),
+                    tone: c.src.tone(ui.visuals()),
+                    val,
+                    stored,
+                    edited,
+                    differs: info.differs_at(i),
+                    orig,
+                }
+            })
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            let arrow = if self.cmp_detail_open { "⏷" } else { "⏵" };
+            if ui
+                .small_button(format!("{arrow} Selected row:"))
+                .on_hover_text("Click to collapse or expand the selected row's full values")
+                .clicked()
+            {
+                self.cmp_detail_open = !self.cmp_detail_open;
+            }
+            ui.strong(&title);
+            if let Some(ref m) = mode_chip {
+                ui.label(RichText::new(format!("[{m}]")).small().color(tone::weak(ui.visuals())));
+            }
+            ui.label(RichText::new(format!("{tab} › {group}")).small().color(tone::weak(ui.visuals())));
+            if self.shows_record_ids() {
+                ui.label(RichText::new(s.record_id_hex()).small().monospace().color(tone::weak(ui.visuals())));
+            }
+            if ui
+                .small_button("Copy all text")
+                .on_hover_text("Copy this row's values across all columns to the clipboard")
+                .clicked()
+            {
+                let mut lines = vec![title.clone()];
+                for e in &entries {
+                    lines.push(format!("{}: {}", e.name, e.val));
+                }
+                ui.ctx().copy_text(lines.join("\n"));
+                self.status = format!("Copied all values for {title} to clipboard");
+            }
+        });
+        if !self.cmp_detail_open {
+            return;
+        }
+        if !s.help.is_empty() {
+            ui.label(RichText::new(&s.help).small().color(tone::weak(ui.visuals())));
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("cmp_detail_scroll")
+            .max_height(130.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                egui::Grid::new(("cmp_dock_detail", ri, s.key.as_str()))
+                    .num_columns(3)
+                    .spacing([12.0, 3.0])
+                    .show(ui, |ui| {
+                        for e in entries {
+                            ui.label(RichText::new(&e.name).small().strong().color(e.tone));
+                            let mut rtxt = RichText::new(&e.val);
+                            if !e.stored {
+                                rtxt = rtxt.weak();
+                            } else if e.edited {
+                                rtxt = rtxt.color(tone::edit(ui.visuals())).strong();
+                            } else if e.differs {
+                                rtxt = rtxt.color(tone::note(ui.visuals())).strong();
+                            }
+                            ui.vertical(|ui| {
+                                ui.add(egui::Label::new(rtxt).wrap().selectable(true));
+                                if let Some(was) = e.orig {
+                                    ui.label(RichText::new(format!("was {was}")).small().color(tone::weak(ui.visuals())));
+                                }
+                            });
+                            if e.stored {
+                                if ui
+                                    .small_button("Copy text")
+                                    .on_hover_text("Copy this value to the clipboard")
+                                    .clicked()
+                                {
+                                    ui.ctx().copy_text(e.val);
+                                    self.status = format!("Copied {title} ({}) to clipboard", e.name);
+                                }
+                            } else {
+                                ui.label("");
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
     }
 
     /// Previous/Next difference navigation buttons shared between matrix views.
@@ -542,7 +864,7 @@ impl App {
                 .on_hover_text(format!("{} against {} and {}", self.col_name(tb), self.col_name(ta), self.col_name(tbb)));
             let r = egui::ComboBox::from_id_salt("three_filter").selected_text(self.three_filter.label()).show_ui(ui, |ui| {
                 for f in [ThreeFilter::All, ThreeFilter::AOnly, ThreeFilter::BOnly, ThreeFilter::Both, ThreeFilter::Conflicts] {
-                    if ui.selectable_value(&mut self.three_filter, f, f.label()).changed() { self.diff_cursor = None; self.cmp_kept = None; }
+                    if ui.selectable_value(&mut self.three_filter, f, f.label()).changed() { self.diff_cursor = None; self.cmp_head = None; self.cmp_kept = None; }
                 }
             });
             named(r.response, "Rows shown in the three-way compare");
@@ -578,7 +900,7 @@ impl App {
         });
     }
 
-    /// Copy-all menu for standard column matrix view (columns and dial memories).
+    /// Copy-all menu for standard column matrix view (columns).
     #[allow(clippy::too_many_arguments)]
     fn copy_all_menu_ui(
         &mut self,
@@ -586,21 +908,15 @@ impl App {
         cols: &[Col],
         editable_cols: &[bool],
         shown: &[&Row],
-        dial_sets: &[usize],
         is_filtered: bool,
         actions: &mut Vec<Action>,
     ) {
         ui.menu_button("Copy all ▾", |ui| {
             ui.set_min_width(240.0);
-            let mut any_col = false;
             for from in cols {
                 for (ti, to) in cols.iter().enumerate() {
                     if !editable_cols[ti] || from == to {
                         continue;
-                    }
-                    if !any_col {
-                        ui.label(RichText::new("Compare columns").small().strong().color(tone::weak(ui.visuals())));
-                        any_col = true;
                     }
                     let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
                     let lbl = if is_filtered {
@@ -635,37 +951,7 @@ impl App {
                     }
                 }
             }
-            if !dial_sets.is_empty() {
-                if any_col {
-                    ui.separator();
-                }
-                let heading = if self.letters_in_use() { "Dial Memories (File A)" } else { "Dial Memories" };
-                ui.label(RichText::new(heading).small().strong().color(tone::weak(ui.visuals())));
-                let every = self.whole_set_note(!self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.compare_menu().is_some());
-                for &section in dial_sets {
-                    let m = Col::a(section);
-                    let live = Col::a(0);
-                    let (label, hover, said) = self.recall_words(section, &every, "");
-                    if ui.button(label).on_hover_text(hover).clicked() {
-                        for (_, _, linked) in self.memory_rows() {
-                            actions.extend(self.copy_row(&linked, m, live));
-                        }
-                        self.pin_families(Some(section), 0, actions);
-                        self.status = said;
-                        ui.close_menu();
-                    }
-                    let (label, hover, said) = self.register_words(section, &every, "");
-                    if ui.button(label).on_hover_text(hover).clicked() {
-                        for (_, _, linked) in self.memory_rows() {
-                            actions.extend(self.copy_row(&linked, live, m));
-                        }
-                        self.pin_families(Some(0), section, actions);
-                        self.status = said;
-                        ui.close_menu();
-                    }
-                }
-            }
-        }).response.on_hover_text("Copy shown rows, entire columns, or recall/register a Dial Memory");
+        }).response.on_hover_text("Copy shown rows or entire columns between Compare columns");
     }
 
     pub(crate) fn matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
@@ -679,10 +965,11 @@ impl App {
         }
         self.compare_presets_bar(ui);
         self.column_picker(ui);
-        ui.label(RichText::new("The other columns are compared with the first: values that differ from it are shaded, edits are orange with a pencil, and — means that setting is not kept in that column. Arrows between columns copy values in the direction they point; click an editable value to change it; use ◀/▶ or the column header ▾ menu to reorder columns.").small().color(tone::weak(ui.visuals())));
+        ui.label(RichText::new("The other columns are compared with the first: values that differ from it are shaded, edits are orange with a pencil, and — means that setting is not kept in that column. Arrows between columns copy values in the direction they point; click an editable value to change it; drag column headers (or use the ▾ menu / right-click) to reorder or remove columns.").small().color(tone::weak(ui.visuals())));
         ui.separator();
         if self.cols.len() < 2 {
             ui.label("Pick at least two columns.");
+            self.cmp_drag_col = None;
             self.mm_rows.clear();
             return actions;
         }
@@ -700,9 +987,10 @@ impl App {
         // (against each row's baseline, the first column that keeps its setting: `RowInfo::differs_at`)
         let counts: Vec<usize> = (0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect();
         // a row changed with Compare's picker stays shown until a filter changes (`cmp_kept`)
+        let diff_filter = self.diff_filter();
         let kept = |k: usize| self.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
         let picked: Vec<usize> = (0..rows.len())
-            .filter(|&k| !self.matrix_only_diff || info[k].differs || kept(k))
+            .filter(|&k| diff_filter.keeps(info[k].differs) || kept(k))
             .filter(|&k| info[k].class.is_none_or(|c| self.three_filter.keeps(c)) || kept(k))
             .collect();
         let shown: Vec<&Row> = picked.iter().map(|&k| &rows[k]).collect();
@@ -718,22 +1006,16 @@ impl App {
         if let Some(tc) = three {
             self.three_way_bar_ui(ui, &rows, tc, editable_a, editable_b, &mut actions);
         }
-        // difference cursor: Next / Previous over the rows shown that differ from the baseline
+        // difference cursor: Next / Previous over the rows shown that differ from the baseline, plus 2D matrix keyboard nav
         let diff_rows: Vec<usize> = shown_info.iter().enumerate().filter(|(_, x)| x.differs).map(|(i, _)| i).collect();
         self.step_diff_cursor(shown.len(), &diff_rows);
+        self.apply_compare_nav(&shown, cols.len());
         let editable_cols: Vec<bool> = cols.iter().map(|c| c.editable() && self.editable_src(c.src)).collect();
-        let is_filtered = self.matrix_only_diff || !self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.three_filter != ThreeFilter::All;
-        let dial_sets = if editable_a { self.dial_sets() } else { Vec::new() };
-        let has_copy_all = editable_cols.iter().any(|&e| e) || !dial_sets.is_empty();
+        let is_filtered = diff_filter != DiffFilter::All || !self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.three_filter != ThreeFilter::All;
+        let has_copy_all = editable_cols.iter().any(|&e| e);
         let bc_cursor = self.diff_cursor.filter(|&i| i < shown.len());
-        let bc_left: Option<(Col, Col)> = bc_cursor.and_then(|ri| {
-            let s = &shown[ri].2[0];
-            cols.windows(2).find(|w| self.arrows_between_cols(&cols, w[0], w[1], s).0).map(|w| (w[1], w[0]))
-        });
-        let bc_right: Option<(Col, Col)> = bc_cursor.and_then(|ri| {
-            let s = &shown[ri].2[0];
-            cols.windows(2).find(|w| self.arrows_between_cols(&cols, w[0], w[1], s).1).map(|w| (w[0], w[1]))
-        });
+        let bc_left = bc_cursor.and_then(|ri| self.adjacent_copy_pair(&cols, &shown[ri].2[0], true));
+        let bc_right = bc_cursor.and_then(|ri| self.adjacent_copy_pair(&cols, &shown[ri].2[0], false));
         if self.cmp_key_copy < 0 {
             if let (Some(ri), Some((from, to))) = (bc_cursor, bc_left) {
                 actions.extend(self.copy_row(&shown[ri].2, from, to));
@@ -757,41 +1039,70 @@ impl App {
             }
             if ui.button("Expand all").on_hover_text(format!("Open every tab and group ({})", keys(&KEY_EXPAND_ALL))).clicked() { self.fold_all(false); }
             if has_copy_all {
-                self.copy_all_menu_ui(ui, &cols, &editable_cols, &shown, &dial_sets, is_filtered, &mut actions);
+                self.copy_all_menu_ui(ui, &cols, &editable_cols, &shown, is_filtered, &mut actions);
             }
-            if cols.len() >= 2 {
-                let left_tip = bc_left
-                    .map(|(from, to)| format!("Copy selected row: {} → {} (Alt+Left)", self.col_name(from), self.col_name(to)))
-                    .unwrap_or_else(|| "Select a diff row with an editable left column to copy left (Alt+Left)".into());
-                if ui.add_enabled(bc_left.is_some(), egui::Button::new("← Copy Left")).on_hover_text(left_tip).clicked() {
-                    if let (Some(ri), Some((from, to))) = (bc_cursor, bc_left) {
-                        actions.extend(self.copy_row(&shown[ri].2, from, to));
-                    }
+            let left_tip = bc_left.map_or_else(
+                || "Select a row with an editable left column to copy left (Alt+Left)".to_string(),
+                |(from, to)| format!("Copy selected row: {} → {} (Alt+Left)", self.col_name(from), self.col_name(to)),
+            );
+            if ui.add_enabled(bc_left.is_some(), egui::Button::new("← Copy Left"))
+                .on_hover_text(&left_tip)
+                .on_disabled_hover_text(&left_tip)
+                .clicked()
+            {
+                if let (Some(ri), Some((from, to))) = (bc_cursor, bc_left) {
+                    actions.extend(self.copy_row(&shown[ri].2, from, to));
                 }
-                let right_tip = bc_right
-                    .map(|(from, to)| format!("Copy selected row: {} → {} (Alt+Right)", self.col_name(from), self.col_name(to)))
-                    .unwrap_or_else(|| "Select a diff row with an editable right column to copy right (Alt+Right)".into());
-                if ui.add_enabled(bc_right.is_some(), egui::Button::new("Copy Right →")).on_hover_text(right_tip).clicked() {
-                    if let (Some(ri), Some((from, to))) = (bc_cursor, bc_right) {
-                        actions.extend(self.copy_row(&shown[ri].2, from, to));
-                    }
+            }
+            let right_tip = bc_right.map_or_else(
+                || "Select a row with an editable right column to copy right (Alt+Right)".to_string(),
+                |(from, to)| format!("Copy selected row: {} → {} (Alt+Right)", self.col_name(from), self.col_name(to)),
+            );
+            if ui.add_enabled(bc_right.is_some(), egui::Button::new("Copy Right →"))
+                .on_hover_text(&right_tip)
+                .on_disabled_hover_text(&right_tip)
+                .clicked()
+            {
+                if let (Some(ri), Some((from, to))) = (bc_cursor, bc_right) {
+                    actions.extend(self.copy_row(&shown[ri].2, from, to));
                 }
             }
             self.diff_nav_buttons_ui(ui, &diff_rows);
         });
         if self.diff_step != 0 { ui.ctx().request_repaint(); }
-        let cursor_color = ui.visuals().strong_text_color();
+        let matrix_focused = self.focus != Focus::Tabs;
+        let cursor_color = if matrix_focused { ui.visuals().strong_text_color() } else { tone::weak(ui.visuals()) };
+        let head_stroke = egui::Stroke::new(1.5_f32, if matrix_focused { ui.visuals().selection.stroke.color } else { tone::weak(ui.visuals()) });
+        let soft_scroll = self.cmp_scroll_soft;
         if let Some((t, g)) = self.scroll_to_row.and_then(|i| shown.get(i).copied()).map(|(t, g, _)| (t.clone(), g.clone())) {
             self.unfold_scroll_target(&t, &g);
         }
-        let scroll_to = self.scroll_to_row.take();
+        let mut scroll_to = self.scroll_to_row.take();
+        if self.cmp_nav_activate && self.cmp_head.is_none() {
+            if let Some(ri) = self.diff_cursor {
+                scroll_to = scroll_to.or(Some(ri));
+            }
+        }
         let cursor = self.diff_cursor;
         // each tab's and group's settings shown, and how many of them differ, for the headings
         let tally = Self::build_matrix_tally(shown.iter().zip(&shown_info).map(|((t, g, _), x)| (t.as_str(), g.as_str(), x.differs)));
         // the change map's marks: every row shown, folded or not
         let marks: Vec<RowMark> = shown_info.iter().map(|x| x.mark).collect();
+        let detail_idx = self.diff_cursor.filter(|&i| i < shown.len()).or_else(|| (!shown.is_empty()).then_some(0));
+        if let Some(ri) = detail_idx {
+            let (tab, group, linked) = shown[ri];
+            let row_owned = (tab.clone(), group.clone(), linked.clone());
+            let info_ref = shown_info[ri];
+            let mode_chip = (!any_mode).then(|| self.compare_mode_label(&linked[0], cmp_menu.as_deref())).flatten();
+            let bg = ui.visuals().panel_fill;
+            egui::TopBottomPanel::bottom("cmp_detail_dock")
+                .resizable(false)
+                .frame(egui::Frame::NONE.fill(bg).inner_margin(egui::Margin::symmetric(8, 6)))
+                .show_inside(ui, |ui| {
+                    self.compare_detail_dock_ui(ui, ri, &row_owned, info_ref, &cols, mode_chip);
+                });
+        }
         let mut visible: Option<(usize, usize)> = None;
-        let clip = ui.clip_rect();
         // the setting, the 3-way tag, then the columns with a narrow gap between each two for the copy arrows
         let ncols = 2 * cols.len() + usize::from(three.is_some());
         // fixed column widths, so the columns stay put while rows off screen are skipped: the setting names' widest,
@@ -800,24 +1111,34 @@ impl App {
         let name_w = ui.fonts(|f| shown.iter().map(|r| f.layout_no_wrap(self.compare_title(r), body.clone(), Color32::WHITE).size().x)
             .fold(130.0_f32, f32::max)).min(460.0) + 2.0;
         let cell_w = 210.0;
-        // a row's height as last drawn, for the rows off screen, which only keep their place
-        let row_h = self.matrix_row_h.get();
+        let (body_h, small_h, button_h) = ui.fonts(|f| (
+            f.row_height(&egui::TextStyle::Body.resolve(ui.style())),
+            f.row_height(&egui::TextStyle::Small.resolve(ui.style())),
+            f.row_height(&egui::TextStyle::Button.resolve(ui.style())),
+        ));
+        let stroke_pad = (ui.visuals().widgets.hovered.expansion + ui.visuals().widgets.hovered.bg_stroke.width).max(2.0);
+        let btn_h = button_h + 2.0 * ui.spacing().button_padding.y + 2.0 * stroke_pad;
+        let head_h = btn_h.max(body_h) + small_h + 10.0;
+        let full_h = ui.spacing().interact_size.y.max(body_h + 4.0).max(Self::ARROW.y + 2.0);
+        let group_h = full_h.max(btn_h);
+        // a row's height as last drawn (at least `full_h`), for the rows off screen, which only keep their place
+        let row_h = self.matrix_row_h.get().max(full_h);
         let mut drawn_h = 0.0_f32;
         // a setting to open in Edit (its name clicked, or Open in Edit on a value of file A), in its mode & section
         let mut open_edit: Option<(Setting, Option<String>, usize)> = None;
-        let mut reorder_req: Option<(usize, isize)> = None;
 
         // a table with drag-resizable columns: the names' column starts at the widest name shown (as the grid
         // sized it) and every value column at one width; a dragged width is kept for the session (egui_extras' own
         // ui.data temp storage), and each column takes a drag down to a sliver, so the matrix stays usable in a
         // narrow window
-        let head_h = ui.fonts(|f| {
-            f.row_height(&egui::TextStyle::Body.resolve(ui.style())) + f.row_height(&egui::TextStyle::Small.resolve(ui.style()))
-        }) + 6.0;
-        let full_h = ui.spacing().interact_size.y;
         // the narrow column between two values holds their copy arrows: its width is what they allocate, and it is
         // layout, not data, so it never resizes
         let gap_w = |i: usize| Self::transfer_gutter_w(editable_cols[i - 1], editable_cols[i]);
+        let mut col_rects: Vec<egui::Rect> = Vec::with_capacity(cols.len());
+        let mut drag_start: Option<usize> = None;
+        let active_drag = self.cmp_drag_col.filter(|&i| i < cols.len());
+        egui::ScrollArea::both().id_salt("cmp_matrix_scroll").auto_shrink([false, false]).show(ui, |ui| {
+        let clip = ui.clip_rect();
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
             let mut t = TableBuilder::new(ui)
@@ -850,24 +1171,28 @@ impl App {
                         });
                     }
                     h.col(|ui| {
+                        col_rects.push(ui.max_rect());
                         let head = if i == 0 { "the others are compared with it".to_string() } else { format!("{} differ", counts[i]) };
                         let r = ui.vertical(|ui| {
                             ui.set_width(ui.max_rect().width());
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
-                                if i > 0 && ui.small_button("◀").on_hover_text("Move column left").clicked() {
-                                    reorder_req = Some((i, -1));
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let title_resp = ui.horizontal(|ui| {
+                                    self.col_title(ui, *c);
+                                }).response;
+                                let drag = ui.interact(title_resp.rect, ui.make_persistent_id(("cmp_col_drag", i)), egui::Sense::drag())
+                                    .on_hover_text(format!("{}\nDrag header to reorder; right-click for menu", self.col_hover(*c)))
+                                    .on_hover_cursor(if active_drag == Some(i) { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                                if drag.drag_started() && cols.len() >= 2 {
+                                    drag_start = Some(i);
                                 }
-                                self.col_title(ui, *c);
-                                if i + 1 < cols.len() && ui.small_button("▶").on_hover_text("Move column right").clicked() {
-                                    reorder_req = Some((i, 1));
-                                }
-                                ui.menu_button("▾", |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, is_filtered, &mut actions)).response
-                                    .on_hover_text("Column actions: make baseline, move left/right, copy rows, or remove column");
+                                drag.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols));
+                                ui.menu_button("▾", |ui| self.col_header_menu(ui, *c, i, &cols)).response
+                                    .on_hover_text("Column actions: make baseline, move left/right, or remove column");
                             });
                             ui.label(RichText::new(head).small().color(tone::weak(ui.visuals())));
                         }).response;
-                        r.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, is_filtered, &mut actions));
+                        r.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols));
                     });
                 }
             })
@@ -879,16 +1204,39 @@ impl App {
                         if *tab != last_group.0 {
                             let closed = self.matrix_closed.contains(&tab_key);
                             let (n, d) = tally.get(&tab_key).copied().unwrap_or_default();
-                            body.row(full_h, |mut tr| {
+                            let on_head = self.cmp_head.as_ref() == Some(&tab_key);
+                            let mut head_rect: Option<egui::Rect> = None;
+                            body.row(group_h, |mut tr| {
                                 tr.col(|ui| {
-                                    let head = RichText::new(format!("{} {tab}", if closed { "⏵" } else { "⏷" })).strong().size(15.0).color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                                    if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the tab").clicked() {
-                                        if closed { self.matrix_closed.remove(&tab_key); } else { self.matrix_closed.insert(tab_key.clone()); }
-                                    }
+                                    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        let head = RichText::new(format!("{} {tab}", if closed { "⏵" } else { "⏷" })).strong().size(15.0).color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                        let r = ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the tab");
+                                        head_rect = Some(r.rect);
+                                        if soft_scroll && on_head {
+                                            r.scroll_to_me(None);
+                                        }
+                                        if r.clicked() {
+                                            if closed { self.matrix_closed.remove(&tab_key); } else { self.matrix_closed.insert(tab_key.clone()); }
+                                            self.focus = Focus::Items;
+                                            self.cmp_head = Some(tab_key.clone());
+                                        }
+                                    });
                                 });
-                                tr.col(|ui| { ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals()))); });
-                                for _ in 0..ncols - 2 { tr.col(|_| {}); }
+                                if three.is_some() { tr.col(|_| {}); }
+                                tr.col(|ui| {
+                                    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals())));
+                                    });
+                                });
+                                for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
                             });
+                            if on_head {
+                                if let Some(hr) = head_rect {
+                                    let ui = body.ui_mut();
+                                    let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
+                                    ui.painter().rect_stroke(row, 3.0, head_stroke, egui::StrokeKind::Outside);
+                                }
+                            }
                             last_group = (tab.clone(), String::new());
                         }
                         let tab_closed = self.matrix_closed.contains(&tab_key);
@@ -897,15 +1245,27 @@ impl App {
                             let closed = self.matrix_closed.contains(&group_key);
                             let (n, d) = tally.get(&group_key).copied().unwrap_or_default();
                             let grp_rows: Vec<&Row> = shown.iter().filter(|r| r.0 == *tab && r.1 == *group).copied().collect();
-                            body.row(full_h, |mut tr| {
+                            let on_head = self.cmp_head.as_ref() == Some(&group_key);
+                            let mut head_rect: Option<egui::Rect> = None;
+                            body.row(group_h, |mut tr| {
                                 tr.col(|ui| {
-                                    let head = RichText::new(format!("   {} {group}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                                    if ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the group").clicked() {
-                                        if closed { self.matrix_closed.remove(&group_key); } else { self.matrix_closed.insert(group_key.clone()); }
-                                    }
+                                    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        let head = RichText::new(format!("   {} {group}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                        let r = ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open the group");
+                                        head_rect = Some(r.rect);
+                                        if soft_scroll && on_head {
+                                            r.scroll_to_me(None);
+                                        }
+                                        if r.clicked() {
+                                            if closed { self.matrix_closed.remove(&group_key); } else { self.matrix_closed.insert(group_key.clone()); }
+                                            self.focus = Focus::Items;
+                                            self.cmp_head = Some(group_key.clone());
+                                        }
+                                    });
                                 });
+                                if three.is_some() { tr.col(|_| {}); }
                                 tr.col(|ui| {
-                                    ui.horizontal(|ui| {
+                                    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                         ui.label(RichText::new(format!("{n} · {d} differ")).small().color(tone::weak(ui.visuals())));
                                         if has_copy_all && !grp_rows.is_empty() {
                                             ui.menu_button("Copy group ▾", |ui| {
@@ -927,8 +1287,15 @@ impl App {
                                         }
                                     });
                                 });
-                                for _ in 0..ncols - 2 { tr.col(|_| {}); }
+                                for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
                             });
+                            if on_head {
+                                if let Some(hr) = head_rect {
+                                    let ui = body.ui_mut();
+                                    let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
+                                    ui.painter().rect_stroke(row, 3.0, head_stroke, egui::StrokeKind::Outside);
+                                }
+                            }
                             last_group.1 = group.clone();
                         }
                         let s = &linked[0];
@@ -936,14 +1303,17 @@ impl App {
                         if tab_closed || self.matrix_closed.contains(&group_key) {
                             continue;
                         }
-                        // a row off screen only keeps its place (its height as last drawn), unless it is to be scrolled to
+                        // a row off screen only keeps its place (its height as last drawn), unless scrolled to or holding the active picker
                         let top = body.ui_mut().cursor().top();
                         let on_screen = top <= clip.bottom() + row_h && top + row_h >= clip.top() - row_h;
-                        if !on_screen && scroll_to != Some(ri) {
+                        let row_has_picker = self.cmp_picker_id.get().is_some_and(|pid| {
+                            cursor == Some(ri) || cols.iter().any(|c| Self::picker_id(self.col_record(&cols, *c, s), *c) == pid)
+                        });
+                        if !on_screen && scroll_to != Some(ri) && !row_has_picker {
                             body.row(row_h, |mut tr| { for _ in 0..ncols { tr.col(|_| {}); } });
                             continue;
                         }
-                        let on_cursor = cursor == Some(ri);
+                        let on_cursor = cursor == Some(ri) && self.cmp_head.is_none();
                         let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
                         let mode_chip = (!any_mode).then(|| self.compare_mode_label(s, cmp_menu.as_deref())).flatten();
                         let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
@@ -977,7 +1347,7 @@ impl App {
                                 }
                                 drawn_h = drawn_h.max(name_r.rect.height());
                                 if scroll_to == Some(ri) {
-                                    name_r.scroll_to_me(Some(egui::Align::Center));
+                                    name_r.scroll_to_me((!soft_scroll).then_some(egui::Align::Center));
                                 }
                                 if name_r.rect.intersects(clip) {
                                     visible = Some(match visible { None => (ri, ri), Some((a, _)) => (a, ri) });
@@ -1005,30 +1375,32 @@ impl App {
                                         linked.to_vec()
                                     };
                                     let frac = self.combined_fraction(s);
-                                    let shown_text = if let Some((n, d, _)) = &frac {
-                                        let nr = self.col_record(&cols, *c, n);
-                                        let dr = self.col_record(&cols, *c, d);
-                                        Self::format_fraction(self.col_value(*c, nr), self.col_value(*c, dr))
-                                    } else if cell_s.text.is_some() {
-                                        self.col_text(*c, cell_s).unwrap_or_default()
-                                    } else {
-                                        Self::describe(cell_s, v)
-                                    };
-                                    let mut text = if stored { RichText::new(shown_text) } else { RichText::new("—").weak() };
-                                    if self.show_raw && cell_s.text.is_none() && frac.is_none() {
-                                        if let Some(v) = v {
-                                            text = RichText::new(format!("{}  [{v}]", Self::describe(cell_s, Some(v))));
-                                        }
-                                    }
+                                    let shown_text = self.format_compare_cell(&cols, *c, cell_s, v, stored, frac.as_ref());
+                                    let text = if stored { RichText::new(shown_text) } else { RichText::new("—").weak() };
                                     let differs_here = x.differs_at(i);
                                     // one line per cell: long values are cut short, the full text is on hover
                                     let w = ui.max_rect().width();
                                     let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
                                     if r.clicked() {
+                                        self.focus = Focus::Items;
+                                        self.cmp_head = None;
                                         self.diff_cursor = Some(ri);
+                                        self.cmp_col = i;
+                                    }
+                                    if on_cursor && i == self.cmp_col {
+                                        let cell_stroke = if matrix_focused {
+                                            egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color)
+                                        } else {
+                                            egui::Stroke::new(1.0_f32, tone::weak(ui.visuals()))
+                                        };
+                                        ui.painter().rect_stroke(r.rect.shrink(0.5), 3.0, cell_stroke, egui::StrokeKind::Inside);
                                     }
                                     drawn_h = drawn_h.max(r.rect.height());
                                     if !stored {
+                                        if on_cursor && i == self.cmp_col && self.cmp_nav_activate {
+                                            self.cmp_nav_activate = false;
+                                            self.status = self.readonly_cell_why(*c, cell_s, false);
+                                        }
                                         if let Some(m) = self.col_mode_name(*c) {
                                             r.on_hover_text(format!("Not kept in {m} / {}", self.schema.camera.target_name(c.section)));
                                         }
@@ -1077,8 +1449,18 @@ impl App {
                                     let pick_id = Self::picker_id(cell_s, *c);
                                     let r = if changeable { r.on_hover_text("Click to change this value").on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
                                     let pending = changeable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
-                                    if changeable && (r.clicked() || pending) {
+                                    let key_open = on_cursor && i == self.cmp_col && self.cmp_nav_activate;
+                                    if key_open {
+                                        self.cmp_nav_activate = false;
+                                    }
+                                    if changeable && (r.clicked() || pending || key_open) {
                                         Self::open_compare_picker(ui, pick_id, r.clicked());
+                                        self.cmp_picker_id.set(Some(pick_id));
+                                        self.detail_cursor.set(None);
+                                        self.detail_scroll_cursor.set(true);
+                                        ui.data_mut(|d| d.insert_temp(pick_id.with("focus_input"), true));
+                                    } else if key_open && !changeable {
+                                        self.status = self.readonly_cell_why(*c, cell_s, stored);
                                     }
                                     if changeable && self.compare_picker(ui, pick_id, &r, *c, &cell_linked, &mut actions) {
                                         self.cmp_kept = Some((tab.clone(), s.key.clone()));
@@ -1161,90 +1543,54 @@ impl App {
                     }
                 });
         });
-        if let Some((idx, delta)) = reorder_req {
-            self.reorder_col(idx, delta);
+        });
+        if let Some(i) = drag_start {
+            self.cmp_drag_col = Some(i);
+        }
+        if ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+            self.cmp_drag_col = None;
+        }
+        if let Some(from) = self.cmp_drag_col {
+            if from < cols.len() && col_rects.len() == cols.len() {
+                let ctx = ui.ctx().clone();
+                let pos = ctx.pointer_interact_pos().or_else(|| ctx.pointer_latest_pos());
+                let target = pos.map_or(from, |p| {
+                    col_rects.iter().position(|r| r.x_range().contains(p.x)).unwrap_or_else(|| {
+                        if p.x < col_rects[0].left() { 0 } else { cols.len() - 1 }
+                    })
+                });
+                let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("cmp_col_drag_overlay")));
+                let v = ui.visuals().clone();
+                layer.rect_filled(col_rects[from], 4.0, v.selection.bg_fill.gamma_multiply(0.35));
+                if target != from {
+                    let line_x = if target < from { col_rects[target].left() } else { col_rects[target].right() };
+                    let y_range = col_rects[target].y_range();
+                    layer.line_segment(
+                        [egui::pos2(line_x, y_range.min), egui::pos2(line_x, y_range.max)],
+                        egui::Stroke::new(3.0_f32, v.selection.stroke.color),
+                    );
+                }
+                if let Some(p) = pos {
+                    let label = self.col_name(cols[from]);
+                    let font_id = egui::TextStyle::Body.resolve(ui.style());
+                    let galley = ctx.fonts(|f| f.layout_no_wrap(label, font_id, v.strong_text_color()));
+                    let pill = egui::Rect::from_min_size(p + egui::vec2(12.0, -14.0), galley.size() + egui::vec2(14.0, 8.0));
+                    layer.rect(pill, 4.0, tone::boxed(&v), egui::Stroke::new(1.0_f32, v.selection.stroke.color), egui::StrokeKind::Outside);
+                    layer.galley(pill.min + egui::vec2(7.0, 4.0), galley, v.strong_text_color());
+                }
+                if !ctx.input(|inp| inp.pointer.primary_down()) {
+                    if target != from {
+                        self.move_col(from, target);
+                    }
+                    self.cmp_drag_col = None;
+                }
+            } else {
+                self.cmp_drag_col = None;
+            }
         }
         if drawn_h > 0.0 { self.matrix_row_h.set(drawn_h); }
         self.mm_rows = marks;
         self.mm_visible = visible;
-        // Beyond Compare–style docked bottom Detail strip for the selected / cursor row
-        let detail_idx = self.diff_cursor.filter(|&i| i < shown.len()).or_else(|| (!shown.is_empty()).then_some(0));
-        if let Some(ri) = detail_idx {
-            let (tab, group, linked) = shown[ri];
-            let x = &shown_info[ri];
-            let s = &linked[0];
-            let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
-            let mode_chip = (!any_mode).then(|| self.compare_mode_label(s, cmp_menu.as_deref())).flatten();
-            let frac = self.combined_fraction(s);
-            ui.add_space(4.0);
-            egui::Frame::group(ui.style()).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(&title);
-                    if let Some(ref m) = mode_chip {
-                        ui.label(RichText::new(format!("[{m}]")).small().color(tone::weak(ui.visuals())));
-                    }
-                    ui.label(RichText::new(format!("{tab} > {group}")).small().color(tone::weak(ui.visuals())));
-                    if self.shows_record_ids() {
-                        ui.label(RichText::new(s.record_id_hex()).small().monospace().color(tone::weak(ui.visuals())));
-                    }
-                });
-                egui::Grid::new(("cmp_dock_detail", ri, s.key.as_str())).num_columns(4).spacing([12.0, 3.0]).show(ui, |ui| {
-                    for (i, c) in cols.iter().enumerate() {
-                        let (v, stored, edited) = (x.vals[i], x.stored[i], x.edited[i]);
-                        let cell_s = self.col_record(&cols, *c, s);
-                        let mut val_str = if !stored {
-                            "—".to_string()
-                        } else if let Some((n, d, _)) = &frac {
-                            let nr = self.col_record(&cols, *c, n);
-                            let dr = self.col_record(&cols, *c, d);
-                            Self::format_fraction(self.col_value(*c, nr), self.col_value(*c, dr))
-                        } else if cell_s.text.is_some() {
-                            self.col_text(*c, cell_s).unwrap_or_default()
-                        } else {
-                            Self::describe(cell_s, v)
-                        };
-                        if stored && self.show_raw && cell_s.text.is_none() && frac.is_none() {
-                            if let Some(rv) = v {
-                                val_str = format!("{val_str}  [{rv}]");
-                            }
-                        }
-                        ui.label(RichText::new(self.col_name(*c)).small().strong().color(c.src.tone(ui.visuals())));
-                        let differs_here = x.differs_at(i);
-                        let mut rtxt = RichText::new(&val_str);
-                        if !stored {
-                            rtxt = rtxt.weak();
-                        } else if edited {
-                            rtxt = rtxt.color(tone::edit(ui.visuals())).strong();
-                        } else if differs_here {
-                            rtxt = rtxt.color(tone::note(ui.visuals())).strong();
-                        }
-                        ui.add(egui::Label::new(rtxt).wrap().selectable(true));
-                        if stored {
-                            if ui.small_button("Copy").clicked() {
-                                ui.ctx().copy_text(val_str);
-                            }
-                        } else {
-                            ui.label("");
-                        }
-                        if i > 0 && stored {
-                            let (into_base, from_base) = self.arrows_between_cols(&cols, cols[0], *c, s);
-                            ui.horizontal(|ui| {
-                                if into_base && ui.small_button(format!("→ {}", self.col_name(cols[0]))).clicked() {
-                                    actions.extend(self.copy_row(linked, *c, cols[0]));
-                                }
-                                if from_base && ui.small_button(format!("← from {}", self.col_name(cols[0]))).clicked() {
-                                    actions.extend(self.copy_row(linked, cols[0], *c));
-                                }
-                            });
-                        } else {
-                            ui.label("");
-                        }
-                        ui.end_row();
-                    }
-                });
-            });
-        }
         if let Some((s, mode_opt, section)) = open_edit {
             let ret_tab = self.diff_cursor.and_then(|i| shown.get(i)).map(|r| r.0.clone());
             if let Some(m) = mode_opt {
@@ -1287,8 +1633,14 @@ impl App {
         let wrap = |a: Action| if c.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
         let n = actions.len();
         let (cur, orig) = (doc.value(section, s.slot()), doc.original_value(section, s.slot()));
+        if ui.memory(|m| m.is_popup_open(id)) {
+            self.cmp_picker_id.set(Some(id));
+        } else if self.cmp_picker_id.get() == Some(id) {
+            self.cmp_picker_id.set(None);
+        }
         let mut close = false;
         egui::popup_below_widget(ui, id, cell, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+            let want_focus = ui.data_mut(|d| d.remove_temp::<bool>(id.with("focus_input"))).is_some();
             ui.set_min_width(240.0);
             ui.set_max_width(420.0);
             ui.label(RichText::new(&s.name).strong());
@@ -1305,11 +1657,18 @@ impl App {
                 let mut apply = false;
                 ui.horizontal(|ui| {
                     let resp = named(ui.add(egui::TextEdit::singleline(&mut buf).desired_width(180.0).char_limit(rule.max_len)), &s.name);
+                    if want_focus {
+                        resp.request_focus();
+                    }
                     if rule.uppercase {
                         buf = buf.to_uppercase();
                     }
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let ok = rule.check(&buf).is_ok() && buf != now;
-                    apply = ui.add_enabled(ok, egui::Button::new("Apply")).clicked() || (ok && resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    apply = ui.add_enabled(ok, egui::Button::new("Apply")).clicked() || (ok && resp.lost_focus() && enter);
+                    if !ok && buf == now && resp.lost_focus() && enter {
+                        close = true;
+                    }
                 });
                 if let Err(e) = rule.check(&buf) {
                     ui.label(RichText::new(e).small().color(tone::bad(ui.visuals())));
@@ -1335,6 +1694,14 @@ impl App {
                 let step = s.step.unwrap_or(1).max(1);
                 let key = id.with("num");
                 let mut v = ui.data(|d| d.get_temp::<(Option<i64>, i64)>(key)).filter(|(over, _)| *over == cur).map_or(now, |(_, v)| v);
+                if !typing(ui.ctx()) {
+                    let d = self.detail_key_step.replace(0);
+                    let dx = self.cmp_picker_x_step.replace(0);
+                    let delta = (-d) + dx;
+                    if delta != 0 {
+                        v = (v + (delta as i64) * step).clamp(lo, hi);
+                    }
+                }
                 let mut apply = false;
                 ui.horizontal(|ui| {
                     if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
@@ -1346,6 +1713,9 @@ impl App {
                     }
                     apply = ui.button("OK").clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 });
+                if !typing(ui.ctx()) && self.detail_key_activate.replace(false) {
+                    apply = true;
+                }
                 ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
                 let snapped = snap_to_step(v, lo, hi, step);
                 if apply {
@@ -1389,6 +1759,8 @@ impl App {
         });
         if close {
             ui.memory_mut(|m| m.close_popup());
+            self.cmp_picker_id.set(None);
+            self.detail_cursor.set(None);
         }
         actions.len() > n
     }

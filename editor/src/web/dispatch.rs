@@ -3,7 +3,7 @@ use super::*;
 use serde_json::{json, Value};
 
 impl App {
-    pub(super) fn web_answer(&mut self, r: &WebRequest) -> WebReply {
+    pub(crate) fn web_answer(&mut self, r: &WebRequest) -> WebReply {
         self.poll_net_check();
         let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
         let action = body["action"].as_str().unwrap_or(r.name.as_str());
@@ -17,7 +17,7 @@ impl App {
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
             | "prefs" | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
             | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" | "switch_usb"
-            | "camera_cards" | "camera_net_check" | "camera_report" | "send_cancel"
+            | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
             | "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_revert" | "ftp_revert_all"
             | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write"
         );
@@ -76,7 +76,7 @@ impl App {
                 self.web_answer_memories_compare(action, menu, &body, &from)
             }
             "read" | "read_b" | "send_check" | "send_cancel" | "send" | "put_back" | "dismiss" | "retry"
-            | "switch_usb" | "camera_search" | "camera_net_check" | "camera_cards" | "camera_report"
+            | "switch_usb" | "camera_search" | "camera_net_check" | "camera_cards" | "camera_report" | "open_last_report"
             | "camera_link" | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" => {
                 self.web_answer_camera_link(action, discard, &body, &from)
             }
@@ -318,10 +318,10 @@ impl App {
             "compare" | "compare_records" => {
                 let cols = match self.web_cols(body) { Ok(c) => c, Err(e) => return e };
                 let q = body["q"].as_str().unwrap_or("").trim();
-                let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
+                let diff_filter = self.web_diff_filter(body);
                 let raw = body["raw"].as_bool().unwrap_or(self.show_raw);
                 if action == "compare_records" {
-                    return WebReply::json(self.web_compare_records(&cols, q, only_diff, raw, menu));
+                    return WebReply::json(self.web_compare_records(&cols, q, diff_filter, raw, menu));
                 }
                 let entry = Self::web_entry(body);
                 let three = match body["three"].as_str().unwrap_or("all") {
@@ -332,7 +332,7 @@ impl App {
                     _ => ThreeFilter::All,
                 };
                 let keep = body["keep"].as_str().filter(|k| !k.is_empty());
-                WebReply::json(self.web_compare(&cols, q, (menu, &entry), (only_diff, keep), raw, three))
+                WebReply::json(self.web_compare(&cols, q, (menu, &entry), (diff_filter, keep), raw, three))
             }
             "compare_live_modes" => {
                 if !self.has_live_modes() {
@@ -650,6 +650,14 @@ impl App {
                 Some(r) => WebReply::json(json!({ "probe": if r.probe.trim().is_empty() { "(nothing)" } else { r.probe.trim() } })),
                 None => WebReply::error(409, "No camera report is open."),
             },
+            "open_last_report" => {
+                if self.last_camera_report.is_some() {
+                    self.open_last_camera_report();
+                    ok()
+                } else {
+                    WebReply::error(409, "No camera report yet.")
+                }
+            }
             "camera_link" => self.web_answer_camera_link_config(body, from),
             "camera_use" => match index("index").and_then(|i| self.discovered.get(i)).cloned() {
                 Some(d) => { self.use_found_camera(&d); cards(self) }
@@ -733,7 +741,9 @@ impl App {
             self.run_job(JobKind::BeforeWrite, None, None, None);
             if self.camera_job.is_none() {
                 self.web_write = None;
-                return WebReply::error(409, &self.camera_report.as_ref().map_or_else(|| self.page_status(), |r| r.lines.first().map_or(r.title.clone(), |l| l.0.clone())));
+                let msg = self.camera_report.as_ref().or(self.last_camera_report.as_ref())
+                    .map_or_else(|| self.page_status(), |r| r.lines.first().map_or(r.title.clone(), |l| l.0.clone()));
+                return WebReply::error(409, &msg);
             }
             return WebReply::json(json!({ "reading": true, "src": Self::web_src(src) }));
         }
@@ -880,6 +890,14 @@ impl App {
                 self.status = format!("All files closed {from}");
                 ok()
             }
+            "swap_ab" => {
+                if self.doc.is_none() || self.compare.is_none() {
+                    return WebReply::error(409, "Open both file A and file B to swap them.");
+                }
+                self.swap_a_b();
+                self.status = format!("{} {from}", self.status);
+                ok()
+            }
             "revert_all" => {
                 let src = match Self::web_write_src(body) { Ok(s) => s, Err(e) => return e };
                 if self.doc_for(src).is_none() {
@@ -892,10 +910,6 @@ impl App {
                 self.status = format!("{} {from}", self.status);
                 ok()
             }
-            "swap_ab" => match self.swap_ab() {
-                Ok(()) => { self.status = format!("A and B swapped {from}"); ok() }
-                Err(why) => WebReply::error(409, &why),
-            },
             "file" => {
                 let src = match Self::web_write_src(body) { Ok(s) => s, Err(e) => return e };
                 let Some(doc) = self.doc_for(src) else {

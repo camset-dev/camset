@@ -281,11 +281,11 @@ pub(crate) mod copy_tests {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
         assert_eq!(app.col_name(Col::a(0)), "Live settings");
-        assert_eq!(app.col_name(Col::a(1)), "Memory 1");
+        assert_eq!(app.col_name(Col::a(1)), "Still Memory 1");
         let other = app.doc.as_ref().unwrap().edited.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("other.DAT"), other.clone()));
         assert_eq!(app.col_name(Col::a(0)), "A · Live");
-        assert_eq!(app.col_name(Col::a(1)), "A · Memory 1");
+        assert_eq!(app.col_name(Col::a(1)), "A · Still Memory 1");
         assert_eq!(app.col_name(Col::b(0)), "B · Live");
         app.base = Some((PathBuf::from("base.DAT"), other));
         assert_eq!(app.col_name(Col::base(0)), "Base · Live");
@@ -1316,14 +1316,7 @@ pub(crate) mod memory_settings_tests {
         app.redo();
         assert_eq!(app.col_value(Col::b(0), &s), Some(v_b));
 
-        // In-memory swap_ab preserves unsaved edits on both sides
-        app.swap_ab().unwrap();
-        assert_eq!(app.col_value(Col::a(0), &s), Some(v_b));
-        assert_eq!(app.col_value(Col::b(0), &s), Some(v_a));
-        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 1));
-
-        // Three-way merge into B (AOnly from swapped A = v_b? Make conflict by changing A back)
-        app.swap_ab().unwrap();
+        // Three-way merge conflict into B
         let rows = vec![("".into(), "".into(), vec![s.clone()])];
         let (acts, n) = app.merge_rows_into(&rows, (Col::base(0), Col::a(0), Col::b(0)), Three::Conflict, Col::a(0), Col::b(0));
         assert_eq!(n, 1);

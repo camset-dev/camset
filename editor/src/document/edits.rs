@@ -326,7 +326,8 @@ impl App {
         }
         let unproved = s.unproved_in(section).map(|u| (u.kind.as_str(), u.why.as_str()))
             .or_else(|| s.unproved_reason.as_ref().map(|u| (u.kind.as_str(), u.why.as_str())));
-        if s.proved.is_some() && !s.disputed && s.unproved_in(section).is_none() {
+        let unverified = s.proved.as_ref().is_some_and(|p| p.is_unverified());
+        if s.proved.is_some() && !unverified && !s.disputed && s.unproved_in(section).is_none() {
             return None;
         }
         let cause = match unproved.map(|(k, _)| k) {
@@ -337,16 +338,27 @@ impl App {
             Some("equipment") => "this setting needs equipment the camera was not proved with, so it has not been checked on the camera",
             Some("network") => "this setting is changed by hand on the camera only",
             Some("unknown") => "no menu choice tried on the camera changed this setting, so what writes it is not known",
-            Some(_) | None => "this setting has not been checked on a camera yet",
+            Some(_) => "this setting has not been checked on a camera yet",
+            None if unverified => "this setting has not been proved on a camera yet",
+            None => "this setting has not been checked on a camera yet",
         };
-        let hover = unproved.map(|(_, w)| w.trim()).filter(|w| !w.is_empty()).unwrap_or("No proof on the camera chose its values yet.").to_string();
+        let hover = unproved.map(|(_, w)| w.trim()).filter(|w| !w.is_empty()).unwrap_or(if unverified {
+            "Not yet proved on a camera (view-only outside Expert mode)."
+        } else {
+            "No proof on the camera chose its values yet."
+        }).to_string();
         Some((format!("View only: {cause}, and the camera may refuse a file where it was changed. Expert mode (⚙ Settings > Editing & Compare) can change it."), hover))
     }
 
     /// Whether `s` is view only in set `section` outside Expert mode (`locked_why`), without its words: for the lists
     /// that ask it of every row.
     pub(crate) fn locked(&self, s: &Setting, section: usize) -> bool {
-        !self.expert_unlock_edits() && (s.proved.is_none() || s.disputed || s.unproved_in(section).is_some() || (s.copy_of.is_some() && self.main_of(s).is_none()))
+        !self.expert_unlock_edits() && (
+            s.proved.as_ref().is_none_or(|p| p.is_unverified())
+                || s.disputed
+                || s.unproved_in(section).is_some()
+                || (s.copy_of.is_some() && self.main_of(s).is_none())
+        )
     }
 
     /// The setting copy `s` copies (`copy_of`), when the definition names it.
@@ -2272,8 +2284,8 @@ pub(crate) mod copies_tests {
 
     /// Outside Expert mode a setting is changed only where a proof on the camera stands for it: one with no proof is
     /// view only, saying why in its reason's words, or, with no reason, that it has not been checked on a camera yet.
-    /// In the shipped definition this locks, beyond the settings no menu writes and the copies, the six the definition
-    /// gives other reasons for, and no text and no My Menu place.
+    /// In the shipped definition this locks, beyond the settings no menu writes and the copies, only the
+    /// equipment-gated and by-hand network settings the definition gives reasons for, and no text and no My Menu place.
     #[test]
     fn a_setting_no_proof_stands_for_is_view_only_outside_expert_mode() {
         let mut app = App::new(vec![], Prefs::default());
@@ -2295,6 +2307,20 @@ pub(crate) mod copies_tests {
             let (why, hover) = app.locked_why(&setting(&app, &s.key), 0).unwrap();
             assert!(why.contains(words) && hover == format!("The {kind} reason."), "{kind}: {why}");
         }
+        // unverified proof tier is also locked outside Expert mode, unlocked in Expert mode, and flagged as NotChecked
+        for x in app.schema.settings.iter_mut().filter(|x| x.key == s.key) {
+            x.unproved_reason = None;
+            x.proved = Some(camset_editor::schema::Proved {
+                values: vec![0, 1],
+                shared: false,
+                sampled: None,
+                evidence_tier: Some("unverified".into()),
+            });
+        }
+        let s_unverified = setting(&app, &s.key);
+        let (why_unverified, hover_unverified) = app.locked_why(&s_unverified, 0).expect("unverified is view only outside Expert mode");
+        assert!(why_unverified.contains("proved on a camera yet") && hover_unverified.contains("Not yet proved"));
+        assert!(app.locked(&s_unverified, 0));
         app.prefs.expert = true;
         assert!(app.locked_why(&setting(&app, &s.key), 0).is_none());
         app.prefs.expert = false;
@@ -2307,7 +2333,8 @@ pub(crate) mod copies_tests {
             .filter(|x| x.text.is_some() || (x.scalar && (x.range.is_some() || x.values.len() >= 2)))
             .collect();
         assert!(newly.iter().all(|x| app.locked_why(x, 0).is_some() && x.text.is_none() && !mm.contains(&x.id)), "{:?}", newly.iter().map(|x| &x.name).collect::<Vec<_>>());
-        assert!(newly.len() <= 6, "{:?}", newly.iter().map(|x| &x.name).collect::<Vec<_>>());
+        assert!(newly.iter().all(|x| x.unproved_reason.as_ref().is_some_and(|u| matches!(u.kind.as_str(), "equipment" | "network"))), "{:?}", newly.iter().map(|x| (&x.name, &x.unproved_reason)).collect::<Vec<_>>());
+        assert!(newly.len() <= 11, "{:?}", newly.iter().map(|x| &x.name).collect::<Vec<_>>());
         assert!(app.schema.settings.iter().filter(|x| x.text.is_some() || mm.contains(&x.id)).all(|x| app.locked_why(x, 0).is_none()), "texts and My Menu places stay editable");
     }
 

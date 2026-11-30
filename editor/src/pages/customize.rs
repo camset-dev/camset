@@ -33,16 +33,6 @@ impl Surface {
         }
     }
 
-    pub(crate) fn zone_title(self) -> &'static str {
-        match self {
-            Surface::Top => "Top Plate",
-            Surface::Rear => "Rear Body",
-            Surface::DPad => "Multi-Selector / D-Pad",
-            Surface::Lens => "Lens Controls",
-            Surface::Dials => "Dials & Wheel",
-        }
-    }
-
     /// Classify a control strictly from generic physical camera-body nouns.
     pub(crate) fn classify(name: &str) -> Self {
         let tail = name.split_once(": ").map_or(name, |(_, r)| r);
@@ -262,6 +252,111 @@ pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
     }
     let extra_lines = filter_nonempty_extra_lines(lines, &raw_extra);
     Some((end_li, CustomKeyPanel { controls, extra_lines }))
+}
+
+/// One physical control row in the cross-mode button/dial comparison matrix (`Operation Customize` Option C).
+pub(crate) struct CrossModeRow {
+    pub(crate) short: String,
+    pub(crate) surface: Surface,
+    pub(crate) cells: Vec<Option<usize>>,
+    pub(crate) differs: bool,
+}
+
+/// Side-by-side matrix aligning custom button/dial sections across shooting modes (`Still | Movie | Playback`).
+pub(crate) struct CrossModeMatrix {
+    pub(crate) modes: Vec<String>,
+    pub(crate) rows: Vec<CrossModeRow>,
+    pub(crate) diff_count: usize,
+}
+
+/// Derive a concise mode column title (`Still`, `Movie`, `Playback`, …) from a custom-key heading or its first row.
+fn custom_key_mode_label(head_label: &str, panel: &CustomKeyPanel, rows: &[Vec<Setting>]) -> String {
+    if let (Some(a), Some(b)) = (head_label.rfind('('), head_label.rfind(')')) {
+        if a < b {
+            let inner = head_label[a + 1..b].trim();
+            if !inner.is_empty() {
+                return inner.to_string();
+            }
+        }
+    }
+    if let Some(first_name) = panel
+        .controls
+        .first()
+        .and_then(|c| rows.get(c.row_index))
+        .and_then(|r| r.first())
+        .map(|s| s.name.as_str())
+    {
+        let prefix = first_name.split_once(": ").map_or(first_name, |(p, _)| p);
+        if let (Some(a), Some(b)) = (prefix.rfind('('), prefix.rfind(')')) {
+            if a < b {
+                let inner = prefix[a + 1..b].trim();
+                if !inner.is_empty() {
+                    return inner.to_string();
+                }
+            }
+        }
+    }
+    short_fn_prefix(head_label, "")
+}
+
+/// Structurally build a cross-mode button/dial matrix when a group holds `>= 2` custom-key sections.
+pub(crate) fn cross_mode_matrix(app: &App, lines: &[Line], rows: &[Vec<Setting>]) -> Option<CrossModeMatrix> {
+    let mut panels: Vec<(String, CustomKeyPanel)> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if let Line::Heading { label, .. } = &lines[i] {
+            if let Some((end_li, _)) = fn_menu_grid(lines, rows, i) {
+                i = end_li;
+                continue;
+            }
+            if let Some((end_li, panel)) = custom_key_panel(lines, rows, i) {
+                panels.push((custom_key_mode_label(label, &panel, rows), panel));
+                i = end_li;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if panels.len() < 2 {
+        return None;
+    }
+    let n_modes = panels.len();
+    let modes: Vec<String> = panels.iter().map(|(m, _)| m.clone()).collect();
+    let mut cross_rows: Vec<CrossModeRow> = Vec::new();
+    for (mi, (_, panel)) in panels.iter().enumerate() {
+        for ctrl in &panel.controls {
+            let key = ctrl.short.to_ascii_lowercase();
+            let pos = if let Some(p) = cross_rows.iter().position(|r| r.short.to_ascii_lowercase() == key && r.surface == ctrl.surface) {
+                p
+            } else {
+                cross_rows.push(CrossModeRow {
+                    short: ctrl.short.clone(),
+                    surface: ctrl.surface,
+                    cells: vec![None; n_modes],
+                    differs: false,
+                });
+                cross_rows.len() - 1
+            };
+            if cross_rows[pos].cells[mi].is_none() {
+                cross_rows[pos].cells[mi] = Some(ctrl.row_index);
+            }
+        }
+    }
+    let mut diff_count = 0usize;
+    for r in &mut cross_rows {
+        let mut vals = r.cells.iter().flatten().map(|&idx| app.row_value(&rows[idx][0]));
+        if let Some(first) = vals.next() {
+            r.differs = vals.any(|v| v != first);
+            if r.differs {
+                diff_count += 1;
+            }
+        }
+    }
+    Some(CrossModeMatrix {
+        modes,
+        rows: cross_rows,
+        diff_count,
+    })
 }
 
 fn filter_nonempty_extra_lines(lines: &[Line], raw: &[usize]) -> Vec<usize> {
@@ -554,9 +649,12 @@ impl App {
         }
 
         let v = ui.visuals().clone();
-        ui.horizontal(|ui| {
-            ui.add_space(14.0 * (depth + 1) as f32);
-            ui.vertical(|ui| {
+        let indent = 14.0 * (depth + 1) as f32;
+        let inner_w = (ui.available_width() - indent).max(160.0);
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
+            .show(ui, |ui| {
+                ui.set_max_width(inner_w);
                 if grid.groups.len() >= 2 {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Fn set:").small().color(tone::weak(&v)));
@@ -570,91 +668,101 @@ impl App {
                     ui.add_space(4.0);
                 }
                 let grp = &grid.groups[active_idx];
-                let avail = ui.available_width();
-                let tile_w = ((avail - 5.0 * 6.0) / 6.0).clamp(72.0, 128.0);
-                egui::Grid::new(("fn_menu_grid", tab, gname, &fold_id, active_idx))
-                    .num_columns(6)
+                let cols: usize = if inner_w >= 460.0 { 6 } else if inner_w >= 250.0 { 3 } else { 2 };
+                // Each tile has 6 px left/right inner margin (12 px total), and cols-1 horizontal gaps of 6 px.
+                let outer_tile_w = ((inner_w - (cols.saturating_sub(1) as f32) * 6.0) / cols as f32).max(60.0);
+                let tile_w = (outer_tile_w - 12.0).max(48.0);
+                egui::Grid::new(("fn_menu_grid", tab, gname, &fold_id, active_idx, cols))
+                    .num_columns(cols)
                     .spacing([6.0, 6.0])
                     .show(ui, |ui| {
                         for (row_tag, slots) in [("U", &grp.upper), ("L", &grp.lower)] {
                             for (si, slot_opt) in slots.iter().enumerate() {
                                 let slot_tag = format!("{row_tag}{}", si + 1);
-                                let Some(row_idx) = slot_opt else {
-                                    egui::Frame::new()
-                                        .fill(v.faint_bg_color)
-                                        .stroke(v.widgets.noninteractive.bg_stroke)
-                                        .corner_radius(5.0)
-                                        .inner_margin(egui::Margin::symmetric(6, 5))
-                                        .show(ui, |ui| {
-                                            ui.set_width(tile_w);
-                                            ui.label(RichText::new(slot_tag).small().color(tone::weak(&v)));
-                                            ui.label(RichText::new("—").small().color(tone::weak(&v)));
-                                        });
-                                    continue;
-                                };
-                                let row = &active_rows[*row_idx];
-                                let s = &row[0];
-                                let edited = row.iter().any(|l| self.changed(l));
-                                let selected = Some(*row_idx) == current;
-                                let val = self.row_value(s);
-                                let fill = if selected {
-                                    tone::mix(tone::raised(&v), v.selection.bg_fill, 0.24)
-                                } else {
-                                    tone::raised(&v)
-                                };
-                                let stroke = if selected {
-                                    egui::Stroke::new(1.5_f32, v.selection.stroke.color)
-                                } else if edited {
-                                    egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
-                                } else {
-                                    v.widgets.noninteractive.bg_stroke
-                                };
-                                let resp = egui::Frame::new()
-                                    .fill(fill)
-                                    .stroke(stroke)
-                                    .corner_radius(5.0)
-                                    .inner_margin(egui::Margin::symmetric(6, 5))
-                                    .show(ui, |ui| {
-                                        ui.set_width(tile_w);
-                                        ui.set_min_height(36.0);
-                                        ui.horizontal(|ui| {
-                                            let tag_col = if selected { v.selection.stroke.color } else { tone::weak(&v) };
-                                            ui.label(RichText::new(slot_tag).small().strong().color(tag_col));
-                                            if edited {
-                                                ui.label(RichText::new(EDIT_MARK).small().color(tone::edit(&v)));
-                                            }
-                                        });
-                                        let mut val_txt = RichText::new(if val.is_empty() { "—" } else { &val }).small();
-                                        if edited {
-                                            val_txt = val_txt.color(tone::edit(&v)).strong();
-                                        } else if foreign && !selected {
-                                            val_txt = val_txt.weak();
+                                match slot_opt {
+                                    None => {
+                                        egui::Frame::new()
+                                            .fill(v.faint_bg_color)
+                                            .stroke(v.widgets.noninteractive.bg_stroke)
+                                            .corner_radius(5.0)
+                                            .inner_margin(egui::Margin::symmetric(6, 5))
+                                            .show(ui, |ui| {
+                                                ui.set_width(tile_w);
+                                                ui.set_max_width(tile_w);
+                                                ui.label(RichText::new(slot_tag).small().color(tone::weak(&v)));
+                                                ui.label(RichText::new("—").small().color(tone::weak(&v)));
+                                            });
+                                    }
+                                    Some(row_idx) => {
+                                        let row = &active_rows[*row_idx];
+                                        let s = &row[0];
+                                        let edited = row.iter().any(|l| self.changed(l));
+                                        let selected = Some(*row_idx) == current;
+                                        let val = self.row_value(s);
+                                        let fill = if selected {
+                                            tone::mix(tone::raised(&v), v.selection.bg_fill, 0.24)
+                                        } else {
+                                            tone::raised(&v)
+                                        };
+                                        let stroke = if selected {
+                                            egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                                        } else if edited {
+                                            egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
+                                        } else {
+                                            v.widgets.noninteractive.bg_stroke
+                                        };
+                                        let resp = egui::Frame::new()
+                                            .fill(fill)
+                                            .stroke(stroke)
+                                            .corner_radius(5.0)
+                                            .inner_margin(egui::Margin::symmetric(6, 5))
+                                            .show(ui, |ui| {
+                                                ui.set_width(tile_w);
+                                                ui.set_max_width(tile_w);
+                                                ui.set_min_height(36.0);
+                                                ui.horizontal(|ui| {
+                                                    let tag_col = if selected { v.selection.stroke.color } else { tone::weak(&v) };
+                                                    ui.label(RichText::new(slot_tag).small().strong().color(tag_col));
+                                                    if edited {
+                                                        ui.label(RichText::new(EDIT_MARK).small().color(tone::edit(&v)));
+                                                    }
+                                                });
+                                                let mut val_txt = RichText::new(if val.is_empty() { "—" } else { &val }).small();
+                                                if edited {
+                                                    val_txt = val_txt.color(tone::edit(&v)).strong();
+                                                } else if foreign && !selected {
+                                                    val_txt = val_txt.weak();
+                                                }
+                                                ui.add(egui::Label::new(val_txt).truncate().selectable(false));
+                                            })
+                                            .response
+                                            .interact(egui::Sense::click())
+                                            .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                        if resp.clicked() {
+                                            *pick_item = Some((s.name.clone(), s.key.clone()));
+                                            self.focus = Focus::Items;
                                         }
-                                        ui.add(egui::Label::new(val_txt).truncate().selectable(false));
-                                    })
-                                    .response
-                                    .interact(egui::Sense::click())
-                                    .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if resp.clicked() {
-                                    *pick_item = Some((s.name.clone(), s.key.clone()));
-                                    self.focus = Focus::Items;
+                                        if selected && moved {
+                                            resp.scroll_to_me(None);
+                                        }
+                                    }
                                 }
-                                if selected && moved {
-                                    resp.scroll_to_me(None);
+                                if (si + 1) % cols == 0 {
+                                    ui.end_row();
                                 }
                             }
-                            ui.end_row();
+                            if slots.len() % cols != 0 {
+                                ui.end_row();
+                            }
                         }
                     });
                 self.menu_extra_lines_ui(ui, lines, &grid.extra_lines, tab, gname, depth + 1, active_rows, current, foreign, fold, pick_item);
             });
-        });
         ui.add_space(4.0);
     }
 
-    /// Render a camera-surface schematic diagram + surface filter pills + compact control list
-    /// for Custom Key / Dial sections (`>= 6` button or dial assignments).
+    /// Surface filter pills + width-bounded 2-column control list for Custom Key / Dial sections.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_custom_key_panel_ui(
         &mut self,
@@ -700,10 +808,14 @@ impl App {
             .collect();
 
         let v = ui.visuals().clone();
-        ui.horizontal(|ui| {
-            ui.add_space(14.0 * (depth + 1) as f32);
-            ui.vertical(|ui| {
-                // 1. Surface filter pills
+        let indent = 14.0 * (depth + 1) as f32;
+        let inner_w = (ui.available_width() - indent).max(160.0);
+        let col1_w = (inner_w * 0.44).clamp(110.0, 220.0);
+        let col2_w = (inner_w - col1_w - 14.0).max(90.0);
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
+            .show(ui, |ui| {
+                ui.set_max_width(inner_w);
                 if populated.len() >= 2 {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
@@ -721,78 +833,6 @@ impl App {
                     ui.add_space(4.0);
                 }
 
-                // 2. Interactive schematic surface diagram (zones populated in this heading)
-                egui::Frame::new()
-                    .fill(v.faint_bg_color)
-                    .stroke(v.widgets.noninteractive.bg_stroke)
-                    .corner_radius(6.0)
-                    .inner_margin(egui::Margin::symmetric(8, 6))
-                    .show(ui, |ui| {
-                        for &(sf, _) in &populated {
-                            let zone_dim = active_surf.is_some_and(|f| f != sf);
-                            let mut ztitle = RichText::new(sf.zone_title()).small().strong();
-                            ztitle = if zone_dim { ztitle.color(tone::weak(&v)) } else { ztitle.color(tone::note(&v)) };
-                            ui.label(ztitle);
-                            ui.horizontal_wrapped(|ui| {
-                                for ctrl in panel.controls.iter().filter(|c| c.surface == sf) {
-                                    let row = &active_rows[ctrl.row_index];
-                                    let s = &row[0];
-                                    let edited = row.iter().any(|l| self.changed(l));
-                                    let selected = Some(ctrl.row_index) == current;
-                                    let val = self.row_value(s);
-                                    let chip_fill = if selected {
-                                        v.selection.bg_fill
-                                    } else {
-                                        tone::raised(&v)
-                                    };
-                                    let chip_stroke = if selected {
-                                        egui::Stroke::new(1.5_f32, v.selection.stroke.color)
-                                    } else if edited {
-                                        egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
-                                    } else {
-                                        v.widgets.noninteractive.bg_stroke
-                                    };
-                                    let chip_txt = if edited {
-                                        format!("{EDIT_MARK} {}: {val}", ctrl.short)
-                                    } else {
-                                        format!("{}: {val}", ctrl.short)
-                                    };
-                                    let mut rt = RichText::new(chip_txt).small();
-                                    if selected {
-                                        rt = rt.color(tone::chosen_text(&v)).strong();
-                                    } else if edited {
-                                        rt = rt.color(tone::edit(&v)).strong();
-                                    } else if zone_dim || foreign {
-                                        rt = rt.weak();
-                                    }
-                                    let chip_r = egui::Frame::new()
-                                        .fill(chip_fill)
-                                        .stroke(chip_stroke)
-                                        .corner_radius(5.0)
-                                        .inner_margin(egui::Margin::symmetric(7, 3))
-                                        .show(ui, |ui| {
-                                            ui.set_max_width(185.0);
-                                            ui.add(egui::Label::new(rt).truncate().selectable(false));
-                                        })
-                                        .response
-                                        .interact(egui::Sense::click())
-                                        .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                    if chip_r.clicked() {
-                                        *pick_item = Some((s.name.clone(), s.key.clone()));
-                                        self.focus = Focus::Items;
-                                    }
-                                    if selected && moved {
-                                        chip_r.scroll_to_me(None);
-                                    }
-                                }
-                            });
-                            ui.add_space(3.0);
-                        }
-                    });
-                ui.add_space(4.0);
-
-                // 3. Compact filtered list below schematic
                 egui::Grid::new(("ck_list", tab, gname, &fold_id, active_surf.map(|s| s.label())))
                     .num_columns(2)
                     .striped(true)
@@ -809,7 +849,12 @@ impl App {
                             } else if foreign && !selected {
                                 name_rt = name_rt.weak();
                             }
-                            let r1 = ui.selectable_label(selected, name_rt).on_hover_text(&s.name);
+                            let r1 = ui.scope(|ui| {
+                                ui.set_max_width(col1_w);
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                ui.selectable_label(selected, name_rt)
+                                    .on_hover_text(&s.name)
+                            }).inner;
                             let val_str = self.row_value(s);
                             let mut val_rt = RichText::new(&val_str);
                             if edited {
@@ -817,10 +862,18 @@ impl App {
                             } else if foreign && !selected {
                                 val_rt = val_rt.weak();
                             }
-                            let r2 = ui.selectable_label(selected, val_rt);
+                            let r2 = ui.scope(|ui| {
+                                ui.set_max_width(col2_w);
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                ui.selectable_label(selected, val_rt)
+                                    .on_hover_text(&val_str)
+                            }).inner;
                             if r1.clicked() || r2.clicked() {
                                 *pick_item = Some((s.name.clone(), s.key.clone()));
                                 self.focus = Focus::Items;
+                            }
+                            if selected && moved {
+                                r1.scroll_to_me(None);
                             }
                             ui.end_row();
                         }
@@ -828,8 +881,127 @@ impl App {
 
                 self.menu_extra_lines_ui(ui, lines, &panel.extra_lines, tab, gname, depth + 1, active_rows, current, foreign, fold, pick_item);
             });
+        ui.add_space(4.0);
+    }
+
+    /// Side-by-side matrix aligning custom button/dial assignments across modes (Option C inside Option A).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_cross_mode_matrix_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        matrix: &CrossModeMatrix,
+        tab: &str,
+        gname: &str,
+        active_rows: &[Vec<Setting>],
+        current: Option<usize>,
+        moved: bool,
+        foreign: bool,
+        pick_item: &mut Option<(String, String)>,
+    ) {
+        let surf_id = egui::Id::new(("ck_cross_surf", tab, gname));
+        let diff_id = egui::Id::new(("ck_cross_diff", tab, gname));
+        let mut active_surf = ui.ctx().data(|d| d.get_temp::<Option<Surface>>(surf_id)).unwrap_or(None);
+        let mut diff_only = ui.ctx().data(|d| d.get_temp::<bool>(diff_id)).unwrap_or(false);
+        let populated: Vec<(Surface, usize)> = Surface::ALL
+            .iter()
+            .copied()
+            .filter_map(|sf| {
+                let n = matrix.rows.iter().filter(|r| r.surface == sf).count();
+                (n > 0).then_some((sf, n))
+            })
+            .collect();
+        let v = ui.visuals().clone();
+        ui.horizontal_wrapped(|ui| {
+            if populated.len() >= 2 {
+                ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
+                if ui.selectable_label(active_surf.is_none(), format!("All ({})", matrix.rows.len())).clicked() {
+                    active_surf = None;
+                    ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                }
+                for &(sf, n) in &populated {
+                    if ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label())).clicked() {
+                        active_surf = Some(sf);
+                        ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
+                    }
+                }
+                ui.separator();
+            }
+            if ui.checkbox(&mut diff_only, format!("Only differences ({})", matrix.diff_count)).changed() {
+                ui.ctx().data_mut(|d| d.insert_temp(diff_id, diff_only));
+            }
         });
         ui.add_space(4.0);
+
+        let avail = ui.available_width().max(260.0);
+        let n_modes = matrix.modes.len().max(1);
+        let ctrl_w = (avail * 0.24).clamp(90.0, 170.0);
+        let col_w = ((avail - ctrl_w - 14.0 * n_modes as f32) / n_modes as f32).clamp(80.0, 220.0);
+
+        let visible: Vec<&CrossModeRow> = matrix
+            .rows
+            .iter()
+            .filter(|r| active_surf.is_none_or(|sf| r.surface == sf))
+            .filter(|r| !diff_only || r.differs)
+            .collect();
+        if visible.is_empty() {
+            ui.label(RichText::new("No custom controls match the active filter.").small().color(tone::weak(&v)));
+            return;
+        }
+        egui::Grid::new(("ck_cross_matrix", tab, gname, active_surf.map(|s| s.label()), diff_only))
+            .num_columns(1 + n_modes)
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                ui.label(RichText::new("Control").strong());
+                for m in &matrix.modes {
+                    ui.label(RichText::new(m).strong());
+                }
+                ui.end_row();
+                for row in visible {
+                    ui.scope(|ui| {
+                        ui.set_max_width(ctrl_w);
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        let mut rt = RichText::new(&row.short);
+                        if row.differs {
+                            rt = rt.color(tone::differs(&v)).strong();
+                        }
+                        ui.label(rt).on_hover_text(format!("{} ({})", row.short, row.surface.label()));
+                    });
+                    for cell in &row.cells {
+                        let Some(ri) = *cell else {
+                            ui.label(RichText::new("—").color(tone::weak(&v)));
+                            continue;
+                        };
+                        let s = &active_rows[ri][0];
+                        let edited = active_rows[ri].iter().any(|l| self.changed(l));
+                        let selected = Some(ri) == current;
+                        let val_str = self.row_value(s);
+                        let shown = if edited { format!("{EDIT_MARK} {val_str}") } else { val_str.clone() };
+                        let mut vt = RichText::new(shown);
+                        if edited {
+                            vt = vt.color(tone::edit(&v)).strong();
+                        } else if foreign && !selected {
+                            vt = vt.weak();
+                        } else if row.differs {
+                            vt = vt.color(tone::differs(&v));
+                        }
+                        let resp = ui.scope(|ui| {
+                            ui.set_max_width(col_w);
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                            ui.selectable_label(selected, vt)
+                                .on_hover_text(format!("{}\nCurrent: {val_str}\nClick to choose function", s.name))
+                        }).inner;
+                        if resp.clicked() {
+                            *pick_item = Some((s.name.clone(), s.key.clone()));
+                            self.focus = Focus::Items;
+                        }
+                        if selected && moved {
+                            resp.scroll_to_me(None);
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
     }
 }
 
@@ -882,5 +1054,11 @@ mod tests {
         assert!(cats.len() >= 5, "custom button options span multiple camera tabs: {cats:?}");
         let other_count = cats.iter().find(|(c, _)| c == "Other").map_or(0, |(_, v)| v.len());
         assert!(other_count * 5 < offered.len(), "at least 80% categorized into tabs ({other_count}/{})", offered.len());
+
+        // Cross-mode button matrix aligns controls across Still / Movie / Playback sections
+        let matrix = cross_mode_matrix(&app, &lines, &rows).expect("cross-mode custom key matrix");
+        assert_eq!(matrix.modes.len(), 3, "expected 3 modes: {:?}", matrix.modes);
+        assert!(matrix.rows.len() >= 14, "aligned controls across modes");
+        assert!(matrix.diff_count >= 1, "at least one control differs across modes");
     }
 }

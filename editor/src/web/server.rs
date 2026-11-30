@@ -708,6 +708,8 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
         }
         _ if small => Ready::Reply(WebReply::error(413, "request too large")),
         ("GET", "/" | "/index.html") => Ready::Reply(WebReply::fixed("text/html; charset=utf-8", PAGE.as_bytes())),
+        ("GET", "/themes.css") => Ready::Reply(WebReply::fixed("text/css; charset=utf-8", crate::tone::web_themes_css().as_bytes())),
+        ("GET", "/js/themes.js") => Ready::Reply(WebReply::fixed("text/javascript; charset=utf-8", crate::tone::web_themes_js().as_bytes())),
         ("GET", p) if SCRIPTS.iter().any(|(path, _)| *path == p) => {
             let body = SCRIPTS.iter().find(|(path, _)| *path == p).expect("checked").1;
             Ready::Reply(WebReply::fixed("text/javascript; charset=utf-8", body.as_bytes()))
@@ -1030,6 +1032,21 @@ mod tests {
             assert!(!get(path).keep, "{path}");
         }
         assert_eq!(get("/font-other.ttf").status, 404);
+    }
+
+    #[test]
+    fn themes_css_and_js_are_served() {
+        let css = get("/themes.css");
+        assert_eq!((css.status, css.content_type, css.keep), (200, "text/css; charset=utf-8", false));
+        let css_text = std::str::from_utf8(&css.body).unwrap();
+        let js = get("/js/themes.js");
+        assert_eq!((js.status, js.content_type, js.keep), (200, "text/javascript; charset=utf-8", false));
+        let js_text = std::str::from_utf8(&js.body).unwrap();
+        assert!(js_text.contains("const THEMES = ["), "{js_text}");
+        for id in crate::tone::ThemeId::ALL {
+            assert!(css_text.contains(&format!("html[data-theme=\"{}\"]", id.slug())), "missing CSS rule for {}", id.slug());
+            assert!(js_text.contains(&format!("\"{}\"", id.slug())), "missing JS entry for {}", id.slug());
+        }
     }
 
     /// Unauthenticated, invalid, conflicting, or oversized-body requests are rejected from the request head alone,

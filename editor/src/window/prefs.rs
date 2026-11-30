@@ -117,6 +117,9 @@ pub(crate) struct Prefs {
     /// Expert feature: unlock view-only, unproved, disputed, and protected settings for editing.
     #[serde(default = "default_true")]
     pub(crate) expert_unlock_edits: bool,
+    /// Expert feature: skip the Camera link popup after reads/writes/failures and surface status in the bottom bar instead.
+    #[serde(default)]
+    pub(crate) expert_quiet_link: bool,
     /// Camera link: "usb" or "network".
     #[serde(default)]
     pub(crate) link: String,
@@ -187,6 +190,7 @@ impl Default for Prefs {
             expert_record_pages: true,
             expert_tech_details: true,
             expert_unlock_edits: true,
+            expert_quiet_link: false,
             link: String::new(),
             probe_path: None,
             camera_ip: String::new(),
@@ -252,19 +256,33 @@ impl Prefs {
         p
     }
 
-    /// The window's theme: "system", "dark" or "light" (an older preferences file's `light` when it names none).
+    /// The window's theme: `"system"`, a built-in theme slug, or an older preferences file's `light` when omitted.
     pub(crate) fn theme(&self) -> &str {
-        match self.theme.as_str() {
-            t @ ("system" | "dark" | "light") => t,
-            _ if self.light => "light",
-            _ => "dark",
+        if self.theme == "system" {
+            "system"
+        } else if crate::tone::ThemeId::from_slug(self.theme.as_str()).is_some() {
+            self.theme.as_str()
+        } else if self.light {
+            "light"
+        } else {
+            "dark"
         }
     }
 
-    /// Choose the window's theme ("system", "dark" or "light").
+    /// Resolve the active [`crate::tone::ThemeId`] given whether the host OS is in light mode.
+    pub(crate) fn resolved_theme(&self, system_light: bool) -> crate::tone::ThemeId {
+        match self.theme() {
+            "system" => if system_light { crate::tone::ThemeId::Light } else { crate::tone::ThemeId::Dark },
+            slug => crate::tone::ThemeId::from_slug(slug).unwrap_or(crate::tone::ThemeId::Dark),
+        }
+    }
+
+    /// Choose the window's theme (`"system"` or any [`crate::tone::ThemeId`] slug), keeping `light` in sync.
     pub(crate) fn set_theme(&mut self, theme: &str) {
         self.theme = theme.into();
-        if theme != "system" { self.light = theme == "light"; }
+        if let Some(id) = crate::tone::ThemeId::from_slug(theme) {
+            self.light = id.is_light();
+        }
     }
 
     pub(crate) fn clean_zoom(&self) -> f32 {
@@ -469,6 +487,30 @@ pub(crate) mod prefs_tests {
     }
 
     #[test]
+    fn all_seventeen_themes_round_trip_and_sync_light_flag() {
+        let mut p = Prefs::default();
+        assert_eq!(p.resolved_theme(false), crate::tone::ThemeId::Dark);
+        assert_eq!(p.resolved_theme(true), crate::tone::ThemeId::Light);
+
+        for id in crate::tone::ThemeId::ALL {
+            p.set_theme(id.slug());
+            assert_eq!(p.theme(), id.slug());
+            assert_eq!(p.light, id.is_light());
+            assert_eq!(p.resolved_theme(false), *id);
+            assert_eq!(p.resolved_theme(true), *id);
+            let json = serde_json::to_string(&p).unwrap();
+            let back: Prefs = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.theme(), id.slug());
+        }
+
+        // Switching back to system preserves the last concrete `light` hint without failing.
+        p.set_theme("catppuccin-latte");
+        p.set_theme("system");
+        assert_eq!(p.theme(), "system");
+        assert!(p.light);
+    }
+
+    #[test]
     fn test_prefs_zoom_normalization_and_serialization() {
         // 0.0 normalizes to 1.0
         let p_zero = Prefs { zoom: 0.0, ..Default::default() };
@@ -597,6 +639,7 @@ pub(crate) mod prefs_tests {
             expert_record_pages: true,
             expert_tech_details: true,
             expert_unlock_edits: true,
+            expert_quiet_link: false,
             allow_unobserved: true,
             allow_raw_edits: true,
             all_memory_cols: false,
@@ -755,5 +798,23 @@ pub(crate) mod prefs_tests {
         app.sync_expert_state();
         assert_eq!(app.view, View::Main);
         assert!(!app.compare_records);
+    }
+
+    #[test]
+    fn expert_quiet_link_opt_in_and_gated_by_expert_mode() {
+        let mut p = Prefs::default();
+        assert!(!p.expert_quiet_link);
+        let empty: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!empty.expert_quiet_link);
+
+        p.expert = false;
+        p.expert_quiet_link = true;
+        let round: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert!(round.expert_quiet_link);
+
+        let mut app = App::new(vec![], round);
+        assert!(!app.expert_quiet_link(), "requires master Expert mode on");
+        app.prefs.expert = true;
+        assert!(app.expert_quiet_link());
     }
 }

@@ -314,7 +314,11 @@ impl App {
                 match s.acceptance(v) {
                     Some(reason) if hard => out.push(issue(IssueKind::Refused, Self::describe(s, Some(v)), reason)),
                     _ if !s.checked_on_camera(v, si) => {
-                        let reason = if state { "a value the camera keeps for itself, not a menu setting; the camera may refuse a file where it was changed" } else { "not checked on the camera yet; the camera may refuse a file holding it" };
+                        let reason = if state {
+                            "a value the camera keeps for itself, not a menu setting; the camera may refuse a file where it was changed"
+                        } else {
+                            "not checked on the camera yet; the camera may refuse a file holding it"
+                        };
                         out.push(issue(IssueKind::NotChecked, Self::describe(s, Some(v)), reason.into()));
                     }
                     _ => {}
@@ -525,13 +529,18 @@ impl App {
     pub(crate) fn pending_window(&mut self, ctx: &egui::Context) {
         if self.pending.is_none() { return; }
         let src = self.review_src;
-        let write_now = self.with_active_src(src, |app| app.pending_window_inner(ctx));
-        if let Some(before_path) = write_now {
-            let _ = self.send_with_for(src, Some(before_path));
+        match self.with_active_src(src, |app| app.pending_window_inner(ctx)) {
+            Some((true, before_path)) => {
+                let _ = self.send_with_for(src, Some(before_path));
+            }
+            Some((false, save_path)) => {
+                self.save_to_for(src, save_path);
+            }
+            None => {}
         }
     }
 
-    fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PathBuf> {
+    fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<(bool, PathBuf)> {
         let (what, issues) = self.pending.clone()?;
         let sending = what == Review::Send;
         let mut actions = Vec::new();
@@ -639,6 +648,7 @@ impl App {
                     (true, 0, 0) => "⬆ Write to camera".to_string(),
                     (true, 0, _) => "⬆ Write anyway".to_string(),
                     (true, n, _) => format!("⬆ Write anyway, with {n} flagged"),
+                    (false, 0, _) if self.review_in_place => "Save".to_string(),
                     (false, 0, _) => "Save As…".to_string(),
                     (false, n, _) => format!("Save anyway, with {n} flagged"),
                 };
@@ -656,16 +666,27 @@ impl App {
         if cancel {
             self.pending = None;
             self.review_rev = None;
-            if !sending && self.after_save.take().is_some() { self.status = "Not saved: your edits stay open.".into(); }
+            self.review_in_place = false;
+            if !sending {
+                self.save_queue.clear();
+                if self.after_save.take().is_some() { self.status = "Not saved: your edits stay open.".into(); }
+            }
         } else if go {
             self.pending = None;
             if !sending {
-                self.save_file_dialog(ctx);
+                let in_place = std::mem::take(&mut self.review_in_place);
+                if in_place {
+                    if let Some(p) = self.doc.as_ref().map(|d| d.path.clone()) {
+                        return Some((false, p));
+                    }
+                } else {
+                    self.save_file_dialog(ctx);
+                }
             } else if self.review_rev.take() != self.revision() {
                 // another file was opened, or this one edited, while the window was open (from the page, say)
                 self.status = "Nothing written: the file changed while the Write window was open. Press Write again to check what will be written.".into();
             } else if let Some(b) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == self.current_write_target()) {
-                return Some(b.path);
+                return Some((true, b.path));
             } else {
                 let issues = self.write_issues();
                 self.review_rev = self.revision();
@@ -1238,34 +1259,6 @@ pub(crate) mod safety_tests {
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(a));
         assert_eq!(app.compare.as_ref().map(|d| d.path.clone()), Some(read));
         assert_eq!(app.unsaved(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// E-30: Swap A/B checks that both files are open and swaps them cleanly in memory (preserving edits,
-    /// sample source and undo history).
-    #[test]
-    fn swap_checks_both_files() {
-        let dir = scratch("swap");
-        let b = dir.join("B.DAT");
-        std::fs::write(&b, SAMPLE).unwrap();
-        let mut app = App::new(vec![], Prefs::default());
-        app.open_sample();
-        assert!(app.swap_ab().is_err(), "cannot swap before file B is open");
-        app.open_compare(b.clone());
-        assert_eq!(app.swap_ab(), Ok(()));
-        assert!(app.compare.as_ref().is_some_and(|d| d.source == Source::Sample));
-        assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(b.clone()));
-        let mut app = opened(&dir, "A.DAT", SAMPLE);
-        let a = dir.join("A.DAT");
-        app.open_compare(b.clone());
-        std::fs::remove_file(&b).unwrap();
-        edit(&mut app);
-        assert_eq!(app.swap_ab(), Ok(()), "in-memory swap works with edits even when backing file moved");
-        assert_eq!((app.doc.as_ref().map(|d| d.path.clone()), app.compare.as_ref().map(|d| d.path.clone())), (Some(b.clone()), Some(a.clone())));
-        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (0, 1));
-        assert_eq!(app.swap_ab(), Ok(()));
-        assert_eq!((app.doc.as_ref().map(|d| d.path.clone()), app.compare.as_ref().map(|d| d.path.clone())), (Some(a), Some(b)));
-        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

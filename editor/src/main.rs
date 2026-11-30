@@ -48,6 +48,7 @@ use window::*;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CliOptions {
     pub(crate) web: bool,
+    pub(crate) headless: bool,
     pub(crate) web_bind: Option<std::net::IpAddr>,
     pub(crate) web_port: Option<u16>,
     pub(crate) files: Vec<String>,
@@ -68,9 +69,25 @@ pub(crate) struct WebCliStart {
     pub(crate) print_link: bool,
 }
 
+static HEADLESS_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn on_headless_signal(_sig: libc::c_int) {
+    HEADLESS_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn install_headless_signal_handlers() {
+    HEADLESS_STOP.store(false, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGINT, (on_headless_signal as *const ()).addr() as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, (on_headless_signal as *const ()).addr() as libc::sighandler_t);
+    }
+}
+
 fn cli_usage() -> String {
     format!(
-        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 0.0.0.0)\n                       and print the link with a random access code\n  --web-local          Like --web, but listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  -h, --help           Show this help message\n",
+        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 0.0.0.0)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (implies --web; stop with Ctrl-C)\n  --web-local          Like --web, but listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  -h, --help           Show this help message\n",
         version_short()
     )
 }
@@ -100,6 +117,10 @@ pub(crate) fn parse_cli(raw: &[String]) -> Result<CliOptions, CliExit> {
         } else if arg == "-h" || arg == "--help" {
             return Err(CliExit::Help(cli_usage()));
         } else if arg == "--web" {
+            opts.web = true;
+            i += 1;
+        } else if arg == "--headless" {
+            opts.headless = true;
             opts.web = true;
             i += 1;
         } else if arg == "--web-local" {
@@ -156,6 +177,15 @@ fn main() -> eframe::Result {
     let prefs = Prefs::load();
     if std::env::var_os("CAMSET_NETTEST").is_some() {
         net_test(&prefs);
+        return Ok(());
+    }
+    if cli.headless {
+        install_headless_signal_handlers();
+        let mut app = App::new_with_cli(cli, prefs);
+        if let Err(err) = app.run_headless_until(&HEADLESS_STOP) {
+            eprintln!("Camset Editor: {err}");
+            std::process::exit(1);
+        }
         return Ok(());
     }
     let size = prefs.window.unwrap_or([1280.0, 860.0]);
@@ -263,6 +293,10 @@ struct App {
     camera_job: Option<CameraJob>,
     /// Outcome of the last camera action, shown until dismissed.
     camera_report: Option<CameraReport>,
+    /// Most recent camera report, kept for clicking the bottom status pill even when quiet-link hides popups.
+    last_camera_report: Option<CameraReport>,
+    /// Skip spawning a toast for the next `log_status` when a quiet camera failure was surfaced directly in the status bar.
+    suppress_toast_once: bool,
     /// Observational Wi-Fi / LAN link health check for the configured camera IP.
     net_health: Option<NetHealth>,
     net_check: Option<NetCheckJob>,
@@ -312,6 +346,10 @@ struct App {
     read_back_now: bool,
     /// Save As was chosen in that question: what happens once the save has succeeded.
     after_save: Option<Replace>,
+    /// Confirming `Review::Save` saves directly to `doc.path` instead of opening Save As.
+    review_in_place: bool,
+    /// Queued files to save sequentially (e.g., Save All across A and B in Compare mode).
+    save_queue: std::collections::VecDeque<Src>,
     /// The window may close: the question was answered, or nothing would be lost.
     close_ok: bool,
     /// The file as the Write window checked it (`revision`): Write to camera refuses any other.
@@ -345,11 +383,25 @@ struct App {
     /// Three-way compare: the file both A and B started from.
     base: Option<(PathBuf, CamSet)>,
     three_filter: ThreeFilter,
-    /// Compare view: the row the difference cursor is on (index into the rows shown), a row to
-    /// scroll into view on the next frame, and a pending Next/Previous step from the keyboard.
+    /// Compare view: the row the difference cursor is on (index into the rows shown), the focused
+    /// column index, the focused tab/group heading (`Some((tab, group_or_empty))` when a heading is
+    /// selected instead of a row), a row to scroll into view on the next frame, and a pending
+    /// Next/Previous difference step from the keyboard.
     diff_cursor: Option<usize>,
+    cmp_col: usize,
+    cmp_head: Option<(String, String)>,
+    cmp_drag_col: Option<usize>,
     scroll_to_row: Option<usize>,
     diff_step: i32,
+    /// Compare view: 1-frame keyboard navigation step, cell activation, entry into matrix, and soft scroll flags.
+    cmp_nav_y: i32,
+    cmp_nav_activate: bool,
+    cmp_enter_matrix: bool,
+    cmp_scroll_soft: bool,
+    cmp_detail_open: bool,
+    /// Compare view: active in-place value picker popup id and 1-frame Left/Right step inside numeric pickers.
+    cmp_picker_id: std::cell::Cell<Option<egui::Id>>,
+    cmp_picker_x_step: std::cell::Cell<i32>,
     /// Compare's "Open in Edit" (`open_in_edit_from_compare`): where it went and the row it came from, while Edit
     /// offers "← Back to Compare"; and the row (tab, setting key) that Back puts under the difference cursor.
     from_compare: Option<FromCompare>,
@@ -451,6 +503,7 @@ struct App {
     /// Compare view: columns (the first is the baseline) and whether to hide identical rows.
     cols: Vec<Col>,
     matrix_only_diff: bool,
+    matrix_only_same: bool,
     /// Unified column picker mode filter (`None` = Active/Auto, `Some(i)` = menu `i`).
     cmp_pick_mode: Option<usize>,
     /// Live Modes session: which open file (`Src::A` or `Src::B`) is inspected.
@@ -531,6 +584,8 @@ struct App {
     ftp_job_pw: Option<String>,
     /// Uploaded CASE container bytes awaiting an unlock password from the Web UI: `(filename, bytes)`.
     web_ftp_pending: Option<(String, Vec<u8>)>,
+    /// Last viewport title sent to the OS window (`ViewportCommand::Title`).
+    last_title: String,
 }
 
 impl App {
@@ -570,6 +625,8 @@ impl App {
             pending: None,
             camera_job: None,
             camera_report: None,
+            last_camera_report: None,
+            suppress_toast_once: false,
             net_health: None,
             net_check: None,
             show_connect: false,
@@ -597,6 +654,8 @@ impl App {
             read_as_b: false,
             read_back_now: false,
             after_save: None,
+            review_in_place: false,
+            save_queue: Default::default(),
             close_ok: false,
             review_rev: None,
             copy_skipped: Default::default(),
@@ -613,8 +672,18 @@ impl App {
             base: None,
             three_filter: ThreeFilter::All,
             diff_cursor: None,
+            cmp_col: 0,
+            cmp_head: None,
+            cmp_drag_col: None,
             scroll_to_row: None,
             diff_step: 0,
+            cmp_nav_y: 0,
+            cmp_nav_activate: false,
+            cmp_enter_matrix: false,
+            cmp_scroll_soft: false,
+            cmp_detail_open: true,
+            cmp_picker_id: std::cell::Cell::new(None),
+            cmp_picker_x_step: std::cell::Cell::new(0),
             from_compare: None,
             compare_row_to: None,
             cmp_kept: None,
@@ -668,6 +737,7 @@ impl App {
             status: String::new(),
             cols,
             matrix_only_diff,
+            matrix_only_same: false,
             cmp_pick_mode: None,
             live_mode_src: Src::A,
             live_mode_include_only: false,
@@ -716,6 +786,7 @@ impl App {
             ftp_write_confirm: false,
             ftp_job_pw: None,
             web_ftp_pending: None,
+            last_title: window_title(),
         };
         app.web_start_pending = app.prefs.web_at_start || app.web_cli.is_some();
         if let Ok(v) = std::env::var("CAMSET_VIEW") {
@@ -845,17 +916,107 @@ impl App {
             None => self.place_to_restore = Some((pos, tries + 1)),
         }
     }
+
+    /// Context-aware OS window title naming the active file in Edit mode and the files in Compare mode.
+    pub(crate) fn current_window_title(&self) -> String {
+        let base = window_title();
+        match self.mode {
+            Mode::Edit => {
+                if self.doc.is_some() && self.letters_in_use() {
+                    format!("Editing File A: {} — {base}", self.display_name_for(Src::A))
+                } else if self.doc.is_some() {
+                    format!("{} — {base}", self.display_name_for(Src::A))
+                } else if self.ftp_doc.is_some() {
+                    format!("FTP Settings — {base}")
+                } else {
+                    base
+                }
+            }
+            Mode::Compare => match (self.doc.is_some(), self.compare.is_some()) {
+                (true, true) => format!(
+                    "Compare: A ({}) vs B ({}) — {base}",
+                    self.display_name_for(Src::A),
+                    self.display_name_for(Src::B)
+                ),
+                (true, false) => format!("Compare: {} — {base}", self.display_name_for(Src::A)),
+                (false, true) => format!("Compare: B ({}) — {base}", self.display_name_for(Src::B)),
+                (false, false) => base,
+            },
+        }
+    }
+
+    /// Start the web server for `--headless` mode and return `(bound_addr, access_code)`.
+    pub(crate) fn start_headless(&mut self) -> Result<(std::net::SocketAddr, String), String> {
+        let ctx = egui::Context::default();
+        self.web_start_pending = true;
+        self.web_poll(&ctx);
+        self.web
+            .as_ref()
+            .map(|w| (w.bind_addr, w.code.clone()))
+            .ok_or_else(|| {
+                if self.web_error.is_empty() {
+                    "The web page could not start.".to_string()
+                } else {
+                    self.web_error.clone()
+                }
+            })
+    }
+
+    /// Poll web requests, camera jobs, net checks, and the recovery journal until `stop` becomes true,
+    /// then drop the server (answering queued clients with 503) and close the session cleanly.
+    pub(crate) fn run_headless_loop(&mut self, stop: &std::sync::atomic::AtomicBool) {
+        use std::sync::mpsc::RecvTimeoutError;
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let first = self
+                .web
+                .as_ref()
+                .map(|w| w.requests.recv_timeout(std::time::Duration::from_millis(50)));
+            let mut pending = Vec::new();
+            match first {
+                Some(Ok(req)) => {
+                    pending.push(req);
+                    if let Some(w) = &self.web {
+                        pending.extend(w.requests.try_iter());
+                    }
+                }
+                Some(Err(RecvTimeoutError::Disconnected)) | None => break,
+                Some(Err(RecvTimeoutError::Timeout)) => {}
+            }
+            for r in pending {
+                let reply = self.web_answer(&r);
+                if let Some(w) = &mut self.web {
+                    w.last = Some((r.peer.clone(), local_stamp()));
+                }
+                let _ = r.reply.send(reply);
+            }
+            self.poll_camera_job();
+            self.poll_net_check();
+            self.note_foreign();
+            let _ = self.journal_at(std::time::Instant::now());
+            self.log_status();
+            if self.web.is_none() {
+                break;
+            }
+        }
+        self.web = None;
+        self.end_session();
+    }
+
+    /// Run headless HTTP-only web serving until `stop` is signalled (`SIGINT` / `SIGTERM`).
+    pub(crate) fn run_headless_until(&mut self, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+        let _started = self.start_headless()?;
+        println!("Headless mode active — press Ctrl-C to stop.");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        self.run_headless_loop(stop);
+        Ok(())
+    }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let light = match self.prefs.theme() {
-            "light" => true,
-            "dark" => false,
-            // as the computer is set (dark until it says)
-            _ => ctx.system_theme() == Some(egui::Theme::Light),
-        };
-        ctx.set_visuals(tone::visuals(light));
+        // as the computer is set (dark until it says) when Theme is "system"
+        let theme = self.prefs.resolved_theme(ctx.system_theme() == Some(egui::Theme::Light));
+        ctx.set_visuals(tone::visuals_for(theme));
         // the page an option's link asked for, the frame before
         let page = self.open_page.take();
         if let Some(key) = page {
@@ -936,6 +1097,9 @@ impl eframe::App for App {
         while let Ok((kind, path)) = self.dialog_rx.try_recv() {
             self.on_dialog(kind, path);
         }
+        if !self.dialog_open && self.pending.is_none() && !self.save_queue.is_empty() {
+            self.continue_save_queue(ctx);
+        }
         // shortcuts: undo / redo, and arrow keys between the menu columns
         // a text field with the caret keeps them for its own text (`typing`)
         if !typing(ctx) {
@@ -999,7 +1163,7 @@ impl eframe::App for App {
         }
         // closing: unsaved edits, or a camera write and its check, are not given up without a question (`guard`)
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing && !self.close_ok && self.screenshot.is_none() && (self.total_unsaved() > 0 || self.writing()) {
+        if closing && !self.close_ok && self.screenshot.is_none() && (self.total_unsaved() > 0 || self.ftp_unsaved() > 0 || self.writing()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.guard(Replace::Quit);
         }
@@ -1070,6 +1234,30 @@ impl eframe::App for App {
                     None => RichText::new("No edits"),
                 });
                 ui.separator();
+                self.camera_status_pill(ui);
+                if self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) {
+                    let pane_txt = match self.focus {
+                        Focus::Tabs => "Pane: Menu",
+                        Focus::Groups => "Pane: Groups",
+                        Focus::Items => "Pane: Items",
+                        Focus::Detail => "Pane: Detail · ↑/↓ move · Enter select · ←/Esc back",
+                    };
+                    ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
+                    ui.separator();
+                } else if self.mode == Mode::Compare && !self.compare_records && (self.doc.is_some() || self.compare.is_some()) {
+                    let picker_open = self.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)));
+                    let pane_txt = if picker_open {
+                        "Pane: Value · ↑/↓ choose · Enter apply · Esc cancel"
+                    } else if self.focus == Focus::Tabs {
+                        "Pane: Menu · ↑/↓ move · → matrix"
+                    } else if self.cmp_head.is_some() {
+                        "Pane: Matrix · ↑/↓ move · ←/→/Enter fold"
+                    } else {
+                        "Pane: Matrix · ↑/↓ rows · ←/→ cols · Enter edit · Alt+←/→ copy"
+                    };
+                    ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
+                    ui.separator();
+                }
                 // the room the right end keeps: the editor's version always, the web page's address while it is on
                 let room = ui.available_width() - Self::version_label_width(ui) - if self.web.is_some() { 280.0 } else { 0.0 };
                 self.status_line(ui, room);
@@ -1128,7 +1316,13 @@ impl eframe::App for App {
                     return Vec::new();
                 }
                 match (self.mode, self.view.clone()) {
-                    (Mode::Compare, _) => egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| if self.compare_records { self.records_matrix(ui) } else { self.matrix_view(ui) }).inner,
+                    (Mode::Compare, _) => {
+                        if self.compare_records {
+                            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.records_matrix(ui)).inner
+                        } else {
+                            Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| self.matrix_view(ui))
+                        }
+                    }
                     (Mode::Edit, View::Tab(t)) => self.menu_view(ui, &t),
                     (Mode::Edit, v) => egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match v {
                         View::Main => self.main_view(ui),
@@ -1150,6 +1344,11 @@ impl eframe::App for App {
         // a Collapse all / Expand all request the view in front did not take this frame acts on no later one
         self.head_fold = None;
         self.cmp_key_copy = 0;
+        self.cmp_nav_y = 0;
+        self.cmp_nav_activate = false;
+        self.cmp_enter_matrix = false;
+        self.cmp_scroll_soft = false;
+        self.cmp_picker_x_step.set(0);
         self.detail_key_step.set(0);
         self.detail_key_activate.set(false);
         self.detail_scroll_cursor.set(false);
@@ -1158,6 +1357,11 @@ impl eframe::App for App {
         let actions = self.hold_untick(actions);
         self.apply(actions);
         self.journal_tick(ctx);
+        let title = self.current_window_title();
+        if title != self.last_title {
+            self.last_title = title.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
 
         if let Some((path, frames)) = &mut self.screenshot {
             *frames += 1;
@@ -1192,10 +1396,10 @@ mod cli_tests {
     #[test]
     fn cli_parses_web_flags_and_files() {
         let plain = parse_cli(&vecs(&["CAMSET01.DAT", "CAMSET02.DAT"])).unwrap();
-        assert_eq!(plain, CliOptions { web: false, web_bind: None, web_port: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
+        assert_eq!(plain, CliOptions { web: false, headless: false, web_bind: None, web_port: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
 
         let web_default = parse_cli(&vecs(&["--web", "CAMSET01.DAT"])).unwrap();
-        assert!(web_default.web);
+        assert!(web_default.web && !web_default.headless);
         assert_eq!(web_default.web_bind, None);
         assert_eq!(web_default.files, vecs(&["CAMSET01.DAT"]));
 
@@ -1219,9 +1423,77 @@ mod cli_tests {
         let local = parse_cli(&vecs(&["--web-local"])).unwrap();
         assert_eq!(local.web_bind, Some("127.0.0.1".parse().unwrap()));
 
+        let hl = parse_cli(&vecs(&["--headless", "--web-local", "--web-port=0"])).unwrap();
+        assert!(hl.headless && hl.web);
+        assert_eq!(hl.web_bind, Some("127.0.0.1".parse().unwrap()));
+        assert_eq!(hl.web_port, Some(0));
+
         assert!(matches!(parse_cli(&vecs(&["--help"])), Err(CliExit::Help(_))));
         assert!(matches!(parse_cli(&vecs(&["--unknown"])), Err(CliExit::Error(_))));
         assert!(matches!(parse_cli(&vecs(&["--web-port", "abc"])), Err(CliExit::Error(_))));
         assert!(matches!(parse_cli(&vecs(&["--web-bind", "not-an-ip"])), Err(CliExit::Error(_))));
+    }
+
+    fn http_roundtrip(addr: std::net::SocketAddr, req: &str) -> (u16, String) {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        s.write_all(req.as_bytes()).unwrap();
+        let _ = s.shutdown(std::net::Shutdown::Write);
+        let mut raw = String::new();
+        let _ = s.read_to_string(&mut raw);
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let code = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|n| n.parse::<u16>().ok())
+            .unwrap_or(0);
+        (code, body.to_string())
+    }
+
+    #[test]
+    fn headless_mode_serves_web_and_exits_cleanly() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let cli = parse_cli(&vecs(&["--headless", "--web-local", "--web-port=0"])).unwrap();
+        let prefs = Prefs::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+
+        let worker = std::thread::spawn(move || {
+            let mut app = App::new_with_cli(cli, prefs);
+            app.recovered.clear();
+            let started = app.start_headless().unwrap();
+            tx.send(started).unwrap();
+            app.run_headless_loop(&stop_srv);
+            assert!(app.web.is_none());
+        });
+
+        let (addr, code) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let host = format!("127.0.0.1:{}", addr.port());
+
+        let (st_index, body_index) = http_roundtrip(addr, &format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"));
+        assert_eq!(st_index, 200);
+        assert!(body_index.contains("Camset"));
+
+        let (st_login, body_login) = http_roundtrip(
+            addr,
+            &format!("POST /api/login HTTP/1.1\r\nHost: {host}\r\nX-Camset-Code: {code}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"),
+        );
+        assert_eq!(st_login, 200, "login failed: {body_login}");
+        let login_json: serde_json::Value = serde_json::from_str(&body_login).unwrap();
+        let tok = login_json["session"].as_str().unwrap().to_string();
+
+        let (st_state, body_state) = http_roundtrip(
+            addr,
+            &format!("POST /api/state HTTP/1.1\r\nHost: {host}\r\nX-Camset-Session: {tok}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"),
+        );
+        assert_eq!(st_state, 200, "state failed: {body_state}");
+        let st_json: serde_json::Value = serde_json::from_str(&body_state).unwrap();
+        assert!(st_json["version_short"].is_string());
+
+        stop.store(true, Ordering::SeqCst);
+        worker.join().unwrap();
     }
 }

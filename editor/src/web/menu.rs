@@ -1347,23 +1347,33 @@ impl App {
     /// One family (Picture Profiles, Creative Looks) as the window's table (`pp_table`): a row per parameter, a
     /// column per profile; each cell is a row of the page (`rows`), named by its key, its links in the page's camera
     /// menu `menu`.
-    pub(super) fn web_family(&self, target: usize, menu: Option<&str>, title: &str, pp: &[Setting]) -> Value {
+    pub(crate) fn web_family(&self, target: usize, menu: Option<&str>, title: &str, pp: &[Setting]) -> Value {
+        let show_noc = self.expert_hidden_settings();
+        let visible_pp: Vec<&Setting> = pp.iter()
+            .filter(|s| show_noc || !s.not_on_camera())
+            .collect();
         let mut params: Vec<&str> = Vec::new();
-        for s in pp {
+        for s in &visible_pp {
             if !params.contains(&s.name.as_str()) {
                 params.push(&s.name);
             }
         }
-        let n = pp.iter().filter_map(|s| s.index).filter(|i| i & camset::FIELD == 0).max().map_or(0, |m| m as usize + 1);
+        let mut indices: Vec<usize> = visible_pp.iter()
+            .filter_map(|s| s.index)
+            .filter(|i| i & camset::FIELD == 0)
+            .map(|i| i as usize)
+            .collect();
+        indices.sort_unstable();
+        indices.dedup();
         // column titles from the group names, as the family says ("Picture Profile PP3" -> "PP3" with group_suffix)
-        let profiles: Vec<String> = (0..n).map(|i| pp.iter().find(|s| s.index == Some(i as u16)).map(|s| self.family_column(pp, &s.group)).unwrap_or_default()).collect();
+        let profiles: Vec<String> = indices.iter().map(|&i| visible_pp.iter().find(|s| s.index == Some(i as u16)).map(|s| self.family_column(pp, &s.group)).unwrap_or_default()).collect();
         let (mut rows, mut cells) = (Vec::new(), Vec::new());
         for name in &params {
-            let line: Vec<Option<String>> = (0..n).map(|i| {
-                let linked: Vec<Setting> = pp.iter().filter(|s| s.name == *name && s.index == Some(i as u16)).cloned().collect();
+            let line: Vec<Option<String>> = indices.iter().enumerate().map(|(ci, &i)| {
+                let linked: Vec<Setting> = visible_pp.iter().copied().filter(|s| s.name == *name && s.index == Some(i as u16)).cloned().collect();
                 let (id, key) = linked.first().map(|s| (s.id, s.key.clone()))?;
                 let mut row = self.web_row_in(target, menu, &linked);
-                row["cell_title"] = json!(format!("{} {name}: record 0x{id:04x}[{i}]", profiles[i]));
+                row["cell_title"] = json!(format!("{} {name}: record 0x{id:04x}[{i}]", profiles[ci]));
                 rows.push(row);
                 Some(key)
             }).collect();

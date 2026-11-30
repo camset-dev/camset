@@ -812,6 +812,54 @@ mod menus_window_tests {
                 walk_chars(&val, &mut chars);
             }
         }
+        fn collect_src_glyphs(dir: &Path, out: &mut std::collections::BTreeSet<char>) {
+            let Ok(rd) = std::fs::read_dir(dir) else { return };
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    if p.file_name().and_then(|n| n.to_str()) == Some("web") {
+                        continue;
+                    }
+                    collect_src_glyphs(&p, out);
+                    continue;
+                }
+                let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !fname.ends_with(".rs") || fname.ends_with("_tests.rs") {
+                    continue;
+                }
+                let Ok(txt) = std::fs::read_to_string(&p) else { continue };
+                for line in txt.lines() {
+                    let code = line.split("//").next().unwrap_or("");
+                    let mut in_str = false;
+                    let mut escaped = false;
+                    for ch in code.chars() {
+                        if !in_str {
+                            if ch == '"' {
+                                in_str = true;
+                            }
+                            continue;
+                        }
+                        if escaped {
+                            escaped = false;
+                            continue;
+                        }
+                        if ch == '\\' {
+                            escaped = true;
+                            continue;
+                        }
+                        if ch == '"' {
+                            in_str = false;
+                            continue;
+                        }
+                        if !ch.is_ascii() && !ch.is_control() && !ch.is_whitespace() && !matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
+                            out.insert(ch);
+                        }
+                    }
+                }
+            }
+        }
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        collect_src_glyphs(&src_dir, &mut chars);
         for ch in "±·×α–—•…›‹←→↔↩↺⇄−+⏵⏶⏷⏴▲▶▸▾◀●⚙⚠✏✔✖✨➡⬆⬇📂📷🔍🔒🔗★☆".chars() {
             if !ch.is_control() && !ch.is_whitespace() && !matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
                 chars.insert(ch);
@@ -975,6 +1023,1080 @@ mod menus_window_tests {
 
         assert!(app.nav_go_forward());
         assert!(matches!(app.sub_view, Some(GroupSubView::OptionPage { ref owner_key, .. }) if owner_key == "global:0x0053"));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn dial_customize_panel_and_memories_cards_fit_without_right_overflow() {
+        let (mut app, dir, user) = sample_app("mv_overflow", None);
+        app.set_flat_list(false);
+        app.prefs.expert = false;
+        let tab = "Setup";
+        let group = "Dial Customize";
+        app.select(Some(View::Tab(tab.into())), Some(group.into()), None);
+
+        type NodeBounds = (String, Role, Option<egui::Rect>);
+        let mut w = Window::new();
+        let step_at = |w: &mut Window, app: &mut App, width: f32| -> (Vec<String>, Vec<NodeBounds>) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 720.0))),
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let nodes = out.platform_output.accesskit_update.map(|t| {
+                t.nodes.iter().filter_map(|(_, n)| {
+                    let lbl = n.label().or(n.value())?.to_string();
+                    let rect = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
+                    Some((lbl, n.role(), rect))
+                }).collect()
+            }).unwrap_or_default();
+            (texts(&out.shapes), nodes)
+        };
+        let _ = step_at(&mut w, &mut app, 1024.0);
+        let (_, nodes) = step_at(&mut w, &mut app, 1024.0);
+        // Right detail panel starts around 1024 - 330 = ~694; center pane widgets must not extend past the detail pane or window edge.
+        let overflowed: Vec<_> = nodes.iter()
+            .filter(|(l, r, _)| *r != Role::Window && !l.contains("Exposure Comp.") && !l.starts_with("Help"))
+            .filter_map(|(l, _, rc)| rc.filter(|r| r.right() > 1025.0).map(|r| (l.clone(), r.right())))
+            .collect();
+        assert!(overflowed.is_empty(), "No UI nodes overflow 1024px viewport: {overflowed:?}");
+
+        // Memories page: lay-person labels + no overflow at 960px
+        app.view = View::Memories;
+        let _ = step_at(&mut w, &mut app, 960.0);
+        let (drawn_mem, nodes_mem) = step_at(&mut w, &mut app, 960.0);
+        assert!(drawn_mem.iter().any(|t| t == "Shooting Mode:"), "Expected Shooting Mode: bar label: {drawn_mem:?}");
+        assert!(drawn_mem.iter().any(|t| t == "Live Settings (Baseline)"), "Expected Live Settings baseline bar: {drawn_mem:?}");
+        assert!(drawn_mem.iter().any(|t| t == "Load into Live"), "Expected Load into Live button: {drawn_mem:?}");
+        assert!(drawn_mem.iter().any(|t| t == "Save Live Here"), "Expected Save Live Here button: {drawn_mem:?}");
+        assert!(!drawn_mem.iter().any(|t| t == "Recall → Live" || t == "Bank:"), "{drawn_mem:?}");
+        let mem_overflow: Vec<_> = nodes_mem.iter()
+            .filter(|(_, r, _)| *r != Role::Window)
+            .filter_map(|(l, _, rc)| rc.filter(|r| r.right() > 961.0).map(|r| (l.clone(), r.right())))
+            .collect();
+        assert!(mem_overflow.is_empty(), "Memories page cards must not overflow 960px width: {mem_overflow:?}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn not_on_camera_settings_are_hidden_outside_expert_mode_and_shown_in_expert_mode() {
+        let (mut app, dir, user) = sample_app("mv_not_on_cam", None);
+        let noc = app.schema.settings.iter().find(|s| s.not_on_camera() && s.index.is_some()).cloned()
+            .expect("not_on_camera family setting in shipped definition");
+        let fam_title = app.family_title_of(&noc).unwrap().to_string();
+        let norm_fam = app.group_families(&app.tab_groups(&noc.tab).into_iter().find(|(_, _, r)| !r.is_empty() && r.iter().flatten().any(|s| app.family_title_of(s) == Some(fam_title.as_str()))).unwrap().2);
+        let norm_pp = &norm_fam.iter().find(|(t, _)| t == &fam_title).unwrap().1;
+        let noc_col_label = app.family_column(norm_pp, &noc.group);
+        let on_cam = norm_pp.iter().find(|s| !s.not_on_camera()).cloned().expect("on-camera family setting");
+        let on_cam_col_label = app.family_column(norm_pp, &on_cam.group);
+
+        // Hidden at presentation layer outside Expert mode: web_family, desktop pp_table, search_view
+        app.prefs.expert = false;
+        let web_norm = app.web_family(0, None, &fam_title, norm_pp);
+        let web_profiles: Vec<&str> = web_norm["profiles"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert!(!web_profiles.contains(&noc_col_label.as_str()), "web_family omits not_on_camera profile: {web_profiles:?}");
+        assert!(web_profiles.iter().all(|p| !p.is_empty()), "web_family has no blank columns: {web_profiles:?}");
+        assert!(web_profiles.contains(&on_cam_col_label.as_str()), "web_family keeps on-camera profile: {web_profiles:?}");
+
+        let fam_group = app.tab_groups(&noc.tab).into_iter().find(|(_, fam, r)| *fam && r.iter().flatten().any(|s| s.key == noc.key)).map(|(g, ..)| g);
+        let w = Window::new();
+        let mut frame = eframe::Frame::_new_kittest();
+        if let Some(fg) = fam_group {
+            app.prefs.flat_list = true;
+            app.select(Some(View::Tab(noc.tab.clone())), Some(fg), None);
+            let _ = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
+            let out = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
+            let drawn = texts(&out.shapes);
+            assert!(!drawn.iter().any(|t| t == &noc_col_label), "pp_table hides not_on_camera column outside Expert mode: {drawn:?}");
+            assert!(drawn.iter().any(|t| t == &on_cam_col_label), "pp_table shows on-camera column: {drawn:?}");
+            app.prefs.flat_list = false;
+        }
+
+        // Desktop Search view omits not_on_camera settings outside Expert mode
+        app.view = View::Search;
+        app.prefs.search_all_tabs = true;
+        app.search = noc.group.clone();
+        let out_search = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
+        assert!(!texts(&out_search.shapes).iter().any(|t| t == &noc.name), "search_view hides not_on_camera rows outside Expert mode");
+
+        // Shown in Expert mode
+        app.prefs.expert = true;
+        let web_exp = app.web_family(0, None, &fam_title, norm_pp);
+        let exp_profiles: Vec<&str> = web_exp["profiles"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert!(exp_profiles.contains(&noc_col_label.as_str()), "web_family shows not_on_camera profile in Expert mode: {exp_profiles:?}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_places_my_menu_at_top_and_simplifies_row_titles() {
+        let (app, dir, user) = sample_app("mv_mymenu_order", Some(crate::test_support::stub_menus));
+        let my_menu = app.schema.camera.text.my_menu_name().to_string();
+        let rows = app.build_matrix_rows("", None, false);
+        let first_mm = rows.iter().position(|r| r.0 == my_menu).expect("My Menu row in flat Compare");
+        let first_tab = rows.iter().position(|r| r.0 == app.schema.tabs[0]).expect("First camera tab in flat Compare");
+        assert!(first_mm < first_tab, "My Menu must sort before {} in flat Compare ({first_mm} vs {first_tab})", app.schema.tabs[0]);
+
+        let mm_place = rows.iter().find(|r| app.is_mymenu_place(&r.2[0])).expect("My Menu place row");
+        let title = app.compare_title(mm_place);
+        assert!(!title.starts_with(&format!("{}: ", mm_place.1)), "Redundant page prefix stripped from Compare row title: {title}");
+
+        // Mode compare excludes global My Menu rows from All settings, while keeping My Menu entry reachable
+        let mode_cols: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+        let mode_all = app.unified_mode_union_rows(&BarKey::All, "", &mode_cols, false, false);
+        assert!(!mode_all.iter().any(|r| app.is_mymenu_place(&r.2[0])), "Shooting-mode All settings omits global My Menu places");
+        let mode_mm = app.unified_mode_union_rows(&BarKey::MyMenu, "", &mode_cols, false, false);
+        assert!(!mode_mm.is_empty(), "Explicit MyMenu tab still lists My Menu rows");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn all_themes_render_without_overflow_and_respect_spacing_standards() {
+        let (mut app, dir, user) = sample_app("mv_themes_ux", Some(stub_menus));
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        let tab0 = app.schema.tabs[0].clone();
+        let mut w = Window::new();
+
+        // 1. Density presets preserve monotonic spacing and keep standard interactive control minimums.
+        let mut spacings = Vec::new();
+        for d in [0_u8, 1, 2] {
+            app.prefs.density = d;
+            let _ = w.settle(&mut app);
+            let sp = w.ctx.style().spacing.clone();
+            assert!(sp.interact_size.y >= 18.0, "density {d} target height {:.1} < 18.0", sp.interact_size.y);
+            spacings.push((sp.item_spacing.y, sp.button_padding.y));
+        }
+        assert!(spacings[0].0 < spacings[1].0 && spacings[1].0 < spacings[2].0, "item_spacing monotonic: {spacings:?}");
+        assert!(spacings[0].1 < spacings[1].1 && spacings[1].1 < spacings[2].1, "button_padding monotonic: {spacings:?}");
+        app.prefs.density = 1;
+
+        // 2. Settings > Appearance fits standard (860px) and minimum (660px) widths + 130% zoom without horizontal overflow.
+        app.show_settings = true;
+        app.settings_tab = SettingsTab::Appearance;
+        for (vp_w, zoom) in [(1280.0_f32, 1.0_f32), (860.0, 1.0), (660.0, 1.0), (860.0, 1.3)] {
+            app.prefs.zoom = zoom;
+            let mut w_case = Window::new();
+            let raw = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(vp_w, 900.0))),
+                ..Default::default()
+            };
+            let _ = w_case.ctx.run(raw(), |ctx| app.update(ctx, &mut w_case.frame));
+            let out = w_case.ctx.run(raw(), |ctx| app.update(ctx, &mut w_case.frame));
+            let logical_w = w_case.ctx.screen_rect().width();
+            let rect = w_case.ctx.memory(|m| m.area_rect(settings_window_id())).expect("Settings window rect");
+            assert!(
+                rect.width() <= logical_w + 1.0,
+                "Settings width {:.1} overflows logical viewport {logical_w:.1} (vp {vp_w} at zoom {zoom})",
+                rect.width()
+            );
+            let drawn = texts(&out.shapes);
+            assert!(drawn.iter().any(|t| t == "Follow the system"), "missing Follow the system at ({vp_w}, {zoom})");
+            assert!(drawn.iter().any(|t| t == "Default"), "missing Default group at ({vp_w}, {zoom})");
+            if vp_w >= 860.0 && zoom <= 1.05 {
+                for group in tone::ThemeGroup::ALL {
+                    assert!(drawn.iter().any(|t| t == group.label()), "missing group header {} at ({vp_w}, {zoom})", group.label());
+                }
+                for theme in tone::ThemeId::ALL {
+                    assert!(drawn.iter().any(|t| t == theme.label()), "missing theme chip {} at ({vp_w}, {zoom})", theme.label());
+                }
+            }
+        }
+        app.prefs.zoom = 1.0;
+
+        // Interactive click switches active theme cleanly via AccessKit, and theme chips clear WCAG 2.2 SC 2.5.8 (>= 24pt tall) even in Compact density.
+        app.prefs.density = 0;
+        let _ = w.settle(&mut app);
+        let out_chip = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut w.frame));
+        let chip_h = out_chip.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Dracula")))
+            .and_then(|(_, n)| n.bounds())
+            .map(|b| (b.y1 - b.y0) as f32)
+            .expect("Dracula theme chip bounds");
+        assert!(chip_h >= 24.0, "theme chip height {chip_h:.1} < 24.0 in compact density");
+        app.prefs.density = 1;
+        let (_, said) = w.settle(&mut app);
+        let _ = w.click(&mut app, &said, Role::Button, "Dracula");
+        assert_eq!(app.prefs.theme(), "dracula");
+
+        // 3. Every theme + "system" renders cleanly across Settings, Edit pages, Memories, Exposure, and Compare.
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        let mut empty_app = App::new(vec![], Prefs::default());
+        for slug in std::iter::once("system").chain(tone::ThemeId::ALL.iter().map(|t| t.slug())) {
+            app.prefs.set_theme(slug);
+            app.show_settings = true;
+            app.mode = Mode::Edit;
+            for view in [View::Main, View::Tab(tab0.clone()), View::Memories, View::Exposure] {
+                app.view = view;
+                let _ = w.settle(&mut app);
+            }
+            if let Some(id) = tone::ThemeId::from_slug(slug) {
+                assert_eq!(tone::palette_of(&w.ctx.style().visuals).panel, id.palette().panel, "active panel mismatch for {slug}");
+            }
+            app.show_settings = false;
+            (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+            let _ = w.settle(&mut app);
+
+            empty_app.prefs.set_theme(slug);
+            let _ = w.settle(&mut empty_app);
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_group_copy_button_never_clips_across_densities_and_themes() {
+        fn has_text_shape(s: &egui::Shape, needle: &str) -> bool {
+            match s {
+                egui::Shape::Text(t) => t.galley.text().contains(needle),
+                egui::Shape::Vec(v) => v.iter().any(|child| has_text_shape(child, needle)),
+                _ => false,
+            }
+        }
+
+        let (mut app, dir, user) = sample_app("mv_cmp_copy_clip", Some(stub_menus));
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        let base_cam = b.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+
+        for (theme, density, with_base) in [
+            ("one-dark", 0_u8, false),
+            ("one-dark", 1, false),
+            ("one-dark", 2, false),
+            ("hc-dark", 2, false),
+            ("github-light", 1, false),
+            ("one-dark", 1, true),
+        ] {
+            app.base = with_base.then(|| (PathBuf::from("base.DAT"), base_cam.clone()));
+            app.cols = if with_base {
+                vec![Col::base(0), Col::a(0), Col::b(0)]
+            } else {
+                vec![Col::a(0), Col::b(0)]
+            };
+            assert_eq!(app.three_cols().is_some(), with_base);
+            app.prefs.set_theme(theme);
+            app.prefs.density = density;
+            let mut w = Window::new();
+            let raw = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1150.0))),
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
+            let out = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
+
+            let style = w.ctx.style();
+            let min_btn_h = w.ctx.fonts(|f| f.row_height(&egui::TextStyle::Button.resolve(&style)))
+                + 2.0 * style.spacing.button_padding.y;
+            let stroke_w = style.visuals.widgets.inactive.bg_stroke.width;
+
+            let btn_bounds: Vec<egui::accesskit::Rect> = out.platform_output.accesskit_update.as_ref()
+                .map(|u| {
+                    u.nodes.iter()
+                        .filter(|(_, n)| n.role() == Role::Button && n.label() == Some("Copy group ▾"))
+                        .filter_map(|(_, n)| n.bounds())
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(!btn_bounds.is_empty(), "expected Copy group button for ({theme}, density={density}, base={with_base})");
+
+            let copy_clips: Vec<egui::Rect> = out.shapes.iter()
+                .filter(|cs| has_text_shape(&cs.shape, "Copy group"))
+                .map(|cs| cs.clip_rect)
+                .collect();
+            assert!(!copy_clips.is_empty(), "expected painted Copy group shape for ({theme}, density={density})");
+
+            let half_stroke = stroke_w * 0.5;
+            let mut checked = 0_usize;
+
+            for bnd in &btn_bounds {
+                let bh = (bnd.y1 - bnd.y0) as f32;
+                assert!(bh >= min_btn_h - 0.5, "button height {bh:.1} < min {min_btn_h:.1}");
+                if (bnd.y0 as f32) < 0.0 || (bnd.y1 as f32) > 820.0 {
+                    continue;
+                }
+                let ym = (bnd.y0 + bnd.y1) as f32 * 0.5;
+                let hit = copy_clips.iter().find(|c| {
+                    c.contains(egui::pos2((bnd.x0 + bnd.x1) as f32 * 0.5, ym))
+                }).unwrap_or_else(|| panic!("matching clip_rect for visible Copy group button ({theme}, d={density}, base={with_base}): bnd={bnd:?}, clips={copy_clips:?}"));
+                assert!(hit.left() <= bnd.x0 as f32 - half_stroke, "left border clipped ({theme}, d={density}, base={with_base}): clip {:?} vs btn {:?}", hit, bnd);
+                assert!(hit.top() <= bnd.y0 as f32 - half_stroke, "top border clipped ({theme}, d={density}, base={with_base}): clip {:?} vs btn {:?}", hit, bnd);
+                assert!(hit.bottom() >= bnd.y1 as f32 + half_stroke, "bottom border clipped ({theme}, d={density}, base={with_base}): clip {:?} vs btn {:?}", hit, bnd);
+                assert!(hit.right() >= bnd.x1 as f32 + half_stroke, "right border clipped ({theme}, d={density}, base={with_base}): clip {:?} vs btn {:?}", hit, bnd);
+                checked += 1;
+            }
+            assert!(checked >= 2, "expected at least 2 fully visible Copy group buttons checked, got {checked} ({theme}, d={density}, base={with_base})");
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_pane_highlighting_keyboard_navigation_and_editing() {
+        fn accent_bars(out: &egui::FullOutput, accent: Color32) -> Vec<egui::Rect> {
+            fn walk(s: &egui::Shape, accent: Color32, out: &mut Vec<egui::Rect>) {
+                match s {
+                    egui::Shape::Rect(r) if r.fill == accent && (r.rect.height() - 2.0).abs() < 0.5 && r.rect.width() > 80.0 => {
+                        out.push(r.rect);
+                    }
+                    egui::Shape::Vec(v) => v.iter().for_each(|c| walk(c, accent, out)),
+                    _ => {}
+                }
+            }
+            let mut out_bars = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, accent, &mut out_bars);
+            }
+            out_bars
+        }
+
+        let (mut app, dir, user) = sample_app("mv_cmp_kbd", Some(stub_menus));
+        app.recovered.clear();
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Tabs);
+
+        let mut w = Window::new();
+        let press = |w: &mut Window, app: &mut App, key: egui::Key, modifiers: egui::Modifiers| -> egui::FullOutput {
+            let ev = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+            let raw = |mods, events| egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                modifiers: mods,
+                events,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(modifiers, vec![ev]), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(egui::Modifiers::NONE, vec![]), |ctx| app.update(ctx, &mut w.frame))
+        };
+        let step_empty = |w: &mut Window, app: &mut App| -> egui::FullOutput {
+            let raw = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame))
+        };
+
+        let out_menu = step_empty(&mut w, &mut app);
+        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let menu_bars = accent_bars(&out_menu, accent);
+        assert!(menu_bars.iter().any(|r| r.left() < 200.0 && r.width() < 260.0), "sidebar accent bar missing in Menu focus: {menu_bars:?}");
+        assert!(!menu_bars.iter().any(|r| r.width() > 400.0), "matrix bar should not be accented while Menu focused: {menu_bars:?}");
+        assert!(texts(&out_menu.shapes).iter().any(|t| t.contains("Pane: Menu")), "missing Menu pane status");
+
+        // 1. Right enters Matrix pane on first setting row; pane highlight moves to Matrix.
+        let out_mat = press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(app.diff_cursor.is_some() && app.cmp_head.is_none());
+        let mat_bars = accent_bars(&out_mat, accent);
+        assert!(mat_bars.iter().any(|r| r.width() > 400.0), "matrix accent bar missing in Matrix focus: {mat_bars:?}");
+        assert!(!mat_bars.iter().any(|r| r.left() < 200.0 && r.width() < 260.0), "sidebar bar should be inactive in Matrix focus: {mat_bars:?}");
+        assert!(texts(&out_mat.shapes).iter().any(|t| t.contains("Pane: Matrix")));
+
+        // 2. Step Up onto Group heading, then Tab heading; fold/unfold with Left/Right/Enter; Left on folded Tab returns to Menu.
+        let first_ri = app.diff_cursor.unwrap();
+        press(&mut w, &mut app, egui::Key::ArrowUp, egui::Modifiers::NONE);
+        assert!(matches!(app.cmp_head.as_ref(), Some((_, g)) if !g.is_empty()), "expected Group heading, got {:?}", app.cmp_head);
+        let grp_key = app.cmp_head.clone().unwrap();
+        press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(app.matrix_closed.contains(&grp_key), "Enter folds focused Group heading");
+        press(&mut w, &mut app, egui::Key::Space, egui::Modifiers::NONE);
+        assert!(!app.matrix_closed.contains(&grp_key), "Space unfolds focused Group heading");
+
+        press(&mut w, &mut app, egui::Key::ArrowUp, egui::Modifiers::NONE);
+        let tab_key = app.cmp_head.clone().expect("expected Tab heading above first Group");
+        assert!(tab_key.1.is_empty(), "expected Tab heading key: {tab_key:?}");
+        press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert!(app.matrix_closed.contains(&tab_key) && app.focus == Focus::Items, "Left folds open Tab heading");
+        press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(app.focus, Focus::Tabs, "Left on folded Tab heading returns to Menu pane");
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(app.focus, Focus::Items);
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert!(!app.matrix_closed.contains(&tab_key), "Right unfolds folded Tab heading");
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(app.cmp_head.as_ref(), Some(&grp_key), "Right on open Tab steps into first Group");
+        press(&mut w, &mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        assert!(app.cmp_head.is_none() && app.diff_cursor == Some(first_ri), "Down returns to first row");
+
+        // 3. PageDown/End/Home move vertically, and Left/Right step horizontally across columns.
+        press(&mut w, &mut app, egui::Key::End, egui::Modifiers::NONE);
+        let last_ri = app.diff_cursor.expect("End selects last row");
+        assert!(last_ri > first_ri);
+        press(&mut w, &mut app, egui::Key::Home, egui::Modifiers::NONE);
+        assert_eq!(app.cmp_head.as_ref(), Some(&tab_key), "Home returns to top Tab heading");
+        press(&mut w, &mut app, egui::Key::PageDown, egui::Modifiers::NONE);
+        assert!(app.diff_cursor.is_some());
+
+        app.cmp_head = None;
+        app.diff_cursor = Some(first_ri);
+        app.cmp_col = 0;
+        let _ = step_empty(&mut w, &mut app);
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(app.cmp_col, 1, "Right moves from column 0 to column 1");
+        press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(app.cmp_col, 0, "Left moves back to column 0");
+        press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(app.focus, Focus::Tabs, "Left from column 0 returns to Menu pane");
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(app.focus, Focus::Items);
+
+        // 4. Keyboard editing: enum (cancel with Escape, edit File A and File B with Enter), numeric range, and text.
+        let cmp_menu = app.compare_menu();
+        let rows = app.compare_rows(cmp_menu.as_deref(), &app.compare_key(), "");
+        let enum_ri = rows.iter().position(|r| {
+            let s = &r.2[0];
+            app.cell_editable(Col::a(0), &r.2)
+                && app.edit_range(s).is_none()
+                && s.text.is_none()
+                && s.option_tree().is_none()
+                && app.offered_values(s, 0).len() >= 2
+        }).expect("editable enum row");
+        let enum_s = rows[enum_ri].2[0].clone();
+        let before_a = app.col_value(Col::a(0), &enum_s);
+        let offered_a = app.offered_values(&enum_s, 0);
+        let enum_step = if before_a.and_then(|v| offered_a.iter().position(|(x, _)| *x == v)).unwrap_or(0) == 0 {
+            egui::Key::ArrowDown
+        } else {
+            egui::Key::ArrowUp
+        };
+
+        (app.cmp_head, app.diff_cursor, app.cmp_col, app.scroll_to_row) = (None, Some(enum_ri), 0, Some(enum_ri));
+        let _ = step_empty(&mut w, &mut app);
+        let out_pick = press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(app.cmp_picker_id.get().is_some(), "Enter opens Compare value picker on editable cell");
+        assert!(texts(&out_pick.shapes).iter().any(|t| t.contains("Pane: Value")));
+        press(&mut w, &mut app, enum_step, egui::Modifiers::NONE);
+        press(&mut w, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(app.cmp_picker_id.get().is_none(), "Escape closes Compare picker");
+        assert_eq!(app.col_value(Col::a(0), &enum_s), before_a, "Escape cancels without committing");
+
+        press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        press(&mut w, &mut app, enum_step, egui::Modifiers::NONE);
+        press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(app.cmp_picker_id.get().is_none(), "Enter commits enum option and closes picker");
+        assert_ne!(app.col_value(Col::a(0), &enum_s), before_a, "File A value edited via keyboard");
+
+        // Edit File B on the same row after moving to column 1.
+        let before_b = app.col_value(Col::b(0), &enum_s);
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(app.cmp_col, 1);
+        press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        press(&mut w, &mut app, enum_step, egui::Modifiers::NONE);
+        press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_ne!(app.col_value(Col::b(0), &enum_s), before_b, "File B value edited via keyboard");
+
+        // Alt+ArrowDown difference step + Alt+ArrowLeft copy still work seamlessly.
+        let _ = step_empty(&mut w, &mut app);
+        press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(app.cmp_col, 0);
+        if let Some(num_ri) = rows.iter().position(|r| {
+            let s = &r.2[0];
+            app.cell_editable(Col::a(0), &r.2) && s.text.is_none() && app.edit_range(s).is_some_and(|(lo, hi)| hi > lo)
+        }) {
+            let num_s = rows[num_ri].2[0].clone();
+            let (lo, hi) = app.edit_range(&num_s).unwrap();
+            let cur_n = app.col_value(Col::a(0), &num_s).unwrap();
+            let n_key = if cur_n < hi { egui::Key::ArrowUp } else if cur_n > lo { egui::Key::ArrowDown } else { egui::Key::ArrowUp };
+            (app.cmp_head, app.diff_cursor, app.cmp_col, app.scroll_to_row) = (None, Some(num_ri), 0, Some(num_ri));
+            let _ = step_empty(&mut w, &mut app);
+            press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+            assert!(app.cmp_picker_id.get().is_some(), "numeric picker opened");
+            press(&mut w, &mut app, n_key, egui::Modifiers::NONE);
+            press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+            assert!(app.cmp_picker_id.get().is_none(), "Enter commits numeric picker");
+            assert_ne!(app.col_value(Col::a(0), &num_s), Some(cur_n), "numeric range value changed via keyboard");
+        }
+
+        if let Some(txt_ri) = rows.iter().position(|r| app.cell_editable(Col::a(0), &r.2) && r.2[0].text.is_some()) {
+            (app.cmp_head, app.diff_cursor, app.cmp_col, app.scroll_to_row) = (None, Some(txt_ri), 0, Some(txt_ri));
+            let _ = step_empty(&mut w, &mut app);
+            press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+            assert!(app.cmp_picker_id.get().is_some(), "text picker opened");
+            assert!(crate::window::keys::typing(&w.ctx), "opening text picker focuses its TextEdit");
+            press(&mut w, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(app.cmp_picker_id.get().is_none(), "Escape closes text picker cleanly");
+        }
+
+        // Alt+ArrowDown difference step & Alt+ArrowLeft copy still work without disturbing Focus.
+        app.focus = Focus::Items;
+        (app.cmp_head, app.diff_cursor, app.cmp_col) = (None, Some(enum_ri), 0);
+        let _ = step_empty(&mut w, &mut app);
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::ALT);
+        assert_eq!(app.focus, Focus::Items);
+        press(&mut w, &mut app, egui::Key::ArrowDown, egui::Modifiers::ALT);
+        assert!(app.diff_cursor.is_some() && app.cmp_head.is_none());
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_detail_strip_is_docked_collapsible_and_non_redundant() {
+        let (mut app, dir, user) = sample_app("mv_cmp_dock", Some(stub_menus));
+        app.recovered.clear();
+        let mut b = app.doc.as_ref().unwrap().edited.clone();
+        let cmp_menu = app.schema.camera.menus.first().map(|m| m.name.as_str());
+        let first_rows = app.compare_rows(cmp_menu, &BarKey::All, "");
+        let s0 = first_rows[0].2[0].clone();
+        let s1 = first_rows[1].2[0].clone();
+        other_value(&app, &mut b, &s0);
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
+
+        let mut w = Window::new();
+        let run_view = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+            let raw = |evs| egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                events: evs,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+        };
+
+        let out0 = run_view(&mut w, &mut app, vec![]);
+        let drawn0 = texts(&out0.shapes);
+        assert!(drawn0.iter().any(|t| t == "⏷ Selected row:"), "docked detail strip should be visible immediately: {drawn0:?}");
+        assert!(drawn0.iter().any(|t| t == "Copy all text"));
+        assert!(drawn0.iter().any(|t| t == "Copy text"));
+        assert!(!drawn0.iter().any(|t| t.starts_with("← from ")), "redundant column-copy buttons removed");
+        assert!(!drawn0.iter().any(|t| t == "Copy"), "bare Copy button replaced with explicit Copy text");
+
+        // Verify the dock actually sits in the bottom region of the 900 px viewport rather than scrolled past 1,300 rows.
+        let toggle_bnd = out0.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⏷ Selected row:")))
+            .and_then(|(_, n)| n.bounds())
+            .expect("dock toggle button bounds");
+        assert!(toggle_bnd.y0 > 500.0 && toggle_bnd.y1 < 900.0, "detail strip must be docked near viewport bottom: {toggle_bnd:?}");
+
+        // Stepping down with ArrowDown from row 0 onto row 1 updates the docked detail header to row 1's setting title.
+        let title0 = app.compare_title(&first_rows[0]);
+        let title1 = app.compare_title(&first_rows[1]);
+        assert!(title0 != title1 && !s1.name.is_empty());
+        app.diff_cursor = Some(0);
+        let _ = run_view(&mut w, &mut app, vec![]);
+        let mut out1 = out0;
+        for _ in 0..4 {
+            out1 = run_view(&mut w, &mut app, vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+            if app.diff_cursor == Some(1) && app.cmp_head.is_none() {
+                break;
+            }
+        }
+        assert_eq!(app.diff_cursor, Some(1));
+        let drawn1 = texts(&out1.shapes);
+        assert!(drawn1.iter().any(|t| t == &title1), "expected updated row title {title1:?} in docked detail");
+
+        // Collapsing hides Copy text rows while keeping the Selected row header + Copy all text visible; expanding restores them.
+        let toggle_id = out1.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⏷ Selected row:")))
+            .map(|(id, _)| *id)
+            .expect("expanded dock button");
+        let out_collapsed = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: toggle_id, data: None })]);
+        let drawn_collapsed = texts(&out_collapsed.shapes);
+        assert!(!app.cmp_detail_open);
+        assert!(drawn_collapsed.iter().any(|t| t == "⏵ Selected row:"));
+        assert!(drawn_collapsed.iter().any(|t| t == "Copy all text"));
+        assert!(!drawn_collapsed.iter().any(|t| t == "Copy text"), "collapsed dock should hide per-column grid");
+
+        let reexpand_id = out_collapsed.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⏵ Selected row:")))
+            .map(|(id, _)| *id)
+            .expect("collapsed dock button");
+        let out_reexpanded = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: reexpand_id, data: None })]);
+        assert!(app.cmp_detail_open);
+        assert!(texts(&out_reexpanded.shapes).iter().any(|t| t == "Copy text"));
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_column_header_reordering_uses_single_header_menu() {
+        let (mut app, dir, user) = sample_app("mv_cmp_hdr_menu", Some(stub_menus));
+        app.recovered.clear();
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
+
+        let mut w = Window::new();
+        let run_view = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+            let raw = |evs| egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                events: evs,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+        };
+
+        let out0 = run_view(&mut w, &mut app, vec![]);
+        let drawn0 = texts(&out0.shapes);
+        assert!(!drawn0.iter().any(|t| t == "◀" || t == "▶"), "duplicate inline column move buttons removed: {drawn0:?}");
+        let mut chev_btns: Vec<(f32, _)> = out0.platform_output.accesskit_update.as_ref()
+            .into_iter()
+            .flat_map(|u| u.nodes.iter())
+            .filter(|(_, n)| n.role() == Role::Button && n.label() == Some("▾"))
+            .map(|(id, n)| (n.bounds().map_or(0.0, |b| b.x0 as f32), *id))
+            .collect();
+        chev_btns.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(chev_btns.len(), 2, "each compare column should expose one ▾ header menu button");
+
+        let out_menu = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: chev_btns[1].1,
+            data: None,
+        })]);
+        let drawn_menu = texts(&out_menu.shapes);
+        assert!(drawn_menu.iter().any(|t| t == "Make baseline"));
+        assert!(drawn_menu.iter().any(|t| t == "Move left"));
+        assert!(drawn_menu.iter().any(|t| t == "Remove column"));
+
+        let move_left_id = out_menu.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Move left")))
+            .map(|(id, _)| *id)
+            .expect("Move left menu button");
+        let _ = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: move_left_id,
+            data: None,
+        })]);
+        assert_eq!(app.cols, vec![Col::b(0), Col::a(0)]);
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn pane_focus_bar_has_clear_gap_and_never_shifts_layout() {
+        fn collect(shapes: &[egui::epaint::ClippedShape], accent: Color32) -> (Vec<egui::Rect>, Vec<(egui::Pos2, String)>) {
+            fn walk(s: &egui::Shape, accent: Color32, bars: &mut Vec<egui::Rect>, txt: &mut Vec<(egui::Pos2, String)>) {
+                match s {
+                    egui::Shape::Rect(r) if r.fill == accent && (r.rect.height() - 2.0).abs() < 0.25 && r.rect.width() > 80.0 => {
+                        bars.push(r.rect);
+                    }
+                    egui::Shape::Text(t) => txt.push((t.pos, t.galley.text().to_string())),
+                    egui::Shape::Vec(v) => v.iter().for_each(|c| walk(c, accent, bars, txt)),
+                    _ => {}
+                }
+            }
+            let (mut bars, mut txt) = (Vec::new(), Vec::new());
+            shapes.iter().for_each(|c| walk(&c.shape, accent, &mut bars, &mut txt));
+            (bars, txt)
+        }
+
+        let (mut app, dir, user) = sample_app("mv_pane_gap", Some(stub_menus));
+        app.recovered.clear();
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        let tab0 = app.schema.tabs[0].clone();
+        let mut w = Window::new();
+
+        let render = |w: &mut Window, app: &mut App| -> egui::FullOutput {
+            let raw = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame))
+        };
+
+        for density in [0_u8, 1, 2] {
+            app.prefs.density = density;
+            app.mode = Mode::Edit;
+            app.view = View::Tab(tab0.clone());
+            let mut edit_head_ys: Vec<(f32, f32)> = Vec::new();
+            for focus in [Focus::Tabs, Focus::Groups, Focus::Items, Focus::Detail] {
+                app.focus = focus;
+                let out = render(&mut w, &mut app);
+                let accent = w.ctx.style().visuals.selection.stroke.color;
+                let (bars, txt) = collect(&out.shapes, accent);
+                assert_eq!(bars.len(), 1, "expected 1 active pane focus bar in Edit {focus:?} density {density}");
+                let bar = bars[0];
+                let min_text_top = txt.iter()
+                    .filter(|(p, t)| !t.trim().is_empty() && p.y >= bar.top() - 1.0 && p.x >= bar.left() - 2.0 && p.x <= bar.right() + 2.0)
+                    .map(|(p, _)| p.y)
+                    .fold(f32::INFINITY, f32::min);
+                assert!(
+                    min_text_top - bar.bottom() >= 7.5,
+                    "pane focus bar too close to text in Edit {focus:?} d={density}: bar_bottom={}, text_top={min_text_top}",
+                    bar.bottom()
+                );
+                let menu_y = txt.iter().find(|(_, t)| t == "Menu").map(|(p, _)| p.y).expect("Menu heading");
+                let tab_y = txt.iter().filter(|(_, t)| t == &tab0).map(|(p, _)| p.y).min_by(|a, b| a.total_cmp(b)).expect("tab heading");
+                edit_head_ys.push((menu_y, tab_y));
+            }
+            for wpair in edit_head_ys.windows(2) {
+                assert!((wpair[0].0 - wpair[1].0).abs() < 0.01 && (wpair[0].1 - wpair[1].1).abs() < 0.01, "focus change shifted Edit layout: {edit_head_ys:?}");
+            }
+
+            (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+            let mut cmp_head_ys: Vec<(f32, f32)> = Vec::new();
+            for focus in [Focus::Tabs, Focus::Items] {
+                app.focus = focus;
+                let out = render(&mut w, &mut app);
+                let accent = w.ctx.style().visuals.selection.stroke.color;
+                let (bars, txt) = collect(&out.shapes, accent);
+                assert_eq!(bars.len(), 1, "expected 1 active pane focus bar in Compare {focus:?} density {density}");
+                let bar = bars[0];
+                let min_text_top = txt.iter()
+                    .filter(|(p, t)| !t.trim().is_empty() && p.y >= bar.top() - 1.0 && p.x >= bar.left() - 2.0 && p.x <= bar.right() + 2.0)
+                    .map(|(p, _)| p.y)
+                    .fold(f32::INFINITY, f32::min);
+                assert!(
+                    min_text_top - bar.bottom() >= 7.5,
+                    "pane focus bar too close to text in Compare {focus:?} d={density}: bar_bottom={}, text_top={min_text_top}",
+                    bar.bottom()
+                );
+                let menu_y = txt.iter().find(|(_, t)| t == "Menu").map(|(p, _)| p.y).expect("Compare Menu heading");
+                let setting_y = txt.iter().find(|(_, t)| t == "Setting").map(|(p, _)| p.y).expect("Compare Setting header");
+                cmp_head_ys.push((menu_y, setting_y));
+            }
+            assert!((cmp_head_ys[0].0 - cmp_head_ys[1].0).abs() < 0.01 && (cmp_head_ys[0].1 - cmp_head_ys[1].1).abs() < 0.01, "focus change shifted Compare layout: {cmp_head_ys:?}");
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn edit_mode_identifies_active_file_and_swaps_with_b() {
+        let (mut app, dir, user) = sample_app("mv_edit_active_file", Some(stub_menus));
+        app.recovered.clear();
+        let dir_a = dir.join("dir_a");
+        let dir_b = dir.join("dir_b");
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+        let p_a = dir_a.join("CAMSET01.DAT");
+        let p_b = dir_b.join("CAMSET01.DAT");
+        let p_base = dir.join("CAMSET00.DAT");
+        std::fs::write(&p_a, SAMPLE_BYTES).unwrap();
+        std::fs::write(&p_b, SAMPLE_BYTES).unwrap();
+        std::fs::write(&p_base, SAMPLE_BYTES).unwrap();
+
+        app.open_now(p_a).unwrap();
+        app.open_compare_now(p_b).unwrap();
+        app.open_base(p_base);
+
+        assert_eq!(app.display_name_for(Src::A), "CAMSET01.DAT (dir_a)");
+        assert_eq!(app.display_name_for(Src::B), "CAMSET01.DAT (dir_b)");
+        assert_eq!(app.display_name_for(Src::Base), "CAMSET00.DAT");
+
+        app.mode = Mode::Edit;
+        assert!(app.current_window_title().starts_with("Editing File A: CAMSET01.DAT (dir_a) — "));
+
+        let mut w = Window::new();
+        let run_view = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+            let raw = |evs| egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                events: evs,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+        };
+
+        let out0 = run_view(&mut w, &mut app, vec![]);
+        let drawn0 = texts(&out0.shapes);
+        assert!(drawn0.iter().any(|t| t == "Editing File A: CAMSET01.DAT (dir_a)"), "expected File A banner: {drawn0:?}");
+        assert!(drawn0.iter().any(|t| t == "A · CAMSET01.DAT (dir_a)"));
+        assert!(drawn0.iter().any(|t| t == "⇄ Swap to File B (CAMSET01.DAT (dir_b))"));
+        assert!(drawn0.iter().any(|t| t == "Base: CAMSET00.DAT (read-only)"));
+
+        // Make an edit on File A, then click Swap to File B via AccessKit
+        let s = app.schema.settings.iter()
+            .find(|x| x.scalar && x.range.is_none() && x.text.is_none() && x.area == "global" && x.values.len() >= 2
+                && app.shape_ok_in(x, 0) && app.locked_why(x, 0).is_none() && x.copies.is_empty() && x.copy_of.is_none())
+            .cloned().unwrap();
+        let orig = app.col_value(Col::a(0), &s).unwrap();
+        let other = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != orig).unwrap();
+        assert!(app.apply(vec![Action::Set(0, s.slot(), other)]).is_none());
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 0));
+
+        let out_dirty = run_view(&mut w, &mut app, vec![]);
+        let swap_id = out_dirty.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⇄ Swap to File B (CAMSET01.DAT (dir_b))")))
+            .map(|(id, _)| *id)
+            .expect("Swap to File B button");
+        let out_swapped = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: swap_id, data: None })]);
+        assert_eq!(app.display_name_for(Src::A), "CAMSET01.DAT (dir_b)");
+        assert_eq!(app.display_name_for(Src::B), "CAMSET01.DAT (dir_a)");
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (0, 1));
+        assert!(app.current_window_title().starts_with("Editing File A: CAMSET01.DAT (dir_b) — "));
+        let drawn_swapped = texts(&out_swapped.shapes);
+        assert!(drawn_swapped.iter().any(|t| t == "Editing File A: CAMSET01.DAT (dir_b)"));
+        assert!(drawn_swapped.iter().any(|t| t == "A · CAMSET01.DAT (dir_b)"));
+        assert!(drawn_swapped.iter().any(|t| t == "⇄ Swap to File B (CAMSET01.DAT (dir_a))"));
+
+        // Undo continues to undo the edit even after it moved to File B
+        app.undo();
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (0, 0));
+
+        // Closing File A while B remains open disables Edit mode, and swap_a_b promotes B back to A
+        app.mode = Mode::Compare;
+        app.close_a_now();
+        let out_closed = run_view(&mut w, &mut app, vec![]);
+        let edit_disabled = out_closed.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Edit")))
+            .is_some_and(|(_, n)| n.is_disabled());
+        assert!(edit_disabled, "Edit mode button should be disabled when File A is closed and File B is open");
+        assert!(app.swap_a_b());
+        assert!(app.doc.is_some() && app.compare.is_none());
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn memory_sets_grouped_pickers_and_expert_section_tooltips() {
+        let (mut app, dir, user) = sample_app("mv_mem_grouped", Some(stub_menus));
+        app.recovered.clear();
+        assert_eq!(app.section_tooltip(4), "Movie Memory 1");
+
+        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
+        let mut w = Window::new();
+        let (drawn_cmp, said_cmp) = w.settle(&mut app);
+        for hdr in ["Stills:", "Movie:", "S&Q:", "Time-lapse:"] {
+            assert!(drawn_cmp.iter().any(|t| t == hdr), "missing grouped picker label {hdr:?}: {drawn_cmp:?}");
+        }
+        assert!(!drawn_cmp.iter().any(|t| t == "S4" || t == "S10" || t == "S12"), "legacy S4-S12 picker labels removed: {drawn_cmp:?}");
+        for a11y in ["A Still 1", "A Movie 1", "A S&Q 1", "A TL 1"] {
+            assert!(said_cmp.iter().any(|(_, _, lbl, _)| lbl == a11y), "missing AccessKit picker label {a11y:?}");
+        }
+
+        // Memories page shows clean mode bank labels without repeating M/S prefixes inside ranges.
+        (app.mode, app.view) = (Mode::Edit, View::Memories);
+        let (drawn_mem, _) = w.settle(&mut app);
+        for bank in ["Stills (1–3)", "Movie (1–3)", "S&Q (1–3)", "Time-lapse (1–3)"] {
+            assert!(drawn_mem.iter().any(|t| t == bank), "missing bank range label {bank:?}: {drawn_mem:?}");
+        }
+
+        // Turning Expert technical details on appends `(section N)` in section tooltips.
+        app.prefs.expert = true;
+        app.sync_expert_state();
+        assert_eq!(app.section_tooltip(4), "Movie Memory 1 (section 4)");
+        assert_eq!(app.col_hover(Col::a(10)), "Time-lapse Memory 1 (section 10)");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_segmented_filter_and_beyond_compare_toolbar() {
+        let (mut app, dir, user) = sample_app("mv_cmp_bc_parity", Some(stub_menus));
+        app.recovered.clear();
+        let p_a = dir.join("A.DAT");
+        let p_b = dir.join("B.DAT");
+        std::fs::write(&p_a, SAMPLE_BYTES).unwrap();
+        std::fs::write(&p_b, SAMPLE_BYTES).unwrap();
+        app.open_now(p_a).unwrap();
+        app.open_compare_now(p_b).unwrap();
+
+        (app.mode, app.cols, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], Focus::Items);
+        app.matrix_closed.clear();
+        let cols_ab = vec![Col::a(0), Col::b(0)];
+        let qualifies = |app: &App, x: &Setting| x.area == "global" && x.scalar && x.range.is_none() && x.text.is_none()
+            && x.copies.is_empty() && x.copy_of.is_none() && !x.expert
+            && x.offered(false).len() >= 2 && app.shape_ok_in(x, 0) && app.locked_why(x, 0).is_none()
+            && app.combined_fraction(x).is_none();
+        let all_rows = app.compare_rows_in(app.compare_menu().as_deref(), &BarKey::All, "", &cols_ab);
+        let chosen_tab = all_rows.iter()
+            .map(|(tab, _, _)| tab.clone())
+            .find(|tab| {
+                let rows = app.compare_rows_in(app.compare_menu().as_deref(), &BarKey::Tab(tab.clone()), "", &cols_ab);
+                let mut seen = Vec::new();
+                for r in rows.iter() {
+                    if qualifies(&app, &r.2[0]) {
+                        let t = app.compare_title(r);
+                        if !seen.contains(&t) { seen.push(t); }
+                    }
+                }
+                seen.len() >= 2
+            })
+            .expect("expected a Compare tab with at least two editable global live settings");
+        app.compare_entry = BarKey::Tab(chosen_tab);
+        let tab_rows = app.compare_rows_in(app.compare_menu().as_deref(), &app.compare_entry, "", &cols_ab);
+        let mut picked = Vec::new();
+        for r in tab_rows.iter() {
+            if qualifies(&app, &r.2[0]) {
+                let t = app.compare_title(r);
+                if !picked.iter().any(|(_, pt, ps): &(&Row, String, Setting)| pt == &t || ps.slot() == r.2[0].slot()) {
+                    picked.push((r, t, r.2[0].clone()));
+                    if picked.len() == 2 { break; }
+                }
+            }
+        }
+        assert_eq!(picked.len(), 2, "expected two distinct editable settings in selected Compare tab");
+        let (_, title_diff, s_diff) = picked[0].clone();
+        let (_, title_same, _s_same) = picked[1].clone();
+        let orig_diff = app.col_value(Col::a(0), &s_diff).unwrap();
+        let alt_diff = s_diff.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != orig_diff).unwrap();
+        assert!(app.apply(vec![Action::Set(0, s_diff.slot(), alt_diff)]).is_none());
+
+        app.set_diff_filter(DiffFilter::All);
+
+        let mut w = Window::new();
+        let run_view = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+            let raw = |evs| egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                events: evs,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+        };
+
+        let out_all = run_view(&mut w, &mut app, vec![]);
+        let drawn_all = texts(&out_all.shapes);
+        for lbl in ["⇄ Swap A ↔ B", "All", "Diffs", "Same", "← Copy Left", "Copy Right →"] {
+            assert!(drawn_all.iter().any(|t| t == lbl), "missing Beyond Compare control {lbl:?}: {drawn_all:?}");
+        }
+        let has_row = |drawn: &[String], name: &str| drawn.iter().any(|t| t == name || t.starts_with(&format!("{name} ")));
+        assert!(has_row(&drawn_all, &title_diff) && has_row(&drawn_all, &title_same), "All filter should show both rows: diff={title_diff:?}, same={title_same:?}, drawn={drawn_all:?}");
+
+        // Switch to Diffs -> only s_diff shown
+        let diffs_id = out_all.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.label() == Some("Diffs")))
+            .map(|(id, _)| *id)
+            .expect("Diffs filter button");
+        let out_diffs = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: diffs_id,
+            data: None,
+        })]);
+        assert_eq!(app.diff_filter(), DiffFilter::Diffs);
+        let drawn_diffs = texts(&out_diffs.shapes);
+        assert!(has_row(&drawn_diffs, &title_diff), "Diffs filter must show differing row");
+        assert!(!has_row(&drawn_diffs, &title_same), "Diffs filter must hide matching row");
+
+        // Switch to Same -> only s_same shown
+        let same_id = out_diffs.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.label() == Some("Same")))
+            .map(|(id, _)| *id)
+            .expect("Same filter button");
+        let out_same = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: same_id,
+            data: None,
+        })]);
+        assert_eq!(app.diff_filter(), DiffFilter::Same);
+        let drawn_same = texts(&out_same.shapes);
+        assert!(has_row(&drawn_same, &title_same), "Same filter must show matching row");
+        assert!(!has_row(&drawn_same, &title_diff), "Same filter must hide differing row");
+
+        // Select Diffs row 0 (`s_diff`) and click Copy Right → toolbar button to copy A -> B
+        app.set_diff_filter(DiffFilter::Diffs);
+        app.diff_cursor = Some(0);
+        app.cmp_col = 0;
+        let out_sel = run_view(&mut w, &mut app, vec![]);
+        let cp_right_id = out_sel.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Copy Right →")))
+            .map(|(id, _)| *id)
+            .expect("Copy Right toolbar button");
+        let _ = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: cp_right_id,
+            data: None,
+        })]);
+        assert_eq!(app.col_value(Col::b(0), &s_diff), Some(alt_diff), "Copy Right toolbar button copied A into B");
+
+        // Cmd/Ctrl+U swaps File A and File B in Compare
+        let _ = run_view(&mut w, &mut app, vec![egui::Event::Key {
+            key: egui::Key::U,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }]);
+        assert_eq!(app.display_name_for(Src::A), "B.DAT");
+        assert_eq!(app.display_name_for(Src::B), "A.DAT");
+
+        // Drag-reorder column helper `move_col` shifts columns cleanly
+        app.cols = vec![Col::a(0), Col::a(1), Col::b(0)];
+        app.cmp_col = 1;
+        assert!(app.move_col(2, 0));
+        assert_eq!(app.cols, vec![Col::b(0), Col::a(0), Col::a(1)]);
+        assert_eq!(app.cmp_col, 2, "focused column tracks moved slice");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn sq_timelapse_label_key_save_all_and_cross_mode_matrix_ui() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+        let sq = app.schema.camera.menus.iter().find(|m| m.name == "S&Q").expect("S&Q menu def");
+        assert_eq!(sq.display_label(), "S&Q / Time-lapse");
+
+        // Menu selector renders "S&Q / Time-lapse" while selecting internal "S&Q" menu
+        let mut w = Window::new();
+        let (_, said) = w.settle(&mut app);
+        assert!(
+            said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "S&Q / Time-lapse"),
+            "menu selector must render 'S&Q / Time-lapse'"
+        );
+        let (_, after_sq) = w.click(&mut app, &said, Role::Button, "S&Q / Time-lapse");
+        assert_eq!(app.menu.as_ref().map(|m| m.name.as_str()), Some("S&Q"));
+        assert!(after_sq.iter().any(|(_, r, l, _)| *r == Role::Button && l == "S&Q / Time-lapse"));
+        let _ = w.click(&mut app, &after_sq, Role::Button, "Still");
+
+        // Setup > Operation Customize: toggle "Compare across modes (...)" and filter by "Only differences"
+        app.select(Some(View::Tab("Setup".into())), Some("Operation Customize".into()), None);
+        app.fold_all(false);
+        let (_, op_said) = w.settle(&mut app);
+        let cmp_lbl = op_said
+            .iter()
+            .find(|(_, r, l, _)| *r == Role::Button && l.starts_with("Compare across modes"))
+            .map(|(_, _, l, _)| l.clone())
+            .expect("Compare across modes button");
+        let (mat_drawn, mat_said) = w.click(&mut app, &op_said, Role::Button, &cmp_lbl);
+        for expected in ["Control", "Still", "Movie", "Playback"] {
+            assert!(mat_drawn.iter().any(|t| t == expected), "cross-mode matrix missing column {expected:?}: {mat_drawn:?}");
+        }
+        let diff_chk = mat_said
+            .iter()
+            .find(|(_, r, l, _)| *r == Role::CheckBox && l.starts_with("Only differences"))
+            .map(|(_, _, l, _)| l.clone())
+            .expect("Only differences checkbox");
+        let (after_diff_drawn, _) = w.click(&mut app, &mat_said, Role::CheckBox, &diff_chk);
+        assert!(
+            after_diff_drawn.len() < mat_drawn.len(),
+            "Only differences must reduce visible matrix rows ({} -> {})",
+            mat_drawn.len(),
+            after_diff_drawn.len()
+        );
+
+        // KEY_SAVE_ALL quick-saves both File A and File B when dirty on saved working copies
+        let (mut save_app, dir, user) = sample_app("save_all_shortcut", None);
+        save_app.recovered.clear();
+        let cam_bytes = crate::test_support::camera_file();
+        let p_a = dir.join("A.DAT");
+        let p_b = dir.join("B.DAT");
+        std::fs::write(&p_a, &cam_bytes).unwrap();
+        std::fs::write(&p_b, &cam_bytes).unwrap();
+        save_app.open_now(p_a).unwrap();
+        save_app.open_compare_now(p_b).unwrap();
+        save_app.save_to_for(Src::A, dir.join("A_work.DAT"));
+        save_app.save_to_for(Src::B, dir.join("B_work.DAT"));
+        let pick = save_app.schema.settings.iter()
+            .find(|x| x.area == "global" && x.scalar && x.range.is_none() && x.text.is_none()
+                && x.copies.is_empty() && x.copy_of.is_none() && x.proved.is_some()
+                && x.offered(false).len() >= 2 && save_app.shape_ok_in(x, 0) && save_app.locked_why(x, 0).is_none())
+            .cloned().unwrap();
+        let cur_val = save_app.col_value(Col::a(0), &pick).unwrap();
+        let alt_val = pick.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != cur_val).unwrap();
+        save_app.last_edit = None;
+        assert!(save_app.apply(vec![Action::Set(0, pick.slot(), alt_val)]).is_none());
+        save_app.last_edit = None;
+        assert!(save_app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, pick.slot(), alt_val)))]).is_none());
+        assert!(save_app.can_quick_save_for(Src::A) && save_app.can_quick_save_for(Src::B));
+        let mut sw = Window::new();
+        let _ = sw.settle(&mut save_app);
+        let _ = sw.run(&mut save_app, vec![egui::Event::Key {
+            key: KEY_SAVE_ALL.logical_key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: KEY_SAVE_ALL.modifiers,
+        }]);
+        assert_eq!(save_app.unsaved_for(Src::A), 0, "KEY_SAVE_ALL saved File A");
+        assert_eq!(save_app.unsaved_for(Src::B), 0, "KEY_SAVE_ALL saved File B");
         done(&dir, &user);
     }
 }

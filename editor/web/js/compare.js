@@ -8,9 +8,14 @@
 let cmpWatcher = null;      // what watches which rows are on screen, for the change map's frame
 const cmpSeen = new Set();  // the rows on screen, by index
 
-/** "Only rows that differ" and "Show raw values": the page's choice, else the window's. */
+/** Row filter ("all" | "diff" | "same"): `cmp.filter`, else legacy `cmp.only`, else window default. */
+function cmpFilter() {
+  if (cmp.filter === "all" || cmp.filter === "diff" || cmp.filter === "same") return cmp.filter;
+  if (typeof cmp.only === "boolean") return cmp.only ? "diff" : "all";
+  return state && state.compare && state.compare.only_diff_default ? "diff" : "all";
+}
 function cmpOnly() {
-  return cmp.only ?? !!(state && state.compare && state.compare.only_diff_default);
+  return cmpFilter() === "diff";
 }
 function cmpRaw() {
   return cmp.raw ?? !!(state && state.compare && state.compare.show_raw);
@@ -19,7 +24,7 @@ function cmpRaw() {
 /** What the compare asks the editor for: the page's columns, search, entry of the Menu column, camera menu (the set
  *  edited opens on its own: `target`) and filters. */
 function cmpBody() {
-  return { cols: cmp.cols || [], q: cmp.q, entry: cmp.entry, target: view.target, only_diff: cmpOnly(), raw: cmpRaw(), three: cmp.three, keep: cmp.kept };
+  return { cols: cmp.cols || [], q: cmp.q, entry: cmp.entry, target: view.target, only_diff: cmpFilter() === "diff", diff_filter: cmpFilter(), raw: cmpRaw(), three: cmp.three, keep: cmp.kept };
 }
 
 /** A copy from Compare's rows: in a camera's menu a row holds the record for that menu, so the copy names the entry its
@@ -91,6 +96,7 @@ function cmpSync(s) {
     cmp.cols.push(["b", t]);
     cmp.pickMode = null;
     cmp.only = null;
+    cmp.filter = null;
     cmp.cursor = null;
   } else if (files.base && files.base !== was.base) {
     const sec = cmp.cols.length ? cmp.cols[0][1] : t;
@@ -99,6 +105,7 @@ function cmpSync(s) {
     if (files.b && !cmp.cols.some(([src]) => src === "b")) cmp.cols.push(["b", sec]);
     cmp.pickMode = null;
     cmp.only = null;
+    cmp.filter = null;
     cmp.records = false;
     cmp.cursor = null;
   }
@@ -156,15 +163,27 @@ function readFromCameraB() {
 
 function cmpCsvPayload() {
   return {
-    body: { target: view.target, compare: true, cols: cmp.cols, only_diff: cmpOnly(), raw: cmpRaw(), q: cmp.q, entry: cmp.entry },
+    body: { target: view.target, compare: true, cols: cmp.cols, only_diff: cmpFilter() === "diff", diff_filter: cmpFilter(), raw: cmpRaw(), q: cmp.q, entry: cmp.entry },
     name: "compare.csv",
   };
+}
+
+async function cmpSaveAll() {
+  await downloadFile("a");
+  await downloadFile("b");
+}
+
+function cmpCanSave(f) {
+  return !!(f && (f.can_save ?? ((f.changes || 0) > 0 || f.source === "camera")));
 }
 
 function cmpTopMenuItems() {
   const s = state || {};
   const c = s.compare || {};
   const items = [];
+  if (cmpCanSave(s.file) && cmpCanSave(c.b)) {
+    items.push(["Save All (download A & B)", "Download both edited files A and B", cmpSaveAll]);
+  }
   if (s.file && c.b) items.push(["Swap A ↔ B", "Swap file A and file B in place (keeps edits on both)", () => act("swap_ab")]);
   if ((cmp.cols || []).length >= 2) {
     const csv = cmpCsvPayload();
@@ -229,9 +248,11 @@ function openCmpTriggerMenu(btn, items) {
 function drawCompareBar(s, f) {
   const c = s.compare || { b: null, base: null };
   const bar = $("bar-compare");
+  const canSaveA = cmpCanSave(f);
+  const canSaveB = cmpCanSave(c.b);
   const key = JSON.stringify([
-    f && [f.name, f.model, f.saved, f.badge, f.changes, f.edit_anyway_in_desktop],
-    c.b && [c.b.name, c.b.model, c.b.saved, c.b.badge, c.b.changes, c.b.edit_anyway_in_desktop],
+    f && [f.name, f.model, f.saved, f.badge, f.changes, f.source, canSaveA, f.edit_anyway_in_desktop],
+    c.b && [c.b.name, c.b.model, c.b.saved, c.b.badge, c.b.changes, c.b.source, canSaveB, c.b.edit_anyway_in_desktop],
     c.base, c.video_note, c.firmware_note,
   ]);
   if (bar.dataset.key !== key) {
@@ -243,6 +264,9 @@ function drawCompareBar(s, f) {
     const file = (x, src) => (x ? [
       el("strong", { class: "cmp-src-" + src, title: `${x.model}${x.saved ? " · saved " + x.saved : ""}` }, x.name),
       x.changes ? el("span", { class: "cmp-dirty", title: `${x.changes} unsaved edit(s)` }, `(${x.changes})`) : null,
+      (src === "a" || src === "b") && cmpCanSave(x)
+        ? el("button", { class: "small", "data-ctl": `cmp-save-${src}`, title: `Save / download file ${src.toUpperCase()} with its edits`, onclick: () => downloadFile(src) }, `Save ${src.toUpperCase()}`)
+        : null,
       ...badge(x.badge, src),
       x.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
     ] : [none()]);
@@ -262,9 +286,17 @@ function drawCompareBar(s, f) {
   }
   $("b-swap").hidden = !(c.b && f);
   greyOut($("b-swap"), !(c.b && f) ? "Open both file A and file B to swap them." : "");
+  $("b-save-all-cmp").hidden = !(canSaveA && canSaveB);
   greyOut($("b-csv-cmp"), !(f || c.b) ? "Open a file first: there is nothing to export yet."
     : (cmp.cols || []).length < 2 ? "Pick at least two columns first: the export is the comparison as shown." : "");
-  $("cmp-only").checked = cmpOnly();
+  const curFilter = cmpFilter();
+  for (const [id, mode] of [["cmp-f-all", "all"], ["cmp-f-diff", "diff"], ["cmp-f-same", "same"]]) {
+    const b = $(id);
+    if (!b) continue;
+    const on = mode === curFilter;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
   $("cmp-raw").checked = cmpRaw();
   // the record map for mapping work: Expert record pages only, as the Menu's
   const expert = !!(s.prefs && s.prefs.expert);
@@ -292,17 +324,29 @@ function cmpColEq(a, b) {
 
 /** Move column `i` by `delta` (-1 left, +1 right) and keep header focus tracking aligned. */
 function cmpReorder(i, delta) {
-  const to = i + delta;
-  if (!cmp.cols || i < 0 || to < 0 || to >= cmp.cols.length) return;
+  cmpMoveCol(i, i + delta);
+}
+
+/** Dragged column index during header drag-and-drop reordering. */
+let cmpDragFrom = null;
+
+/** Move column `from` to `to` (drag-and-drop or step reorder) and keep header focus aligned. */
+function cmpMoveCol(from, to) {
+  if (!cmp.cols || from === to || from < 0 || to < 0 || from >= cmp.cols.length || to >= cmp.cols.length) return;
   const next = cmp.cols.slice();
-  [next[i], next[to]] = [next[to], next[i]];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
   cmp.cols = next;
   cmp.cursor = null;
   if (cmp.head) {
-    const moved = next[to];
     cmp.head = { col: moved[2] ? `${moved[0]}:${moved[1]}:${moved[2]}` : `${moved[0]}:${moved[1]}`, i: to };
   }
   maybeDraw();
+}
+
+/** Section tooltip text, appending `(section N)` only when Expert technical details are enabled. */
+function cmpSecTip(sec, longName) {
+  return expOpt(state && state.prefs, "expert_tech_details") ? `${longName} (section ${sec})` : longName;
 }
 
 /** The unified column picker: optional shooting-mode filter row + open files' sections (including extra memories). */
@@ -312,28 +356,59 @@ function cmpPicker(j) {
   const modes = (j.modes && j.modes.length ? j.modes : ((state && state.menus) || []).map((m) => m.name));
   if (modes.length < 2 || (cmp.pickMode && !modes.includes(cmp.pickMode))) cmp.pickMode = null;
   const secs = j.all_sections || j.sections || [];
+  const secMap = new Map(secs.map(([sec, short, long]) => [sec, [short, long]]));
+  const hasGroups = Array.isArray(j.section_groups) && j.section_groups.length > 0;
   const files = [["base", "Base", c.base && c.base.name], ["a", "A", f && f.name], ["b", "B", c.b && c.b.name]].filter(([, , name]) => !!name);
   const modeRow = modes.length >= 2 ? el("div", { class: "cmp-pick", "data-ctl": "cmp-mode-pick" },
     el("strong", {}, "Mode:"),
     selButton(cmp.pickMode === null, "Auto", () => { cmp.pickMode = null; redrawCompare(); }),
     ...modes.map((m) => selButton(cmp.pickMode === m, m, () => { cmp.pickMode = m; redrawCompare(); }))) : null;
+  const mkBtn = (src, letter, sec, short, long, displayLbl) => {
+    const targetCol = cmp.pickMode ? [src, sec, cmp.pickMode] : [src, sec];
+    const on = (cmp.cols || []).some((x) => cmpColEq(x, targetCol));
+    const secTip = cmpSecTip(sec, long);
+    const title = cmp.pickMode ? `${cmp.pickMode} · ${secTip}` : secTip;
+    const ariaLabel = cmp.pickMode ? `${letter} ${cmp.pickMode} ${short}` : `${letter} ${short}`;
+    const dataCol = cmpColId({ src, section: sec, mode: cmp.pickMode });
+    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: () => {
+      cmp.cols = on ? cmp.cols.filter((x) => !cmpColEq(x, targetCol)) : [...cmp.cols, targetCol];
+      cmp.cursor = null;
+      drawSide();
+      maybeDraw();
+    } }, displayLbl);
+  };
   const fileRows = files.map(([src, letter, name]) => {
     const extra = (j.cols || []).filter((col) => col.src === src && (col.mode || null) !== cmp.pickMode);
+    let toggles;
+    if (hasGroups) {
+      toggles = [];
+      if (secMap.has(0)) {
+        const [short, long] = secMap.get(0);
+        toggles.push(mkBtn(src, letter, 0, short, long, short));
+      }
+      for (const g of j.section_groups) {
+        const items = (g.sections || []).filter(([sec]) => secMap.has(sec));
+        if (!items.length) continue;
+        if (g.mode) {
+          toggles.push(el("span", { class: "cmp-pick-grp" },
+            el("span", { class: "cmp-pick-mode" }, `${g.mode}:`),
+            ...items.map(([sec, slotLbl]) => {
+              const [short, long] = secMap.get(sec);
+              return mkBtn(src, letter, sec, short, long, slotLbl);
+            })));
+        } else {
+          for (const [sec] of items) {
+            const [short, long] = secMap.get(sec);
+            toggles.push(mkBtn(src, letter, sec, short, long, short));
+          }
+        }
+      }
+    } else {
+      toggles = secs.map(([sec, short, long]) => mkBtn(src, letter, sec, short, long, short));
+    }
     return el("div", { class: "cmp-pick" },
       el("strong", { class: "cmp-src-" + src }, `${letter} ${name || ""}:`),
-      ...secs.map(([sec, short, long]) => {
-        const targetCol = cmp.pickMode ? [src, sec, cmp.pickMode] : [src, sec];
-        const on = (cmp.cols || []).some((x) => cmpColEq(x, targetCol));
-        const title = cmp.pickMode ? `${cmp.pickMode} · ${long}` : long;
-        const ariaLabel = cmp.pickMode ? `${letter} ${cmp.pickMode} ${short}` : `${letter} ${short}`;
-        const dataCol = cmpColId({ src, section: sec, mode: cmp.pickMode });
-        return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: () => {
-          cmp.cols = on ? cmp.cols.filter((x) => !cmpColEq(x, targetCol)) : [...cmp.cols, targetCol];
-          cmp.cursor = null;
-          drawSide();
-          maybeDraw();
-        } }, short);
-      }),
+      ...toggles,
       ...extra.map((ec) => el("button", { class: "sel on cmp-extra-col", title: "Click to remove column", "aria-label": `Remove ${ec.name}`, "aria-pressed": "true", "data-col": cmpColId(ec), onclick: () => {
         cmp.cols = cmp.cols.filter((x) => !cmpColEq(x, ec));
         cmp.cursor = null;
@@ -371,7 +446,7 @@ function cmpAtText() {
 /** Build the Beyond Compare–style `Copy all ▾` menu items for unified Compare. */
 function cmpCopyAllItems(j) {
   const items = [];
-  const filtered = j.shown < j.total || cmpOnly() || !!cmp.q || cmp.entry !== "all" || (j.three && cmp.three !== "all");
+  const filtered = j.shown < j.total || cmpFilter() !== "all" || !!cmp.q || cmp.entry !== "all" || (j.three && cmp.three !== "all");
   const editableTargets = (j.cols || []).filter((c) => c.editable);
   if (editableTargets.length && (j.cols || []).length >= 2) {
     items.push("Compare columns");
@@ -551,41 +626,46 @@ function cmpDetailNode(j) {
   const i = (cmp.cursor !== null && cmp.cursor >= 0 && cmp.cursor < rows.length) ? cmp.cursor : 0;
   const r = rows[i];
   const cols = j.cols || [];
+  if (typeof cmp.detailOpen !== "boolean") cmp.detailOpen = true;
+  const open = cmp.detailOpen;
   const txtOf = (c) => (c.text_full || c.text || "");
-  const copyRowBtn = el("button", { class: "small", type: "button", onclick: async () => {
-    const summary = `${r.name}\n` + cols.map((c, ci) => `${c.name}: ${txtOf(r.cells[ci] || {})}`).join("\n");
-    try { await navigator.clipboard.writeText(summary); copyRowBtn.textContent = "Copied row"; } catch {}
-  } }, "Copy row");
-  const grid = el("table", { class: "cmp-detail-grid" }, ...cols.map((c, ci) => {
+  const toggleBtn = el("button", {
+    class: "small",
+    type: "button",
+    "aria-expanded": String(open),
+    title: "Click to collapse or expand the selected row's full values",
+    onclick: () => { cmp.detailOpen = !cmp.detailOpen; refreshCmpDetail(); },
+  }, `${open ? "⏷" : "⏵"} Selected row:`);
+  const copyRowBtn = el("button", {
+    class: "small",
+    type: "button",
+    title: "Copy this row's values across all columns to the clipboard",
+    onclick: async () => {
+      const summary = `${r.name}\n` + cols.map((c, ci) => `${c.name}: ${txtOf(r.cells[ci] || {})}`).join("\n");
+      try { await navigator.clipboard.writeText(summary); copyRowBtn.textContent = "Copied all"; } catch {}
+    },
+  }, "Copy all text");
+  const grid = open ? el("div", { class: "cmp-detail-body" }, el("table", { class: "cmp-detail-grid" }, ...cols.map((c, ci) => {
     const cell = r.cells[ci] || {};
     const valText = txtOf(cell);
     const hasVal = cell.stored !== false && cell.present !== false;
     const cls = "cmp-detail-val" + (cell.edited ? " edited" : cell.differs ? " diff" : "") + (hasVal ? "" : " weak");
-    const cBtn = hasVal ? el("button", { class: "small", type: "button", onclick: async () => {
-      try { await navigator.clipboard.writeText(valText); cBtn.textContent = "Copied"; } catch {}
-    } }, "Copy") : null;
-    let copyActions = null;
-    if (ci > 0 && hasVal) {
-      const c0 = cols[0], c0Cell = r.cells[0] || {};
-      const c0Has = c0Cell.stored !== false && c0Cell.present !== false;
-      const sameRec = c0.src === c.src && c0.section === c.section && (c0Cell.key || r.key) === (cell.key || r.key);
-      if (c0Has && !sameRec && c0Cell.text !== cell.text) {
-        const to0 = c0.editable && (c0.mode || keptIn(r, c0.section)) && !c0Cell.locked && !(r.locked || []).includes(c0.section);
-        const from0 = c.editable && (c.mode || keptIn(r, c.section)) && !cell.locked && !(r.locked || []).includes(c.section);
-        const wrap = el("span", { class: "cmp-gap-inner" });
-        if (to0) wrap.append(el("button", { class: "small", type: "button", onclick: () => act("copy", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(c0), key: r.key })) }, `→ ${c0.name}`));
-        if (from0) wrap.append(el("button", { class: "small", type: "button", onclick: () => act("copy", cmpWhere({ from: cmpColTuple(c0), to: cmpColTuple(c), key: r.key })) }, `← from ${c0.name}`));
-        if (wrap.children.length) copyActions = wrap;
-      }
-    }
+    const cBtn = hasVal ? el("button", {
+      class: "small",
+      type: "button",
+      title: "Copy this value to the clipboard",
+      onclick: async () => {
+        try { await navigator.clipboard.writeText(valText); cBtn.textContent = "Copied"; } catch {}
+      },
+    }, "Copy text") : null;
     return el("tr", {},
       el("td", { class: "cmp-detail-col " + (c.src ? "cmp-src-" + c.src : (j.src ? "cmp-src-" + j.src : "")) }, c.name),
       el("td", {}, el("div", { class: cls }, valText)),
-      el("td", { style: { width: "1%" } }, cBtn),
-      el("td", { style: { width: "1%", whiteSpace: "nowrap" } }, copyActions));
-  }));
+      el("td", { style: { width: "1%" } }, cBtn));
+  }))) : null;
   return el("section", { id: "cmp-detail", class: "cmp-detail", "aria-label": "Selected row details" },
     el("div", { class: "cmp-detail-head" },
+      toggleBtn,
       el("strong", {}, r.name),
       r.mode ? el("span", { class: "cmp-mode-chip" }, r.mode) : null,
       el("span", { class: "small weak" }, `${r.tab} › ${r.group}`),
@@ -615,7 +695,7 @@ function cmpSelectCursor(j, i) {
 function drawCompare() {
   const j = cmp.last;
   const out = [cmpPresetsBar(j), cmpPicker(j),
-    el("p", { class: "small weak" }, "The first column is the baseline; cells that differ from it are highlighted. The arrows between columns copy values in either direction into A or B (Base is read-only); click any editable cell to change its value; a click on a column header ▾ opens its menu (← and → move between the headers); use ◀/▶ to reorder columns; right-click a cell for more.")].filter(Boolean);
+    el("p", { class: "small weak" }, "The first column is the baseline; cells that differ from it are highlighted. The arrows between columns copy values in either direction into A or B (Base is read-only); click any editable cell to change its value; a click on a column header ▾ opens its menu (← and → move between the headers) to make baseline, reorder, or remove a column, or drag a header left/right to reorder; right-click a cell for more.")].filter(Boolean);
   out.push(el("hr"));
   if (j.cols.length < 2) {
     cmpMap(null);
@@ -722,7 +802,29 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
     threeCol ? el("th", { title: "A: changed in A only; B: changed in B only; A=B: the same change; !: conflict" }, "3-way") : null,
     ...cols.flatMap((c, i) => [
       i > 0 ? el("th", { class: "cmp-gap", title: "Transfer column: click ← or → to copy a setting between adjacent columns" }, "⇄") : null,
-      el("th", { class: "cmp-col", "data-c": String(i) }, headCell(c, i))]));
+      el("th", {
+        class: "cmp-col",
+        "data-c": String(i),
+        ondragover: !cmp.records && cols.length >= 2 ? (e) => {
+          if (cmpDragFrom === null || cmpDragFrom === i) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          for (const th of head.querySelectorAll("th.cmp-col")) th.classList.remove("cmp-drop-left", "cmp-drop-right");
+          e.currentTarget.classList.add(i < cmpDragFrom ? "cmp-drop-left" : "cmp-drop-right");
+        } : null,
+        ondragleave: !cmp.records && cols.length >= 2 ? (e) => {
+          e.currentTarget.classList.remove("cmp-drop-left", "cmp-drop-right");
+        } : null,
+        ondrop: !cmp.records && cols.length >= 2 ? (e) => {
+          if (cmpDragFrom === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const from = cmpDragFrom;
+          cmpDragFrom = null;
+          for (const th of head.querySelectorAll("th.cmp-col")) th.classList.remove("cmp-dragging", "cmp-drop-left", "cmp-drop-right");
+          cmpMoveCol(from, i);
+        } : null,
+      }, headCell(c, i))]));
   const tally = new Map();
   const groupRows = new Map();
   const add = (k, d) => { const t = tally.get(k) || [0, 0]; t[0] += 1; t[1] += d; tally.set(k, t); };
@@ -1046,7 +1148,7 @@ function cmpHeadMenu(j, i) {
     items.push(["Move right", "Move this column one position to the right", () => cmpReorder(i, 1)]);
   }
   items.push(["Remove column", null, () => { cmp.cols = cmp.cols.filter((x) => !cmpColEq(x, c)); cmp.cursor = null; maybeDraw(); }]);
-  const filtered = j.shown < j.total || !!cmp.q || cmp.entry !== "all";
+  const filtered = j.shown < j.total || cmpFilter() !== "all" || !!cmp.q || cmp.entry !== "all";
   for (const t of j.cols.filter((col) => col.editable && !cmpColEq(col, c))) {
     items.push([`Copy all shown rows to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), keys: j.rows.map((r) => r.key) }))]);
     if (filtered) {
@@ -1109,13 +1211,18 @@ function cmpHeadGone(mark) {
 }
 
 /** A column's header: its name, its lock (B and Base) and how many rows differ, as a button that opens the column's
- *  menu (Make baseline, Remove column, Copy all shown rows), as a right-click or a touch and hold on it does too; its
- *  name to a screen reader says all three in words. The header row is one Tab stop (a roving tabindex: 0 on the
- *  header `cmp.head` names, -1 on the others), and the arrows move along it (`cmpHeadKey`). */
+ *  menu (Make baseline, Move left/right, Remove column, Copy all shown rows), as a right-click or a touch and hold on
+ *  it does too; its name to a screen reader says all three in words. The header row is one Tab stop (a roving tabindex:
+ *  0 on the header `cmp.head` names, -1 on the others), and the arrows move along it (`cmpHeadKey`). */
 function cmpHead(j, c, i, on) {
   const count = i === 0 ? "baseline" : `${j.counts[i]} differ`;
   const ro = c.src === "base" ? ", read-only" : ", view only";
-  const b = el("button", { class: "cmp-head", tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
+  const secInfo = (j.all_sections || j.sections || []).find(([sec]) => sec === c.section);
+  const secLong = secInfo ? secInfo[2] : c.name;
+  const baseTip = c.mode ? `${c.mode} · ${cmpSecTip(c.section, secLong)}` : cmpSecTip(c.section, secLong);
+  const canDrag = (j.cols || []).length >= 2;
+  const headTip = canDrag ? `${baseTip} · Drag header to reorder` : baseTip;
+  const b = el("button", { class: "cmp-head", title: headTip, draggable: canDrag ? "true" : null, tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
     "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${c.editable ? "" : ro}: ${count}` },
   el("span", { class: "cmp-src-" + c.src }, c.name), (j.mixed_systems && c.system) ? el("span", { class: "cmp-sys-chip", title: "Video system this file was saved under" }, c.system) : null, cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
   b.addEventListener("click", () => cmpHeadOpen(j, i, b));
@@ -1123,11 +1230,23 @@ function cmpHead(j, c, i, on) {
   // a header that takes the focus any other way (a right-click, a screen reader's cursor) takes the stop with it, so
   // the compare drawn anew finds it again
   b.addEventListener("focus", () => cmpHeadStop(b));
-  const leftBtn = i > 0 ? el("button", { class: "cmp-move", type: "button", tabindex: "-1", title: "Move column left", "aria-label": `Move ${c.name} left`,
-    onclick: (e) => { e.stopPropagation(); cmpReorder(i, -1); } }, "◀") : null;
-  const rightBtn = i + 1 < j.cols.length ? el("button", { class: "cmp-move", type: "button", tabindex: "-1", title: "Move column right", "aria-label": `Move ${c.name} right`,
-    onclick: (e) => { e.stopPropagation(); cmpReorder(i, 1); } }, "▶") : null;
-  return el("div", { class: "cmp-head-wrap" }, leftBtn, b, rightBtn);
+  if (canDrag) {
+    b.addEventListener("dragstart", (e) => {
+      cmpDragFrom = i;
+      cmpHideMenu();
+      const th = b.closest("th");
+      if (th) th.classList.add("cmp-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/x-camset-col", String(i));
+      }
+    });
+    b.addEventListener("dragend", () => {
+      cmpDragFrom = null;
+      for (const th of document.querySelectorAll("#content th.cmp-col")) th.classList.remove("cmp-dragging", "cmp-drop-left", "cmp-drop-right");
+    });
+  }
+  return b;
 }
 
 /** A column header's keys: ← and → move to the header beside it (stopping at either end), Home and End to the first

@@ -346,8 +346,8 @@ fn the_page_says_why_a_number_has_no_name() {
     assert!(row["where"].as_str().unwrap().contains(&format!("record 0x{:04x}", s.id)));
 }
 
-/// Bidirectional copy and merge from the page work on both file A and file B (never Base), as one undo step
-/// each; in-memory `swap_ab` preserves unsaved edits on both sides and works even with the built-in sample.
+/// Bidirectional copy and merge from the page work on both file A and file B (never Base), as one undo step each,
+/// and closing A keeps B open in Compare.
 #[test]
 fn copy_and_merge() {
     let mut app = App::new(vec![], Prefs::default());
@@ -370,13 +370,6 @@ fn copy_and_merge() {
     assert_eq!(app.col_value(Col::a(0), &s), Some(other));
     assert_eq!(app.undo.len(), 1);
     assert!(ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }))["rows"].as_array().unwrap().is_empty());
-    // swap_ab preserves unsaved edits in memory (A's edit becomes B's edit)
-    let st_before = ask(&mut app, "state", json!({}));
-    ask(&mut app, "swap_ab", json!({}));
-    let st_after = ask(&mut app, "state", json!({}));
-    assert_eq!((&st_after["file"]["name"], &st_after["compare"]["b"]["name"]), (&st_before["compare"]["b"]["name"], &st_before["file"]["name"]));
-    assert_eq!(st_after["edits_b"], 1);
-    ask(&mut app, "swap_ab", json!({}));
     assert_eq!(ask(&mut app, "state", json!({}))["edits"], 1);
     ask(&mut app, "undo", json!({}));
     assert_eq!(app.col_value(Col::a(0), &s), was);
@@ -435,18 +428,10 @@ fn copy_and_merge() {
     assert_eq!(app.col_value(Col::a(0), &s), was);
     ask(&mut app, "undo", json!({}));
     ask(&mut app, "undo", json!({}));
-    // swap: A and B change places in memory; download B and close A while keeping B open in Compare
+    // download B and close A while keeping B open in Compare
     let file_b = answer(&mut app, "file", json!({ "src": "b" }));
     assert_eq!(file_b.status, 200);
-    let st = ask(&mut app, "state", json!({}));
-    let (a_name, b_name) = (st["file"]["name"].clone(), st["compare"]["b"]["name"].clone());
-    ask(&mut app, "swap_ab", json!({}));
-    let st = ask(&mut app, "state", json!({}));
-    assert_eq!((&st["file"]["name"], &st["compare"]["b"]["name"]), (&b_name, &a_name));
-    assert_eq!(app.col_value(Col::a(0), &s), Some(other), "A is the changed copy now");
-    // built-in sample works with in-memory swap_ab
     app.open_sample();
-    assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 200);
     assert_eq!(answer(&mut app, "close_a", json!({})).status, 200);
     let st = ask(&mut app, "state", json!({}));
     assert!(st["file"].is_null() && st["compare"]["b"].is_object(), "Compare stays alive with B open when A closes");
@@ -3969,4 +3954,184 @@ fn ftp_web_api_unlock_edit_and_download() {
     ask(&mut app, "ftp_close", json!({}));
     assert!(app.ftp_doc.is_none());
     assert!(app.web_state(0)["ftp"].is_null());
+}
+
+#[test]
+fn quiet_link_web_pref_and_open_last_report() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    app.prefs.expert = true;
+    app.sync_expert_state();
+
+    assert_eq!(answer(&mut app, "open_last_report", json!({})).status, 409);
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_quiet_link", "value": "yes" })).status, 400);
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_quiet_link", "value": true })).status, 200);
+    assert!(app.expert_quiet_link());
+
+    app.status = "Camera: nothing read (see the Camera link window)".into();
+    app.link_state = LinkState::Down { why: "not reached".into() };
+    app.set_camera_report(CameraReport {
+        title: "✖ Nothing was read from the camera".into(),
+        ok: false,
+        lines: vec![("No camera found on USB.".into(), true)],
+        probe: String::new(),
+        retry: Some((JobKind::Read, None)),
+        offer_usb: false,
+        put_back: false,
+    });
+
+    let st = ask(&mut app, "state", json!({}));
+    assert!(st["report"].is_null(), "popup suppressed in web state");
+    assert_eq!(st["has_last_report"], json!(true));
+    assert_eq!(st["status_tone"], json!("bad"));
+    assert_eq!(st["link"]["up"], json!(false));
+
+    assert_eq!(answer(&mut app, "open_last_report", json!({})).status, 200);
+    let after = ask(&mut app, "state", json!({}));
+    assert_eq!(after["report"]["title"], json!("✖ Nothing was read from the camera"));
+}
+
+#[test]
+fn swap_ab_web_endpoint_preserves_edits_and_guards_missing_slot() {
+    use crate::test_support::{done, sample_app, stub_menus};
+    let (mut app, dir, user) = sample_app("web_swap_ab", Some(stub_menus));
+    let dir_a = dir.join("dir_a");
+    let dir_b = dir.join("dir_b");
+    std::fs::create_dir_all(&dir_a).unwrap();
+    std::fs::create_dir_all(&dir_b).unwrap();
+    let sample = app.doc.as_ref().unwrap().edited.clone();
+    let p_a = dir_a.join("A.DAT");
+    let p_b = dir_b.join("B.DAT");
+    std::fs::write(&p_a, sample.to_bytes()).unwrap();
+    std::fs::write(&p_b, sample.to_bytes()).unwrap();
+    app.open_now(p_a).unwrap();
+
+    // Only one file open -> 409
+    assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 409);
+
+    app.open_compare_now(p_b).unwrap();
+    let s = app.schema.settings.iter()
+        .find(|x| x.area == "global" && x.scalar && x.range.is_none() && x.text.is_none()
+            && x.copies.is_empty() && x.copy_of.is_none() && !x.expert
+            && x.offered(false).len() >= 2 && !app.locked(x, 0) && app.shape_ok_in(x, 0))
+        .cloned().unwrap();
+    let va = app.col_value(Col::a(0), &s).unwrap();
+    let vb = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va).unwrap();
+    assert_eq!(answer(&mut app, "set", json!({ "src": "a", "target": 0, "key": s.key, "value": vb })).status, 200);
+    let st_before = ask(&mut app, "state", json!({}));
+    assert_eq!((&st_before["file"]["name"], &st_before["file"]["changes"]), (&json!("A.DAT"), &json!(1)));
+    assert_eq!((&st_before["compare"]["b"]["name"], &st_before["compare"]["b"]["changes"]), (&json!("B.DAT"), &json!(0)));
+
+    assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 200);
+    let st_after = ask(&mut app, "state", json!({}));
+    assert_eq!((&st_after["file"]["name"], &st_after["file"]["changes"]), (&json!("B.DAT"), &json!(0)));
+    assert_eq!((&st_after["compare"]["b"]["name"], &st_after["compare"]["b"]["changes"]), (&json!("A.DAT"), &json!(1)));
+
+    assert_eq!(answer(&mut app, "undo", json!({})).status, 200);
+    let st_undone = ask(&mut app, "state", json!({}));
+    assert_eq!(st_undone["compare"]["b"]["changes"], json!(0));
+
+    app.close_b_now();
+    assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 409);
+    done(&dir, &user);
+}
+
+#[test]
+fn web_memory_modes_and_compare_section_groups() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    let st = ask(&mut app, "state", json!({}));
+    assert_eq!(
+        st["memory_modes"],
+        json!([
+            ["Stills", [1, 2, 3]],
+            ["Movie", [4, 5, 6]],
+            ["S&Q", [7, 8, 9]],
+            ["Time-lapse", [10, 11, 12]]
+        ])
+    );
+
+    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["a", 1]] }));
+    assert_eq!(
+        cmp["section_groups"],
+        json!([
+            { "mode": "Stills", "sections": [[1, "1"], [2, "2"], [3, "3"]] },
+            { "mode": "Movie", "sections": [[4, "1"], [5, "2"], [6, "3"]] },
+            { "mode": "S&Q", "sections": [[7, "1"], [8, "2"], [9, "3"]] },
+            { "mode": "Time-lapse", "sections": [[10, "1"], [11, "2"], [12, "3"]] }
+        ])
+    );
+    let secs = cmp["all_sections"].as_array().unwrap();
+    assert_eq!(secs[1], json!([1, "Still 1", "Still Memory 1"]));
+    assert_eq!(secs[4], json!([4, "Movie 1", "Movie Memory 1"]));
+    assert_eq!(secs[7], json!([7, "S&Q 1", "S&Q Memory 1"]));
+    assert_eq!(secs[10], json!([10, "TL 1", "Time-lapse Memory 1"]));
+}
+
+#[test]
+fn web_compare_and_csv_support_all_diffs_same_filter() {
+    use crate::test_support::{done, sample_app, SAMPLE_BYTES};
+    let (mut app, dir, user) = sample_app("web_cmp_diff_filter", None);
+    app.recovered.clear();
+    let p_b = dir.join("B.DAT");
+    std::fs::write(&p_b, SAMPLE_BYTES).unwrap();
+    app.open_compare_now(p_b).unwrap();
+    let s = app.schema.settings.iter()
+        .find(|x| x.area == "global" && x.scalar && x.range.is_none() && x.text.is_none()
+            && x.copies.is_empty() && x.copy_of.is_none() && !x.expert
+            && x.offered(false).len() >= 2 && app.shape_ok_in(x, 0) && app.locked_why(x, 0).is_none())
+        .cloned().unwrap();
+    let v0 = app.col_value(Col::a(0), &s).unwrap();
+    let v1 = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v0).unwrap();
+    assert!(app.apply(vec![Action::Set(0, s.slot(), v1)]).is_none());
+
+    let cols = json!([["a", 0], ["b", 0]]);
+    let all = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "all" }));
+    let diff = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }));
+    let same = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "same" }));
+    let total = all["shown"].as_u64().unwrap();
+    let n_diff = diff["shown"].as_u64().unwrap();
+    let n_same = same["shown"].as_u64().unwrap();
+    assert!(n_diff >= 1 && n_same >= 1);
+    assert_eq!(n_diff + n_same, total);
+    assert!(diff["rows"].as_array().unwrap().iter().all(|r| r["differs"] == json!(true)));
+    assert!(same["rows"].as_array().unwrap().iter().all(|r| r["differs"] == json!(false)));
+
+    let rec_diff = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "diff" }));
+    let rec_same = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "same" }));
+    assert!(!rec_diff["rows"].as_array().unwrap().is_empty());
+    assert!(!rec_same["rows"].as_array().unwrap().is_empty());
+    assert!(rec_same["rows"].as_array().unwrap().iter().all(|r| r["cells"].as_array().unwrap().iter().all(|c| c["differs"] == json!(false))));
+
+    let mut csv_req = |f: &str| {
+        let mut b = json!({ "compare": true, "cols": cols, "diff_filter": f });
+        if let Some(m) = app.compare_menu() {
+            b["menu"] = json!(m);
+        }
+        let rep = answer(&mut app, "csv", b);
+        assert_eq!(rep.status, 200, "csv {f}: {}", String::from_utf8_lossy(&rep.body));
+        String::from_utf8(rep.body).unwrap()
+    };
+    let csv_all = csv_req("all");
+    let csv_diff = csv_req("diff");
+    let csv_same = csv_req("same");
+    assert_eq!(csv_all.lines().count(), 1 + total as usize);
+    assert_eq!(csv_diff.lines().count(), 1 + n_diff as usize);
+    assert_eq!(csv_same.lines().count(), 1 + n_same as usize);
+    let needle = format!(",\"{}\",", app.full_name(&s).replace('"', "\"\""));
+    assert!(csv_diff.contains(&needle) && !csv_same.contains(&needle));
+
+    done(&dir, &user);
+}
+
+#[test]
+fn web_state_reports_sq_timelapse_display_label() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    let st = ask(&mut app, "state", json!({}));
+    let menus = st["menus"].as_array().expect("state.menus array");
+    let sq = menus.iter().find(|m| m["name"] == "S&Q").expect("S&Q entry in state.menus");
+    assert_eq!(sq["label"], json!("S&Q / Time-lapse"));
+    assert_eq!(answer(&mut app, "tab", json!({ "target": 0, "menu": "S&Q", "tab": "Shooting" })).status, 200);
+    assert_eq!(answer(&mut app, "tab", json!({ "target": 0, "menu": "S&Q / Time-lapse", "tab": "Shooting" })).status, 400);
 }

@@ -189,6 +189,16 @@ impl App {
         self.run_job(JobKind::WriteFtp, Some(tmp_path), None, None);
     }
 
+    /// Open the FTP encryption-password & save prompt modal.
+    pub(crate) fn open_ftp_save_prompt(&mut self) {
+        self.ftp_save_prompt = Some(FtpSaveModal {
+            password: String::new(),
+            confirm: String::new(),
+            error: String::new(),
+            focused: false,
+        });
+    }
+
     /// Render the `View::Ftp` editor page.
     pub(crate) fn ftp_page(&mut self, ui: &mut egui::Ui) {
         let Some(ftp) = self.ftp_doc.clone() else {

@@ -5,6 +5,18 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Optional provenance metadata describing whether a definition came from on-camera proofs or an unverified draft.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Provenance {
+    pub evidence_tier: String,
+    pub source_schema_version: Option<String>,
+    pub generator_name: Option<String>,
+    pub generator_version: Option<String>,
+    pub bundle_sha256: Option<String>,
+    pub bundle_sri: Option<String>,
+}
+
 /// A camera definition (editor/definitions/<model>_fw<firmware>.json): what every record of one model and firmware's
 /// settings file means. `Schema::default()` is no definition at all: no tabs, no settings, nothing named.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -24,6 +36,9 @@ pub struct Schema {
     /// hides the feature it drives.
     #[serde(default)]
     pub camera: Camera,
+    /// Optional provenance metadata (evidence tier and source bundle digest).
+    #[serde(default)]
+    pub provenance: Option<Provenance>,
     /// The help file whose text replaced the schema's, and who wrote it; empty = the schema's own.
     #[serde(skip)]
     pub help_src: String,

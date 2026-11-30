@@ -23,11 +23,17 @@ pub(crate) const KEY_OPEN: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
 
 pub(crate) const KEY_SAVE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
 
+pub(crate) const KEY_SAVE_AS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::S);
+
+pub(crate) const KEY_SAVE_ALL: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::ALT), egui::Key::S);
+
 pub(crate) const KEY_FIND: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F);
 
 pub(crate) const KEY_CLOSE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::W);
 
 pub(crate) const KEY_READ: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::R);
+
+pub(crate) const KEY_SWAP: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::U);
 
 pub(crate) const KEY_SETTINGS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Comma);
 
@@ -48,11 +54,28 @@ pub(crate) fn typing(ctx: &egui::Context) -> bool {
 /// The search box's id (Edit and Compare have one each, never both on screen): Cmd/Ctrl+F focuses it.
 pub(crate) const SEARCH_ID: &str = "search_box";
 
+/// Consume exact-modifier-free key presses from `egui`'s event queue so modified shortcuts (`Alt+Arrow`, `Shift+Arrow`,
+/// `Cmd+Arrow`) pass through untouched.
+fn take_plain_keys<const N: usize>(ctx: &egui::Context, targets: [egui::Key; N]) -> [bool; N] {
+    ctx.input_mut(|i| {
+        targets.map(|target| {
+            let at = i.events.iter().position(|e| {
+                matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. } if *key == target && modifiers.is_none())
+            });
+            at.map(|at| i.events.remove(at)).is_some()
+        })
+    })
+}
+
 impl App {
     /// Arrow keys in Edit: Left/Right pick the column (the Menu's entries, groups, items), from a tab's page or from
     /// Main's and My Menu's, where Left takes the Menu's; Up/Down move inside the groups' column here. Up/Down in the
     /// Menu's column are `bar_nav`'s, which runs first and takes them (in Edit and Compare); the items' are menu_view's.
     pub(crate) fn keyboard_nav(&mut self, ctx: &egui::Context) {
+        if self.mode == Mode::Compare {
+            self.compare_keyboard_nav(ctx);
+            return;
+        }
         if self.mode != Mode::Edit || typing(ctx) {
             return;
         }
@@ -149,6 +172,165 @@ impl App {
         }
     }
 
+    /// Keyboard navigation and value-picker routing in Compare mode: `Focus::Tabs` (left Menu) ↔
+    /// `Focus::Items` (2D settings matrix and collapsible tab/group headings) ↔ active value picker.
+    fn compare_keyboard_nav(&mut self, ctx: &egui::Context) {
+        let modal_open = self.show_settings || self.show_connect || self.show_history || self.show_backups
+            || self.show_log || self.show_changes || self.show_unchecked
+            || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
+            || self.untick_pending.is_some() || self.unsaved_ask.is_some()
+            || self.ftp_unlock.is_some() || self.ftp_save_prompt.is_some() || self.ftp_write_confirm;
+        if self.compare_records || self.primary_doc().is_none() || modal_open {
+            return;
+        }
+        if let Some(id) = self.cmp_picker_id.get() {
+            if !ctx.memory(|m| m.is_popup_open(id)) {
+                self.cmp_picker_id.set(None);
+            }
+        }
+        // Branch A: Compare's in-place value picker is open.
+        if self.cmp_picker_id.get().is_some() {
+            if take_plain_keys(ctx, [egui::Key::Escape])[0] {
+                ctx.memory_mut(|m| {
+                    if let Some(f) = m.focused() {
+                        m.surrender_focus(f);
+                    }
+                    m.close_popup();
+                });
+                self.cmp_picker_id.set(None);
+                self.detail_cursor.set(None);
+                return;
+            }
+            if !typing(ctx) {
+                let [up, down, left, right, enter, space] = take_plain_keys(
+                    ctx,
+                    [
+                        egui::Key::ArrowUp,
+                        egui::Key::ArrowDown,
+                        egui::Key::ArrowLeft,
+                        egui::Key::ArrowRight,
+                        egui::Key::Enter,
+                        egui::Key::Space,
+                    ],
+                );
+                if up {
+                    self.detail_key_step.set(self.detail_key_step.get() - 1);
+                    self.detail_scroll_cursor.set(true);
+                }
+                if down {
+                    self.detail_key_step.set(self.detail_key_step.get() + 1);
+                    self.detail_scroll_cursor.set(true);
+                }
+                if left {
+                    self.cmp_picker_x_step.set(self.cmp_picker_x_step.get() - 1);
+                }
+                if right {
+                    self.cmp_picker_x_step.set(self.cmp_picker_x_step.get() + 1);
+                }
+                if enter || space {
+                    self.detail_key_activate.set(true);
+                }
+            }
+            return;
+        }
+        // Branch B: Any other popup / context menu / text input keeps keys for itself.
+        if ctx.memory(|m| m.any_popup_open()) || ctx.is_context_menu_open() || typing(ctx) {
+            return;
+        }
+        if matches!(self.focus, Focus::Groups | Focus::Detail) {
+            self.focus = Focus::Items;
+        }
+        if ctx.input(|i| i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl) {
+            return;
+        }
+        let free = ctx.memory(|m| m.focused().is_none());
+        if self.focus == Focus::Tabs {
+            let right = take_plain_keys(ctx, [egui::Key::ArrowRight])[0];
+            let enter = free && take_plain_keys(ctx, [egui::Key::Enter])[0];
+            if right {
+                self.keep_focus(ctx);
+            }
+            if right || enter {
+                self.focus = Focus::Items;
+                self.cmp_enter_matrix = true;
+            }
+            return;
+        }
+        let [left, right, up, down, pg_up, pg_dn, home, end] = take_plain_keys(
+            ctx,
+            [
+                egui::Key::ArrowLeft,
+                egui::Key::ArrowRight,
+                egui::Key::ArrowUp,
+                egui::Key::ArrowDown,
+                egui::Key::PageUp,
+                egui::Key::PageDown,
+                egui::Key::Home,
+                egui::Key::End,
+            ],
+        );
+        let enter_or_space = free && {
+            let [enter, space] = take_plain_keys(ctx, [egui::Key::Enter, egui::Key::Space]);
+            enter || space
+        };
+        if left || right || up || down || pg_up || pg_dn || home || end {
+            self.keep_focus(ctx);
+        }
+        if left {
+            if self.cols.len() < 2 {
+                self.focus = Focus::Tabs;
+            } else if let Some(key) = self.cmp_head.clone() {
+                if self.matrix_closed.contains(&key) {
+                    self.focus = Focus::Tabs;
+                } else {
+                    self.matrix_closed.insert(key);
+                }
+            } else if self.cmp_col == 0 {
+                self.focus = Focus::Tabs;
+            } else {
+                self.cmp_col -= 1;
+            }
+        }
+        if right {
+            if let Some(key) = self.cmp_head.clone() {
+                if self.matrix_closed.contains(&key) {
+                    self.matrix_closed.remove(&key);
+                } else {
+                    self.cmp_nav_y = 1;
+                }
+            } else if self.cmp_col + 1 < self.cols.len() {
+                self.cmp_col += 1;
+            }
+        }
+        if up {
+            self.cmp_nav_y = -1;
+        }
+        if down {
+            self.cmp_nav_y = 1;
+        }
+        if pg_up {
+            self.cmp_nav_y = -15;
+        }
+        if pg_dn {
+            self.cmp_nav_y = 15;
+        }
+        if home {
+            self.cmp_nav_y = i32::MIN;
+        }
+        if end {
+            self.cmp_nav_y = i32::MAX;
+        }
+        if enter_or_space {
+            if let Some(key) = self.cmp_head.clone() {
+                if !self.matrix_closed.remove(&key) {
+                    self.matrix_closed.insert(key);
+                }
+            } else if self.cols.len() >= 2 {
+                self.cmp_nav_activate = true;
+            }
+        }
+    }
+
     /// Collapse all and Expand all by the keys (`KEY_COLLAPSE_ALL`, `KEY_EXPAND_ALL`, `fold_all`), taken before the
     /// arrows move anything (`bar_nav`, `keyboard_nav`), only where something folds (Compare's table, a tab of Edit, the
     /// exposure page, the record map, the Memories page); a text field with the keyboard keeps them for its text, and an open menu, list or right-click
@@ -185,19 +367,56 @@ impl App {
         }
     }
 
+    /// Active slot targeted by Save / Save As shortcuts (focused Compare column's file when editable, else A or B).
+    fn save_target(&self) -> Option<Src> {
+        match self.mode {
+            Mode::Edit => self.can_save_as_for(Src::A).then_some(Src::A),
+            Mode::Compare => self.cols.get(self.cmp_col)
+                .map(|c| c.src)
+                .filter(|&s| s != Src::Base && self.can_save_as_for(s))
+                .or_else(|| [Src::A, Src::B].into_iter().find(|&s| self.can_save_as_for(s))),
+        }
+    }
+
     /// The keyboard shortcuts besides undo, zoom and the arrows (listed in Settings > Appearance): open, save,
     /// search, close, read, Settings, the next or previous edit (Edit mode), and Esc, which closes the topmost
     /// window or, with none open, clears the search.
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
         let pressed = |s: &egui::KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
         if pressed(&KEY_OPEN) { self.ask(ctx, DialogKind::OpenA, None); }
-        if pressed(&KEY_SAVE) && self.can_save_as() { self.save_as(ctx); }
+        if pressed(&KEY_SAVE_ALL) {
+            if self.mode == Mode::Compare && (self.can_save_as_for(Src::A) || self.can_save_as_for(Src::B)) {
+                self.save_all(ctx);
+            } else if let Some(src) = self.save_target() {
+                self.save_for(src, ctx);
+            }
+        }
+        if pressed(&KEY_SAVE_AS) {
+            if let Some(src) = self.save_target() {
+                self.save_as_for(src, ctx);
+            }
+        }
+        if pressed(&KEY_SAVE) {
+            if self.mode == Mode::Compare
+                && self.unsaved_for(Src::A) > 0
+                && self.unsaved_for(Src::B) > 0
+                && self.can_save_as_for(Src::A)
+                && self.can_save_as_for(Src::B)
+            {
+                self.save_all(ctx);
+            } else if let Some(src) = self.save_target() {
+                self.save_for(src, ctx);
+            }
+        }
         if pressed(&KEY_FIND) && self.doc.is_some() { ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID))); }
         if pressed(&KEY_CLOSE) { self.close_file(); }
         if pressed(&KEY_READ) && self.have_helper() && self.camera_job.is_none() {
             if self.prefs.link.is_empty() { self.show_connect = true; } else { self.start_camera_job(None); }
         }
         if pressed(&KEY_SETTINGS) { self.show_settings = !self.show_settings; }
+        if self.mode == Mode::Compare && !typing(ctx) && pressed(&KEY_SWAP) && self.compare.is_some() {
+            self.swap_a_b();
+        }
         if self.mode == Mode::Edit && !typing(ctx) {
             let (next, prev) = ctx.input(|i| (i.key_pressed(egui::Key::F3) && !i.modifiers.shift, i.key_pressed(egui::Key::F3) && i.modifiers.shift));
             if next { self.step_edit(1); }

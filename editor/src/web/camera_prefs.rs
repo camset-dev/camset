@@ -220,6 +220,7 @@ impl App {
         out["expert_record_pages"] = json!(p.expert_record_pages);
         out["expert_tech_details"] = json!(p.expert_tech_details);
         out["expert_unlock_edits"] = json!(p.expert_unlock_edits);
+        out["expert_quiet_link"] = json!(p.expert_quiet_link);
         out
     }
 
@@ -259,6 +260,7 @@ impl App {
             "matrix_only_diff" => {
                 self.prefs.matrix_only_diff = v;
                 self.matrix_only_diff = v;
+                self.matrix_only_same = false;
                 "Compare starts with only the differences"
             }
             "all_memory_cols" => {
@@ -279,6 +281,10 @@ impl App {
             "expert_record_pages" => {
                 self.prefs.expert_record_pages = v;
                 "Unmapped records and Record map pages"
+            }
+            "expert_quiet_link" => {
+                self.prefs.expert_quiet_link = v;
+                "Skip camera connection popups"
             }
             _ => return Err((400, "That is set in the desktop app.".into())),
         };

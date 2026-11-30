@@ -464,6 +464,11 @@ pub struct LinkRecord {
     pub message: String,
 }
 
+/// One shooting-mode cluster of sections (`None` for sections not listed under any mode).
+pub type SectionGroup<'a> = (Option<&'a str>, Vec<usize>);
+/// Partitioned sections: `(has_live_section_0, grouped_non_live_sections)`.
+pub type GroupedSections<'a> = (bool, Vec<SectionGroup<'a>>);
+
 impl Camera {
     pub fn dial(&self) -> &[usize] {
         self.memory_sets.as_ref().map_or(&[], |m| m.dial.as_slice())
@@ -509,6 +514,65 @@ impl Camera {
         let mut v: Vec<(&str, &[usize])> = self.memory_sets.as_ref().map(|m| m.modes.iter().map(|(k, s)| (k.as_str(), s.as_slice())).collect()).unwrap_or_default();
         v.sort_by_key(|(_, s)| s.iter().min().copied().unwrap_or(usize::MAX));
         v
+    }
+
+    /// One shooting-mode cluster of sections (`None` for sections not listed under any mode).
+    pub fn grouped_sections(&self, sections: &[usize]) -> GroupedSections<'_> {
+        let has_live = sections.contains(&0);
+        let mut groups: Vec<(Option<&str>, Vec<usize>)> = Vec::new();
+        let mut covered: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        for (mode, mode_secs) in self.modes() {
+            let picked: Vec<usize> = sections.iter().copied()
+                .filter(|&s| s != 0 && mode_secs.contains(&s))
+                .collect();
+            if !picked.is_empty() {
+                for &s in &picked {
+                    covered.insert(s);
+                }
+                groups.push((Some(mode), picked));
+            }
+        }
+        let rest: Vec<usize> = sections.iter().copied()
+            .filter(|&s| s != 0 && !covered.contains(&s))
+            .collect();
+        if !rest.is_empty() {
+            groups.push((None, rest));
+        }
+        (has_live, groups)
+    }
+
+    /// Compact slot label inside a labeled shooting-mode group (`"Still 1"` -> `"1"`, fallback to 1-based mode index).
+    pub fn slot_in_mode_label(&self, mode: &str, section: usize) -> String {
+        let short = self.short_name(section);
+        if let Some((_, tail)) = short.rsplit_once(' ') {
+            if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) {
+                return tail.to_string();
+            }
+        }
+        if short.strip_prefix('S').is_some_and(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())) {
+            if let Some((_, secs)) = self.modes().into_iter().find(|(m, _)| m == &mode) {
+                if let Some(idx) = secs.iter().position(|&s| s == section) {
+                    return (idx + 1).to_string();
+                }
+            }
+        }
+        short
+    }
+
+    /// Bank selector label for `mode`: `"Stills (1–3)"` when short names share a prefix (`"Still 1"`..`"Still 3"`),
+    /// else `"Stills (M1–M3)"`.
+    pub fn bank_range_label(&self, mode: &str, secs: &[usize]) -> String {
+        if secs.len() <= 1 {
+            return mode.to_string();
+        }
+        let s0 = self.short_name(secs[0]);
+        let s1 = self.short_name(*secs.last().unwrap());
+        if let (Some((p0, t0)), Some((p1, t1))) = (s0.rsplit_once(' '), s1.rsplit_once(' ')) {
+            if p0 == p1 && !t0.is_empty() && !t1.is_empty() {
+                return format!("{mode} ({t0}–{t1})");
+            }
+        }
+        format!("{mode} ({s0}–{s1})")
     }
 
     /// The columns Compare starts with: the definition's `default_columns`, else the live settings and the dial's

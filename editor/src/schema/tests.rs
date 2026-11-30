@@ -322,6 +322,10 @@ fn checked_on_the_camera_is_what_a_proof_established() {
     let mut disputed = proved.clone();
     disputed.disputed = true;
     assert!(!disputed.checked_on_camera(0, 0));
+    let unverified = made(serde_json::json!({ "values": [[0, "Alpha"], [1, "Bravo"]], "proved": { "values": [0, 1], "evidence_tier": "unverified" } }));
+    assert!(unverified.established(1), "unverified values are still offered");
+    assert!(!unverified.checked_on_camera(0, 0), "unverified never passes checked_on_camera");
+    assert_eq!(unverified.proof_badge(), ("Not yet proved on camera".into(), "no"));
     let nowhere = made(serde_json::json!({ "unproved_reason": { "kind": "not_on_camera", "why": "PP7 is not on this body's menu." } }));
     assert_eq!((nowhere.not_on_camera_in(0), nowhere.not_on_camera_in(3)), (Some("PP7 is not on this body's menu."), Some("PP7 is not on this body's menu.")));
     let other = made(serde_json::json!({ "unproved_reason": { "kind": "state", "why": "A flag." } }));
@@ -832,7 +836,8 @@ fn camera_definition_drives_names_and_warnings() {
     let Some(m) = &c.memory_sets else { return }; // a definition without memories names nothing
     for &d in &m.dial {
         assert!(c.is_dial(d));
-        assert_eq!(c.short_name(d), format!("M{d}"));
+        let want = m.short_names.get(&d.to_string()).cloned().unwrap_or_else(|| format!("M{d}"));
+        assert_eq!(c.short_name(d), want);
     }
     // every tile key names a setting in the schema
     if let Some(t) = &c.main_tiles {
@@ -969,8 +974,18 @@ fn expert_settings_are_the_definitions() {
 #[test]
 fn memory_sets_words_and_columns() {
     let c = embedded().camera;
-    assert_eq!((c.short_name(0), c.short_name(2), c.short_name(5)), ("Live".to_string(), "M2".to_string(), "S5".to_string()));
+    assert_eq!((c.short_name(0), c.short_name(2), c.short_name(5)), ("Live".to_string(), "Still 2".to_string(), "Movie 2".to_string()));
+    assert_eq!((c.short_name(8), c.short_name(12)), ("S&Q 2".to_string(), "TL 3".to_string()));
+    assert_eq!((c.target_name(1), c.target_name(4), c.target_name(7), c.target_name(10)),
+        ("Still Memory 1".to_string(), "Movie Memory 1".to_string(), "S&Q Memory 1".to_string(), "Time-lapse Memory 1".to_string()));
     assert_eq!(c.modes().iter().map(|(m, _)| *m).collect::<Vec<_>>(), ["Stills", "Movie", "S&Q", "Time-lapse"], "ordered by their first set");
+    let (has_live, groups) = c.grouped_sections(&(0..=12).collect::<Vec<_>>());
+    assert!(has_live && groups.len() == 4);
+    assert_eq!((groups[0].0, groups[0].1.as_slice()), (Some("Stills"), &[1, 2, 3][..]));
+    assert_eq!((groups[3].0, groups[3].1.as_slice()), (Some("Time-lapse"), &[10, 11, 12][..]));
+    assert_eq!((c.slot_in_mode_label("Stills", 1), c.slot_in_mode_label("Time-lapse", 12)), ("1".to_string(), "3".to_string()));
+    assert_eq!((c.bank_range_label("Stills", &[1, 2, 3]), c.bank_range_label("Time-lapse", &[10, 11, 12])),
+        ("Stills (1–3)".to_string(), "Time-lapse (1–3)".to_string()));
     assert_eq!(c.start_columns(false), [0, 1, 2, 3]);
     assert_eq!(c.start_columns(true), [0, 1, 2, 3, 4, 5, 6]);
     assert_eq!(c.more_columns_modes(), Some(("Stills".into(), "Movie".into())));
@@ -979,6 +994,7 @@ fn memory_sets_words_and_columns() {
     let m = MemorySets { dial: vec![1], short_names: [("1".to_string(), "MR1".to_string())].into(), ..Default::default() };
     let other = Camera { memory_sets: Some(m), ..Default::default() };
     assert_eq!((other.short_name(1), other.short_name(2)), ("MR1".to_string(), "S2".to_string()));
+    assert_eq!(other.bank_range_label("Custom", &[1, 2]), "Custom (MR1–S2)");
     assert_eq!(other.start_columns(true), [0, 1], "no modes: the live settings and the dial");
     assert!(other.more_columns_modes().is_none());
     assert!(Camera::default().mirrors.is_empty());
@@ -1241,7 +1257,7 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
     // 3. Recall Custom holds (0x0c05, 0x0c09, 0x0c15, 0x0e88, 0x0e8c, 0x0e90).
     for k in ["global:0x0c05", "global:0x0c09"] {
         let iso = by(k);
-        assert_eq!(iso.values.len(), 34, "{k}");
+        assert_eq!(iso.values.len(), 31, "{k}");
         assert_eq!(iso.label_for(4), Some("ISO 100"), "{k}");
         assert_eq!(iso.label_for(22), Some("ISO 6400"), "{k}");
         assert_eq!(iso.label_for(25), Some("ISO 12800"), "{k}");
@@ -1256,6 +1272,18 @@ fn newly_probed_pal_memreg_wb_afreg_and_hold_settings() {
     assert_eq!(by("global:0x0e90").values, vec![(0, "0→-→+".into()), (1, "-→0→+".into())]);
     for k in ["global:0x0c15", "global:0x0e88", "global:0x0e8c", "global:0x0e90"] {
         assert!(by(k).proved.as_ref().is_some_and(|p| p.shared), "{k}");
+    }
+    let usb_res = by("global:0x02b3");
+    assert_eq!(usb_res.values.len(), 10);
+    assert_eq!(usb_res.proved.as_ref().unwrap().values, (0..=9).collect::<Vec<_>>());
+    for k in [
+        "global:0x12c4", "global:0x12c5", "global:0x12c6", "global:0x12c7",
+        "global:0x1299", "global:0x129a", "global:0x129b", "global:0x129c",
+        "global:0x129d", "global:0x129e",
+        "global:0x03d4", "global:0x03d5", "global:0x03d6", "global:0x1014",
+    ] {
+        let s = by(k);
+        assert!(!s.expert && s.proved.is_some(), "{k}");
     }
 
     // 4. Custom WB 1-3 set: records (linearized across -7000..7000) and AF Area Registration set: records.

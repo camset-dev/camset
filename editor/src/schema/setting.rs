@@ -268,16 +268,25 @@ fn vec_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> R
 }
 
 /// One of the camera's menus (`Camera::menus`): one position of its switch of shooting modes, whose menu shows other
-/// rows. `name` is its button's label and the name settings give it (`Setting::row_menus`); `modes` the shooting modes
-/// it is the menu of, as `memory_sets.modes` and `live_mode` name them; `main_tiles` the tile set of `main_tiles` the
-/// Main page shows in it; `hover` plain words for its button.
+/// rows. `name` is the internal menu identifier settings give it (`Setting::row_menus`); optional `label` overrides
+/// the visible selector button text (`display_label()`); `modes` the shooting modes it is the menu of, as
+/// `memory_sets.modes` and `live_mode` name them; `main_tiles` the tile set of `main_tiles` the Main page shows in it;
+/// `hover` plain words for its button.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct MenuDef {
     pub name: String,
+    pub label: Option<String>,
     pub modes: Vec<String>,
     pub main_tiles: Option<String>,
     pub hover: Option<String>,
+}
+
+impl MenuDef {
+    /// Visible selector button label: explicit `label` when present and non-empty, otherwise `name`.
+    pub fn display_label(&self) -> &str {
+        self.label.as_deref().filter(|s| !s.is_empty()).unwrap_or(&self.name)
+    }
 }
 
 /// What a switch keeps apart (`Setting::keeps_apart`): the family's setting (`setting`, a key; one that lists its
@@ -488,6 +497,16 @@ pub struct Proved {
     /// A scale proved by samples instead, and whether they lie on one line.
     #[serde(default)]
     pub sampled: Option<Sampled>,
+    /// Evidence tier: omitted/`"camera_proved"` for empirical camera proofs, `"unverified"` for draft/unproved entries.
+    #[serde(default)]
+    pub evidence_tier: Option<String>,
+}
+
+impl Proved {
+    /// Whether this proof entry is still unverified rather than confirmed by on-camera testing.
+    pub fn is_unverified(&self) -> bool {
+        self.evidence_tier.as_deref() == Some("unverified")
+    }
 }
 
 /// A number shown other than as stored (`Setting::shown_as`): divided by `divide`, with `decimals` decimals.
@@ -725,6 +744,7 @@ impl Setting {
     pub fn proof_badge(&self) -> (String, &'static str) {
         let shared = if self.list_shared() { format!(", {SHARED_LIST_WORDS}") } else { String::new() };
         match (&self.proved, &self.unproved_reason) {
+            (Some(p), _) if p.is_unverified() => ("Not yet proved on camera".into(), "no"),
             (Some(p), _) if p.sampled.is_some() => (format!("Proved on the camera (sampled{shared})"), "ok"),
             (Some(p), _) => {
                 let shown = self.values.iter().filter(|(v, _)| p.values.contains(v)).count();
@@ -924,7 +944,10 @@ impl Setting {
     /// value of a list proved partly on another setting (`maybe_lent`) passes too, but the windows' all-clear then says
     /// so instead of calling it checked on the camera (`ALL_CLEAR_SHARED`).
     pub fn checked_on_camera(&self, v: i64, section: usize) -> bool {
-        self.proved.is_some() && !self.disputed && self.unproved_in(section).is_none() && self.established(v)
+        self.proved.as_ref().is_some_and(|p| !p.is_unverified())
+            && !self.disputed
+            && self.unproved_in(section).is_none()
+            && self.established(v)
     }
 
     /// Whether part of this setting's proved list was proved on another setting that offers the same list

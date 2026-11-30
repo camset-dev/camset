@@ -17,15 +17,35 @@ function setFontScale(scale) {
   greyOut($("b-font-inc"), v >= 1.4 ? "The text is at its largest size (140 %)." : "");
 }
 
-/** The page's own theme, chosen in its Settings: "system" follows the browser, "light" and "dark" override it. */
+/** True when `t` is one of the generated concrete theme slugs. */
+function validTheme(t) {
+  return typeof t === "string" && typeof THEME_MAP === "object" && Object.prototype.hasOwnProperty.call(THEME_MAP, t);
+}
+
+/** Human-readable name for a desktop or web theme slug (`"system"` -> `"Follow the system"`). */
+function themeLabel(t) {
+  if (t === "system") return "Follow the system";
+  return validTheme(t) ? THEME_MAP[t].label : "";
+}
+
+/** The page's own theme, chosen in its Settings: `"system"` follows the browser, or any concrete theme slug. */
 function pageTheme() {
   const t = store.get("theme");
-  return t === "light" || t === "dark" ? t : "system";
+  return validTheme(t) ? t : "system";
 }
 function setPageTheme(t) {
-  store.set("theme", t);
-  document.documentElement.classList.toggle("theme-light", t === "light");
-  document.documentElement.classList.toggle("theme-dark", t === "dark");
+  const next = validTheme(t) ? t : "system";
+  store.set("theme", next);
+  const root = document.documentElement;
+  if (next === "system") {
+    delete root.dataset.theme;
+    root.classList.remove("theme-light", "theme-dark");
+  } else {
+    const meta = THEME_MAP[next];
+    root.dataset.theme = next;
+    root.classList.toggle("theme-light", !meta.dark);
+    root.classList.toggle("theme-dark", Boolean(meta.dark));
+  }
 }
 
 /** The page's own row spacing, as the window's: 0 compact, 1 comfortable, 2 spacious. */
@@ -80,6 +100,26 @@ function render() {
     $("link").replaceChildren(el("span", { class: "dot " + up }), link);
     $("link").title = `Camera: ${link}`;
   }
+  const cmpBase = s.compare && s.compare.base;
+  const hasOther = !!(cmpB || cmpBase);
+  const aPeer = f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
+  const aLabel = f ? editFileLabel(f, aPeer) : "";
+  const bLabel = cmpB ? editFileLabel(cmpB, f) : "";
+  if (view.mode === "compare") {
+    if (f && cmpB) document.title = `Compare: A (${aLabel}) vs B (${bLabel}) — Camset Editor`;
+    else if (f) document.title = `Compare: ${aLabel} — Camset Editor`;
+    else if (cmpB) document.title = `Compare: B (${bLabel}) — Camset Editor`;
+    else document.title = "Camset Editor";
+  } else if (f && hasOther) {
+    document.title = `Editing File A: ${aLabel} — Camset Editor`;
+  } else if (f) {
+    document.title = `${aLabel} — Camset Editor`;
+  } else if (s.ftp) {
+    document.title = "FTP Settings — Camset Editor";
+  } else {
+    document.title = "Camset Editor";
+  }
+  $("b-edit").title = f && hasOther ? `Edit File A (${aLabel})` : "Edit the open file";
   greyOut($("b-edit"), !f && cmpB ? "File A is closed. Open a file as A to use Edit mode." : "");
   // a greyed-out button of the toolbar stays in the Tab order and says why when pressed (`greyOut`), as Write does
   greyOut($("b-read"), busy ? "The camera link is busy: wait for the camera action under way to finish, then read." : "");
@@ -102,6 +142,7 @@ function render() {
   $("bar2").hidden = !f;
   drawTargets();
   drawFile(f);
+  drawEditFileBar(s, f);
   const memory = f && view.target !== 0 ? (s.targets.find(([i]) => i === view.target) || [])[1] : null;
   $("memnote").hidden = !memory;
   if (memory) setText($("memnote"), `${memory} is a memory set: changes here apply when that memory is recalled, not to the live settings.`);
@@ -122,16 +163,55 @@ function render() {
   const totalEdits = s.total_edits ?? (s.edits || 0);
   setText($("edits"), totalEdits ? s.edits_text : "No edits");
   $("edits").className = totalEdits ? "edit" : "";
+  const footLink = $("foot-link");
+  const footLinkSep = $("foot-link-sep");
+  const showFootLink = !!(s.link && (s.link.has_helper || s.link.up !== null || s.has_last_report || job));
+  footLink.hidden = !showFootLink;
+  footLinkSep.hidden = !showFootLink;
+  if (showFootLink) {
+    const linkName = s.link.text && s.link.text !== "no link chosen" ? s.link.text : "Camera";
+    let cls = "foot-link idle";
+    let text = `• ${linkName} · idle`;
+    let desc = "No camera action yet this session";
+    if (job) {
+      cls = "foot-link busy";
+      text = `● ${linkName} · ${job.title || "working…"}`;
+      desc = job.line || job.title || "Camera action in progress";
+    } else if (s.link.up === true && s.link.warn) {
+      cls = "foot-link warn";
+      text = `▲ ${linkName} · warning`;
+      desc = `Camera answered (${s.link.state}) with warnings`;
+    } else if (s.link.up === true) {
+      cls = "foot-link up";
+      text = `● ${linkName} · ${s.link.state}`;
+      desc = `Connected · ${s.link.state}`;
+    } else if (s.link.up === false) {
+      cls = "foot-link down";
+      text = `✖ ${linkName} · failed`;
+      desc = s.link.why ? `Connection failed: ${s.link.why}` : "Connection failed";
+    }
+    footLink.className = cls;
+    setText(footLink, text);
+    footLink.title = `${desc}\n${s.has_last_report ? "Click to open the last Camera link report (details / retry)" : "Click to open Connect to the camera"}`;
+  }
   setText($("status"), s.status || "");
+  $("status").className = "tone-" + (s.status_tone || "neutral");
   $("status").title = s.status || "";
   drawVersion(s);
   drawMore(s, f);
   maybeDraw();
 }
 
-/** One button per set (the live settings and the dial memories), the others in a list (expert mode). */
+/** Target label tooltip, appending `(section N)` only when Expert technical details are enabled. */
+function targetTip(sec, name) {
+  return expOpt(state && state.prefs, "expert_tech_details") ? `${name} (section ${sec})` : name;
+}
+
+/** One button per set (the live settings and the dial memories), the others in a grouped list (expert mode). */
 function drawTargets() {
-  const key = JSON.stringify(state.targets) + "|" + view.target;
+  const expertSecs = expOpt(state && state.prefs, "expert_tech_details");
+  const modeGroups = Array.isArray(state.memory_modes) ? state.memory_modes : [];
+  const key = JSON.stringify([state.targets, view.target, expertSecs, modeGroups]);
   if ($("targets").dataset.key === key) return;
   $("targets").dataset.key = key;
   // another set edited opens on its own camera menu, as in the window
@@ -142,41 +222,109 @@ function drawTargets() {
     drawTargets();
     refresh();
   };
+  const groupOpts = (list) => {
+    if (!modeGroups.length) {
+      return list.map(([i, n]) => el("option", { value: String(i), title: targetTip(i, n) }, n));
+    }
+    const bySec = new Map(list.map(([i, n]) => [i, n]));
+    const out = [];
+    const used = new Set();
+    if (bySec.has(0)) {
+      const n0 = bySec.get(0);
+      out.push(el("option", { value: "0", title: targetTip(0, n0) }, n0));
+      used.add(0);
+    }
+    for (const [m, secs] of modeGroups) {
+      const items = secs.filter((s) => bySec.has(s) && !used.has(s));
+      if (!items.length) continue;
+      items.forEach((s) => used.add(s));
+      out.push(el("optgroup", { label: m }, ...items.map((s) => el("option", { value: String(s), title: targetTip(s, bySec.get(s)) }, bySec.get(s)))));
+    }
+    for (const [i, n] of list) {
+      if (!used.has(i)) out.push(el("option", { value: String(i), title: targetTip(i, n) }, n));
+    }
+    return out;
+  };
   const own = state.targets.filter((t) => t[2] !== false);
   const others = state.targets.filter((t) => t[2] === false);
-  const kids = own.map(([i, n]) => el("button", { class: "sel" + (i === view.target ? " on" : ""), onclick: () => pick(i) }, n));
+  const kids = own.map(([i, n]) => el("button", { class: "sel" + (i === view.target ? " on" : ""), title: targetTip(i, n), onclick: () => pick(i) }, n));
   if (others.length) {
     const cur = others.find(([i]) => i === view.target);
-    const sel = el("select", { "aria-label": "Other sets", onchange: () => pick(Number(sel.value)) },
+    const sel = el("select", { "aria-label": "Other sets", title: cur ? targetTip(cur[0], cur[1]) : "Choose a memory set from another shooting mode", onchange: () => pick(Number(sel.value)) },
       el("option", { value: "", disabled: true }, "Other sets"),
-      ...others.map(([i, n]) => el("option", { value: String(i) }, n)));
+      ...groupOpts(others));
     sel.value = cur ? String(cur[0]) : "";
     kids.push(el("span", { class: "combo narrow" }, sel));
   }
   // a phone: every set in one list
-  const all = el("select", { "aria-label": "The set you edit", onchange: () => pick(Number(all.value)) },
-    ...state.targets.map(([i, n]) => el("option", { value: String(i) }, n)));
+  const all = el("select", { "aria-label": "The set you edit", onchange: () => pick(Number(all.value)) }, ...groupOpts(state.targets));
   all.value = String(view.target);
   kids.push(el("span", { class: "combo narrow tsel" }, all));
   $("targets").replaceChildren(...kids);
 }
 
+/** Short, privacy-safe label for `f`: appends camera/sample/timestamp only if another open slot has the same name. */
+function editFileLabel(f, other) {
+  const name = (f && f.name) || "";
+  if (!name || !other || other.name !== name) return name;
+  if (f.source === "camera" && other.source !== "camera") return `${name} (from camera)`;
+  if (f.source === "sample" && other.source !== "sample") return `${name} (sample)`;
+  if (f.saved && other.saved && f.saved !== other.saved) return `${name} (${f.saved})`;
+  return name;
+}
+
+/** Banner in Edit mode when B or Base is also loaded so it is always clear which file is being edited (and swappable). */
+function drawEditFileBar(s, f) {
+  const bar = $("edit-file-bar");
+  const cmpB = s.compare && s.compare.b;
+  const cmpBase = s.compare && s.compare.base;
+  const show = view.mode === "edit" && !!f && !!(cmpB || cmpBase);
+  bar.hidden = !show;
+  if (!show) {
+    bar.dataset.key = "";
+    bar.replaceChildren();
+    return;
+  }
+  const peer = [cmpB, cmpBase].find((x) => x && x.name === f.name);
+  const aLabel = editFileLabel(f, peer);
+  const bLabel = cmpB ? editFileLabel(cmpB, f) : "";
+  const key = JSON.stringify([aLabel, f.changes || 0, bLabel, cmpBase && cmpBase.name]);
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  const pill = el("span", { class: "edit-file-pill" },
+    el("strong", { class: "cmp-src-a" }, `Editing File A: ${aLabel}`),
+    f.changes ? el("span", { class: "edit" }, `· ${f.changes}`) : null);
+  const swapBtn = cmpB ? el("button", {
+    class: "small",
+    title: `Swap File A and File B so you edit ${bLabel} here (keeps unsaved edits on both files)`,
+    onclick: () => act("swap_ab"),
+  }, el("span", { class: "cmp-src-b" }, `⇄ Swap to File B (${bLabel})`)) : null;
+  const baseLbl = cmpBase ? el("span", { class: "small cmp-src-base" }, `Base: ${cmpBase.name} (read-only)`) : null;
+  bar.replaceChildren(...[pill, swapBtn, baseLbl].filter(Boolean));
+}
+
 /** The file's name and the firmware badge, at the right of the Editing row. */
 function drawFile(f) {
-  const key = f ? JSON.stringify([f.name, f.source, f.link, f.read_at, f.model, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop]) : "";
+  const cmpB = state && state.compare && state.compare.b;
+  const cmpBase = state && state.compare && state.compare.base;
+  const hasOther = !!(cmpB || cmpBase);
+  const peer = hasOther && f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
+  const dispName = f ? editFileLabel(f, peer) : "";
+  const shownName = hasOther && dispName ? `A · ${dispName}` : dispName;
+  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.model, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop]) : "";
   if ($("file").dataset.key === key) return;
   $("file").dataset.key = key;
   $("file").classList.toggle("warn", !!(f && f.badge && f.badge.kind !== "ok"));
   // the definition the file is read with, named beside it (model, firmware, built-in or yours)
   const def = f && f.definition;
-  $("foot-file").textContent = f ? f.name : "";
-  $("foot-file").title = f ? (def ? `${f.name}\n${def.tip}` : f.name) : "";
+  $("foot-file").textContent = shownName;
+  $("foot-file").title = f ? (def ? `${dispName}\n${def.tip}` : dispName) : "";
   if (!f) { $("file").replaceChildren(); return; }
   const where = f.source === "camera" ? `Read over ${f.link} at ${f.read_at}`
     : f.source === "sample" ? "Built-in sample file" : "Opened from a file";
   const badge = f.badge || { kind: "ok", text: f.firmware ? `✔ firmware ${f.firmware}` : "", tip: "" };
   $("file").replaceChildren(...[
-    el("strong", { title: `${where}\n${f.model}${f.saved ? " · saved " + f.saved : ""}${def ? "\n" + def.tip : ""}` }, f.name),
+    el("strong", { class: hasOther ? "cmp-src-a" : null, title: `${where}\n${f.model}${f.saved ? " · saved " + f.saved : ""}${def ? "\n" + def.tip : ""}` }, shownName),
     def ? el("span", { class: "small weak", title: def.tip }, def.text) : null,
     firmwareBadge(badge),
     // Describe for support… for a firmware not checked; Edit anyway, which the desktop app turns on, for one of this model
@@ -262,7 +410,7 @@ function menuSelector() {
       // it, so the focus finds it again when the column is drawn anew)
       return el("button", { class: "sel" + (on ? " on" : ""), "aria-pressed": String(on), "data-menu": m.name, "data-ctl": "menu:" + m.name,
         title: m.title || s.menus_hover || undefined, onclick: () => pickMenu(m.name) },
-      m.name, n ? el("span", { class: "badge", title: `rows that differ in the ${m.name} menu` }, String(n)) : null);
+      m.label || m.name, n ? el("span", { class: "badge", title: `rows that differ in the ${m.name} menu` }, String(n)) : null);
     }));
 }
 
@@ -287,7 +435,7 @@ function drawSide() {
     s.ftp, !!s.file,
     recPages, tech,
     view.page, view.tab, view.q, view.only, hits, s.menus, s.menu, s.menus_label, s.menus_hover, view.menu, compare,
-    compare ? [cmp.entry, cmpHasMode(), cmpOnly(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
+    compare ? [cmp.entry, cmpHasMode(), cmpFilter(), cmp.last && cmp.last.entries, cmp.last && cmp.last.menus] : 0]);
   if ($("side").dataset.key === key) return;
   $("side").dataset.key = key;
   const go = (page, tab) => () => {
@@ -449,7 +597,7 @@ function contentKey() {
 /** More that a page's content depends on beyond `view`: Compare is fetched again when its columns or filters change
  *  (its folds and cursor are drawn from the last answer). */
 function extraKey() {
-  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpOnly(), cmpRaw(), cmp.three, cmp.pickMode]);
+  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpFilter(), cmpRaw(), cmp.three, cmp.pickMode]);
   if (pageName() === "memories") return JSON.stringify([memView.bank, memView.slot, memView.selected, memView.tab, memView.all, memView.only, memView.q]);
   if (pageName() === "ftp") return JSON.stringify([ftpView.slot, ftpView.revealAll, [...ftpView.revealed].sort()]);
   return "";
@@ -621,7 +769,7 @@ function patchGroups(a, b) {
   if (boxes.length !== db.length) return false;
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   for (let i = 0; i < db.length; i++) {
-    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .hold-matrix-wrap")) return false;
+    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-mode-wrap, .hold-matrix-wrap")) return false;
   }
   db.forEach((g, i) => {
     const d = boxes[i], was = da[i];

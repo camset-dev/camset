@@ -23,6 +23,7 @@
 @media (prefers-color-scheme: dark) { :root:not(.theme-light) { color-scheme: dark; --if-light: ; --if-dark: initial; } }
 html.theme-dark { color-scheme: dark; --if-light: ; --if-dark: initial; }
 :root {
+  --bg:        var(--if-light, #f8f8f8) var(--if-dark, #1b1b1b);   /* inspector & sub-surface background */
   --panel:     var(--if-light, #f8f8f8) var(--if-dark, #1b1b1b);   /* panel_fill, window_fill */
   --text:      var(--if-light, #555a64) var(--if-dark, #afb4be);   /* the editor's text, (85, 90, 100) and (175, 180, 190) */
   --weak:      var(--if-light, #63666d) var(--if-dark, #8e9198);   /* hints, notes and subtitles */
@@ -39,23 +40,30 @@ html.theme-dark { color-scheme: dark; --if-light: ; --if-dark: initial; }
   --d-bg:      var(--if-light, #efefef) var(--if-dark, #2b2b2b);   /* disabled */
   --d-fg:      var(--if-light, #6b6b6b) var(--if-dark, #939393);
   --check-line: var(--if-light, #767676) var(--if-dark, #8c8c8c);  /* the outline of a checkbox or radio button */
+  --sel:       var(--if-light, #90d1ff) var(--if-dark, #005c80);
   --sel-bg:    var(--if-light, #90d1ff) var(--if-dark, #005c80);   /* selection */
-  --sel-fg:    var(--if-light, #00537d) var(--if-dark, #c0deff);
+  --sel-fg:    var(--if-light, #005078) var(--if-dark, #c0deff);
+  --focus:     var(--if-light, #0062ad) var(--if-dark, #5aaaff);
   --field:     var(--if-light, #ffffff) var(--if-dark, #0a0a0a);   /* text fields, progress bars */
   --stripe:    var(--if-light, #fdfdfd) var(--if-dark, #202020);   /* striped grids */
   --win-line:  var(--if-light, #bebebe) var(--if-dark, #3c3c3c);   /* window_stroke */
   --shadow:    var(--if-light, rgba(0, 0, 0, 0.1)) var(--if-dark, rgba(0, 0, 0, 0.376));
   --backdrop:  var(--if-light, rgba(0, 0, 0, 0.25)) var(--if-dark, rgba(0, 0, 0, 0.5));   /* behind a question */
   --link:      var(--if-light, #0062ad) var(--if-dark, #5aaaff);
+  --boxed:     var(--if-light, #ececf0) var(--if-dark, #25262a);
   --card:      var(--if-light, #ebebf0) var(--if-dark, #26262a);   /* the cards, Main tiles and job frame */
   --card-cap:  var(--if-light, #5d5d67) var(--if-dark, #a0a0aa);
   --focus-tile: var(--if-light, #aa3c14) var(--if-dark, #aa3c14);  /* the Main tile last clicked, its rows */
-  --focus-name: var(--if-light, #a8461a) var(--if-dark, #ff8c3c);
+  --focus-tile-fg: var(--if-light, #ffffff) var(--if-dark, #ffffff);
+  --focus-tile-cap: var(--if-light, #f8e2d6) var(--if-dark, #f5dcce);
+  --focus-name: var(--if-light, #a04216) var(--if-dark, #ff8c3c);
   --main-mark: var(--if-light, #c8c8d0) var(--if-dark, #e6e6eb);   /* Main's mark in the Menu */
   --edit:      var(--if-light, #965700) var(--if-dark, #ffa500);   /* edited values: the editor's orange, (255, 165, 0) on dark */
-  --ok:        var(--if-light, #287436) var(--if-dark, #5abe6e);
-  --bad:       var(--if-light, #c0392b) var(--if-dark, #f06a57);
-  --warn:      var(--if-light, #925a14) var(--if-dark, #eba03c);
+  --on-edit:   var(--if-light, #ffffff) var(--if-dark, #000000);
+  --ok:        var(--if-light, #246e32) var(--if-dark, #5abe6e);
+  --bad:       var(--if-light, #b02820) var(--if-dark, #f06e64);
+  --warn:      var(--if-light, #8e5612) var(--if-dark, #eba03c);
+  --note:      var(--if-light, #2a5c98) var(--if-dark, #78afe6);
   --proof-ok:  var(--if-light, #287436) var(--if-dark, #78c88c);
   --proof-na:  var(--if-light, #4a6396) var(--if-dark, #8ca0c8);
   --banner-bg: var(--if-light, #c0392b) var(--if-dark, #8c2a1f);   /* the editor-closed notice */
@@ -77,8 +85,11 @@ html.theme-dark { color-scheme: dark; --if-light: ; --if-dark: initial; }
   --cmp-tag-both: var(--if-light, #287436) var(--if-dark, #8cc88c);
   --cmp-tag-conflict: var(--if-light, #c0392b) var(--if-dark, #f06e64);
   --cmp-map:   var(--if-light, #e6e6e6) var(--if-dark, #262626);
-  --cmp-map-frame: var(--if-light, rgba(0, 0, 0, 0.11)) var(--if-dark, rgba(255, 255, 255, 0.11));
-  --cmp-map-line: var(--if-light, rgba(0, 0, 0, 0.47)) var(--if-dark, rgba(255, 255, 255, 0.47));
+  --cmp-map-diff: var(--if-light, #af6c12) var(--if-dark, #be8228);
+  --cmp-map-edit: var(--if-light, #965700) var(--if-dark, #ffa500);
+  --cmp-map-conflict: var(--if-light, #b02820) var(--if-dark, #f06e64);
+  --cmp-map-frame: var(--if-light, rgba(0, 0, 0, 0.16)) var(--if-dark, rgba(255, 255, 255, 0.16));
+  --cmp-map-line: var(--if-light, rgba(0, 0, 0, 0.52)) var(--if-dark, rgba(255, 255, 255, 0.52));
   /* the Exposure page: YOU (235, 235, 235) for a value you set, CAMERA (120, 180, 255) for one the camera sets */
   --ex-you:    var(--if-light, #3c3c3c) var(--if-dark, #ebebeb);
   --ex-camera: var(--if-light, #1f66b5) var(--if-dark, #78b4ff);
@@ -155,7 +166,7 @@ select option { background: var(--panel); color: var(--text); }
 .check input:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 8px; border: solid var(--w-fg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .check input:disabled:checked::after { border-color: var(--d-fg); }
 .vsep { display: inline-block; width: 1px; align-self: stretch; min-height: 18px; background: var(--sep); margin: 0 3px; flex: none; }
-.badge { display: inline-block; background: #ffa500; color: #000; border-radius: 8px; padding: 0 6px; font-size: 0.857rem; line-height: 1.35; }
+.badge { display: inline-block; background: var(--edit); color: var(--on-edit); border-radius: 8px; padding: 0 6px; font-size: 0.857rem; line-height: 1.35; }
 .spinner { width: 18px; height: 18px; border: 2.5px solid var(--strong); border-left-color: transparent; border-radius: 50%; display: inline-block; flex: none; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--weak); margin-right: 6px; }
@@ -201,6 +212,8 @@ select option { background: var(--panel); color: var(--text); }
 .search { position: relative; display: inline-flex; align-items: center; }
 .search svg { position: absolute; left: 6px; width: 13px; height: 13px; stroke: var(--weak); fill: none; stroke-width: 2; pointer-events: none; }
 .search input { width: 17.5em; padding-left: 24px; }
+#edit-file-bar { gap: 8px; padding: 2px 0; }
+.edit-file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: var(--boxed); border: 1px solid var(--sel-fg); }
 #memnote { padding: 2px 0; }
 #file strong { white-space: nowrap; }
 #side { border-right: 1px solid var(--sep); overflow: auto; padding: 8px; }
@@ -217,6 +230,14 @@ select option { background: var(--panel); color: var(--text); }
 #central { overflow: auto; padding: 8px; min-width: 0; }
 #statusbar { grid-column: 1 / -1; border-top: 1px solid var(--sep); padding: 4px 8px; display: flex; gap: 8px; align-items: center; white-space: nowrap; overflow: hidden; background: var(--panel); }
 #statusbar #status { overflow: hidden; text-overflow: ellipsis; }
+#statusbar #status.tone-ok { color: var(--ok); }
+#statusbar #status.tone-warn { color: var(--warn); }
+#statusbar #status.tone-bad { color: var(--bad); }
+.foot-link { flex: none; min-height: 0; min-width: 0; padding: 1px 7px; border-radius: 4px; font-size: 0.857rem; font-weight: 600; background: var(--boxed); border: 1px solid var(--sep); color: var(--text); }
+.foot-link.up { color: var(--ok); border-color: var(--ok); }
+.foot-link.warn, .foot-link.busy { color: var(--warn); border-color: var(--warn); }
+.foot-link.down { color: var(--bad); border-color: var(--bad); }
+.foot-link.idle { color: var(--weak); }
 /* the editor's name and version at the status bar's right end: weak and small, as the window's */
 #foot-version { margin-left: auto; flex: none; font-size: 0.857rem; min-height: 0; padding: 0 6px; color: var(--weak); }
 
@@ -235,7 +256,7 @@ select option { background: var(--panel); color: var(--text); }
 .tile .val { font-size: 1.286rem; color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .tile .cap .edited, .tile.changed .val { color: var(--edit); }
 .tile.focus { background: var(--focus-tile); }
-.tile.focus .val { color: #fff; } .tile.focus .cap { color: #f0d2c3; }
+.tile.focus .val { color: var(--focus-tile-fg); } .tile.focus .cap { color: var(--focus-tile-cap); }
 .tile.can::after { content: ""; position: absolute; right: 6px; top: 7px; border: 4px solid transparent; border-top: 5px solid var(--weak); border-bottom: 0; pointer-events: none; }
 :where(.tile) select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
 .tile:focus-within { outline: 1px solid var(--sel-fg); outline-offset: 1px; }
@@ -317,7 +338,7 @@ table.egrid { border-collapse: collapse; }
    window's colours; where egui keeps its dark-theme colour on light, a darker counterpart */
 /* the window in Compare mode: the Menu column as Edit has it (its entries filter the rows), no Editing row; the top
    row keeps the mode switch and (as a phone has no Cmd/Ctrl+Z) Undo and Redo, the files are on the Compare bar below it */
-#app.compare #bar2, #app.compare #memnote { display: none; }
+#app.compare #bar2, #app.compare #edit-file-bar, #app.compare #memnote { display: none; }
 #app.compare #central { padding-right: 30px; }
 /* Compare's record map: no Menu column, as in the window */
 #app.cmp-records #side { display: none; }
@@ -366,6 +387,14 @@ table.hold-matrix th, table.hold-matrix td { padding: 3px 10px 3px 4px; vertical
 .ck-list-row.changed { color: var(--edit); font-weight: 600; }
 .ck-list-val { color: var(--weak); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-list-row.changed .ck-list-val { color: var(--edit); }
+.ck-mode-wrap { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; }
+.ck-mode-bar, .ck-cross-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+table.ck-matrix th, table.ck-matrix td { padding: 4px 6px; vertical-align: middle; }
+table.ck-matrix tr.diff > th, table.ck-matrix tr.diff > td { background: var(--cmp-diff); }
+button.ck-cell { display: block; width: 100%; padding: 3px 6px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--text); font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+button.ck-cell:hover { border-color: var(--sep); background: var(--card); }
+button.ck-cell.changed { color: var(--edit); font-weight: 600; }
+button.ck-cell.focus { outline: 2px solid var(--strong); }
 .fp-browse-btn { margin-left: 6px; }
 .func-picker { position: fixed; z-index: 40; width: min(640px, calc(100vw - 24px)); height: min(500px, calc(100vh - 24px)); display: flex; flex-direction: column; border: 1px solid var(--win-line); border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 12px 32px color-mix(in srgb, #000 45%, transparent); overflow: hidden; }
 .fp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--sep); background: var(--card); }
@@ -385,6 +414,8 @@ table.hold-matrix th, table.hold-matrix td { padding: 3px 10px 3px 4px; vertical
 .fp-opt.unseen { font-style: italic; color: var(--weak); }
 #cmp-letters > span { margin-right: 12px; }
 .cmp-pick, .cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0; }
+.cmp-pick-grp { display: inline-flex; align-items: center; gap: 3px; padding-left: 6px; border-left: 1px solid var(--sep); }
+.cmp-pick-mode { font-size: 0.857rem; color: var(--weak); white-space: nowrap; }
 .cmp-tools { gap: 6px 8px; }
 .cmp-scroll { margin-top: 4px; }
 table.egrid.cmp td, table.egrid.cmp th { padding: 2px 4px; vertical-align: middle; }
@@ -392,11 +423,12 @@ table.egrid.cmp th { vertical-align: bottom; }
 .egrid.cmp .cmp-name { min-width: 9.3rem; max-width: 24rem; overflow-wrap: anywhere; }
 .egrid.cmp th.cmp-col { min-width: 9.3rem; }
 /* a column's header: a button that opens the column's menu, the header row one Tab stop that the arrows move along */
-.cmp-head-wrap { display: flex; align-items: flex-start; gap: 2px; }
 button.cmp-head { display: block; width: 100%; padding: 1px 4px; background: transparent; color: inherit; text-align: left; white-space: normal; }
+button.cmp-head[draggable="true"] { cursor: grab; }
 button.cmp-head .cmp-count { display: block; }
-button.cmp-move { padding: 1px 4px; min-height: 0; font-size: 0.78rem; color: var(--weak); background: transparent; border: 1px solid transparent; }
-button.cmp-move:hover { color: var(--strong); border-color: var(--sep); }
+th.cmp-col.cmp-dragging { opacity: 0.45; }
+th.cmp-col.cmp-drop-left { box-shadow: inset 3px 0 0 var(--sel-fg); }
+th.cmp-col.cmp-drop-right { box-shadow: inset -3px 0 0 var(--sel-fg); }
 .cmp-head-chev { color: var(--weak); font-size: 0.85em; margin-left: 2px; }
 .cmp-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
 .cmp-group-copy { margin-left: 10px; }
@@ -427,7 +459,8 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
 .cmp-mode-chip, .cmp-sys-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
 .cmp-sys-chip.warn { color: var(--unmapped); border-color: var(--unmapped); }
 .cmp-detail { position: sticky; bottom: 0; z-index: 3; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--sep); border-radius: 6px; background: var(--panel); box-shadow: 0 -2px 10px color-mix(in srgb, #000 18%, transparent); }
-.cmp-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-bottom: 6px; }
+.cmp-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.cmp-detail-body { margin-top: 6px; max-height: 140px; overflow-y: auto; }
 .cmp-detail-grid { width: 100%; border-collapse: collapse; font-size: 0.929rem; }
 .cmp-detail-grid td { padding: 2px 8px 2px 0; vertical-align: top; border-top: 1px solid color-mix(in srgb, var(--sep) 60%, transparent); }
 .cmp-detail-col { white-space: nowrap; font-weight: 600; width: 1%; }
@@ -442,7 +475,7 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
 .cmp-menu .cmp-menu-label { padding: 2px 4px; }
 #cmp-map { position: fixed; right: 5px; top: 0; width: 14px; height: 0; background: var(--cmp-map); border-radius: 2px; cursor: pointer; z-index: 2; touch-action: none; }
 #cmp-map i, #cmp-map b, #cmp-map span { position: absolute; left: 0; right: 0; display: block; }
-#cmp-map i.differs { background: #be8228; } #cmp-map i.edited { background: #ffa500; } #cmp-map i.conflict { background: #f06e64; }
+#cmp-map i.differs { background: var(--cmp-map-diff); } #cmp-map i.edited { background: var(--cmp-map-edit); } #cmp-map i.conflict { background: var(--cmp-map-conflict); }
 #cmp-map span { background: var(--cmp-map-frame); outline: 1px solid var(--cmp-map-line); outline-offset: -1px; }
 #cmp-map b { left: -2px; right: -2px; background: var(--strong); }
 /* a phone: the matrix scrolls sideways in its own box, the change map is narrower */
@@ -583,6 +616,14 @@ body.density-2 .egrid td { padding-top: 5px; padding-bottom: 5px; }
 .set-card { border: 1px solid var(--sep); border-radius: 6px; padding: 12px; margin-bottom: 8px; }
 .set-card > .ct, details.set-card > summary { color: var(--strong); margin-bottom: 6px; }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }
+.theme-group { margin-top: 8px; }
+.theme-group-title { font-size: 0.857rem; font-weight: 600; color: var(--weak); margin-bottom: 4px; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.theme-chip { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 8px; text-align: left; justify-content: flex-start; background: var(--boxed); color: var(--text); border: 1px solid var(--sep); }
+.theme-chip:hover:not(:disabled) { background: var(--h-bg); color: var(--h-fg); border-color: var(--h-line); }
+.theme-chip.on, .theme-chip.on:hover:not(:disabled) { background: var(--sel-bg); color: var(--sel-fg); border-color: var(--focus); }
+.theme-sw { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.theme-sw i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--sep); }
 .set-indent { margin-left: 18px; }
 .set-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .http-warn { color: var(--blocked); }
@@ -609,7 +650,7 @@ td.fam-changed :is(select, input) { outline: 1.5px solid var(--edit); outline-of
 .split-grip:hover::after, .split-grip.drag::after, .split-grip:focus-visible::after { background: var(--focus); height: 3px; }
 .page-pill { font-size: 0.857rem; padding: 2px 8px; border-radius: 999px; }
 .page-pill.cur { border-color: var(--strong); font-weight: 600; }
-.page-pill.inspecting { background: var(--sel); border-color: var(--focus); }
+.page-pill.inspecting { background: var(--sel); border-color: var(--focus); color: var(--sel-fg); }
 .page-pill.edited { border-color: var(--edit); color: var(--edit); }
 .inline-inspector { margin-top: 4px; border: 1px solid var(--sep); border-radius: 6px; padding: 8px 10px; background: var(--bg); }
 .inline-inspector-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
@@ -715,6 +756,7 @@ td.mm-do button + button { margin-left: 4px; }
   .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 2px; }
   .combo, .drag, .textset { width: 100%; }
   .welcome { padding: 16px 0 0; }
+  .theme-grid { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }
   #windows { top: 8px; padding: 0 8px; }
 }
 @media (pointer: coarse) {
@@ -722,6 +764,7 @@ td.mm-do button + button { margin-left: 4px; }
      radio button stays a small square or circle, as the window draws it: its label is the 44 px target */
   button, select, input:not([type=file]):not([type=checkbox]):not([type=radio]) { min-height: 44px; }
   button { min-width: 44px; }
+  .theme-chip { min-height: 44px; }
   button.small { min-height: 44px; min-width: 44px; padding: 4px 12px; justify-content: center; }
   .check { min-height: 44px; }
   .check input { width: 18px; height: 18px; }
@@ -743,6 +786,7 @@ td.mm-do button + button { margin-left: 4px; }
 .ftp-field { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ftp-field input[type=text], .ftp-field input[type=password] { min-width: 16rem; flex: 1; }
 </style>
+<link rel="stylesheet" href="/themes.css">
 </head>
 <body>
 <section id="login" class="window" hidden>
@@ -767,7 +811,7 @@ td.mm-do button + button { margin-left: 4px; }
       </span>
       <span class="vsep"></span>
       <button id="b-open" data-fold="10" title="Open a settings file the camera saved to a card">Open…</button>
-      <button id="b-download" data-fold="7" title="Download the open file with its edits">Download file</button>
+      <button id="b-download" data-fold="7" title="Save / download the open file with its edits (Cmd/Ctrl+S)">Save / Download</button>
       <span class="combo narrow" id="b-recent-box" data-fold="3" hidden><select id="b-recent" aria-label="Recent files" title="Open a file opened before"></select></span>
       <button id="b-csv" data-fold="4" title="The settings of this set as a spreadsheet (export only)" hidden>Export CSV…</button>
       <button id="b-backups" data-fold="5" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
@@ -809,6 +853,7 @@ td.mm-do button + button { margin-left: 4px; }
       <label class="check"><input id="only" type="checkbox"> Only edited</label>
       <div class="right" id="file"></div>
     </div>
+    <div class="bar edit-file-bar" id="edit-file-bar" hidden></div>
     <div id="bar-compare" hidden>
       <div class="bar" role="group" aria-label="Files compared">
         <button id="b-cmp-menu" class="cmp-slot-btn" aria-haspopup="menu" aria-expanded="false" title="Compare actions: swap files, export CSV, backups, close all">Compare ⏷</button>
@@ -820,14 +865,19 @@ td.mm-do button + button { margin-left: 4px; }
         <span class="cmp-file"><button id="b-menu-b" class="cmp-slot-btn" aria-label="File B menu" aria-haspopup="menu" aria-expanded="false" title="File B actions: open, read from camera, download, write to camera, revert, close"><strong class="cmp-src-b">B ⏷</strong></button><span id="cmp-b" class="cmp-file"></span></span>
       </div>
       <div class="bar" role="group" aria-label="Comparison">
-        <button id="b-swap" title="Swap A and B in place (keeps unsaved edits on both files)">Swap A/B</button>
+        <button id="b-swap" title="Swap File A and File B in place (Cmd/Ctrl+U; keeps unsaved edits on both files)">⇄&#xFE0E; Swap A ↔&#xFE0E; B</button>
+        <button id="b-save-all-cmp" title="Save / download both edited files A and B (Alt+Cmd/Ctrl+S)" hidden>Save All</button>
         <button id="b-csv-cmp" title="The comparison as shown, as a spreadsheet (export only)">Export CSV…</button>
         <span class="vsep"></span>
         <span class="search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></svg>
           <input id="cmp-q" type="search" placeholder="Search settings or values" aria-label="Search settings or values" autocomplete="off">
         </span>
-        <label class="check"><input id="cmp-only" type="checkbox"> Only rows that differ</label>
+        <span id="cmp-filter" class="mode" role="group" aria-label="Row filter">
+          <button id="cmp-f-all" type="button" data-filter="all" aria-pressed="false" title="Show every setting (both differing and matching)">All</button>
+          <button id="cmp-f-diff" type="button" data-filter="diff" aria-pressed="true" title="Show only settings that differ between columns">Diffs</button>
+          <button id="cmp-f-same" type="button" data-filter="same" aria-pressed="false" title="Show only settings that match across columns">Same</button>
+        </span>
         <label class="check"><input id="cmp-raw" type="checkbox"> Show raw values</label>
         <label class="check" title="Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours"><input id="cmp-records" type="checkbox"> Record map</label>
       </div>
@@ -842,7 +892,7 @@ td.mm-do button + button { margin-left: 4px; }
     <div id="job" class="frame" hidden></div>
     <div id="content"></div>
   </main>
-  <footer id="statusbar" title="Tap for the whole message"><span id="foot-file"></span><span id="edits" aria-live="polite">No edits</span><span class="vsep"></span><span id="status" role="status"></span><button id="foot-version" class="sel weak"></button></footer>
+  <footer id="statusbar" title="Tap for the whole message"><span id="foot-file"></span><span id="edits" aria-live="polite">No edits</span><span class="vsep"></span><button id="foot-link" class="foot-link" type="button" hidden></button><span id="foot-link-sep" class="vsep" hidden></span><span id="status" role="status" aria-live="polite"></span><button id="foot-version" class="sel weak"></button></footer>
 </div>
 <div id="windows">
   <!-- the questions first, where they stay; the windows after them move to the front as they are opened (`toFront`) -->
@@ -864,6 +914,7 @@ td.mm-do button + button { margin-left: 4px; }
   <button id="b-retry">Retry</button>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/js/themes.js"></script>
 <script src="/js/state.js"></script>
 <script src="/js/api.js"></script>
 <script src="/js/frame.js"></script>

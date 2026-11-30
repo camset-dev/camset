@@ -134,12 +134,14 @@ impl App {
             DialogKind::SaveAs(src, from) => {
                 let Some(p) = path else {
                     // cancelled: what was to follow a save does not happen
+                    self.save_queue.clear();
                     if self.after_save.take().is_some() { self.status = "Not saved: your edits stay open.".into(); }
                     return;
                 };
                 if self.doc_for(src).is_some_and(|d| d.path == from) {
                     self.save_to_for(src, p);
                 } else {
+                    self.save_queue.clear();
                     self.after_save = None;
                     self.status = "Not saved: another file was opened while the Save As dialog was open".into();
                 }

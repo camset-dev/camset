@@ -3,6 +3,7 @@
 use crate::*;
 
 /// The outcome of a camera action, shown in its own window until dismissed.
+#[derive(Clone)]
 pub(crate) struct CameraReport {
     pub(crate) title: String,
     pub(crate) ok: bool,
@@ -22,6 +23,38 @@ impl App {
     /// definitions name it ("Studio body (ILCE-1M2 · α1 II)"); None when it has neither.
     fn report_camera(&self, name: &str, model: Option<&str>) -> Option<String> {
         camera_words(name, model.map(|m| self.defs.model_words(m)).as_deref())
+    }
+
+    /// Record the latest camera report and open its window unless `expert_quiet_link` is suppressing connection popups.
+    pub(crate) fn set_camera_report(&mut self, report: CameraReport) {
+        self.last_camera_report = Some(report.clone());
+        if self.expert_quiet_link() {
+            self.camera_report = None;
+            self.suppress_toast_once = true;
+            if self.status.contains("(see the Camera link window)") {
+                let reason = cause_words(&report.probe)
+                    .or_else(|| report.lines.first().map(|(l, _)| l.trim().to_string()))
+                    .filter(|s| !s.is_empty());
+                if let Some(why) = reason {
+                    let short: String = why.chars().take(120).collect();
+                    let base = self.status.replace(" (see the Camera link window)", "");
+                    self.status = format!("{base}: {short} — click camera status for details");
+                } else {
+                    self.status = self.status.replace("(see the Camera link window)", "(click camera status for details)");
+                }
+            }
+        } else {
+            self.camera_report = Some(report);
+        }
+    }
+
+    /// Open the most recent Camera link report window on demand (or Connect to the camera when none has run yet).
+    pub(crate) fn open_last_camera_report(&mut self) {
+        if let Some(report) = self.last_camera_report.clone() {
+            self.camera_report = Some(report);
+        } else {
+            self.show_connect = true;
+        }
     }
 
     /// Finish a camera job whose thread has returned, and build the report window.
@@ -133,7 +166,7 @@ impl App {
                 if network && !self.prefs.camera_ip.trim().is_empty() {
                     self.start_net_check(self.prefs.camera_ip.clone());
                 }
-                self.camera_report = Some(CameraReport { title: "✖ Nothing was read from the camera".into(), ok: false, lines, probe: text, retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
+                self.set_camera_report(CameraReport { title: "✖ Nothing was read from the camera".into(), ok: false, lines, probe: text, retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
             }
             (JobKind::BeforeWrite, Ok((p, text))) => {
                 self.link_state = LinkState::Up { at: now.clone() };
@@ -170,7 +203,7 @@ impl App {
                     let own = vec![(failed.to_string(), true)];
                     let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
                     self.status = "Camera: nothing written (see the Camera link window)".into();
-                    self.camera_report = Some(CameraReport { title: "✖ Nothing written".into(), ok: false, lines, probe: text, retry: Some((JobKind::BeforeWrite, None)), offer_usb: false, put_back: false });
+                    self.set_camera_report(CameraReport { title: "✖ Nothing written".into(), ok: false, lines, probe: text, retry: Some((JobKind::BeforeWrite, None)), offer_usb: false, put_back: false });
                 } else {
                     // the Write window was closed while the camera was read: nothing was asked of the camera
                     self.status = "The camera could not be read; nothing was written.".into();
@@ -188,7 +221,7 @@ impl App {
                     (format!("It is usually back in about {}; the editor then reads its settings back and compares them with what was written, about {} from now.", duration_words(t.restart_s), duration_words(t.restart_s + t.read_s)), false),
                     ("The camera's settings from just before are kept: ↩ Put the camera back writes them again.".into(), false),
                 ];
-                self.camera_report = Some(CameraReport { title: "✔ Written, now checking".into(), ok: true, lines, probe: text, retry: None, offer_usb: false, put_back: true });
+                self.set_camera_report(CameraReport { title: "✔ Written, now checking".into(), ok: true, lines, probe: text, retry: None, offer_usb: false, put_back: true });
                 self.link_state = LinkState::Up { at: now.clone() };
                 self.start_job(JobKind::Verify, None);
             }
@@ -210,7 +243,7 @@ impl App {
                     lines.insert(0, (format!("The camera helper did not answer within {secs} s, so the editor stopped it: the camera may have lost its link."), true));
                 }
                 self.status = "Camera: the file may have been written; checking what the camera holds…".into();
-                self.camera_report = Some(CameraReport { title: "⚠ The file may have been written".into(), ok: false, lines, probe: text, retry: None, offer_usb: false, put_back: true });
+                self.set_camera_report(CameraReport { title: "⚠ The file may have been written".into(), ok: false, lines, probe: text, retry: None, offer_usb: false, put_back: true });
                 self.start_job(JobKind::Verify, None);
             }
             (JobKind::Send, Err(text)) => {
@@ -235,7 +268,7 @@ impl App {
                     Some(Wrote::Mismatch(_)) => vec![(why, true)],
                     _ => failure_lines_with(&text, self.prefs.link == "network", vec![(why, true)], self.read_failed_hint(self.prefs.link == "network").as_deref()),
                 };
-                self.camera_report = Some(CameraReport { title: "✖ Nothing written".into(), ok: false, lines, probe: text, retry, offer_usb: false, put_back: false });
+                self.set_camera_report(CameraReport { title: "✖ Nothing written".into(), ok: false, lines, probe: text, retry, offer_usb: false, put_back: false });
             }
             (JobKind::Verify, Ok((p, text))) => {
                 let (model, link) = probe_camera(&text);
@@ -293,7 +326,7 @@ impl App {
                     self.remember_session();
                 }
                 self.status = if ok { "Camera confirmed: it holds the file that was written".into() } else { "Camera read back with differences (see the Camera link window)".into() };
-                self.camera_report = Some(CameraReport { title: if ok { "✔ Camera confirmed".into() } else { "⚠ Camera differs from what was written".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: true });
+                self.set_camera_report(CameraReport { title: if ok { "✔ Camera confirmed".into() } else { "⚠ Camera differs from what was written".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: true });
             }
             (JobKind::Verify, Err(text)) => {
                 self.status = "Camera: no answer after the write (see the Camera link window)".into();
@@ -308,7 +341,7 @@ impl App {
                     None => "turns the camera's network connection off or changes its USB mode".to_string(),
                 };
                 let said = format!("The file was sent, but the camera could not be reached for {} afterwards. If the written file {what}, the camera restarted with the link off: check it on the camera, then read the camera again.", duration_words(self.link_timing().timeout_s));
-                self.camera_report = Some(CameraReport { title: "⚠ Written, but the camera did not answer afterwards".into(), ok: false,
+                self.set_camera_report(CameraReport { title: "⚠ Written, but the camera did not answer afterwards".into(), ok: false,
                     lines: failure_lines_with(&text, network, vec![(said, true)], self.read_failed_hint(network).as_deref()), probe: text,
                     retry: Some((JobKind::Verify, None)), offer_usb: network, put_back: true });
             }
@@ -323,7 +356,8 @@ impl App {
                 };
                 match open_res {
                     Ok(()) => {
-                        self.camera_report = Some(CameraReport {
+                        self.status = format!("Read FTP settings from camera over {link}.");
+                        self.set_camera_report(CameraReport {
                             title: "✔ FTP settings read from camera".into(),
                             ok: true,
                             lines: vec![(format!("Downloaded over {link} at {} and opened in FTP Settings.", when_words(&now)), false)],
@@ -335,7 +369,7 @@ impl App {
                     }
                     Err(why) => {
                         self.status = why.clone();
-                        self.camera_report = Some(CameraReport {
+                        self.set_camera_report(CameraReport {
                             title: "✖ Could not read FTP settings from camera".into(),
                             ok: false,
                             lines: vec![(why, true)],
@@ -353,7 +387,7 @@ impl App {
                 let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
                 self.status = "Camera: FTP settings were not read (see the Camera link window)".into();
                 self.link_state = LinkState::Down { why: "not reached".into() };
-                self.camera_report = Some(CameraReport {
+                self.set_camera_report(CameraReport {
                     title: "✖ FTP settings not read".into(),
                     ok: false,
                     lines,
@@ -370,7 +404,7 @@ impl App {
                     ftp.rev = ftp.rev.wrapping_add(1);
                 }
                 self.status = "Camera accepted the FTP transfer settings.".into();
-                self.camera_report = Some(CameraReport {
+                self.set_camera_report(CameraReport {
                     title: "✔ FTP settings written to camera".into(),
                     ok: true,
                     lines: vec![("The camera accepted the FTP transfer settings.".into(), false)],
@@ -385,7 +419,7 @@ impl App {
                 let own = vec![("The camera did not accept the FTP transfer settings.".into(), true)];
                 let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
                 self.status = "Camera: FTP settings were not written (see the Camera link window)".into();
-                self.camera_report = Some(CameraReport {
+                self.set_camera_report(CameraReport {
                     title: "✖ FTP settings not written".into(),
                     ok: false,
                     lines,
@@ -426,7 +460,7 @@ impl App {
             });
             if self.expert_tech_details() { lines.push((format!("Details: {e}"), true)); }
             self.status = "Camera: the file read from the camera could not be opened (see the Camera link window)".into();
-            self.camera_report = Some(CameraReport { title: "✖ The file read from the camera could not be opened".into(), ok: false, lines, probe: text, retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
+            self.set_camera_report(CameraReport { title: "✖ The file read from the camera could not be opened".into(), ok: false, lines, probe: text, retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
             return;
         }
         let mut lines = Vec::new();
@@ -466,7 +500,7 @@ impl App {
         };
         self.link_state = LinkState::Up { at: now.clone() };
         if let Some(d) = self.doc_for(target) { self.last_camera = Some((now.clone(), d.original.clone())); }
-        self.camera_report = Some(CameraReport { title: if ok { if target == Src::B { "✔ Read into file B from the camera".into() } else { "✔ Read from the camera".into() } } else { "⚠ Read from the camera, with doubts".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: false });
+        self.set_camera_report(CameraReport { title: if ok { if target == Src::B { "✔ Read into file B from the camera".into() } else { "✔ Read from the camera".into() } } else { "⚠ Read from the camera, with doubts".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: false });
     }
 
     /// The Write window's read of the camera is back. When the camera holds the layout of the file to be written
@@ -506,7 +540,7 @@ impl App {
                 if page { self.web_write = Some(WebWrite::Failed(why.clone())); }
                 if open {
                     self.status = "Camera: nothing written (see the Camera link window)".into();
-                    self.camera_report = Some(CameraReport { title: "✖ Nothing written".into(), ok: false, lines: vec![(why, true)], probe: text, retry, offer_usb: false, put_back: false });
+                    self.set_camera_report(CameraReport { title: "✖ Nothing written".into(), ok: false, lines: vec![(why, true)], probe: text, retry, offer_usb: false, put_back: false });
                 } else {
                     self.status = why;
                 }
@@ -808,6 +842,51 @@ mod link_report_tests {
         let r = app.camera_report.as_ref().unwrap();
         assert!(!r.ok && r.title.starts_with("⚠") && r.lines.iter().any(|(l, _)| l.contains("read back")), "{:?}", r.lines);
         assert!(!app.record_diff(&sent, &trunc).is_empty());
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn quiet_link_suppresses_popups_but_preserves_last_report_and_status() {
+        use crate::status::{classify_status, StatusTone};
+        let (mut app, dir, user) = sample_app("quiet_link", None);
+        let p = dir.join("read_back.DAT");
+        std::fs::copy(dir.join("CAMSET01.DAT"), &p).unwrap();
+
+        app.prefs.expert = true;
+        app.prefs.expert_quiet_link = true;
+        app.sync_expert_state();
+
+        // Failed read: no popup opened, concise status set without "see the Camera link window", last report saved.
+        app.camera_job = Some(CameraJob::finished(JobKind::Read, Err("cause: no_camera\n".into()), None));
+        app.poll_camera_job();
+        assert!(app.camera_report.is_none(), "quiet link must suppress failure popup");
+        assert!(app.last_camera_report.is_some());
+        assert!(!app.status.contains("Camera link window"), "{}", app.status);
+        assert_eq!(classify_status(&app.status), StatusTone::Bad);
+        app.log_status();
+        assert!(app.toast.is_none(), "quiet link failure must not pop warning toast");
+
+        // Clicking status pill restores the stored Camera link report on demand.
+        app.open_last_camera_report();
+        assert!(app.camera_report.as_ref().is_some_and(|r| !r.ok));
+        app.camera_report = None;
+
+        // Successful read: no confirmation popup, last report updated as ok, status classified green/Ok.
+        let model = app.doc.as_ref().unwrap().edited.model();
+        let probe = format!("found: {model} via USB\nCamera: USB\nmodel: {model}\n");
+        app.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((p, probe)), None));
+        app.poll_camera_job();
+        assert!(app.camera_report.is_none(), "quiet link must suppress success popup");
+        let rep = app.last_camera_report.as_ref().expect("last report stored");
+        assert!(rep.ok, "expected ok=true report, got title={:?} lines={:?} status={:?}", rep.title, rep.lines, app.status);
+        assert_eq!(classify_status(&app.status), StatusTone::Ok);
+
+        // Turning quiet-link off restores normal popups immediately.
+        app.prefs.expert_quiet_link = false;
+        app.camera_job = Some(CameraJob::finished(JobKind::Read, Err("no camera\n".into()), None));
+        app.poll_camera_job();
+        assert!(app.camera_report.is_some());
+
         done(&dir, &user);
     }
 }

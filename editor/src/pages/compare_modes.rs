@@ -109,8 +109,10 @@ impl App {
         include_set_area: bool,
     ) -> Vec<Row> {
         let q = Self::query(q);
-        let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i)).collect();
-        let tab_idx = |t: &str| tab_idx.get(t).copied().unwrap_or(99);
+        let has_my_menu = self.has_mymenu_page();
+        let my_menu = self.schema.camera.text.my_menu_name();
+        let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i + 1)).collect();
+        let tab_idx = |t: &str| if has_my_menu && t == my_menu { 0 } else { tab_idx.get(t).copied().unwrap_or(99) };
         let shown = |s: &&Setting| {
             let area_ok = if only_in_sets {
                 s.in_sets
@@ -123,9 +125,21 @@ impl App {
         };
         let rank = self.camera_layout().then(|| self.menu_rank());
         let at = |s: &Setting| rank.as_ref().and_then(|r| r.get(&s.key).copied()).unwrap_or(s.order);
+        let mm_records: &[u16] = self.schema.camera.my_menu.as_ref().map_or(&[], |m| m.records.as_slice());
+        let mm_pos = |s: &Setting| {
+            if self.is_mymenu_place(s) {
+                (0u8, mm_records.iter().position(|&r| r == s.id).unwrap_or(usize::MAX), s.index.unwrap_or(0))
+            } else {
+                (1u8, 0, 0)
+            }
+        };
 
         let mut list: Vec<&Setting> = self.schema.settings.iter().filter(shown).collect();
-        list.sort_by_key(|s| (tab_idx(&s.tab), at(s)));
+        list.sort_by_key(|s| (
+            tab_idx(if self.is_mymenu_place(s) { my_menu } else { s.tab.as_str() }),
+            mm_pos(s),
+            at(s),
+        ));
 
         let mut by_name: std::collections::HashMap<&str, Vec<&Setting>> = Default::default();
         for s in &list {
@@ -197,7 +211,7 @@ impl App {
                 (self.entry_here(&placed), self.group_here(&placed))
             };
             let in_entry = match entry {
-                BarKey::All => true,
+                BarKey::All => !(mode_cols.len() >= 2 && (self.is_mymenu_place(lead) || canon_tab == my_menu_name)),
                 BarKey::Main => tile_keys.as_ref().is_some_and(|tk| linked.iter().any(|p| tk.contains(&p.key))),
                 BarKey::MyMenu => self.is_mymenu_place(lead) || canon_tab == my_menu_name,
                 BarKey::Tab(t) => canon_tab == *t,

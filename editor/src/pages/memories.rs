@@ -265,18 +265,25 @@ impl App {
     /// Top mode-bank selector (`Stills`, `Movie`, …) and handoff button into unified Compare for all bank slots.
     fn memories_bank_bar_ui(&mut self, ui: &mut egui::Ui, banks: &[(String, Vec<usize>, bool)], dial: &[usize]) {
         let mut next_bank: Option<(MemBank, Option<usize>)> = None;
+        let view_w = (ui.clip_rect().width() - 12.0).max(220.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Bank:").strong());
+            ui.set_max_width(view_w);
+            ui.label(RichText::new("Shooting Mode:").strong());
             for (mode, secs, is_dial) in banks {
                 let on = (*is_dial && matches!(self.mem_bank, MemBank::Dial))
                     || matches!(&self.mem_bank, MemBank::Mode(n) if n == mode);
-                let lbl = match (secs.first(), secs.last()) {
-                    (Some(&first), Some(&last)) if secs.len() > 1 => {
-                        format!("{mode} ({}–{})", self.schema.camera.short_name(first), self.schema.camera.short_name(last))
+                let lbl = self.schema.camera.bank_range_label(mode, secs);
+                let tip = match (secs.first(), secs.last()) {
+                    (Some(&first), Some(&last)) if self.expert_tech_details() => {
+                        if first == last {
+                            format!("Show {mode} memory slots beside Live settings (section {first})")
+                        } else {
+                            format!("Show {mode} memory slots beside Live settings (sections {first}–{last})")
+                        }
                     }
-                    _ => mode.clone(),
+                    _ => format!("Show {mode} memory slots beside Live settings"),
                 };
-                if ui.selectable_label(on, lbl).on_hover_text(format!("Show {mode} memory slots beside Live settings")).clicked() && !on {
+                if ui.selectable_label(on, lbl).on_hover_text(tip).clicked() && !on {
                     let b = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
                     next_bank = Some((b, secs.first().copied()));
                 }
@@ -292,6 +299,7 @@ impl App {
                     self.mode = Mode::Compare;
                     self.compare_records = false;
                     self.diff_cursor = None;
+                    self.cmp_head = None;
                     self.scroll_to_row = None;
                 }
             }
@@ -325,8 +333,8 @@ impl App {
         MemoriesLayout { table_cols, data_sections, shown_pairs }
     }
 
-    /// Selectable preset slot cards (`Live (Reference)` + one card per slot in the bank with headline items,
-    /// diff/edit badges, and direct `Recall → Live` / `Save Live Here` actions on each card).
+    /// Compact `Live Settings (Baseline)` summary bar + responsive grid of preset slot cards
+    /// (with diff/edit badges and `Load into Live` / `Save Live Here` actions on each card).
     fn memories_summary_cards_ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -349,116 +357,145 @@ impl App {
 
         ui.add_space(4.0);
         let v = ui.visuals().clone();
-        egui::CollapsingHeader::new(RichText::new("Slot overview — pick a memory slot to inspect against Live").small().strong())
+        egui::CollapsingHeader::new(RichText::new("Mode-Dial Presets — click a slot to see or edit what it changes from Live").small().strong())
             .id_salt("mem_slot_overview")
             .default_open(true)
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if let Some(live) = &live_card {
-                        egui::Frame::new()
-                            .fill(tone::mix(v.panel_fill, tone::raised(&v), 0.5))
-                            .stroke(v.widgets.noninteractive.bg_stroke)
-                            .corner_radius(6.0)
-                            .inner_margin(egui::Margin::symmetric(9, 6))
-                            .show(ui, |ui| {
-                                ui.set_min_width(170.0);
-                                ui.set_max_width(220.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(&live.name).strong());
-                                    ui.label(RichText::new("Reference").small().color(tone::weak(&v)));
+                // Clamp layout to the ScrollArea viewport width so cards and the baseline bar wrap instead of
+                // growing the ScrollArea content bounds rightward.
+                let view_w = (ui.clip_rect().width() - 32.0).max(220.0);
+                if let Some(live) = &live_card {
+                    let bar_w = (view_w - 24.0).max(180.0);
+                    egui::Frame::new()
+                        .fill(tone::mix(v.panel_fill, tone::raised(&v), 0.5))
+                        .stroke(v.widgets.noninteractive.bg_stroke)
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(bar_w);
+                                ui.set_max_width(bar_w);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new("Live Settings (Baseline)").strong());
                                     if live.edited_count > 0 {
                                         ui.label(RichText::new(format!("{EDIT_MARK} {}", live.edited_count)).small().color(tone::edit(&v)).strong());
                                     }
-                                });
-                                for item in &live.items {
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
-                                        let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
-                                        if item.edited {
-                                            txt = txt.color(tone::edit(&v)).strong();
+                                    if !live.items.is_empty() {
+                                        ui.separator();
+                                    }
+                                    let small = egui::TextStyle::Small.resolve(ui.style());
+                                    for (idx, item) in live.items.iter().enumerate() {
+                                        if idx > 0 {
+                                            ui.label(RichText::new("·").small().color(tone::weak(&v)));
                                         }
-                                        ui.add(egui::Label::new(txt).truncate());
-                                    });
-                                }
-                            });
-                    }
-                    for card in &slot_cards {
-                        let is_selected = Some(card.section) == selected_slot;
-                        let fill = if is_selected {
-                            tone::mix(tone::raised(&v), v.selection.bg_fill, 0.16)
-                        } else {
-                            tone::raised(&v)
-                        };
-                        let stroke = if is_selected {
-                            egui::Stroke::new(1.5_f32, v.selection.stroke.color)
-                        } else if card.edited_count > 0 {
-                            egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.65))
-                        } else {
-                            v.widgets.noninteractive.bg_stroke
-                        };
-                        egui::Frame::new()
-                            .fill(fill)
-                            .stroke(stroke)
-                            .corner_radius(6.0)
-                            .inner_margin(egui::Margin::symmetric(9, 6))
-                            .show(ui, |ui| {
-                                ui.set_min_width(185.0);
-                                ui.set_max_width(245.0);
-                                let head_r = ui.horizontal(|ui| {
-                                    let name_r = ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false).sense(egui::Sense::click()))
-                                        .on_hover_text(format!("Click to inspect {} beside Live", card.name));
-                                    if is_selected {
-                                        ui.label(RichText::new("● Selected").small().color(v.selection.stroke.color).strong());
-                                    }
-                                    if card.diff_count > 0 {
-                                        ui.label(RichText::new(format!("{} differ", card.diff_count)).small().color(tone::weak(&v)));
-                                    } else {
-                                        ui.label(RichText::new("Same").small().color(tone::weak(&v)));
-                                    }
-                                    if card.edited_count > 0 {
-                                        ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
-                                    }
-                                    name_r
-                                });
-                                if head_r.inner.clicked() {
-                                    clicked_slot = Some(card.section);
-                                }
-                                for item in &card.items {
-                                    let item_r = ui.horizontal(|ui| {
-                                        ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
-                                        let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
-                                        if item.edited {
-                                            txt = txt.color(tone::edit(&v)).strong();
-                                        } else if item.differs {
-                                            txt = txt.strong().background_color(tone::differs(&v));
-                                        }
-                                        ui.add(egui::Label::new(txt).truncate().selectable(false).sense(egui::Sense::click()))
-                                    });
-                                    if item_r.inner.clicked() {
-                                        clicked_slot = Some(card.section);
-                                    }
-                                }
-                                ui.add_space(3.0);
-                                ui.separator();
-                                ui.horizontal(|ui| {
-                                    let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
-                                    let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
-                                    if ui.add_enabled(editable, egui::Button::new("Recall → Live").small())
-                                        .on_hover_text(recall_tip)
-                                        .clicked()
-                                    {
-                                        whole_copy = Some((card.section, 0, recall_said));
-                                    }
-                                    if ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
-                                        .on_hover_text(reg_tip)
-                                        .clicked()
-                                    {
-                                        whole_copy = Some((0, card.section, reg_said));
+                                        let val_txt = if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() };
+                                        let mut job = egui::text::LayoutJob::default();
+                                        job.append(&format!("{}: ", item.caption), 0.0, egui::TextFormat::simple(small.clone(), tone::weak(&v)));
+                                        let val_color = if item.edited { tone::edit(&v) } else { v.text_color() };
+                                        job.append(&val_txt, 0.0, egui::TextFormat::simple(small.clone(), val_color));
+                                        ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend))
+                                            .on_hover_text(format!("{}: {}", item.caption, item.text));
                                     }
                                 });
                             });
+                        });
+                    ui.add_space(6.0);
+                }
+
+                let cols: usize = if view_w >= 760.0 { 3 } else if view_w >= 480.0 { 2 } else { 1 };
+                let gap = 10.0_f32;
+                let outer_w = ((view_w - gap * (cols - 1) as f32) / cols as f32).floor().max(180.0);
+                let inner_w = (outer_w - 24.0).max(150.0);
+
+                for (ri, chunk) in slot_cards.chunks(cols).enumerate() {
+                    if ri > 0 {
+                        ui.add_space(6.0);
                     }
-                });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for card in chunk {
+                            let is_selected = Some(card.section) == selected_slot;
+                            let fill = if is_selected {
+                                tone::mix(tone::raised(&v), v.selection.bg_fill, 0.16)
+                            } else {
+                                tone::raised(&v)
+                            };
+                            let stroke = if is_selected {
+                                egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                            } else if card.edited_count > 0 {
+                                egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.65))
+                            } else {
+                                v.widgets.noninteractive.bg_stroke
+                            };
+                            egui::Frame::new()
+                                .fill(fill)
+                                .stroke(stroke)
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(inner_w);
+                                        ui.set_max_width(inner_w);
+                                        let head_r = ui.horizontal_wrapped(|ui| {
+                                            let name_r = ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false).sense(egui::Sense::click()))
+                                                .on_hover_text(format!("Click to inspect {} beside Live", self.section_tooltip(card.section)));
+                                            if is_selected {
+                                                ui.label(RichText::new("● Selected").small().color(v.selection.stroke.color).strong());
+                                            }
+                                            let diff_lbl = match card.diff_count {
+                                                0 => "Matches Live".to_string(),
+                                                1 => "1 change from Live".to_string(),
+                                                n => format!("{n} changes from Live"),
+                                            };
+                                            ui.label(RichText::new(diff_lbl).small().color(tone::weak(&v)));
+                                            if card.edited_count > 0 {
+                                                ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
+                                            }
+                                            name_r
+                                        });
+                                        if head_r.inner.clicked() {
+                                            clicked_slot = Some(card.section);
+                                        }
+                                        for item in &card.items {
+                                            let item_r = ui.horizontal(|ui| {
+                                                ui.set_max_width(inner_w);
+                                                ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
+                                                let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
+                                                if item.edited {
+                                                    txt = txt.color(tone::edit(&v)).strong();
+                                                } else if item.differs {
+                                                    txt = txt.strong().background_color(tone::differs(&v));
+                                                }
+                                                ui.add(egui::Label::new(txt).truncate().selectable(false).sense(egui::Sense::click()))
+                                                    .on_hover_text(format!("{}: {}", item.caption, item.text))
+                                            });
+                                            if item_r.inner.clicked() {
+                                                clicked_slot = Some(card.section);
+                                            }
+                                        }
+                                        ui.add_space(3.0);
+                                        ui.separator();
+                                        ui.horizontal_wrapped(|ui| {
+                                            let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
+                                            let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
+                                            if ui.add_enabled(editable, egui::Button::new("Load into Live").small())
+                                                .on_hover_text(recall_tip)
+                                                .clicked()
+                                            {
+                                                whole_copy = Some((card.section, 0, recall_said));
+                                            }
+                                            if ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
+                                                .on_hover_text(reg_tip)
+                                                .clicked()
+                                            {
+                                                whole_copy = Some((0, card.section, reg_said));
+                                            }
+                                        });
+                                    });
+                                });
+                        }
+                    });
+                }
             });
         ui.add_space(4.0);
 
@@ -541,7 +578,9 @@ impl App {
         }
 
         let mut fold_every = None;
+        let view_w = (ui.clip_rect().width() - 12.0).max(220.0);
         ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(view_w);
             let ctx = ui.ctx().clone();
             let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
             if ui.small_button("Collapse all").on_hover_text(format!("Fold every group ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
@@ -564,6 +603,7 @@ impl App {
         });
         if tabs.len() > 1 {
             ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(view_w);
                 ui.label(RichText::new("Category:").small().color(tone::weak(ui.visuals())));
                 if ui.selectable_label(self.mem_tab_filter.is_none(), format!("All ({})", kept.len())).clicked() {
                     self.mem_tab_filter = None;
@@ -633,7 +673,8 @@ impl App {
         let gutter_n = table_cols.iter().filter(|c| matches!(c, MemTableCol::Gutter { .. })).count();
         let col_gap = 10.0_f32;
         let gutter_w = if editable { Self::transfer_gutter_w(true, true) } else { 0.0 };
-        let room = ui.available_width() - col_gap * (table_cols.len() as f32) - gutter_w * (gutter_n as f32);
+        let view_w = (ui.clip_rect().width() - 16.0).max(260.0);
+        let room = (view_w - col_gap * (table_cols.len() as f32) - gutter_w * (gutter_n as f32)).max(240.0);
         let name_w = (room * 0.28).clamp(150.0, 300.0);
         let value_w = ((room - name_w) / data_n as f32).clamp(90.0, 220.0);
         let row_h = ui.spacing().interact_size.y;

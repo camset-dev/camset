@@ -167,8 +167,8 @@ const openGroups = new Map();  // per tab: the groups left open
 // tabs and groups folded, the difference cursor (a row's index), the record map, the files the columns were made for,
 // the Edit page to go back to, the last answer drawn and the change map's marks. The camera's menu is Edit's
 // (`view.menu`): one choice for both.
-const cmp = { cols: null, q: "", entry: "all", only: null, raw: null, three: "all", folded: new Set(), cursor: null,
-  records: false, files: null, back: null, last: null, marks: [],
+const cmp = { cols: null, q: "", entry: "all", only: null, filter: null, raw: null, three: "all", folded: new Set(), cursor: null,
+  detailOpen: true, records: false, files: null, back: null, last: null, marks: [],
   pickMode: null,
   // "Open in Edit" from a row: where Edit was opened (setting key, tab, set) while it offers "← Back to Compare",
   // and the row (setting key) that Back puts under the cursor once the comparison is drawn
@@ -217,6 +217,8 @@ const xp = {
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
   fnTab: new Map(),                                           // Fn Menu active prefix tab per heading fold key
   ckSurface: new Map(),                                       // Custom Key active surface filter per heading fold key
+  ckCrossMode: new Map(),                                     // Custom Key cross-mode matrix toggle per group
+  ckCrossDiffOnly: new Map(),                                 // Custom Key cross-mode Only differences toggle per group
   screenRail: new Map(),                                      // a two-pane screen's rail entry chosen, by the screen's id
   screenAlso: new Set(),                                      // the screens' "Also kept" sections opened, by the section's id
   alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)

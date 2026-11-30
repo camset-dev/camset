@@ -275,8 +275,8 @@ pub(crate) mod recovery_tests {
     }
 
     /// Recovered edits whose journal kept no copy of the file as opened (`Doc::recovered`): no record shows them as
-    /// edits, yet they count as unsaved, as many as the journal held. Close asks first, as quitting does, Save As is
-    /// offered and Swap A/B refused; the journal stays, still without a copy of the file as opened, so a start after
+    /// edits, yet they count as unsaved, as many as the journal held. Close asks first, as quitting does, and Save As is
+    /// offered; the journal stays, still without a copy of the file as opened, so a start after
     /// another crash counts them again; a save ends it, and Close then closes without asking.
     #[test]
     fn recovered_edits_without_their_original_are_unsaved_work() {
@@ -318,12 +318,6 @@ pub(crate) mod recovery_tests {
         app.guard(Replace::Quit);
         assert!(!app.close_ok && matches!(app.unsaved_ask, Some(Replace::Quit)), "closing the editor asks");
         app.unsaved_ask = None;
-        app.open_compare(src.clone());
-        assert_eq!(app.swap_ab(), Ok(()), "in-memory swap preserves recovered edits");
-        assert_eq!(app.unsaved_for(Src::B), n);
-        let page = crate::web::tests::answer(&mut app, "swap_ab", serde_json::json!({}));
-        assert_eq!(page.status, 200);
-        assert_eq!(app.unsaved(), n, "swapped back with recovered edits intact");
         // the journal stays, the count in it, and still no copy of the file as opened
         journal_written(&mut app);
         assert_eq!(app.journal.base(), Some(base.as_str()), "kept");

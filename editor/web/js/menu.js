@@ -508,7 +508,7 @@ function groupRows(g, where) {
 
   const SURFACES = ["Top", "Rear", "D-Pad", "Lens", "Dials"];
   const ZONE_TITLES = { Top: "Top Plate", Rear: "Rear Body", "D-Pad": "Multi-Selector / D-Pad", Lens: "Lens Controls", Dials: "Dials & Wheel" };
-  const drawCustomKeyPanel = (startIdx) => {
+  const extractCustomKeyControls = (startIdx) => {
     const headLine = lines[startIdx];
     const headDepth = headLine.depth;
     const endIdx = endOfHeading(startIdx);
@@ -523,6 +523,75 @@ function groupRows(g, where) {
       controls.push({ row: r, surface: classifySurface(r.name), short: shortCtrlName(r.name) });
     }
     if (controls.length < 6) return null;
+    return { headLine, headDepth, endIdx, controls, extraLines };
+  };
+  const fnMenuHeadingEnd = (startIdx) => {
+    const headLine = lines[startIdx];
+    const endIdx = endOfHeading(startIdx);
+    let matched = 0;
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if (!("key" in m) || hiddenInternal(m.key)) continue;
+      const r = byKey.get(m.key);
+      if (r && parseFnSlot(r.name, headLine.head)) matched += 1;
+    }
+    return matched >= 6 ? endIdx : null;
+  };
+  const customKeyModeLabel = (head, firstCtrlName, used) => {
+    const hm = /\(([^()]+)\)\s*$/.exec(head || "");
+    const cm = !hm && /^[^:]*\(([^()]+)\)[^:]*:/.exec(firstCtrlName || "");
+    const base = hm ? hm[1].trim()
+      : cm ? cm[1].trim()
+      : /\bplayback\b/i.test(head) ? "Playback"
+      : /\bmovie\b/i.test(head) ? "Movie"
+      : /\bS&Q\b/i.test(head) ? "S&Q"
+      : "Still";
+    if (!used.includes(base)) return base;
+    const full = String(head || "").trim();
+    return full && !used.includes(full) ? full : `${base} ${used.length + 1}`;
+  };
+  const collectCrossModeMatrix = () => {
+    const sections = [];
+    let i = 0;
+    while (i < lines.length) {
+      if ("head" in lines[i]) {
+        const fnEnd = fnMenuHeadingEnd(i);
+        if (fnEnd !== null) { i = fnEnd; continue; }
+        const ext = extractCustomKeyControls(i);
+        if (ext) { sections.push(ext); i = ext.endIdx; continue; }
+      }
+      i += 1;
+    }
+    if (sections.length < 2) return null;
+    const modes = [];
+    for (const sec of sections) modes.push(customKeyModeLabel(sec.headLine.head, sec.controls[0]?.row?.name || "", modes));
+    const rowMap = new Map();
+    sections.forEach((sec, si) => {
+      for (const c of sec.controls) {
+        const k = `${c.short.toLowerCase()}\u0000${c.surface}`;
+        let entry = rowMap.get(k);
+        if (!entry) {
+          entry = { short: c.short, surface: c.surface, cells: new Array(sections.length).fill(null) };
+          rowMap.set(k, entry);
+        }
+        if (!entry.cells[si]) entry.cells[si] = c.row;
+      }
+    });
+    const surfOrder = (s) => { const idx = SURFACES.indexOf(s); return idx < 0 ? SURFACES.length : idx; };
+    const rowsOut = [...rowMap.values()].sort((a, b) => surfOrder(a.surface) - surfOrder(b.surface));
+    const valText = (r) => String(r.label != null ? r.label : r.value).trim();
+    for (const entry of rowsOut) {
+      const present = entry.cells.filter(Boolean);
+      if (present.length < 2) { entry.differs = false; continue; }
+      const first = valText(present[0]);
+      entry.differs = present.some((r) => valText(r) !== first);
+    }
+    const diffCount = rowsOut.filter((r) => r.differs).length;
+    return { modes, rows: rowsOut, diffCount };
+  };
+  const drawCustomKeyPanel = (startIdx) => {
+    const ext = extractCustomKeyControls(startIdx);
+    if (!ext) return null;
+    const { headLine, headDepth, endIdx, controls, extraLines } = ext;
 
     const stateKey = rowFoldKey(where, g.name, headLine);
     let activeSurf = xp.ckSurface.get(stateKey) || null;
@@ -618,9 +687,75 @@ function groupRows(g, where) {
       el("button", { class: "small", title: g.memories_banner.hover || `Open ${state.memories}`,
         onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); } }, g.memories_banner.button || `Open ${state.memories}`)));
   }
+  const crossMat = (cleanMode && !view.only) ? collectCrossModeMatrix() : null;
+  const crossKey = JSON.stringify([where, g.name, "ckCross"]);
+  const crossModeOn = !!(crossMat && xp.ckCrossMode.get(crossKey));
+  let modeWrap = null;
+  if (crossMat) {
+    modeWrap = el("div", { class: "ck-mode-wrap" });
+    const rerenderCross = () => {
+      const body = modeWrap.parentElement;
+      if (!body) return;
+      body.replaceChildren(...groupRows(g, where));
+      foldRows(body);
+    };
+    modeWrap.append(el("div", { class: "ck-mode-bar" },
+      el("span", { class: "small weak" }, "View:"),
+      selButton(!crossModeOn, "By section", () => { xp.ckCrossMode.set(crossKey, false); rerenderCross(); }, "Show each mode's Surface Map separately"),
+      selButton(crossModeOn, `Compare across modes (${crossMat.diffCount} differ)`, () => { xp.ckCrossMode.set(crossKey, true); rerenderCross(); }, "Compare custom controls side by side across modes")));
+    if (crossModeOn) {
+      const presentSurfs = SURFACES.filter((sf) => crossMat.rows.some((r) => r.surface === sf));
+      let activeSurf = xp.ckSurface.get(crossKey) || null;
+      if (activeSurf && !presentSurfs.includes(activeSurf)) { activeSurf = null; xp.ckSurface.set(crossKey, null); }
+      const diffOnly = !!xp.ckCrossDiffOnly.get(crossKey);
+      const diffChk = el("input", { type: "checkbox", "aria-label": "Only differences",
+        onchange: () => { xp.ckCrossDiffOnly.set(crossKey, diffChk.checked); rerenderCross(); } });
+      diffChk.checked = diffOnly;
+      modeWrap.append(el("div", { class: "ck-cross-tools" },
+        el("span", { class: "small weak" }, "Surface:"),
+        selButton(activeSurf === null, `All (${crossMat.rows.length})`, () => { xp.ckSurface.set(crossKey, null); rerenderCross(); }),
+        ...presentSurfs.map((sf) => {
+          const n = crossMat.rows.filter((x) => x.surface === sf).length;
+          return selButton(activeSurf === sf, `${sf} (${n})`, () => { xp.ckSurface.set(crossKey, sf); rerenderCross(); });
+        }),
+        el("label", { class: "small", style: { display: "inline-flex", alignItems: "center", gap: "4px", marginLeft: "6px" } }, diffChk, "Only differences")));
+      const shownRows = crossMat.rows.filter((x) => (!activeSurf || x.surface === activeSurf) && (!diffOnly || x.differs));
+      if (!shownRows.length) {
+        modeWrap.append(el("p", { class: "small weak" }, "No controls match."));
+      } else {
+        modeWrap.append(el("table", { class: "egrid ck-matrix" },
+          el("thead", {}, el("tr", {},
+            el("th", { scope: "col" }, "Control"),
+            el("th", { scope: "col" }, "Surface"),
+            ...crossMat.modes.map((m) => el("th", { scope: "col" }, m)))),
+          el("tbody", {}, ...shownRows.map((entry) => el("tr", { class: entry.differs ? "diff" : "" },
+            el("th", { scope: "row" }, entry.short),
+            el("td", { class: "small weak" }, entry.surface),
+            ...entry.cells.map((r) => {
+              if (!r) return el("td", { class: "weak", title: "Not present in this mode" }, "—");
+              const shownVal = String(r.label != null ? r.label : r.value);
+              const tip = `${r.name}: ${shownVal}${r.changed ? " (edited)" : ""}${r.editable ? "" : " (locked)"}`;
+              const cellBtn = el("button", {
+                class: "ck-cell" + (r.changed ? " changed" : "") + (xp.reveal === r.key ? " focus" : ""),
+                "data-key": r.key, disabled: !r.editable, title: tip,
+                onclick: () => openRowChoiceOrPicker(r, cellBtn),
+              }, shownVal + (r.changed ? " ✏" : ""));
+              return el("td", {}, cellBtn);
+            }))))));
+      }
+    }
+  }
   let skipUntil = 0;
+  let emittedCross = false;
   lines.forEach((l, i) => {
     if (i < skipUntil) return;
+    if (crossMat && "head" in l && fnMenuHeadingEnd(i) === null) {
+      const ext = extractCustomKeyControls(i);
+      if (ext) {
+        if (!emittedCross) { out.push(modeWrap); emittedCross = true; }
+        if (crossModeOn) { skipUntil = ext.endIdx; return; }
+      }
+    }
     if ("key" in l) {
       if (hiddenInternal(l.key)) {
         if (l.open_memories && l.menu_label) {

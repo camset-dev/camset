@@ -307,11 +307,34 @@ function settingsAppearance() {
   const [theme, density, scale] = [pageTheme(), pageDensity(), getFontScale()];
   const again = () => drawSettings();
   const spacing = ["Compact", "Comfortable", "Spacious"];
+  const themeGroups = [];
+  for (const t of (typeof THEMES !== "undefined" ? THEMES : [])) {
+    let g = themeGroups.find((entry) => entry[0] === t.group);
+    if (!g) { g = [t.group, []]; themeGroups.push(g); }
+    g[1].push(t);
+  }
+  const themeSel = el("select", { "aria-label": "Theme", onchange: () => { setPageTheme(themeSel.value); again(); } },
+    el("option", { value: "system" }, "Follow the system"),
+    ...themeGroups.map(([group, items]) => el("optgroup", { label: group },
+      ...items.map((t) => el("option", { value: t.id }, t.label)))));
+  themeSel.value = theme;
+
   return [
     setCard("Theme and text size",
       el("div", { class: "set-row" }, "Theme:",
-        ...[["system", "Follow the system"], ["dark", "Dark"], ["light", "Light"]].map(([t, label]) =>
-          selButton(theme === t, label, () => { setPageTheme(t); again(); }, t === "system" ? "As this browser or phone is set" : undefined))),
+        selButton(theme === "system", "Follow the system", () => { setPageTheme("system"); again(); }, "As this browser or phone is set"),
+        el("span", { class: "combo" }, themeSel)),
+      ...themeGroups.map(([group, items]) => el("div", { class: "theme-group" },
+        el("div", { class: "theme-group-title" }, group),
+        el("div", { class: "theme-grid" },
+          ...items.map((t) => el("button", {
+            class: "theme-chip" + (theme === t.id ? " on" : ""),
+            "aria-pressed": String(theme === t.id),
+            title: `${t.label} (${group})`,
+            onclick: () => { setPageTheme(t.id); again(); },
+          },
+          el("span", { class: "theme-sw", "aria-hidden": "true" }, ...t.swatches.map((hex) => el("i", { style: { background: hex } }))),
+          el("span", {}, t.label)))))),
       el("div", { class: "set-row" }, "Text size:",
         ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"]].map(([v, label]) =>
           selButton(Math.abs(scale - v) < 0.02, label, () => { setFontScale(v); again(); })),
@@ -320,7 +343,7 @@ function settingsAppearance() {
       el("div", { class: "small weak" }, "Shortcut: Cmd/Ctrl + and −, or Cmd/Ctrl 0 for 100%."),
       el("div", { class: "set-row" }, "Row spacing:", ...spacing.map((label, i) => selButton(density === i, label, () => { setPageDensity(i); again(); }))),
       el("div", { class: "small weak" }, `These three are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
-        + `${{ system: "Follow the system", light: "Light", dark: "Dark" }[p.theme] || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
+        + `${themeLabel(p.theme) || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
     setCard("Menu",
       state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
       prefBox("show_raw", "Show raw values (number stored beside each value's name)",
@@ -350,6 +373,7 @@ function settingsEditing() {
         prefBox("expert_tech_details", "Show mapping notes, record addresses, Open with…, and diagnostic logs", { disabled: off }),
         prefBox("show_record_ids", "Show each setting's record number beside its name (for mapping work)", { disabled: off }),
         prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))", { disabled: off }),
+        prefBox("expert_quiet_link", "Skip camera connection popups (show live status in the bottom bar instead)", { disabled: off }),
         el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
         prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
         prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),

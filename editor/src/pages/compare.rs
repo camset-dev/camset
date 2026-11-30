@@ -18,9 +18,6 @@ impl Src {
     pub(crate) fn label(self) -> &'static str {
         match self { Src::A => "file A", Src::B => "file B", Src::Base => "the base file" }
     }
-    pub(crate) fn other(self) -> Option<Src> {
-        match self { Src::A => Some(Src::B), Src::B => Some(Src::A), Src::Base => None }
-    }
     /// The file's colour in the window, for the theme in use: file A in the strongest text colour.
     pub(crate) fn tone(self, v: &egui::Visuals) -> Color32 {
         match self { Src::A => v.strong_text_color(), Src::B => tone::file_b(v), Src::Base => tone::file_base(v) }
@@ -143,6 +140,33 @@ impl ThreeFilter {
     }
 }
 
+/// Compare row filter: show all rows, only differing rows, or only matching rows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DiffFilter {
+    All,
+    Diffs,
+    Same,
+}
+
+impl DiffFilter {
+    pub(crate) fn keeps(self, differs: bool) -> bool {
+        match self {
+            DiffFilter::All => true,
+            DiffFilter::Diffs => differs,
+            DiffFilter::Same => !differs,
+        }
+    }
+
+    pub(crate) fn parse(s: &str) -> Option<Self> {
+        match s {
+            "all" => Some(DiffFilter::All),
+            "diff" | "diffs" => Some(DiffFilter::Diffs),
+            "same" => Some(DiffFilter::Same),
+            _ => None,
+        }
+    }
+}
+
 /// What the minimap shows for one row of the compare matrix.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum RowMark {
@@ -197,39 +221,6 @@ impl App {
         for col in &mut self.cols { col.section = col.section.min(n.saturating_sub(1)); }
         let mut seen: Vec<Col> = Vec::new();
         self.cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
-    }
-
-    /// Swap files A and B in memory (both edited state, originals, undo/redo history, columns and pending review state):
-    /// works even with unsaved edits on either file, with the sample, or with camera reads. Err when either file is missing.
-    pub(crate) fn swap_ab(&mut self) -> Result<(), String> {
-        if self.doc.is_none() { return Err("Open file A first.".into()); }
-        if self.compare.is_none() { return Err("Open file B first.".into()); }
-        std::mem::swap(&mut self.doc, &mut self.compare);
-        for entry in self.undo.iter_mut().chain(self.redo.iter_mut()) {
-            if let Some(other) = entry.src.other() { entry.src = other; }
-        }
-        for c in &mut self.cols {
-            if let Some(other) = c.src.other() { c.src = other; }
-        }
-        if let Some((ref mut src, _, _)) = self.last_edit {
-            if let Some(other) = src.other() { *src = other; }
-        }
-        if let Some(u) = &mut self.untick_pending {
-            if let Some(other) = u.src.other() { u.src = other; }
-        }
-        for s in [&mut self.review_src, &mut self.sent_src, &mut self.unchecked_src] {
-            if let Some(other) = s.other() { *s = other; }
-        }
-        self.history_cache.borrow_mut().clear();
-        self.rows_cache.borrow_mut().clear();
-        *self.records_cache.borrow_mut() = None;
-        if let Some(d) = &self.doc {
-            let n = d.edited.sections.len();
-            self.target = self.target.min(n.saturating_sub(1));
-        }
-        self.remember_session();
-        self.status = format!("Swapped A ({}) and B ({})", self.file_name_of(Src::A), self.file_name_of(Src::B));
-        Ok(())
     }
 
     /// Why file `c` cannot be compared with file A (or B, if only B is open), as file B or as the base (`what` names
@@ -392,8 +383,10 @@ impl App {
                 cols.push(Col::b(self.target));
                 self.cols = cols;
                 self.matrix_only_diff = self.prefs.matrix_only_diff;
+                self.matrix_only_same = false;
                 self.mode = Mode::Compare;
                 self.diff_cursor = None;
+        self.cmp_head = None;
                 // another firmware of the same camera: what that means, as Compare's line says it
                 if let Some(note) = self.firmware_note() {
                     self.status = format!("{}. {note}", self.status);
@@ -427,9 +420,11 @@ impl App {
                 if self.doc.is_some() && !self.cols.iter().any(|c| c.src == Src::A) { self.cols.push(Col::a(section)); }
                 if self.compare.is_some() && !self.cols.iter().any(|c| c.src == Src::B) { self.cols.push(Col::b(section)); }
                 self.matrix_only_diff = self.prefs.matrix_only_diff;
+                self.matrix_only_same = false;
                 self.mode = Mode::Compare;
                 self.compare_records = false;
                 self.diff_cursor = None;
+        self.cmp_head = None;
                 if let Some(note) = self.firmware_note() {
                     self.status = format!("{}. {note}", self.status);
                 }
@@ -462,6 +457,93 @@ impl App {
             Src::Base => self.base.as_ref().map(|(p, _)| p.clone()),
         };
         p.map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).unwrap_or_default()
+    }
+
+    /// Short, user-safe display label for `src`: filename alone when distinct, or with a concise
+    /// source / parent-folder / save-date tag when two open files share the same filename.
+    pub(crate) fn display_name_for(&self, src: Src) -> String {
+        let name = self.file_name_of(src);
+        if name.is_empty() {
+            return name;
+        }
+        let others: Vec<Src> = [Src::Base, Src::A, Src::B].into_iter()
+            .filter(|&s| s != src && self.set_for(s).is_some() && self.file_name_of(s) == name)
+            .collect();
+        if others.is_empty() {
+            return name;
+        }
+        let source_tag = |s: Src| -> Option<&'static str> {
+            match self.doc_for(s)?.source {
+                Source::Camera { .. } => Some("from camera"),
+                Source::Sample => Some("sample"),
+                Source::Disk => None,
+            }
+        };
+        if let Some(tag) = source_tag(src).filter(|t| others.iter().all(|&o| source_tag(o) != Some(*t))) {
+            return format!("{name} ({tag})");
+        }
+        let folder_tag = |s: Src| -> Option<String> {
+            let p = match s {
+                Src::A => self.doc.as_ref().map(|d| d.path.as_path()),
+                Src::B => self.compare.as_ref().map(|d| d.path.as_path()),
+                Src::Base => self.base.as_ref().map(|(p, _)| p.as_path()),
+            }?;
+            p.parent()?.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|d| !d.is_empty())
+        };
+        if let Some(dir) = folder_tag(src).filter(|d| others.iter().all(|&o| folder_tag(o).as_deref() != Some(d.as_str()))) {
+            return format!("{name} ({dir})");
+        }
+        let ts_tag = |s: Src| -> Option<String> {
+            self.set_for(s).map(|c| self.stamp_words(&c.timestamp())).filter(|s| !s.is_empty())
+        };
+        if let Some(ts) = ts_tag(src).filter(|t| others.iter().all(|&o| ts_tag(o).as_deref() != Some(t.as_str()))) {
+            return format!("{name} ({ts})");
+        }
+        name
+    }
+
+    /// Swap File A and File B in place (or promote File B into empty File A), keeping unsaved edits,
+    /// undo/redo history, compare columns, and open session state aligned.
+    pub(crate) fn swap_a_b(&mut self) -> bool {
+        if self.compare.is_none() {
+            return false;
+        }
+        let had_a = self.doc.is_some();
+        std::mem::swap(&mut self.doc, &mut self.compare);
+        let flip = |s: Src| match s {
+            Src::A => Src::B,
+            Src::B => Src::A,
+            Src::Base => Src::Base,
+        };
+        for e in &mut self.undo {
+            e.src = flip(e.src);
+        }
+        for e in &mut self.redo {
+            e.src = flip(e.src);
+        }
+        for c in &mut self.cols {
+            c.src = flip(c.src);
+        }
+        if let Some((s, _, _)) = &mut self.last_edit {
+            *s = flip(*s);
+        }
+        self.review_src = flip(self.review_src);
+        self.sent_src = flip(self.sent_src);
+        self.unchecked_src = flip(self.unchecked_src);
+        self.history_cache.borrow_mut().clear();
+        self.diff_cursor = None;
+        self.cmp_head = None;
+        self.cmp_kept = None;
+        self.from_compare = None;
+        let n_sec = self.doc.as_ref().map_or(1, |d| d.edited.sections.len().max(1));
+        self.target = self.target.min(n_sec - 1);
+        self.remember_session();
+        self.status = if had_a {
+            format!("Swapped File A ({}) and File B ({})", self.display_name_for(Src::A), self.display_name_for(Src::B))
+        } else {
+            format!("Moved {} to File A (ready to edit)", self.display_name_for(Src::A))
+        };
+        true
     }
 
     /// Drop columns whose file is not open any more.
@@ -576,12 +658,53 @@ impl App {
             && (!Self::any_mode_col(cols) || self.col_record(cols, a, s).key == self.col_record(cols, b, s).key)
     }
 
+    /// Current Compare row filter (`All`, `Diffs`, or `Same`).
+    pub(crate) fn diff_filter(&self) -> DiffFilter {
+        if self.matrix_only_diff {
+            DiffFilter::Diffs
+        } else if self.matrix_only_same {
+            DiffFilter::Same
+        } else {
+            DiffFilter::All
+        }
+    }
+
+    /// Switch Compare row filter and reset kept row / selection state cleanly.
+    pub(crate) fn set_diff_filter(&mut self, f: DiffFilter) {
+        self.matrix_only_diff = f == DiffFilter::Diffs;
+        self.matrix_only_same = f == DiffFilter::Same;
+        self.cmp_kept = None;
+        self.diff_cursor = None;
+        self.cmp_head = None;
+    }
+
+    /// Move column `from` to `to` (drag-and-drop column reordering), keeping cursor column aligned.
+    pub(crate) fn move_col(&mut self, from: usize, to: usize) -> bool {
+        if from < self.cols.len() && to < self.cols.len() && from != to {
+            let col = self.cols.remove(from);
+            self.cols.insert(to, col);
+            if self.cmp_col == from {
+                self.cmp_col = to;
+            } else if from < to && (from + 1..=to).contains(&self.cmp_col) {
+                self.cmp_col -= 1;
+            } else if to < from && (to..from).contains(&self.cmp_col) {
+                self.cmp_col += 1;
+            }
+            self.diff_cursor = None;
+            self.cmp_head = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Swap column `i` with `i + delta` (`-1` left, `+1` right). Returns true if reordered.
     pub(crate) fn reorder_col(&mut self, i: usize, delta: isize) -> bool {
         let to = i as isize + delta;
         if i < self.cols.len() && to >= 0 && (to as usize) < self.cols.len() && to as usize != i {
             self.cols.swap(i, to as usize);
             self.diff_cursor = None;
+            self.cmp_head = None;
             true
         } else {
             false
@@ -609,6 +732,21 @@ impl App {
     /// A column's name with its file, for an export read away from the Compare bar: "A · Live (CAMSET01.DAT)".
     pub(crate) fn col_name_with_file(&self, c: Col) -> String {
         if self.letters_in_use() { format!("{} ({})", self.col_name(c), self.file_name_of(c.src)) } else { self.col_name(c) }
+    }
+
+    /// Section label with `(section N)` suffix when Expert technical details are enabled.
+    pub(crate) fn section_tooltip(&self, section: usize) -> String {
+        let base = self.schema.camera.target_name(section);
+        if self.expert_tech_details() { format!("{base} (section {section})") } else { base }
+    }
+
+    /// Hover text for compare column `c` or its picker toggle, naming mode and section (with section number in Expert mode).
+    pub(crate) fn col_hover(&self, c: Col) -> String {
+        let sec = self.section_tooltip(c.section);
+        match self.col_mode_name(c) {
+            Some(m) => format!("{m} · {sec}"),
+            None => sec,
+        }
     }
 
     /// The arrows a row gets between two adjacent compare columns, as (into the left column, into the
@@ -1435,6 +1573,15 @@ impl App {
             return caption;
         }
         let title = self.setting_title(&row.2[0]);
+        if self.is_mymenu_place(&row.2[0]) {
+            let prefix = format!("{}: ", row.1);
+            if let Some(rest) = title.strip_prefix(&prefix) {
+                let mut chs = rest.chars();
+                if let Some(first) = chs.next() {
+                    return format!("{}{}", first.to_uppercase(), chs.as_str());
+                }
+            }
+        }
         if row.0 == self.schema.camera.text.main_title() && !title.to_lowercase().starts_with(&row.1.to_lowercase()) {
             format!("{}: {title}", row.1)
         } else {
@@ -1527,8 +1674,9 @@ impl App {
     /// setting is never in that setting's row. Each group kept together where it first appears.
     /// With `mem`, the settings only the memories keep too (`lists_memory_settings`).
     pub(crate) fn build_matrix_rows(&self, q: &str, tab: Option<&str>, mem: bool) -> Vec<Row> {
-        let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i)).collect();
-        let tab_idx = |t: &str| tab_idx.get(t).copied().unwrap_or(99);
+        let my_menu_name = self.schema.camera.text.my_menu_name();
+        let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i + 1)).collect();
+        let tab_idx = |t: &str| if self.has_mymenu_page() && t == my_menu_name { 0 } else { tab_idx.get(t).copied().unwrap_or(99) };
         // My Menu's places in Expert mode or out of it, as its page shows them, which a search finds as `place_rows` does;
         // the settings only the memories keep with a memory column (`mem`)
         let shown = |s: &&Setting| (s.area == "global" || (mem && s.area == "set")) && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s));
@@ -1537,10 +1685,23 @@ impl App {
             .filter(|s| tab.is_none_or(|t| s.tab == t))
             .collect();
         // the camera's order over every setting (`menu_rank`), never the menu the window shows: these rows are cached
-        // without it (`RowsKey`)
+        // without it (`RowsKey`). Keep My Menu places (in `my_menu.records` / `index` order) before non-place
+        // settings on the My Menu tab (`place_rows` before tab settings).
         let rank = self.camera_layout().then(|| self.menu_rank());
         let at = |s: &Setting| rank.as_ref().and_then(|r| r.get(&s.key).copied()).unwrap_or(s.order);
-        list.sort_by_key(|s| (tab_idx(&s.tab), at(s)));
+        let mm_records: &[u16] = self.schema.camera.my_menu.as_ref().map_or(&[], |m| m.records.as_slice());
+        let mm_pos = |s: &Setting| {
+            if self.is_mymenu_place(s) {
+                (0u8, mm_records.iter().position(|&r| r == s.id).unwrap_or(usize::MAX), s.index.unwrap_or(0))
+            } else {
+                (1u8, 0, 0)
+            }
+        };
+        list.sort_by_key(|s| (
+            tab_idx(if self.is_mymenu_place(s) { my_menu_name } else { s.tab.as_str() }),
+            mm_pos(s),
+            at(s),
+        ));
         // the settings of each name, where a setting's row partners are looked for
         let mut by_name: std::collections::HashMap<&str, Vec<&Setting>> = Default::default();
         for s in self.schema.settings.iter().filter(shown) {
@@ -1600,7 +1761,11 @@ impl App {
             self.only_changed = false;
         }
         self.from_compare = Some(FromCompare { view: self.view.clone(), group: self.group.clone(), item: self.item.clone(), target: self.target, row: (row, s.key.clone()) });
-        self.status = format!("{} opened in Edit, in {}. ← Back to Compare returns to its row.", s.name, self.schema.camera.target_name(self.target));
+        self.status = if self.letters_in_use() {
+            format!("{} opened in Edit — File A ({}), {}. ← Back to Compare returns to its row.", s.name, self.display_name_for(Src::A), self.schema.camera.target_name(self.target))
+        } else {
+            format!("{} opened in Edit, in {}. ← Back to Compare returns to its row.", s.name, self.schema.camera.target_name(self.target))
+        };
     }
 
     /// "← Back to Compare": Compare again, the row the setting was opened from under the difference cursor and in view.

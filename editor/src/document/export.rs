@@ -33,8 +33,8 @@ impl App {
     /// mode's set with the search and Only edited.
     pub(crate) fn export_csv_to(&mut self, p: PathBuf) {
         if self.primary_doc().is_none() { return; }
-        let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.matrix_only_diff, self.show_raw));
-        let (text, n) = self.csv_text(compare, self.target, &self.search, &self.compare_key(), self.only_changed);
+        let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.diff_filter(), self.show_raw));
+        let (text, n) = self.csv_text_filtered(self.compare_menu().as_deref(), compare, self.target, &self.search, &self.compare_key(), self.only_changed);
         match std::fs::write(&p, text) {
             Ok(_) => self.status = format!("Exported {n} rows to {}", p.display()),
             Err(e) => self.status = format!("Not exported: {}{}", io_words(&e, true), details(self.expert_tech_details(), format_args!("{}: {e}", p.display()))),
@@ -105,21 +105,35 @@ impl App {
     }
 
     /// The CSV export and its number of rows, Compare's in the camera's menu the window shows (`csv_text_in`).
+    #[cfg(test)]
     pub(crate) fn csv_text(&self, compare: Option<(&[Col], bool, bool)>, target: usize, q: &str, entry: &BarKey, only_changed: bool) -> (String, usize) {
         self.csv_text_in(self.compare_menu().as_deref(), compare, target, q, entry, only_changed)
     }
 
-    /// The CSV export and its number of rows. `compare`: the columns (the first is the baseline), only the rows that
-    /// differ, raw values beside the labels, the rows of Compare's Menu entry `entry` in the camera's menu `menu` as
+    /// The CSV export and its number of rows, delegating to `csv_text_filtered`.
+    #[cfg(test)]
+    pub(crate) fn csv_text_in(&self, menu: Option<&str>, compare: Option<(&[Col], bool, bool)>, target: usize, q: &str, entry: &BarKey, only_changed: bool) -> (String, usize) {
+        self.csv_text_filtered(
+            menu,
+            compare.map(|(cols, only_diff, raw)| (cols, if only_diff { DiffFilter::Diffs } else { DiffFilter::All }, raw)),
+            target,
+            q,
+            entry,
+            only_changed,
+        )
+    }
+
+    /// The CSV export and its number of rows. `compare`: the columns (the first is the baseline), diff filter,
+    /// raw values beside the labels, the rows of Compare's Menu entry `entry` in the camera's menu `menu` as
     /// Compare shows them (`compare_rows`): its Tab column the entry or tab a row is under, its Group the group, Setting
     /// the row's title, each value the record the row shows in that menu. Else the settings of set `target` (`entry`
     /// unused). `q` is a search as the search box takes it, `only_changed` Edit mode's Only edited.
-    pub(crate) fn csv_text_in(&self, menu: Option<&str>, compare: Option<(&[Col], bool, bool)>, target: usize, q: &str, entry: &BarKey, only_changed: bool) -> (String, usize) {
+    pub(crate) fn csv_text_filtered(&self, menu: Option<&str>, compare: Option<(&[Col], DiffFilter, bool)>, target: usize, q: &str, entry: &BarKey, only_changed: bool) -> (String, usize) {
         if self.primary_doc().is_none() { return (String::new(), 0); }
         let quote = csv_cell;
         let mut lines: Vec<String> = Vec::new();
         let mut n = 0;
-        if let Some((cols, only_diff, raw)) = compare.filter(|(cols, _, _)| cols.len() >= 2) {
+        if let Some((cols, diff_filter, raw)) = compare.filter(|(cols, _, _)| cols.len() >= 2) {
             // the record number is Expert mode's, as in the set's export
             let expert = self.expert_tech_details();
             let mut head = vec!["Tab".to_string(), "Group".into(), "Setting".into()];
@@ -133,7 +147,7 @@ impl App {
                 // the window's standing of the row (`row_info`: its baseline the first column that keeps its setting)
                 let info = self.row_info(cols, None, s);
                 let differs = info.differs;
-                if only_diff && !differs {
+                if !diff_filter.keeps(differs) {
                     continue;
                 }
                 // the definition's full name of the record the row shows, whatever the menu titles it

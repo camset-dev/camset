@@ -43,7 +43,7 @@ use server::*;
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
 /// and Edit anyway open what can harm the camera, so they are set in the desktop app only; theme, text size and row
 /// spacing are the page's own, kept in its browser.
-const WEB_DISPLAY_PREFS: [&str; 11] = [
+const WEB_DISPLAY_PREFS: [&str; 12] = [
     "show_record_ids",
     "show_proof",
     "show_raw",
@@ -55,6 +55,7 @@ const WEB_DISPLAY_PREFS: [&str; 11] = [
     "expert_all_memories",
     "expert_hidden_settings",
     "expert_record_pages",
+    "expert_quiet_link",
 ];
 /// Files sent up from the page kept in the editor's camera/web folder (the latest; one open now is never removed).
 const WEB_UPLOADS_KEPT: usize = 20;
@@ -340,6 +341,7 @@ impl App {
             self.expert_record_pages(),
             self.expert_tech_details(),
             self.expert_unlock_edits(),
+            self.expert_quiet_link(),
         ).hash(&mut h);
         (
             self.allow_unobserved,
@@ -523,21 +525,30 @@ impl App {
                 "retry": r.retry.as_ref().is_some_and(|(k, _)| *k != JobKind::BeforeWrite), "put_back": put_back(r), "offer_usb": r.offer_usb,
                 "in_desktop": desktop })
         });
-        let (up, state) = match &self.link_state {
-            LinkState::Up { at } => (Some(true), format!("read {}", when_words(at))),
-            LinkState::Down { .. } => (Some(false), "disconnected".to_string()),
-            LinkState::Untried => (None, "not checked".to_string()),
+        let link_warn = matches!(self.link_state, LinkState::Up { .. })
+            && self.last_camera_report.as_ref().is_some_and(|r| !r.ok);
+        let (up, state, why) = match &self.link_state {
+            LinkState::Up { at } => (Some(true), format!("read {}", when_words(at)), None),
+            LinkState::Down { why } => (Some(false), "disconnected".to_string(), Some(why.as_str())),
+            LinkState::Untried => (None, "not checked".to_string(), None),
         };
         let link = match self.prefs.link.as_str() {
             "network" => "Network".to_string(),
             "usb" => "USB".to_string(),
             _ => "no link chosen".to_string(),
         };
+        let page_status = self.page_status();
+        let status_tone = match crate::status::classify_status(&page_status) {
+            crate::status::StatusTone::Ok => "ok",
+            crate::status::StatusTone::Caution => "warn",
+            crate::status::StatusTone::Bad => "bad",
+            crate::status::StatusTone::Neutral => "neutral",
+        };
         let mut out = json!({
             "rev": self.web_rev(),
             "file": file, "targets": targets, "tabs": tabs, "job": job, "report": report,
             "link": { "text": link, "state": state, "up": up },
-            "status": self.page_status(),
+            "status": page_status,
             "prefs": self.web_prefs(),
             "settings_tabs": SettingsTab::ALL.iter().map(|t| [t.label(), t.subtitle()]).collect::<Vec<_>>(),
             // the editor's version in full ("0.2.0 (build 1a2b3c4)"), as the status bar's hover gives it; parts below
@@ -589,8 +600,14 @@ impl App {
             "compare": self.web_compare_state(),
         });
         let ftp_edits = self.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
+        out["link"]["warn"] = json!(link_warn);
+        out["link"]["why"] = json!(why);
+        out["link"]["has_helper"] = json!(self.have_helper());
+        out["status_tone"] = json!(status_tone);
+        out["has_last_report"] = json!(self.last_camera_report.is_some());
         out["ftp"] = self.web_ftp_summary();
         out["places"] = json!(self.places());
+        out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| json!([m, secs])).collect::<Vec<_>>());
         // the lines All edits lists (`edit_lines`), which its entry counts, as the window's
         out["edits_b"] = json!(self.unsaved_for(Src::B));
         out["total_edits"] = json!(self.total_unsaved() + ftp_edits);
@@ -626,7 +643,13 @@ impl App {
             out["all_column_sets"] = json!((0..self.n_sections_for(shown_src)).collect::<Vec<_>>());
         }
         if let Some(m) = menu {
-            out["menus"] = json!(self.menus().iter().map(|x| json!({ "name": x.name, "title": self.menu_hover(&x.name) })).collect::<Vec<_>>());
+            out["menus"] = json!(self.menus().iter().map(|x| {
+                let mut o = json!({ "name": x.name, "title": self.menu_hover(&x.name) });
+                if x.display_label() != x.name {
+                    o["label"] = json!(x.display_label());
+                }
+                o
+            }).collect::<Vec<_>>());
             out["menu"] = json!(m);
             out["menus_label"] = json!(self.schema.camera.text.menus_label());
             out["menus_hover"] = json!(self.schema.camera.text.menus_hover());

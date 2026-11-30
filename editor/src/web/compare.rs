@@ -89,13 +89,20 @@ impl App {
                     format!("View only: firmware {} cannot be edited with this definition.", d.edited.firmware())
                 }
             });
+            let source = match &d.source {
+                Source::Camera { .. } => "camera",
+                Source::Sample => "sample",
+                Source::Disk => "disk",
+            };
             json!({
                 "name": d.path.file_name().unwrap_or_default().to_string_lossy(),
+                "source": source,
                 "saved": self.stamp_words(&d.edited.timestamp()),
                 "model": d.edited.model(),
                 "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
                 "badge": self.web_badge(&d.edited, &d.signature, d.unchecked_ok),
                 "editable": editable,
+                "can_save": self.can_save_as_for(src),
                 "view_only": view_only,
                 "changes": changes,
                 "on_camera": self.edits_on_camera_for(src).then(|| Self::on_camera_words(changes)),
@@ -152,12 +159,20 @@ impl App {
         }).collect();
         let sections: Vec<Value> = sets.into_iter()
             .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
-        let all_sections: Vec<Value> = all_sets.into_iter()
-            .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
+        let all_sections: Vec<Value> = all_sets.iter()
+            .map(|&s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
+        let (_, raw_groups) = self.schema.camera.grouped_sections(&all_sets);
+        let section_groups: Vec<Value> = raw_groups.into_iter().map(|(mode_opt, secs)| {
+            let entries: Vec<Value> = secs.into_iter().map(|s| {
+                let lbl = mode_opt.map_or_else(|| self.schema.camera.short_name(s), |m| self.schema.camera.slot_in_mode_label(m, s));
+                json!([s, lbl])
+            }).collect();
+            json!({ "mode": mode_opt, "sections": entries })
+        }).collect();
         let dial: Vec<Value> = self.dial_sets().into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
         json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "all_sections": all_sections,
-            "modes": modes, "dial": dial,
+            "section_groups": section_groups, "modes": modes, "dial": dial,
             "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
             "whole_sets": self.web_whole_sets(false) })
@@ -183,7 +198,20 @@ impl App {
     /// `menu_differences`). The rows are the window's (`compare_rows`), which of them differ its too (`row_differs`);
     /// a row of a setting the camera keeps per-mode copies of says whose copy it shows (`"mode"`,
     /// `compare_mode_label`).
-    pub(super) fn web_compare(&self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (only_diff, keep): (bool, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
+    /// Resolve the active Compare diff filter from `"diff_filter"` (`"all" | "diff" | "same"`),
+    /// falling back to legacy `"only_diff"` boolean and `self.matrix_only_diff`.
+    pub(super) fn web_diff_filter(&self, body: &Value) -> DiffFilter {
+        if let Some(f) = body["diff_filter"].as_str().and_then(DiffFilter::parse) {
+            return f;
+        }
+        if body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff) {
+            DiffFilter::Diffs
+        } else {
+            DiffFilter::All
+        }
+    }
+
+    pub(super) fn web_compare(&self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (diff_filter, keep): (DiffFilter, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
         let any_mode = Self::any_mode_col(cols);
         let menu = (!any_mode).then_some(menu).flatten().filter(|m| self.menu_named(m).is_some());
         let mut out = self.web_compare_frame(cols, menu);
@@ -240,7 +268,7 @@ impl App {
         }
         let kept = |s: &Setting| keep == Some(s.key.as_str());
         let shown: Vec<&(String, String, Vec<Setting>)> = rows.iter()
-            .filter(|r| !only_diff || differs(&r.2[0]) || kept(&r.2[0]))
+            .filter(|r| diff_filter.keeps(differs(&r.2[0])) || kept(&r.2[0]))
             .filter(|r| three.is_none_or(|tc| three_filter.keeps(self.three_way(tc, &r.2[0]))) || kept(&r.2[0]))
             .collect();
         let mut diffs = 0;
@@ -542,7 +570,7 @@ impl App {
     /// baseline column's set in file order, with its offset in the file, shape and setting (null
     /// for one not mapped), and each column's value, marked where it differs from the baseline; a setting's link lands
     /// where Edit shows it in the page's camera menu `menu` (`web_place`).
-    pub(super) fn web_compare_records(&self, cols: &[Col], q: &str, only_diff: bool, raw: bool, menu: Option<&str>) -> Value {
+    pub(super) fn web_compare_records(&self, cols: &[Col], q: &str, diff_filter: DiffFilter, raw: bool, menu: Option<&str>) -> Value {
         let mut out = self.web_compare_frame(cols, menu);
         out["total"] = json!(0);
         out["rows"] = json!([]);
@@ -571,7 +599,7 @@ impl App {
                 let rec = self.set_for(c.src).and_then(|s| s.sections.get(c.section)).and_then(|s| s.get(r.id));
                 (cell(rec), rec.is_some_and(|x| x.value != r.value))
             }).collect();
-            if only_diff && !values.iter().any(|(_, d)| *d) {
+            if !diff_filter.keeps(values.iter().any(|(_, d)| *d)) {
                 continue;
             }
             let id = format!("0x{:04x}", r.id);
@@ -642,13 +670,13 @@ impl App {
         if compare && cols.len() < 2 {
             return WebReply::error(400, "Show at least two columns to export a comparison.");
         }
-        let (only_diff, raw) = (body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff), body["raw"].as_bool().unwrap_or(self.show_raw));
+        let (diff_filter, raw) = (self.web_diff_filter(body), body["raw"].as_bool().unwrap_or(self.show_raw));
         // the rows the page's Compare shows, as the window exports its own (`csv_text_in`): its entry of the Menu
         // (`entry`) in its camera's menu (`menu`)
         let entry = Self::web_entry(body);
         let menu = self.web_menu(body, target);
         let only = !compare && body["only"].as_bool().unwrap_or(false);
-        let (text, n) = self.csv_text_in(menu.as_deref(), compare.then_some((cols.as_slice(), only_diff, raw)), target, q, &entry, only);
+        let (text, n) = self.csv_text_filtered(menu.as_deref(), compare.then_some((cols.as_slice(), diff_filter, raw)), target, q, &entry, only);
         let stem = self.primary_doc().and_then(|d| d.path.file_stem()).map_or_else(|| "CAMSET".into(), |s| s.to_string_lossy().to_string());
         let name = if compare { format!("{stem}_compare.csv") } else { format!("{stem}_{}.csv", self.schema.camera.target_name(target).replace(' ', "_").to_lowercase()) };
         self.status = format!("Exported {n} rows as {name} {from}");
