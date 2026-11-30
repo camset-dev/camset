@@ -61,7 +61,7 @@ proved on camera).
 - **Documentation, schemas, and CI parity:** Reorganizes the documentation site by audience (Photographers, Camera
   mappers, Reference), adds schemas for reviewed scope and Help Guide menu lines, hash-locks `rapidocr_onnxruntime`
   with `opencv-python-headless`, adds cross-platform ASan C++ self-tests (`camera_net_test`, `guards_test`,
-  `lut_file_test`) and a macOS Python 3.11–3.14 CI matrix, and enforces `--locked` across all Cargo builds, tests,
+  `lut_file_test`) and macOS Python 3.14 CI checks, and enforces `--locked` across all Cargo builds, tests,
   Clippy, and `cargo about` checks.
 
 ## 0.3.0 (2026-11-22)

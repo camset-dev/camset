@@ -18,14 +18,15 @@ Enable **Expert mode** in **Settings > Editing & Compare** for mapping work, dia
 Enable **Settings > Camera support & web page > Web page for a phone or tablet** to serve a browser interface backed by the open desktop session. Edits appear immediately in both windows.
 
 - Open the printed URL from a phone, tablet, or computer and enter the one-time **access code**.
+- **Headless / CLI mode:** Launch `camset_editor --headless` (with optional `--web-local`, `--web-bind <ADDR>`, and `--web-port <PORT>`, or `--web` to start the web server alongside the desktop window) to serve only the web page without opening a desktop window, printing the URL and one-time access code (stop with `Ctrl-C`).
 - Each start generates a fresh in-memory code (never written to disk). Idle browser sessions expire after 12 hours, or immediately when you click **New code**, **Sign out**, or turn the web page off.
 
 **Desktop-only vs web-toggleable controls:**
 
 | Scope | Controls |
 | --- | --- |
-| **Web UI Settings** (`WEB_DISPLAY_PREFS` + browser-local display) | Theme, text zoom, row density, **Show record IDs**, **Show proof status**, **Show raw values**, **Flat list**, **Show rows the file does not hold** (`Camera only`), **Search every tab**, **Compare starts with only differences**, **Compare starts with second mode memories**, and Expert view visibility toggles (**Show every memory set**, **Show internal/derived/split settings**, **Show Unmapped & Record map pages**). |
-| **Desktop app only** (marked *(set in the desktop app)* in Web UI) | **Expert mode** master switch, **Separate shooting-mode copies**, **Mapping notes & diagnostic logs**, **Unlock view-only/unproved edits**, **Offer unchecked values**, **Allow raw numeric edits**, **Edit anyway…**, camera credentials (`network.json`), custom definitions, new unvisited camera IPs, backup/reopen prefs, and web server port/bind settings. |
+| **Web UI Settings** (`WEB_DISPLAY_PREFS` + browser-local display) | Theme, text zoom, row density, **Show record IDs**, **Show proof status**, **Show raw values**, **Flat list**, **Show rows the file does not hold** (`Camera only`), **Search every tab**, **Compare starts with only differences**, **Compare starts with second mode memories**, Expert view visibility toggles (**Show every memory set**, **Show internal/derived/split settings**, **Show Unmapped & Record map pages**), and **Reset display & layout defaults…**. |
+| **Desktop app only** (marked *(set in the desktop app)* in Web UI) | **Expert mode** master switch, **Separate shooting-mode copies**, **Mapping notes & diagnostic logs**, **Unlock view-only/unproved edits**, **Offer unchecked values**, **Allow raw numeric edits**, **Edit anyway…**, camera credentials (`network.json`), custom definitions, new unvisited camera IPs, backup/reopen prefs, **Reset all preferences…**, and web server port/bind settings. |
 
 ## Securing remote access
 

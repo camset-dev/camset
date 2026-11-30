@@ -4,11 +4,13 @@ Click any row to inspect its description, applicable shooting modes, memory stor
 
 ## Navigating menus
 
-- **Camera menu switcher:** On cameras with per-mode menus (such as Stills, Movie, and S&Q), pick a mode under **Camera menu:** to see that mode's exact tabs, groups, and rows. The editor opens in the mode the file was saved in; switching menus changes nothing in the file.
+- **Camera menu switcher:** On cameras with per-mode menus (such as Stills, Movie, and S&Q / Time-lapse), pick a mode under **Camera menu:** to see that mode's exact tabs, groups, and rows. The editor opens in the mode the file was saved in; switching menus changes nothing in the file.
+- **All settings view:** Click **All settings** at the top of the left menu column to display every group across every tab in one continuous view under collapsible tab headers (matching Compare mode).
 - **Camera-exact resting layout & `Camera only` rows:** Groups open with the camera's own rows shown cleanly at the top level, including `Camera only` menu rows that do not live in `CAMSET*.DAT`. Toggle **Show rows the file does not hold** in **Settings > Appearance** (or **Web UI Settings**) to show or hide them.
 - **Inline layout toggle:** Switch any group between **As on the camera** (exact menu tree order and nested sub-rows) and **Flat list** directly from the group bar or **Settings > Appearance**.
-- **Drilling into options & families:** Click a row with nested options or a multi-slot family (`Picture Profile`, `Creative Look`, etc.) to open its inline sub-page or parameter editor. Press **Esc** to step back to the resting menu view. Use **Expand ⤢** to open all parameters in the main list, or **Compare all** / **Compare all in table** to compare all slots side by side.
+- **Drilling into options & families:** Click a row with nested options or a multi-slot family (`Picture Profile`, `Creative Look`, etc.) to open its inline sub-page or parameter editor. Inside **Operation Customize**, use **Compare across modes** to inspect Custom Key/Dial and Fn Menu assignments side by side across Stills, Movie, S&Q, and Playback. Press **Esc** to step back to the resting menu view. Use **Expand ⤢** to open all parameters in the main list, **Compare all** / **Compare all in table** to compare all slots side by side, and drag column dividers to resize table columns (widths are remembered across sessions on desktop and web).
 - **Keyboard shortcuts:** View the full list (including arrow navigation, `F3`/`Shift+F3` next edit/difference, and `Esc`) in **Settings > Appearance**.
+- **Resetting preferences:** Under **Settings > Appearance**, choose **Reset display & layout defaults…** to reset theme, zoom, column widths, and folded sections, or **Reset all preferences…** (in the desktop app) to reset preferences cleanly while keeping open/saved files, backups, and camera logins intact.
 
 ## Changing values
 

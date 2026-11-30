@@ -47,3 +47,11 @@ Press **⬆ Write…** to send the open file to the camera:
 3. After the restart, the editor reads the settings back automatically and verifies every record. Only a clean read-back marks the write done; **↩ Put the camera back** restores the snapshot read just before writing.
 
 **Safety blocks:** The editor refuses to write a file from a different model or firmware (without **Edit anyway…**), a built-in sample or file saved from it, or a file saved under a different video system (**NTSC vs PAL**).
+
+## FTP settings (`FTPSET.DAT` and live camera FTP)
+
+Open **File > 📡 FTP Settings (FTPSET.DAT)…** (or drag and drop an encrypted `FTPSET.DAT` file onto the window) to inspect and edit Sony FTP transfer profiles alongside `CAMSET*.DAT`:
+
+- **Disk files (`Open FTPSET.DAT…` / `Save Encrypted As…`):** Unlocks and saves password-encrypted Sony `CASE` FTP containers. Inside disk backups, camera-encrypted fields (`Host Name`, `User Name`, `Password`, `Fingerprint`) are marked read-only so plain text cannot overwrite camera-encrypted blobs.
+- **Live camera FTP (`⬇ Read FTP from camera` / `⬆ Write FTP to camera…`):** With `camset_probe` connected over USB or network, reads all 9 FTP server slots directly from camera memory (no file on the memory card needed) and writes edits back to the camera without rebooting.
+- **Server passwords:** When **Use Password** is **On**, the editor verifies that a password is entered before writing and keeps entered server passwords in memory only (never saved to disk, logs, or Web API JSON).

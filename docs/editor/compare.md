@@ -14,7 +14,7 @@ Switch between two sessions on the Compare toolbar:
 In **Side by Side**:
 
 - Open files with **A ⏷**, **B ⏷**, and **Base ⏷** (or use **Swap A/B** to flip A and B in memory with unsaved edits preserved).
-- **Both File A and File B are editable in place:** click any editable value in A or B to change it directly, with unified Undo/Redo across both files. **Base** and view-only files remain locked.
+- **Both File A and File B are editable in place:** click any editable value in A or B to change it directly, with unified Undo/Redo across both files. Use **Save All** (`Alt+Cmd/Ctrl+S`) to save (or download in the web UI) both edited File A and File B in one action. **Base** and view-only files remain locked.
 - **Only rows that differ** filters unchanged rows; press `F3` / `Shift+F3` (or `Alt+Down` / `Alt+Up`) to step through differences.
 - **Column header `▾` menus:** Make any column the baseline, remove a column, or copy all shown rows into another editable column.
 
