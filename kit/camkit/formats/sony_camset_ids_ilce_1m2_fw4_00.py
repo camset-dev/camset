@@ -33,7 +33,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         different_set_for_still_mv_white_balance = 391
         different_set_for_still_mv_picture_profile = 392
         network_block = 395
-        memory_1_aperture_block = 396
+        still_memory_1_aperture_block = 396
         zone_position = 410
         af_point_position_x = 412
         af_point_position_y = 414
@@ -170,6 +170,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         audio_recording = 745
         audio_out_timing = 747
         wind_noise_reduct = 749
+        shoe_audio_set = 751
         time_code_format = 755
         time_code_run = 756
         time_code_make = 757
@@ -275,6 +276,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         front_dial = 977
         rear_dial_l = 978
         rear_dial_r = 979
+        select_on_cam_send_size_of_sending_image = 980
+        select_on_cam_send_raw_j_h_send_target = 981
+        select_on_cam_send_px_sending_target = 982
         cnct_while_power_off = 983
         still_img_save_dest = 984
         save_image_size = 985
@@ -340,11 +344,13 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         fn_menu_still_upper_1_array = 1093
         fn_menu_movie_upper_1_array = 1105
         rec_w_shutter = 1117
+        zoom_ring_rotate = 1118
         my_dial_1_front_dial_array = 1119
         my_dial_1_rear_dial_l_array = 1122
         my_dial_1_rear_dial_r_array = 1125
         my_dial_1_control_wheel_array = 1128
         av_tv_rotate = 1132
+        function_ring = 1134
         lock_operation_parts = 1135
         touch_operation = 1136
         touch_sensitivity = 1137
@@ -786,6 +792,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         wb_fine_tune_g_m_1008 = 4104
         wb_fine_tune_g_m_100a = 4106
         recording_self_timer = 4114
+        select_on_cam_send_movie_with_shot_mark = 4116
         swipe_up = 4120
         audio_signals_start_end = 4122
         write_serial_number = 4125
@@ -812,6 +819,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         pplut2_basic_look = 4241
         pplut3_basic_look = 4243
         pplut4_basic_look = 4245
+        reg_flash_shooting_set_flash_iso = 4255
         focus_bracket_order = 4258
         focus_bracket_exposure_lock_1st_img = 4260
         focus_bracket_interval_until_next_shot = 4262
@@ -820,6 +828,10 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         focus_bracket_focus_range = 4268
         exposure_mode = 4278
         shooting_family = 4279
+        reg_flash_shooting_set_shutter_speed_min = 4281
+        reg_flash_shooting_set_shutter_speed_max = 4283
+        reg_flash_shooting_set_iso_auto_min = 4285
+        reg_flash_shooting_set_iso_auto_max = 4287
         reg_flash_shooting_set_shutter_speed_range = 4295
         reg_flash_shooting_set_iso = 4297
         bulb_exposure_time_setting = 4300
@@ -899,6 +911,12 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         playback_filter_condition_ftp_transfer_status = 4758
         playback_filter_condition_smartphone_trans_state = 4759
         playback_filter_condition_voice_memo = 4760
+        copy_target_img_rating = 4761
+        copy_target_img_rating_129a = 4762
+        copy_target_img_rating_129b = 4763
+        copy_target_img_rating_129c = 4764
+        copy_target_img_rating_129d = 4765
+        copy_target_img_rating_off = 4766
         playback_filter_condition_still_images_movies_12b0 = 4784
         playback_filter_condition_still_image_file_format_12b1 = 4785
         playback_filter_condition_movie_file_format_12b2 = 4786
@@ -917,6 +935,10 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         playback_filter_condition_ftp_transfer_status_never_set = 4800
         playback_filter_condition_smartphone_trans_state_never_set = 4801
         playback_filter_condition_voice_memo_never_set = 4802
+        copy_target_group = 4804
+        copy_still_images_movies = 4805
+        copy_target_movie = 4806
+        copy_target_img = 4807
         audio_signals_volume = 4808
         playback_filter_condition_ftp_transfer_status_12c9 = 4809
         playback_filter_condition_smartphone_trans_state_12ca = 4810
@@ -1130,6 +1152,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         finder_histogram_exposure_display = 6404
         finder_level_exposure_display = 6405
         rec_frame_rate_190c = 6412
+        wi_fi_direct_settings = 6415
     def __init__(self, _io, _parent=None, _root=None):
         super(SonyCamsetIdsIlce1m2Fw400, self).__init__(_io)
         self._parent = _parent

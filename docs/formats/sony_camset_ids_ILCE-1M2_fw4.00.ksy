@@ -86,9 +86,9 @@ enums:
       doc: Network block (holds a Cnct. while Power OFF flag) [Network > Cnct./Remote Sht.]. live settings; 0 of
         1 settings on it proved on the camera.
     0x018c:
-      id: memory_1_aperture_block
-      doc: 'Memory 1: Aperture (F-number) [Exposure/Color > Memory exposure (live copy)]. live settings; 69 of 84
-        settings on it proved on the camera.'
+      id: still_memory_1_aperture_block
+      doc: 'Still Memory 1: Aperture (F-number) [Exposure/Color > Memory exposure (live copy)]. live settings; 69
+        of 84 settings on it proved on the camera.'
     0x019a:
       id: zone_position
       doc: Zone position (current; grid index) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
@@ -531,9 +531,7 @@ enums:
         it proved on the camera.'
     0x02b3:
       id: output_res_frame_rate
-      doc: 'Output Res/Frame Rate [Network > Streaming]: 0 4K (2160p) 30p, 2 4K (2160p) 15p, 4 HD (1080p) 60p, 6
-        HD (1080p) 30p, 8 HD (720p) 30p, 7 HD (1080p) 25p (PAL). live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: Output Res/Frame Rate [Network > Streaming]. live settings; 1 of 1 settings on it proved on the camera.
     0x02b4:
       id: movie_rec_during_streaming
       doc: 'Movie Rec During Streaming [Network > Streaming]: 0 Enable, 1 Disable. live settings; 1 of 1 settings
@@ -637,6 +635,10 @@ enums:
       id: wind_noise_reduct
       doc: 'Wind Noise Reduct. [Shooting > Audio Recording]: 0 Auto, 1 On, 3 Off. live settings; 1 of 1 settings
         on it proved on the camera.'
+    0x02ef:
+      id: shoe_audio_set
+      doc: 'Shoe Audio Set. [Shooting > Audio Recording]: 0 48kHz/24bit 4ch, 1 48kHz/24bit 2ch, 2 48kHz/16bit 2ch.
+        live settings; 0 of 1 settings on it proved on the camera.'
     0x02f3:
       id: time_code_format
       doc: 'Time Code Format [Shooting > TC/UB]: 0 DF, 1 NDF. live settings; 1 of 1 settings on it proved on the
@@ -1038,6 +1040,18 @@ enums:
     0x03d3:
       id: rear_dial_r
       doc: Rear Dial R [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the camera.
+    0x03d4:
+      id: select_on_cam_send_size_of_sending_image
+      doc: 'Select on Cam & Send: Size of Sending Image [Network > Cnct./Remote Sht.]: 0 Original, 1 2M. live settings;
+        1 of 1 settings on it proved on the camera.'
+    0x03d5:
+      id: select_on_cam_send_raw_j_h_send_target
+      doc: 'Select on Cam & Send: RAW+J/H Send Target [Network > Cnct./Remote Sht.]: 0 JPEG & HEIF, 1 RAW, 2 RAW+J
+        & RAW+H. live settings; 1 of 1 settings on it proved on the camera.'
+    0x03d6:
+      id: select_on_cam_send_px_sending_target
+      doc: 'Select on Cam & Send: Px Sending Target [Network > Cnct./Remote Sht.]: 0 Proxy Only, 1 Original Only,
+        2 Proxy & Original. live settings; 1 of 1 settings on it proved on the camera.'
     0x03d7:
       id: cnct_while_power_off
       doc: 'Cnct. while Power OFF [Network > Cnct./Remote Sht.]: 0 On, 1 Off. live settings; 1 of 1 settings on
@@ -1288,6 +1302,10 @@ enums:
       id: rec_w_shutter
       doc: 'REC w/ Shutter [Setup > Operation Customize]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
         on the camera.'
+    0x045e:
+      id: zoom_ring_rotate
+      doc: 'Zoom Ring Rotate [Setup > Operation Customize]: 0 Left(W)/Right(T), 1 Right(W)/Left(T). live settings;
+        0 of 1 settings on it proved on the camera.'
     0x045f:
       id: my_dial_1_front_dial_array
       doc: 'My Dial 1: Front dial [Setup > My Dial]. live settings; 3 of 3 settings on it proved on the camera.'
@@ -1304,6 +1322,10 @@ enums:
       id: av_tv_rotate
       doc: 'Av/Tv Rotate [Setup > Dial Customize]: 0 Normal, 1 Reverse. live settings; 1 of 1 settings on it proved
         on the camera.'
+    0x046e:
+      id: function_ring
+      doc: 'Function Ring(Lens) [Setup > Dial Customize]: 0 Power Focus, 1 APS-C S35/Full Frame, 2 Preset Focus.
+        live settings; 0 of 1 settings on it proved on the camera.'
     0x046f:
       id: lock_operation_parts
       doc: 'Lock Operation Parts [Setup > Dial Customize]: 0 Off, 1 Multi-Selector Only, 2 Dial + Wheel, 3 All.
@@ -1451,8 +1473,8 @@ enums:
         camera.'
     0x0496:
       id: raw_output_setting
-      doc: 'RAW Output Setting [Setup > External Output]: 0 60p, 2 30p, 4 24p. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      doc: 'RAW Output Setting [Setup > External Output]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p. live settings; 0 of
+        1 settings on it proved on the camera.'
     0x0498:
       id: movie_hdmi_output_time_code
       doc: 'Movie HDMI Output Time Code [Setup > External Output]: 0 On, 1 Off. live settings; 1 of 1 settings on
@@ -1912,51 +1934,51 @@ enums:
         on it proved on the camera.
     0x0bd1:
       id: shoot_mode_registered_array
-      doc: 'Shoot Mode: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Shoot Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0bd5:
       id: shoot_mode_array
-      doc: Shoot Mode [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Shoot Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0bd9:
       id: aperture_registered_array
-      doc: 'Aperture: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Aperture: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0bdd:
       id: aperture_array
-      doc: Aperture [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Aperture [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0be1:
       id: shutter_speed_registered_array
-      doc: 'Shutter Speed: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Shutter Speed: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0be5:
       id: shutter_speed_array
-      doc: Shutter Speed [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Shutter Speed [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0be9:
       id: drive_mode_registered_array
-      doc: 'Drive Mode: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Drive Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0bed:
       id: drive_mode_array
-      doc: Drive Mode [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Drive Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0bf1:
       id: continuous_speed_array
-      doc: Continuous speed (remembered) [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it
+      doc: Continuous speed (remembered) [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it
         proved on the camera.
     0x0bf5:
       id: exposure_comp_registered_array
-      doc: 'Exposure Comp.: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Exposure Comp.: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0bf9:
       id: exposure_comp_array
-      doc: Exposure Comp. [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the
+      doc: Exposure Comp. [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the
         camera.
     0x0bfd:
       id: iso_registered_array
-      doc: 'ISO: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the
+      doc: 'ISO: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the
         camera.'
     0x0c01:
       id: iso_array
-      doc: ISO [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: ISO [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0c05:
       id: recall_custom_hold_iso_auto_minimum
       doc: 'Recall Custom hold: ISO AUTO Minimum [Setup > Other settings]. live settings; 1 of 1 settings on it
@@ -1967,44 +1989,44 @@ enums:
         proved on the camera.'
     0x0c0d:
       id: metering_mode_registered_array
-      doc: 'Metering Mode: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Metering Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0c11:
       id: metering_mode_array
-      doc: Metering Mode [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Metering Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0c15:
       id: recall_custom_hold_spot_size
       doc: 'Recall Custom hold: Spot size [Setup > Other settings]: 0 Standard, 1 Large. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x0c19:
       id: focus_mode_registered_array
-      doc: 'Focus Mode: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Focus Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0c1d:
       id: focus_mode_array
-      doc: Focus Mode [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Focus Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0c21:
       id: focus_area_registered_array
-      doc: 'Focus Area: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: 'Focus Area: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.'
     0x0c25:
       id: focus_area_array
-      doc: Focus Area [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: Focus Area [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0c29:
       id: af_track_sens_crossing_registered_array
-      doc: 'AF Track Sens (Crossing): registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings
+      doc: 'AF Track Sens (Crossing): registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings
         on it proved on the camera.'
     0x0c2d:
       id: af_track_sens_array
-      doc: AF Track Sens (Crossing) [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: AF Track Sens (Crossing) [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.
     0x0c31:
       id: af_on_registered_array
-      doc: 'AF On: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on
+      doc: 'AF On: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on
         the camera.'
     0x0c35:
       id: af_on_array
-      doc: AF On [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved on the camera.
+      doc: AF On [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
     0x0c39:
       id: recall_custom_hold_exposure_step
       doc: 'Recall Custom hold: Exposure step [Setup > Other settings]: 0 0.5EV, 1 0.3EV. live settings; 1 of 1
@@ -3032,6 +3054,10 @@ enums:
       id: recording_self_timer
       doc: 'Recording Self Timer [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it
         proved on the camera.'
+    0x1014:
+      id: select_on_cam_send_movie_with_shot_mark
+      doc: 'Select on Cam & Send: Movie with Shot Mark [Network > Cnct./Remote Sht.]: 0 Cut to 60 seconds, 1 Cut
+        to 30 seconds, 2 Cut to 15 seconds, 3 Don''t Cut. live settings; 1 of 1 settings on it proved on the camera.'
     0x1018:
       id: swipe_up
       doc: 'Swipe Up [Setup > Touch Operation]: 0 Open the Fn Menu, 1 Off. live settings; 1 of 1 settings on it
@@ -3134,6 +3160,10 @@ enums:
       id: pplut4_basic_look
       doc: 'PPLUT4: Basic Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the
         camera.'
+    0x109f:
+      id: reg_flash_shooting_set_flash_iso
+      doc: 'Reg. Flash Shooting Set: Flash ISO [Exposure/Color > Reg. Flash Shooting Set]. live settings; 0 of 1
+        settings on it proved on the camera.'
     0x10a2:
       id: focus_bracket_order
       doc: 'Focus Bracket Order [Focus > Other settings]: 0 0→+, 1 0→-→+. live settings; 1 of 1 settings on it proved
@@ -3166,6 +3196,22 @@ enums:
       id: shooting_family
       doc: 'Shooting family (stills / movie / time-lapse) [Shooting > Shooting Mode]: 0 Stills, 1 Movie, 2 S&Q /
         Time-lapse. live settings; 1 of 1 settings on it proved on the camera.'
+    0x10b9:
+      id: reg_flash_shooting_set_shutter_speed_min
+      doc: 'Reg. Flash Shooting Set: Shutter Speed Min [Exposure/Color > Reg. Flash Shooting Set]. live settings;
+        0 of 1 settings on it proved on the camera.'
+    0x10bb:
+      id: reg_flash_shooting_set_shutter_speed_max
+      doc: 'Reg. Flash Shooting Set: Shutter Speed Max [Exposure/Color > Reg. Flash Shooting Set]. live settings;
+        0 of 1 settings on it proved on the camera.'
+    0x10bd:
+      id: reg_flash_shooting_set_iso_auto_min
+      doc: 'Reg. Flash Shooting Set: ISO AUTO Min [Exposure/Color > Reg. Flash Shooting Set]. live settings; 0 of
+        1 settings on it proved on the camera.'
+    0x10bf:
+      id: reg_flash_shooting_set_iso_auto_max
+      doc: 'Reg. Flash Shooting Set: ISO AUTO Max [Exposure/Color > Reg. Flash Shooting Set]. live settings; 0 of
+        1 settings on it proved on the camera.'
     0x10c7:
       id: reg_flash_shooting_set_shutter_speed_range
       doc: 'Reg. Flash Shooting Set: Shutter Speed Range [Exposure/Color > Reg. Flash Shooting Set]: 0 Not ticked,
@@ -3483,6 +3529,30 @@ enums:
       id: playback_filter_condition_voice_memo
       doc: 'Playback Filter Condition: Voice Memo (box) [Playback > Playback Target]: 0 Not ticked, 1 Ticked. live
         settings; 1 of 1 settings on it proved on the camera.'
+    0x1299:
+      id: copy_target_img_rating
+      doc: 'Copy: Target Img (Rating) ★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x129a:
+      id: copy_target_img_rating_129a
+      doc: 'Copy: Target Img (Rating) ★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x129b:
+      id: copy_target_img_rating_129b
+      doc: 'Copy: Target Img (Rating) ★★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x129c:
+      id: copy_target_img_rating_129c
+      doc: 'Copy: Target Img (Rating) ★★★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x129d:
+      id: copy_target_img_rating_129d
+      doc: 'Copy: Target Img (Rating) ★★★★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x129e:
+      id: copy_target_img_rating_off
+      doc: 'Copy: Target Img (Rating) ★OFF [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x12b0:
       id: playback_filter_condition_still_images_movies_12b0
       doc: 'Playback Filter Condition: Still Images/Movies [Playback > Playback Target]: 0 Still Image, 1 Movie.
@@ -3557,6 +3627,22 @@ enums:
       id: playback_filter_condition_voice_memo_never_set
       doc: 'Playback Filter Condition: Voice Memo never set [Playback > Playback Target]: 0 Set once, 1 Never set.
         live settings; 1 of 1 settings on it proved on the camera.'
+    0x12c4:
+      id: copy_target_group
+      doc: 'Copy: Target Group [Playback > Playback Target]: 0 This Date, 1 This Folder, 2 This Media, 4 All Filtered.
+        live settings; 1 of 1 settings on it proved on the camera.'
+    0x12c5:
+      id: copy_still_images_movies
+      doc: 'Copy: Still Images/Movies [Playback > Playback Target]: 0 All, 1 Only Still Images, 2 Only Movies. live
+        settings; 1 of 1 settings on it proved on the camera.'
+    0x12c6:
+      id: copy_target_movie
+      doc: 'Copy: Target Movie (S) [Playback > Playback Target]: 0 All, 1 Only Shot Mark Mov.. live settings; 1
+        of 1 settings on it proved on the camera.'
+    0x12c7:
+      id: copy_target_img
+      doc: 'Copy: Target Img (Protect) [Playback > Playback Target]: 0 All, 1 Only Protected Img.. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x12c8:
       id: audio_signals_volume
       doc: 'Audio Signals Volume [Setup > Sound Option]: 0 5, 1 4, 2 3, 3 2, 4 1, 5 0. live settings; 1 of 1 settings
@@ -3610,11 +3696,11 @@ enums:
         camera.'
     0x12f5:
       id: cnt_shoot_speed_boost_array
-      doc: Cnt Shoot Speed Boost [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: Cnt Shoot Speed Boost [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.
     0x12f9:
       id: cnt_shoot_speed_boost_registered_array
-      doc: 'Cnt Shoot Speed Boost: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings
+      doc: 'Cnt Shoot Speed Boost: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings
         on it proved on the camera.'
     0x12ff:
       id: focus_area_limit_spot_xs
@@ -4239,11 +4325,11 @@ enums:
         camera.'
     0x14d4:
       id: playback_filter_condition_date_14d4
-      doc: 'Playback Filter Condition: Date [Playback > Playback Target]. live settings; 0 of 1 settings on it proved
+      doc: 'Playback Filter Condition: Date [Playback > Playback Target]. live settings; 1 of 1 settings on it proved
         on the camera.'
     0x1538:
       id: playback_filter_condition_folder_1538
-      doc: 'Playback Filter Condition: Folder [Playback > Playback Target]. live settings; 0 of 1 settings on it
+      doc: 'Playback Filter Condition: Folder [Playback > Playback Target]. live settings; 1 of 1 settings on it
         proved on the camera.'
     0x1672:
       id: play_set_of_multi_media
@@ -4347,11 +4433,11 @@ enums:
         on it proved on the camera.'
     0x1724:
       id: af_track_for_speed_change_array
-      doc: AF Track for Speed Change [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings on it proved
+      doc: AF Track for Speed Change [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
         on the camera.
     0x1728:
       id: af_track_for_speed_change_registered_array
-      doc: 'AF Track for Speed Change: registered [Shooting > Recall Custom hold 1]. live settings; 3 of 3 settings
+      doc: 'AF Track for Speed Change: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings
         on it proved on the camera.'
     0x172c:
       id: preset_focus_zoom_lens_data_d
@@ -4397,7 +4483,12 @@ enums:
       id: rec_frame_rate_190c
       doc: 'Rec Frame Rate [Shooting > Image Quality/Rec]: 1 60p, 2 50p, 3 30p, 4 25p, 5 24p, 7 120p, 8 100p. live
         settings; 1 of 1 settings on it proved on the camera.'
+    0x190f:
+      id: wi_fi_direct_settings
+      doc: 'Wi-Fi Direct Settings [Network > Network Option]: 0 Type1 (Standard), 1 Type2. live settings; 0 of 1
+        settings on it proved on the camera.'
 -retired-ids:
+  memory_1_aperture_block: 0x018c
   sq_recording_frame_rate_setting: 0x0240
   frame_rate: 0x0248
   sq_frame_rate: 0x0248

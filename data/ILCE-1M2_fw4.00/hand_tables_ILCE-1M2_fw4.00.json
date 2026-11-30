@@ -3360,18 +3360,6 @@
       "name": "Recall Custom hold: ISO AUTO Maximum",
       "values": [
         [
-          1,
-          "ISO 50"
-        ],
-        [
-          2,
-          "ISO 64"
-        ],
-        [
-          3,
-          "ISO 80"
-        ],
-        [
           4,
           "ISO 100"
         ],
@@ -4510,18 +4498,6 @@
       "like": "global:0x04e5",
       "name": "Recall Custom hold: ISO AUTO Minimum",
       "values": [
-        [
-          1,
-          "ISO 50"
-        ],
-        [
-          2,
-          "ISO 64"
-        ],
-        [
-          3,
-          "ISO 80"
-        ],
         [
           4,
           "ISO 100"
@@ -8675,6 +8651,1367 @@
         ]
       ],
       "note": "The Basic Look choice of Movie- and S&Q-mode Picture Profile PPLUT4, shown as User4 on the Picture Profile list when unassigned, selecting among User1-User16. Kept in the memory sets too."
+    },
+    "global:0x12c4": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Group",
+      "values": [
+        [
+          0,
+          "This Date"
+        ],
+        [
+          1,
+          "This Folder"
+        ],
+        [
+          2,
+          "This Media"
+        ],
+        [
+          4,
+          "All Filtered"
+        ]
+      ],
+      "note": "Target Group selector on the Playback > Edit > Copy form."
+    },
+    "global:0x12c5": {
+      "like": "global:0x12b7",
+      "name": "Copy: Still Images/Movies",
+      "values": [
+        [
+          0,
+          "All"
+        ],
+        [
+          1,
+          "Only Still Images"
+        ],
+        [
+          2,
+          "Only Movies"
+        ]
+      ],
+      "note": "Still Images/Movies selector on the Playback > Edit > Copy form."
+    },
+    "global:0x12c6": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Movie (S)",
+      "values": [
+        [
+          0,
+          "All"
+        ],
+        [
+          1,
+          "Only Shot Mark Mov."
+        ]
+      ],
+      "note": "Target Movie (S) selector on the Playback > Edit > Copy form."
+    },
+    "global:0x12c7": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Protect)",
+      "values": [
+        [
+          0,
+          "All"
+        ],
+        [
+          1,
+          "Only Protected Img."
+        ]
+      ],
+      "note": "Target Img (Protect) selector on the Playback > Edit > Copy form."
+    },
+    "global:0x1299": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Rating) ★",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The ★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16bd), which Playback Filter Condition and Rating Set(Custom Key) share."
+    },
+    "global:0x129a": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Rating) ★★",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The ★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16be), which Playback Filter Condition and Rating Set(Custom Key) share."
+    },
+    "global:0x129b": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Rating) ★★★",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The ★★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16bf), which Playback Filter Condition and Rating Set(Custom Key) share."
+    },
+    "global:0x129c": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Rating) ★★★★",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The ★★★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16c0), which Playback Filter Condition and Rating Set(Custom Key) share."
+    },
+    "global:0x129d": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Rating) ★★★★★",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The ★★★★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16c1), which Playback Filter Condition and Rating Set(Custom Key) share."
+    },
+    "global:0x129e": {
+      "like": "global:0x12b7",
+      "name": "Copy: Target Img (Rating) ★OFF",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The ★OFF box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16c2), which Playback Filter Condition and Rating Set(Custom Key) share."
+    },
+    "global:0x03d4": {
+      "like": "global:0x03d8",
+      "name": "Select on Cam & Send: Size of Sending Image",
+      "values": [
+        [
+          0,
+          "Original"
+        ],
+        [
+          1,
+          "2M"
+        ]
+      ],
+      "note": "Size of Sending Image setting under Network > Cnct./Remote Sht. > Select on Cam & Send."
+    },
+    "global:0x03d5": {
+      "like": "global:0x03d8",
+      "name": "Select on Cam & Send: RAW+J/H Send Target",
+      "values": [
+        [
+          0,
+          "JPEG & HEIF"
+        ],
+        [
+          1,
+          "RAW"
+        ],
+        [
+          2,
+          "RAW+J & RAW+H"
+        ]
+      ],
+      "note": "RAW+J/H Send Target setting under Network > Cnct./Remote Sht. > Select on Cam & Send."
+    },
+    "global:0x03d6": {
+      "like": "global:0x03d8",
+      "name": "Select on Cam & Send: Px Sending Target",
+      "values": [
+        [
+          0,
+          "Proxy Only"
+        ],
+        [
+          1,
+          "Original Only"
+        ],
+        [
+          2,
+          "Proxy & Original"
+        ]
+      ],
+      "note": "Px Sending Target setting under Network > Cnct./Remote Sht. > Select on Cam & Send."
+    },
+    "global:0x1014": {
+      "like": "global:0x03d8",
+      "name": "Select on Cam & Send: Movie with Shot Mark",
+      "values": [
+        [
+          0,
+          "Cut to 60 seconds"
+        ],
+        [
+          1,
+          "Cut to 30 seconds"
+        ],
+        [
+          2,
+          "Cut to 15 seconds"
+        ],
+        [
+          3,
+          "Don't Cut"
+        ]
+      ],
+      "note": "Movie with Shot Mark setting under Network > Cnct./Remote Sht. > Select on Cam & Send."
+    },
+    "global:0x02ef": {
+      "like": "global:0x02ed",
+      "name": "Shoe Audio Set.",
+      "values": [
+        [
+          0,
+          "48kHz/24bit 4ch"
+        ],
+        [
+          1,
+          "48kHz/24bit 2ch"
+        ],
+        [
+          2,
+          "48kHz/16bit 2ch"
+        ]
+      ],
+      "note": "Greyed without a digital audio accessory attached to the Multi Interface Shoe."
+    },
+    "global:0x045e": {
+      "like": "global:0x045d",
+      "name": "Zoom Ring Rotate",
+      "values": [
+        [
+          0,
+          "Left(W)/Right(T)"
+        ],
+        [
+          1,
+          "Right(W)/Left(T)"
+        ]
+      ],
+      "note": "Greyed without a power zoom lens attached."
+    },
+    "global:0x046e": {
+      "like": "global:0x046c",
+      "name": "Function Ring(Lens)",
+      "values": [
+        [
+          0,
+          "Power Focus"
+        ],
+        [
+          1,
+          "APS-C S35/Full Frame"
+        ],
+        [
+          2,
+          "Preset Focus"
+        ]
+      ],
+      "note": "Greyed without a lens with a function ring attached."
+    },
+    "global:0x109f": {
+      "like": "global:0x10c9",
+      "name": "Reg. Flash Shooting Set: Flash ISO",
+      "values": [
+        [
+          0,
+          "AUTO"
+        ],
+        [
+          2,
+          "ISO 50"
+        ],
+        [
+          3,
+          "ISO 64"
+        ],
+        [
+          4,
+          "ISO 80"
+        ],
+        [
+          5,
+          "ISO 100"
+        ],
+        [
+          6,
+          "ISO 125"
+        ],
+        [
+          7,
+          "ISO 160"
+        ],
+        [
+          8,
+          "ISO 200"
+        ],
+        [
+          9,
+          "ISO 250"
+        ],
+        [
+          10,
+          "ISO 320"
+        ],
+        [
+          11,
+          "ISO 400"
+        ],
+        [
+          12,
+          "ISO 500"
+        ],
+        [
+          13,
+          "ISO 640"
+        ],
+        [
+          14,
+          "ISO 800"
+        ],
+        [
+          15,
+          "ISO 1000"
+        ],
+        [
+          16,
+          "ISO 1250"
+        ],
+        [
+          17,
+          "ISO 1600"
+        ],
+        [
+          18,
+          "ISO 2000"
+        ],
+        [
+          19,
+          "ISO 2500"
+        ],
+        [
+          20,
+          "ISO 3200"
+        ],
+        [
+          21,
+          "ISO 4000"
+        ],
+        [
+          22,
+          "ISO 5000"
+        ],
+        [
+          23,
+          "ISO 6400"
+        ],
+        [
+          24,
+          "ISO 8000"
+        ],
+        [
+          25,
+          "ISO 10000"
+        ],
+        [
+          26,
+          "ISO 12800"
+        ],
+        [
+          27,
+          "ISO 16000"
+        ],
+        [
+          28,
+          "ISO 20000"
+        ],
+        [
+          29,
+          "ISO 25600"
+        ],
+        [
+          30,
+          "ISO 32000"
+        ],
+        [
+          31,
+          "ISO 40000"
+        ],
+        [
+          32,
+          "ISO 51200"
+        ],
+        [
+          33,
+          "ISO 64000"
+        ],
+        [
+          34,
+          "ISO 80000"
+        ],
+        [
+          35,
+          "ISO 102400"
+        ]
+      ],
+      "note": "Registered ISO value used during flash shooting when ISO is ticked in Reg. Flash Shooting Set."
+    },
+    "global:0x10b9": {
+      "like": "global:0x10c7",
+      "name": "Reg. Flash Shooting Set: Shutter Speed Min",
+      "values": [
+        [
+          0,
+          "Xsync"
+        ],
+        [
+          6,
+          "1/32000"
+        ],
+        [
+          7,
+          "1/25600"
+        ],
+        [
+          8,
+          "1/24000"
+        ],
+        [
+          9,
+          "1/20000"
+        ],
+        [
+          10,
+          "1/16000"
+        ],
+        [
+          11,
+          "1/12800"
+        ],
+        [
+          12,
+          "1/12000"
+        ],
+        [
+          13,
+          "1/10000"
+        ],
+        [
+          14,
+          "1/8000"
+        ],
+        [
+          15,
+          "1/6400"
+        ],
+        [
+          16,
+          "1/6000"
+        ],
+        [
+          17,
+          "1/5000"
+        ],
+        [
+          18,
+          "1/4000"
+        ],
+        [
+          19,
+          "1/3200"
+        ],
+        [
+          20,
+          "1/3000"
+        ],
+        [
+          21,
+          "1/2500"
+        ],
+        [
+          22,
+          "1/2000"
+        ],
+        [
+          23,
+          "1/1600"
+        ],
+        [
+          24,
+          "1/1500"
+        ],
+        [
+          25,
+          "1/1250"
+        ],
+        [
+          26,
+          "1/1000"
+        ],
+        [
+          27,
+          "1/800"
+        ],
+        [
+          28,
+          "1/750"
+        ],
+        [
+          29,
+          "1/640"
+        ],
+        [
+          30,
+          "1/500"
+        ],
+        [
+          31,
+          "1/400"
+        ],
+        [
+          32,
+          "1/350"
+        ],
+        [
+          33,
+          "1/320"
+        ],
+        [
+          34,
+          "1/250"
+        ],
+        [
+          35,
+          "1/200"
+        ],
+        [
+          36,
+          "1/160"
+        ],
+        [
+          37,
+          "1/125"
+        ],
+        [
+          38,
+          "1/100"
+        ],
+        [
+          39,
+          "1/90"
+        ],
+        [
+          40,
+          "1/80"
+        ],
+        [
+          41,
+          "1/60"
+        ],
+        [
+          42,
+          "1/50"
+        ],
+        [
+          43,
+          "1/45"
+        ],
+        [
+          44,
+          "1/40"
+        ],
+        [
+          45,
+          "1/30"
+        ],
+        [
+          46,
+          "1/25"
+        ],
+        [
+          47,
+          "1/20"
+        ],
+        [
+          48,
+          "1/15"
+        ],
+        [
+          49,
+          "1/13"
+        ],
+        [
+          50,
+          "1/10"
+        ],
+        [
+          51,
+          "1/8"
+        ],
+        [
+          52,
+          "1/6"
+        ],
+        [
+          53,
+          "1/5"
+        ],
+        [
+          54,
+          "1/4"
+        ],
+        [
+          55,
+          "1/3"
+        ],
+        [
+          56,
+          "0.4\""
+        ],
+        [
+          57,
+          "0.5\""
+        ],
+        [
+          58,
+          "0.6\""
+        ],
+        [
+          59,
+          "0.7\""
+        ],
+        [
+          60,
+          "0.8\""
+        ],
+        [
+          61,
+          "1\""
+        ],
+        [
+          62,
+          "1.3\""
+        ],
+        [
+          63,
+          "1.5\""
+        ],
+        [
+          64,
+          "1.6\""
+        ],
+        [
+          65,
+          "2\""
+        ],
+        [
+          66,
+          "2.5\""
+        ],
+        [
+          67,
+          "3\""
+        ],
+        [
+          68,
+          "3.2\""
+        ],
+        [
+          69,
+          "4\""
+        ],
+        [
+          70,
+          "5\""
+        ],
+        [
+          71,
+          "6\""
+        ],
+        [
+          72,
+          "8\""
+        ],
+        [
+          73,
+          "10\""
+        ],
+        [
+          74,
+          "13\""
+        ],
+        [
+          75,
+          "15\""
+        ],
+        [
+          76,
+          "20\""
+        ],
+        [
+          77,
+          "25\""
+        ],
+        [
+          78,
+          "30\""
+        ]
+      ],
+      "note": "Registered slowest shutter speed limit during flash shooting when Shutter Speed Range is ticked in Reg. Flash Shooting Set."
+    },
+    "global:0x10bb": {
+      "like": "global:0x10c7",
+      "name": "Reg. Flash Shooting Set: Shutter Speed Max",
+      "values": [
+        [
+          0,
+          "Xsync"
+        ],
+        [
+          6,
+          "1/32000"
+        ],
+        [
+          7,
+          "1/25600"
+        ],
+        [
+          8,
+          "1/24000"
+        ],
+        [
+          9,
+          "1/20000"
+        ],
+        [
+          10,
+          "1/16000"
+        ],
+        [
+          11,
+          "1/12800"
+        ],
+        [
+          12,
+          "1/12000"
+        ],
+        [
+          13,
+          "1/10000"
+        ],
+        [
+          14,
+          "1/8000"
+        ],
+        [
+          15,
+          "1/6400"
+        ],
+        [
+          16,
+          "1/6000"
+        ],
+        [
+          17,
+          "1/5000"
+        ],
+        [
+          18,
+          "1/4000"
+        ],
+        [
+          19,
+          "1/3200"
+        ],
+        [
+          20,
+          "1/3000"
+        ],
+        [
+          21,
+          "1/2500"
+        ],
+        [
+          22,
+          "1/2000"
+        ],
+        [
+          23,
+          "1/1600"
+        ],
+        [
+          24,
+          "1/1500"
+        ],
+        [
+          25,
+          "1/1250"
+        ],
+        [
+          26,
+          "1/1000"
+        ],
+        [
+          27,
+          "1/800"
+        ],
+        [
+          28,
+          "1/750"
+        ],
+        [
+          29,
+          "1/640"
+        ],
+        [
+          30,
+          "1/500"
+        ],
+        [
+          31,
+          "1/400"
+        ],
+        [
+          32,
+          "1/350"
+        ],
+        [
+          33,
+          "1/320"
+        ],
+        [
+          34,
+          "1/250"
+        ],
+        [
+          35,
+          "1/200"
+        ],
+        [
+          36,
+          "1/160"
+        ],
+        [
+          37,
+          "1/125"
+        ],
+        [
+          38,
+          "1/100"
+        ],
+        [
+          39,
+          "1/90"
+        ],
+        [
+          40,
+          "1/80"
+        ],
+        [
+          41,
+          "1/60"
+        ],
+        [
+          42,
+          "1/50"
+        ],
+        [
+          43,
+          "1/45"
+        ],
+        [
+          44,
+          "1/40"
+        ],
+        [
+          45,
+          "1/30"
+        ],
+        [
+          46,
+          "1/25"
+        ],
+        [
+          47,
+          "1/20"
+        ],
+        [
+          48,
+          "1/15"
+        ],
+        [
+          49,
+          "1/13"
+        ],
+        [
+          50,
+          "1/10"
+        ],
+        [
+          51,
+          "1/8"
+        ],
+        [
+          52,
+          "1/6"
+        ],
+        [
+          53,
+          "1/5"
+        ],
+        [
+          54,
+          "1/4"
+        ],
+        [
+          55,
+          "1/3"
+        ],
+        [
+          56,
+          "0.4\""
+        ],
+        [
+          57,
+          "0.5\""
+        ],
+        [
+          58,
+          "0.6\""
+        ],
+        [
+          59,
+          "0.7\""
+        ],
+        [
+          60,
+          "0.8\""
+        ],
+        [
+          61,
+          "1\""
+        ],
+        [
+          62,
+          "1.3\""
+        ],
+        [
+          63,
+          "1.5\""
+        ],
+        [
+          64,
+          "1.6\""
+        ],
+        [
+          65,
+          "2\""
+        ],
+        [
+          66,
+          "2.5\""
+        ],
+        [
+          67,
+          "3\""
+        ],
+        [
+          68,
+          "3.2\""
+        ],
+        [
+          69,
+          "4\""
+        ],
+        [
+          70,
+          "5\""
+        ],
+        [
+          71,
+          "6\""
+        ],
+        [
+          72,
+          "8\""
+        ],
+        [
+          73,
+          "10\""
+        ],
+        [
+          74,
+          "13\""
+        ],
+        [
+          75,
+          "15\""
+        ],
+        [
+          76,
+          "20\""
+        ],
+        [
+          77,
+          "25\""
+        ],
+        [
+          78,
+          "30\""
+        ]
+      ],
+      "note": "Registered fastest shutter speed limit during flash shooting when Shutter Speed Range is ticked in Reg. Flash Shooting Set."
+    },
+    "global:0x10bd": {
+      "like": "global:0x10c9",
+      "name": "Reg. Flash Shooting Set: ISO AUTO Min",
+      "values": [
+        [
+          0,
+          "Follow No-Flash"
+        ],
+        [
+          1,
+          "ISO AUTO"
+        ],
+        [
+          3,
+          "ISO 50"
+        ],
+        [
+          4,
+          "ISO 64"
+        ],
+        [
+          5,
+          "ISO 80"
+        ],
+        [
+          6,
+          "ISO 100"
+        ],
+        [
+          7,
+          "ISO 125"
+        ],
+        [
+          8,
+          "ISO 160"
+        ],
+        [
+          9,
+          "ISO 200"
+        ],
+        [
+          10,
+          "ISO 250"
+        ],
+        [
+          11,
+          "ISO 320"
+        ],
+        [
+          12,
+          "ISO 400"
+        ],
+        [
+          13,
+          "ISO 500"
+        ],
+        [
+          14,
+          "ISO 640"
+        ],
+        [
+          15,
+          "ISO 800"
+        ],
+        [
+          16,
+          "ISO 1000"
+        ],
+        [
+          17,
+          "ISO 1250"
+        ],
+        [
+          18,
+          "ISO 1600"
+        ],
+        [
+          19,
+          "ISO 2000"
+        ],
+        [
+          20,
+          "ISO 2500"
+        ],
+        [
+          21,
+          "ISO 3200"
+        ],
+        [
+          22,
+          "ISO 4000"
+        ],
+        [
+          23,
+          "ISO 5000"
+        ],
+        [
+          24,
+          "ISO 6400"
+        ],
+        [
+          25,
+          "ISO 8000"
+        ],
+        [
+          26,
+          "ISO 10000"
+        ],
+        [
+          27,
+          "ISO 12800"
+        ],
+        [
+          28,
+          "ISO 16000"
+        ],
+        [
+          29,
+          "ISO 20000"
+        ],
+        [
+          30,
+          "ISO 25600"
+        ],
+        [
+          31,
+          "ISO 32000"
+        ],
+        [
+          32,
+          "ISO 40000"
+        ],
+        [
+          33,
+          "ISO 51200"
+        ],
+        [
+          34,
+          "ISO 64000"
+        ],
+        [
+          35,
+          "ISO 80000"
+        ],
+        [
+          36,
+          "ISO 102400"
+        ]
+      ],
+      "note": "Registered ISO AUTO minimum limit during flash shooting when ISO is ticked in Reg. Flash Shooting Set."
+    },
+    "global:0x10bf": {
+      "like": "global:0x10c9",
+      "name": "Reg. Flash Shooting Set: ISO AUTO Max",
+      "values": [
+        [
+          0,
+          "Follow No-Flash"
+        ],
+        [
+          1,
+          "ISO AUTO"
+        ],
+        [
+          3,
+          "ISO 50"
+        ],
+        [
+          4,
+          "ISO 64"
+        ],
+        [
+          5,
+          "ISO 80"
+        ],
+        [
+          6,
+          "ISO 100"
+        ],
+        [
+          7,
+          "ISO 125"
+        ],
+        [
+          8,
+          "ISO 160"
+        ],
+        [
+          9,
+          "ISO 200"
+        ],
+        [
+          10,
+          "ISO 250"
+        ],
+        [
+          11,
+          "ISO 320"
+        ],
+        [
+          12,
+          "ISO 400"
+        ],
+        [
+          13,
+          "ISO 500"
+        ],
+        [
+          14,
+          "ISO 640"
+        ],
+        [
+          15,
+          "ISO 800"
+        ],
+        [
+          16,
+          "ISO 1000"
+        ],
+        [
+          17,
+          "ISO 1250"
+        ],
+        [
+          18,
+          "ISO 1600"
+        ],
+        [
+          19,
+          "ISO 2000"
+        ],
+        [
+          20,
+          "ISO 2500"
+        ],
+        [
+          21,
+          "ISO 3200"
+        ],
+        [
+          22,
+          "ISO 4000"
+        ],
+        [
+          23,
+          "ISO 5000"
+        ],
+        [
+          24,
+          "ISO 6400"
+        ],
+        [
+          25,
+          "ISO 8000"
+        ],
+        [
+          26,
+          "ISO 10000"
+        ],
+        [
+          27,
+          "ISO 12800"
+        ],
+        [
+          28,
+          "ISO 16000"
+        ],
+        [
+          29,
+          "ISO 20000"
+        ],
+        [
+          30,
+          "ISO 25600"
+        ],
+        [
+          31,
+          "ISO 32000"
+        ],
+        [
+          32,
+          "ISO 40000"
+        ],
+        [
+          33,
+          "ISO 51200"
+        ],
+        [
+          34,
+          "ISO 64000"
+        ],
+        [
+          35,
+          "ISO 80000"
+        ],
+        [
+          36,
+          "ISO 102400"
+        ]
+      ],
+      "note": "Registered ISO AUTO maximum limit during flash shooting when ISO is ticked in Reg. Flash Shooting Set."
+    },
+    "global:0x190f": {
+      "like": "global:0x0402",
+      "name": "Wi-Fi Direct Settings",
+      "values": [
+        [
+          0,
+          "Type1 (Standard)"
+        ],
+        [
+          1,
+          "Type2"
+        ]
+      ],
+      "note": "Wi-Fi Direct connection type under Network > Network Option."
     }
   },
   "NEW_LIKE": {
@@ -11461,31 +12798,47 @@
       "note": "Only selectable when Rec. Media dur HDMI Output = Off (HDMI Only): under NTSC, 60p 10bit (0), 30p 10bit (2) and 24p 10bit (4); under PAL, 50p 10bit (1) and 25p 10bit (3). The camera keeps PAL values on load in NTSC mode, though the NTSC menu cannot choose them."
     },
     "global:0x02b3": {
-      "note": "USB Streaming > Output Res/Frame Rate. 7, HD (1080p) 25p, is a PAL rate: every PAL rate is stored one code above its NTSC counterpart (the Movie, S&Q and Time-lapse frame rates, proved under each system).",
+      "note": "USB Streaming > Output Res/Frame Rate: under NTSC, 4K (2160p) 30p (0), 4K (2160p) 15p (2), HD (1080p) 60p (4), HD (1080p) 30p (6), and HD (720p) 30p (8); under PAL, 4K (2160p) 25p (1), 4K (2160p) 12.5p (3), HD (1080p) 50p (5), HD (1080p) 25p (7), and HD (720p) 25p (9).",
       "values": [
         [
           0,
           "4K (2160p) 30p"
         ],
         [
+          1,
+          "4K (2160p) 25p"
+        ],
+        [
           2,
           "4K (2160p) 15p"
+        ],
+        [
+          3,
+          "4K (2160p) 12.5p"
         ],
         [
           4,
           "HD (1080p) 60p"
         ],
         [
+          5,
+          "HD (1080p) 50p"
+        ],
+        [
           6,
           "HD (1080p) 30p"
+        ],
+        [
+          7,
+          "HD (1080p) 25p"
         ],
         [
           8,
           "HD (720p) 30p"
         ],
         [
-          7,
-          "HD (1080p) 25p (PAL)"
+          9,
+          "HD (720p) 25p"
         ]
       ]
     },
@@ -13718,23 +15071,137 @@
       "note": "APEX Tv + 16, in 256ths, one stop being 256: for example 1/500, Tv 9, is stored as 6400. 0 when the shutter speed had not been set since the file was loaded. Written when Time-lapse slot 3 (memory set 12) is registered."
     },
     "global:0x0c05": {
-      "note": "4 slots: Recall Custom hold 1-3 and the registration working copy (as 0x18cb). Registering ISO AUTO in a hold copies live ISO Auto Range Limit Min (0x0dfa) here, numbered one below the live code (ISO 50 is 1 up to ISO 102400 at 34). A settings file sets it."
-    },
-    "global:0x0c09": {
-      "note": "4 slots: Recall Custom hold 1-3 and the registration working copy (as 0x18cb). Registering ISO AUTO in a hold copies live ISO AUTO Max (0x0e00) here, numbered one below the live code (ISO 50 is 1 up to ISO 102400 at 34). A settings file sets it.",
+      "note": "4 slots: Recall Custom hold 1-3 and the registration working copy (as 0x18cb). Registering ISO AUTO in a hold copies live ISO Auto Range Limit Min (0x0dfa) here, numbered one below the live code (ISO 100 is 4 up to ISO 102400 at 34). A settings file sets it.",
       "values": [
         [
-          1,
-          "ISO 50"
+          4,
+          "ISO 100"
         ],
         [
-          2,
-          "ISO 64"
+          5,
+          "ISO 125"
         ],
         [
-          3,
-          "ISO 80"
+          6,
+          "ISO 160"
         ],
+        [
+          7,
+          "ISO 200"
+        ],
+        [
+          8,
+          "ISO 250"
+        ],
+        [
+          9,
+          "ISO 320"
+        ],
+        [
+          10,
+          "ISO 400"
+        ],
+        [
+          11,
+          "ISO 500"
+        ],
+        [
+          12,
+          "ISO 640"
+        ],
+        [
+          13,
+          "ISO 800"
+        ],
+        [
+          14,
+          "ISO 1000"
+        ],
+        [
+          15,
+          "ISO 1250"
+        ],
+        [
+          16,
+          "ISO 1600"
+        ],
+        [
+          17,
+          "ISO 2000"
+        ],
+        [
+          18,
+          "ISO 2500"
+        ],
+        [
+          19,
+          "ISO 3200"
+        ],
+        [
+          20,
+          "ISO 4000"
+        ],
+        [
+          21,
+          "ISO 5000"
+        ],
+        [
+          22,
+          "ISO 6400"
+        ],
+        [
+          23,
+          "ISO 8000"
+        ],
+        [
+          24,
+          "ISO 10000"
+        ],
+        [
+          25,
+          "ISO 12800"
+        ],
+        [
+          26,
+          "ISO 16000"
+        ],
+        [
+          27,
+          "ISO 20000"
+        ],
+        [
+          28,
+          "ISO 25600"
+        ],
+        [
+          29,
+          "ISO 32000"
+        ],
+        [
+          30,
+          "ISO 40000"
+        ],
+        [
+          31,
+          "ISO 51200"
+        ],
+        [
+          32,
+          "ISO 64000"
+        ],
+        [
+          33,
+          "ISO 80000"
+        ],
+        [
+          34,
+          "ISO 102400"
+        ]
+      ]
+    },
+    "global:0x0c09": {
+      "note": "4 slots: Recall Custom hold 1-3 and the registration working copy (as 0x18cb). Registering ISO AUTO in a hold copies live ISO AUTO Max (0x0e00) here, numbered one below the live code (ISO 100 is 4 up to ISO 102400 at 34). A settings file sets it.",
+      "values": [
         [
           4,
           "ISO 100"
@@ -17143,6 +18610,116 @@
       "global:0x0439",
       1174,
       "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x02b3",
+      1,
+      "4K (2160p) 25p"
+    ],
+    [
+      "global:0x02b3",
+      3,
+      "4K (2160p) 12.5p"
+    ],
+    [
+      "global:0x02b3",
+      5,
+      "HD (1080p) 50p"
+    ],
+    [
+      "global:0x02b3",
+      7,
+      "HD (1080p) 25p"
+    ],
+    [
+      "global:0x02b3",
+      9,
+      "HD (720p) 25p"
+    ],
+    [
+      "global:0x12c6",
+      0,
+      "All"
+    ],
+    [
+      "global:0x12c7",
+      0,
+      "All"
+    ],
+    [
+      "global:0x0c01[0]",
+      2,
+      "ISO 50"
+    ],
+    [
+      "global:0x0c01[0]",
+      4,
+      "ISO 80"
+    ],
+    [
+      "global:0x0c01[0]",
+      31,
+      "ISO 40000"
+    ],
+    [
+      "global:0x0c01[0]",
+      33,
+      "ISO 64000"
+    ],
+    [
+      "global:0x0c01[0]",
+      35,
+      "ISO 102400"
+    ],
+    [
+      "global:0x0c01[1]",
+      2,
+      "ISO 50"
+    ],
+    [
+      "global:0x0c01[1]",
+      4,
+      "ISO 80"
+    ],
+    [
+      "global:0x0c01[1]",
+      31,
+      "ISO 40000"
+    ],
+    [
+      "global:0x0c01[1]",
+      33,
+      "ISO 64000"
+    ],
+    [
+      "global:0x0c01[1]",
+      35,
+      "ISO 102400"
+    ],
+    [
+      "global:0x0c01[2]",
+      2,
+      "ISO 50"
+    ],
+    [
+      "global:0x0c01[2]",
+      4,
+      "ISO 80"
+    ],
+    [
+      "global:0x0c01[2]",
+      31,
+      "ISO 40000"
+    ],
+    [
+      "global:0x0c01[2]",
+      33,
+      "ISO 64000"
+    ],
+    [
+      "global:0x0c01[2]",
+      35,
+      "ISO 102400"
     ]
   ],
   "PP7_VALUES": [
@@ -17680,6 +19257,16 @@
       "global:0x0202",
       3,
       "25p"
+    ],
+    [
+      "global:0x0496",
+      1,
+      "50p"
+    ],
+    [
+      "global:0x0496",
+      3,
+      "25p"
     ]
   ],
   "KEEP_LABELS": [
@@ -17733,7 +19320,11 @@
     "global:0x16bf",
     "global:0x16c0",
     "global:0x16c1",
-    "global:0x16c2"
+    "global:0x16c2",
+    "global:0x128e",
+    "global:0x128f",
+    "global:0x12b8",
+    "global:0x12b9"
   ],
   "EV_DOWN_FROM_20": [
     "global:0x0bf9[0]",
@@ -18897,7 +20488,11 @@
         8
       ],
       "PAL": [
-        7
+        1,
+        3,
+        5,
+        7,
+        9
       ]
     },
     "global:0x0202": {
@@ -20726,6 +22321,51 @@
       "not_on_camera",
       null,
       "Never written on this camera: sets 1-3 are the Stills memories (1-3), and registering them leaves the Movie raw stop values as they were; only Movie, S&Q and Time-lapse memories write them. Their F-number and shutter are proved."
+    ],
+    "global:0x02ef": [
+      "equipment",
+      null,
+      "Greyed without a digital audio accessory on the Multi Interface Shoe: it can be proved with one attached."
+    ],
+    "global:0x045e": [
+      "equipment",
+      null,
+      "Greyed without a power zoom lens attached: it can be proved with one mounted."
+    ],
+    "global:0x046e": [
+      "equipment",
+      null,
+      "Greyed without a lens with a function ring attached: it can be proved with one mounted."
+    ],
+    "global:0x109f": [
+      "equipment",
+      null,
+      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+    ],
+    "global:0x10b9": [
+      "equipment",
+      null,
+      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+    ],
+    "global:0x10bb": [
+      "equipment",
+      null,
+      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+    ],
+    "global:0x10bd": [
+      "equipment",
+      null,
+      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+    ],
+    "global:0x10bf": [
+      "equipment",
+      null,
+      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+    ],
+    "global:0x190f": [
+      "network",
+      null,
+      "Network settings are changed by hand only, never over a remote connection, so no proof is made of them."
     ]
   },
   "CONTEXT_WORDS": {
@@ -20770,6 +22410,7 @@
     },
     {
       "name": "S&Q",
+      "label": "S&Q / Time-lapse",
       "modes": [
         "S&Q",
         "Time-lapse"
@@ -21456,6 +23097,75 @@
     },
     "global:0x147e": {
       "row": "Setup > Accessibility > Enlarge Screen"
+    },
+    "global:0x12c4": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x12c5": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x12c6": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x12c7": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x1299": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x129a": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x129b": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x129c": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x129d": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x129e": {
+      "row": "Playback > Edit > Copy"
+    },
+    "global:0x03d4": {
+      "row": "Network > Cnct./Remote Sht. > Select on Cam & Send"
+    },
+    "global:0x03d5": {
+      "row": "Network > Cnct./Remote Sht. > Select on Cam & Send"
+    },
+    "global:0x03d6": {
+      "row": "Network > Cnct./Remote Sht. > Select on Cam & Send"
+    },
+    "global:0x1014": {
+      "row": "Network > Cnct./Remote Sht. > Select on Cam & Send"
+    },
+    "global:0x02ef": {
+      "row": "Shooting > Audio Recording > Shoe Audio Set."
+    },
+    "global:0x045e": {
+      "row": "Setup > Operation Customize > Zoom Ring Rotate"
+    },
+    "global:0x046e": {
+      "row": "Setup > Dial Customize > Function Ring(Lens)"
+    },
+    "global:0x109f": {
+      "row": "Exposure/Color > Flash > Reg. Flash Shooting Set"
+    },
+    "global:0x10b9": {
+      "row": "Exposure/Color > Flash > Reg. Flash Shooting Set"
+    },
+    "global:0x10bb": {
+      "row": "Exposure/Color > Flash > Reg. Flash Shooting Set"
+    },
+    "global:0x10bd": {
+      "row": "Exposure/Color > Flash > Reg. Flash Shooting Set"
+    },
+    "global:0x10bf": {
+      "row": "Exposure/Color > Flash > Reg. Flash Shooting Set"
+    },
+    "global:0x190f": {
+      "row": "Network > Network Option > Wi-Fi Direct Settings"
     }
   },
   "ROW_ICONS": {

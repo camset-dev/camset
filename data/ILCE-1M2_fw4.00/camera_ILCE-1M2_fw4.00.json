@@ -406,9 +406,9 @@
       "Time-lapse": [10, 11, 12]
     },
     "names": {
-      "1": "Memory 1",
-      "2": "Memory 2",
-      "3": "Memory 3",
+      "1": "Still Memory 1",
+      "2": "Still Memory 2",
+      "3": "Still Memory 3",
       "4": "Movie Memory 1",
       "5": "Movie Memory 2",
       "6": "Movie Memory 3",
@@ -421,18 +421,18 @@
     },
     "other_prefix": "Memory set",
     "short_names": {
-      "1": "M1",
-      "2": "M2",
-      "3": "M3",
-      "4": "S4",
-      "5": "S5",
-      "6": "S6",
-      "7": "S7",
-      "8": "S8",
-      "9": "S9",
-      "10": "S10",
-      "11": "S11",
-      "12": "S12"
+      "1": "Still 1",
+      "2": "Still 2",
+      "3": "Still 3",
+      "4": "Movie 1",
+      "5": "Movie 2",
+      "6": "Movie 3",
+      "7": "S&Q 1",
+      "8": "S&Q 2",
+      "9": "S&Q 3",
+      "10": "TL 1",
+      "11": "TL 2",
+      "12": "TL 3"
     },
     "default_columns": [
       0,
@@ -847,5 +847,423 @@
       ]
     },
     "user_lut": []
+  },
+  "ftp_records": {
+    "0x0198": {
+      "name": "FTP settings data size",
+      "kind": "uint",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0199": {
+      "name": "FTP settings data block",
+      "kind": "bytes",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x03e2": {
+      "name": "FTP Function",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x03e3": {
+      "name": "FTP Connect Method",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Wired LAN",
+        "1": "WireLAN(USB-LAN)",
+        "2": "USB Tethering",
+        "3": "Wi-Fi"
+      }
+    },
+    "0x03e4": {
+      "name": "Server Setting",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Server 1",
+        "1": "Server 2",
+        "2": "Server 3",
+        "3": "Server 4",
+        "4": "Server 5",
+        "5": "Server 6",
+        "6": "Server 7",
+        "7": "Server 8",
+        "8": "Server 9"
+      }
+    },
+    "0x03e5": {
+      "name": "Target Group",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "This Date",
+        "1": "This Folder",
+        "2": "This Media",
+        "3": "All Media",
+        "4": "All Filtered"
+      }
+    },
+    "0x03e6": {
+      "name": "Still Images/Movies",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Still Images",
+        "2": "Only Movies"
+      }
+    },
+    "0x03e7": {
+      "name": "Target Movie",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Shot Mark Mov."
+      }
+    },
+    "0x03e8": {
+      "name": "Target Img (Protect)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Protected Img."
+      }
+    },
+    "0x03e9": {
+      "name": "Transfer Status",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Non-transfer",
+        "2": "Only Failed Transfer"
+      }
+    },
+    "0x03ea": {
+      "name": "Auto FTP Transfer",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x03eb": {
+      "name": "RAW+J/H Transfer Target",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "JPEG & HEIF",
+        "1": "RAW",
+        "2": "RAW+J & RAW+H"
+      }
+    },
+    "0x03ec": {
+      "name": "Transfer JPEG Size",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Large Size",
+        "1": "Small Size"
+      }
+    },
+    "0x03ed": {
+      "name": "Transfer HEIF Size",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Large Size",
+        "1": "Small Size"
+      }
+    },
+    "0x03ee": {
+      "name": "Transfer Target",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Proxy Only",
+        "1": "Original Only",
+        "2": "Proxy & Original"
+      }
+    },
+    "0x03ef": {
+      "name": "FTP Power Save",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x04a4": {
+      "name": "Secure Protocol",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "2": "On: FTPES",
+        "3": "On: SFTP"
+      }
+    },
+    "0x04a5": {
+      "name": "Root Certificate Error",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Connect",
+        "1": "Does Not Connect"
+      }
+    },
+    "0x04a6": {
+      "name": "Directory Hierarchy",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Standard",
+        "1": "Same as in Camera"
+      }
+    },
+    "0x04a7": {
+      "name": "Same File Name",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Overwrite",
+        "1": "Does Not Overwrite"
+      }
+    },
+    "0x04e4": {
+      "name": "Auto FTP Transfer Target Movie",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Shot Mark",
+        "2": "Protect Only"
+      }
+    },
+    "0x0b98": {
+      "name": "Display Name",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0ba1": {
+      "name": "Host Name",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0baa": {
+      "name": "Port No",
+      "kind": "uint",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0bb3": {
+      "name": "Specify Directory",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0bbc": {
+      "name": "User Name",
+      "kind": "text",
+      "sensitive": true,
+      "values": {}
+    },
+    "0x0bc5": {
+      "name": "Password",
+      "kind": "text",
+      "sensitive": true,
+      "values": {}
+    },
+    "0x0e27": {
+      "name": "Auto FTP Transfer: Still Images",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e28": {
+      "name": "Auto FTP Transfer: Movies",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2b": {
+      "name": "Transfer Target: Rating 1",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2c": {
+      "name": "Transfer Target: Rating 2",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2d": {
+      "name": "Transfer Target: Rating 3",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2e": {
+      "name": "Transfer Target: Rating 4",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2f": {
+      "name": "Transfer Target: Rating 5",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e30": {
+      "name": "Transfer Target: Rating Off",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e38": {
+      "name": "Secure Protocol (per server)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "2": "On: FTPES",
+        "3": "On: SFTP"
+      }
+    },
+    "0x0e41": {
+      "name": "Root Certificate Error (per server)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Connect",
+        "1": "Does Not Connect"
+      }
+    },
+    "0x0e4a": {
+      "name": "Directory Hierarchy (per server)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Standard",
+        "1": "Same as in Camera"
+      }
+    },
+    "0x0e53": {
+      "name": "Same File Name (per server)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Overwrite",
+        "1": "Does Not Overwrite"
+      }
+    },
+    "0x119a": {
+      "name": "Passive Mode",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off (Active Mode)"
+      }
+    },
+    "0x126a": {
+      "name": "Passive Mode (per server)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x165e": {
+      "name": "Root Certificate",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Load",
+        "1": "Clear",
+        "2": "None"
+      }
+    },
+    "0x1667": {
+      "name": "Root Certificate Status",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "No Certificate",
+        "1": "Loaded"
+      }
+    },
+    "0x16bb": {
+      "name": "Protect Image in FTP transfer",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x16bc": {
+      "name": "Auto FTP Transfer Target Still",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Protect Only"
+      }
+    },
+    "0x16f9": {
+      "name": "Fingerprint",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x1706": {
+      "name": "SSH Fingerprint Accepted",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    }
   }
 }

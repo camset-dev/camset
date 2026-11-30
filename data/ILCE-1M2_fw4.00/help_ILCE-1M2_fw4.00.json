@@ -6410,6 +6410,33 @@
   },
   "global:0x1905": {
    "help": "In the viewfinder's Level layout, whether the exposure information stays shown (On) or hides after a while (TimeOut)."
+  },
+  "global:0x02ef": {
+   "help": "Chooses the digital audio sample rate, bit depth, and channel count for a Multi Interface Shoe audio accessory."
+  },
+  "global:0x045e": {
+   "help": "Sets which direction turning the zoom ring on a compatible power zoom lens moves between wide and telephoto."
+  },
+  "global:0x046e": {
+   "help": "Chooses what turning a compatible lens's function ring controls."
+  },
+  "global:0x109f": {
+   "help": "The ISO sensitivity recalled for flash shooting when ISO is enabled under Reg. Flash Shooting Set."
+  },
+  "global:0x10b9": {
+   "help": "The slowest shutter speed recalled for flash shooting when Shutter Speed Range is enabled."
+  },
+  "global:0x10bb": {
+   "help": "The fastest shutter speed recalled for flash shooting when Shutter Speed Range is enabled."
+  },
+  "global:0x10bd": {
+   "help": "The lower ISO AUTO boundary recalled for flash shooting when ISO is enabled."
+  },
+  "global:0x10bf": {
+   "help": "The upper ISO AUTO boundary recalled for flash shooting when ISO is enabled."
+  },
+  "global:0x190f": {
+   "help": "Chooses the Wi-Fi Direct connection mode; use Type1 (Standard) unless a device requires Type2."
   }
  }
 }
