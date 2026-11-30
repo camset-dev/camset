@@ -262,7 +262,7 @@ def _may_open_matches(text: str, safe_may: list, values=None, labels=None) -> bo
 
 
 def open_refused(lit: str, may_open=frozenset(), network=frozenset(), screens: bool = False, values=None,
-                 readings=None, labels=None, look: bool = False, row=None) -> str:
+                 readings=None, labels=None, look: bool = False, row=None, *, usb: bool = False) -> str:
     """Why a press may not open the lit row, or "": the row's text is never-open, and no name the run was given
     lifts it (drive.py --allow lifts what it may; never what safety.never_lifted names: the cards, Initialize, Reset
     Network Set., credentials, and the camera's identity, a connection or its region, decision 8). A Wi-Fi or Bluetooth
@@ -270,7 +270,8 @@ def open_refused(lit: str, may_open=frozenset(), network=frozenset(), screens: b
     owner decision naming the row (`network`, safety.network_decided's rows, for a run given --network:
     safety.network_lifted, its label, or a reading of it another reader read as the label (`readings`), followed by
     nothing or one of its `values`, an address screen only with `screens`; with no value known, a short tail that makes
-    of the bar no other label of `labels`, runner.label_readings), never by the substring match of `may_open`. What is
+    of the bar no other label of `labels`, runner.label_readings), never by the substring match of `may_open`. When
+    `usb=True`, USB Streaming rows are refused (docs/decisions/0008). What is
     judged is the row (safety.row_judged): a bar that is exactly a row label the kit knows followed by exactly one of
     its known values (`values`) is judged by the label alone, so a value beside a row never refuses it.
     On a look lap (`look`: a run given --network, docs/decisions/0024) a row safety.look_lap_refused refuses never opens,
@@ -278,6 +279,10 @@ def open_refused(lit: str, may_open=frozenset(), network=frozenset(), screens: b
     format, delete or reset not seen opened); any other never-open row opens only where the bar is the row its caller
     is about to open (`row`: bar_is_row) and that row is seen opened on this body or under its first open."""
     judged = safety.row_judged(lit, values, labels)
+    if usb:
+        usb_why = next((w for w in (safety.usb_link_refused(j, usb=True) for j in (lit, *judged)) if w), None)
+        if usb_why:
+            return f"the lit row {lit.strip()!r} is never opened ({usb_why})"
     seen, first = bar_is_row(judged, row) if look else (False, False)
     said = look_refusal(lit, judged, seen) if look else None
     if said:
@@ -1234,12 +1239,15 @@ class LiveCamera:
             # the caller's first open counts only while its marker is on disk (camkit.first_open, kit/drive.py)
             row = {**row, "first": bool(row.get("first")) and self.first_open_under_way()}
         looked = {}                 # a row a look lap opens with no decision naming it: its bar, and whether it is blanked
+        usb_link = (getattr(self.link, "connection", "") == "usb"
+                    or "--usb" in getattr(self.link, "args", ())
+                    or os.environ.get("CAMSET_USB") == "1")
         if safety.canonical_input(key) in OPENS and self.screen.kind in ROW_SCREENS:
             lit = lit_text(self.frame.image, self.frame.path)
             if not lit.strip() and lit_box(self.frame.image) is not None:
                 lit = self.lit_by_reader(key, known)    # a bar OCR read nothing in: the reader names it, or no press
             why = open_refused(lit, self.may_open, network, screens, values, readings, getattr(self, "labels", None),
-                               look, row)
+                               look, row, usb=usb_link)
             if not why and held is not None:
                 # the look before Right judged another frame: the caller's bar is judged too, so a key word a long
                 # label scrolled off one reading never lets a never-open row open on the other alone (the review of
@@ -1247,7 +1255,7 @@ class LiveCamera:
                 was = lit_text(held.image, held.path)
                 if was.strip():
                     why = open_refused(was, self.may_open, network, screens, values, readings,
-                                       getattr(self, "labels", None), look, row)
+                                       getattr(self, "labels", None), look, row, usb=usb_link)
             if why and owner and getattr(self, "network_open", None) is None:
                 # the row an owner decision opens for this run, of the very class it was lifted from: Right alone, once
                 owner_row = safety.owner_lifted_row(lit, owner, values)

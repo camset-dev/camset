@@ -60,7 +60,8 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
     # how the record's meaning was found ("source") is evidence (camkit.definitions): a definition read without its
     # evidence keeps the mark it has for this last rule
     derived = s["source"] == "Derived" if "source" in s else bool(s.get("expert"))
-    if derived and any(w in s["name"].lower() for w in EXPERT_WORDS):
+    name = re.sub(r"^copy:\s*", "", s["name"].lower())
+    if derived and any(w in name for w in EXPERT_WORDS):
         return "a derived working copy, flag or alternate numbering, by its name"
     return None
 
@@ -183,7 +184,7 @@ def with_plain_words(s: dict, names: list = ()) -> dict:
 PLACE_KEYS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_menus", "row_places", "row_icons")
 # what a definition written without the camera's menu tree keeps (places, menu_list), said once (a fresh clone, CI)
 NO_TREE = "the definition's menu list and each setting's place on the camera stay as the definition has them"
-MENU_FIELDS = ("name", "modes", "main_tiles", "hover")          # a camera menu, as camera.menus holds it
+MENU_FIELDS = ("name", "label", "modes", "main_tiles", "hover")          # a camera menu, as camera.menus holds it
 
 
 def places_rebuilt(doc: dict) -> bool:

@@ -303,6 +303,22 @@ def main():
                 rec.update(extra)
             out.write(json.dumps(rec) + "\n")
             out.flush()
+            try:
+                from camkit import grey_obs
+                dg = _drawn_grey_of(line)
+                if dg is not None:
+                    grey_obs.record(
+                        run.dir,
+                        source="greyrow",
+                        path=line.get("path") or (),
+                        drawn="grey" if dg else "white",
+                        dat_path=None if (sets or a.sweep) else s.start,
+                        mode=a.in_mode,
+                        notice=line.get("notice"),
+                        context=ctx,
+                    )
+            except Exception:
+                pass
 
         if sets:
             prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=a.in_mode)

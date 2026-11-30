@@ -170,6 +170,68 @@ def _scan_section_framing(payload: bytes) -> dict | None:
     return None
 
 
+def _infer_ftp_kind(elem_size: int, elem_count: int, raw: bytes) -> str:
+    """Infer generic camera.ftp_records kind (`flag`, `uint`, `text`, `bytes`) from shape and NUL-padding only."""
+    if elem_size == 1:
+        return "flag"
+    if elem_size in (2, 4) and elem_count == 1:
+        return "uint"
+    if elem_size > 4:
+        stripped = raw.rstrip(b"\x00")
+        if not stripped and elem_size <= 257:
+            return "text"
+        before_nul = raw.split(b"\x00", 1)[0]
+        if before_nul and all(32 <= b < 127 for b in before_nul) and all(b == 0 for b in raw[len(before_nul):]):
+            return "text"
+    return "bytes"
+
+
+def scaffold_ftp_records(payload: bytes) -> dict[str, dict]:
+    """Infer a `camera.ftp_records` scaffold from a decrypted `FTPSET.DAT` payload without reading values."""
+    cs = camset.parse(payload, check=True, name="ftpset_payload")
+    out: dict[str, dict] = {}
+    records = list(cs.sections[0].values()) if cs.sections else []
+    for rec in records:
+        cid = f"0x{rec.id:04x}"
+        out[cid] = {
+            "name": f"FTP Record {cid}",
+            "kind": _infer_ftp_kind(rec.size, rec.count, rec.raw),
+            "sensitive": False,
+            "values": {},
+        }
+    return out
+
+
+def diff_ftp_records(payload_a: bytes, payload_b: bytes) -> list[dict]:
+    """Compare decrypted `FTPSET.DAT` payloads record-by-record, masking text/bytes values (decision 9)."""
+    cs_a = camset.parse(payload_a, check=True, name="ftpset_a")
+    cs_b = camset.parse(payload_b, check=True, name="ftpset_b")
+    changes = camset.diff(cs_a, cs_b, include_volatile=True)
+    out: list[dict] = []
+    for ch in changes:
+        rec_a = cs_a.get(ch.section, ch.id)
+        rec_b = cs_b.get(ch.section, ch.id)
+        if rec_a is None or rec_b is None:
+            continue
+        kind = _infer_ftp_kind(rec_a.size, rec_a.count, rec_a.raw)
+        if rec_a.size in (1, 2, 4) and rec_a.count == 1:
+            before: int | str = int.from_bytes(rec_a.raw, "little", signed=False)
+            after: int | str = int.from_bytes(rec_b.raw, "little", signed=False)
+        else:
+            before = "<redacted>"
+            after = "<redacted>"
+        out.append({
+            "id": f"0x{ch.id:04x}",
+            "key": ch.key,
+            "elem_size": rec_a.size,
+            "elem_count": rec_a.count,
+            "kind": kind,
+            "before": before,
+            "after": after,
+        })
+    return out
+
+
 def summarize_inner_payload(payload: bytes) -> dict:
     """Summarize decrypted FTPSET inner payload structure only (no record values or strings stored)."""
     peek_info = None
@@ -297,6 +359,8 @@ def _decrypt_live(args) -> dict:
     finally:
         pw = ""
     summary = summarize_inner_payload(payload)
+    if getattr(args, "scaffold", False):
+        summary["ftp_records_scaffold"] = scaffold_ftp_records(payload)
     summary["source_file"] = snap.name
     summary["encrypted_bytes"] = len(raw)
     summary["roundtrip_ok"] = roundtrip_ok
@@ -305,7 +369,7 @@ def _decrypt_live(args) -> dict:
     return summary
 
 
-def _decrypt_file(path: Path) -> dict:
+def _decrypt_file(path: Path, *, scaffold: bool = False) -> dict:
     """Prompt interactively for password and summarize decrypted FTPSET container structure."""
     data = path.read_bytes()
     pw = getpass.getpass("FTPSET password: ")
@@ -314,9 +378,37 @@ def _decrypt_file(path: Path) -> dict:
     finally:
         pw = ""
     summary = summarize_inner_payload(payload)
+    if scaffold:
+        summary["ftp_records_scaffold"] = scaffold_ftp_records(payload)
     summary["source_file"] = path.name
     summary["encrypted_bytes"] = len(data)
     return summary
+
+
+def _diff_records_files(path_a: Path, path_b: Path) -> dict:
+    """Decrypt two offline `FTPSET.DAT` files in memory and return structural record diffs (secrets masked)."""
+    data_a = Path(path_a).read_bytes()
+    data_b = Path(path_b).read_bytes()
+    pw_a = ""
+    pw_b = ""
+    try:
+        pw_a = getpass.getpass(f"FTPSET password ({Path(path_a).name}): ")
+        payload_a = ftpset.decrypt_case(data_a, pw_a)
+        try:
+            payload_b = ftpset.decrypt_case(data_b, pw_a)
+        except ftpset.WrongPasswordError:
+            pw_b = getpass.getpass(f"FTPSET password ({Path(path_b).name}): ")
+            payload_b = ftpset.decrypt_case(data_b, pw_b)
+    finally:
+        pw_a = ""
+        pw_b = ""
+    diffs = diff_ftp_records(payload_a, payload_b)
+    return {
+        "file_a": Path(path_a).name,
+        "file_b": Path(path_b).name,
+        "diff_count": len(diffs),
+        "changes": diffs,
+    }
 
 
 def _verify_upload_roundtrip(args) -> dict:
@@ -440,6 +532,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="Decrypt an offline FTPSET.DAT (prompts interactively for password) and show structure.")
     ap.add_argument("--verify-upload-roundtrip", action="store_true",
                     help="Download unmodified FTPSET.DAT, upload it back, re-download, and verify zero diffs.")
+    ap.add_argument("--diff-records", nargs=2, type=Path, metavar=("FILE_A", "FILE_B"),
+                    help="Decrypt two FTPSET.DAT files in memory and list changed record IDs (text/bytes redacted).")
+    ap.add_argument("--scaffold", action="store_true",
+                    help="With --decrypt or --decrypt-live, build a camera.ftp_records skeleton from record shapes.")
+    ap.add_argument("-o", "--out", type=Path,
+                    help="Optional JSON output path for --scaffold (or --diff-records).")
     ap.add_argument("--run", default=RUN, help=f"Run directory name for --live (default: {RUN}).")
     ap.add_argument("--ip", help="Camera IP address for LAN connection.")
     ap.add_argument("--usb", action="store_true", help="Connect over USB instead of LAN.")
@@ -447,17 +545,43 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     modes = sum([bool(args.live), bool(args.decrypt_live), bool(args.decrypt),
-                 bool(args.verify_upload_roundtrip), bool(args.files)])
+                 bool(args.verify_upload_roundtrip), bool(args.diff_records), bool(args.files)])
     if modes != 1:
-        ap.error("choose exactly one mode: FILE..., --live, --decrypt-live, --decrypt FILE, or "
-                 "--verify-upload-roundtrip")
+        ap.error("choose exactly one mode: FILE..., --live, --decrypt-live, --decrypt FILE, "
+                 "--verify-upload-roundtrip, or --diff-records FILE_A FILE_B")
+        return 2
+    if args.scaffold and not (args.decrypt_live or args.decrypt):
+        ap.error("--scaffold requires --decrypt FILE or --decrypt-live")
         return 2
 
+    if args.diff_records:
+        report = _diff_records_files(args.diff_records[0], args.diff_records[1])
+        print(f"diff_records ({report['file_a']} -> {report['file_b']}): {report['diff_count']} changed record(s)")
+        for ch in report["changes"]:
+            print(f"  {ch['id']} ({ch['kind']}, {ch['elem_size']}x{ch['elem_count']}): {ch['before']} -> {ch['after']}")
+        if args.out is not None:
+            write_json(args.out, report)
+            print(f"wrote {args.out}")
+        return 0
     if args.decrypt_live:
-        _print_decrypt_summary(_decrypt_live(args))
+        summary = _decrypt_live(args)
+        _print_decrypt_summary(summary)
+        if args.scaffold and "ftp_records_scaffold" in summary:
+            scaf = summary["ftp_records_scaffold"]
+            print(f"scaffold: {len(scaf)} ftp_records discovered")
+            if args.out is not None:
+                write_json(args.out, scaf)
+                print(f"wrote {args.out}")
         return 0
     if args.decrypt:
-        _print_decrypt_summary(_decrypt_file(args.decrypt))
+        summary = _decrypt_file(args.decrypt, scaffold=args.scaffold)
+        _print_decrypt_summary(summary)
+        if args.scaffold and "ftp_records_scaffold" in summary:
+            scaf = summary["ftp_records_scaffold"]
+            print(f"scaffold: {len(scaf)} ftp_records discovered")
+            if args.out is not None:
+                write_json(args.out, scaf)
+                print(f"wrote {args.out}")
         return 0
     if args.verify_upload_roundtrip:
         report = _verify_upload_roundtrip(args)

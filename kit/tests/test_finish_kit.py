@@ -201,6 +201,25 @@ def test_a_submenu_rows_bar_with_its_icon_read_as_a_letter_is_the_named_row():
     assert row is None and "a row this camera has not been seen to open" in why
 
 
+def test_a_submenu_rows_bar_with_menu_key_icon_is_the_named_row():
+    """Screen Reader > Long Press to Switch: Sony's [MENU] key pill before the label reads '(MENU ...'."""
+    lit = "(MENU Long Press to Switch Off"
+    path = ["Screen Reader", "Long Press to Switch"]
+    bar = drive.SubmenuBar(
+        lit=lit,
+        label="(MENU Long Press to Switch",
+        values=(("Off", 603, 636),),
+        label_end=323,
+        bar_end=640,
+        readings=("Long Press to Switch", "(MENU Long Press to Switch", "Long Press to Switch"),
+        others=("Screen Reader", "Speed", "Volume"),
+    )
+    assert judged(lit, path, bar) == ("", tuple(path))
+    no_vlm = drive.SubmenuBar(**{**bar._asdict(), "readings": ("(MENU Long Press to Switch",)})
+    why, row = judged(lit, path, no_vlm)
+    assert why and row is None
+
+
 @pytest.mark.parametrize("case", [
     "label column longer", "value inside the label column", "value not at the bar's end", "another row starts so",
     "another row is the label", "the reader reads otherwise", "no reading of the lit row", "another frame's bar",

@@ -11,8 +11,9 @@
   the camera's reviewed scope chooses there only with `"link_loss": true`, as the armed last press of a
   `kit/drive.py --owner --confirm` run, after the person at the terminal has typed the row's name, never an agent for
   them. Auto Power OFF Temp. is changed by the owner's hand too, unless a run names that row with `--allow`, the
-  owner's word. NTSC/PAL Selector is allowed remotely: runs may switch between NTSC and PAL directly and handle the
-  camera's restart.
+  owner's word. NTSC/PAL Selector and `USB Streaming` (`Output Res/Frame Rate`, `Movie Rec During Streaming`) are allowed
+  remotely over a network link (`Network Streaming`, `USB Connection Mode`, `USB LUN Setting` and `USB Power Supply`
+  stay by hand; connecting over USB refuses `USB Streaming`).
 
 ## Context
 
@@ -33,12 +34,17 @@ nobody had seen any of them opened over the link.
 
 ## Decision
 
-USB settings, Language, Area/Date, the camera's network identity and its connections are changed by the
+USB settings (`USB Connection Mode`, `USB LUN Setting`, `USB Power Supply`), Language, Area/Date, the camera's network identity and its connections are changed by the
 owner, with the closed watcher downloading after each. No `--allow` opens one of them, whatever the owner said: the kit
 refuses such a label before anything connects and the row however a run named it (`kit/camkit/safety.py`,
 `allow_refused` and `never_lifted`). Auto Power OFF Temp. may be changed remotely (in stills); it stays on the kit's
 by-hand list by default for every camera, so a run opens it only when it names the row with `--allow`. NTSC/PAL Selector
-is no longer on the by-hand list: runs may switch between PAL and NTSC freely and handle the camera's restart.
+is no longer on the by-hand list: runs may switch between PAL and NTSC freely and handle the camera's restart. `USB
+Streaming` (`Output Res/Frame Rate`, `Movie Rec During Streaming`) is allowed remotely over a network (LAN/Wi-Fi) link
+because opening `USB Streaming` opens its configuration submenu rather than starting a stream or dropping the LAN
+connection; when the kit is connected over USB (`CAMSET_USB=1` or `--usb`), opening `USB Streaming` stays refused because
+USB remote control and USB streaming cannot share the USB port simultaneously. `Network Streaming` stays closed by
+rule.
 
 A dated owner decision in the camera's reviewed scope that names the row, `{"date": "YYYY-MM-DD", "lifts": "network",
 "rows": [...], "why": "..."}`, lets a run given `--network` (`drive.py`, `crawl_run.py`, and `prove_run.py` with
@@ -115,7 +121,7 @@ credentials and the screens that show them (decision 9), the SSID, WPS, access p
 Certificate, the copyright and IPTC rows, Display Serial Number, and every action and reset (SSID/PW Reset, Reset
 Network Set., Reset Transfer Status); the rows whose opening may itself start or end a connection or act, since
 looking only governs the presses after the opening (Smartphone Connection, Cloud Connection, Cloud Information,
-Network Streaming, USB Streaming, Tethering Connection, Tethering Disconnection, FTP Function); Server Setting, behind
+Network Streaming, Tethering Connection, Tethering Disconnection, FTP Function); Server Setting, behind
 which the FTP login sits; and Edit Device Name, a keyboard showing the device's name, which no file holds. A network
 decision naming one of these, or saying `"confirm"`, `"link_loss"`, `"values"`, `"steps_seen"` or `"unattended"`,
 stops the run before anything connects.
@@ -188,7 +194,11 @@ back and forth between PAL and NTSC directly. On 2026-11-27 the owner also autho
 (`Select on Cam & Send`, `Smartphone Connection` settings), `Playback > Copy` filter settings, and non-credential
 FTP transfer settings (while keeping bare `Send`, `Pairing`, `Server Setting` login credentials, `FTP Function`, and
 `Save/Load FTP Settings` guarded). On 2026-11-28 the Rule line itself (and the generated lists in AGENTS.md and
-docs/decisions/index.md) was updated to state explicitly that NTSC/PAL Selector is allowed remotely.
+docs/decisions/index.md) was updated to state explicitly that NTSC/PAL Selector is allowed remotely, and `USB Streaming`
+(`Output Res/Frame Rate`, `Movie Rec During Streaming`) was lifted for network-link runs while keeping an explicit USB-link
+refusal (`CAMSET_USB=1` / `link.connection == "usb"`) because the camera cannot run USB remote shooting and USB streaming
+over USB at the same time; `Network Streaming`, `USB Connection Mode`, `USB LUN Setting`, and `USB Power Supply` remain
+guarded.
 Before 2026-11-19 AGENTS.md and the playbook's rule 3 each stated the rule by hand beside a shorter Rule line; the
 playbook's rule said that a `--network` run never chooses in a row whose choice drops a link, starts a connection or a
 pairing, or changes what no file puts back, which the Rule line now says beside the one way an owner decision reaches

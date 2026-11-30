@@ -182,6 +182,7 @@ import argparse
 import contextlib
 import functools
 import json
+import os
 import re
 import sys
 import time
@@ -381,7 +382,8 @@ armed_wiping = safety.armed_wiping
 def press_refused(key: str, lit: str, text: str, kind: str, confirm: bool = False, allow=(),
                   vouched: bool = False, on_shooting=(), network=frozenset(), screens: bool = False,
                   values=None, readings=None, owner=None, armed_row: str = "", labels=None, body=None,
-                  consent: str = "", notice_way: str = "", lone=None, look: bool = False, row=None) -> str:
+                  consent: str = "", notice_way: str = "", lone=None, look: bool = False, row=None,
+                  *, usb: bool = False) -> str:
     """Why drive.py may not send this press, or "" when it may. Fails closed: a lit text that cannot be read is
     no permission (decisions 5 and 9). lit: the text in the orange cursor (highlighted); text: the whole screen's.
     `confirm`, the owner route's (--owner --confirm, for a press its gates judged a step or the armed press), allows
@@ -445,7 +447,7 @@ def press_refused(key: str, lit: str, text: str, kind: str, confirm: bool = Fals
     if key in RIGHTS and not lit and kind in ROW_KINDS and not named:
         return f"nothing lit can be read on a {kind!r} screen, so the row Right would open is unknown"
     if key in ENTERS + RIGHTS and lit and not named:
-        why = open_refused(lit, allow, network, screens, values, readings, labels, look, row)
+        why = open_refused(lit, allow, network, screens, values, readings, labels, look, row, usb=usb)
         if why and owner and safety.owner_lifted_row(lit, owner, values) is not None:
             return ""
         return why
@@ -470,7 +472,7 @@ def slow_choice_refused(doc: dict, path, key: str, lit: str) -> str:
 def press_decision(p: str, key: str, lit: str, text: str, kind: str, confirm: bool = False, allow=(),
                    on_shooting=(), network=frozenset(), screens: bool = False, values=None, readings=None, owner=None,
                    armed_row: str = "", labels=None, body=None, consent: str = "", notice_way: str = "",
-                   lone=None, look: bool = False, row=None) -> tuple:
+                   lone=None, look: bool = False, row=None, *, usb: bool = False) -> tuple:
     """(why the press is refused or "", whether it goes as vouched) for the --press `p` whose key is `key`, on a screen
     whose lit text is `lit`, whole text `text` and kind `kind`, as main() sends it: a press written enter!:regex is
     vouched for (press_refused's vouched) only when it is Enter, and goes as vouched only when nothing lit could be
@@ -481,7 +483,7 @@ def press_decision(p: str, key: str, lit: str, text: str, kind: str, confirm: bo
     vouched = vouched_press(p) and key in ENTERS and not (kind == "shooting" and key in on_shooting)    # named instead
     why = press_refused(key, lit, text, kind, confirm, allow, vouched, on_shooting, network=network, screens=screens,
                         values=values, readings=readings, owner=owner, armed_row=armed_row, labels=labels, body=body,
-                        consent=consent, notice_way=notice_way, lone=lone, look=look, row=row)
+                        consent=consent, notice_way=notice_way, lone=lone, look=look, row=row, usb=usb)
     return why, bool(vouched and not why and not (lit or "").strip())
 
 
@@ -1071,13 +1073,16 @@ VALUE_GAP = 40          # px at least between a bar's label and its value: a val
 VALUE_RIGHT = 12        # px at most between a bar's value and the bar's right end: a value is right-aligned (3-4 seen)
 # a letter or digit, glued on or set apart by a space, read for a row's icon before its label ("fVar. Shutter Set.")
 ICON_ONE = re.compile(r"[0-9a-z] ?")
+# Sony's literal [MENU] key pill glyph before a label ("(MENU Long Press to Switch")
+KEY_ICON = re.compile(r"\(?menu\)? ")
 
 
 def submenu_tied(lit: str, label: str, bar) -> bool:
     """Whether the lit bar read as `lit` is, beyond doubt, the submenu row `label` (the --path's last), by `bar` (a
     SubmenuBar read on the bar's own frame), compared as stop_kept compares (plain, the last stop kept), all of: `bar`
     was read on this very bar (its text is `lit`); the bar's label column reads `label`, alone or after one letter or
-    digit read for the row's icon (ICON_ONE); every reading of the lit row among the page's labels read live is
+    digit read for the row's icon (ICON_ONE) or Sony's [MENU] key pill glyph (KEY_ICON); every reading of the lit row
+    among the page's labels read live is
     `label` so, and one is `label` itself (the reader's, which leaves the icon out); no other row of the page reads as
     `label` or a longer label that starts with it, with or without such a letter; and whatever the bar reads past its
     label column stands in the value column, VALUE_GAP or more past the label's end and ending within VALUE_RIGHT of the
@@ -1093,7 +1098,12 @@ def submenu_tied(lit: str, label: str, bar) -> bool:
 
     def names(text) -> bool:
         t = stop_kept(text)
-        return t == head or (t.endswith(head) and ICON_ONE.fullmatch(t[:len(t) - len(head)]) is not None)
+        if t == head:
+            return True
+        if not t.endswith(head):
+            return False
+        lead = t[:len(t) - len(head)]
+        return ICON_ONE.fullmatch(lead) is not None or KEY_ICON.fullmatch(lead) is not None
 
     if not names(bar.label) or not bar.readings or not all(names(r) for r in bar.readings) \
             or not any(stop_kept(r) == head for r in bar.readings):
@@ -1670,7 +1680,11 @@ def _validate_run_plan(a) -> SimpleNamespace:
         why = safety.owner_values_refused(owner_info, network_values(owner_cam, scan[1]).get(owner_label, ()))
         if why:
             sys.exit(f"--owner: {why}: nothing was sent to the camera")
+    usb_link = os.environ.get("CAMSET_USB") == "1"
     for i, label in enumerate(a.path):
+        usb_why = safety.usb_link_refused(label, usb=usb_link)
+        if usb_why:
+            sys.exit(f"{label!r}: {usb_why}")
         if label in lifted:
             continue                # a dated owner decision names it, or a look lap opens it (--network): no --allow
         if owner_info and i == len(a.path) - 1:
@@ -2044,13 +2058,17 @@ def _execute_press_sequence(cam, before: Path, a, plan: SimpleNamespace, ctx: Si
                       if look and key in OPENERS and opening_row is not None
                       and list(opening_row) == list(a.path) else None)
             opening = {"row": target} if target else {}
+            cam_link = getattr(cam, "link", None)
+            usb_link = (getattr(cam_link, "connection", "") == "usb"
+                        or "--usb" in getattr(cam_link, "args", ())
+                        or os.environ.get("CAMSET_USB") == "1")
             why, vouched = press_decision(p, key, lit, t, cam.read().kind, confirm_now, a.allow, on_shooting,
                                           network=cam_network, screens=bool(address), values=values,
                                           readings=readings, owner=owner_cam,
                                           armed_row=owner_label if armed else "", labels=known, body=body,
                                           consent=consent,
                                           notice_way=f"--info-ok {notice_row}" if notice_row else "", lone=lone,
-                                          look=look, row=target)
+                                          look=look, row=target, usb=usb_link)
             why = why or slow_choice_refused(definition(), a.path, key, lit)
             if vouched:
                 print(f"Enter vouched by the operator on {shown(t)[0]}", flush=True)

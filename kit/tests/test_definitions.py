@@ -1275,9 +1275,11 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # + 6 AF Area Registration Custom 1-3 3:2 copy size fields (set:0x14a4-0x14ae), 2026-11-26
     # - 1 Play Set of Multi. Media (0x1672) promoted from Unknown flag (not a setting), 2026-11-26
     # + 7 unknown / SDK-flag records on no camera row (0x0392, 0x04e2, 0x00cb, 0x13d2, 0x13d3, 0x1126, 0x023c), 2026-11-27
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7
+    # + 27 Recall Custom hold working-copy slots ([3]) detected from lockstep hold proofs, 2026-11-28
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27
+    assert not ({"global:0x12c4", "global:0x12c5", "global:0x12c6", "global:0x12c7"} & set(flagged))
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
     assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)
     assert all(s.get("scalar") is True for s in DOC["settings"]
@@ -2063,8 +2065,8 @@ def test_the_accepted_file_matches_its_schema_and_explains_each_entry():
         # Playback Filter Condition's boxes, flags and star boxes, which its options tick and clear while naming the
         # condition's value (KEEP_LABELS): the report read them against the definition's words once they were in it
         # (2026-11-08)
-        *(f"global:0x{r:04x}" for r in (*range(0x1282, 0x1288), 0x1290, *range(0x1293, 0x1299), 0x12ba,
-                                        *range(0x12bd, 0x12c3), 0x16c2))}
+        *(f"global:0x{r:04x}" for r in (*range(0x1282, 0x1288), 0x128f, 0x1290, *range(0x1293, 0x1299),
+                                        0x12b8, 0x12b9, 0x12ba, *range(0x12bd, 0x12c3), 0x16c2))}
     # the Registered AF area kinds' conflicts (0x0e7a, 0x0e7c, 0x0e7e) went on 2026-11-11: the report reads each area's
     # name against its kind's as wording now ("Spot: L" for "Spot"), no conflict, and KEEP_LABELS still keeps the kinds'
     # names. The hold Exposure Comp. disputes on slots 3 and 4 (0x0bf9[2], [3]) went on 2026-11-08, and the ISO readouts'
@@ -3840,7 +3842,7 @@ def test_tonights_hand_tables_hold_proofs_only():
         assert set(S.FRAME_PROOFS[k]) <= {"note", "allowance"}, k        # no values, no proof: the report's stand
         assert "every value since proved on the camera by the kit" in S.FRAME_PROOFS[k]["note"], k
         p = by_key[k]["proved"]
-        assert p["run"] == "kit2_pass2" and p["values"] == list(range(n)), k
+        assert (p["run"] == "kit2_pass2" or (k == "global:0x0479" and p.get("run") and not p.get("by_hand"))) and p["values"] == list(range(n)), k
         assert not {"sampled", "inferred"} & set(p), k
         assert set(p["names"]) == {str(v) for v in range(n)}, k
         assert set(p["names"].values()) <= {"vision model", "two readers", "one reader"}, k

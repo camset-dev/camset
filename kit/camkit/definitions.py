@@ -157,6 +157,8 @@ def lean_proof(proved: dict) -> dict:
             out["shared"] = True
     if sampled is not None:
         out["sampled"] = {"linear": None if sampled.get("from_start") else sampled.get("linear")}
+    if proved.get("evidence_tier") in ("camera_proved", "unverified", "mixed"):
+        out["evidence_tier"] = proved["evidence_tier"]
     return out
 
 
@@ -262,7 +264,10 @@ def evidence_in_public(doc: dict, text: str = None) -> list:
         found += [f"{k}: {f}" for f in (*EVIDENCE_FIELDS, "observed", "written_with") if f in s]
         p = s.get("proved")
         if isinstance(p, dict):
-            found += [f"{k}: proved.{f}" for f in p if f not in ("values", "shared", "sampled")]
+            found += [f"{k}: proved.{f}" for f in p if f not in ("values", "shared", "sampled", "evidence_tier")]
+            tier = p.get("evidence_tier")
+            if tier is not None and tier not in ("camera_proved", "unverified", "mixed"):
+                found.append(f"{k}: proved.evidence_tier={tier!r}")
             found += [f"{k}: proved.sampled.{f}" for f in (p.get("sampled") or {}) if f != "linear"]
         found += [f"{k}: {f}.date" for f in ("unproved_reason", "unproved_sets") if "date" in (s.get(f) or {})]
         found += [f"{k}: not_offered's evidence" for m in s.get("not_offered") or [] if "evidence" in m]
@@ -527,7 +532,7 @@ def lost_evidence(doc: dict, have: dict) -> list:
             continue
         p = s.get("proved")
         if isinstance(ev.get("proved"), dict) and isinstance(p, dict) \
-                and set(p) - {"names"} <= {"values", "shared", "sampled"} and fits(ev["proved"], p) \
+                and set(p) - {"names"} <= {"values", "shared", "sampled", "evidence_tier"} and fits(ev["proved"], p) \
                 and {f: x for f, x in p.items() if f != "names"} != {f: x for f, x in ev["proved"].items() if f != "names"}:
             out.append(f"{k}: proved")
         for f in ("unproved_reason", "unproved_sets"):

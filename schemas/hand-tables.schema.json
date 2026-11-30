@@ -503,6 +503,11 @@
       "minLength": 1,
       "description": "The menu's name, as the camera's switch says it (\"Movie\")."
      },
+     "label": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional display label shown on the selector button when it differs from name (for example, \"S&Q / Time-lapse\" for internal name \"S&Q\")."
+     },
      "modes": {
       "type": "array",
       "minItems": 1,

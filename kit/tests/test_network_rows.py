@@ -1457,7 +1457,7 @@ IDENTITY_LOOK = list(IDENTITY_SEEN)
 # nobody has seen opened over the link
 NOT_LIFTED = {"Cloud Connection": "start or end a connection",
               "Cloud Information": "start or end a connection", "Network Streaming": "start or end a connection",
-              "USB Streaming": "start or end a connection", "Tethering Connection": "start or end a connection",
+              "Tethering Connection": "start or end a connection",
               "Tethering Disconnection": "start or end a connection", "FTP Function": "start or end a connection",
               "Server Setting": "login", "Edit Device Name": "keyboard",
               "IP Address Setting": "dropped the link", "LANIP Address Setting": "dropped the link",
@@ -2161,10 +2161,11 @@ def test_a_group_one_letter_from_a_never_open_one_is_refused_before_any_press():
     assert "ftp transfer" in safety.group_refused("FTP Transter") and "one letter" in safety.group_refused("FTP Transter")
     assert safety.group_refused("FTP Transfer") == safety.never_open("FTP Transfer")
     assert safety.group_refused("FTP Transfr")                                      # a letter dropped
-    assert safety.group_refused("Streamlng") is None and safety.group_refused("Streamlng", ["Streaming"])
-    for name in ("Wired LAN", "Wi-Fi", "Bluetooth", "Network Option", "Cnct./Remote Sht.", "File", "Edit", "Media",
+    assert safety.group_refused("Streaming") is None
+    assert safety.group_refused("Creators' Clond") is None and safety.group_refused("Creators' Clond", ["Creators' Cloud"])
+    for name in ("Wired LAN", "Wi-Fi", "Bluetooth", "Network Option", "Cnct./Remote Sht.", "Streaming", "File", "Edit", "Media",
                  "Shooting Mode", "Image Quality/Rec", "Setup Option", "Touch Operation", "Zoom", "Flash"):
-        assert safety.group_refused(name, ["Streaming", "FTP Transfer", "Accessibility", "Delete"]) is None, name
+        assert safety.group_refused(name, ["Tethering Connection", "FTP Transfer", "Accessibility", "Delete"]) is None, name
     # only a name of safety.GROUP_MIN letters and digits or more is compared one letter apart
     assert safety.GROUP_MIN == 5
     assert safety.group_refused("Sent") is None                                     # "send" but for a letter: short
@@ -2258,8 +2259,8 @@ def test_from_the_group_column_nothing_is_pressed_where_every_group_is_refused(m
     the menu); and where the Up meant for a group it may enter is not taken, so the refused group is still lit, no
     Right goes out."""
     import crawl_run
-    refused = ["FTP Transter", "Creators' Cloud", "Streaming"]
-    cam, cycle, model = columns(monkeypatch, refused, ["FTP Transfer", "Creators' Cloud", "Streaming"], at=0)
+    refused = ["FTP Transter", "Creators' Cloud", "Tethering Connection"]
+    cam, cycle, model = columns(monkeypatch, refused, ["FTP Transfer", "Creators' Cloud", "Tethering Connection"], at=0)
     assert crawl_run.find_position(cam, cycle, model) is None and cam.keys == [] and cam.focus == "groups"
     cam, cycle, model = columns(monkeypatch, ["Wi-Fi", "FTP Transter"], ["Wi-Fi", "FTP Transfer"], at=1, stuck=["up"])
     assert crawl_run.find_position(cam, cycle, model) is None and cam.keys == ["up"] and cam.rights == []
@@ -4073,8 +4074,8 @@ def test_a_group_read_with_a_number_is_still_refused_where_its_name_is():
     Transter"), or a never-open name the number after it hides from the whole-label check ("FTP Transfer 3", "Delete
     10"); a number with punctuation round it alike ("Delete (10)", "[10] Delete"). The groups the column enters are not
     refused, numbered or not."""
-    known = ["Streaming", "FTP Transfer", "Accessibility", "Delete", "Creators' Cloud"]
-    for name in ("FTP Transter", "FTP Transfer", "Delete", "Accessibility", "Streamlng", "Creators' Clond", "Delet"):
+    known = ["Tethering Connection", "FTP Transfer", "Accessibility", "Delete", "Creators' Cloud"]
+    for name in ("FTP Transter", "FTP Transfer", "Delete", "Accessibility", "Tethering Connectlon", "Creators' Clond", "Delet"):
         assert safety.group_refused(name, known), name
         for n in (1, 3, 9, 10, 12, 14):
             for read in (f"{n} {name}", f"{name} {n}"):

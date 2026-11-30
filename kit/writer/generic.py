@@ -25,6 +25,7 @@ from .proofs import (axis_value_rows, box_numbers, disputed_out, kept_proof, men
                      reworded, sampled_scale, with_allowances, with_drawn, with_in_sets_proved, with_menu_rows,
                      still_values, walked_whole, written_by_row, written_values, with_option_trees, with_scales,
                      with_menu_modes, without_observed, without_set_twins)
+from .staging import apply_staging_slots, credit_whole_array, is_staging_setting
 
 
 def newest_download(run: Path) -> Path:
@@ -152,6 +153,8 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                     disputed.add(k)
                 continue
             s = by_key.get(k)
+            if s is not None and is_staging_setting(s):
+                continue                               # owned by apply_staging_slots, never placed on a hold row
             created = False
             is_check = (kinds.get(row) == "checklist") or row.startswith("Reg. Custom Shoot Set") or (
                 not lines and any(lab.endswith((": ticked", ": unticked")) for lab in r["proved"]))
@@ -164,6 +167,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 or box_numbers(e, r) or grid \
                 or (s is not None and r.get("linear") is True and sampled_scale(s, set(r["proved"].values())))
             if s is None and k.split("[")[0] in by_key:
+                credit_whole_array(k, r, row, by_key, menus, proved, came, allowed, default_run=run.name)
                 continue                               # a slot of a record the definition holds whole
             if k in T.NEW_LIKE:
                 # laid out like its sibling once every row is read (lay_like), whatever the report's order
@@ -302,6 +306,16 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     hand_facts.ev_down_from_20(by_key, proved, old_proved, written, start_only, T, over, changed)
     hand_facts.hold_tables(by_key, proved, report, over, derived, changed, T.HOLD_TABLES, run)
     hand_facts.hold_table_lines(by_key, proved, menus, T.KEEP_LABELS, run, changed)
+    staging_keys = apply_staging_slots(
+        doc, by_key, lines[0] if lines else [], proved, menus, came, derived, changed, allowed,
+        cut_short=lines[1] if lines else None, default_run=run.name, default_date=date,
+    )
+    for sk in staging_keys:
+        ss = by_key[sk]
+        by, day = latest_run(came.get(sk), run.name, date)
+        new = {"run": by, "date": day, "menu": sorted(menus[sk]), "values": sorted(proved[sk])}
+        ss["proved"], _ = kept_proof(ss.get("proved"), new, frozenset(), frozenset(written.get(sk, ())))
+    named.update(staging_keys)
     hand_facts.frame_proofs(by_key, T, E, over, changed, mirrored_values(run) if T.FRAME_PROOFS else {}, allowed)
     hand_facts.not_found(by_key, T)
     disputed_out(doc, disputed & set(by_key))

@@ -965,7 +965,7 @@ def main():
                 complete = crawl_from_menu(cam, link, cycle, model, a.limit, results, a.start_label, a.panels,
                                            tuple(a.tabs.split(",")) if a.tabs else None, network=network,
                                            info_ok=info_ok_pass(named, questions), ledger=ledger, first=first,
-                                           look=look)
+                                           look=look, start_path=None if a.panels else before)
             except StopRequested:                           # a STOP: cancelled as ever, and no failure
                 print("STOP file: cancelling", flush=True)
                 complete = True
@@ -1077,7 +1077,8 @@ def info_ok_pass(named: dict, questions=frozenset()):
 
 
 def crawl_from_menu(cam, link, cycle, model, limit, results, start_label=None, panels=False, tabs=None,
-                    network=frozenset(), info_ok=None, ledger=None, first=None, look: bool = False) -> bool:
+                    network=frozenset(), info_ok=None, ledger=None, first=None, look: bool = False,
+                    start_path: Path | None = None) -> bool:
     """MENU, find where it opened in the scan's cycle (find_position, kit/drive.py's way: a menu reopened with the
     cursor in the group column, where a refused jump left it, is stepped into the rows of a group it may enter
     (from_groups); one opened on a page the scan does not match goes by the columns to the Shooting tab's first group),
@@ -1109,6 +1110,11 @@ def crawl_from_menu(cam, link, cycle, model, limit, results, start_label=None, p
             results.write(json.dumps(row) + "\n")
             results.flush()
             show(row)
+            try:
+                from camkit import grey_obs
+                grey_obs.record_crawl_tree(cam.run.dir, row, dat_path=start_path, withheld=bool(network or look))
+            except Exception:
+                pass
             if ledger is not None:
                 # one look per row opened (camkit.coverage), never a value; a first open's held until its check
                 ledger.after(row, model, **({"hold": first.takes} if first is not None else {}))

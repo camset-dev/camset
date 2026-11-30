@@ -1167,6 +1167,19 @@ def test_the_rows_an_owner_may_still_allow_stay_allowed():
     assert safety.never_open("NTSC/PAL Selector") is None
     assert safety.allow_refused("NTSC/PAL Selector") is None
     assert live.open_refused("NTSC/PAL Selector") == ""
+    for label in ("USB Streaming", "Output Res/Frame Rate", "Movie Rec During Streaming"):
+        assert safety.never_open(label) is None, label
+        assert safety.never_choose(label) is None, label
+        assert safety.usb_link_refused(label, usb=False) is None, label
+        assert safety.usb_link_refused(label, usb=True), label
+        assert safety.path_refused([label], usb=False) is None, label
+        assert safety.path_refused([label], usb=True), label
+        assert live.open_refused(label, usb=False) == "", label
+        assert live.open_refused(label, usb=True), label
+    assert safety.never_open("Network Streaming")
+    assert safety.never_open("USB Connection Mode")
+    assert safety.never_open("USB LUN Setting")
+    assert safety.never_open("USB Power Supply")
     assert safety.path_refused(["Audio Signal Volume"], allowed=["Audio Signal Volume"]) is None
     assert live.open_refused("Audio Signal Volume  3", {"Audio Signal Volume"}) == ""
 

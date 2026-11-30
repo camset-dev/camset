@@ -529,14 +529,28 @@ def option_drawn(cam) -> tuple:
     return None, d
 
 
-def grey_refused(cam, path: list, option: str, labels) -> str:
-    """Why `option`, under the cursor of the open list of the row at `path`, is not chosen, or "" where it is drawn
-    white, judged on the frame on show, the one Enter would go on (option_drawn). Drawn grey: the camera's Help on it,
-    through the kit's guarded Help alone where the screen allows it (proving.greyed.by_help: C4, the guide's OK, the
-    list back on the option; drive.help_refused says where not), then MENU out of the list (proving.greyed.leave). A
-    drawing neither eye can tell is no choice either (no guess): MENU alone. The words say what the option is, that it
-    is drawn grey or not told, what Help named (its blocker only, never its text) and what was pressed."""
+def _option_text(cam, opened: str) -> str:
+    """The lit option label on an open `list` (`bar_text`) or `sidelist` (`sidelists.side_text`, falling back to
+    `bar_ocr` and `bar_text`)."""
+    if opened != "sidelist":
+        return bar_text(cam)
+    from proving import sidelists
+    got = sidelists.side_text(cam)
+    if not got and getattr(cam.frame, "image", None) is not None and getattr(cam.read(), "bar", None):
+        got = sidelists.bar_ocr(cam)
+    return got or bar_text(cam)
+
+
+def grey_refused(cam, path: list, option: str, labels, read_bar=None) -> str:
+    """Why `option`, under the cursor of the open list or side list of the row at `path`, is not chosen, or "" where it
+    is drawn white, judged on the frame on show, the one Enter would go on (option_drawn). Drawn grey: the camera's
+    Help on it, through the kit's guarded Help alone where the screen allows it (proving.greyed.by_help: C4, the
+    guide's OK, the list back on the option; drive.help_refused says where not), then MENU out of the list
+    (proving.greyed.leave). A drawing neither eye can tell is no choice either (no guess): MENU alone. The words say
+    what the option is, that it is drawn grey or not told, what Help named (its blocker only, never its text) and what
+    was pressed."""
     from proving import greyed
+    read_bar = read_bar or bar_text
     name = " > ".join(path)
     grey, d = option_drawn(cam)
     if grey is False:
@@ -551,7 +565,7 @@ def grey_refused(cam, path: list, option: str, labels) -> str:
     if why:
         said, pressed = f"the camera's Help was not asked: {why}", "MENU"
     else:
-        reason = greyed.by_help(cam, name, option, lambda: bar_names(bar_text(cam), option, labels))
+        reason = greyed.by_help(cam, name, option, lambda: bar_names(read_bar(cam), option, labels))
         said = f"the camera's Help on it: {reason.said()}" if reason else "the camera's Help could not be asked"
         pressed = "Help (C4) and its guide's OK, then MENU"
     greyed.leave(cam, name)
@@ -560,11 +574,12 @@ def grey_refused(cam, path: list, option: str, labels) -> str:
 
 
 def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills"):
-    """A list row (a top-level row, or a submenu's: "Proxy Settings > Px Proxy Recording") put on `option` and left
-    there: to the row by the scan, Right, Down through the list to the option (by the bar's text), OK; an
-    information screen with buttons after the choice is taken with its OK where it reads as a table (Exposure Ctrl
-    Type), and where it reads as no known kind left with MENU, its OK only where the camera refuses MENU and OK is its
-    only button (proving.screens.info_notice_ok, 2026-11-14); a notice closed with MENU. For the state a prove run needs; the switch's --restore puts the start file back over it. The bar is read
+    """A list row (a top-level row, or a submenu's: "Proxy Settings > Px Proxy Recording"), a side-list row inside a
+    panel ("Picture Profile > PP10 > Gamma=Movie"), or a side-strip dialog row put on `option` and left there: to the
+    row by the scan, Right, Down through the list or side list to the option (by the bar's text), OK; an information
+    screen with buttons after the choice is taken with its OK where it reads as a table (Exposure Ctrl Type), and where
+    it reads as no known kind left with MENU, its OK only where the camera refuses MENU and OK is its only button
+    (proving.screens.info_notice_ok, 2026-11-14); a notice closed with MENU. For the state a prove run needs; the switch's --restore puts the start file back over it. The bar is read
     without the radio ring OCR can put before the saved option ("o Set with Dial", kit2_tables 08452_enter.png), so a
     row already on `option` is found there too (camkit.match.clean), and, by the labels the map of the shooting `mode`
     (the menu the camera shows) gives the row (list_labels), with an icon OCR reads as text before the label
@@ -594,20 +609,22 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
     opened = cam.read().kind
     if opened == "dialog":
         choose_in_dialog(cam, path, option, mode)
-    elif opened != "list":
-        raise Failed(f"Right on {' > '.join(path)!r} opened {opened}, not a list or a dialog ({cam.frame.path.name})")
+    elif opened not in ("list", "sidelist"):
+        raise Failed(f"Right on {' > '.join(path)!r} opened {opened}, not a list or a dialog, or a sidelist ({cam.frame.path.name})")
     else:
-        labels = list_labels(path, mode)
-        for _ in range(24):
-            if bar_names(bar_text(cam), option, labels):
+        labels = list_labels(path, mode) if opened == "list" else None
+        read_bar = (lambda c: _option_text(c, opened)) if opened == "sidelist" else bar_text
+        steps = 32 if opened == "sidelist" else 24
+        for _ in range(steps):
+            if bar_names(read_bar(cam), option, labels):
                 break
             cam.press("down")
         else:
             # the option the list was on can be the owner's: kept in the run's events, never in the message
-            cam.run.log("set_row_missed", step=" > ".join(path), frame=cam.frame.path.name, bar=bar_text(cam))
+            cam.run.log("set_row_missed", step=" > ".join(path), frame=cam.frame.path.name, bar=read_bar(cam))
             raise Failed(f"{' > '.join(path)!r}: {option!r} did not come round in its list ({cam.frame.path.name}; "
                          "what its bar read is in the run's events.jsonl)")
-        refused = grey_refused(cam, path, option, labels)
+        refused = grey_refused(cam, path, option, labels, read_bar=read_bar)
         if refused:
             raise Failed(refused)
     say(f"{' > '.join(path)}: choosing {option!r}")

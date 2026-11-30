@@ -607,12 +607,14 @@ def _shaped(name: str, kind: str, raw):
                 raise _Shape(f"{where} ({e['name']!r}) names no mode")
             for j, m in enumerate(e["modes"]):
                 _need(m, str, f"{where}'s modes[{j}]")
-            for f in ("main_tiles", "hover"):
+            for f in ("label", "main_tiles", "hover"):
                 if f in e:
                     _need(e[f], str, f"{where}'s {f}")
+            if "label" in e and not e["label"].strip():
+                raise _Shape(f"{where} has an empty label")
             for j, w in enumerate(_need(e.get("guide", []), list, f"{where}'s guide")):
                 _need(w, str, f"{where}'s guide[{j}]")
-            extra = sorted(set(e) - {"name", "modes", "main_tiles", "hover", "guide"})
+            extra = sorted(set(e) - {"name", "label", "modes", "main_tiles", "hover", "guide"})
             if extra:
                 raise _Shape(f"{where} holds {', '.join(map(repr, extra))}, which a menu does not have")
         _unique(raw, lambda e: e["name"])

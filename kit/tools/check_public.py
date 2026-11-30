@@ -866,7 +866,7 @@ def data_problems() -> list:
     return out
 
 
-MENU_FIELDS = ("name", "modes", "main_tiles", "hover")                      # a camera menu (camera.menus)
+MENU_FIELDS = ("name", "label", "modes", "main_tiles", "hover")             # a camera menu (camera.menus)
 MENU_PLACE = ("row", "row_at", "row_tab", "row_group", "under_option", "row_icons")       # a place in a menu (row_places)
 
 

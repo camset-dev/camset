@@ -153,7 +153,9 @@ which values are such only the private evidence says, for the one value no proof
 ([decision 25](decisions/0025-a-proof-says-when-its-list-was-lent-by-another-setting.md)). The editor offers those
 values as any proved one but never calls them checked on the camera. Every write names values afresh from that
 write's proofs and tables: a name no rule gives any more leaves the list. A value the menus never offer
-(`not_offered`) is left out whatever its proof. Nothing in a definition tells what the owner's camera held:
+(`not_offered`) is left out whatever its proof. Draft or externally seeded definitions may carry top-level `provenance`
+(`evidence_tier: "unverified"`, optional digest and SRI) and `proved.evidence_tier = "unverified"`: the editor treats
+them as view-only outside Expert mode and never marks them as checked on the camera. Nothing in a definition tells what the owner's camera held:
 `kit/writer/proofs.py` (`without_observed`, `without_written_with`, `without_held`) and `kit/pass2_report.py`
 (`start_lines`, `sampled_from_start`) say what each write leaves out, and the schema refuses those fields. Nor does a
 public list ever stop one value short of a value its own camera held, for the gap would name it: every write, a look
@@ -194,7 +196,9 @@ camera holds it from the factory and no list chooses it back, or a reason keeps 
   - on the mapper's computer, an entry whose `looks` in the hand evidence miss a side (including per-clause or per-option
     looks using `blockers`, `option`, and `"blockers"` in `kit_set`).
 
-  `kit/camkit/grey_rules.py` says each check.
+  `kit/camkit/grey_rules.py` says each check. `kit/tools/grey_harvest.py` mines `<run>/grey_observations.jsonl`
+  (written passively by crawl, proof, and grey-row runs) and retrospective run logs to rank unmapped blocker
+  candidates before final confirmation sweeps.
 
 ### A picker's list walked whole (`PICKER_LISTS`)
 
@@ -260,7 +264,7 @@ Each of a box limit's `pictures`:
 
 ## `data/<model>_fw<fw>/camera_<model>_fw<fw>.json`: the camera's own facts
 
-Schema: `schemas/camera.schema.json`.
+Schema: `schemas/camera.schema.json`. To populate or verify `ftp_records` on any camera directly from live transfers without exposing credentials, use `kit/tools/ftp_inspect.py --decrypt-live --scaffold` and `--diff-records FILE_A FILE_B` (text and bytes records are masked).
 
 {{ schema_fields("camera") }}
 

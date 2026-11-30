@@ -297,6 +297,13 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
             rec["vlm"] = settled(seen)
             out.write(json.dumps(rec) + "\n")
             out.flush()
+            try:
+                from camkit import grey_obs
+                grey_obs.record(run.dir, source="prove", path=path, drawn="grey", dat_path=last,
+                                notice=reason.said() if isinstance(reason, greyed.Reason) else None,
+                                option=labels[k], withheld=bool(network_row))
+            except Exception:
+                pass
             tell(f"   {labels[k]!r:24s} greyed as drawn, never entered"
                  + (f": {reason.said()}" if isinstance(reason, greyed.Reason) else "") + greyed.seen(what))
             greyed_k.append(k)
@@ -346,6 +353,7 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
                  ", ".join(f"{ch.key} {ch.before!r}->{ch.after!r}" for ch in changes[:6]) or "no change")
         tell(f"   {labels[k]!r:24s} {brief}{' ...' if len(changes) > 6 and not refused else ''}")
         keys |= {ch.key for ch in changes}
+        obs_dat = last
         last, prev = dat, (cur if refused else k)
         try:
             after_download(cam, done)       # the second reader's evidence reading goes on meanwhile
@@ -355,6 +363,17 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
             rec["vlm"] = kept_option(settled(seen_vlm), labels) if network_row else settled(seen_vlm)
             out.write(json.dumps(rec) + "\n")
             out.flush()
+            try:
+                from camkit import grey_obs
+                obs_notice = grey_obs.notice_text(notice, withheld=bool(network_row))
+                if not refused:
+                    grey_obs.record(run.dir, source="prove", path=path, drawn="white", dat_path=obs_dat,
+                                    option=labels[k], withheld=bool(network_row))
+                elif what == greyed.TRY or grey_obs.is_grey_notice(obs_notice):
+                    grey_obs.record(run.dir, source="prove", path=path, drawn="grey", dat_path=obs_dat,
+                                    notice=obs_notice, option=labels[k], withheld=bool(network_row))
+            except Exception:
+                pass
         if k == c and changes and not network_row:
             put_back = put_back_leftovers(changes, history)
             if put_back is None:
@@ -672,6 +691,7 @@ def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
                "changes": changes_of(changes), **({"grey_judged": greyed.UNMEASURED[judged]} if judged else {})}
         brief = ", ".join(f"{ch.key} {ch.before!r}->{ch.after!r}" for ch in changes[:6]) or "no change"
         print(f"   {vals[k]!r:40s} {brief}{' ...' if len(changes) > 6 else ''}", flush=True)
+        obs_dat = last
         last = dat
         try:
             after_download(cam, done)       # the second reader's evidence reading goes on meanwhile
@@ -679,6 +699,17 @@ def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
             rec["vlm"] = settled(seen_vlm)  # the line written whatever after_download did, the evidence joined first
             out.write(json.dumps(rec) + "\n")
             out.flush()
+            try:
+                from camkit import grey_obs
+                obs_notice = grey_obs.notice_text(notice)
+                if not refused:
+                    grey_obs.record(run.dir, source="prove", path=path, drawn="white", dat_path=obs_dat,
+                                    option=vals[k])
+                elif judged or grey_obs.is_grey_notice(obs_notice):
+                    grey_obs.record(run.dir, source="prove", path=path, drawn="grey", dat_path=obs_dat,
+                                    notice=obs_notice, option=vals[k])
+            except Exception:
+                pass
         if rebase is not None and k == rebase and not final and not refused:
             # the state --first asked for: from here the proofs are against it, and the carousel now opens on it
             base_path, base, a0, saved, downs0, rebase = dat, camset.read(dat), k, shown, 0, None

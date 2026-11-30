@@ -17,8 +17,11 @@ from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import MAIN_RUN, Run, mark_proof_run  # noqa: E402
 import filter_run  # noqa: E402
 from mode_switch import find, open_menu  # noqa: E402
-from prove_run import Failed, after_download, bar_text, move_to, to_shooting, vlm_option  # noqa: E402
+from prove_run import Failed, after_download, bar_text, to_shooting, vlm_option  # noqa: E402
+from proving import prereq  # noqa: E402
+from proving.base import wait_lock  # noqa: E402
 from proving.greyed import choice_refused  # noqa: E402
+from proving.nav import leave_playback  # noqa: E402
 from proving.screens import frame_lines, later, settled  # noqa: E402
 from runner import (LATEST_SCAN, add_in_argument, changes_of, in_mode,  # noqa: E402
                     load_scan, proofs_file, prover_session, scan_arg)
@@ -28,6 +31,7 @@ _ACTION_BUTTON_RE = re.compile(r"\b(?:ok|cancel|send|execute|start|pair|reset)\b
 _SAFE_SEND_PREF_RE = re.compile(
     r"size\s*of\s*sending|send\s*target|sending\s*target|movie\s*with\s*shot\s*mark", re.I
 )
+_REFUSED_FILTER_BUTTON_RE = re.compile(r"cancel|reset|delete|format", re.I)
 
 
 def is_safe_send_pref(label: str) -> bool:
@@ -36,6 +40,14 @@ def is_safe_send_pref(label: str) -> bool:
     if not txt or safety.never_open(txt):
         return False
     return bool(_SAFE_SEND_PREF_RE.search(safety.plain(txt)))
+
+
+def is_safe_execute_filter_button(label: str) -> bool:
+    """Return True only when the focused button clearly reads Execute Filter (never Cancel/Reset)."""
+    txt = safety.plain(label or "")
+    if not txt or _REFUSED_FILTER_BUTTON_RE.search(txt):
+        return False
+    return "execut" in txt and bool(re.search(r"fi[l1i]t", txt))
 
 
 def button_or_action_focused(frame) -> bool:
@@ -55,12 +67,17 @@ def button_or_action_focused(frame) -> bool:
     return False
 
 
+def _normalize_form_label(label: str) -> str:
+    """Normalize trailing OCR icon spacing such as 'Target Movie ( S' or 'Target Movie (S' -> 'Target Movie (S)'."""
+    return re.sub(r"\(\s*S\)?$", "(S)", (label or "").strip())
+
+
 def _form_row_label(cam) -> str:
     s = cam.read()
     if s.kind != "form" or s.focus != "rows" or not s.bar:
         return ""
     y0, y1 = s.bar
-    return ocr.text_in(frame_lines(cam), (16, max(54, y0 - 2), 375, min(424, y1 + 2))).strip()
+    return _normalize_form_label(ocr.text_in(frame_lines(cam), (16, max(54, y0 - 2), 375, min(424, y1 + 2))))
 
 
 def _leave_button_focus(cam, name: str) -> None:
@@ -124,7 +141,9 @@ def open_form(cam, cycle, model, menu_path: list[str], name: str) -> None:
 
 def _record_form_choice(cam, link, base, base_path: Path, menu_path: list[str], field_label: str,
                         root_name: str, item_name: str, out, say, *, idx: int, label: str, shown: str,
-                        chosen: str, seen, attempt: str, tag: str, extra: dict | None = None) -> set:
+                        chosen: str, seen, attempt: str, tag: str, kind: str = "list",
+                        context: str | None = None,
+                        extra: dict | None = None) -> tuple[Path, object, set[str]]:
     """Exit form -> menu -> shooting, download CAMSET.DAT, diff, write proof, and wait out download lock."""
     back = cam.frame.path.name
     live.press(cam, "menu")
@@ -134,10 +153,11 @@ def _record_form_choice(cam, link, base, base_path: Path, menu_path: list[str], 
     to_shooting(link, cam.hdmi, f"shooting screen before {tag} download")
     dat = filter_run.download(link, tag, say)
     done = time.monotonic()
-    ch = camset.diff(base, camset.read(dat))
-    out.write(json.dumps({
+    dat_cs = camset.read(dat)
+    ch = camset.diff(base, dat_cs)
+    entry = {
         "path": [*menu_path, field_label],
-        "kind": "list",
+        "kind": kind,
         "index": idx,
         "label": label,
         "shown": shown,
@@ -151,12 +171,15 @@ def _record_form_choice(cam, link, base, base_path: Path, menu_path: list[str], 
         "part_of": root_name,
         **(extra or {}),
         "changes": changes_of(ch),
-    }) + "\n")
+    }
+    if context:
+        entry["context"] = context
+    out.write(json.dumps(entry) + "\n")
     out.flush()
     brief = ", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in ch[:6]) or "no change"
     say(f"   {label!r:24s} {brief}")
     after_download(cam, done)
-    return {c.key for c in ch}
+    return dat, dat_cs, {c.key for c in ch}
 
 
 def _row_key(label: str) -> str:
@@ -245,26 +268,42 @@ def _prove_star_grid_box(cam, item_name: str, b: int, expected_after: bool | Non
     return expected_after
 
 
+def _list_to_index(cam, j: int, n: int, item_name: str) -> None:
+    """Move cursor explicitly from top of option list (`at_start`) down `j` steps without assuming wraparound."""
+    for _ in range(n + 2):
+        if cam.read().kind != "list":
+            raise Failed(f"{item_name}: expected list before reset, got {cam.read().kind} ({cam.frame.path.name})")
+        if cam.read().at_start:
+            break
+        cam.press("up")
+    else:
+        raise Failed(f"{item_name}: could not reach top of option list ({cam.frame.path.name})")
+    for _ in range(j):
+        cam.press("down")
+        if cam.read().kind != "list":
+            raise Failed(f"{item_name}: Down in list left it ({cam.read().kind}, {cam.frame.path.name})")
+
+
 def _prove_list_field(cam, link, run, reopen_fn, *, menu_path: list[str], field_label: str,
                       root_name: str, base, base_path: Path, out, say, row_idx: int,
-                      return_kind: str, tag_prefix: str, skip_grey: bool = False) -> tuple[int, set[str]]:
+                      return_kind: str, tag_prefix: str, skip_grey: bool = False,
+                      context: str | None = None) -> tuple[int, set[str], object, Path]:
     """Shared list-option prover for both `'form'` fields and safe `'submenu'` preference rows."""
     item_name = f"{root_name} > {field_label}"
     labels = filter_run.list_labels(cam)
     say(f"{item_name}: {len(labels)} options {labels}")
     attempt = f"{run.dir.name}-{time.time_ns():x}"
-    cur, n, written, count = len(labels) - 1, len(labels), set(), 0
-    for j in range(n):
-        if j:
+    n, written, count = len(labels), set(), 0
+    cur_base, cur_base_path = base, base_path
+    unchanged: list[int] = []
+
+    def _try_idx(j: int, *, reopen: bool, tag_suffix: str) -> set[str] | None:
+        nonlocal cur_base, cur_base_path, count
+        if reopen:
             reopen_fn()
             if cam.read().kind != "list":
                 raise Failed(f"{item_name}: expected list for option {j}, got {cam.read().kind}")
-            for _ in range(n + 2):
-                if cam.read().at_start:
-                    break
-                cam.press("up")
-            cur = 0
-        move_to(cam, cur, j, n)
+        _list_to_index(cam, j, n, item_name)
         shown, chosen, seen = bar_text(cam), cam.frame.path.name, later(vlm_option, cam)
         why = choice_refused(cam, item_name, shown)
         if why:
@@ -273,25 +312,43 @@ def _prove_list_field(cam, link, run, reopen_fn, *, menu_path: list[str], field_
             say(f"   {labels[j]!r:24s} skipped grey: {why}")
             while cam.read().kind != "menu":
                 cam.press("menu")
-            continue
+            return None
         cam.press("enter")
         if cam.read().kind != return_kind:
             raise Failed(f"{item_name}: Enter on {labels[j]!r} left {cam.read().kind} ({cam.frame.path.name})")
-        written |= _record_form_choice(
-            cam, link, base, base_path, menu_path, field_label, root_name, item_name, out, say,
+        dat, dat_cs, ch_keys = _record_form_choice(
+            cam, link, cur_base, cur_base_path, menu_path, field_label, root_name, item_name, out, say,
             idx=j, label=labels[j], shown=shown, chosen=chosen, seen=seen, attempt=attempt,
-            tag=f"{tag_prefix}-{row_idx}-{j}",
+            tag=f"{tag_prefix}-{row_idx}-{j}{tag_suffix}", context=context,
         )
+        if ch_keys:
+            cur_base, cur_base_path = dat_cs, dat
         count += 1
+        return ch_keys
+
+    for j in range(n):
+        ch_keys = _try_idx(j, reopen=bool(j), tag_suffix="")
+        if ch_keys is None:
+            continue
+        if ch_keys:
+            written |= ch_keys
+        else:
+            unchanged.append(j)
+    if unchanged and written:
+        for j in unchanged:
+            ch_keys = _try_idx(j, reopen=True, tag_suffix="-revisit")
+            if ch_keys:
+                written |= ch_keys
     filter_run.finish_attempt(run, attempt, item_name, {"kept": [], "not_offered": sorted(written)})
-    return count, written
+    return count, written, cur_base, cur_base_path
 
 
 def prove_form(cam, link, run, cycle, model, menu_path: list[str], base_path: Path, out, say,
-               only_fields: list[str] | None = None) -> int:
+               only_fields: list[str] | None = None, context: str | None = None) -> int:
     """Discover parameter rows on a `'form'` screen and prove every list/star-grid field safely."""
     root_name = " > ".join(menu_path)
-    base = camset.read(base_path)
+    cur_base_path = base_path
+    cur_base = camset.read(cur_base_path)
     open_form(cam, cycle, model, menu_path, root_name)
     fields = discover_form_rows(cam, root_name)
     say(f"{root_name}: discovered {len(fields)} form rows: {fields}")
@@ -318,23 +375,33 @@ def prove_form(cam, link, run, cycle, model, menu_path: list[str], base_path: Pa
             say(f"{item_name}: star checklist ({n_stars} boxes)")
             attempt = f"{run.dir.name}-{time.time_ns():x}"
             written = set()
-            expected_after: bool | None = None
             for b in range(n_stars):
-                if b:
-                    reopen_field()
-                    if cam.read().kind != "checklist" or cam.read().focus != "rows":
-                        raise Failed(f"{item_name}: expected rating grid for box {b}")
-                expected_after = _prove_star_grid_box(cam, item_name, b, expected_after)
-                shown, chosen, seen = filter_run.STARS[b], cam.frame.path.name, later(vlm_option, cam)
-                filter_run.grid_enter(cam, item_name)
-                if cam.read().kind != "form":
-                    raise Failed(f"{item_name}: grid Enter left {cam.read().kind} ({cam.frame.path.name}), not 'form'")
-                written |= _record_form_choice(
-                    cam, link, base, base_path, menu_path, field_label, root_name, item_name, out, say,
-                    idx=b, label=shown, shown=shown, chosen=chosen, seen=seen, attempt=attempt,
-                    tag=f"copy-{row_idx}-{b}", extra={"grid_box": b, "ticked": expected_after},
-                )
-                total += 1
+                first_ticked: bool | None = None
+                for pass_idx, pass_tag in enumerate(("a", "b")):
+                    if b or pass_idx:
+                        reopen_field()
+                        if cam.read().kind != "checklist" or cam.read().focus != "rows":
+                            raise Failed(f"{item_name}: expected rating grid for box {b}")
+                    ticked = _grid_tick(cam, item_name, b)
+                    if pass_idx == 0:
+                        first_ticked = ticked
+                    elif ticked == first_ticked:
+                        raise Failed(f"{item_name}: box {b} did not toggle back from {first_ticked}")
+                    shown, chosen, seen = filter_run.STARS[b], cam.frame.path.name, later(vlm_option, cam)
+                    filter_run.grid_enter(cam, item_name)
+                    if cam.read().kind != "form":
+                        raise Failed(f"{item_name}: grid Enter left {cam.read().kind} ({cam.frame.path.name}), not 'form'")
+                    dat, dat_cs, ch_keys = _record_form_choice(
+                        cam, link, cur_base, cur_base_path, menu_path, field_label, root_name, item_name, out, say,
+                        idx=b, label=shown, shown=shown, chosen=chosen, seen=seen, attempt=attempt,
+                        tag=f"copy-{row_idx}-{b}-{pass_tag}", kind="checklist", context=context,
+                        extra={"boxes": [{"box": b, "label": shown, "ticked": ticked}],
+                               "grid_box": b, "ticked": ticked},
+                    )
+                    if ch_keys:
+                        cur_base, cur_base_path = dat_cs, dat
+                        written |= ch_keys
+                    total += 1
             filter_run.finish_attempt(run, attempt, item_name, {"kept": [], "not_offered": sorted(written)})
             continue
 
@@ -346,10 +413,10 @@ def prove_form(cam, link, run, cycle, model, menu_path: list[str], base_path: Pa
                 cam.press("menu")
             continue
 
-        cnt, written = _prove_list_field(
+        cnt, written, cur_base, cur_base_path = _prove_list_field(
             cam, link, run, reopen_field, menu_path=menu_path, field_label=field_label,
-            root_name=root_name, base=base, base_path=base_path, out=out, say=say,
-            row_idx=row_idx, return_kind="form", tag_prefix="copy",
+            root_name=root_name, base=cur_base, base_path=cur_base_path, out=out, say=say,
+            row_idx=row_idx, return_kind="form", tag_prefix="copy", context=context,
         )
         total += cnt
         if not written and row_idx == 0:
@@ -413,10 +480,11 @@ def _go_to_submenu_row(cam, idx: int, expected: str, name: str) -> None:
 
 
 def prove_send_prefs(cam, link, run, cycle, model, menu_path: list[str], base_path: Path, out, say,
-                     only_fields: list[str] | None = None) -> int:
+                     only_fields: list[str] | None = None, context: str | None = None) -> int:
     """Safely prove pure preference list rows inside Select on Cam & Send (never Send/Connect/Pairing)."""
     root_name = " > ".join(menu_path)
-    base = camset.read(base_path)
+    cur_base_path = base_path
+    cur_base = camset.read(cur_base_path)
     _open_submenu(cam, cycle, model, menu_path, root_name)
     rows = _discover_submenu_rows(cam, root_name)
     say(f"{root_name}: discovered {len(rows)} submenu rows: {rows}")
@@ -449,23 +517,86 @@ def prove_send_prefs(cam, link, run, cycle, model, menu_path: list[str], base_pa
                 cam.press("menu")
             continue
 
-        cnt, _ = _prove_list_field(
+        cnt, _, cur_base, cur_base_path = _prove_list_field(
             cam, link, run, reopen_pref, menu_path=menu_path, field_label=field_label,
-            root_name=root_name, base=base, base_path=base_path, out=out, say=say,
+            root_name=root_name, base=cur_base, base_path=cur_base_path, out=out, say=say,
             row_idx=row_idx, return_kind="submenu", tag_prefix="sendpref", skip_grey=True,
+            context=context,
         )
         total += cnt
     return total
+
+
+def _apply_playback_filter(cam, link, hdmi, cycle, model, start: Path, say) -> Path:
+    """Turn on a safe Playback Filter Condition ('Still Images/Movies') and execute the filter."""
+    item_idx = filter_run.ITEMS.index("Still Images/Movies")
+    item_name = f"{filter_run.ROW} > {filter_run.ITEMS[item_idx]}"
+    open_menu(cam)
+    filter_run.open_row(cam, cycle, model)
+    filter_run.to_box(cam, item_idx)
+    filter_run.open_chooser(cam)
+    if cam.read().kind != "list":
+        raise Failed(f"{item_name}: expected list chooser, got {cam.read().kind} ({cam.frame.path.name})")
+    labels = filter_run.list_labels(cam)
+    n = len(labels)
+    for j, _lab in enumerate(labels):
+        _list_to_index(cam, j, n, item_name)
+        why = choice_refused(cam, item_name, bar_text(cam))
+        if not why:
+            cam.press("enter")
+            break
+    else:
+        raise Failed(f"{item_name}: no non-grey option in {labels!r}")
+    if cam.read().kind != "checklist":
+        raise Failed(f"{item_name}: expected checklist after choice, got {cam.read().kind} ({cam.frame.path.name})")
+    for _ in range(14):
+        s = cam.read()
+        if s.kind == "checklist" and s.focus == "button":
+            break
+        if s.kind != "checklist":
+            raise Failed(f"{filter_run.ROW}: left checklist moving to buttons ({s.kind}, {cam.frame.path.name})")
+        cam.press("down")
+    else:
+        raise Failed(f"{filter_run.ROW}: did not reach checklist buttons ({cam.frame.path.name})")
+    btn = filter_run.focused_button(cam)
+    if btn and _REFUSED_FILTER_BUTTON_RE.search(btn):
+        cam.press("right")
+        btn = filter_run.focused_button(cam)
+    if not is_safe_execute_filter_button(btn):
+        raise Failed(f"{filter_run.ROW}: refusing button {btn!r} ({cam.frame.path.name})")
+    live.press(cam, "enter", answer="Execute Filter")
+    if cam.read().kind == "notice":
+        txt = live.text_of(cam)
+        cam.press("menu")
+        raise Failed(f"{filter_run.ROW}: Execute Filter notice {txt!r} ({cam.frame.path.name})")
+    if cam.read().kind == "playback":
+        leave_playback(link, hdmi)
+    to_shooting(link, hdmi, "post-filter download")
+    base = filter_run.download(link, "after-filter", say)
+    done = time.monotonic()
+    diffs = camset.diff(camset.read(start), camset.read(base))
+    if not diffs:
+        raise Failed(f"{filter_run.ROW}: Execute Filter left 0 diffs from start file")
+    say(f"playback filter active ({filter_run.ITEMS[item_idx]}); {len(diffs)} records now differ from start file")
+    wait_lock(done, hdmi, clock=time)
+    return base
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Safely prove Sony parameter form and safe send-preference settings.")
     ap.add_argument("--scan", default=LATEST_SCAN, type=scan_arg, help="page scan in Stills mode")
     add_in_argument(ap)
+    prereq.add_set_argument(ap)
+    ap.add_argument("--context", help="optional condition label recorded in proofs.jsonl")
+    ap.add_argument("--with-filter", action="store_true",
+                    help="activate a safe Playback Filter Condition before proving the form")
     ap.add_argument("--run", default=RUN)
     ap.add_argument("--target", choices=("copy", "send-prefs"), default="copy")
     ap.add_argument("--fields", nargs="*", default=None, help="optional subset of form/submenu field labels to prove")
     a = ap.parse_args(argv)
+    sets = prereq.parse_sets(a.set)
+    ctx_extra = a.context or ("Playback Filter Condition active" if a.with_filter else None)
+    context = prereq.format_context(sets, given=ctx_extra)
     run = Run(a.run)
     if mark_proof_run(run.dir, f"kit/provers/copy_send_run.py --run {run.dir.name} --target {a.target}"):
         print(f"{run.dir.name} marked as a proof run alongside {MAIN_RUN}", flush=True)
@@ -475,7 +606,11 @@ def main(argv: list[str] | None = None) -> int:
     menu_path = ["Copy"] if a.target == "copy" else ["Select on Cam & Send"]
     runner = prove_form if a.target == "copy" else prove_send_prefs
     with proofs_file(run, None) as out, prover_session(run, hdmi) as s:
-        count = runner(s.cam, s.link, run, cycle, model, menu_path, s.start, out, say, only_fields=a.fields)
+        base_path = prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode="Stills") if sets else s.start
+        if a.with_filter:
+            base_path = _apply_playback_filter(s.cam, s.link, hdmi, cycle, model, base_path, say)
+        count = runner(s.cam, s.link, run, cycle, model, menu_path, base_path, out, say,
+                       only_fields=a.fields, context=context)
         say(f"finished: {count} proofs written to {run.dir / 'proofs.jsonl'}")
     return 0
 

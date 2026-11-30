@@ -63,9 +63,9 @@ _CLOUD_SPLIT = r"(?!cloud)c\s?[l1|]\s?[o0]\s?u\s?d\s?y"
 _IDENTITY = [
     # identity, connection, region
     r"date/time", r"^area/", r"language", r"usb connection", r"usb lun", r"usb power",
-    r"usb streaming", r"wired lan connect", r"ip address", r"ssid", r"\bwps\b", r"wps push", r"wps pin",
+    r"wired lan connect", r"ip address", r"ssid", r"\bwps\b", r"wps push", r"wps pin",
     r"access point", r"access authen", r"pairing", r"paired",
-    _CLOUD, _CLOUD_SPLIT, r"streaming", r"tether", r"device name", r"root certif",
+    _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether", r"device name", r"root certif",
     # FTP: the server and its login stay by hand, FTP Function starts a connection to that server
     # (asked separately), and the Display rows are reports, not settings
     r"ftp function", r"server setting", r"save/load ftp", r"display ftp",
@@ -86,10 +86,10 @@ _IDENTITY = [
 # access authentication and pairing rows, Import Root Certificate, Save/Load FTP Settings, the copyright and IPTC rows,
 # Select on Cam & Send and Display Serial Number; and the rows whose opening may itself start or end a connection or act,
 # which nobody has yet seen Right do on the camera (2026-11-13, a review: look-only governs the presses after the
-# opening, never the opening): Smartphone Connection, Cloud Connection and Cloud Information, Network Streaming and USB
-# Streaming, Tethering Connection and Tethering Disconnection, FTP Function; and Server Setting, behind which the FTP
+# opening, never the opening): Smartphone Connection, Cloud Connection and Cloud Information, Network Streaming,
+# Tethering Connection and Tethering Disconnection, FTP Function; and Server Setting, behind which the FTP
 # login sits (credentials, decision 9), and Edit Device Name, whose opening shows a keyboard and the device's name, and
-# which no settings file holds
+# which no settings file holds (USB Streaming is allowed on network links, refused only when connected over USB)
 _IDENTITY_LIFTABLE = [
     r"wired lan connect",       # seen 2026-11-13/14: Wired LAN Connect, a list of two; the link held
     r"wake on lan",             # seen 2026-11-13/14: Wake On LAN, a list of two
@@ -102,7 +102,7 @@ _IDENTITY_FIXED = [p for p in _IDENTITY if p not in _IDENTITY_LIFTABLE]
 # Why network_refused refuses the identity rows _IDENTITY_LIFTABLE left out on 2026-11-13 (a review), in the words a
 # run stops with: matched in every reading of the row a decision names
 _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
-    (_CLOUD + "|" + _CLOUD_SPLIT + r"|streaming|tether|ftp ?function",
+    (_CLOUD + "|" + _CLOUD_SPLIT + r"|network ?streaming|tether|ftp ?function",
      "its opening may itself start or end a connection or act, and nobody has yet seen on the camera what Right does "
      "there"),
     (r"server ?setting", "the FTP server's login sits behind it (credentials, docs/decisions/0009)"),
@@ -113,17 +113,17 @@ _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
     (r"date/time|^area/|language|usb ?connection|usb ?lun|usb ?power", "not yet seen opened; by the owner's hand"),
 )]
 # Rows of the classes a network decision opens in which no option is ever chosen, whatever a decision names: the choice
-# drops the link a run needs (Wired LAN Connect, USB, the IP address settings; Airplane Mode, which drops the Wi-Fi and
-# Bluetooth links), starts a connection or a pairing (Remote Shoot Function and all under it, Smartphone Connection,
-# Cnct. while Power OFF, Wi-Fi Connect's On, which joins the access point, Bluetooth Rmt Ctrl's On, which opens the
-# Pairing screen (the a1 II's notes), Cloud, streaming, tethering, FTP), or changes what no settings file puts back or
-# what every other setting means (Language, Area/Date/Time, the device's name, a paired device). Matched in
+# drops the link a run needs (Wired LAN Connect, USB Connection Mode/LUN/Power, the IP address settings; Airplane Mode,
+# which drops the Wi-Fi and Bluetooth links), starts a connection or a pairing (Remote Shoot Function and all under it,
+# Smartphone Connection, Cnct. while Power OFF, Wi-Fi Connect's On, which joins the access point, Bluetooth Rmt Ctrl's On,
+# which opens the Pairing screen (the a1 II's notes), Cloud, Network Streaming, tethering, FTP), or changes what no settings
+# file puts back or what every other setting means (Language, Area/Date/Time, the device's name, a paired device). Matched in
 # the row's name as a decision names it (never_choose)
 _NEVER_CHOOSE = [
     r"wired lan connect", r"remote shoot", r"connection method", r"pairing", r"paired", r"ip address", r"subnet",
-    # a word's start, never its end: "USBConnection Mode" run together is USB (2026-11-14, a review)
-    r"gateway", r"(?<![a-z])dns", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"streaming", r"tether",
-    r"(?<![a-z])usb", r"language",
+    # a word's start, never its end: "USBConnection Mode" run together is USB (2026-11-14, a review); USB Streaming is allowed over LAN
+    r"gateway", r"(?<![a-z])dns", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether",
+    r"(?<![a-z])usb(?!\s*streaming)", r"language",
     r"^area/", r"date/time", r"device name", r"ftp", r"server",
     _WIFI + r"connect", r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
     r"airplane mode",
@@ -801,16 +801,39 @@ def allowance(labels, today: str | None = None) -> str:
     return "; ".join(f"the owner allowed {x} remotely, {day}" for x in labels)
 
 
-def path_refused(path: list, approved: set = frozenset(), allowed=(), network=frozenset()) -> str | None:
+USB_STREAMING_RE = _Rx([r"usb\s?streaming", r"output\s?res\s?/\s?frame\s?rate", r"movie\s?rec\s?during\s?streaming"])
+
+
+def usb_streaming_row(label: str) -> str | None:
+    """Return the matched text if `label` names USB Streaming or one of its submenu rows, else None."""
+    for r in readings(label):
+        m = USB_STREAMING_RE.search(r)
+        if m:
+            return m.group(0)
+    return None
+
+
+def usb_link_refused(label: str, *, usb: bool = False) -> str | None:
+    """Refuse USB Streaming rows when connected over USB (`usb=True`), since USB remote and USB streaming conflict."""
+    if usb and usb_streaming_row(label):
+        return "USB Streaming cannot be opened while connected over USB (docs/decisions/0008)"
+    return None
+
+
+def path_refused(path: list, approved: set = frozenset(), allowed=(), network=frozenset(),
+                 usb: bool = False) -> str | None:
     """Why a row (its path of labels) is not opened, or None: never_open on any label of the path, except a
     sound/light/motion reason for a row a dated owner decision names ("Silent Mode Settings > ... > Shutter When
     Pwr OFF"), a label the run was given with --allow (never what allow_refused refuses), or a Wi-Fi or Bluetooth
     setting a network decision names (`network`, network_decided's rows, for a run given --network: network_lifted,
-    never an address screen). A label with a network setting's or an address screen's words in it is lifted by the
-    last alone, whatever other reason it reads as. The approval holds only for a label motion in both views
-    (approved_motion)."""
+    never an address screen). When `usb=True`, USB Streaming rows are refused (docs/decisions/0008). A label with a
+    network setting's or an address screen's words in it is lifted by the last alone, whatever other reason it reads as.
+    The approval holds only for a label motion in both views (approved_motion)."""
     name = " > ".join(path)
     for label in path:
+        usb_why = usb_link_refused(label, usb=usb)
+        if usb_why:
+            return usb_why
         why = never_open(label)
         if not why:
             continue

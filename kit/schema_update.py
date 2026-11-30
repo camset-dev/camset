@@ -173,6 +173,7 @@ from writer.proofs import (NAME_SOURCES, READER_RANK, SCALES, SHOWN_NUMBER, axis
 from writer.offered import check_video_systems, cut_to_walks, not_offered_marks, with_video_systems  # noqa: E402
 from writer.copies import KEY, copy_names, with_copies, with_keeps_apart  # noqa: E402
 from writer.limits import with_limit_pairs  # noqa: E402
+from writer.staging import apply_staging_slots, credit_whole_array, is_staging_setting  # noqa: E402
 from writer.frames import with_frames  # noqa: E402
 from writer.gate import (QUESTION_KINDS, accepted_file, accepts, gate, questions, read_accepted)  # noqa: E402,F401
 from writer.generic import (GENERIC_KEY, generic, generic_main, newest_download, seed)  # noqa: E402,F401
@@ -857,8 +858,16 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
         row = re.sub(r" \[field \d+\]$", "", e["row"])
         if row.startswith(MY_MENU_ROW):
             continue                                   # read from its proofs (my_menu_items)
-        # a record the definition lacks is new, whatever the report said against the definition it read
-        keys = [k for k, r in e["records"].items() if r["verdict"] != "new" and not mixed(r) and k in by_key]
+        # a record the definition lacks is new, whatever the report said against the definition it read;
+        # auto-synthesized staging working copies are owned by apply_staging_slots (never placed onto hold rows)
+        keys = [k for k, r in e["records"].items()
+                if r["verdict"] != "new" and not mixed(r) and k in by_key and not is_staging_setting(by_key[k])]
+        for k, r in e["records"].items():
+            if not mixed(r) and r.get("verdict") != "readout" and k.split("[", 1)[0] not in keys:
+                credit_whole_array(
+                    k, r, menu_row(row, axis_rows), by_key, menus, proved, came, allowed,
+                    default_run=RUN.name,
+                )
         for k, r in e["records"].items():
             if mixed(r):
                 print(f"  left out, not one to one: {k} {row[:60]} (prove it again)")
@@ -1206,6 +1215,12 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
     print(f"one table: {one_slot_table(doc, proved, derived, changed, refused)} values named afresh from another slot "
           "of their array")
     walked_whole(report, by_row, sampled, by_key, proved, still, readers)    # every value some line chose: proved
+    staging_keys = apply_staging_slots(
+        doc, by_key, ctx.all_proofs, proved, menus, came, derived, changed, allowed,
+        cut_short=ctx.cut_short, default_run=RUN.name, default_date=DATE,
+    )
+    if staging_keys:
+        print(f"staging slots: {len(staging_keys)} hold working-copy slots detected from lockstep hold proofs")
     kept_old = {}                      # the old values each proof keeps that this report did not credit (kept_proof)
     by_lines = by_lines_of(FRAME_PROOFS)
     for k in proved:

@@ -471,3 +471,104 @@ def test_switch_video_system_closes_screen_when_find_fails(monkeypatch, tmp_path
     with pytest.raises(Failed, match="scan miss"):
         ms.switch_video_system(run, "NTSC", link_class=FakeLink, eyes_factory=lambda r: fake_eyes, clock=clock)
     assert state["closed_screen"] == 1 and state["links"][0].closed is True and fake_eyes.close_count == 1
+
+
+class SideListCam:
+    """A made-up camera navigating into a Picture Profile sub-panel whose Right opens a `sidelist`."""
+
+    def __init__(self, options, start=0):
+        self.options, self.at, self.kind = options, start, "menu"
+        self.presses, self.logged, self.chosen, self.n = [], [], None, 0
+        self.run = SimpleNamespace(log=lambda kind, **f: self.logged.append((kind, f)))
+
+    @property
+    def frame(self):
+        return SimpleNamespace(path=Path(f"{self.n:05d}_x.png"), image=None)
+
+    def read(self):
+        return SimpleNamespace(kind=self.kind, bar=(200, 240) if self.kind == "sidelist" else None)
+
+    def refresh(self, tag=""):
+        return self.read()
+
+    def press(self, key, **kw):
+        self.presses.append(key)
+        self.n += 1
+        if key == "right":
+            self.kind = "sidelist"
+        elif key == "down":
+            self.at = (self.at + 1) % len(self.options)
+        elif key == "enter":
+            self.chosen, self.kind = self.options[self.at], "submenu"
+        elif key == "menu":
+            self.kind = "submenu"
+
+
+def _setup_sidelist(monkeypatch, cam, *, option_drawn_fn):
+    import mode_switch
+    from proving import greyed, sidelists
+
+    monkeypatch.setattr(mode_switch, "find", lambda c, cycle, model, label: None)
+    monkeypatch.setattr(mode_switch, "enter_any", lambda c, path, start, at=None: None)
+    monkeypatch.setattr(mode_switch, "row_drawn", lambda c: (False, 240.0))
+    monkeypatch.setattr(mode_switch, "option_drawn", option_drawn_fn)
+    monkeypatch.setattr(mode_switch, "help_refused", lambda kind, image: "")
+    monkeypatch.setattr(mode_switch, "list_labels", lambda path, mode="Stills": None)
+    monkeypatch.setattr(sidelists, "side_text", lambda c: cam.options[cam.at])
+    monkeypatch.setattr(greyed, "by_help", lambda c, name, label, back: greyed.Reason({"row": "Picture Profile"}, "help", "00009_c4.png", label))
+    monkeypatch.setattr(mode_switch.ocr, "read", lambda paths_list: {cam.frame.path: []})
+    monkeypatch.setattr(mode_switch.ocr, "text_in", lambda lines, box: "Picture Profile")
+    return mode_switch
+
+
+def test_set_row_chooses_option_on_sidelist(monkeypatch):
+    from proving import greyed
+    opts = ["Still", "S-Cinetone", "Cine1", "Movie"]
+    cam = SideListCam(opts, start=0)
+    ms = _setup_sidelist(
+        monkeypatch,
+        cam,
+        option_drawn_fn=lambda c: (False, greyed.Drawing(False, 240.0, None, {})),
+    )
+    said = []
+    ms.set_row(cam, None, None, ["Picture Profile", "PP10", "Gamma"], "Movie", said.append, mode="S&Q")
+    assert cam.chosen == "Movie"
+    assert cam.presses == ["right", "down", "down", "down", "enter"]
+    assert said == ["Picture Profile > PP10 > Gamma: choosing 'Movie'"]
+
+
+def test_set_row_sidelist_fails_when_option_missing(monkeypatch):
+    from prove_run import Failed
+    from proving import greyed
+    opts = ["Still", "S-Cinetone", "Cine1"]
+    cam = SideListCam(opts, start=0)
+    ms = _setup_sidelist(
+        monkeypatch,
+        cam,
+        option_drawn_fn=lambda c: (False, greyed.Drawing(False, 240.0, None, {})),
+    )
+    with pytest.raises(Failed, match="'Movie' did not come round in its list"):
+        ms.set_row(cam, None, None, ["Picture Profile", "PP10", "Gamma"], "Movie", lambda m: None, mode="S&Q")
+    assert cam.chosen is None
+    assert "enter" not in cam.presses
+    assert [f["bar"] for k, f in cam.logged if k == "set_row_missed"] == ["Cine1"]
+
+
+def test_set_row_sidelist_refuses_greyed_option(monkeypatch):
+    from prove_run import Failed
+    from proving import greyed
+    opts = ["Still", "Movie"]
+    cam = SideListCam(opts, start=0)
+    ms = _setup_sidelist(
+        monkeypatch,
+        cam,
+        option_drawn_fn=lambda c: (
+            c.options[c.at] == "Movie",
+            greyed.Drawing(c.options[c.at] == "Movie", 120.0 if c.options[c.at] == "Movie" else 240.0, None, {}),
+        ),
+    )
+    with pytest.raises(Failed, match="'Movie' is drawn grey in its list"):
+        ms.set_row(cam, None, None, ["Picture Profile", "PP10", "Gamma"], "Movie", lambda m: None, mode="S&Q")
+    assert cam.chosen is None
+    assert "enter" not in cam.presses
+    assert cam.presses[-1] == "menu"

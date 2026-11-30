@@ -50,6 +50,7 @@ from .labels import clean, ev_label, tick_values, value_order
 from .mirror import mirror_key, mirror_of
 from .notes import ALLOWANCE, add_line, apply_fix, fix_differs, split_evidence
 from .proofs import box_numbers, mixed, sampled_scale
+from .staging import is_staging_setting
 
 # the tables the plain pass reads, in the order schemas/hand-tables.schema.json's description lists them
 PLAIN = ("RECORD_FIXES", "FILTER_FLAGS", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOLE_LABELS", "FRAME_PROOFS", "CAROUSEL",
@@ -351,8 +352,8 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
     (`reported`: every key a row names, proved or not) is taken out, and said."""
     derived = collections.defaultdict(dict) if derived is None else derived
     for s in list(doc["settings"]):
-        if s.get("source") == "Derived" and s["key"] not in tables.NEW_RECORDS and s["key"] not in reported \
-                and s["key"] not in tables.NEW_LIKE:
+        if s.get("source") == "Derived" and not is_staging_setting(s) and s["key"] not in tables.NEW_RECORDS \
+                and s["key"] not in reported and s["key"] not in tables.NEW_LIKE:
             print(f"  new record  {s['key']} {s['name'][:40]!r}: taken out, NEW_RECORDS no longer holds it and no row "
                   "of the report names it")
             doc["settings"].remove(s)

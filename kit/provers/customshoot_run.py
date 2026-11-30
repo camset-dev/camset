@@ -241,10 +241,29 @@ def registered_said(said: str) -> bool:
 
 
 def working_copy_keys(run) -> frozenset:
-    """The working copy's record (WORKING_COPY) of the camera whose runs `run` is in, as prover_session's expected;
-    empty for a camera none is named for."""
-    key = WORKING_COPY.get(Path(run.dir).parent.name.split("_fw")[0])
-    return frozenset({key}) if key else frozenset()
+    """The working copy's record(s) (WORKING_COPY, else detected staging slots in the definition) of the camera whose
+    runs `run` is in, as prover_session's expected; empty for a camera none is named for."""
+    from camkit import definitions
+
+    camera_key = Path(run.dir).parent.name
+    model = camera_key.split("_fw")[0]
+    key = WORKING_COPY.get(model)
+    if key:
+        return frozenset({key})
+    try:
+        defn_path = definitions.path(camera_key)
+    except ValueError:
+        return frozenset()
+    if not defn_path.exists():
+        return frozenset()
+    doc = definitions.load_public(defn_path)
+    out = set()
+    for s in doc.get("settings") or ():
+        name = (s.get("name") or "").lower()
+        note = (s.get("note") or "").lower()
+        if "(working copy)" in name or "working copy" in note:
+            out.add(str(s["key"]).split("[", 1)[0])
+    return frozenset(out)
 
 
 def _rec_val(cs, section: int, rec_id: int):

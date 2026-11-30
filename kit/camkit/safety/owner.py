@@ -134,7 +134,7 @@ _OWNER_NEVER_RES = [(re.compile(rx), why) for rx, why in OWNER_NEVER]
 # Range, Custom Key Z. Speed and Remote Zoom Speed
 _ACTS_WHOLE = r"^(?:[^0-9a-z(]+|[0-9a-z]{1,2} )?(?:cont\. ?play for interval|zoom)[\s.:;,!?…]*$"
 _ACTS_ON_OPEN = [r"\bwps\b", r"pairing", r"access point", r"root certif", r"create new folder",
-                 r"forced file number reset", r"tether", _CLOUD, _CLOUD_SPLIT, r"streaming",
+                 r"forced file number reset", r"tether", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming",
                  r"ftp function", r"ftp transfer", r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$",
                  r"cleaning\s?mode", r"pixel\s?mapping", r"wps push",
                  r"wps pin", r"ip address", _ACTS_WHOLE]
@@ -142,7 +142,7 @@ _ACTS_ON_OPEN_RE = _Rx(_ACTS_ON_OPEN)
 # Of those, the ones whose opening may change or drop the network the run's link is on: they need "link_loss" too, and
 # the run then restores by hand (loses_link)
 _LINK_RISK_OPEN_RE = _Rx([r"\bwps\b", r"wps push", r"wps pin", r"pairing", r"access point", r"tether",
-                          _CLOUD, _CLOUD_SPLIT, r"streaming", r"ftp function", r"ftp transfer",
+                          _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"ftp function", r"ftp transfer",
                           r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$", r"ip address"])
 # The actions whose confirmation wipes the network setup and the access authentication, and the run's link with them;
 # kit/drive.py's NEVER_ENTER and camkit.live.LiveCamera's own check refuse Enter on a lit text or a screen reading one

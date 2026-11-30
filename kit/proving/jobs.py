@@ -6,6 +6,7 @@ proofs file and --rows name them by.
 ICON_ROWS and LABELS below are the ILCE-1M2's (firmware 4.00), as is checklists.DISP_MODES: main() empties them for
 another body (camkit.models). TODO: into data/<model>_fw<fw>/camera_*.json (docs/decisions/0019, 0020).
 OSD_ROWS and HELP_TEXT are the run's (main() sets jobs.OSD_ROWS and jobs.HELP_TEXT before jobs())."""
+import os
 import re
 
 from camkit import ROOT, safety
@@ -116,12 +117,13 @@ def jobs(scope_names=None):
         # pass 3: a run's own map of rows a switched blocker opened; every row in it is in scope
         # unless the reviewed scope excluded it (the never-open list still applies)
         allowed |= {" > ".join(r["path"]) for r in read_json(base.MAP)["rows"]} - (set() if HELP_TEXT else excluded)
+    usb_link = os.environ.get("CAMSET_USB") == "1"
     for r in read_json(base.MAP)["rows"]:
         name = " > ".join(r["path"])
         if r["kind"] not in KINDS or (r["kind"] != "sidelist" and name not in allowed) or \
                 (r["kind"] != "sidelist" and scope_names and name not in scope_names):
             continue
-        if safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK):
+        if safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link):
             continue
         if r["kind"] == "fields":
             out[name] = iso_range_job(r) if name in COUPLED else fields_job(r)
@@ -129,7 +131,7 @@ def jobs(scope_names=None):
         if r["kind"] == "checklist":
             later = name.startswith(CHECK_LATER) and not (scope_names and name in scope_names)
             if name in allowed and not later and (not scope_names or name in scope_names) and \
-                    not safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK):
+                    not safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link):
                 out[name] = check_job(r)
             continue
         if r["kind"] == "sidelist":

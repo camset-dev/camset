@@ -364,6 +364,17 @@ camera, download it, and prove from it with `kit/prove_run.py --start`. On any b
 before anything connects: its blocker table (`BLOCKERS`) is the a1 II's, and another body's is a kit change still to
 make. Until then prove each blocked row from a start file the camera wrote in the unblocked state, as above.
 
+**Two-stage workflow (harvest first, confirm last):**
+
+1. **Stage 3a — minimal unlock while proving:** Unlock only the blockers needed to reach hidden or greyed rows for
+   Phase 2 proofs. Every `kit/crawl_run.py`, `kit/prove_run.py`, and `kit/provers/greyrow_run.py` run passively logs
+   grey and white row/option observations paired with `.DAT` snapshot hashes into `<run>/grey_observations.jsonl`
+   (`camkit.grey_obs`), building cross-state contrast pairs automatically as the mapping proceeds.
+2. **Stage 3b — final grey-rule pass:** After all mode and physical-state passes finish, run
+   `kit/tools/grey_harvest.py --camera <model>_fw<fw>` offline. The harvester diffs grey against white `.DAT`
+   states, filters volatile records, intersects candidate blockers across runs, and prioritizes unmapped targets so
+   `kit/provers/greyrow_run.py --sweep` and `--look` only test real remaining combinations.
+
 ### Phase 4: other modes
 
 The owner moves the Still/Movie/S&Q switch (or `kit/provers/mode_switch.py` does through the menu).

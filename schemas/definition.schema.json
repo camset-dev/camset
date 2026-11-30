@@ -152,7 +152,12 @@
        "name": {
         "type": "string",
         "minLength": 1,
-        "description": "The menu's name, as the camera's switch says it: the button's label, and the name row_menus and row_places use."
+        "description": "The menu's name, as the camera's switch says it: the internal menu name that row_menus and row_places use."
+       },
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Optional display label for the selector button when it differs from name (for example, \"S&Q / Time-lapse\")."
        },
        "modes": {
         "type": "array",
@@ -178,6 +183,44 @@
      }
     }
    }
+  },
+  "provenance": {
+   "type": "object",
+   "description": "Optional provenance metadata (evidence tier and optional source digest) following SLSA-style provenance.",
+   "required": [
+    "evidence_tier"
+   ],
+   "properties": {
+    "evidence_tier": {
+     "type": "string",
+     "enum": [
+      "camera_proved",
+      "unverified",
+      "mixed"
+     ]
+    },
+    "source_schema_version": {
+     "type": "string",
+     "minLength": 1
+    },
+    "generator_name": {
+     "type": "string",
+     "minLength": 1
+    },
+    "generator_version": {
+     "type": "string",
+     "minLength": 1
+    },
+    "bundle_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "bundle_sri": {
+     "type": "string",
+     "pattern": "^sha(256|384|512)-[A-Za-z0-9+/=]+$"
+    }
+   },
+   "additionalProperties": false
   }
  },
  "$defs": {
@@ -961,6 +1004,15 @@
         }
        },
        "additionalProperties": false
+      },
+      "evidence_tier": {
+       "type": "string",
+       "enum": [
+        "camera_proved",
+        "unverified",
+        "mixed"
+       ],
+       "description": "How this setting's proof was established: camera_proved (default when omitted), unverified (draft or externally seeded entry not yet proved on a camera, view-only outside Expert mode), or mixed."
       }
      },
      "additionalProperties": false
