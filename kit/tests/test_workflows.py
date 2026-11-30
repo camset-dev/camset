@@ -766,7 +766,8 @@ def test_cpp_self_tests_run_on_macos_and_windows_and_editor_ci_checks_packaging_
     assert "build_macos_app.sh" in step(ed, "macOS app and disk image build")["run"]
     assert "build_linux.sh" in step(ed, "Linux tarball builds")["run"]
     assert 'for f in web/js/*.js; do node --check "$f"; done' in step(ed, "web page script parses")["run"]
-    assert "rust-version" in step(ed_jobs["msrv"], "Check MSRV")["run"]
+    msrv_run = step(ed_jobs["msrv"], "Check MSRV")["run"]
+    assert 's/^rust-version = "\\([^"]*\\)".*/\\1/p' in msrv_run
 
 
 def test_stats_uses_header_auth_and_precommit_matches_kit_ci_schemas():
