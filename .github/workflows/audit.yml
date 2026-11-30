@@ -85,5 +85,6 @@ jobs:
       # Python, nothing of the runner's; --strict fails the run when a package cannot be checked at all
       - name: Known vulnerabilities in the kit's packages (pip-audit, kit/requirements.txt)
         run: pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off
+      # --disable-pip skips pip's --require-hashes transitive check against omitted deps already audited in kit/requirements.txt
       - name: Known vulnerabilities in RapidOCR (pip-audit, kit/requirements-rapidocr.txt)
-        run: pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --strict --desc on --progress-spinner off
+        run: pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --disable-pip --strict --desc on --progress-spinner off

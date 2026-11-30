@@ -69,13 +69,13 @@ fn dib(rgba: &[u8], size: u32) -> Vec<u8> {
         out.extend(v.to_le_bytes());    // BI_RGB, the image's size, resolution x and y, colours used and important
     }
     for row in rgba.chunks_exact(s * 4).rev() {
-        for p in row.chunks_exact(4) {
+        for p in row.as_chunks::<4>().0 {
             out.extend([p[2], p[1], p[0], p[3]]);
         }
     }
     for row in rgba.chunks_exact(s * 4).rev() {
         let mut bits = vec![0u8; mask_row];
-        for (x, p) in row.chunks_exact(4).enumerate() {
+        for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
             if p[3] == 0 {
                 bits[x / 8] |= 0x80 >> (x % 8);
             }
@@ -122,7 +122,7 @@ const CODE_PAGE: u16 = 1200;
 
 /// The bytes up to a multiple of 4.
 fn pad4(out: &mut Vec<u8>) {
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push(0);
     }
 }
@@ -306,7 +306,7 @@ mod tests {
         let (colour, mask) = data[40..].split_at(s * s * 4);
         let mut rgba = Vec::new();
         for row in colour.chunks_exact(s * 4).rev() {
-            for p in row.chunks_exact(4) {
+            for p in row.as_chunks::<4>().0 {
                 rgba.extend([p[2], p[1], p[0], p[3]]);
             }
         }
@@ -335,7 +335,7 @@ mod tests {
             assert_eq!(alpha(size / 2, size / 2), 255, "{size} px: opaque in the middle");
             assert_eq!(alpha(0, 0), 0, "{size} px: clear in the corner");
             if let Some(mask) = mask {
-                assert!(mask.iter().zip(rgba.chunks_exact(4)).all(|(m, p)| *m == (p[3] == 0)), "{size} px: the mask is the alpha's");
+                assert!(mask.iter().zip(rgba.as_chunks::<4>().0).all(|(m, p)| *m == (p[3] == 0)), "{size} px: the mask is the alpha's");
                 assert!(mask[0] && !mask[mask.len() / 2 + *size as usize / 2]);
             }
         }
@@ -423,7 +423,7 @@ mod tests {
 
     /// A text value's words: UTF-16 with its closing zero.
     fn text(value: &[u8]) -> String {
-        let units: Vec<u16> = value.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = value.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         assert_eq!(units.last(), Some(&0), "a closing zero, counted in the length");
         String::from_utf16(&units[..units.len() - 1]).unwrap()
     }
@@ -479,7 +479,7 @@ mod tests {
         assert!(plist.contains(&format!("<string>{mac_line}</string>")), "the line the macOS app shows");
         let root = read_node(&version_info(version, holders.as_deref()));
         assert_eq!((root.key.as_str(), root.kind, root.value.len()), ("VS_VERSION_INFO", 0, 52));
-        let fixed: Vec<u32> = root.value.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let fixed: Vec<u32> = root.value.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
         let [a, b, c, d] = version_numbers(version).map(u32::from);
         assert_eq!(fixed, [0xFEEF04BD, 0x0001_0000, a << 16 | b, c << 16 | d, a << 16 | b, c << 16 | d, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0]);
         assert_eq!(root.children.iter().map(|n| n.key.as_str()).collect::<Vec<_>>(), ["StringFileInfo", "VarFileInfo"]);

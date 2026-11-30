@@ -48,6 +48,7 @@ import fake_camlink  # noqa: E402
 from camkit import coverage, live, ocr, safety, screen, vlm  # noqa: E402
 from camkit.link import Link  # noqa: E402
 from camkit.runs import RESTORE_BY_HAND, Run  # noqa: E402
+from camkit.start import kit_command  # noqa: E402
 from conftest import TEST_CAMERA  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -619,7 +620,7 @@ def test_drive_look_lap_opens_an_unseen_row_with_the_marker_first(tmp_path, monk
         assert (d.root / RESTORE_BY_HAND).exists()
         assert d.sim.inside(1) == [], d.sim.inside(1)
         assert not d.sim.chosen and not d.sim.answered
-        assert "kit/tools/upload_check.py" in d.out, d.out[-1500:]
+        assert kit_command("kit/tools/upload_check.py", unbuffered=True) in d.out, d.out[-1500:]
         if label in DRIVE_FIRST_OPEN_BLANKED:
             kept = d.out + "".join(p.read_bytes().decode("utf-8", "replace") for p in d.root.rglob("*") if p.is_file())
             for secret in (SECRET_USER, SECRET_PW, SECRET_IP, SECRET_MAC, SECRET_NAME, SECRET_SERIAL, SECRET_DATE):
@@ -682,7 +683,7 @@ def test_drive_first_open_still_stops_over_a_screen_it_cannot_read(tmp_path, mon
     assert d.code == EXIT_RESTORE_BY_HAND, (case, d.code, d.out[-1500:])
     assert d.sim.opened(1) and d.sim.marked_at_open(1) is True and d.sim.inside(1) == [], (case, d.sim.trace)
     assert d.keys[-1] == "right" and (d.root / RESTORE_BY_HAND).exists()
-    assert d.line["restore"] == "by hand" and "kit/tools/upload_check.py" in d.out
+    assert d.line["restore"] == "by hand" and kit_command("kit/tools/upload_check.py", unbuffered=True) in d.out
     assert not first_open.seen_record().seen(["Oscar Row"])
 
 

@@ -2529,7 +2529,7 @@ def test_keys_at_offset_split_menus_kids_pack_plan_symlink_and_public_menu_featu
     frame.parent.mkdir(parents=True)
     Image.new("RGB", (4, 4), (1, 2, 3)).save(frame)
     sym_runs = tmp_path / "sym_runs"
-    sym_runs.symlink_to(real_runs)
+    sym_runs.symlink_to(real_runs, target_is_directory=True)
     viewer_dir = sym_runs / "_viewer"
     viewer_dir.mkdir()
     plan = pv.pack_plan({"../kit2_a/shots/0001.png"}, viewer_dir, sym_runs)

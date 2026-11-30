@@ -3,7 +3,7 @@ name = "camset-editor"
 default-run = "camset_editor"
 version = "0.4.0"
 edition = "2024"
-rust-version = "1.85"        # the first release with the 2024 edition
+rust-version = "1.88"        # required by locked image 0.25.10 and icu_* 2.4.0
 description = "Reads, compares and edits Sony camera settings files (CAMSET .DAT)"
 license = "MIT"
 readme = "../README.md"
@@ -33,3 +33,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [[bin]]
 name = "camset_editor"
 path = "src/main.rs"
+
+[lints.clippy]
+# Raising rust-version to 1.88 unlocks let-chain collapsing across ~266 pre-1.88 nested `if let` blocks.
+collapsible_if = "allow"

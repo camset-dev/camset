@@ -54,18 +54,18 @@ impl std::error::Error for CaseError {}
 pub fn is_case_file(data: &[u8]) -> bool {
     data.len() >= HEADER_LEN + 16
         && data[..4] == CASE_MAGIC
-        && data.len() % 4 == 0
-        && (data.len() - HEADER_LEN) % 16 == 0
+        && data.len().is_multiple_of(4)
+        && (data.len() - HEADER_LEN).is_multiple_of(16)
 }
 
 /// Compute the 32-bit little-endian XOR checksum over `CASE_MAGIC` and `[0x08..EOF)`.
 pub fn case_checksum(data: &[u8]) -> Result<u32, CaseError> {
-    if data.len() < HEADER_LEN + 16 || data.len() % 4 != 0 {
+    if data.len() < HEADER_LEN + 16 || !data.len().is_multiple_of(4) {
         return Err(CaseError::BadLength);
     }
     let mut acc = u32::from_le_bytes(CASE_MAGIC);
-    for chunk in data[8..].chunks_exact(4) {
-        acc ^= u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for chunk in data[8..].as_chunks::<4>().0 {
+        acc ^= u32::from_le_bytes(*chunk);
     }
     Ok(acc)
 }
@@ -99,10 +99,10 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
 
-    for block in padded.chunks_exact(64) {
+    for block in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (i, chunk) in block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (i, chunk) in block.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*chunk);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -217,8 +217,8 @@ impl Drop for RoundKeys {
 
 fn expand_key_256(key: &[u8; 32]) -> RoundKeys {
     let mut w = [[0u8; 4]; 60];
-    for (i, chunk) in key.chunks_exact(4).enumerate() {
-        w[i] = [chunk[0], chunk[1], chunk[2], chunk[3]];
+    for (i, chunk) in key.as_chunks::<4>().0.iter().enumerate() {
+        w[i] = *chunk;
     }
     for i in 8..60 {
         let [mut t0, mut t1, mut t2, mut t3] = w[i - 1];
@@ -253,14 +253,13 @@ fn aes_encrypt_block(block: &[u8; 16], rkeys: &RoundKeys) -> [u8; 16] {
     for i in 0..16 {
         s[i] = block[i] ^ rk0[i];
     }
-    for rnd in 1..14 {
+    for rk in &rkeys.0[1..14] {
         let a = [
             SBOX[s[0] as usize], SBOX[s[5] as usize], SBOX[s[10] as usize], SBOX[s[15] as usize],
             SBOX[s[4] as usize], SBOX[s[9] as usize], SBOX[s[14] as usize], SBOX[s[3] as usize],
             SBOX[s[8] as usize], SBOX[s[13] as usize], SBOX[s[2] as usize], SBOX[s[7] as usize],
             SBOX[s[12] as usize], SBOX[s[1] as usize], SBOX[s[6] as usize], SBOX[s[11] as usize],
         ];
-        let rk = &rkeys.0[rnd];
         for c in 0..4 {
             let b = c * 4;
             let (x0, x1, x2, x3) = (a[b] as usize, a[b + 1] as usize, a[b + 2] as usize, a[b + 3] as usize);
@@ -295,8 +294,7 @@ fn aes_decrypt_block(block: &[u8; 16], rkeys: &RoundKeys) -> [u8; 16] {
         INV_SBOX[x[8] as usize], INV_SBOX[x[5] as usize], INV_SBOX[x[2] as usize], INV_SBOX[x[15] as usize],
         INV_SBOX[x[12] as usize], INV_SBOX[x[9] as usize], INV_SBOX[x[6] as usize], INV_SBOX[x[3] as usize],
     ];
-    for rnd in (1..14).rev() {
-        let rk = &rkeys.0[rnd];
+    for rk in rkeys.0[1..14].iter().rev() {
         let mut c = [0u8; 16];
         for col in 0..4 {
             let b = col * 4;
@@ -360,7 +358,7 @@ fn cbc_encrypt(key: &[u8; 32], iv: &[u8; IV_LEN], plaintext: &[u8]) -> Vec<u8> {
     let rkeys = expand_key_256(key);
     let mut out = Vec::with_capacity(padded.len());
     let mut prev = *iv;
-    for chunk in padded.chunks_exact(16) {
+    for chunk in padded.as_chunks::<16>().0 {
         let mut x = [0u8; 16];
         for i in 0..16 {
             x[i] = chunk[i] ^ prev[i];
@@ -374,21 +372,20 @@ fn cbc_encrypt(key: &[u8; 32], iv: &[u8; IV_LEN], plaintext: &[u8]) -> Vec<u8> {
 }
 
 fn cbc_decrypt(key: &[u8; 32], iv: &[u8; IV_LEN], ciphertext: &[u8]) -> Result<Vec<u8>, CaseError> {
-    if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
+    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
         return Err(CaseError::BadLength);
     }
     let rkeys = expand_key_256(key);
     let mut out = Vec::with_capacity(ciphertext.len());
     let mut prev = *iv;
-    for chunk in ciphertext.chunks_exact(16) {
-        let blk: [u8; 16] = chunk.try_into().map_err(|_| CaseError::BadLength)?;
-        let dec = aes_decrypt_block(&blk, &rkeys);
+    for blk in ciphertext.as_chunks::<16>().0 {
+        let dec = aes_decrypt_block(blk, &rkeys);
         let mut pt = [0u8; 16];
         for i in 0..16 {
             pt[i] = dec[i] ^ prev[i];
         }
         out.extend_from_slice(&pt);
-        prev = blk;
+        prev = *blk;
     }
     let Some(&last) = out.last() else {
         return Err(CaseError::WrongPassword);
@@ -463,7 +460,7 @@ pub fn decrypt_case(data: &[u8], password: &str) -> Result<Vec<u8>, CaseError> {
     if data[..4] != CASE_MAGIC {
         return Err(CaseError::BadMagic);
     }
-    if data.len() % 4 != 0 || (data.len() - HEADER_LEN) % 16 != 0 {
+    if !data.len().is_multiple_of(4) || !(data.len() - HEADER_LEN).is_multiple_of(16) {
         return Err(CaseError::BadLength);
     }
     let stored = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);

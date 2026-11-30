@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camkit import ROOT, provenance, safety  # noqa: E402
+from camkit import ROOT, provenance, safety, start  # noqa: E402
 from camkit import link as L  # noqa: E402
 from camkit.link import Link, LinkError, LutNotImported, StopRequested, quoted  # noqa: E402
 from camkit.runs import Run  # noqa: E402
@@ -564,7 +564,8 @@ def test_an_unconfirmed_import_sends_nothing_more_and_is_restored_by_hand(monkey
     assert cam.sent[-3:] == [f"importlut {NAME} 16", "look end-check", "close"]
     assert not [s for s in cam.sent if s.startswith(("download after", "upload", "verify"))]
     out = capsys.readouterr().out
-    assert "Manage User LUTs > Import/Edit" in out and "kit/tools/upload_check.py kit2_lut/dat/00001_start.DAT" in out
+    assert ("Manage User LUTs > Import/Edit" in out
+            and start.kit_command("kit/tools/upload_check.py", "kit2_lut/dat/00001_start.DAT", unbuffered=True) in out)
     assert marker()["start"].endswith("00001_start.DAT") and jsonl_lines()[-1]["exit"] == EXIT_RESTORE_BY_HAND
     # over any other screen the link is not closed but held for the owner, the marker kept
     cam = Camera(imports=LutNotImported("not confirmed", reply), screen="dialog")
@@ -960,7 +961,8 @@ def test_the_tool_needs_the_look_and_logs_it(monkeypatch, luts, capsys):
     assert tool(monkeypatch, luts, cam, seen=old) == 1 and cam.sent == []
     out = capsys.readouterr().out
     assert "nothing was sent" in out and "more than an hour" in out
-    assert "kit/drive.py" in out and "--path 'Manage User LUTs' --path Import/Edit" in out
+    assert (start.kit_command("kit/drive.py", unbuffered=True) in out
+            and f"--path {start.quoted('Manage User LUTs')} --path Import/Edit" in out)
     assert tool(monkeypatch, luts, Camera()) == 0
     out = capsys.readouterr().out
     line = jsonl_lines()[-1]
@@ -969,7 +971,8 @@ def test_the_tool_needs_the_look_and_logs_it(monkeypatch, luts, capsys):
     logged = [x for x in events(Run("kit2_lut")) if x["kind"] == "lut_seen_empty"]
     assert logged and logged[-1]["row"] == "User16: (No Import)" and len(logged[-1]["sha256"]) == 64
     after = out.split("ImportLUTFile_Result_OK", 1)[1]
-    assert "kit/drive.py" in after and "Import/Edit" in after and "--press down" in after and "CAMSET_EYES=osd" in after
+    assert (start.kit_command("kit/drive.py", unbuffered=True) in after
+            and "Import/Edit" in after and "--press down" in after and "CAMSET_EYES=osd" in after)
 
 
 def test_unasked_import_drops_asked_at(monkeypatch, luts, capsys):

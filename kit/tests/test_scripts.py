@@ -15,6 +15,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, models, session  # noqa: E402
 from camkit.link import StopRequested  # noqa: E402
+from camkit.start import kit_command  # noqa: E402
 
 import runner  # noqa: E402
 
@@ -1001,7 +1002,7 @@ def test_a_page_scan_with_no_page_model_yet_stops_in_plain_words(tmp_path):
     with pytest.raises(SystemExit) as e:
         runner.load_scan(tmp_path)
     said = str(e.value)
-    assert "kit/page_model.py --vlm" in said and str(tmp_path.name) in said and "Nothing was sent" in said
+    assert kit_command("kit/page_model.py", "--vlm") in said and str(tmp_path.name) in said and "Nothing was sent" in said
     (tmp_path / "scan_rekeyed.json").unlink()
     with pytest.raises(SystemExit, match="kit/page_scan.py"):
         runner.load_scan(tmp_path)
@@ -1118,7 +1119,7 @@ def test_a_scan_that_records_no_mode_is_never_taken_by_default(own_runs):
             read(got)
         said = str(e.value)
         assert "no whole page scan of the Stills mode menu" in said and "Nothing was sent to the camera" in said
-        assert "--scan <run>" in said and "kit/page_model.py --mode Stills <run>" in said
+        assert "--scan <run>" in said and f"{kit_command('kit/page_model.py', '--mode', 'Stills')} <run>" in said
         lines = said.splitlines()
         movie_line = next(x for x in lines if "kit2_page_scan_movie_1108" in x)
         old_line = next(x for x in lines if x.strip().startswith("kit2_page_scan "))

@@ -18,7 +18,7 @@ if str(ROOT / "kit" / "provers") not in sys.path:
     sys.path.insert(1, str(ROOT / "kit" / "provers"))
 import customshoot_run as CR  # noqa: E402
 import customshoot_values as V  # noqa: E402
-from camkit import camset, definitions, provenance, session  # noqa: E402
+from camkit import camset, definitions, provenance, session, start  # noqa: E402
 from camkit.link import StopRequested  # noqa: E402
 
 SAMPLE = ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
@@ -485,10 +485,14 @@ def test_a_stop_after_a_hold_was_opened_gives_put_back_against_the_start_file_wh
     world["stop_on"] = "0.3EV"
     assert exits(lambda: world["go"]("--scan", "kit2_page_scan_1118p")) == EXIT_INCOMPLETE
     out = capsys.readouterr().out
+    cmd = start.kit_command(
+        "kit/provers/customshoot_values.py", "--allow", "Reg. Custom Shoot Set", "--put-back",
+        "--against", "kit2_pass2/dat/00001_before.DAT", "--scan", "kit2_page_scan_1118p",
+        env={"CAMSET_EYES": "hdmi"}, unbuffered=True,
+    )
     assert (f"the hold's working copy ({COPY_KEY}'s fourth slot, which no settings file sets back) was not put back, "
             "because the run was told to stop; it differs from the start file. Opening hold 3 restores it: put it back "
-            "with:\n  CAMSET_EYES=hdmi .venv/bin/python -u kit/provers/customshoot_values.py --allow 'Reg. Custom "
-            "Shoot Set' --put-back --against kit2_pass2/dat/00001_before.DAT --scan kit2_page_scan_1118p" in out)
+            f"with:\n  {cmd}" in out)
 
 
 def test_a_stop_before_any_hold_was_opened_owes_nothing_more(world, capsys):

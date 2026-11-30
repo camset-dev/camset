@@ -689,7 +689,7 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
                                  {"name": "Known vulnerabilities in the kit's packages (pip-audit, kit/requirements.txt)",
                                   "run": "pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off"},
                                  {"name": "Known vulnerabilities in RapidOCR (pip-audit, kit/requirements-rapidocr.txt)",
-                                  "run": "pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --strict --desc on --progress-spinner off"}]
+                                  "run": "pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --disable-pip --strict --desc on --progress-spinner off"}]
     bot = yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
     assert bot["version"] == 2
     assert [(u["package-ecosystem"], u["directory"]) for u in bot["updates"]] == [("github-actions", "/"), ("cargo", "/editor"), ("pip", "/kit")]
