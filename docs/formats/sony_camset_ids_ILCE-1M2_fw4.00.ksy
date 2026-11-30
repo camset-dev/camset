@@ -42,8 +42,8 @@ enums:
       doc: 'Airplane Mode [Network > Network Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
         the camera.'
     0x00cb:
-      id: unknown
-      doc: 'Unknown (memory sets; written by a registration) [Focus > AF/MF]: 0 0, 1 1. memory sets; 0 of 1 settings
+      id: finder_frame_rate_00cb
+      doc: 'Finder Frame Rate (memory sets) [Focus > AF/MF]: 0 Standard, 1 High, 2 Higher. memory sets; 1 of 1 settings
         on it proved on the camera.'
     0x0170:
       id: s_q_motion_or_time_lapse_active
@@ -894,9 +894,9 @@ enums:
       id: af_assist
       doc: 'AF Assist [Focus > AF/MF]: 0 ON, 1 OFF. live settings; 1 of 1 settings on it proved on the camera.'
     0x0392:
-      id: unknown_0392
-      doc: 'Unknown (Focus Area-like) [Focus > Focus Area]: 1 Zone, 2 Center Fix, 3 Flexible Spot, 4 Expand Spot,
-        5 Free Size, 6 Tracking. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area
+      doc: 'Focus Area (Contrast-detect AF) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot, 4 Expand
+        Spot, 5 Custom, 6 Tracking. live settings; 1 of 1 settings on it proved on the camera.'
     0x0394:
       id: switch_v_h_af_area
       doc: 'Switch V/H AF Area [Focus > Focus Area]: 0 Off, 1 AF Point Only, 2 AF Point + AF Area. live settings;
@@ -1564,9 +1564,9 @@ enums:
       doc: 'Spot size when Spot was last left [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings; 1
         of 1 settings on it proved on the camera.'
     0x04e2:
-      id: unknown_camera_state_04e2
-      doc: Unknown camera state (8 after a reset) [Setup > Setting]. live settings; 0 of 1 settings on it proved
-        on the camera.
+      id: tracking_start_area_when_tracking_was_last_left
+      doc: Tracking start area when Tracking was last left [Setup > Setting]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x04e5:
       id: disp_mode
       doc: 'DISP Mode [Setup > Other settings]: 0 Display All Information, 1 No Display Information, 2 Histogram,
@@ -3289,9 +3289,10 @@ enums:
       doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved on
         the camera.'
     0x1126:
-      id: unknown_camera_state
-      doc: Unknown camera state (not a menu setting) [Setup > Other settings]. live settings; 0 of 1 settings on
-        it proved on the camera.
+      id: recalled_memory_exposure_mode
+      doc: 'Recalled memory exposure mode [Setup > Other settings]: 0 Memory recall, 1 Cam.Set1, 2 Cam.Set2, 3 Cam.Set3,
+        4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 of 1 settings on it proved on the
+        camera.'
     0x1135:
       id: rec_frame_rate_1135
       doc: 'Rec Frame Rate (Time-lapse, XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 4 24p. live settings;
@@ -4023,9 +4024,9 @@ enums:
       doc: 'MENU Long Press to Switch [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it
         proved on the camera.'
     0x13d1:
-      id: unknown_13d1
-      doc: Unknown (moves with connection screens; the SDK lists it as Priority Key Settings) [Setup > Other settings].
-        live settings; 0 of 1 settings on it proved on the camera.
+      id: remote_control_exposure_mode
+      doc: Remote-control exposure mode [Setup > Other settings]. live settings; 1 of 1 settings on it proved on
+        the camera.
     0x13d2:
       id: priority_key_settings
       doc: Priority Key Settings (flag 1) [Setup > Other settings]. live settings; 0 of 1 settings on it proved
@@ -4340,17 +4341,17 @@ enums:
       doc: 'Preset Focus/Zoom: lens name [Setup > Other settings]. live settings; 1 of 1 settings on it proved on
         the camera.'
     0x1682:
-      id: preset_focus_zoom_focus_position
-      doc: 'Preset Focus/Zoom: focus position (probable) [Setup > Other settings]. live settings; 1 of 1 settings
+      id: preset_focus_zoom_normalized_focus_position
+      doc: 'Preset Focus/Zoom: normalized focus position [Setup > Other settings]. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x1688:
-      id: preset_focus_zoom_zoom_position
-      doc: 'Preset Focus/Zoom: zoom position (probable) [Setup > Other settings]. live settings; 1 of 1 settings
-        on it proved on the camera.'
-    0x168e:
-      id: preset_focus_zoom_lens_data_c
-      doc: 'Preset Focus/Zoom: lens data C [Setup > Other settings]. live settings; 1 of 1 settings on it proved
+      id: preset_focus_zoom_focus_position_1688
+      doc: 'Preset Focus/Zoom: focus position [Setup > Other settings]. live settings; 1 of 1 settings on it proved
         on the camera.'
+    0x168e:
+      id: preset_focus_zoom_normalized_zoom_position
+      doc: 'Preset Focus/Zoom: normalized zoom position [Setup > Other settings]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x1694:
       id: preset_focus_zoom_focal_length
       doc: 'Preset Focus/Zoom: focal length (mm) [Setup > Other settings]. live settings; 1 of 1 settings on it
@@ -4440,9 +4441,9 @@ enums:
       doc: 'AF Track for Speed Change: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings
         on it proved on the camera.'
     0x172c:
-      id: preset_focus_zoom_lens_data_d
-      doc: 'Preset Focus/Zoom: lens data D [Setup > Other settings]. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      id: preset_focus_zoom_focal_length_divisor
+      doc: 'Preset Focus/Zoom: focal length divisor [Setup > Other settings]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x1732:
       id: preset_focus_zoom_focal_length_x_10
       doc: 'Preset Focus/Zoom: focal length x 10 [Setup > Other settings]. live settings; 1 of 1 settings on it
@@ -4488,23 +4489,32 @@ enums:
       doc: 'Wi-Fi Direct Settings [Network > Network Option]: 0 Type1 (Standard), 1 Type2. live settings; 0 of 1
         settings on it proved on the camera.'
 -retired-ids:
+  unknown: 0x00cb
   memory_1_aperture_block: 0x018c
   sq_recording_frame_rate_setting: 0x0240
   frame_rate: 0x0248
   sq_frame_rate: 0x0248
   fixed_speed_sby: 0x0312
+  unknown_0392: 0x0392
   operation_in_vertical_orientatir: 0x0473
   audio_signals: 0x048d
   movie_hdmi_output_raw: 0x0495
   monitoring_output_display_hdmi: 0x049c
   camera_position_state: 0x04e2
+  unknown_camera_state_04e2: 0x04e2
   recall_custom_hold_registration_stamp: 0x0c09
+  unknown_camera_state: 0x1126
   movie_interval_rec_frame_rate_setting: 0x1137
   movie_interval_rec_recording_setting: 0x1145
   face_eye_frame_display: 0x117a
+  unknown_13d1: 0x13d1
   unknown_1479: 0x1479
   custom_box_in_use_height_x_1000: 0x148c
   custom_box_in_use_width_x_1000: 0x148e
   unknown_flag: 0x1672
+  preset_focus_zoom_focus_position: 0x1682
+  preset_focus_zoom_zoom_position: 0x1688
+  preset_focus_zoom_lens_data_c: 0x168e
   s_after_still_img_crt: 0x171e
   sos_after_still_img_crt: 0x1720
+  preset_focus_zoom_lens_data_d: 0x172c

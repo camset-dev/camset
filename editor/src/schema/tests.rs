@@ -565,8 +565,7 @@ fn a_set_setting_says_where_no_proof_reaches_it() {
 
 /// Every kind of reason the definition schema allows (`unproved_reason.kind`) has words of its own, for the live
 /// settings and for a memory set, none of them the words of a kind this editor does not know; the shipped
-/// definition's settings with a reason show those words, its why on hover (2026-11-09: state, camera_only,
-/// equipment, network and unknown beside not_on_camera and skipped).
+/// definition's settings with a reason show those words, its why on hover.
 #[test]
 fn each_reason_kind_has_its_own_words() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("schemas").join("definition.schema.json");
@@ -585,7 +584,7 @@ fn each_reason_kind_has_its_own_words() {
     let s = embedded();
     let shown: std::collections::BTreeSet<&str> = s.settings.iter().filter(|x| x.proved.is_none())
         .filter_map(|x| x.unproved_reason.as_ref()).map(|u| u.kind.as_str()).collect();
-    for kind in ["not_on_camera", "state", "equipment", "network", "unknown"] {
+    for kind in ["not_on_camera", "state", "equipment", "network"] {
         assert!(shown.contains(kind), "the shipped definition has a reason of kind {kind}: {shown:?}");
         let x = s.settings.iter().find(|x| x.proved.is_none() && x.unproved_reason.as_ref().is_some_and(|u| u.kind == kind)).unwrap();
         assert_eq!(x.proof_badge(), (unproved_words(kind, false), "na"));

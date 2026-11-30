@@ -22,7 +22,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         grid_line_type = 108
         bluetooth_function = 118
         airplane_mode = 120
-        unknown = 203
+        finder_frame_rate_00cb = 203
         s_q_motion_or_time_lapse_active = 368
         aperture_block = 384
         different_set_for_still_mv_aperture = 386
@@ -238,7 +238,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         af_transition_speed = 908
         af_subj_shift_sens = 910
         af_assist = 912
-        unknown_0392 = 914
+        focus_area = 914
         switch_v_h_af_area = 916
         focus_area_color = 918
         af_area_registration = 920
@@ -411,7 +411,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         d_range_optimizer_04d6 = 1238
         soft_skin_effect_level = 1246
         spot_size_when_spot_was_last_left = 1248
-        unknown_camera_state_04e2 = 1250
+        tracking_start_area_when_tracking_was_last_left = 1250
         disp_mode = 1253
         finder_disp_mode = 1254
         playback_disp_mode = 1255
@@ -851,7 +851,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         recording_self_timer_count_time = 4349
         recording_self_timer_continuous = 4351
         recog_trgt_select_auto_array = 4361
-        unknown_camera_state = 4390
+        recalled_memory_exposure_mode = 4390
         rec_frame_rate_1135 = 4405
         rec_frame_rate_1137 = 4407
         rec_frame_rate_1139 = 4409
@@ -1034,7 +1034,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         release_lag_start_disp = 5053
         shooting_family_13bf = 5055
         menu_long_press_to_switch = 5066
-        unknown_13d1 = 5073
+        remote_control_exposure_mode = 5073
         priority_key_settings = 5074
         priority_key_settings_13d3 = 5075
         drive_mode_13d4 = 5076
@@ -1116,9 +1116,9 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         playback_filter_condition_folder_1538 = 5432
         play_set_of_multi_media = 5746
         preset_focus_zoom_lens_name = 5756
-        preset_focus_zoom_focus_position = 5762
-        preset_focus_zoom_zoom_position = 5768
-        preset_focus_zoom_lens_data_c = 5774
+        preset_focus_zoom_normalized_focus_position = 5762
+        preset_focus_zoom_focus_position_1688 = 5768
+        preset_focus_zoom_normalized_zoom_position = 5774
         preset_focus_zoom_focal_length = 5780
         preset_focus_zoom_lens_serial_number = 5793
         time_code_make_16aa = 5802
@@ -1141,7 +1141,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         wake_on_lan = 5922
         af_track_for_speed_change_array = 5924
         af_track_for_speed_change_registered_array = 5928
-        preset_focus_zoom_lens_data_d = 5932
+        preset_focus_zoom_focal_length_divisor = 5932
         preset_focus_zoom_focal_length_x_10 = 5938
         vertical_display = 6310
         auto_recog_target_human_array = 6327

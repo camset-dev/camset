@@ -8,7 +8,7 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 ## 0.4.0 (2026-11-30)
 
 Live camera FTP server reading and writing, camera-exact menu drill-down with resizable tables and Operation Customize
-matrix, desktop and web layout parity with preference resets, and an expanded a1 II definition (2,344 settings, 2,076
+matrix, desktop and web layout parity with preference resets, and an expanded a1 II definition (2,344 settings, 2,081
 proved on camera).
 
 ### The editor
@@ -38,11 +38,11 @@ proved on camera).
   Expert toggles are finer-grained; inactive/greyed conditions (`inactive_if`, global blockers, and memory blockers)
   propagate cleanly with actionable explanations; network health and recovery/write verification checks are stronger; and
   the embedded web server tightens pre-auth, host header, and token entropy handling.
-- **The a1 II's (`ILCE-1M2`, firmware 4.00) definition expands to 2,344 settings (2,076 proved on camera):** Adds full
+- **The a1 II's (`ILCE-1M2`, firmware 4.00) definition expands to 2,344 settings (2,081 proved on camera):** Adds full
   `PPLUT1`–`PPLUT4` Basic Look mappings, PAL frame rates including 200fps S&Q, Movie raw aperture and shutter stops,
   Recall Custom hold sweeps across ISO 100–102400, Custom WB scales, Auto Recog. Target, Soft Skin Effect, Playback
   filters, Enlarge Screen Mag., AF Area Reg. Zone, Different Set for Still/Mv ISO and Metering, For Viewfinder
-  placement, proved grey rules, camera-accurate menu labels/orders, and camera-encrypted FTP record definitions.
+  placement, proved grey rules, camera-accurate menu labels/orders, camera-proved `Tracking start area when Tracking was last left` (`global:0x04e2`) and `Finder Frame Rate (memory sets)` (`set:0x00cb`), updated Preset Focus/Zoom labels (`global:0x1682`/`0x1688`/`0x168e`/`0x172c`), enabled `global:0x0392`, `global:0x1126`, and `global:0x13d1` definitions, and camera-encrypted FTP record definitions.
 
 ### The mapping kit
 

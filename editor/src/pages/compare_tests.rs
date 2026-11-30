@@ -1010,8 +1010,8 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        // 109 minus 1 unknown (flag) setting in area "set" marked expert: true in fromdata.py.
-        assert_eq!(mem.len(), 108, "the a1 II's settings only the memories keep, outside Expert mode");
+        // All 109 "set" settings are non-expert since set:0x00cb (Finder Frame Rate) was proved on 2026-11-30.
+        assert_eq!(mem.len(), 109, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));
         let all_of = |app: &App, m: &str, keys: &std::collections::HashSet<String>| mem.iter()
@@ -1169,21 +1169,28 @@ pub(crate) mod memory_settings_tests {
         done(&dir, &user);
     }
 
-    /// The one of them whose meaning is not known (0x00cb, a flag a Stills registration in S or M writes) is hidden
-    /// outside Expert mode; in Expert mode Compare lists it where Edit does for that memory (Focus > AF/MF), and with
-    /// Expert edits locked (`expert_unlock_edits = false`) it is view only there (no proof stands for it: `locked_why`):
-    /// no picker, no copy target, no arrow, even where the two memories hold other values; unlocked it takes them.
+    /// An unproved Expert memory-set flag (simulated on `set:0x00cb`) is hidden outside Expert mode; in Expert mode
+    /// Compare lists it where Edit does for that memory, and with Expert edits locked (`expert_unlock_edits = false`)
+    /// it is view only there (no proof stands for it: `locked_why`): no picker, no copy target, no arrow, even where
+    /// the two memories hold other values; unlocked it takes them.
     #[test]
     fn the_unknown_flag_is_view_only_in_compare_as_in_edit() {
-        let (mut app, dir, user) = sample_app("cmp_mem_flag", None);
+        let (mut app, dir, user) = sample_app("cmp_mem_flag", Some(|v: &mut serde_json::Value| {
+            let s = v["settings"].as_array_mut().unwrap().iter_mut().find(|s| s["key"] == "set:0x00cb").unwrap();
+            let obj = s.as_object_mut().unwrap();
+            obj.insert("expert".into(), serde_json::Value::Bool(true));
+            obj.remove("proved");
+            obj.insert("unproved_reason".into(), serde_json::json!({"kind": "state", "why": "Unproved memory flag"}));
+        }));
         let u = app.schema.settings.iter().find(|s| s.key == "set:0x00cb").cloned().unwrap();
-        assert!(u.expert, "unknown flag 0x00cb is Expert-only");
+        assert!(u.expert, "unproved test flag set:0x00cb is Expert-only");
+        let tab = u.row_tab.as_deref().unwrap_or(&u.tab).to_string();
         let cols = vec![Col::a(0), Col::a(1), Col::a(2)];
-        assert!(!app.tab_groups_in(1, Some("Still"), "Focus", "", false).into_iter().any(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)), "hidden from Edit outside Expert mode");
-        assert!(!app.compare_rows_in(Some("Still"), &BarKey::Tab("Focus".into()), "", &cols).iter().any(|r| r.2.iter().any(|s| s.key == u.key)), "hidden from Compare outside Expert mode");
+        assert!(!app.tab_groups_in(1, Some("Still"), tab.as_str(), "", false).into_iter().any(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)), "hidden from Edit outside Expert mode");
+        assert!(!app.compare_rows_in(Some("Still"), &BarKey::Tab(tab.clone()), "", &cols).iter().any(|r| r.2.iter().any(|s| s.key == u.key)), "hidden from Compare outside Expert mode");
         app.prefs.expert = true;
-        let edit_group = app.tab_groups_in(1, Some("Still"), "Focus", "", false).into_iter().find(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)).map(|(g, ..)| g);
-        let rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Focus".into()), "", &cols);
+        let edit_group = app.tab_groups_in(1, Some("Still"), tab.as_str(), "", false).into_iter().find(|(_, _, rows)| rows.iter().flatten().any(|s| s.key == u.key)).map(|(g, ..)| g);
+        let rows = app.compare_rows_in(Some("Still"), &BarKey::Tab(tab.clone()), "", &cols);
         let cmp_group = rows.iter().find(|r| r.2.iter().any(|s| s.key == u.key)).map(|r| r.1.clone());
         assert!(edit_group.is_some() && cmp_group == edit_group, "under Edit's group: {edit_group:?} / {cmp_group:?}");
         app.cols = cols;

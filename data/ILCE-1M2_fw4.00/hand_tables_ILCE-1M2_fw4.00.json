@@ -977,12 +977,7 @@
       "name": "Custom area remembered (vertical, grip up, copy 3)"
     },
     "global:0x04e2": {
-      "name": "Unknown camera state (8 after a reset)",
-      "note": "Not how the camera is held: it held the same with the camera level, grip down and grip up. Camera Settings Reset and Initialize set 8, and an uploaded file does not always keep its value. No menu row is its own; what writes it is not known.",
-      "range": [
-        0,
-        127
-      ]
+      "name": "Tracking start area when Tracking was last left"
     },
     "global:0x03d1": {
       "name": "Front dial",
@@ -1045,18 +1040,16 @@
       "name": "Custom slot when Custom was last left"
     },
     "set:0x00cb": {
-      "name": "Unknown (memory sets; written by a registration)"
+      "name": "Finder Frame Rate (memory sets)"
     },
     "global:0x0392": {
-      "name": "Unknown (Focus Area-like)",
-      "note": "Not the last non-Wide Focus Area: no Focus Area choice moves it, in Stills or in Movie mode."
+      "name": "Focus Area (Contrast-detect AF)"
     },
     "global:0x03f9": {
       "name": "Bluetooth Rmt Ctrl"
     },
     "global:0x13d1": {
-      "name": "Unknown (moves with connection screens; the SDK lists it as Priority Key Settings)",
-      "note": "Setting PriorityKeySettings over the SDK leaves it; opening Cnct. while Power OFF's Creators' App screen or Bluetooth Rmt Ctrl's Pairing screen moves it."
+      "name": "Remote-control exposure mode"
     },
     "global:0x13d2": {
       "name": "Priority Key Settings (flag 1)",
@@ -3488,9 +3481,9 @@
     },
     "global:0x1126": {
       "like": "global:0x04e5",
-      "name": "Unknown camera state (not a menu setting)",
+      "name": "Recalled memory exposure mode",
       "values": [],
-      "note": "Camera Settings Reset and Initialize both set 7, and an uploaded file does not set it. Not the DISP layouts, not the Fn cursor, not an SDK property. Once it is 7, choosing a drive mode also writes 0x13d4."
+      "note": ""
     },
     "global:0x1195": {
       "like": "global:0x0476",
@@ -3557,13 +3550,13 @@
     },
     "global:0x1682": {
       "like": "global:0x167c",
-      "name": "Preset Focus/Zoom: focus position (probable)",
+      "name": "Preset Focus/Zoom: normalized focus position",
       "values": [],
       "note": ""
     },
     "global:0x1688": {
       "like": "global:0x167c",
-      "name": "Preset Focus/Zoom: zoom position (probable)",
+      "name": "Preset Focus/Zoom: focus position",
       "values": [],
       "note": ""
     },
@@ -3587,13 +3580,13 @@
     },
     "global:0x168e": {
       "like": "global:0x167c",
-      "name": "Preset Focus/Zoom: lens data C",
+      "name": "Preset Focus/Zoom: normalized zoom position",
       "values": [],
       "note": ""
     },
     "global:0x172c": {
       "like": "global:0x167c",
-      "name": "Preset Focus/Zoom: lens data D",
+      "name": "Preset Focus/Zoom: focal length divisor",
       "values": [],
       "note": ""
     },
@@ -12037,10 +12030,10 @@
       "note": "The focal length when the preset was registered, a teleconverter included. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
     },
     "global:0x1682": {
-      "note": "Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
+      "note": "Normalized focus position for each preset slot. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
     },
     "global:0x1688": {
-      "note": "With the lenses tried, no zoom position registered read 65536000 or -1, by the lens. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
+      "note": "Focus position for each preset slot (65536000 or -1 on lenses without absolute focus readout). Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
     },
     "global:0x1732": {
       "note": "0x1694 in tenths of a millimetre. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
@@ -12052,10 +12045,10 @@
       "note": "With the lenses tried, 2 with a zoom and 3 with a prime; 3 too in a slot never registered. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
     },
     "global:0x168e": {
-      "note": "Written on registering; its meaning is not known. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
+      "note": "Normalized zoom position for each preset slot. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
     },
     "global:0x172c": {
-      "note": "Written on registering, as 0x168e; an APS-C or A-mount lens might tell what it holds. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
+      "note": "Zoom focal length denominator (0 to 65535) for each preset slot. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
     },
     "global:0x0b75": {
       "note": "1 in a registered slot. Preset Focus/Zoom's six slots: 1-5 registered by a custom key held down, 6 by a lens Function Ring. Mounting a lens or loading a file writes nothing here."
@@ -13001,15 +12994,267 @@
       ]
     },
     "set:0x00cb": {
-      "note": "A Stills registration or a Movie, S&Q or Time-lapse registration writes 1 here. The camera keeps no copy of it outside the memory sets. What it means is not known.",
+      "note": "Memory set copy of Finder Frame Rate (0x0480): written when a memory slot is registered (Standard 0, High 1, Higher 2).",
       "values": [
         [
           0,
-          "0"
+          "Standard"
         ],
         [
           1,
-          "1"
+          "High"
+        ],
+        [
+          2,
+          "Higher"
+        ]
+      ]
+    },
+    "global:0x04e2": {
+      "note": "Written when Focus Area leaves Tracking: the Tracking start area it had (Wide 0, Zone 1, Center Fix 2, Spot: S 3, Spot: M 4, Spot: L 5, Spot: XL 6, Spot: XS 7, Expand Spot 8, Custom 1 9, Custom 2 10, Custom 3 11). The start area in use is 0x0e62.",
+      "values": [
+        [
+          0,
+          "Wide"
+        ],
+        [
+          1,
+          "Zone"
+        ],
+        [
+          2,
+          "Center Fix"
+        ],
+        [
+          3,
+          "Spot: S"
+        ],
+        [
+          4,
+          "Spot: M"
+        ],
+        [
+          5,
+          "Spot: L"
+        ],
+        [
+          6,
+          "Spot: XL"
+        ],
+        [
+          7,
+          "Spot: XS"
+        ],
+        [
+          8,
+          "Expand Spot"
+        ],
+        [
+          9,
+          "Custom 1"
+        ],
+        [
+          10,
+          "Custom 2"
+        ],
+        [
+          11,
+          "Custom 3"
+        ]
+      ]
+    },
+    "global:0x0392": {
+      "note": "Focus Area used for contrast-detect AF (Wide 0, Zone 1, Center Fix 2, Spot 3, Expand Spot 4, Custom 5, Tracking 6). Phase-detect Focus Area choices leave it unchanged on lenses that do not fall back to contrast-detect AF.",
+      "values": [
+        [
+          0,
+          "Wide"
+        ],
+        [
+          1,
+          "Zone"
+        ],
+        [
+          2,
+          "Center Fix"
+        ],
+        [
+          3,
+          "Spot"
+        ],
+        [
+          4,
+          "Expand Spot"
+        ],
+        [
+          5,
+          "Custom"
+        ],
+        [
+          6,
+          "Tracking"
+        ]
+      ]
+    },
+    "global:0x1126": {
+      "note": "Exposure mode of the recalled memory (Memory recall 0, Cam.Set1 1, Cam.Set2 2, Cam.Set3 3, Cam.Set M1 4, Cam.Set M2 5, Cam.Set M3 6, Cam.Set M4 7). Camera Settings Reset and Initialize set 7 (Cam.Set M4), and an uploaded settings file does not change it.",
+      "values": [
+        [
+          0,
+          "Memory recall"
+        ],
+        [
+          1,
+          "Cam.Set1"
+        ],
+        [
+          2,
+          "Cam.Set2"
+        ],
+        [
+          3,
+          "Cam.Set3"
+        ],
+        [
+          4,
+          "Cam.Set M1"
+        ],
+        [
+          5,
+          "Cam.Set M2"
+        ],
+        [
+          6,
+          "Cam.Set M3"
+        ],
+        [
+          7,
+          "Cam.Set M4"
+        ]
+      ]
+    },
+    "global:0x13d1": {
+      "note": "Exposure mode tracked for remote control and connected apps (0 to 29 across Still, Movie, S&Q, and Time-lapse modes). Opening Creators' App or Bluetooth Rmt Ctrl pairing screens updates it.",
+      "values": [
+        [
+          0,
+          "Still: Auto"
+        ],
+        [
+          1,
+          "Still: P"
+        ],
+        [
+          2,
+          "Still: A"
+        ],
+        [
+          3,
+          "Still: S"
+        ],
+        [
+          4,
+          "Still: M"
+        ],
+        [
+          5,
+          "Still: Portrait"
+        ],
+        [
+          6,
+          "Still: Sports Action"
+        ],
+        [
+          7,
+          "Still: Macro"
+        ],
+        [
+          8,
+          "Still: Landscape"
+        ],
+        [
+          9,
+          "Still: Sunset"
+        ],
+        [
+          10,
+          "Still: Night Scene"
+        ],
+        [
+          11,
+          "Still: Night Portrait"
+        ],
+        [
+          12,
+          "Movie: Auto"
+        ],
+        [
+          13,
+          "Movie: P"
+        ],
+        [
+          14,
+          "Movie: A"
+        ],
+        [
+          15,
+          "Movie: S"
+        ],
+        [
+          16,
+          "Movie: M"
+        ],
+        [
+          17,
+          "S&Q: Auto"
+        ],
+        [
+          18,
+          "S&Q: P"
+        ],
+        [
+          19,
+          "S&Q: A"
+        ],
+        [
+          20,
+          "S&Q: S"
+        ],
+        [
+          21,
+          "S&Q: M"
+        ],
+        [
+          22,
+          "Time-lapse: Auto"
+        ],
+        [
+          23,
+          "Time-lapse: P"
+        ],
+        [
+          24,
+          "Time-lapse: A"
+        ],
+        [
+          25,
+          "Time-lapse: S"
+        ],
+        [
+          26,
+          "Time-lapse: M"
+        ],
+        [
+          27,
+          "Movie: Flexible Exp."
+        ],
+        [
+          28,
+          "S&Q: Flexible Exp."
+        ],
+        [
+          29,
+          "Time-lapse: Flexible Exp."
         ]
       ]
     },
@@ -21977,16 +22222,6 @@
       null,
       "A value the camera keeps for itself, not a menu setting: it follows NTSC/PAL Selector, 4 under NTSC and 3 under PAL."
     ],
-    "global:0x04e2": [
-      "state",
-      null,
-      "A value the camera keeps for itself: no menu row is its own, a reset sets 8 and a loaded file does not always keep its value. It does not follow how the camera is held."
-    ],
-    "global:0x13d1": [
-      "state",
-      null,
-      "A working value the camera keeps: it moved when the connection screens were opened, never with a menu choice."
-    ],
     "global:0x13d2": [
       "state",
       null,
@@ -22006,16 +22241,6 @@
       "state",
       null,
       "The camera's working copy of a Recall Custom hold, filled from whichever hold's registration screen was opened last: no setting of its own."
-    ],
-    "global:0x1126": [
-      "state",
-      null,
-      "A state the camera keeps: no menu choice writes it, a settings file does not set it, and only Camera Settings Reset and Initialize change it."
-    ],
-    "set:0x00cb": [
-      "state",
-      null,
-      "A flag the camera writes into a memory set when a Stills, Movie, S&Q or Time-lapse registration writes that set, not a value a menu chooses."
     ],
     "global:0x0fde": [
       "state",
@@ -22061,11 +22286,6 @@
       "network",
       null,
       "Part of the camera's network settings, which are changed by hand only, never over a remote connection, so no proof is made of them."
-    ],
-    "global:0x0392": [
-      "unknown",
-      null,
-      "Every menu choice tried left it as it was: Focus Area's every area, in Stills and in Movie mode. What writes it is not known."
     ],
     "global:0x018c@1222": [
       "not_on_camera",
@@ -22797,6 +23017,21 @@
     },
     "global:0x04e0": {
       "row": "Focus > Focus Area"
+    },
+    "global:0x04e2": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x00cb": {
+      "row": "Setup > Finder Frame Rate"
+    },
+    "global:0x0392": {
+      "row": "Focus > Focus Area"
+    },
+    "global:0x1126": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "global:0x13d1": {
+      "row": "Network > Remote Shoot Setting"
     },
     "global:0x13ef": {
       "row": "Shooting > Drive Mode > Self-timer Type / Self-timer (Single)"

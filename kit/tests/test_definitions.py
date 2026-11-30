@@ -1276,9 +1276,10 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # - 1 Play Set of Multi. Media (0x1672) promoted from Unknown flag (not a setting), 2026-11-26
     # + 7 unknown / SDK-flag records on no camera row (0x0392, 0x04e2, 0x00cb, 0x13d2, 0x13d3, 0x1126, 0x023c), 2026-11-27
     # + 27 Recall Custom hold working-copy slots ([3]) detected from lockstep hold proofs, 2026-11-28
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27
+    # - 5 promoted out of "Unknown (...)" (0x04e2, set:0x00cb, 0x0392, 0x1126, 0x13d1), 2026-11-30
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27 - 5
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5
     assert not ({"global:0x12c4", "global:0x12c5", "global:0x12c6", "global:0x12c7"} & set(flagged))
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
     assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)
@@ -3973,14 +3974,14 @@ def test_the_base_look_copies_say_one_note_and_take_their_names_from_the_look_in
 
 def test_the_published_definition_carries_every_record_fix_and_no_reason_the_tables_do_not_give():
     """What the a1 II's hand tables say of a record is what its published definition says: every RECORD_FIXES field but
-    the note (a note's evidence apart) word for word (0x04e2's range among them), and every reason
+    the note (a note's evidence apart) word for word (0x0f24's range among them), and every reason
     no proof can reach a setting is an UNPROVED entry's or the PP7-PP9 rule's, the one its own pass still applies by
     group."""
     T = hand_tables.load(A1, evidence=False)
     assert {k: {f: (PUB_BY[k].get(f), v) for f, v in fix.items() if f != "note" and PUB_BY[k].get(f) != v}
             for k, fix in T.RECORD_FIXES.items() if k not in PUB_BY or
             any(PUB_BY[k].get(f) != v for f, v in fix.items() if f != "note")} == {}
-    assert T.RECORD_FIXES["global:0x04e2"]["range"] == PUB_BY["global:0x04e2"]["range"] == [0, 127]
+    assert T.RECORD_FIXES["global:0x0f24"]["range"] == PUB_BY["global:0x0f24"]["range"] == [0, 639]
     pp = ("Picture Profile PP7", "Picture Profile PP8", "Picture Profile PP9")
     assert [s["key"] for s in PUB["settings"] if s.get("unproved_reason") and s["key"] not in T.UNPROVED
             and s.get("group") not in pp] == []
@@ -4000,7 +4001,7 @@ def altered_pass(tmp: Path, mp) -> tuple:
     for k, s in by.items():
         if k.startswith(("global:0x0f9b[", "global:0x0fbb[")):
             s["values"] = [[v, f"x{v}"] for v, _ in s["values"]]
-    by["global:0x04e2"]["range"] = [0, 255]
+    by["global:0x0f24"]["range"] = [0, 999]
     by["global:0x0c46"]["unproved_reason"]["date"] = "2026-01-02"
     by["set:0x0180@262"]["unproved_sets"]["date"] = "2026-01-03"
     public, evidence = definitions.split(doc)
@@ -4026,7 +4027,7 @@ def altered_pass(tmp: Path, mp) -> tuple:
 @pytest.fixture(scope="module")
 def altered_a1_run(tmp_path_factory):
     """The a1 II's full pass (main, --write --force) on a made-up run whose definition was changed where the hand
-    tables must put it right: the Base Look copies' value names, 0x04e2's range back at [0, 255],
+    tables must put it right: the Base Look copies' value names, 0x0f24's range back at [0, 999],
     and a day on one reason and on one memory set's reason in the definition's evidence, which the hand tables
     (UNPROVED, every day taken away) no longer give. The public definition alone otherwise, whatever this computer
     holds. Returns (what it printed, the definition written, its evidence file)."""
@@ -4070,15 +4071,15 @@ def test_a_reason_whose_day_the_hand_evidence_does_not_give_is_written_without_o
 
 def test_the_a1_pass_puts_its_tables_on_the_look_copies_and_the_record_fixes(altered_a1_run):
     """The a1 II's pass names the Base Look copies' values by the look in use's list (0x0cbe) and gives them their
-    FRAME_PROOFS note, and puts a RECORD_FIXES range on its record (0x04e2), saying the range, never a name that
+    FRAME_PROOFS note, and puts a RECORD_FIXES range on its record (0x0f24), saying the range, never a name that
     changes to itself."""
     said, by, _ = altered_a1_run
     fp = hand_tables.load(A1, evidence=False).FRAME_PROOFS
     looks = [k for k in by if k.startswith(("global:0x0f9b[", "global:0x0fbb["))]
     assert len(looks) == 36 and all(by[k]["values"] == by["global:0x0cbe[10]"]["values"] for k in looks)
     assert all(by[k]["note"] == fp[k]["note"] for k in looks)
-    assert by["global:0x04e2"]["range"] == [0, 127]
-    assert "name: 'Unknown camera state (8 after a reset)' -> 'Unknown camera state (8 after a reset)'" not in said
+    assert by["global:0x0f24"]["range"] == [0, 639]
+    assert "name: 'AF point copy: X' -> 'AF point copy: X'" not in said
 
 
 GREY_FAMILY = {"record": 584, "name": "S&Q Frame Rate", "values": [0, 2], "unlock": 4, "unlock_label": "60fps",

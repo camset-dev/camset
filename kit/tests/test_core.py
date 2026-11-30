@@ -3462,14 +3462,14 @@ def test_camera_json_matches_the_schema_copy():
 
 def test_volatile_records_have_one_source():
     """camset.VOLATILE and the volatile_records of every data/<model>_fw<fw>/camera_<model>_fw<fw>.json (which the editor reads through the schema)
-    are the same set: the editor lacked 0x04e2, a state record the camera keeps for itself, while the kit ignored it
-    (2026-11-04)."""
+    are the same set (0x0c46 toggles on every load; 0x04e2 was promoted on 2026-11-30 once proved to be the
+    Tracking start area kept when leaving Tracking, which restores on upload)."""
     from camkit import camset
     ids = set()
     for f in camset.CAMERA_FILES:
         ids |= set(json.loads(Path(f).read_text(encoding="utf-8"))["volatile_records"])
     assert {(0, rid) for rid in ids} == camset.VOLATILE
-    assert 0x04E2 in ids
+    assert 0x0C46 in ids
 
 
 def test_reader_follows_the_format(tmp_path):
