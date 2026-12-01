@@ -314,7 +314,7 @@ function settingsAppearance() {
     if (!g) { g = [t.group, []]; themeGroups.push(g); }
     g[1].push(t);
   }
-  const themeSel = el("select", { "aria-label": "Theme", onchange: () => { setPageTheme(themeSel.value); again(); } },
+  const themeSel = el("select", { "aria-label": "Theme", title: "Choose a theme, or follow this browser or phone", onchange: () => { setPageTheme(themeSel.value); again(); } },
     el("option", { value: "system" }, "Follow the system"),
     ...themeGroups.map(([group, items]) => el("optgroup", { label: group },
       ...items.map((t) => el("option", { value: t.id }, t.label)))));
@@ -323,19 +323,7 @@ function settingsAppearance() {
   return [
     setCard("Theme and text size",
       el("div", { class: "set-row" }, "Theme:",
-        selButton(theme === "system", "Follow the system", () => { setPageTheme("system"); again(); }, "As this browser or phone is set"),
         el("span", { class: "combo" }, themeSel)),
-      ...themeGroups.map(([group, items]) => el("div", { class: "theme-group" },
-        el("div", { class: "theme-group-title" }, group),
-        el("div", { class: "theme-grid" },
-          ...items.map((t) => el("button", {
-            class: "theme-chip" + (theme === t.id ? " on" : ""),
-            "aria-pressed": String(theme === t.id),
-            title: `${t.label} (${group})`,
-            onclick: () => { setPageTheme(t.id); again(); },
-          },
-          el("span", { class: "theme-sw", "aria-hidden": "true" }, ...t.swatches.map((hex) => el("i", { style: { background: hex } }))),
-          el("span", {}, t.label)))))),
       el("div", { class: "set-row" }, "Text size:",
         ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"]].map(([v, label]) =>
           selButton(Math.abs(scale - v) < 0.02, label, () => { setFontScale(v); again(); })),

@@ -568,14 +568,6 @@ body.density-2 .egrid td { padding-top: 5px; padding-bottom: 5px; }
 .set-card { border: 1px solid var(--sep); border-radius: 6px; padding: 12px; margin-bottom: 8px; }
 .set-card > .ct, details.set-card > summary { color: var(--strong); margin-bottom: 6px; }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }
-.theme-group { margin-top: 8px; }
-.theme-group-title { font-size: 0.857rem; font-weight: 600; color: var(--weak); margin-bottom: 4px; }
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.theme-chip { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 8px; text-align: left; justify-content: flex-start; background: var(--boxed); color: var(--text); border: 1px solid var(--sep); }
-.theme-chip:hover:not(:disabled) { background: var(--h-bg); color: var(--h-fg); border-color: var(--h-line); }
-.theme-chip.on, .theme-chip.on:hover:not(:disabled) { background: var(--sel-bg); color: var(--sel-fg); border-color: var(--focus); }
-.theme-sw { display: inline-flex; gap: 2px; flex-shrink: 0; }
-.theme-sw i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--sep); }
 .set-indent { margin-left: 18px; }
 .set-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .http-warn { color: var(--blocked); }
@@ -708,7 +700,6 @@ td.mm-do button + button { margin-left: 4px; }
   .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 2px; }
   .combo, .drag, .textset { width: 100%; }
   .welcome { padding: 16px 0 0; }
-  .theme-grid { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }
   #windows { top: 8px; padding: 0 8px; }
 }
 @media (pointer: coarse) {
@@ -716,7 +707,6 @@ td.mm-do button + button { margin-left: 4px; }
      radio button stays a small square or circle, as the window draws it: its label is the 44 px target */
   button, select, input:not([type=file]):not([type=checkbox]):not([type=radio]) { min-height: 44px; }
   button { min-width: 44px; }
-  .theme-chip { min-height: 44px; }
   button.small { min-height: 44px; min-width: 44px; padding: 4px 12px; justify-content: center; }
   .check { min-height: 44px; }
   .check input { width: 18px; height: 18px; }

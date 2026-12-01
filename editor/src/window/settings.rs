@@ -1004,7 +1004,7 @@ impl App {
         }
     }
 
-    /// Theme picker card contents: Follow the system, quick dropdown, and grouped 4-swatch theme chips.
+    /// Theme picker card contents: a single grouped dropdown (Follow the system, then themes by group).
     fn draw_theme_selector(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         let current = self.prefs.theme().to_string();
@@ -1016,17 +1016,16 @@ impl App {
 
         ui.horizontal_wrapped(|ui| {
             ui.label("Theme:");
-            let sys = ui.selectable_label(current == "system", "Follow the system")
-                .on_hover_text("Dark or light as this computer is set, changing when it does");
-            if sys.clicked() {
-                self.prefs.set_theme("system");
-                changed = true;
-            }
             let combo_resp = egui::ComboBox::from_id_salt("settings_theme_combo")
                 .selected_text(active_label)
-                .width(190.0)
+                .width(220.0)
+                .height(360.0)
                 .show_ui(ui, |ui| {
-                    if ui.selectable_label(current == "system", "Follow the system").clicked() {
+                    if ui
+                        .selectable_label(current == "system", "Follow the system")
+                        .on_hover_text("Dark or light as this computer is set, changing when it does")
+                        .clicked()
+                    {
                         self.prefs.set_theme("system");
                         changed = true;
                     }
@@ -1043,76 +1042,7 @@ impl App {
                 });
             named(combo_resp.response, "Theme selector");
         });
-
-        let avail = ui.available_width();
-        let row_w = if avail.is_finite() { avail.clamp(240.0, 780.0) } else { 780.0 };
-        let cols = (row_w / 188.0).floor().clamp(1.0, 4.0) as usize;
-        let chip_w = ((row_w - (cols.saturating_sub(1) as f32) * 8.0) / cols as f32).floor().clamp(140.0, 220.0);
-
-        for group in tone::ThemeGroup::ALL {
-            ui.add_space(2.0);
-            ui.label(RichText::new(group.label()).small().strong().color(tone::weak(ui.visuals())));
-            let items: Vec<tone::ThemeId> = tone::ThemeId::ALL.iter().copied().filter(|t| t.group() == *group).collect();
-            for chunk in items.chunks(cols) {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
-                    for theme in chunk {
-                        if self.draw_theme_chip(ui, *theme, current == theme.slug(), chip_w) {
-                            changed = true;
-                        }
-                    }
-                });
-            }
-        }
         changed
-    }
-
-    /// Clickable theme chip with 4 preview swatches (panel, card, text, accent).
-    fn draw_theme_chip(&mut self, ui: &mut egui::Ui, theme: tone::ThemeId, selected: bool, width: f32) -> bool {
-        let v = ui.visuals();
-        let active_p = tone::palette_of(v);
-        let fill = if selected { tone::chosen(v) } else { tone::boxed(v) };
-        let stroke = if selected {
-            egui::Stroke::new(1.5_f32, active_p.focus)
-        } else {
-            egui::Stroke::new(1.0_f32, active_p.sep)
-        };
-        let ink = if selected { tone::chosen_text(v) } else { v.text_color() };
-        let swatches = theme.palette().preview_swatches();
-        let inner_w = (width - 18.0).max(120.0);
-        let frame_resp = egui::Frame::new()
-            .fill(fill)
-            .stroke(stroke)
-            .corner_radius(5.0)
-            .inner_margin(egui::Margin::symmetric(8, 5))
-            .show(ui, |ui| {
-                ui.set_min_width(inner_w);
-                ui.set_max_width(inner_w);
-                ui.horizontal(|ui| {
-                    ui.set_min_height(15.0);
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (sw_rect, _) = ui.allocate_exact_size(egui::vec2(46.0, 12.0), egui::Sense::empty());
-                    let painter = ui.painter_at(sw_rect);
-                    let sw_border = egui::Stroke::new(0.75_f32, active_p.sep);
-                    for (idx, col) in swatches.iter().enumerate() {
-                        let x = sw_rect.left() + (idx as f32) * 12.0;
-                        let r = egui::Rect::from_min_size(egui::pos2(x, sw_rect.top() + 1.0), egui::vec2(10.0, 10.0));
-                        painter.rect_filled(r, 2.0, *col);
-                        painter.rect_stroke(r, 2.0, sw_border, egui::StrokeKind::Inside);
-                    }
-                    ui.add(egui::Label::new(RichText::new(theme.label()).color(ink)).truncate());
-                });
-            })
-            .response;
-        let resp = as_button(frame_resp.interact(egui::Sense::click()), theme.label())
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!("{} ({})", theme.label(), theme.group().label()));
-        if resp.clicked() {
-            self.prefs.set_theme(theme.slug());
-            true
-        } else {
-            false
-        }
     }
 
     /// Settings > About > Changes: the changelog built into this editor, release by release.

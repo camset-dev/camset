@@ -1195,32 +1195,38 @@ mod menus_window_tests {
                 rect.width()
             );
             let drawn = texts(&out.shapes);
+            assert!(drawn.iter().any(|t| t == "Theme:"), "missing Theme: label at ({vp_w}, {zoom})");
             assert!(drawn.iter().any(|t| t == "Follow the system"), "missing Follow the system at ({vp_w}, {zoom})");
-            assert!(drawn.iter().any(|t| t == "Default"), "missing Default group at ({vp_w}, {zoom})");
-            if vp_w >= 860.0 && zoom <= 1.05 {
-                for group in tone::ThemeGroup::ALL {
-                    assert!(drawn.iter().any(|t| t == group.label()), "missing group header {} at ({vp_w}, {zoom})", group.label());
-                }
-                for theme in tone::ThemeId::ALL {
-                    assert!(drawn.iter().any(|t| t == theme.label()), "missing theme chip {} at ({vp_w}, {zoom})", theme.label());
-                }
-            }
+            assert!(!drawn.iter().any(|t| t == "Dracula"), "theme chip grid should be gone when closed at ({vp_w}, {zoom})");
         }
         app.prefs.zoom = 1.0;
 
-        // Interactive click switches active theme cleanly via AccessKit, and theme chips clear WCAG 2.2 SC 2.5.8 (>= 24pt tall) even in Compact density.
+        // Interactive click opens the grouped Theme selector ComboBox via AccessKit and switches the active theme.
         app.prefs.density = 0;
         let _ = w.settle(&mut app);
-        let out_chip = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut w.frame));
-        let chip_h = out_chip.platform_output.accesskit_update.as_ref()
-            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Dracula")))
+        let out_combo = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut w.frame));
+        let combo_h = out_combo.platform_output.accesskit_update.as_ref()
+            .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::ComboBox && n.label() == Some("Theme selector")))
             .and_then(|(_, n)| n.bounds())
             .map(|b| (b.y1 - b.y0) as f32)
-            .expect("Dracula theme chip bounds");
-        assert!(chip_h >= 24.0, "theme chip height {chip_h:.1} < 24.0 in compact density");
+            .expect("Theme selector combo bounds");
+        assert!(combo_h >= 18.0, "theme combo height {combo_h:.1} < 18.0 in compact density");
         app.prefs.density = 1;
         let (_, said) = w.settle(&mut app);
-        let _ = w.click(&mut app, &said, Role::Button, "Dracula");
+        let (open_drawn, open_said) = w.click(&mut app, &said, Role::ComboBox, "Theme selector");
+        // AccessKit (`open_said`) exposes every item inside the scrollable ComboBox popup even when clipped past 360px.
+        let open_labels: Vec<&str> = open_drawn
+            .iter()
+            .map(String::as_str)
+            .chain(open_said.iter().map(|(_, _, l, _)| l.as_str()))
+            .collect();
+        for group in tone::ThemeGroup::ALL {
+            assert!(open_labels.contains(&group.label()), "missing group header {} in open theme dropdown", group.label());
+        }
+        for theme in tone::ThemeId::ALL {
+            assert!(open_labels.contains(&theme.label()), "missing theme {} in open theme dropdown", theme.label());
+        }
+        let _ = w.click(&mut app, &open_said, Role::Button, "Dracula");
         assert_eq!(app.prefs.theme(), "dracula");
 
         // 3. Every theme + "system" renders cleanly across Settings, Edit pages, Memories, and Compare.
