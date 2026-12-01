@@ -573,6 +573,7 @@ def test_an_ocr_engine_the_kit_does_not_know_stops_a_session_before_its_link(tmp
     from camkit import ocr, vlm
     log, eyes = _prover_world(monkeypatch), FakeEyes()
     monkeypatch.setattr(runner, "check_readers", vlm.check_readers)
+    monkeypatch.delenv("CAMSET_OCR", raising=False)
     monkeypatch.setattr(camkit, "CONFIG", tmp_path / "config.json")
     camkit.CONFIG.write_text(json.dumps({"readers": [{"name": "omlx", "url": "http://127.0.0.1:9/v1", "model": "m"}],
                                          "ocr": "vision"}), encoding="utf-8")
