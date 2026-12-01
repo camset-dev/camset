@@ -82,6 +82,21 @@ FIELDS = {"RECORD_FIXES": {"name": str}, "FILTER_FLAGS": NEW_RECORD, "NEW_RECORD
 MAYBE = {"FRAME_PROOFS": ("values",)}             # each a value list
 JSON_TYPE = {dict: "an object", list: "an array", str: "a string", int: "a whole number", float: "a decimal number",
              type(None): "null", bool: "true or false"}
+MAX_DEPTH = 64  # no hand table nests anywhere near this deep (C stack limits vary by OS and Python)
+_JSON_BRACKET = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?$)|[{\[\]}]', re.DOTALL)
+
+
+def _check_depth(raw: str, limit: int = MAX_DEPTH) -> None:
+    """Raise RecursionError when JSON containers in `raw` nest deeper than `limit`, ignoring brackets inside strings."""
+    depth = 0
+    for m in _JSON_BRACKET.finditer(raw):
+        c = m.group(0)[0]
+        if c in "{[":
+            depth += 1
+            if depth > limit:
+                raise RecursionError(f"JSON nested deeper than {limit}")
+        elif c in "}]" and depth:
+            depth -= 1
 
 
 class Refused(SystemExit, ValueError):
@@ -159,7 +174,9 @@ def read(p: Path, camera: str) -> dict:
     table or an entry out of its shape, a pattern that does not compile, or a $ref it does not take."""
     p = Path(p)
     try:
-        doc = json.loads(p.read_text(encoding="utf-8-sig"), object_pairs_hook=_once, parse_constant=_no_constant)
+        raw = p.read_text(encoding="utf-8-sig")
+        _check_depth(raw)
+        doc = json.loads(raw, object_pairs_hook=_once, parse_constant=_no_constant)
     except _Twice as e:
         raise _refused(p, f"{e.args[0]!r} is there twice in one object (JSON keeps only the last)") from None
     except RecursionError:
@@ -184,6 +201,8 @@ def read(p: Path, camera: str) -> dict:
             raise _refused(p, f"{name} holds {e.args[0]!r} twice") from None
         except _Shape as e:
             raise _refused(p, f"{name} is not in its shape: {e}") from None
+        except RecursionError:
+            raise _refused(p, "it is nested deeper than the reader follows (no hand table nests so deep)") from None
         except (TypeError, ValueError, KeyError, IndexError, AttributeError, re.error) as e:
             raise _refused(p, f"{name} is not in its shape ({type(e).__name__}: {e})") from None
     for k, e in (out.get("NEW_RECORDS") or {}).items():

@@ -3,6 +3,7 @@ checks made in C++ before the SDK is asked (kit/common/lut_file.h, compiled and 
 line; Link.import_lut (kit/camkit/link.py), its checks made in Python before the line goes out, against the stand-in
 camlink (kit/tests/fake_camlink.py). No camera."""
 import ast
+import datetime
 import hashlib
 import json
 import os
@@ -415,6 +416,20 @@ def stand_in(monkeypatch, cam: Camera):
 ALLOW = ["--allow", "Manage User LUTs"]
 EMPTY_ROWS = [f"User{n}: (No Import)" for n in range(11, 17)]       # the camera's table scrolled to User16, all empty
 LOOK_PATH = ["Manage User LUTs", "Import/Edit"]
+# Deterministic midday local timestamp so tests never cross midnight between look() and seen_empty(),
+# and a clock proxy for lut_import.time so back-to-back tool() calls stay strictly after last_asked.
+MIDDAY = datetime.datetime(2026, 11, 19, 12, 0).timestamp()
+
+
+class _Clock:
+    def __init__(self, now: float):
+        self._now = now
+
+    def time(self) -> float:
+        return self._now
+
+    def __getattr__(self, name: str):
+        return getattr(time, name)
 
 
 def look(root: Path, rows=None, ago: float = 600.0, path=LOOK_PATH, title="Import/Edit", run="kit2_lut_look",
@@ -423,7 +438,7 @@ def look(root: Path, rows=None, ago: float = 600.0, path=LOOK_PATH, title="Impor
     events.jsonl `ago` s before `now`, and drive.jsonl's line naming the path, the frame and the screen's text as the
     kit's OCR read it (the title, the column heads, the rows, the footer, joined by spaces, as kit2_fin_lut_table's
     00034_down.png has it), or `text` as given."""
-    now = time.time() if now is None else now
+    now = MIDDAY if now is None else now
     d = root / run
     (d / "shots").mkdir(parents=True, exist_ok=True)
     frame = d / "shots" / name
@@ -445,7 +460,11 @@ def tool(monkeypatch, luts, cam: Camera, *args, allow=ALLOW, seen="look") -> int
     from camkit import paths
     run, _, folder, lut = luts
     T = stand_in(monkeypatch, cam)
-    seen_args = ["--seen-empty", str(look(paths.run_root(), ago=0) if seen == "look" else seen)] if seen else []
+    root = paths.run_root()
+    last = T.last_import_asked(root)
+    now = max(MIDDAY, (last + 10.0) if last is not None else MIDDAY)
+    monkeypatch.setattr(T, "time", _Clock(now))
+    seen_args = ["--seen-empty", str(look(root, ago=0, now=now) if seen == "look" else seen)] if seen else []
     monkeypatch.setattr(sys, "argv", ["lut_import.py", str(lut), *allow, *seen_args, *args])
     return T.main()
 
@@ -688,6 +707,7 @@ def test_nothing_is_sent_for_a_file_or_place_the_kit_does_not_import(monkeypatch
     cam = Camera()
     outside = made(tmp_path / "elsewhere", NAME)
     T = stand_in(monkeypatch, cam)
+    monkeypatch.setattr(T, "time", _Clock(MIDDAY))
     frame = str(look(paths.run_root()))
     monkeypatch.setattr(sys, "argv", ["lut_import.py", str(outside), *ALLOW, "--seen-empty", frame])
     assert T.main() == 1
@@ -734,6 +754,7 @@ def test_the_whole_run_through_the_link_and_the_stand_in_camlink(monkeypatch, lu
     monkeypatch.setattr(T, "wait_lock", lambda since, eyes=None, **kw: None)
     # the stand-in camlink writes no picture for osd: the screen it shows stood in as the shooting screen
     monkeypatch.setattr(T, "screen_kind", lambda link, eyes, tag="end-check": "shooting")
+    monkeypatch.setattr(T, "time", _Clock(MIDDAY))
     monkeypatch.setattr(sys, "argv", ["lut_import.py", str(lut), *ALLOW, "--seen-empty", str(look(paths.run_root()))])
     monkeypatch.setitem(T.USER_LUT, "ILCE-1M2", (key(STAYS),))     # as once the first run has named it
     assert T.main() == 0
@@ -834,7 +855,7 @@ def seen(monkeypatch, frame, root, now=None, last=None):
     """lut_import.seen_empty on `frame`: its result, or the refusal's words."""
     import lut_import as T
     try:
-        return T.seen_empty(frame, root, time.time() if now is None else now, last)
+        return T.seen_empty(frame, root, MIDDAY if now is None else now, last)
     except T.NotSeenEmpty as e:
         return str(e)
 
@@ -844,7 +865,7 @@ def test_a_look_at_an_empty_row_16_says_place_16_is_empty(monkeypatch, tmp_path)
     run's own records, the kit's OCR reading the title and User16's own row as "(No Import)". The result names the frame
     from the camera's run root, its SHA-256, the row as read and when the look was."""
     root = tmp_path / "TEST-CAM_fw9.99"
-    now = time.time()
+    now = MIDDAY
     frame = look(root, now=now)
     got = seen(monkeypatch, frame, root, now)
     assert got["frame"] == "kit2_lut_look/shots/00034_down.png" and got["row"] == "User16: (No Import)"
@@ -874,7 +895,7 @@ def test_a_frame_that_is_not_such_a_look_refuses(monkeypatch, tmp_path):
     no title "Import/Edit"; a look whose run does not record when it was taken or that it was Manage User LUTs >
     Import/Edit; one whose run kept no text for it."""
     root = tmp_path / "TEST-CAM_fw9.99"
-    now = time.time()
+    now = MIDDAY
     good = look(root, now=now)
     elsewhere = look(tmp_path / "OTHER-CAM_fw1.00", now=now)
     assert "not under this camera's runs" in seen(monkeypatch, elsewhere, root, now)
@@ -900,12 +921,11 @@ def test_a_frame_that_is_not_such_a_look_refuses(monkeypatch, tmp_path):
 def test_a_look_too_old_another_day_or_before_the_last_import_refuses(monkeypatch, tmp_path):
     """The look must be no more than an hour before the import, on the same day, not ahead of the clock, and after the
     last import the SDK was asked for (lut_import.jsonl's asked_at), whatever its answer."""
-    import datetime
     root = tmp_path / "TEST-CAM_fw9.99"
-    now = time.time()
+    now = MIDDAY
     assert "more than an hour" in seen(monkeypatch, look(root, ago=3700, now=now, name="00001_down.png"), root, now)
     assert "ahead of" in seen(monkeypatch, look(root, ago=-120, now=now, name="00002_down.png"), root, now)
-    midnight = datetime.datetime.combine(datetime.date.today(), datetime.time(0, 10)).timestamp()
+    midnight = datetime.datetime.combine(datetime.date(2026, 11, 19), datetime.time(0, 10)).timestamp()
     assert "another day" in seen(monkeypatch, look(root, ago=1200, now=midnight, name="00003_down.png"), root, midnight)
     frame = look(root, ago=600, now=now, name="00004_down.png")
     assert "after the last import" in seen(monkeypatch, frame, root, now, last=now - 300)
@@ -915,8 +935,6 @@ def test_a_look_too_old_another_day_or_before_the_last_import_refuses(monkeypatc
 def test_the_last_import_asked_for_is_read_from_every_run(tmp_path):
     """lut_import.jsonl in any run of the camera: the latest import the SDK was asked for (asked_at; a line from before
     the field, its t), confirmed or not; a run that asked nothing counts for none."""
-    import datetime
-
     import lut_import as T
     root = tmp_path / "TEST-CAM_fw9.99"
     for run, lines in (("kit2_lut", [{"t": "2026-11-19T15:00:00", "called": False},

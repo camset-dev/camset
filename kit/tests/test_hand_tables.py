@@ -146,6 +146,9 @@ DEEP = 100000                      # deeper than Python's parser follows
     ('{"camera": "ILCE-0X0_fw1.00", "ZONE": [[NaN, "A"]]}', "cannot be read as JSON (NaN is no number JSON has)"),
     ('{"camera": "ILCE-0X0_fw1.00", "ZONE": [[-Infinity, "A"]]}', "-Infinity is no number JSON has"),
     ('{"camera": "ILCE-0X0_fw1.00", "ZONE": ' + "[" * DEEP + "]" * DEEP + "}", "nested deeper than the reader follows"),
+    ('{"camera": "ILCE-0X0_fw1.00", "ZONE": ' + "[" * 50000 + "]" * 50000 + "}", "nested deeper than the reader follows"),
+    ('{"camera": "ILCE-0X0_fw1.00", "ZONE": ' + "[" * (hand_tables.MAX_DEPTH + 1) + "]" * (hand_tables.MAX_DEPTH + 1) + "}",
+     "nested deeper than the reader follows"),
     # a table of the wrong JSON type: refused, never iterated as another (a string as a list of its letters)
     (j(NEW_LIKE=[]), "NEW_LIKE is not in its shape: the table is an array, not an object"),
     (j(LATE_COPY=["x"]), "LATE_COPY is not in its shape: the table is an array, not an object"),
@@ -459,6 +462,14 @@ def test_a_sentence_the_tables_repeat_is_said_alike_in_every_note(group):
         assert all(fp[k]["values"] == hand_tables.load(A1, evidence=False).ZONE for k in keys)
     assert len(keys) == {"a Custom box's place": 26, "a Custom box's size": 18, "Preset Focus/Zoom": 11,
                          "AF Area Registration": 12}.get(group, len(keys))
+
+
+def test_brackets_inside_json_strings_do_not_count_toward_nesting_depth(monkeypatch, tmp_path):
+    """Many '[' and ']' (and escaped quotes) inside a JSON string value never trip the container nesting guard."""
+    value = "[" * 200 + ' \\" ' + "]" * 200
+    a_camera(monkeypatch, tmp_path, {"LABEL_FIXES": {"A": value}})
+    fixes = hand_tables.load(CAM).LABEL_FIXES
+    assert fixes == {"A": value}
 
 
 def test_no_tracked_file_names_the_tables_module_that_is_gone():
