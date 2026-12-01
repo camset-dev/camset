@@ -5,7 +5,7 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
-## 0.4.0 (2026-11-30)
+## 0.4.0 (2026-12-01)
 
 Live camera FTP server reading and writing, camera-exact menu drill-down with resizable tables and Operation Customize
 matrix, desktop and web layout parity with preference resets, and an expanded a1 II definition (2,344 settings, 2,081
@@ -29,7 +29,8 @@ proved on camera).
   down in the exact menu tree order, include `Camera only` rows (toggleable in **Settings > Appearance**), remember
   folded groups across restarts, and support drag-resizable columns with saved widths across all 12 native tables
   (`egui_extras`) and 13 web tables.
-- **Layout parity, navigation polish, and preference resets:** Desktop and web views now match pane structure, give
+- **Layout parity, navigation polish, and preference resets:** Desktop and web views now match pane structure, replace
+  the theme swatch grid with a compact grouped theme dropdown in **Settings > Appearance**, give
   the right Detail inspector pane a wider responsive default width, add **All settings** to Edit mode, streamline Tab
   and arrow navigation between panes, add a **Save All** shortcut, support `--headless` mode with tokenized web URLs,
   remove the separate Exposure (stills) page and Compare's redundant bottom copy box, and add **Reset display & layout
