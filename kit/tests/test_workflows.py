@@ -784,3 +784,14 @@ def test_stats_uses_header_auth_and_precommit_matches_kit_ci_schemas():
     assert "check_help_guide_menu.py" in local["help-guide-menu-jsonl"]["entry"]
     assert "kit/camkit/" in local["docs-site"]["files"]
     assert "check_help_guide_menu.py" in step(workflow()["jobs"]["kit"], "Help Guide menu list")["run"]
+
+
+def test_dco_workflow_passes_github_token_and_handles_workflow_dispatch():
+    """dco.yml supplies GITHUB_TOKEN for pull_request checks and falls back to local git on workflow_dispatch."""
+    dco = yaml.safe_load((ROOT / ".github" / "workflows" / "dco.yml").read_text(encoding="utf-8"))
+    check = step(dco["jobs"]["dco"], "Every commit signed off")
+    assert check["env"]["GITHUB_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert check["env"]["EVENT"] == "${{ github.event_name }}"
+    assert "--default-branch main" in check["run"]
+    assert "workflow_dispatch" in check["run"]
+    assert "GITHUB_ACTIONS=false" in check["run"] and "--default-branch origin/main" in check["run"]
