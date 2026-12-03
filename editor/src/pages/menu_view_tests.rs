@@ -3093,4 +3093,74 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn open_file_and_compare_identity_surfaces_model_fw_camera_serial_and_disambiguation() {
+        let (mut app, dir, user) = sample_app("mv_cam_identity", Some(stub_menus));
+        app.recovered.clear();
+
+        // Disk file: model & firmware shown, no fabricated body serial number.
+        let disk_tip = app.doc_identity_tooltip(Src::A);
+        assert!(disk_tip.contains("ILCE-1M2") && disk_tip.contains("firmware 4.00"), "{disk_tip}");
+        assert!(disk_tip.contains("do not store a camera serial number"), "{disk_tip}");
+        assert!(!disk_tip.contains("S/N "), "disk file never fabricates serial: {disk_tip}");
+
+        // Camera read: model, firmware, body nickname, and serial surface in Desktop UI + title, never in web /api/state or About.
+        let dir_b = dir.join("body_b");
+        std::fs::create_dir_all(&dir_b).unwrap();
+        let p_b = dir_b.join("CAMSET01.DAT");
+        std::fs::write(&p_b, SAMPLE_BYTES).unwrap();
+
+        app.doc.as_mut().unwrap().source = Source::Camera {
+            link: "USB".into(),
+            read_at: "20261203_100000".into(),
+            camera_name: "Body A".into(),
+            serial: "SN-AAA-111".into(),
+        };
+        assert_eq!(app.doc_model_and_camera(Src::A).as_deref(), Some("ILCE-1M2 · α1 II · Body A · S/N SN-AAA-111"));
+        assert_eq!(app.doc_identity_tag(Src::A).as_deref(), Some("ILCE-1M2 · α1 II · fw 4.00 · Body A · S/N SN-AAA-111"));
+        let edit_title = app.current_window_title();
+        assert!(edit_title.contains("ILCE-1M2 · α1 II") && edit_title.contains("fw 4.00") && edit_title.contains("Body A") && edit_title.contains("S/N SN-AAA-111"), "{edit_title}");
+
+        let mut w = Window::new();
+        let out_edit = sized_settle(&mut w, &mut app);
+        let drawn_edit = texts(&out_edit.shapes);
+        assert!(drawn_edit.iter().any(|t| t == "ILCE-1M2 · α1 II · Body A · S/N SN-AAA-111"), "Edit top bar shows identity: {drawn_edit:?}");
+
+        // Second file with identical basename from another camera body: Compare disambiguates by nickname + serial.
+        app.open_compare_with_source(p_b, Source::Camera {
+            link: "network".into(),
+            read_at: "20261203_100500".into(),
+            camera_name: "Body B".into(),
+            serial: "SN-BBB-222".into(),
+        }).unwrap();
+        assert_eq!(app.display_name_for(Src::A), "CAMSET01.DAT (Body A · S/N SN-AAA-111)");
+        assert_eq!(app.display_name_for(Src::B), "CAMSET01.DAT (Body B · S/N SN-BBB-222)");
+
+        app.mode = Mode::Compare;
+        app.cols = vec![Col::a(0), Col::b(0)];
+        let out_cmp = sized_settle(&mut w, &mut app);
+        let drawn_cmp = texts(&out_cmp.shapes);
+        assert!(drawn_cmp.iter().any(|t| t == "ILCE-1M2 · α1 II · Body A · S/N SN-AAA-111"), "Compare bar shows A identity: {drawn_cmp:?}");
+        assert!(drawn_cmp.iter().any(|t| t == "ILCE-1M2 · α1 II · Body B · S/N SN-BBB-222"), "Compare bar shows B identity: {drawn_cmp:?}");
+
+        let base_hover = app.col_hover(Col::a(0));
+        let full_hover = app.col_hover_with_doc(Col::a(0));
+        assert!(!base_hover.contains("SN-AAA-111"), "col_hover stays clean: {base_hover}");
+        assert!(full_hover.contains("Body A") && full_hover.contains("S/N SN-AAA-111"), "col_hover_with_doc includes identity: {full_hover}");
+
+        let cmp_title = app.current_window_title();
+        assert!(cmp_title.contains("SN-AAA-111") && cmp_title.contains("SN-BBB-222"), "{cmp_title}");
+
+        // Web /api/state and About details expose model/camera nickname (web) but NEVER raw body serials.
+        let st_json = app.web_state(0).to_string();
+        assert!(!st_json.contains("SN-AAA-111") && !st_json.contains("SN-BBB-222"), "web /api/state must never expose serials: {st_json}");
+        let st: serde_json::Value = serde_json::from_str(&st_json).unwrap();
+        assert_eq!(st["file"]["camera_name"], "Body A");
+        assert_eq!(st["file"]["model_words"], "ILCE-1M2 · α1 II");
+        assert_eq!(st["compare"]["b"]["camera_name"], "Body B");
+        assert!(!app.about_details().contains("SN-AAA-111") && !app.about_details().contains("SN-BBB-222"));
+
+        done(&dir, &user);
+    }
 }

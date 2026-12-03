@@ -1060,7 +1060,7 @@ pub(crate) mod safety_tests {
         let dir = scratch("confirmed_camera");
         let mut app = opened(&dir, "CAMSET01.DAT", SAMPLE);
         let vol = app.schema.camera.volatile_records[0];
-        app.doc.as_mut().unwrap().source = Source::Camera { link: "USB".into(), read_at: "20261106_100000".into() };
+        app.doc.as_mut().unwrap().source = Source::Camera { link: "USB".into(), read_at: "20261106_100000".into(), camera_name: String::new(), serial: String::new() };
         let before = app.doc.as_ref().unwrap().original.clone();
         let (s, v) = edit(&mut app);
         let now = std::time::Instant::now();
@@ -1245,8 +1245,8 @@ pub(crate) mod safety_tests {
         // a read that came back over edits made while it ran asks first; Compare keeps the edits as file A
         app.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
-        let Some(Replace::ReadDone { path, at, .. }) = app.unsaved_ask.take() else { panic!("the question is asked") };
-        app.compare_with_read(path, at);
+        let Some(Replace::ReadDone { path, name, serial, at, .. }) = app.unsaved_ask.take() else { panic!("the question is asked") };
+        app.compare_with_read(path, name, serial, at);
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(a.clone()));
         assert_eq!(app.unsaved(), 1, "the edits stay");
         assert_eq!(app.compare.as_ref().map(|d| d.path.clone()), Some(read.clone()));

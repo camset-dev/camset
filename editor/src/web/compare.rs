@@ -89,16 +89,18 @@ impl App {
                     format!("View only: firmware {} cannot be edited with this definition.", d.edited.firmware())
                 }
             });
-            let source = match &d.source {
-                Source::Camera { .. } => "camera",
-                Source::Sample => "sample",
-                Source::Disk => "disk",
+            let (source, camera_name) = match &d.source {
+                Source::Camera { camera_name, .. } => ("camera", camera_name.as_str()),
+                Source::Sample => ("sample", ""),
+                Source::Disk => ("disk", ""),
             };
             json!({
                 "name": d.path.file_name().unwrap_or_default().to_string_lossy(),
                 "source": source,
+                "camera_name": camera_name,
                 "saved": self.stamp_words(&d.edited.timestamp()),
                 "model": d.edited.model(),
+                "model_words": self.camset_model_words(&d.edited),
                 "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
                 "badge": self.web_badge(&d.edited, &d.signature, d.unchecked_ok),
                 "editable": editable,

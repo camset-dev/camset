@@ -73,9 +73,13 @@ impl App {
         }
         let now = local_stamp();
         // a connection was made when the helper named the camera (it does after every connect): the known cameras learn it
-        let known = match (&kind, &res) {
-            (JobKind::Discover, _) => None,
-            (_, Ok((_, text)) | Err(text)) => self.learn_camera(text),
+        let (known, serial) = match (&kind, &res) {
+            (JobKind::Discover, _) => (None, String::new()),
+            (_, Ok((_, text)) | Err(text)) => {
+                let k = self.learn_camera(text);
+                let s = self.camera_serial(k, text);
+                (k, s)
+            }
         };
         let name = self.named(known);
         match (kind, res) {
@@ -131,9 +135,9 @@ impl App {
                 let edits = self.edits_hash_for(Src::B);
                 if edits.is_some() && edits != agreed {
                     self.status = "The camera was read. Your edits to file B are not saved yet: choose what to do with them.".into();
-                    self.guard(Replace::ReadDoneB { path: p, text, name, at: now });
+                    self.guard(Replace::ReadDoneB { path: p, text, name, serial, at: now });
                 } else {
-                    self.finish_read_b(p, text, name, now);
+                    self.finish_read_b(p, text, name, serial, now);
                 }
             }
             (JobKind::Read, Ok((p, text))) => {
@@ -142,9 +146,9 @@ impl App {
                 let edits = self.edits_hash();
                 if edits.is_some() && edits != agreed {
                     self.status = "The camera was read. Your edits are not saved yet: choose what to do with them.".into();
-                    self.guard(Replace::ReadDone { path: p, text, name, at: now });
+                    self.guard(Replace::ReadDone { path: p, text, name, serial, at: now });
                 } else {
-                    self.finish_read(p, text, name, now);
+                    self.finish_read(p, text, name, serial, now);
                 }
             }
             (JobKind::Read, Err(text)) => {
@@ -322,7 +326,7 @@ impl App {
                 }
                 // what the confirmation means for file A, and the report's line on it
                 if let Some(back) = confirmed {
-                    lines.extend(self.with_active_src(self.sent_src, |app| app.confirmed_write(&p, back, link, &now)));
+                    lines.extend(self.with_active_src(self.sent_src, |app| app.confirmed_write(&p, back, link, &now, name, serial)));
                     self.remember_session();
                 }
                 self.status = if ok { "Camera confirmed: it holds the file that was written".into() } else { "Camera read back with differences (see the Camera link window)".into() };
@@ -453,20 +457,20 @@ impl App {
     /// A read is done and may replace file A: open the download, and carry on as "read from the camera" only when
     /// it is the file that opened. A download that does not open leaves file A as it was, says so, and is never
     /// taken as the camera's settings.
-    pub(crate) fn finish_read(&mut self, p: PathBuf, text: String, name: String, now: String) {
-        self.finish_read_for(Src::A, p, text, name, now);
+    pub(crate) fn finish_read(&mut self, p: PathBuf, text: String, name: String, serial: String, now: String) {
+        self.finish_read_for(Src::A, p, text, name, serial, now);
     }
 
-    pub(crate) fn finish_read_b(&mut self, p: PathBuf, text: String, name: String, now: String) {
-        self.finish_read_for(Src::B, p, text, name, now);
+    pub(crate) fn finish_read_b(&mut self, p: PathBuf, text: String, name: String, serial: String, now: String) {
+        self.finish_read_for(Src::B, p, text, name, serial, now);
     }
 
-    fn finish_read_for(&mut self, target: Src, p: PathBuf, text: String, name: String, now: String) {
+    fn finish_read_for(&mut self, target: Src, p: PathBuf, text: String, name: String, serial: String, now: String) {
         let (model, link) = probe_camera(&text);
         let link = link.unwrap_or_else(|| "unknown link".into());
         let before = self.doc_for(target).map(|d| d.path.file_name().unwrap_or_default().to_string_lossy().to_string());
         let open_res = if target == Src::B {
-            self.open_compare_with_source(p.clone(), Source::Camera { link: link.clone(), read_at: now.clone() })
+            self.open_compare_with_source(p.clone(), Source::Camera { link: link.clone(), read_at: now.clone(), camera_name: name.clone(), serial: serial.clone() })
         } else {
             self.open_now(p.clone())
         };
@@ -489,7 +493,7 @@ impl App {
         let editable = self.editable_src(target);
         let view_only = self.with_active_src(target, |app| app.view_only_why(false));
         if let Some(d) = self.doc_for_mut(target) {
-            d.source = Source::Camera { link: link.clone(), read_at: now.clone() };
+            d.source = Source::Camera { link: link.clone(), read_at: now.clone(), camera_name: name.clone(), serial: serial.clone() };
             let file_model = d.edited.model();
             lines.push((format!("Connected over {link} to {}.", who.unwrap_or_else(|| "a camera it did not name".into())), model.is_none()));
             match &model {
@@ -633,7 +637,7 @@ impl App {
     ///
     /// A file from disk is unchanged, so its edits stay edits; while they are the ones the camera holds, the counter
     /// and the question before they would be lost say so (`on_camera`).
-    fn confirmed_write(&mut self, p: &Path, back: CamSet, link: String, now: &str) -> Vec<(String, bool)> {
+    fn confirmed_write(&mut self, p: &Path, back: CamSet, link: String, now: &str, mut camera_name: String, mut serial: String) -> Vec<(String, bool)> {
         let src = self.undo_src;
         let who = if src == Src::B { "File B" } else { "File A" };
         let (Some((sent_path, sent)), Some(d)) = (&self.sent, self.doc.as_mut()) else { return Vec::new() };
@@ -641,21 +645,24 @@ impl App {
         let had = d.changes().len();
         let fits = back.sections.len() == d.edited.sections.len() && back.model() == d.edited.model() && back.layout_signature() == d.signature;
         let undo = "↩ Put the camera back undoes the write.";
-        if matches!(d.source, Source::Camera { .. }) && fits {
-            let volatile = &self.schema.camera.volatile_records;
-            if same { d.edited = back.clone(); } else { Self::carry_volatile(&mut d.edited, &back, volatile); }
-            for step in self.undo.iter_mut().chain(self.redo.iter_mut()) {
-                if step.src == src {
-                    Self::carry_volatile(&mut step.snapshot, &back, volatile);
+        if let Source::Camera { camera_name: prev_name, serial: prev_serial, .. } = &d.source {
+            if fits {
+                if camera_name.is_empty() { camera_name = prev_name.clone(); }
+                if serial.is_empty() { serial = prev_serial.clone(); }
+                let volatile = &self.schema.camera.volatile_records;
+                if same { d.edited = back.clone(); } else { Self::carry_volatile(&mut d.edited, &back, volatile); }
+                for step in self.undo.iter_mut().chain(self.redo.iter_mut()) {
+                    if step.src == src {
+                        Self::carry_volatile(&mut step.snapshot, &back, volatile);
+                    }
                 }
-            }
-            d.signature = back.layout_signature();
-            // what the camera holds now is what it wrote: the baseline the edits are judged against, as after a read
-            d.baseline = back.clone();
-            d.original = back;
-            d.recovered = 0;   // recovered edits the file as opened did not show: the camera holds them now
-            d.path = p.to_path_buf();
-            d.source = Source::Camera { link, read_at: now.to_string() };
+                d.signature = back.layout_signature();
+                // what the camera holds now is what it wrote: the baseline the edits are judged against, as after a read
+                d.baseline = back.clone();
+                d.original = back;
+                d.recovered = 0;   // recovered edits the file as opened did not show: the camera holds them now
+                d.path = p.to_path_buf();
+                d.source = Source::Camera { link, read_at: now.to_string(), camera_name, serial };
             d.saved = false;
             d.rev = next_open();
             let n = d.changes().len();
@@ -669,6 +676,7 @@ impl App {
                 (n, _) => format!("{who} now starts from what the camera holds. {n} edits on screen differ from it: they are not on the camera."),
             };
             return vec![(format!("{line} {undo}"), false)];
+            }
         }
         if same && had > 0 {
             let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
@@ -783,7 +791,7 @@ mod link_report_tests {
         let (days, rest) = (later / 1440, later % 1440);
         let now = format!("{}_{:02}{:02}00", &ts[..8], rest / 60, rest % 60);
         let _ = days;
-        app.finish_read(f, text, String::new(), now);
+        app.finish_read(f, text, String::new(), String::new(), now);
         let r = app.camera_report.as_ref().unwrap();
         assert!(r.ok && r.title.starts_with("✔"), "{} {:?}", r.title, r.lines);
         assert!(r.lines.iter().any(|(l, warn)| *warn && l.contains("differ by 12 hours") && l.contains("The read itself is fine")), "{:?}", r.lines);

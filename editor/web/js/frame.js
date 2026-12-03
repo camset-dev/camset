@@ -151,15 +151,17 @@ function render() {
   const aPeer = f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
   const aLabel = f ? editFileLabel(f, aPeer) : "";
   const bLabel = cmpB ? editFileLabel(cmpB, f) : "";
+  const aTag = fileModelTag(f);
+  const bTag = fileModelTag(cmpB);
   if (view.mode === "compare") {
-    if (f && cmpB) document.title = `Compare: A (${aLabel}) vs B (${bLabel}) — Camset Editor`;
-    else if (f) document.title = `Compare: ${aLabel} — Camset Editor`;
-    else if (cmpB) document.title = `Compare: B (${bLabel}) — Camset Editor`;
+    if (f && cmpB) document.title = `Compare: A (${aLabel}) vs B (${bLabel})${aTag ? " — " + aTag : ""} — Camset Editor`;
+    else if (f) document.title = `Compare: ${aLabel}${aTag ? " — " + aTag : ""} — Camset Editor`;
+    else if (cmpB) document.title = `Compare: B (${bLabel})${bTag ? " — " + bTag : ""} — Camset Editor`;
     else document.title = "Camset Editor";
   } else if (f && hasOther) {
-    document.title = `Editing File A: ${aLabel} — Camset Editor`;
+    document.title = `Editing File A: ${aLabel}${aTag ? " — " + aTag : ""} — Camset Editor`;
   } else if (f) {
-    document.title = `${aLabel} — Camset Editor`;
+    document.title = `${aLabel}${aTag ? " — " + aTag : ""} — Camset Editor`;
   } else if (s.ftp) {
     document.title = "FTP Settings — Camset Editor";
   } else {
@@ -309,11 +311,23 @@ function drawTargets() {
   $("targets").replaceChildren(...kids);
 }
 
+function fileModelTag(f) {
+  if (!f) return "";
+  const parts = [];
+  const model = f.model_words || f.model || "";
+  if (model) parts.push(model);
+  if (f.camera_name) parts.push(f.camera_name);
+  return parts.join(" · ");
+}
+
 /** Short, privacy-safe label for `f`: appends camera/sample/timestamp only if another open slot has the same name. */
 function editFileLabel(f, other) {
   const name = (f && f.name) || "";
   if (!name || !other || other.name !== name) return name;
   if (f.source === "camera" && other.source !== "camera") return `${name} (from camera)`;
+  if (f.source === "camera" && other.source === "camera" && f.camera_name && other.camera_name && f.camera_name !== other.camera_name) {
+    return `${name} (${f.camera_name})`;
+  }
   if (f.source === "sample" && other.source !== "sample") return `${name} (sample)`;
   if (f.saved && other.saved && f.saved !== other.saved) return `${name} (${f.saved})`;
   return name;
@@ -357,7 +371,7 @@ function drawFile(f) {
   const peer = hasOther && f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
   const dispName = f ? editFileLabel(f, peer) : "";
   const shownName = hasOther && dispName ? `A · ${dispName}` : dispName;
-  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.model, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop, f.edit_draft_in_desktop, f.draft_editing]) : "";
+  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.camera_name, f.model, f.model_words, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop, f.edit_draft_in_desktop, f.draft_editing]) : "";
   if ($("file").dataset.key === key) return;
   $("file").dataset.key = key;
   $("file").classList.toggle("warn", !!(f && f.badge && f.badge.kind !== "ok"));
@@ -366,11 +380,15 @@ function drawFile(f) {
   $("foot-file").textContent = shownName;
   $("foot-file").title = f ? (def ? `${dispName}\n${def.tip}` : dispName) : "";
   if (!f) { $("file").replaceChildren(); return; }
-  const where = f.source === "camera" ? `Read over ${f.link} at ${f.read_at}`
-    : f.source === "sample" ? "Built-in sample file" : "Opened from a file";
+  const where = f.source === "camera"
+    ? `Read over ${f.link}${f.camera_name ? " from " + f.camera_name : ""} at ${f.read_at}`
+    : f.source === "sample" ? "Built-in sample file" : "Opened from a file (Sony .DAT files do not store a camera serial number)";
   const badge = f.badge || { kind: "ok", text: f.firmware ? `✔ firmware ${f.firmware}` : "", tip: "" };
+  const modelTag = fileModelTag(f);
+  const titleTip = `${where}\n${modelTag || f.model}${f.saved ? " · saved " + f.saved : ""}${def ? "\n" + def.tip : ""}`;
   $("file").replaceChildren(...[
-    el("strong", { class: hasOther ? "cmp-src-a" : null, title: `${where}\n${f.model}${f.saved ? " · saved " + f.saved : ""}${def ? "\n" + def.tip : ""}` }, shownName),
+    el("strong", { class: hasOther ? "cmp-src-a" : null, title: titleTip }, shownName),
+    modelTag ? el("span", { class: "small weak", title: titleTip }, modelTag) : null,
     def ? el("span", { class: "small weak", title: def.tip }, def.text) : null,
     firmwareBadge(badge),
     // Describe for support… for a firmware not checked; Edit anyway, which the desktop app turns on, for one of this model

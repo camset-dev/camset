@@ -27,6 +27,10 @@ pub struct Meta {
     pub kind: String,
     pub link: String,
     pub read_at: String,
+    #[serde(default)]
+    pub camera_name: String,
+    #[serde(default)]
+    pub serial: String,
     /// The file was one the editor had saved (Save As), so saving over it again is allowed.
     pub saved: bool,
     /// Editing was turned on for a file from a firmware its definition was not checked on ("Edit anyway…").

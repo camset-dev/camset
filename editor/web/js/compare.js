@@ -250,35 +250,45 @@ function drawCompareBar(s, f) {
   const bar = $("bar-compare");
   const canSaveA = cmpCanSave(f);
   const canSaveB = cmpCanSave(c.b);
-  const key = JSON.stringify([
-    f && [f.name, f.model, f.saved, f.badge, f.changes, f.source, canSaveA, f.edit_anyway_in_desktop, f.edit_draft_in_desktop, f.draft_editing],
-    c.b && [c.b.name, c.b.model, c.b.saved, c.b.badge, c.b.changes, c.b.source, canSaveB, c.b.edit_anyway_in_desktop, c.b.edit_draft_in_desktop, c.b.draft_editing],
-    c.base, c.video_note, c.firmware_note,
-  ]);
+  const slotSig = (x) => x && [x.name, x.model, x.model_words, x.camera_name, x.saved, x.badge, x.changes, x.source, cmpCanSave(x), x.edit_anyway_in_desktop, x.edit_draft_in_desktop, x.draft_editing];
+  const key = JSON.stringify([slotSig(f), slotSig(c.b), slotSig(c.base), c.video_note, c.firmware_note]);
   if (bar.dataset.key !== key) {
     bar.dataset.key = key;
     const none = () => el("span", { class: "weak" }, "none");
     // a badge and its Describe for support… name their file to a screen reader, as A, B and the base each have one
     const who = { a: "file A", b: "file B", base: "the base file" };
+    const peers = { a: [c.b, c.base], b: [f, c.base], base: [f, c.b] };
+    const slotLabel = (x, src) => {
+      if (!x) return "";
+      const peer = (peers[src] || []).find((p) => p && p.name === x.name);
+      return editFileLabel(x, peer);
+    };
     const badge = (b, src) => (!b ? [] : [firmwareBadge(b, who[src]), b.kind === "ok" ? null : describeButton(src, who[src])]);
-    const file = (x, src) => (x ? [
-      el("strong", { class: "cmp-src-" + src, title: `${x.model}${x.saved ? " · saved " + x.saved : ""}` }, x.name),
-      x.changes ? el("span", { class: "cmp-dirty", title: `${x.changes} unsaved edit(s)` }, `(${x.changes})`) : null,
-      (src === "a" || src === "b") && cmpCanSave(x)
-        ? el("button", { class: "small", "data-ctl": `cmp-save-${src}`, title: `Save / download file ${src.toUpperCase()} with its edits`, onclick: () => downloadFile(src) }, `Save ${src.toUpperCase()}`)
-        : null,
-      ...badge(x.badge, src),
-      x.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
-      x.edit_draft_in_desktop ? editDraftInDesktop() : (x.draft_editing ? draftEditingBadge() : null),
-    ] : [none()]);
+    const file = (x, src) => {
+      if (!x) return [none()];
+      const lbl = slotLabel(x, src);
+      const tag = fileModelTag(x);
+      const tip = `${tag || x.model || ""}${x.saved ? " · saved " + x.saved : ""}${x.source === "disk" ? "\nSony .DAT files do not store a camera serial number" : ""}`.trim();
+      return [
+        el("strong", { class: "cmp-src-" + src, title: tip }, lbl),
+        tag ? el("span", { class: "small weak", title: tip }, tag) : null,
+        x.changes ? el("span", { class: "cmp-dirty", title: `${x.changes} unsaved edit(s)` }, `(${x.changes})`) : null,
+        (src === "a" || src === "b") && cmpCanSave(x)
+          ? el("button", { class: "small", "data-ctl": `cmp-save-${src}`, title: `Save / download file ${src.toUpperCase()} with its edits`, onclick: () => downloadFile(src) }, `Save ${src.toUpperCase()}`)
+          : null,
+        ...badge(x.badge, src),
+        x.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
+        x.edit_draft_in_desktop ? editDraftInDesktop() : (x.draft_editing ? draftEditingBadge() : null),
+      ];
+    };
     $("cmp-a").replaceChildren(...file(f, "a").filter(Boolean));
     $("cmp-b").replaceChildren(...file(c.b, "b").filter(Boolean));
     $("cmp-base").replaceChildren(...file(c.base, "base").filter(Boolean));
     for (const e of bar.querySelectorAll(".cmp-base")) e.hidden = !(c.b || c.base);
     const letters = !(c.b || c.base) ? [] : [
-      c.base ? el("span", { class: "cmp-src-base" }, `Base = ${c.base.name}`) : null,
-      f ? el("span", { class: "cmp-src-a" }, `A = ${f.name}`) : null,
-      c.b ? el("span", { class: "cmp-src-b" }, `B = ${c.b.name}`) : null,
+      c.base ? el("span", { class: "cmp-src-base" }, `Base = ${slotLabel(c.base, "base")}`) : null,
+      f ? el("span", { class: "cmp-src-a" }, `A = ${slotLabel(f, "a")}`) : null,
+      c.b ? el("span", { class: "cmp-src-b" }, `B = ${slotLabel(c.b, "b")}`) : null,
       // file B or the base from another firmware of this camera: the window's line, in normal-size text
       c.firmware_note ? el("strong", { class: "warn" }, plain(`⚠ ${c.firmware_note}`)) : null,
       c.video_note ? el("span", { class: "small warn" }, c.video_note) : null].filter(Boolean);

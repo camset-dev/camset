@@ -5,7 +5,11 @@ use crate::*;
 
 /// Where the open file came from: disk, or a read from the camera at a given time.
 #[derive(Clone, PartialEq)]
-pub(crate) enum Source { Disk, Sample, Camera { link: String, read_at: String } }
+pub(crate) enum Source {
+    Disk,
+    Sample,
+    Camera { link: String, read_at: String, camera_name: String, serial: String },
+}
 
 pub(crate) struct Doc {
     pub(crate) path: PathBuf,
@@ -78,9 +82,9 @@ pub(crate) enum Replace {
     /// Read the camera; the download then opens as file B in Compare.
     ReadB,
     /// A read is done: open its download as file A (edits were made while it ran).
-    ReadDone { path: PathBuf, text: String, name: String, at: String },
+    ReadDone { path: PathBuf, text: String, name: String, serial: String, at: String },
     /// A read is done: open its download as file B (edits were made in B while it ran).
-    ReadDoneB { path: PathBuf, text: String, name: String, at: String },
+    ReadDoneB { path: PathBuf, text: String, name: String, serial: String, at: String },
     /// Close all open files (File > Close file / Compare > Close all files).
     Close,
     /// Close file A alone.
@@ -380,8 +384,8 @@ impl App {
                 self.read_as_b = true;
                 self.run_job(JobKind::Read, None, agreed, None);
             }
-            Replace::ReadDone { path, text, name, at } => self.finish_read(path, text, name, at),
-            Replace::ReadDoneB { path, text, name, at } => self.finish_read_b(path, text, name, at),
+            Replace::ReadDone { path, text, name, serial, at } => self.finish_read(path, text, name, serial, at),
+            Replace::ReadDoneB { path, text, name, serial, at } => self.finish_read_b(path, text, name, serial, at),
             Replace::Close => self.close_file_now(),
             Replace::CloseA => self.close_a_now(),
             Replace::CloseB => self.close_b_now(),
@@ -392,10 +396,10 @@ impl App {
 
     /// A camera read opened beside the edits: file A keeps them, the read is file B in Compare (and what the camera
     /// holds now, for the Write window).
-    pub(crate) fn compare_with_read(&mut self, path: PathBuf, at: String) {
+    pub(crate) fn compare_with_read(&mut self, path: PathBuf, name: String, serial: String, at: String) {
         if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at.clone(), c)); }
         let link = self.prefs.link.clone();
-        let src = Source::Camera { link, read_at: at };
+        let src = Source::Camera { link, read_at: at, camera_name: name, serial };
         if self.unsaved_for(Src::B) == 0 {
             let _ = self.open_compare_with_source(path, src);
         } else {
@@ -532,7 +536,7 @@ impl App {
             });
         if compare {
             match self.unsaved_ask.take() {
-                Some(Replace::ReadDone { path, at, .. }) => self.compare_with_read(path, at),
+                Some(Replace::ReadDone { path, name, serial, at, .. }) => self.compare_with_read(path, name, serial, at),
                 Some(_) => {
                     self.read_as_b = true;
                     self.run_job(JobKind::Read, None, None, None);
@@ -947,7 +951,7 @@ pub(crate) mod file_menu_tests {
         std::fs::write(&cam_copy, include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
         app.open(cam_copy.clone());
         let doc = app.doc.as_mut().unwrap();
-        doc.source = Source::Camera { link: "USB".into(), read_at: "20260101_000000".into() };
+        doc.source = Source::Camera { link: "USB".into(), read_at: "20260101_000000".into(), camera_name: String::new(), serial: String::new() };
         assert_eq!(app.unsaved(), 0);
         assert!(app.can_save_as(), "camera read should be savable without edits");
         app.save_to(cam_copy.clone());

@@ -588,6 +588,14 @@ impl App {
     pub(crate) fn named(&self, i: Option<usize>) -> String {
         i.and_then(|i| self.prefs.cameras.get(i)).map(|k| k.name.trim().to_string()).unwrap_or_default()
     }
+
+    /// Body serial number from known cameras (if non-empty) or helper output (`serial:`).
+    pub(crate) fn camera_serial(&self, i: Option<usize>, text: &str) -> String {
+        i.and_then(|i| self.prefs.cameras.get(i))
+            .map(|k| k.serial.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| helper_identity(text).serial)
+    }
 }
 
 #[cfg(test)]

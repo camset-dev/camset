@@ -35,10 +35,10 @@ impl App {
             recovery::Step::Wait(left) => Some(left),
             recovery::Step::Write => {
                 let d = self.doc.as_ref()?;
-                let (kind, link, read_at) = match &d.source {
-                    Source::Disk => ("disk", "", ""),
-                    Source::Sample => ("sample", "", ""),
-                    Source::Camera { link, read_at } => ("camera", link.as_str(), read_at.as_str()),
+                let (kind, link, read_at, camera_name, serial) = match &d.source {
+                    Source::Disk => ("disk", "", "", "", ""),
+                    Source::Sample => ("sample", "", "", "", ""),
+                    Source::Camera { link, read_at, camera_name, serial } => ("camera", link.as_str(), read_at.as_str(), camera_name.as_str(), serial.as_str()),
                 };
                 let s = &self.schema;
                 let meta = recovery::Meta {
@@ -46,6 +46,8 @@ impl App {
                     kind: kind.into(),
                     link: link.into(),
                     read_at: read_at.into(),
+                    camera_name: camera_name.into(),
+                    serial: serial.into(),
                     saved: d.saved,
                     edit_anyway: d.unchecked_ok,
                     edit_draft: d.draft_ok,
@@ -103,7 +105,12 @@ impl App {
         let signature = original.layout_signature();
         let source = match meta.kind.as_str() {
             "sample" => Source::Sample,
-            "camera" => Source::Camera { link: meta.link.clone(), read_at: meta.read_at.clone() },
+            "camera" => Source::Camera {
+                link: meta.link.clone(),
+                read_at: meta.read_at.clone(),
+                camera_name: meta.camera_name.clone(),
+                serial: meta.serial.clone(),
+            },
             _ => Source::Disk,
         };
         let path = if meta.source.is_empty() { dat.clone() } else { PathBuf::from(&meta.source) };
@@ -405,7 +412,7 @@ pub(crate) mod recovery_tests {
         assert_eq!((app.unsaved(), app.doc.as_ref().unwrap().recovered), (n, n));
         // as a file read from the camera, written to it, and read back holding exactly that
         let d = app.doc.as_mut().unwrap();
-        d.source = Source::Camera { link: "USB".into(), read_at: "20260101_000000".into() };
+        d.source = Source::Camera { link: "USB".into(), read_at: "20260101_000000".into(), camera_name: String::new(), serial: String::new() };
         let edited = d.edited.clone();
         let sent = dir.join("SEND.DAT");
         std::fs::write(&sent, edited.to_bytes()).unwrap();
@@ -490,5 +497,25 @@ pub(crate) mod recovery_tests {
         assert!(reopen.doc.as_ref().is_some_and(|d| d.source == Source::Sample));
         reopen.journal.close();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recovery_meta_handles_legacy_and_camera_identity_fields() {
+        let legacy = r#"{"source":"/x/CAMSET01.DAT","kind":"camera","link":"USB","read_at":"20260101_000000","saved":false,"edit_anyway":false,"definition":"","definition_file":"","time":"20260101_000000","edits":1,"pid":1}"#;
+        let m: recovery::Meta = serde_json::from_str(legacy).expect("legacy journal without camera_name/serial deserializes");
+        assert!(m.camera_name.is_empty() && m.serial.is_empty());
+
+        let with_id = recovery::Meta {
+            source: "/x/CAMSET01.DAT".into(),
+            kind: "camera".into(),
+            link: "USB".into(),
+            read_at: "20261203_100000".into(),
+            camera_name: "Studio Body".into(),
+            serial: "SN-999".into(),
+            ..recovery::Meta::default()
+        };
+        let encoded = serde_json::to_string(&with_id).unwrap();
+        let decoded: recovery::Meta = serde_json::from_str(&encoded).unwrap();
+        assert_eq!((decoded.camera_name.as_str(), decoded.serial.as_str()), ("Studio Body", "SN-999"));
     }
 }

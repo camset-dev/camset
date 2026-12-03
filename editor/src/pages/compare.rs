@@ -482,6 +482,24 @@ impl App {
         if let Some(tag) = source_tag(src).filter(|t| others.iter().all(|&o| source_tag(o) != Some(*t))) {
             return format!("{name} ({tag})");
         }
+        let cam_tag = |s: Src| -> Option<String> {
+            match &self.doc_for(s)?.source {
+                Source::Camera { camera_name, serial, .. } => {
+                    let n = camera_name.trim();
+                    let sn = serial.trim();
+                    match (n.is_empty(), sn.is_empty()) {
+                        (false, false) => Some(format!("{n} · S/N {sn}")),
+                        (false, true) => Some(n.to_string()),
+                        (true, false) => Some(format!("S/N {sn}")),
+                        (true, true) => None,
+                    }
+                }
+                _ => None,
+            }
+        };
+        if let Some(tag) = cam_tag(src).filter(|t| others.iter().all(|&o| cam_tag(o).as_deref() != Some(t.as_str()))) {
+            return format!("{name} ({tag})");
+        }
         let folder_tag = |s: Src| -> Option<String> {
             let p = match s {
                 Src::A => self.doc.as_ref().map(|d| d.path.as_path()),
@@ -500,6 +518,129 @@ impl App {
             return format!("{name} ({ts})");
         }
         name
+    }
+
+    /// Friendly model words for `c` (from matching definition if available, else raw `.DAT` header model).
+    pub(crate) fn camset_model_words(&self, c: &CamSet) -> String {
+        let m = c.model();
+        if m.is_empty() {
+            return "Unknown model".to_string();
+        }
+        if self.schema.model == m {
+            self.schema.model_words()
+        } else if let Some(s) = self.defs.in_use().find(|s| s.model == m) {
+            s.model_words()
+        } else {
+            m
+        }
+    }
+
+    /// Firmware version string for `c` (matched definition layout firmware when verified, else raw header).
+    pub(crate) fn camset_firmware_words(&self, c: &CamSet, sig: &str) -> String {
+        self.schema.layout(sig)
+            .filter(|_| self.schema.camera.knows(c) && c.checksums_ok())
+            .map(|l| l.firmware.clone())
+            .unwrap_or_else(|| c.firmware())
+    }
+
+    /// Structured identity of `d`: `(model_words, firmware, camera_name, serial)`.
+    /// Body `serial` and `camera_name` are only present for `Source::Camera` (`.DAT` files store no serial).
+    pub(crate) fn doc_identity_parts(&self, d: &Doc) -> (String, String, String, String) {
+        let model = self.camset_model_words(&d.edited);
+        let fw = self.camset_firmware_words(&d.edited, &d.signature);
+        let (camera_name, serial) = match &d.source {
+            Source::Camera { camera_name, serial, .. } => (camera_name.trim().to_string(), serial.trim().to_string()),
+            _ => (String::new(), String::new()),
+        };
+        (model, fw, camera_name, serial)
+    }
+
+    /// Concise model + optional camera nickname + body serial (`S/N ...`), without repeating firmware.
+    pub(crate) fn doc_model_and_camera(&self, src: Src) -> Option<String> {
+        if let Some(d) = self.doc_for(src) {
+            let (model, _, cam_name, serial) = self.doc_identity_parts(d);
+            let mut parts = vec![model];
+            if !cam_name.is_empty() { parts.push(cam_name); }
+            if !serial.is_empty() { parts.push(format!("S/N {serial}")); }
+            return Some(parts.join(" · "));
+        }
+        if src == Src::Base {
+            let (_, c) = self.base.as_ref()?;
+            return Some(self.camset_model_words(c));
+        }
+        None
+    }
+
+    /// Full concise identity string including firmware (`{model} · fw {fw}[ · {name}][ · S/N {serial}]`).
+    pub(crate) fn doc_identity_tag(&self, src: Src) -> Option<String> {
+        let (model, fw, cam_name, serial) = if let Some(d) = self.doc_for(src) {
+            self.doc_identity_parts(d)
+        } else if src == Src::Base {
+            let (_, c) = self.base.as_ref()?;
+            (self.camset_model_words(c), self.camset_firmware_words(c, &c.layout_signature()), String::new(), String::new())
+        } else {
+            return None;
+        };
+        let mut parts = vec![model];
+        if !fw.is_empty() { parts.push(format!("fw {fw}")); }
+        if !cam_name.is_empty() { parts.push(cam_name); }
+        if !serial.is_empty() { parts.push(format!("S/N {serial}")); }
+        Some(parts.join(" · "))
+    }
+
+    /// Hover tooltip for an open file slot naming path/source, model/firmware, and camera serial (if read live).
+    pub(crate) fn doc_identity_tooltip(&self, src: Src) -> String {
+        if let Some(d) = self.doc_for(src) {
+            let (model, fw, cam_name, serial) = self.doc_identity_parts(d);
+            let fw_note = if fw.is_empty() { String::new() } else { format!(" (firmware {fw})") };
+            let src_line = match &d.source {
+                Source::Camera { link, read_at, .. } => {
+                    let who = match (cam_name.is_empty(), serial.is_empty()) {
+                        (false, false) => format!("{cam_name} (S/N {serial})"),
+                        (false, true) => cam_name,
+                        (true, false) => format!("S/N {serial}"),
+                        (true, true) => "camera".to_string(),
+                    };
+                    format!("Read over {link} from {who} at {}", self.stamp_words(read_at))
+                }
+                Source::Disk => "Opened from disk (Sony .DAT files do not store a camera serial number)".to_string(),
+                Source::Sample => "Built-in sample file".to_string(),
+            };
+            let saved = self.stamp_words(&d.edited.timestamp());
+            let mut lines = vec![
+                d.path.display().to_string(),
+                format!("{model}{fw_note} · saved {saved}"),
+                src_line,
+            ];
+            if let Some((_, how)) = (src == Src::A).then(|| self.definition_words()).flatten() {
+                lines.push(how);
+            }
+            lines.join("\n")
+        } else if src == Src::Base {
+            if let Some((p, c)) = &self.base {
+                let model = self.camset_model_words(c);
+                let fw = self.camset_firmware_words(c, &c.layout_signature());
+                let fw_note = if fw.is_empty() { String::new() } else { format!(" (firmware {fw})") };
+                format!("{}\n{model}{fw_note} · saved {}\nOpened from disk (Sony .DAT files do not store a camera serial number)", p.display(), self.stamp_words(&c.timestamp()))
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        }
+    }
+
+    /// Compare header tooltip combining `col_hover(c)` with the column's open file and camera identity.
+    pub(crate) fn col_hover_with_doc(&self, c: Col) -> String {
+        let base = self.col_hover(c);
+        let file = self.display_name_for(c.src);
+        let id = self.doc_identity_tag(c.src);
+        match (file.is_empty(), id) {
+            (false, Some(tag)) => format!("{base}\nFile {}: {file} ({tag})", c.src.letter()),
+            (false, None) => format!("{base}\nFile {}: {file}", c.src.letter()),
+            (true, Some(tag)) => format!("{base}\n{tag}"),
+            (true, None) => base,
+        }
     }
 
     /// Swap File A and File B in place (or promote File B into empty File A), keeping unsaved edits,

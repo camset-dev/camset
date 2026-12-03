@@ -419,16 +419,17 @@ impl App {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
         let file = self.doc.as_ref().map(|d| {
             // the link as the helper names it ("LAN", "USB"), without the camera's address
-            let (source, link, read_at) = match &d.source {
-                Source::Disk => ("disk", String::new(), String::new()),
-                Source::Sample => ("sample", String::new(), String::new()),
-                Source::Camera { link, read_at } => ("camera", link.split_whitespace().next().unwrap_or("").to_string(), self.stamp_words(read_at)),
+            let (source, link, read_at, camera_name) = match &d.source {
+                Source::Disk => ("disk", String::new(), String::new(), String::new()),
+                Source::Sample => ("sample", String::new(), String::new(), String::new()),
+                Source::Camera { link, read_at, camera_name, .. } => ("camera", link.split_whitespace().next().unwrap_or("").to_string(), self.stamp_words(read_at), camera_name.clone()),
             };
             let (badge, saved) = (self.web_badge(&d.edited, &d.signature, d.unchecked_ok), self.stamp_words(&d.edited.timestamp()));
             json!({
                 "name": d.path.file_name().unwrap_or_default().to_string_lossy(),
-                "source": source, "link": link, "read_at": read_at,
+                "source": source, "link": link, "read_at": read_at, "camera_name": camera_name,
                 "model": d.edited.model(),
+                "model_words": self.camset_model_words(&d.edited),
                 "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
                 "badge": badge,
                 // the definition the file is read with: model, firmware, built-in or yours (and how it was picked)

@@ -255,7 +255,7 @@ impl App {
     pub(crate) fn col_title(&self, ui: &mut egui::Ui, c: Col) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.col_name(c)).strong().color(c.src.tone(ui.visuals())))
-                .on_hover_text(self.col_hover(c));
+                .on_hover_text(self.col_hover_with_doc(c));
             if self.video_systems_note().is_some() {
                 if let Some(sys) = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n)) {
                     ui.label(RichText::new(sys).small().color(tone::note(ui.visuals())))
@@ -1046,7 +1046,7 @@ impl App {
                                     self.col_title(ui, *c);
                                 }).response;
                                 let drag = ui.interact(title_resp.rect, ui.make_persistent_id(("cmp_col_drag", i)), egui::Sense::drag())
-                                    .on_hover_text(format!("{}\nDrag header to reorder; right-click for menu", self.col_hover(*c)))
+                                    .on_hover_text(format!("{}\nDrag header to reorder; right-click for menu", self.col_hover_with_doc(*c)))
                                     .on_hover_cursor(if active_drag == Some(i) { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
                                 if drag.drag_started() && cols.len() >= 2 {
                                     drag_start = Some(i);

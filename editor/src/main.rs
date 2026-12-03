@@ -983,12 +983,20 @@ impl App {
     /// Context-aware OS window title naming the active file in Edit mode and the files in Compare mode.
     pub(crate) fn current_window_title(&self) -> String {
         let base = window_title();
+        let with_id = |name: String, tag: Option<String>| match tag {
+            Some(t) => format!("{name} — {t}"),
+            None => name,
+        };
+        let slot_id = |src: Src| match self.doc_identity_tag(src) {
+            Some(t) => format!("{} ({t})", self.display_name_for(src)),
+            None => self.display_name_for(src),
+        };
         match self.mode {
             Mode::Edit => {
                 if self.doc.is_some() && self.letters_in_use() {
-                    format!("Editing File A: {} — {base}", self.display_name_for(Src::A))
+                    format!("Editing File A: {} — {base}", with_id(self.display_name_for(Src::A), self.doc_identity_tag(Src::A)))
                 } else if self.doc.is_some() {
-                    format!("{} — {base}", self.display_name_for(Src::A))
+                    format!("{} — {base}", with_id(self.display_name_for(Src::A), self.doc_identity_tag(Src::A)))
                 } else if self.ftp_doc.is_some() {
                     format!("FTP Settings — {base}")
                 } else {
@@ -996,13 +1004,9 @@ impl App {
                 }
             }
             Mode::Compare => match (self.doc.is_some(), self.compare.is_some()) {
-                (true, true) => format!(
-                    "Compare: A ({}) vs B ({}) — {base}",
-                    self.display_name_for(Src::A),
-                    self.display_name_for(Src::B)
-                ),
-                (true, false) => format!("Compare: {} — {base}", self.display_name_for(Src::A)),
-                (false, true) => format!("Compare: B ({}) — {base}", self.display_name_for(Src::B)),
+                (true, true) => format!("Compare: A ({}) vs B ({}) — {base}", slot_id(Src::A), slot_id(Src::B)),
+                (true, false) => format!("Compare: {} — {base}", with_id(self.display_name_for(Src::A), self.doc_identity_tag(Src::A))),
+                (false, true) => format!("Compare: B ({}) — {base}", with_id(self.display_name_for(Src::B), self.doc_identity_tag(Src::B))),
                 (false, false) => base,
             },
         }

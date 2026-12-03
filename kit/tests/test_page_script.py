@@ -3791,6 +3791,45 @@ console.log(JSON.stringify({ editHidden, editText, fileText, editTitle, cmpHidde
 
 
 @needs_node
+def test_camera_identity_chips_and_same_source_nickname_disambiguation(tmp_path):
+    """Web header and Compare bar show model_words + camera_name and disambiguate duplicate camera reads by camera_name."""
+    got = run(tmp_path, MENUS + """
+state = {
+  ...state,
+  tabs: ["Shoot"],
+  link: { up: null, text: "USB", state: "idle" },
+  job: null,
+  can_undo: false,
+  can_redo: false,
+  report: null,
+  recent: [],
+  history: 0,
+  camera: null,
+  status: "",
+  file: { name: "CAMSET01.DAT", source: "camera", model: "ILCE-1M2", model_words: "ILCE-1M2 · α1 II", camera_name: "Studio A", link: "usb", read_at: "12:00", saved: "12:00", editable: true, changes: 0 },
+  compare: {
+    b: { name: "CAMSET01.DAT", source: "camera", model: "ILCE-1M2", model_words: "ILCE-1M2 · α1 II", camera_name: "Field B", saved: "12:05", editable: true, changes: 0 },
+    base: null,
+    cols: [["a", 0], ["b", 0]],
+  },
+};
+view.mode = "compare";
+pageRender();
+console.log(JSON.stringify({
+  fileText: $("file").textContent,
+  cmpA: $("cmp-a").textContent,
+  cmpB: $("cmp-b").textContent,
+  letters: $("cmp-letters").textContent,
+}));
+""")
+    assert "A · CAMSET01.DAT (Studio A)" in got["fileText"]
+    assert "ILCE-1M2 · α1 II · Studio A" in got["fileText"]
+    assert "CAMSET01.DAT (Studio A)" in got["cmpA"] and "ILCE-1M2 · α1 II · Studio A" in got["cmpA"]
+    assert "CAMSET01.DAT (Field B)" in got["cmpB"] and "ILCE-1M2 · α1 II · Field B" in got["cmpB"]
+    assert "A = CAMSET01.DAT (Studio A)" in got["letters"] and "B = CAMSET01.DAT (Field B)" in got["letters"]
+
+
+@needs_node
 def test_grouped_memory_pickers_and_expert_section_tooltips(tmp_path):
     """Compare's column picker clusters sections by shooting mode (`.cmp-pick-grp`) with `1/2/3` slot buttons and
     unambiguous `aria-label`s, Edit's `Other sets` list groups slots in `<optgroup>`, and `(section N)` tooltips only

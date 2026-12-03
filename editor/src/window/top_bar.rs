@@ -10,13 +10,8 @@ impl App {
             ui.label(RichText::new("no file").color(tone::weak(ui.visuals())));
             return None;
         };
-        let src_tip = match &d.source {
-            Source::Camera { link, read_at } => format!("Read over {link} at {}", self.stamp_words(read_at)),
-            Source::Disk => "Opened from disk".to_string(),
-            Source::Sample => "Built-in sample file".to_string(),
-        };
-        // the definition the file is read with, under where it came from
-        let src_tip = match self.definition_words() { Some((_, how)) => format!("{src_tip}\n{how}"), None => src_tip };
+        let src_tip = self.doc_identity_tooltip(Src::A);
+        let model_chip = self.doc_model_and_camera(Src::A);
         let filename = self.display_name_for(Src::A);
         let multi = self.letters_in_use();
         let a_tone = Src::A.tone(ui.visuals());
@@ -51,10 +46,16 @@ impl App {
                 self.show_unchecked = true;
             }
             let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
-            ui.label(name_rich).on_hover_text(format!("{}\n{src_tip}", d.path.display()));
+            if let Some(chip) = &model_chip {
+                ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&src_tip);
+            }
+            ui.label(name_rich).on_hover_text(&src_tip);
             m
         } else {
-            ui.label(name_rich).on_hover_text(format!("{}\n{src_tip}", d.path.display()));
+            ui.label(name_rich).on_hover_text(&src_tip);
+            if let Some(chip) = &model_chip {
+                ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&src_tip);
+            }
             let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
             if show_edit_anyway
                 && ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked").clicked()
@@ -729,8 +730,13 @@ impl App {
             }
         });
         if let Some(p) = recent { self.open_base(p); }
-        if let Some((p, c)) = self.base.clone() {
-            ui.label(RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).strong().color(Src::Base.tone(ui.visuals())));
+        if let Some((_p, c)) = self.base.clone() {
+            let base_name = self.display_name_for(Src::Base);
+            let base_tip = self.doc_identity_tooltip(Src::Base);
+            ui.label(RichText::new(base_name).strong().color(Src::Base.tone(ui.visuals()))).on_hover_text(&base_tip);
+            if let Some(chip) = self.doc_model_and_camera(Src::Base) {
+                ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&base_tip);
+            }
             if let Some(l) = self.firmware_badge(ui, &c, &c.layout_signature(), false) {
                 *layout_out = Some(l);
             }
@@ -803,8 +809,10 @@ impl App {
         if let Some(p) = recent {
             if src == Src::A { self.open(p); } else { self.open_compare(p); }
         }
-        if let Some((name, edits, badge, layout_json, offer_edit_anyway, offer_edit_draft, draft_on)) = self.doc_for(src).map(|d| (
-            d.path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+        if let Some((name, chip, tip, edits, badge, layout_json, offer_edit_anyway, offer_edit_draft, draft_on)) = self.doc_for(src).map(|d| (
+            self.display_name_for(src),
+            self.doc_model_and_camera(src),
+            self.doc_identity_tooltip(src),
             d.changes().len(),
             d.edited.clone(),
             (d.signature.clone(), d.unchecked_ok),
@@ -812,7 +820,10 @@ impl App {
             self.offers_edit_draft(d),
             !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
         )) {
-            ui.label(RichText::new(name).strong().color(src.tone(ui.visuals())));
+            ui.label(RichText::new(name).strong().color(src.tone(ui.visuals()))).on_hover_text(&tip);
+            if let Some(chip) = chip {
+                ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&tip);
+            }
             if edits > 0 {
                 ui.label(RichText::new(format!("{EDIT_MARK}{edits}")).small().color(tone::edit(ui.visuals())))
                     .on_hover_text(format!("{edits} unsaved edit(s) in file {letter}"));
