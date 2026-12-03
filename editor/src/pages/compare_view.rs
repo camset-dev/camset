@@ -1729,6 +1729,7 @@ pub(crate) mod screen_reader_tests {
         let said = run(&mut app, vec![]);
         // on the welcome page the status bar's version is the only one: no line of its own in the middle
         assert!(!said.iter().any(|(_, _, l)| l.contains(version_short()) && *l != label), "on the welcome page: {said:?}");
+        assert!(!said.iter().any(|(_, _, l)| l.contains("Works with:")), "Welcome omits Works with wall: {said:?}");
         assert!(only_the_bar(&versions(&said)), "on the welcome page: {said:?}");
         app.open_sample_now();
         let _ = run(&mut app, vec![]);
@@ -1749,7 +1750,10 @@ pub(crate) mod screen_reader_tests {
         assert!(shows(&format!("System: {}", system_words())) && system_words().contains(std::env::consts::ARCH), "{said:?}");
         let models = app.defs.works_with();
         assert!(!models.is_empty() && models.iter().all(|m| m.contains("(firmware ")), "the cameras by model and firmware: {models:?}");
-        assert!(shows(&format!("Works with: {}", models.join(", "))), "{said:?}");
+        assert!(shows(&format!("Supported cameras: {}", app.defs.support_summary())), "{said:?}");
+        assert!(shows("Supported camera list"), "{said:?}");
+        assert!(!said.iter().any(|(_, _, l)| l.starts_with("Works with:")), "About uses summary + collapsible list instead of Works with wall: {said:?}");
+        let view_cams = said.iter().find(|(_, r, l)| l == "View supported cameras…" && *r == Role::Button).unwrap().0;
         assert!(shows(app.helper_words()) && app.helper_words().starts_with("Camera link program: "), "{said:?}");
         assert!(shows(&licence_words()) && licence_words().starts_with("MIT licence. Copyright (c) "), "{said:?}");
         for b in ["Changes", "Copy details"] {
@@ -1800,6 +1804,10 @@ pub(crate) mod screen_reader_tests {
             let _ = run(&mut app, click(hit[0].0));
             assert!(app.show_settings && app.settings_tab == SettingsTab::About, "{tab:?}: the version turns Settings to About");
         }
+        // View supported cameras… in About switches to Settings > Camera support & web page
+        let _ = run(&mut app, vec![]);
+        let _ = run(&mut app, click(view_cams));
+        assert!(app.show_settings && app.settings_tab == SettingsTab::Definitions, "View supported cameras… opens Definitions tab");
     }
 
     /// Settings > About > Changes is the window on top of Settings: Esc closes it first, then Settings. The status bar's

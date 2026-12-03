@@ -73,11 +73,7 @@ impl App {
             }
             if sample { self.open_sample(); }
             ui.add_space(20.0);
-            let models = self.defs.works_with();
-            if !models.is_empty() {
-                ui.label(RichText::new(format!("Works with: {}", models.join(", "))).color(tone::weak(ui.visuals())));
-                ui.label(RichText::new(NOT_SONY).small().color(tone::weak(ui.visuals())));
-            }
+            ui.label(RichText::new(NOT_SONY).small().color(tone::weak(ui.visuals())));
             // which editor this is: the status bar's version, at its right end (a click opens Settings > About), alone
             if self.defs.shipped_dir.is_none() {
                 let looked: Vec<String> = self.defs.looked_in.iter().map(|d| shown_path(d)).collect();

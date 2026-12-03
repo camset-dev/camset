@@ -317,6 +317,35 @@ impl Definitions {
         }).collect()
     }
 
+    /// Counts of active definitions split into `(verified, draft)`.
+    pub fn support_counts(&self) -> (usize, usize) {
+        self.in_use().fold((0, 0), |(v, d), s| {
+            if s.is_unverified_draft() { (v, d + 1) } else { (v + 1, d) }
+        })
+    }
+
+    /// Compact summary of supported cameras in use (e.g. `"2 verified, 1 draft"`).
+    pub fn support_summary(&self) -> String {
+        match self.support_counts() {
+            (0, 0) => "none".into(),
+            (v, 0) => format!("{v} verified"),
+            (0, d) => format!("{d} draft"),
+            (v, d) => format!("{v} verified, {d} draft"),
+        }
+    }
+
+    /// Structured per-camera support entries `(model_words, firmware, is_draft, source_note)` for UI lists.
+    pub fn supported_entries(&self) -> Vec<(String, String, bool, String)> {
+        self.in_use().map(|s| {
+            let note = match (&s.origin, s.overrides) {
+                (Origin::User(_), true) => "yours, in place of the built-in one".to_string(),
+                (Origin::User(_), false) => "added by you".to_string(),
+                _ => String::new(),
+            };
+            (s.model_words(), s.firmware().to_string(), s.is_unverified_draft(), note)
+        }).collect()
+    }
+
     /// A model code as the window names that camera: with the name a definition of it gives ("ILCE-1M2 · α1 II"),
     /// else the code as it is.
     pub fn model_words(&self, model: &str) -> String {

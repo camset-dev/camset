@@ -2170,11 +2170,12 @@ def test_the_status_bar_version_opens_settings_on_about_and_its_changes(tmp_path
 """)
     assert got["label"] == {"text": "Camset Editor 0.2.0", "title": "Camset Editor 0.2.0 (build 1a2b3c4)\nClick for Settings > About", "aria": "Camset Editor 0.2.0"}
     assert "0.2.0" not in got["welcomeText"] and got["welcomeLinks"] == [], "no version on the welcome page"
+    assert "Works with:" not in got["welcomeText"], "welcome page omits Works with wall"
     assert got["shown"] == {"open": True, "tab": 5, "about": 5, "hidden": False, "title": "Settings", "on": ["ℹ About"],
                             "windows": ["backups", "history", "settings", "connect", "changelog"]}, "no About window of its own"
-    for t in ["Camset Editor", "Version 0.2.0", "Build 1a2b3c4", "Works with: ILCE-1M2", "Not Sony's.", "Which editor this is."]:
-        assert t in got["texts"], (t, got["texts"])
-    assert ["Changes", False] in got["buttons"] and ["Third-party licences", True] in got["buttons"]
+    for t in ["Camset Editor", "Version 0.2.0", "Build 1a2b3c4", "Supported cameras: 1 supported", "Supported camera list", "Not Sony's.", "Which editor this is."]:
+        assert t in got["texts"] or any(t in x for x in got["texts"]), (t, got["texts"])
+    assert ["Changes", False] in got["buttons"] and ["View supported cameras…", False] in got["buttons"] and ["Third-party licences", True] in got["buttons"]
     assert got["changes"]["open"] is True and got["changes"]["settings"] is True and got["changes"]["asked"] == ["changelog"]
     assert got["changes"]["title"] == "Changes" and got["changes"]["clickable"] == []
     assert got["changes"]["heads"] == ["Unreleased"] and "A point." in got["changes"]["text"] and "Camset Editor 0.2.0 (build 1a2b3c4)" in got["changes"]["text"]
@@ -2280,10 +2281,10 @@ def test_about_has_the_windows_lines_links_and_copy_details(tmp_path):
   const links = about.querySelectorAll("a").map((n) => [n.textContent, n.getAttribute("href"), n.getAttribute("target"), n.getAttribute("rel")]);
   about.querySelectorAll("button").find((b) => b.textContent === "Copy details").click();
   await tick(); await tick();
-  console.log(JSON.stringify({ texts: about.querySelectorAll("p").map((n) => n.textContent), links, copied, toast: $("toast").textContent }));
+  console.log(JSON.stringify({ texts: about.querySelectorAll("p, .set-row > span, summary, li").map((n) => n.textContent), links, copied, toast: $("toast").textContent }));
 })();
 """)
-    for line in ["System: macOS 15.2 (aarch64)", "Works with: ILCE-1M2 (firmware 4.00)", "Camera link program: found", "MIT licence. Copyright (c) X."]:
+    for line in ["System: macOS 15.2 (aarch64)", "Supported cameras: 1 supported", "Supported camera list", "ILCE-1M2 (firmware 4.00) Verified", "Camera link program: found", "MIT licence. Copyright (c) X."]:
         assert line in got["texts"], got["texts"]
     assert got["links"] == [["Project page", "https://example.com/p", "_blank", "noopener noreferrer"],
                             ["Report a problem", "https://example.com/p/issues", "_blank", "noopener noreferrer"]]

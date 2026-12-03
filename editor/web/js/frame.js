@@ -977,7 +977,6 @@ function welcome() {
       card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
       s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
         () => replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample")) : null),
-    s.works_with && s.works_with.length ? el("p", { class: "weak" }, `Works with: ${s.works_with.join(", ")}`) : null,
     el("p", { class: "small weak" }, s.not_sony),
     // which editor this is: the status bar's version (a tap opens Settings > About), alone
     recent.length ? el("div", { class: "strong", style: { "margin-top": "24px" } }, "Recent files") : null,

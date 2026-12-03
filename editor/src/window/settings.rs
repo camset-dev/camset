@@ -860,6 +860,25 @@ impl App {
                                             .on_hover_text(format!("Looked in:\n{}", looked.join("\n")));
                                     }
                                     ui.add_space(4.0);
+                                    let filter_id = egui::Id::new("defs_status_filter");
+                                    let mut status_filter: u8 = ui.ctx().data_mut(|d| d.get_temp(filter_id).unwrap_or(0));
+                                    let total_n = self.defs.list.len();
+                                    let verified_n = self.defs.list.iter().filter(|s| !s.is_unverified_draft()).count();
+                                    let draft_n = total_n - verified_n;
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("Show:").color(tone::weak(ui.visuals())));
+                                        for (val, label) in [
+                                            (0u8, format!("All ({total_n})")),
+                                            (1u8, format!("Verified ({verified_n})")),
+                                            (2u8, format!("Draft ({draft_n})")),
+                                        ] {
+                                            if ui.selectable_label(status_filter == val, label).clicked() {
+                                                status_filter = val;
+                                            }
+                                        }
+                                    });
+                                    ui.ctx().data_mut(|d| d.insert_temp(filter_id, status_filter));
+                                    ui.add_space(4.0);
                                     let in_use = self.schema.origin.clone();
                                     // the Proved column is mapping work: Expert tech details only
                                     let expert = self.expert_tech_details();
@@ -867,7 +886,7 @@ impl App {
                                     // (egui_extras' own ui.data temp storage, as Expert's record map keeps its folds);
                                     // Expert mode's column comes and goes, and with the column count the widths start over
                                     let row_h = ui.spacing().interact_size.y;
-                                    let (ok_ink, weak_ink) = (tone::ok(ui.visuals()), tone::weak(ui.visuals()));
+                                    let (ok_ink, weak_ink, caution_ink) = (tone::ok(ui.visuals()), tone::weak(ui.visuals()), tone::caution(ui.visuals()));
                                     ui.scope(|ui| {
                                         ui.spacing_mut().item_spacing = egui::vec2(14.0, 4.0);
                                         let mut t = TableBuilder::new(ui)
@@ -877,6 +896,7 @@ impl App {
                                             .vscroll(false)
                                             .column(Column::initial(100.0).clip(true).at_least(TEXT_MIN))   // Model
                                             .column(Column::initial(70.0).clip(true).at_least(TEXT_MIN))    // Firmware
+                                            .column(Column::initial(72.0).clip(true).at_least(TEXT_MIN))    // Status
                                             .column(Column::initial(190.0).clip(true).at_least(TEXT_MIN))   // Source
                                             .column(Column::initial(60.0).clip(true).at_least(TEXT_MIN));   // Settings
                                         if expert {
@@ -884,22 +904,37 @@ impl App {
                                         }
                                         t.column(Column::initial(240.0).clip(true).at_least(TEXT_MIN))         // File
                                             .header(row_h, |mut h| {
-                                                for name in ["Model", "Firmware", "Source", "Settings", "Proved", "File"] {
+                                                for name in ["Model", "Firmware", "Status", "Source", "Settings", "Proved", "File"] {
                                                     if expert || name != "Proved" { h.col(|ui| { ui.strong(name); }); }
                                                 }
                                             })
                                             .body(|mut body| {
-                                                for s in &self.defs.list {
+                                                for s in self.defs.list.iter().filter(|s| match status_filter {
+                                                    1 => !s.is_unverified_draft(),
+                                                    2 => s.is_unverified_draft(),
+                                                    _ => true,
+                                                }) {
                                                     body.row(row_h, |mut row| {
                                                         let active = s.origin == in_use;
+                                                        let draft = s.is_unverified_draft();
                                                         let mark = |t: String| if active { RichText::new(t).strong().color(ok_ink) } else if s.overridden { RichText::new(t).color(weak_ink) } else { RichText::new(t) };
                                                         let source = match (&s.origin, s.overrides, s.overridden) {
                                                             (_, true, _) => "yours, in place of the built-in one".to_string(),
                                                             (_, _, true) => "built-in, not used: yours is".to_string(),
                                                             (o, _, _) => o.word().to_string(),
                                                         };
+                                                        let (status_label, status_color, status_tip) = if draft {
+                                                            ("Draft", if s.overridden { weak_ink } else { caution_ink }, "Unverified draft definition: opens view-only by default until you unlock editing")
+                                                        } else {
+                                                            ("Verified", if s.overridden { weak_ink } else { ok_ink }, "Mapped and verified on the camera with the kit")
+                                                        };
                                                         row.col(|ui| { ui.label(mark(s.model.clone())); });
                                                         row.col(|ui| { ui.label(mark(s.firmware().to_string())); });
+                                                        row.col(|ui| {
+                                                            let mut rt = RichText::new(status_label).color(status_color);
+                                                            if active { rt = rt.strong(); }
+                                                            ui.label(rt).on_hover_text(status_tip);
+                                                        });
                                                         row.col(|ui| { ui.add(egui::Label::new(mark(source)).truncate()); });
                                                         row.col(|ui| { ui.label(mark(s.settings.len().to_string())); });
                                                         if expert {
@@ -1120,10 +1155,38 @@ impl App {
                 ui.label(format!("Build {hash}")).on_hover_text("The commit it was built from, in the project's repository");
             }
             ui.label(format!("System: {}", system_words())).on_hover_text("The computer the editor runs on, and the processor the program was built for");
-            let models = self.defs.works_with();
-            if !models.is_empty() {
-                ui.label(RichText::new(format!("Works with: {}", models.join(", "))).color(weak))
+            let summary = self.defs.support_summary();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("Supported cameras: {summary}")).color(weak))
                     .on_hover_text("The cameras and firmware the editor has a definition for: built in, or added in Settings > Camera support & web page");
+                if ui.button("View supported cameras…")
+                    .on_hover_text("Open Settings > Camera support & web page to see all supported cameras and their status")
+                    .clicked()
+                {
+                    self.settings_tab = SettingsTab::Definitions;
+                }
+            });
+            let entries = self.defs.supported_entries();
+            if !entries.is_empty() {
+                egui::CollapsingHeader::new("Supported camera list")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        for (model, fw, draft, note) in &entries {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(format!("{model} (firmware {fw})"));
+                                if *draft {
+                                    ui.label(RichText::new("Draft").small().color(tone::caution(ui.visuals())))
+                                        .on_hover_text("Unverified draft definition: opens view-only by default until you unlock editing");
+                                } else {
+                                    ui.label(RichText::new("Verified").small().color(tone::ok(ui.visuals())))
+                                        .on_hover_text("Mapped and verified on the camera with the kit");
+                                }
+                                if !note.is_empty() {
+                                    ui.label(RichText::new(note).small().color(weak));
+                                }
+                            });
+                        }
+                    });
             }
             ui.label(RichText::new(self.helper_words()).color(weak))
                 .on_hover_text("The program that reads and writes a camera over USB or the network; without it the editor opens files only");

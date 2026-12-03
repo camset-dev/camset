@@ -562,7 +562,8 @@ impl App {
             "history": self.undo.len(),
             // file names only ("path" repeats the name, for a page that shows it); open_recent takes the index
             "recent": self.prefs.recent.iter().map(|r| json!({ "name": file_name_of(r), "path": file_name_of(r) })).collect::<Vec<_>>(),
-            "schemas": self.defs.list.iter().map(|s| json!({ "model": s.model, "firmwares": s.firmware(), "settings": s.settings.len(),
+            "schemas": self.defs.list.iter().map(|s| json!({ "model": s.model, "model_words": s.model_words(), "firmwares": s.firmware(), "settings": s.settings.len(),
+                "draft": s.is_unverified_draft(), "status": if s.is_unverified_draft() { "Draft" } else { "Verified" },
                 "src": s.origin.path().map(|p| file_name_of(&p.to_string_lossy())).unwrap_or_default(), "active": s.origin == self.schema.origin,
                 "help_refused": s.help_refusals() })).collect::<Vec<_>>(),
             "dirs": { "originals": shown_path(&Self::originals_dir()), "camera": shown_path(&Self::camera_dir()) },
@@ -668,12 +669,21 @@ impl App {
     /// Settings > About's other lines, in the window's words (`about_cards`): the system the editor runs on, whether
     /// the camera link program is there, the licence, the project's pages, and the details Copy details copies.
     fn web_about(&self) -> Value {
+        let supported: Vec<Value> = self.defs.supported_entries().into_iter().map(|(model, firmware, draft, note)| json!({
+            "model": model,
+            "firmware": firmware,
+            "draft": draft,
+            "status": if draft { "Draft" } else { "Verified" },
+            "note": note,
+        })).collect();
         json!({
             "system": format!("System: {}", system_words()),
             "helper": self.helper_words(),
             "licence": licence_words(),
             "links": ABOUT_LINKS.iter().map(|(text, url, title)| json!({ "text": text, "url": url, "title": title })).collect::<Vec<_>>(),
             "details": self.about_details(),
+            "support_summary": self.defs.support_summary(),
+            "supported_cameras": supported,
         })
     }
 

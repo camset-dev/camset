@@ -1353,3 +1353,34 @@ fn prefers_named_values_only_for_named_option_ranges() {
     assert!(!by("global:0x0c3f").prefers_named_values(), "Interval Rec Shots (1..9999)");
     assert!(!by("global:0x04e9[0]").prefers_named_values(), "PP Black Level (-15..15)");
 }
+
+#[test]
+fn support_summary_and_entries_split_verified_and_draft_definitions() {
+    let (ship, user) = (scratch("sup_ship"), scratch("sup_user"));
+    std::fs::copy(shipped().join("ILCE-1M2_fw4.00.json"), ship.join("ILCE-1M2_fw4.00.json")).unwrap();
+    let d1 = Definitions::load(Some(ship.clone()), vec![ship.clone()], user.clone(), &[]);
+    assert_eq!(d1.support_counts(), (1, 0));
+    assert_eq!(d1.support_summary(), "1 verified");
+    let e1 = d1.supported_entries();
+    assert_eq!(e1.len(), 1);
+    assert_eq!(e1[0].1, "4.00");
+    assert!(!e1[0].2);
+    assert!(e1[0].3.is_empty());
+
+    let draft_json = a1_with(|v| {
+        v["layouts"][0]["firmware"] = "9.99".into();
+        v["provenance"] = serde_json::json!({ "evidence_tier": "unverified" });
+    });
+    std::fs::write(user.join("ILCE-1M2_fw9.99.json"), draft_json).unwrap();
+    let d2 = Definitions::load(Some(ship.clone()), vec![ship.clone()], user.clone(), &[]);
+    assert_eq!(d2.support_counts(), (1, 1));
+    assert_eq!(d2.support_summary(), "1 verified, 1 draft");
+    let e2 = d2.supported_entries();
+    assert_eq!(e2.len(), 2);
+    let draft_entry = e2.iter().find(|e| e.1 == "9.99").expect("draft entry present");
+    assert!(draft_entry.2);
+    assert_eq!(draft_entry.3, "added by you");
+
+    let _ = std::fs::remove_dir_all(&ship);
+    let _ = std::fs::remove_dir_all(&user);
+}

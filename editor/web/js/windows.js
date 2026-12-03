@@ -424,11 +424,13 @@ function settingsDefinitions() {
         el("button", { onclick: () => act("reload_schemas") }, "Reload")),
       el("div", { class: "mono" }, `Yours: ${p.definitions_dir || ""}`),
       (() => { const t = el("table", { class: "egrid" },
-        el("thead", {}, el("tr", {}, ...["Model", "Firmware", "Settings", "File"].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ...["Model", "Firmware", "Status", "Settings", "File"].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...(s.schemas || []).map((d) => el("tr", { class: d.active ? "ok" : "" },
-          el("td", {}, d.model), el("td", {}, d.firmwares), el("td", {}, String(d.settings)),
+          el("td", {}, d.model), el("td", {}, d.firmwares),
+          el("td", {}, el("span", { class: d.draft ? "warn" : "ok" }, d.status || (d.draft ? "Draft" : "Verified"))),
+          el("td", {}, String(d.settings)),
           el("td", { title: d.active ? "in use for the opened file" : undefined }, d.src)))));
-        wireTableGrips(t, "definitions", [160, 100, 80, 200]); return el("div", { class: "scrollx" }, t); })(),
+        wireTableGrips(t, "definitions", [160, 90, 80, 75, 200]); return el("div", { class: "scrollx" }, t); })(),
       // the camera's own help text in use, by its file name, as the window's; and a help file of a definition's name
       // that is another camera's (or not a help file): not used, and why
       s.help_src ? el("div", { class: "small weak" }, `The camera's own help text: ${s.help_src}`) : null,
@@ -725,7 +727,23 @@ function settingsAbout() {
       el("p", {}, `Version ${s.version_short || s.version || ""}`),
       s.build ? el("p", { title: "The commit it was built from, in the project's repository" }, `Build ${s.build}`) : null,
       a.system ? el("p", { title: "The computer the editor runs on, and the processor the program was built for" }, a.system) : null,
-      s.works_with && s.works_with.length ? el("p", { class: "weak", title: "The cameras and firmware the editor has a definition for: built in, or added in Settings > Camera support & web page" }, `Works with: ${s.works_with.join(", ")}`) : null,
+      (() => {
+        const cams = a.supported_cameras || (s.works_with || []).map((w) => ({ model: w, firmware: "", draft: false, status: "Verified", note: "" }));
+        const summary = a.support_summary || (cams.length ? `${cams.length} supported` : "none");
+        if (!cams.length && !a.support_summary) return null;
+        return el("div", {},
+          el("div", { class: "set-row" },
+            el("span", { class: "weak", title: "The cameras and firmware the editor has a definition for: built in, or added in Settings > Camera support & web page" }, `Supported cameras: ${summary}`),
+            el("button", { title: "Open Settings > Camera support & web page to see all supported cameras", onclick: () => openSettings(4) }, "View supported cameras…")),
+          cams.length ? el("details", { class: "grp" },
+            el("summary", {}, "Supported camera list"),
+            el("ul", { class: "small", style: { margin: "4px 0 6px 18px", padding: "0" } },
+              ...cams.map((c) => el("li", {},
+                c.firmware ? `${c.model} (firmware ${c.firmware})` : c.model,
+                " ",
+                el("span", { class: c.draft ? "warn" : "ok" }, c.status || (c.draft ? "Draft" : "Verified")),
+                c.note ? el("span", { class: "weak" }, ` · ${c.note}`) : null)))) : null);
+      })(),
       a.helper ? el("p", { class: "weak", title: "The program that reads and writes a camera over USB or the network; without it the editor opens files only" }, a.helper) : null,
       el("div", { class: "buttons" },
         a.details ? el("button", { title: `Copies these lines, to paste into a message about a problem:\n${a.details}`,
