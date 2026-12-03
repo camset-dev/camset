@@ -1482,7 +1482,10 @@ impl eframe::App for App {
                         if self.compare_records {
                             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.records_matrix(ui)).inner
                         } else {
-                            Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| self.matrix_view(ui))
+                            Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
+                                self.focus_items_on_click(ui);
+                                self.matrix_view(ui)
+                            })
                         }
                     }
                     (Mode::Edit, View::All) => self.all_settings_view(ui),
