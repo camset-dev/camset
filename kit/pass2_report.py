@@ -2257,7 +2257,11 @@ def scale_verdict(opts: dict, kinds: set, key: str, vals: dict, s: dict | None, 
     """
     if any(o.get("sampled") for o in opts.values() if o["kind"] != "wbgrid") or kinds & {"sidelist", "fields"}:
         boxes = box_row(opts)
-        return linear(vals, boxes) if all(num(lab, boxes) is not None for lab in vals) else None
+        if all(num(lab, boxes) is not None for lab in vals):
+            return linear(vals, boxes)
+        if any(o.get("scale") for o in opts.values()):
+            return scale_line(vals)
+        return None
     if "wbgrid" in kinds:
         o = next(o for o in opts.values() if o["kind"] == "wbgrid")
         return lines.get((o["preset"], o.get("context") or "", key))

@@ -154,6 +154,7 @@ from proving.tables import (HOLD, OWN_KINDS, SEPARATE_BOX, TICKED, cell_value, i
                             leave_own_screen, near, own_screen, prove_table_row, sample_pickers, saved_index,
                             screen_of, separate_modes, separate_ticked, table_jobs, table_order, table_planned,
                             to_cell, to_key, to_ok, to_tile)
+from proving.sampling import anchor_code_map  # noqa: E402
 from proving.helptext import help_row  # noqa: E402,F401
 from proving.commit import after_ok  # noqa: E402
 
@@ -798,6 +799,40 @@ def put_start_back(run, hdmi, ref: Path, withheld: bool = False) -> bool:
     return verify_restore(run, ref, eyes=hdmi, **values_withheld(withheld)) == 0
 
 
+def _donor_codes_for(proofs_path: Path, job: dict) -> dict[str, int] | None:
+    """Return an anchor slot's ``{label: code}`` map from *proofs_path* for live ``c > 0`` checking."""
+    if not proofs_path.exists():
+        return None
+    by_opt: dict[str, list[dict]] = {}
+    want_path, want_screen = job.get("path"), job.get("screen", "table")
+    donor_opt = job.get("donor_option")
+    for rec in jsonl.read(proofs_path):
+        if rec.get("kind") != "table" or rec.get("path") != want_path or rec.get("screen") != want_screen:
+            continue
+        opt = rec.get("option")
+        if not opt or opt == job.get("option"):
+            continue
+        if donor_opt and opt != donor_opt:
+            continue
+        by_opt.setdefault(opt, []).append(rec)
+    if not by_opt:
+        return None
+    anchor_opt = max(by_opt, key=lambda o: len(by_opt[o]))
+    anchor_proofs = by_opt[anchor_opt]
+    if len(anchor_proofs) <= len(job.get("plan") or ()):
+        return None
+    counts: dict[str, int] = {}
+    for rec in anchor_proofs:
+        ch = rec.get("changes") or []
+        if len(ch) == 1 and isinstance(ch[0].get("after"), int) and ch[0].get("key"):
+            counts[ch[0]["key"]] = counts.get(ch[0]["key"], 0) + 1
+    if not counts:
+        return None
+    rec_key = max(counts, key=lambda k: counts[k])
+    codes = anchor_code_map(anchor_proofs, rec_key)
+    return codes or None
+
+
 def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(), set_mode: str = "Stills") -> str:
     """One connection: prove rows from `pending` (removing them) until done, a row fails, or STOP.
     Always ends on the shooting screen. Returns "done", "failed", "stop" or "error"."""
@@ -873,7 +908,11 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
                     cam.refresh("osd-eyes")
                     top = None
                 try:
-                    last = prove(cam, link, run, job, last, out, top)
+                    if prove is prove_table_row and job.get("plan") is not None:
+                        donor = _donor_codes_for(run.dir / ("option_help.jsonl" if proving.jobs.HELP_TEXT else "proofs.jsonl"), job)
+                        last = prove(cam, link, run, job, last, out, top, donor_codes=donor)
+                    else:
+                        last = prove(cam, link, run, job, last, out, top)
                 except Blocked as b:
                     print(f"row blocked: {b}", flush=True)
                     failures.write(json.dumps({"path": job["path"], "why": str(b), "blocked": b.reason,
@@ -1063,6 +1102,11 @@ def main():
     ap.add_argument("--picker-sample", action="store_true",
                     help="with --tables: prove each shared function list in full on its first slot only, and three "
                          "functions on the other slots")
+    ap.add_argument("--picker-sample-k", type=int, default=None, metavar="K",
+                    help="with --picker-sample / --picker-sample-diff: stratified sample size K per secondary slot")
+    ap.add_argument("--picker-sample-diff", action="store_true",
+                    help="with --tables: sample slots sharing >= 50%% of functions with an anchor (proves all unique "
+                         "options plus K stratified shared options)")
     ap.add_argument("--tables", action="store_true",
                     help="prove the cells kit/table_walk.py walked (Image Quality Settings, My Dial Settings, "
                          "Fn Menu Settings)")
@@ -1159,8 +1203,8 @@ def main():
         todo = wb_jobs()
     if a.tables:
         todo = table_jobs(set(a.rows) if a.rows else None)
-        if a.picker_sample:
-            todo = sample_pickers(todo)
+        if a.picker_sample or a.picker_sample_diff or a.picker_sample_k is not None:
+            todo = sample_pickers(todo, k=a.picker_sample_k, include_unique=a.picker_sample_diff)
     if a.wb_corners:                                 # every preset's four corners (the axes alone: --wb)
         todo = [{**j, "corners": True, "only_corners": True, "option": f"grid {j['preset']} corners"} for j in wb_jobs()]
     # one preset or look: --rows "White Balance / grid 11 corners", "Creative Look / panel 17", "Creative Look / base 12"

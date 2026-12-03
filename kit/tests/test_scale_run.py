@@ -1568,3 +1568,73 @@ def test_the_setup_rows_are_set_on_the_menu_of_the_mode_given(monkeypatch):
     got.clear()
     S.setup(SimpleNamespace(), link, None, None, None, Path("start.DAT"), sets)
     assert got[-1][2] == "Stills"
+
+
+def test_scale_run_sample_linear_signed_and_fallback():
+    import io
+    import json
+    from camkit import camset
+    import pass2_report
+    import schema_update
+
+    vals = [str(n) if n < 0 else ("0" if n == 0 else f"+{n}") for n in range(-7, 8)]
+    probed = []
+
+    def fake_choose(cam, link, hdmi, cycle, model, path, vs, i, at, panel):
+        probed.append(i)
+        return {
+            "outcome": SimpleNamespace(applied=True, notice=None),
+            "chosen_frame": f"f{i}.png",
+            "row_frame": f"r{i}.png",
+            "vlm": "",
+            "read_by": "test",
+            "dat": Path(f"step_{i}.DAT"),
+        }
+
+    def fake_read(p):
+        if p == Path("start.DAT"):
+            return 7
+        return int(p.stem.split("_")[1])
+
+    def fake_diff(base_val, new_val):
+        if base_val == new_val:
+            return []
+        return [camset.Change(0, 0x0abc, base_val, new_val)]
+
+    out = io.StringIO()
+    S.prove_scale_values(
+        None, None, None, None, None, Path("start.DAT"),
+        ["Adjust"], vals, "0", False, "att-lin", out,
+        sample=True, choose_fn=fake_choose, read_dat=fake_read, diff_fn=fake_diff,
+    )
+    proofs = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert len(probed) == 4 and probed[-1] == vals.index("0")
+    assert all(p.get("sampled") is True for p in proofs)
+    opts = {str(p["index"]): {"kind": "list", "label": p["label"], "scale": True, "sampled": True} for p in proofs}
+    rec_vals = {p["label"]: (p["changes"][0]["after"] if p["changes"] else 7) for p in proofs}
+    assert pass2_report.scale_verdict(opts, {"list"}, "global:0x0abc", rec_vals, None, {}) is True
+    assert schema_update.scale_number("±0") == (0.0, "")
+
+    # Non-linear curve (jump at upper half) falls back automatically to full sweep without sampled=True
+    probed_nl = []
+    vals_nl = [str(i) for i in range(7)]
+
+    def nl_choose(cam, link, hdmi, cycle, model, path, vs, i, at, panel):
+        probed_nl.append(i)
+        return fake_choose(cam, link, hdmi, cycle, model, path, vs, i, at, panel)
+
+    def nl_read(p):
+        if p == Path("start.DAT"):
+            return 0
+        idx = int(p.stem.split("_")[1])
+        return idx * 2 if idx >= 4 else idx
+
+    out_nl = io.StringIO()
+    S.prove_scale_values(
+        None, None, None, None, None, Path("start.DAT"),
+        ["Curve"], vals_nl, "0", False, "att-nl", out_nl,
+        sample=True, choose_fn=nl_choose, read_dat=nl_read, diff_fn=fake_diff,
+    )
+    proofs_nl = [json.loads(line) for line in out_nl.getvalue().splitlines()]
+    assert len(probed_nl) == 7 and sorted(probed_nl) == list(range(7)) and probed_nl[-1] == 0
+    assert all("sampled" not in p for p in proofs_nl)

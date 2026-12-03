@@ -1032,3 +1032,33 @@ def test_the_custom_key_notes_say_the_count_of_their_proved_lists():
         assert n == len(by[k]["proved"]["values"]) and T.RECORD_FIXES[k]["name"] == by[k]["name"], k
     assert {T.RECORD_FIXES[f"global:0x12e7[{i}]"]["note"] for i in range(12)} == {"Playback Fn Menu slot (function code)"}
     assert T.LABEL_FIXES["ErAspect Marker Disp."] == "Aspect Marker Disp."
+
+
+def test_sample_pickers_k_stratified_and_diff_unique_options():
+    from proving import tables
+
+    base_labels = [f"Fn {i}" for i in range(40)] + ["Not Set"]
+    jobs = [
+        {"path": ["Fn Menu Settings"], "kind": "table", "screen": "fnmenu", "opens": "picker",
+         "option": "Tile 1", "labels": list(base_labels)},
+        {"path": ["Fn Menu Settings"], "kind": "table", "screen": "fnmenu", "opens": "picker",
+         "option": "Tile 2", "labels": list(base_labels)},
+        {"path": ["Fn Menu Settings"], "kind": "table", "screen": "fnmenu", "opens": "picker",
+         "option": "Tile 3", "labels": list(base_labels) + ["Custom Only A", "Custom Only B"]},
+    ]
+
+    # Default 1-arg compatibility
+    j1 = tables.sample_pickers([dict(j) for j in jobs])
+    assert "plan" not in j1[0]
+    assert j1[1]["plan"] == [0, 20, 40]
+    assert "plan" not in j1[2]
+
+    # Stratified sample size K
+    j_k = tables.sample_pickers([dict(j) for j in jobs], k=8)
+    assert len(j_k[1]["plan"]) == 8 and 0 in j_k[1]["plan"] and 40 in j_k[1]["plan"]
+
+    # Partial overlap + unique option coverage
+    j_diff = tables.sample_pickers([dict(j) for j in jobs], k=5, include_unique=True)
+    assert j_diff[2]["donor_option"] == "Tile 1"
+    assert {41, 42}.issubset(j_diff[2]["plan"])
+    assert len(j_diff[2]["plan"]) == 7

@@ -86,10 +86,11 @@ from camkit.runs import Run  # noqa: E402
 from camkit.vlm import PROMPTS  # noqa: E402
 from crawl_run import go_to  # noqa: E402
 # a scale's number cleaned and keyed as the report counts a scale line's readers by them (pass2_report.name_of)
-from pass2_report import scale_clean as clean, scale_key as key  # noqa: E402
+from pass2_report import scale_clean as clean, scale_key as key, scale_number  # noqa: E402
 from prove_run import Failed, enter_any, held_value, option_key, to_shooting  # noqa: E402
 from proving.base import finish_attempt, wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
+from proving.sampling import sample_scale_indices, verify_scale_linearity  # noqa: E402
 from proving.screens import ask_second, option_answer  # noqa: E402
 from runner import (add_allow_argument, add_in_argument, add_scan_argument, allowed_or_exit, changes_of,  # noqa: E402
                     close_screen, in_mode, load_scan, menu_from_shooting, proofs_file, prover_session, read_json,
@@ -768,6 +769,94 @@ def setup(cam, link, hdmi, cycle, model, start, sets, panels=frozenset(), mode: 
     return base
 
 
+def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str], vals: list[str],
+                       held: str, panel: bool, attempt: str, out, *, sample: bool = False,
+                       choose_fn=None, read_dat=None, diff_fn=None):
+    """Prove a scale's values, optionally testing 4-point BVA + interior linearity first with *sample*."""
+    choose_fn = choose_fn or choose
+    read_dat = read_dat or camset.read
+    diff_fn = diff_fn or camset.diff
+    h, labels = vals.index(held), labels_of(vals)
+    at = h                      # where the scale stands when opened: the value held, then each chosen
+    sampled_mode = sample and len(vals) > 4
+    if sampled_mode:
+        planned = sample_scale_indices(len(vals), h)
+        probe_indices, restore_idx = planned[:-1], planned[-1]
+    else:
+        probe_indices = [i for i in range(len(vals)) if i != h]
+        restore_idx = h
+
+    def probe_one(i: int, *, buffered: list | None = None, sampled_flag: bool = False):
+        nonlocal at
+        got = choose_fn(cam, link, hdmi, cycle, model, path, vals, i, at, panel)
+        done = got["outcome"]
+        at = i if done.applied else at     # a refused number leaves the scale on the one kept before
+        ch = diff_fn(read_dat(base), read_dat(got["dat"]))
+        r = {"path": path, "kind": "list", "index": i, "label": labels[i], "shown": labels[i],
+             "chosen_frame": got["chosen_frame"], "row_frame": got["row_frame"],
+             "vlm": got["vlm"], "read_by": got["read_by"],
+             **({"ocr_outvoted": got["ocr_outvoted"]} if got.get("ocr_outvoted") else {}),
+             "dat": got["dat"].name, "base": base.name,
+             **({"notice": done.notice} if done.notice else {}), "applied": done.applied, "scale": True,
+             **({"sampled": True} if sampled_flag else {}),
+             "changes": changes_of(ch), "attempt": attempt}
+        if buffered is not None:
+            buffered.append((i, done, ch, r))
+        else:
+            out.write(json.dumps(r) + "\n")
+            out.flush()
+        print(f"  {labels[i]}: {len(ch)} records {[(c.key, c.before, c.after) for c in ch][:4]}", flush=True)
+        return ch
+
+    is_sampled = False
+    if sampled_mode:
+        buf: list = []
+        for i in probe_indices:
+            probe_one(i, buffered=buf)
+        pts, units, keys, before_vals = [], set(), set(), set()
+        ok_nums = True
+        for i, done, ch, _ in buf:
+            sn = scale_number(labels[i])
+            if not done.applied or len(ch) != 1 or sn is None or not isinstance(ch[0].after, int) or not isinstance(ch[0].before, int):
+                ok_nums = False
+                break
+            pts.append((sn[0], ch[0].after))
+            units.add(sn[1])
+            keys.add(ch[0].key)
+            before_vals.add(ch[0].before)
+        home_sn = scale_number(labels[h])
+        if ok_nums and home_sn is not None and len(units) == 1 and home_sn[1] in units and len(keys) == 1 and len(before_vals) == 1:
+            pts.append((home_sn[0], next(iter(before_vals))))
+            fit = verify_scale_linearity(pts)
+        else:
+            fit = {"linear": False, "reason": "non-uniform changes or non-numeric labels in sample"}
+        if fit["linear"]:
+            is_sampled = True
+            print(f"  {' > '.join(path)}: sampled linear fit verified ({fit['reason']}); "
+                  f"skipping {len(vals) - 1 - len(probe_indices)} interior values", flush=True)
+            for _, _, _, r in buf:
+                r["sampled"] = True
+                out.write(json.dumps(r) + "\n")
+            out.flush()
+        else:
+            print(f"  {' > '.join(path)}: sample not linear ({fit['reason']}); falling back to full sweep",
+                  flush=True)
+            for _, _, _, r in buf:
+                out.write(json.dumps(r) + "\n")
+            out.flush()
+            remaining = [i for i in range(len(vals)) if i != h and i not in probe_indices]
+            for i in remaining:
+                probe_one(i)
+    else:
+        for i in probe_indices:
+            probe_one(i)
+
+    ch_home = probe_one(restore_idx, sampled_flag=is_sampled)
+    if ch_home:
+        raise Failed(f"{' > '.join(path)}: back on {held!r}, {len(ch_home)} records still differ from the file the row "
+                     "started from")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--row", dest="rows", action="append", type=lambda r: (r, False), default=[],
@@ -780,6 +869,9 @@ def main():
                     help="before the first row, put ROW on OPTION through the menu (repeatable, in the order given; "
                          "'A > B=OPTION' for a submenu's or a panel's row); the proofs' context names it")
     ap.add_argument("--context", default=None, help="the state these proofs are made in (e.g. Movie mode)")
+    ap.add_argument("--sample", action="store_true",
+                    help="test 4-point BVA + interior linearity first; skip remaining points when linear "
+                         "(falls back to full sweep automatically if non-linear)")
     add_scan_argument(ap)
     add_in_argument(ap)
     add_allow_argument(ap)
@@ -809,26 +901,8 @@ def main():
             try:
                 vals, held = ends(cam, link, cycle, model, path, panel)
                 print(f"{row}: {vals}, held {held!r}", flush=True)
-                h, labels = vals.index(held), labels_of(vals)
-                at = h                      # where the scale stands when opened: the value held, then each chosen
-                for i in [i for i in range(len(vals)) if i != h] + [h]:
-                    got = choose(cam, link, hdmi, cycle, model, path, vals, i, at, panel)
-                    done = got["outcome"]
-                    at = i if done.applied else at     # a refused number leaves the scale on the one kept before
-                    ch = camset.diff(camset.read(base), camset.read(got["dat"]))
-                    r = {"path": path, "kind": "list", "index": i, "label": labels[i], "shown": labels[i],
-                         "chosen_frame": got["chosen_frame"], "row_frame": got["row_frame"],
-                         "vlm": got["vlm"], "read_by": got["read_by"],
-                         **({"ocr_outvoted": got["ocr_outvoted"]} if got.get("ocr_outvoted") else {}),
-                         "dat": got["dat"].name, "base": base.name,
-                         **({"notice": done.notice} if done.notice else {}), "applied": done.applied, "scale": True,
-                         "changes": changes_of(ch), "attempt": attempt}
-                    out.write(json.dumps(r) + "\n")
-                    out.flush()
-                    print(f"  {labels[i]}: {len(ch)} records {[(c.key, c.before, c.after) for c in ch][:4]}", flush=True)
-                    if i == h and ch:
-                        raise Failed(f"{row}: back on {held!r}, {len(ch)} records still differ from the file the row "
-                                     "started from")
+                prove_scale_values(cam, link, hdmi, cycle, model, base, path, vals, held, panel, attempt, out,
+                                   sample=a.sample)
                 finish_attempt(run, attempt, row)    # the put-back's download is the start again: the lines count
             except Exception as e:
                 print(f"{row} stopped: {type(e).__name__}: {e}", flush=True)

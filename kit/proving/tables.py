@@ -18,6 +18,8 @@ from .base import RUN_ROOT, Failed, RestoreAfter
 from .nav import after_download, move_to, to_row
 from .options import function_name, option_index, same_functions
 from .putback import put_back_leftovers, say_put_back
+from .sampling import (plan_picker_sample, stratified_sample_indices,
+                       verify_picker_equivalence)
 from .screens import (BAR_X, _matches, ask_second, bar_text, info_notice_ok, later, notice_before, option_key,
                       place, refuse_or_fail, same_place, settled, vlm_option)
 
@@ -121,19 +123,41 @@ def table_order(job, c: int) -> list:
     return [k for k in [(c + i) % n for i in range(1, n)] if table_planned(job, k) and k not in done] + tail
 
 
-def sample_pickers(jobs: list) -> list:
+def sample_pickers(jobs: list, k: int | None = None, *, include_unique: bool = False) -> list:
     """--picker-sample: slots whose picker lists exactly the functions another slot's does (Fn Menu's
     24 tiles, keys of one kind) share one code table. The first slot of each such group is proved in
-    full; the others prove three functions (first, middle, last of the list) and their saved one,
-    which shows they store the same codes. About 17 hours of Fn Menu proofs become about 2."""
+    full; the others prove three functions (first, middle, last of the list) -- or *k* stratified
+    functions -- and their saved one, which shows they store the same codes. With *include_unique*,
+    slots in the same screen sharing >= 50% of functions also prove all unique options plus a stratified
+    sample of shared options."""
     firsts = []
     for j in jobs:
         if j.get("opens") != "picker":
             continue
         where = (" > ".join(j["path"]), j.get("screen"), j.get("nth", 0))
-        if any(w == where and same_functions(f["labels"], j["labels"]) for w, f in firsts):
-            n = len(j["labels"])
-            j["plan"] = sorted({0, n // 2, n - 1} - {k for k, l in enumerate(j["labels"]) if own_screen(l, screen_of(j))})
+        labels = j["labels"]
+        n = len(labels)
+        own = {idx for idx, l in enumerate(labels) if own_screen(l, screen_of(j))}
+        if k is None and not include_unique:
+            if any(w == where and same_functions(f["labels"], labels) for w, f in firsts):
+                j["plan"] = sorted({0, n // 2, n - 1} - own)
+            else:
+                firsts.append((where, j))
+            continue
+        if include_unique:
+            candidates = [f for w, f in firsts if w == where]
+            donor = max(candidates, key=lambda f: len(set(f["labels"]) & set(labels)), default=None)
+            if donor is not None:
+                overlap = len(set(donor["labels"]) & set(labels))
+                thresh = max(1, min(len(donor["labels"]), n) // 2)
+                if same_functions(donor["labels"], labels) or overlap >= thresh:
+                    plan = plan_picker_sample(labels, donor["labels"], k=k or 8, include_unique=True)
+                    j["plan"] = sorted(set(plan["indices"]) - own)
+                    j["donor_option"] = donor.get("option")
+                    continue
+            firsts.append((where, j))
+        elif any(w == where and same_functions(f["labels"], labels) for w, f in firsts):
+            j["plan"] = sorted(set(stratified_sample_indices(n, k)) - own)
         else:
             firsts.append((where, j))
     return jobs
@@ -497,7 +521,8 @@ def cell_value(cam) -> str:
     return ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (x0, y0, x1, y1))
 
 
-def prove_table_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
+def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
+                    *, donor_codes: dict[str, int] | None = None) -> Path:
     """One table cell, Fn Menu tile or Custom Key: every option of its list or picker, each chosen,
     then the table's OK (Fn Menu tiles and keys take their function at once; MENU leaves), download,
     diff. Starts at the option after the saved one and wraps round, so the last proof puts the saved
@@ -510,6 +535,9 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None) -> Path
     row_place = place(cam)
     last, order, c, prev = base_path, None, None, None
     history = []                                   # each download's records differing from the start
+    tested = set(job.get("done", ()))
+    escalated = False
+    slot_key = None
     while True:
         if order is not None:
             to_row(cam, path, top, row_place)
@@ -624,6 +652,25 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None) -> Path
                **({"options_seen": seen} if seen else {})}
         out.write(json.dumps(rec) + "\n")
         out.flush()
+        tested.add(k)
+        if donor_codes and job.get("plan") is not None and not escalated and k != c and len(changes) == 1:
+            if slot_key is None:
+                slot_key = changes[0].key
+            if changes[0].key == slot_key and isinstance(changes[0].after, int):
+                eq = verify_picker_equivalence({labels[k]: changes[0].after}, donor_codes)
+                if not eq["match"]:
+                    escalated = True
+                    job.pop("plan", None)
+                    lbl_m, exp_code, got_code = eq["mismatches"][0]
+                    print(f"   {lbl_m!r}: c > 0 mismatch ({got_code} != {exp_code}); escalating to full sweep",
+                          flush=True)
+                    already = tested | set(order) | {c}
+                    extra = [idx for idx in [(c + i) % n for i in range(1, n)]
+                             if idx not in already
+                             and not own_screen(labels[idx], screen_of(job))
+                             and not HOLD.search(labels[idx] or "")]
+                    restore_tail = [c] if c in order else []
+                    order = [idx for idx in order if idx != c] + extra + restore_tail
         brief = ", ".join(f"{ch.key} {ch.before!r}->{ch.after!r}" for ch in changes[:6]) or "no change"
         print(f"   {labels[k]!r:24s} {brief}{' ...' if len(changes) > 6 else ''}", flush=True)
         last, prev = dat, k

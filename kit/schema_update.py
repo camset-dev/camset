@@ -149,7 +149,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, datafiles, definitions, help_files, jsonl, models, option_tree, paths, placement, row_names  # noqa: E402,F401
 from camkit.match import LOOKALIKES  # noqa: E402   (Cyrillic letters OCR reads for Latin; the proof viewer imports it)
 from pass2_report import (close, latest_run, mirrored_values, num, registration_mirrors, report_proofs,  # noqa: E402,F401
-                          row_name)
+                          row_name, scale_number)
 from runner import read_json  # noqa: E402
 import writer.gate  # noqa: E402,F401   (the tests point its accepted file at their own)
 from writer import proofs as writer_proofs  # noqa: E402   (menu_row reads the camera's reworded contexts from it)
@@ -900,8 +900,11 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
                 proved[k] |= set(r["proved"].values())
                 continue
             grid = "wbgrid" in e.get("kinds", ())
-            if "[field" in e["row"] or (s.get("range") and (grid or all(num(lab, e.get("boxes")) is not None
-                                                                         for lab in r["proved"]))) \
+            scale_nums = r.get("linear") is True and all(
+                num(lab, e.get("boxes")) is not None or scale_number(lab) is not None
+                for lab in r["proved"]
+            )
+            if "[field" in e["row"] or (s.get("range") and (grid or scale_nums or all(num(lab, e.get("boxes")) is not None for lab in r["proved"]))) \
                     or (r.get("linear") is True and sampled_scale(s, set(r["proved"].values()))):
                 # a number field (or a box's numbers, as the boxes draw them) is proved by samples, one of them the row's
                 # own start: only how many and whether they lie on a line are kept (the values would carry the user's

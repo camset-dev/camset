@@ -387,3 +387,82 @@ def test_the_october_walks_cells_reach_every_option_on_their_own_frames(monkeypa
             reached.append((j["option"], k))
             cur = k
     assert len(jobs) == 8 and len(reached) == 22
+
+
+def test_picker_sample_mismatch_escalates_live_to_full_sweep(screen_text, monkeypatch):
+    """When a sampled secondary picker hits c > 0 mismatch against anchor donor codes, prove_table_row drops its
+    partial plan and sweeps all remaining untested options without duplicates before restoring the saved option."""
+    import io
+    import json
+    from camkit import camset
+
+    labels = [f"Action {chr(65 + i)}" for i in range(6)]
+    donor_codes = {lbl: 100 + i for i, lbl in enumerate(labels)}
+
+    class PickerCam(OptionList):
+        def __init__(self):
+            super().__init__(labels, row=5, saved=5)
+            self.at = "row"
+
+        def read(self):
+            if self.at == "picker":
+                top = tables.screen.LIST_ROW_TOP + self.row * tables.screen.LIST_ROW_PITCH
+                return SimpleNamespace(kind="picker", focus="options", row=self.row, count=len(self.options),
+                                       scroll=None, current=self.saved, bar=(top, top + 47))
+            return SimpleNamespace(kind={"row": "menu"}.get(self.at, self.at))
+
+        def lines(self):
+            from camkit import ocr
+            x0 = tables.BAR_X["picker"][0] + 10
+            return [ocr.Line(text=("O" if i == self.saved else "") + t, conf=0.99, x=x0,
+                             y=tables.screen.LIST_ROW_TOP + i * tables.screen.LIST_ROW_PITCH + 10, w=200, h=28)
+                    for i, t in enumerate(self.options)]
+
+        def press(self, key):
+            if self.at == "picker" and key in ("down", "up"):
+                return super().press(key)
+            self.presses.append(key)
+            if key == "right" and self.at == "row":
+                self.at = "fnmenu"
+            elif key == "enter" and self.at == "fnmenu":
+                self.at, self.row = "picker", self.saved
+            elif key == "enter" and self.at == "picker":
+                self.at, self.saved = "cell", self.row
+            elif key == "menu" and self.at == "cell":
+                self.at = "row"
+
+    cam = screen_text(PickerCam())
+    for fn in ("to_row", "to_tile", "after_download"):
+        monkeypatch.setattr(tables, fn, lambda *a, **k: None)
+    monkeypatch.setattr(tables, "place", lambda c: c.at)
+    monkeypatch.setattr(tables, "same_place", lambda a, b: a == b)
+    monkeypatch.setattr(tables, "notice_before", lambda cam, row, lit, **kw: None)
+    monkeypatch.setattr(tables, "lit_text", lambda image, path: "Fn Menu Settings")
+    monkeypatch.setattr(tables, "on_cell", lambda c, j: c.at == "cell")
+    monkeypatch.setattr(tables, "cell_value", lambda c: c.options[c.saved])
+    monkeypatch.setattr(tables, "list_options", lambda c: [(i, lbl) for i, lbl in enumerate(c.options)])
+
+    def fake_read(p):
+        if p == Path("base.DAT"):
+            return 105
+        idx = int(p.stem.split("-")[-1])
+        return 999 if idx == 3 else 100 + idx
+
+    def fake_diff(base_val, new_val):
+        if base_val == new_val:
+            return []
+        return [camset.Change(0, 0x1000, base_val, new_val)]
+
+    monkeypatch.setattr(tables, "camset", SimpleNamespace(read=fake_read, diff=fake_diff))
+    job = {"path": ["Fn Menu Settings"], "kind": "table", "screen": "fnmenu", "option": "Tile 2",
+           "cell": 1, "opens": "picker", "labels": list(labels), "plan": [0, 3, 5]}
+    out = io.StringIO()
+    link = SimpleNamespace(download=lambda tag: Path(f"{tag}.DAT"))
+    tables.prove_table_row(cam, link, None, job, Path("base.DAT"), out, donor_codes=donor_codes)
+
+    proofs = [json.loads(line) for line in out.getvalue().splitlines()]
+    indices = [p["index"] for p in proofs]
+    assert "plan" not in job
+    assert len(indices) == 6 and len(set(indices)) == 6
+    assert indices[-1] == 5
+    assert all(p["planned"] is True for p in proofs)
