@@ -251,8 +251,8 @@ function drawCompareBar(s, f) {
   const canSaveA = cmpCanSave(f);
   const canSaveB = cmpCanSave(c.b);
   const key = JSON.stringify([
-    f && [f.name, f.model, f.saved, f.badge, f.changes, f.source, canSaveA, f.edit_anyway_in_desktop],
-    c.b && [c.b.name, c.b.model, c.b.saved, c.b.badge, c.b.changes, c.b.source, canSaveB, c.b.edit_anyway_in_desktop],
+    f && [f.name, f.model, f.saved, f.badge, f.changes, f.source, canSaveA, f.edit_anyway_in_desktop, f.edit_draft_in_desktop, f.draft_editing],
+    c.b && [c.b.name, c.b.model, c.b.saved, c.b.badge, c.b.changes, c.b.source, canSaveB, c.b.edit_anyway_in_desktop, c.b.edit_draft_in_desktop, c.b.draft_editing],
     c.base, c.video_note, c.firmware_note,
   ]);
   if (bar.dataset.key !== key) {
@@ -269,6 +269,7 @@ function drawCompareBar(s, f) {
         : null,
       ...badge(x.badge, src),
       x.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
+      x.edit_draft_in_desktop ? editDraftInDesktop() : (x.draft_editing ? draftEditingBadge() : null),
     ] : [none()]);
     $("cmp-a").replaceChildren(...file(f, "a").filter(Boolean));
     $("cmp-b").replaceChildren(...file(c.b, "b").filter(Boolean));

@@ -48,6 +48,7 @@ impl App {
                     read_at: read_at.into(),
                     saved: d.saved,
                     edit_anyway: d.unchecked_ok,
+                    edit_draft: d.draft_ok,
                     definition: if s.model.is_empty() { String::new() } else { format!("{} firmware {}", s.model, s.firmware()) },
                     definition_file: s.origin.path().map(|p| p.display().to_string()).unwrap_or_default(),
                     time: local_stamp(),
@@ -113,7 +114,7 @@ impl App {
         self.fit_cols(o.set.sections.len());
         let opened = next_open();
         let recovered = if kept_original { 0 } else { meta.edits.max(1) };
-        self.doc = Some(Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered });
+        self.doc = Some(Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered });
         // file B and the base, where they are not like this file (said by the status below only when one closes)
         let was = std::mem::take(&mut self.status);
         self.close_unlike_compare();

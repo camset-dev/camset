@@ -31,6 +31,8 @@ pub struct Meta {
     pub saved: bool,
     /// Editing was turned on for a file from a firmware its definition was not checked on ("Edit anyway…").
     pub edit_anyway: bool,
+    /// Editing was turned on for an unverified draft definition ("Edit draft anyway…").
+    pub edit_draft: bool,
     /// The definition it was read with, in words ("ILCE-1M2 firmware 4.00"), and that definition's file.
     pub definition: String,
     pub definition_file: String,

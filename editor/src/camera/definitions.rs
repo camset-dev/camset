@@ -177,6 +177,7 @@ impl App {
             if let Some(d) = &mut self.doc {
                 d.override_def = None;
                 d.unchecked_ok = false;
+                d.draft_ok = false;
             }
             self.repick();
             self.status = format!("The file is read with the definition its header picks again{}.",
@@ -220,6 +221,7 @@ impl App {
             }
             d.override_def = Some(origin);
             d.unchecked_ok = false;
+            d.draft_ok = false;
         }
         self.drop_history_for(Src::A);
         self.adopt(Some(i));
@@ -336,6 +338,49 @@ impl App {
             !(go || cancel)
         });
         if !show_after { self.show_unchecked = false; }
+    }
+
+    /// Turn editing on for settings covered by an unverified draft definition after explaining what that means.
+    pub(crate) fn draft_unlock_window(&mut self, ctx: &egui::Context) {
+        if !self.show_draft_unlock { return; }
+        let target = self.draft_unlock_src;
+        let show_after = self.with_active_src(target, |app| {
+            let Some(d) = &app.doc else { return false };
+            if !app.schema.is_unverified_draft() { return false; }
+            let _ = d;
+            let model = app.schema.model.clone();
+            let fw = app.schema.firmwares();
+            let unlockable: Vec<&Setting> = app.schema.settings.iter()
+                .filter(|s| s.area == "global" && s.scalar && app.is_draft_unlockable(s, 0))
+                .collect();
+            let held = unlockable.iter().filter(|s| app.shape_ok_in(s, 0)).count();
+            let (mut go, mut cancel) = (false, false);
+            let title = if target == Src::B {
+                "Edit file B with unverified draft definition"
+            } else {
+                "Edit with unverified draft definition"
+            };
+            egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).show(ctx, |ui| {
+                ui.label(format!("{model} firmware {fw} is currently described by an unverified draft definition that has not yet been proved on a camera."));
+                ui.add_space(6.0);
+                ui.label("Editing draft settings anyway:");
+                ui.label(format!("• {held} of {} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.", unlockable.len()));
+                ui.label("• Every edited value is flagged as not yet checked on a camera in the pre-save and write review window, and a camera may reject the file or rewrite a value.");
+                ui.label("• Before writing to a camera, the editor keeps the camera's current settings so ↩ Put the camera back can undo the write.");
+                ui.label("• Save As writes a new file. The file you opened stays untouched, and a backup copy is kept under 📂 Backups.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Edit draft settings").clicked() { go = true; }
+                    if ui.button("Cancel").clicked() { cancel = true; }
+                });
+            });
+            if go {
+                if let Some(d) = &mut app.doc { d.draft_ok = true; }
+                app.status = format!("Draft editing on for {model} firmware {fw}: edits are flagged as not checked before saving or writing");
+            }
+            !(go || cancel)
+        });
+        if !show_after { self.show_draft_unlock = false; }
     }
 }
 

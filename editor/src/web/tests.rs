@@ -4286,3 +4286,38 @@ fn web_all_settings_lists_all_tabs_and_matches_state_counts() {
         assert!(g["rows"].as_array().is_some_and(|r| !r.is_empty()), "non-empty rows in {g}");
     }
 }
+
+#[test]
+fn web_draft_definition_status_and_rev() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    app.prefs.expert = false;
+    let (s, _) = crate::write::safety_tests::changeable(&app);
+    app.schema.provenance = Some(camset_editor::schema::Provenance {
+        evidence_tier: "unverified".into(),
+        ..Default::default()
+    });
+    for x in &mut app.schema.settings {
+        if let Some(p) = &mut x.proved {
+            p.evidence_tier = Some("unverified".into());
+        }
+    }
+    app.schema_gen += 1;
+
+    let rev_locked = app.web_rev();
+    let f0 = ask(&mut app, "state", json!({}))["file"].clone();
+    assert_eq!((&f0["edit_draft_in_desktop"], &f0["draft_editing"]), (&json!(true), &json!(false)));
+
+    app.doc.as_mut().unwrap().draft_ok = true;
+    assert_ne!(app.web_rev(), rev_locked, "toggling draft_ok must bump web_rev");
+    let f1 = ask(&mut app, "state", json!({}))["file"].clone();
+    assert_eq!((&f1["edit_draft_in_desktop"], &f1["draft_editing"]), (&json!(false), &json!(true)));
+
+    // Compare Web JSON exposes locked state per side (A unlocked, B locked).
+    let b = app.doc.as_ref().unwrap().original.clone();
+    app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "only_diff": false }));
+    let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("row");
+    assert_ne!(row["cells"][0]["locked"], json!(true), "A cell unlocked when draft_ok = true: {row}");
+    assert_eq!(row["cells"][1]["locked"], json!(true), "B cell stays locked when B.draft_ok = false: {row}");
+}

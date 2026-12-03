@@ -86,27 +86,67 @@ fn take_plain_keys<const N: usize>(ctx: &egui::Context, targets: [egui::Key; N])
     })
 }
 
+/// Consume `Tab` or `Shift+Tab` for pane-to-pane navigation when no widget holds focus, cancelling
+/// `egui`'s pending focus-direction traversal so `TopBar` controls do not steal focus on the first press.
+fn consume_pane_tab(ctx: &egui::Context) -> (bool, bool) {
+    let shift_tab = ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab));
+    let plain_tab = !shift_tab && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
+    if plain_tab || shift_tab {
+        ctx.memory_mut(|m| {
+            let dummy = egui::Id::new("camset_pane_tab_consume");
+            m.interested_in_focus(dummy, egui::LayerId::new(egui::Order::Foreground, dummy));
+            if let Some(f) = m.focused() {
+                m.surrender_focus(f);
+            }
+        });
+    }
+    (plain_tab, shift_tab)
+}
+
 impl App {
-    /// Arrow keys in Edit: Left/Right pick the column (the Menu's entries, groups, items), from a tab's page or from
-    /// Main's and My Menu's, where Left takes the Menu's; Up/Down move inside the groups' column here. Up/Down in the
-    /// Menu's column are `bar_nav`'s, which runs first and takes them (in Edit and Compare); the items' are menu_view's.
+    pub(crate) fn modal_open(&self) -> bool {
+        self.show_settings || self.show_connect || self.show_history || self.show_backups
+            || self.show_log || self.show_changes || self.show_unchecked || self.show_draft_unlock
+            || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
+            || self.untick_pending.is_some() || self.unsaved_ask.is_some()
+            || self.ftp_unlock.is_some() || self.ftp_save_prompt.is_some() || self.ftp_write_confirm
+    }
+
+    fn active_group_is_family(&self, tab: &str) -> bool {
+        self.group.as_ref().is_some_and(|g| {
+            self.tab_groups(tab).into_iter().any(|(name, family, _)| name == *g && family)
+        })
+    }
+
+    /// Arrow keys and `Tab` / `Shift+Tab` pane traversal in Edit mode (`Focus::Tabs` ↔ `Groups` ↔ `Items` ↔ `Detail`).
     pub(crate) fn keyboard_nav(&mut self, ctx: &egui::Context) {
         if self.mode == Mode::Compare {
             self.compare_keyboard_nav(ctx);
             return;
         }
-        if self.mode != Mode::Edit || typing(ctx) || ctx.memory(|m| m.any_popup_open()) || ctx.is_context_menu_open() {
+        if self.mode != Mode::Edit
+            || (self.doc.is_none() && self.ftp_doc.is_none())
+            || self.modal_open()
+            || typing(ctx)
+            || ctx.memory(|m| m.any_popup_open())
+            || ctx.is_context_menu_open()
+        {
             return;
         }
         let tab = match self.view.clone() {
             View::Tab(t) => Some(t),
-            View::Main | View::MyMenu | View::All => None,
-            _ => return,
+            _ => None,
         };
         let is_all = self.view == View::All;
         let has_detail_pane = tab.is_some() || is_all;
+        if !has_detail_pane && matches!(self.focus, Focus::Groups | Focus::Detail) {
+            self.focus = Focus::Items;
+        }
         if is_all && self.focus == Focus::Groups {
             self.focus = Focus::Items;
+        }
+        if self.focus != Focus::Items {
+            self.items_has_grid_row.set(false);
         }
         let (left, right, up, down, val_minus, val_plus) = ctx.input(|i| {
             if i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl {
@@ -125,32 +165,45 @@ impl App {
         if left || right || up || down || val_minus || val_plus {
             self.keep_focus(ctx);
         }
+        // Single-content sidebar views (`Main`, `MyMenu`, `Search`, `Memories`, `Changes`, `Unmapped`, `Records`, `Ftp`):
+        // 2-pane traversal between the Menu (`Focus::Tabs`) and the right content pane (`Focus::Items`).
+        if !has_detail_pane {
+            if ctx.memory(|m| m.focused().is_none()) {
+                let (plain_tab, shift_tab) = consume_pane_tab(ctx);
+                if plain_tab || shift_tab {
+                    self.item_strip = None;
+                    self.items_has_grid_row.set(false);
+                    self.focus = if self.focus == Focus::Tabs { Focus::Items } else { Focus::Tabs };
+                    return;
+                }
+            }
+            if left {
+                self.item_strip = None;
+                self.items_has_grid_row.set(false);
+                self.focus = Focus::Tabs;
+            } else if right {
+                self.item_strip = None;
+                self.items_has_grid_row.set(false);
+                self.focus = Focus::Items;
+            }
+            return;
+        }
+        let in_family = tab.as_deref().is_some_and(|t| {
+            matches!(self.sub_view, Some(GroupSubView::FamilyTable { .. })) || self.active_group_is_family(t)
+        });
         // Linear Tab / Shift+Tab pane navigation when no UI widget holds focus (no focus trap inside Detail).
-        if has_detail_pane && ctx.memory(|m| m.focused().is_none()) {
+        if ctx.memory(|m| m.focused().is_none()) {
             let can_detail = if is_all {
                 self.all_head.is_none() && self.item.is_some()
             } else {
-                self.item_head.is_none()
-                    && self.item.is_some()
-                    && !matches!(self.sub_view, Some(GroupSubView::FamilyTable { .. }))
+                !in_family && self.item_head.is_none() && self.item.is_some()
             };
             let kind = self.detail_sub_kind.get();
             let has_sub = can_detail && kind != DetailSubKind::None;
-            let shift_tab = ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab));
-            let plain_tab = !shift_tab && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
-            if plain_tab || shift_tab {
-                // Cancel egui's pending Tab/Shift+Tab widget-focus step (recorded in begin_pass) so TopBar buttons
-                // do not steal focus on the first Tab press while panes are cycling.
-                ctx.memory_mut(|m| {
-                    let dummy = egui::Id::new("camset_pane_tab_consume");
-                    m.interested_in_focus(dummy, egui::LayerId::new(egui::Order::Foreground, dummy));
-                    if let Some(f) = m.focused() {
-                        m.surrender_focus(f);
-                    }
-                });
-            }
+            let (plain_tab, shift_tab) = consume_pane_tab(ctx);
             if plain_tab {
                 self.item_strip = None;
+                self.items_has_grid_row.set(false);
                 match self.focus {
                     Focus::Tabs => self.focus = if is_all { Focus::Items } else { Focus::Groups },
                     Focus::Groups => self.focus = Focus::Items,
@@ -185,6 +238,7 @@ impl App {
             }
             if shift_tab {
                 self.item_strip = None;
+                self.items_has_grid_row.set(false);
                 match self.focus {
                     Focus::Detail => {
                         if self.detail_pane_sub.get() {
@@ -342,6 +396,7 @@ impl App {
         }
         if left {
             self.item_strip = None;
+            self.items_has_grid_row.set(false);
             self.focus = match self.focus {
                 Focus::Detail => {
                     let kind = self.detail_sub_kind.get();
@@ -376,19 +431,22 @@ impl App {
                 _ => Focus::Tabs,
             };
         }
-        if right && has_detail_pane {
+        if right {
             match self.focus {
                 Focus::Tabs => {
                     self.focus = Focus::Groups;
                     self.item_strip = None;
+                    self.items_has_grid_row.set(false);
                 }
                 Focus::Groups => {
                     self.focus = Focus::Items;
                     self.item_strip = None;
+                    self.items_has_grid_row.set(false);
                 }
-                Focus::Items if self.item_head.is_none() && self.item.is_some() && !matches!(self.sub_view, Some(GroupSubView::FamilyTable { .. })) => {
+                Focus::Items if !in_family && self.item_head.is_none() && self.item.is_some() => {
                     self.focus = Focus::Detail;
                     self.item_strip = None;
+                    self.items_has_grid_row.set(false);
                     self.detail_cursor.set(None);
                     self.detail_sub_cursor.set(None);
                     self.detail_scroll_cursor.set(true);
@@ -471,12 +529,7 @@ impl App {
     /// Keyboard navigation and value-picker routing in Compare mode: `Focus::Tabs` (left Menu) ↔
     /// `Focus::Items` (2D settings matrix and collapsible tab/group headings) ↔ active value picker.
     fn compare_keyboard_nav(&mut self, ctx: &egui::Context) {
-        let modal_open = self.show_settings || self.show_connect || self.show_history || self.show_backups
-            || self.show_log || self.show_changes || self.show_unchecked
-            || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
-            || self.untick_pending.is_some() || self.unsaved_ask.is_some()
-            || self.ftp_unlock.is_some() || self.ftp_save_prompt.is_some() || self.ftp_write_confirm;
-        if self.compare_records || self.primary_doc().is_none() || modal_open {
+        if self.compare_records || self.primary_doc().is_none() || self.modal_open() {
             return;
         }
         if let Some(id) = self.cmp_picker_id.get() {
@@ -540,6 +593,18 @@ impl App {
             return;
         }
         let free = ctx.memory(|m| m.focused().is_none());
+        if free {
+            let (plain_tab, shift_tab) = consume_pane_tab(ctx);
+            if plain_tab || shift_tab {
+                if self.focus == Focus::Tabs {
+                    self.focus = Focus::Items;
+                    self.cmp_enter_matrix = true;
+                } else {
+                    self.focus = Focus::Tabs;
+                }
+                return;
+            }
+        }
         if self.focus == Focus::Tabs {
             let right = take_plain_keys(ctx, [egui::Key::ArrowRight])[0];
             let enter = free && take_plain_keys(ctx, [egui::Key::Enter])[0];
@@ -739,6 +804,7 @@ impl App {
         if !ctx.memory(|m| m.any_popup_open()) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if self.camera_report.is_some() { self.camera_report = None; }
             else if self.show_unchecked { self.show_unchecked = false; }
+            else if self.show_draft_unlock { self.show_draft_unlock = false; }
             else if self.show_connect { self.show_connect = false; }
             else if self.show_history { self.show_history = false; }
             else if self.show_backups { self.show_backups = false; }

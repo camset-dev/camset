@@ -357,7 +357,7 @@ function drawFile(f) {
   const peer = hasOther && f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
   const dispName = f ? editFileLabel(f, peer) : "";
   const shownName = hasOther && dispName ? `A · ${dispName}` : dispName;
-  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.model, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop]) : "";
+  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.model, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop, f.edit_draft_in_desktop, f.draft_editing]) : "";
   if ($("file").dataset.key === key) return;
   $("file").dataset.key = key;
   $("file").classList.toggle("warn", !!(f && f.badge && f.badge.kind !== "ok"));
@@ -375,7 +375,8 @@ function drawFile(f) {
     firmwareBadge(badge),
     // Describe for support… for a firmware not checked; Edit anyway, which the desktop app turns on, for one of this model
     f.badge && f.badge.kind !== "ok" ? describeButton("a") : null,
-    f.edit_anyway_in_desktop ? editAnywayInDesktop() : null].filter(Boolean));
+    f.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
+    f.edit_draft_in_desktop ? editDraftInDesktop() : (f.draft_editing ? draftEditingBadge() : null)].filter(Boolean));
 }
 
 /** A file's firmware badge, its details on a tap too (a touch screen shows no hover text); `who` names the file to a
@@ -395,6 +396,17 @@ function describeButton(src, who = null) {
 function editAnywayInDesktop() {
   const why = "Editing a file of a firmware not checked yet is turned on in the desktop app (Edit anyway… beside the file's name); the page then edits it too.";
   return pressable(el("span", { class: "small weak tip", title: why }, "Edit anyway: in the desktop app"), () => toast(why));
+}
+
+/** Edit draft anyway… for an unverified draft definition, which only the desktop app turns on. */
+function editDraftInDesktop() {
+  const why = "Editing an unverified draft definition is turned on in the desktop app (Edit draft anyway… beside the file's name); the web page then edits it too.";
+  return pressable(el("span", { class: "small weak tip", title: why }, "Edit draft anyway: in the desktop app"), () => toast(why));
+}
+
+function draftEditingBadge() {
+  const why = "Draft settings unlocked for editing; unverified edits are flagged as not checked before saving or writing.";
+  return pressable(el("span", { class: "warn tip", title: why }, "⚠ draft: editing on"), () => toast(why));
 }
 
 /** The Camera link window: what happened, the link's own words (Expert mode only, asked for when unfolded; else a

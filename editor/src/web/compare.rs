@@ -108,6 +108,8 @@ impl App {
                 "on_camera": self.edits_on_camera_for(src).then(|| Self::on_camera_words(changes)),
                 "send_blocked": self.send_blocked_for(src),
                 "edit_anyway_in_desktop": self.offers_edit_anyway(d),
+                "edit_draft_in_desktop": self.offers_edit_draft(d),
+                "draft_editing": !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
                 "sample_words": (d.source == Source::Sample).then_some(SAMPLE_NOT_FOR_A_CAMERA),
             })
         });
@@ -321,9 +323,9 @@ impl App {
                     if !shared.is_empty() {
                         cell["shared_with"] = json!(shared);
                     }
-                    if c.editable() && (self.locked(cell_s, c.section) || self.compare_why(cell_s).is_some()) {
-                        cell["locked"] = json!(true);
-                    }
+                }
+                if st && c.editable() && (self.locked_for(c.src, cell_s, c.section) || self.compare_why(cell_s).is_some()) {
+                    cell["locked"] = json!(true);
                 }
                 // a value of file A that can change opens the picker in place (`cell_editable`); an edit says what it was
                 if st && self.cell_editable(*c, &cell_linked) {
@@ -347,7 +349,7 @@ impl App {
                 // what changing it changes (`copy_note`), as the window's cell
                 let editable_side = st && c.editable();
                 let why: Vec<String> = self.unnamed_why(cell_s, v).filter(|_| st).into_iter()
-                    .chain(self.locked_why(cell_s, c.section).filter(|_| editable_side).map(|(w, _)| w))
+                    .chain(self.locked_why_for(c.src, cell_s, c.section).filter(|_| editable_side).map(|(w, _)| w))
                     .chain(self.compare_why(cell_s).filter(|_| editable_side))
                     .chain(self.fraction_words(cell_s).filter(|_| editable_side))
                     .chain(self.copy_note_bound(cell_s, c.section, &Bind::Menu).filter(|_| st && c.src == Src::A).map(|(w, _)| w)).collect();
@@ -376,7 +378,10 @@ impl App {
             // the sets where the setting is view only outside Expert mode (`locked_why`): no copy goes there,
             // as the window's right-click menu offers none (`copy_targets`)
             let max_sec = self.primary_doc().map_or(1, |doc| doc.edited.sections.len().max(1));
-            let locked: Vec<usize> = (0..max_sec).filter(|&si| self.locked(s, si) || self.compare_why(s).is_some()).collect();
+            let locked: Vec<usize> = (0..max_sec).filter(|&si| {
+                let any_unlocked = [Src::A, Src::B].into_iter().any(|src| self.doc_for(src).is_some() && !self.locked_for(src, s, si));
+                !any_unlocked || self.compare_why(s).is_some()
+            }).collect();
             // its name opens it in Edit in the first column of file A that keeps it (the page's `cmpOpenInEdit`), where
             // the window's Open in Edit lands from this menu (`compare_place`)
             let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(cols, **c, s)).copied();
@@ -501,7 +506,7 @@ impl App {
                     "edited": cell.edited,
                     "editable": cell.editable,
                     "shared_with": cell.shared_with,
-                    "lock": cell.present && (self.locked(&cell.record, cell.section) || self.compare_why(&cell.record).is_some()),
+                    "lock": cell.present && (self.locked_for(src, &cell.record, cell.section) || self.compare_why(&cell.record).is_some()),
                 });
                 if cell.edited {
                     cjson["was"] = json!(cell.was);
@@ -511,7 +516,7 @@ impl App {
                 }
                 if cell.present {
                     let why: Vec<String> = self.unnamed_why(&cell.record, cell.val).into_iter()
-                        .chain(self.locked_why(&cell.record, cell.section).map(|(w, _)| w))
+                        .chain(self.locked_why_for(src, &cell.record, cell.section).map(|(w, _)| w))
                         .chain(self.compare_why(&cell.record))
                         .chain(self.fraction_words(&cell.record))
                         .collect();

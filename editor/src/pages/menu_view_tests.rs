@@ -2862,4 +2862,109 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn pane_to_pane_navigation_across_all_views_and_compare() {
+        let (mut app, dir, user) = sample_app("mv_pane_nav", None);
+        app.recovered.clear();
+        let mut w = Window::new();
+        let shift_tab = vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }];
+
+        // 1. Single-content views (`Main`, `MyMenu`, `Changes`): Tab/Shift+Tab and Left/Right toggle Tabs <-> Items
+        //    without losing focus to TopBar widgets, and Up/Down on Tabs works even from `View::Changes`.
+        (app.mode, app.view, app.focus) = (Mode::Edit, View::Main, Focus::Tabs);
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Items, "Tab in View::Main enters content pane");
+        assert!(w.ctx.memory(|m| m.focused()).is_none(), "no TopBar widget stole Tab focus");
+        let _ = sized_step(&mut w, &mut app, shift_tab.clone());
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Tabs, "Shift+Tab in View::Main returns to Menu");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items, "Right in View::Main enters content pane");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Tabs, "Left in View::Main returns to Menu");
+
+        (app.view, app.focus) = (View::Changes, Focus::Tabs);
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Items, "Tab in View::Changes enters content pane");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Tabs, "Tab in View::Changes returns to Menu");
+        assert!(w.ctx.memory(|m| m.focused()).is_none());
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert_eq!(app.view, View::All, "Down in Menu from View::Changes steps into listed Menu entries");
+
+        // 2. `*family` group in flat list skips invisible `Focus::Detail` on Tab/Shift+Tab/Right.
+        app.prefs.flat_list = true;
+        let (fam_tab, fam_group) = app.schema.tabs.iter()
+            .find_map(|t| app.tab_groups(t).into_iter().find(|(_, fam, _)| *fam).map(|(g, _, _)| (t.clone(), g)))
+            .expect("family group");
+        app.select(Some(View::Tab(fam_tab)), Some(fam_group), None);
+        app.focus = Focus::Tabs;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Groups);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Items);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items, "Right inside *family table does not enter invisible Detail");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Tabs, "Tab from *family table wraps directly to Menu");
+        let _ = sized_step(&mut w, &mut app, shift_tab.clone());
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "Shift+Tab from Menu skips invisible Detail on *family group");
+
+        // 3. Stale `items_has_grid_row` clears when leaving `Focus::Items`.
+        app.items_has_grid_row.set(true);
+        app.focus = Focus::Groups;
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(!app.items_has_grid_row.get(), "stale grid-row flag clears outside Focus::Items");
+
+        // 4. Click-to-focus on standard `detail_panel`.
+        app.prefs.flat_list = false;
+        let (std_tab, std_group, std_s) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let first_s = app.group_lines(&rows).iter().find_map(|l| match l {
+                    Line::Row { index, .. } => Some(rows[*index][0].clone()),
+                    _ => None,
+                })?;
+                app.drill_pages(&first_s).is_empty().then_some((t.clone(), g, first_s))
+            })
+        }).expect("standard non-drill setting");
+        app.select(Some(View::Tab(std_tab)), Some(std_group), Some((&std_s.name, &std_s.key)));
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let click_pos = egui::pos2(1150.0, 450.0);
+        let _ = sized_step(&mut w, &mut app, vec![
+            egui::Event::PointerMoved(click_pos),
+            egui::Event::PointerButton { pos: click_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+        ]);
+        let _ = sized_step(&mut w, &mut app, vec![
+            egui::Event::PointerMoved(click_pos),
+            egui::Event::PointerButton { pos: click_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+        ]);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail, "Clicking standard detail_panel focuses Focus::Detail");
+
+        // 5. Compare mode: Tab/Shift+Tab toggle Menu <-> Matrix cleanly without TopBar focus leak.
+        let orig = app.doc.as_ref().unwrap().original.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), orig));
+        (app.mode, app.cols, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], Focus::Tabs);
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_eq!(app.focus, Focus::Items, "Tab in Compare moves from Menu to Matrix");
+        assert!(w.ctx.memory(|m| m.focused()).is_none(), "no TopBar widget stole Tab focus in Compare");
+        let _ = sized_step(&mut w, &mut app, shift_tab);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Tabs, "Shift+Tab in Compare returns from Matrix to Menu");
+
+        done(&dir, &user);
+    }
 }

@@ -568,6 +568,13 @@ impl App {
                     .color(tone::caution(ui.visuals())));
                 ui.add_space(4.0);
             }
+            if self.schema.is_unverified_draft() {
+                ui.label(RichText::new(format!("This file uses an unverified draft definition ({} firmware {}): its settings have not been proved on a camera yet, so the camera may refuse the file or change values.{}",
+                    self.schema.model, self.schema.firmwares(),
+                    if sending { " The editor reads the camera first and reads it back afterwards; ↩ Put the camera back undoes the write." } else { "" }))
+                    .color(tone::caution(ui.visuals())));
+                ui.add_space(4.0);
+            }
             // a write lists it first among what it changes (`send_summary`); a save, and a write still reading, here
             if let Some(line) = self.override_line().filter(|_| !sending || reading) {
                 ui.label(RichText::new(line).color(tone::caution(ui.visuals())).strong());

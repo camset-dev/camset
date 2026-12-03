@@ -275,6 +275,35 @@ impl App {
         !d.unchecked_ok && !self.layout_checked(d) && d.edited.model() == self.schema.model && d.edited.checksums_ok()
     }
 
+    pub(crate) fn draft_unlocked_for_doc(&self, d: &Doc) -> bool {
+        self.schema.is_unverified_draft() && d.draft_ok
+    }
+
+    pub(crate) fn draft_unlocked_for(&self, src: Src) -> bool {
+        self.doc_for(src).is_some_and(|d| self.draft_unlocked_for_doc(d))
+    }
+
+    pub(crate) fn draft_unlocked(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| self.draft_unlocked_for_doc(d))
+    }
+
+    /// Whether "Edit draft anyway…" is offered for `d`: an editable file loaded under an unverified draft
+    /// definition that has not yet been unlocked for editing outside Expert mode.
+    pub(crate) fn offers_edit_draft(&self, d: &Doc) -> bool {
+        !self.expert_unlock_edits() && self.schema.is_unverified_draft() && !d.draft_ok && self.doc_editable(d)
+    }
+
+    /// Whether `s` in `section` can be unlocked via `"Edit draft anyway…"` (i.e. locked solely because its draft
+    /// definition uses `evidence_tier: "unverified"` rather than being disputed, unproved, or an unknown copy).
+    pub(crate) fn is_draft_unlockable(&self, s: &Setting, section: usize) -> bool {
+        self.schema.is_unverified_draft()
+            && s.proved.as_ref().is_some_and(|p| p.is_unverified())
+            && !s.disputed
+            && s.unproved_in(section).is_none()
+            && s.unproved_reason.is_none()
+            && !(s.copy_of.is_some() && self.main_of(s).is_none())
+    }
+
     /// Why file A cannot be edited (`editable` false), in plain words, the cause and then what the person can do: what
     /// the window and the page say wherever editing is off, and what refuses an edit. A file whose header checksum fails
     /// is never edited and never offered "Edit anyway…"; a firmware not checked is, where `offers_edit_anyway` says so,
@@ -316,6 +345,14 @@ impl App {
     /// step with it (`copy_note`, `apply`); only a copy of a setting the definition does not name is view only, as the
     /// editor cannot keep the two in step.
     pub(crate) fn locked_why(&self, s: &Setting, section: usize) -> Option<(String, String)> {
+        self.locked_why_with(s, section, self.draft_unlocked())
+    }
+
+    pub(crate) fn locked_why_for(&self, src: Src, s: &Setting, section: usize) -> Option<(String, String)> {
+        self.locked_why_with(s, section, self.draft_unlocked_for(src))
+    }
+
+    pub(crate) fn locked_why_with(&self, s: &Setting, section: usize, draft_ok: bool) -> Option<(String, String)> {
         if self.expert_unlock_edits() {
             return None;
         }
@@ -323,6 +360,15 @@ impl App {
         if s.copy_of.is_some() && self.main_of(s).is_none() {
             return Some(("View only: the camera keeps this as a copy of another setting, which this camera's definition does not name, so the editor cannot keep the two in step. Expert mode (⚙ Settings > Editing & Compare) can change it.".into(),
                 "The camera keeps some values in more than one record; the setting this record copies is not in this camera's definition.".into()));
+        }
+        if self.is_draft_unlockable(s, section) {
+            if draft_ok {
+                return None;
+            }
+            return Some((
+                "View only: this draft definition has not been proved on a camera yet, so settings are view-only unless unlocked with \"Edit draft anyway…\" next to the file name.".into(),
+                "Draft definition not yet proved on a camera. Use \"Edit draft anyway…\" beside the file name to edit, or switch on Expert mode.".into(),
+            ));
         }
         let unproved = s.unproved_in(section).map(|u| (u.kind.as_str(), u.why.as_str()))
             .or_else(|| s.unproved_reason.as_ref().map(|u| (u.kind.as_str(), u.why.as_str())));
@@ -353,8 +399,16 @@ impl App {
     /// Whether `s` is view only in set `section` outside Expert mode (`locked_why`), without its words: for the lists
     /// that ask it of every row.
     pub(crate) fn locked(&self, s: &Setting, section: usize) -> bool {
+        self.locked_with(s, section, self.draft_unlocked())
+    }
+
+    pub(crate) fn locked_for(&self, src: Src, s: &Setting, section: usize) -> bool {
+        self.locked_with(s, section, self.draft_unlocked_for(src))
+    }
+
+    pub(crate) fn locked_with(&self, s: &Setting, section: usize, draft_ok: bool) -> bool {
         !self.expert_unlock_edits() && (
-            s.proved.as_ref().is_none_or(|p| p.is_unverified())
+            s.proved.as_ref().is_none_or(|p| p.is_unverified() && !(draft_ok && self.is_draft_unlockable(s, section)))
                 || s.disputed
                 || s.unproved_in(section).is_some()
                 || (s.copy_of.is_some() && self.main_of(s).is_none())
@@ -2643,5 +2697,138 @@ mod linked_tests {
         assert!(err_txt.is_some(), "expected r.set_text error");
         assert_eq!(value(&app, &s1), Some(v1_orig));
         assert!(app.undo.is_empty());
+    }
+
+    #[test]
+    fn unverified_draft_unlock_flow_and_compare_guards() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+        app.prefs.expert = false;
+        assert!(!app.schema.is_unverified_draft(), "shipped definition is proved, not a draft");
+
+        // Pick three live proved settings to represent normal draft, disputed, and unproved_reason cases.
+        let (s_norm, next_val) = crate::write::safety_tests::changeable(&app);
+        let s_disp = app.schema.settings.iter()
+            .find(|s| s.key != s_norm.key && s.area == "global" && s.scalar && s.proved.is_some() && !app.locked(s, 0))
+            .cloned().unwrap();
+        let s_unp = app.schema.settings.iter()
+            .find(|s| s.key != s_norm.key && s.key != s_disp.key && s.area == "global" && s.scalar && s.proved.is_some() && !app.locked(s, 0))
+            .cloned().unwrap();
+
+        // Turn the loaded schema into a synthetic unverified draft definition.
+        app.schema.provenance = Some(camset_editor::schema::Provenance {
+            evidence_tier: "unverified".into(),
+            ..Default::default()
+        });
+        for x in &mut app.schema.settings {
+            if let Some(p) = &mut x.proved {
+                p.evidence_tier = Some("unverified".into());
+            }
+            if x.key == s_disp.key {
+                x.disputed = true;
+            }
+            if x.key == s_unp.key {
+                x.unproved_reason = Some(camset_editor::schema::UnprovedReason { kind: "unknown".into(), why: "Synthetic unknown".into() });
+            }
+        }
+        app.schema_gen += 1;
+
+        assert!(app.schema.is_unverified_draft());
+        assert!(app.offers_edit_draft(app.doc.as_ref().unwrap()));
+        let s_norm_d = setting(&app, &s_norm.key);
+        let s_disp_d = setting(&app, &s_disp.key);
+        let s_unp_d = setting(&app, &s_unp.key);
+        let orig_val = value(&app, &s_norm_d).unwrap();
+        let (why_draft, _) = app.locked_why(&s_norm_d, 0).expect("draft locked before unlock");
+        assert!(why_draft.contains("Edit draft anyway…"), "{why_draft}");
+        assert!(app.locked(&s_norm_d, 0));
+        app.apply(vec![Action::Set(0, s_norm_d.slot(), next_val)]);
+        assert_eq!(value(&app, &s_norm_d), Some(orig_val), "locked draft refuses edits");
+
+        // Unlock draft settings via `draft_ok = true` (outside Expert mode).
+        app.doc.as_mut().unwrap().draft_ok = true;
+        assert!(!app.offers_edit_draft(app.doc.as_ref().unwrap()));
+        assert!(!app.locked(&s_norm_d, 0) && app.locked_why(&s_norm_d, 0).is_none());
+        assert!(app.locked(&s_disp_d, 0), "disputed setting remains locked even with draft_ok");
+        assert!(app.locked(&s_unp_d, 0), "unproved_reason setting remains locked even with draft_ok");
+        app.apply(vec![Action::Set(0, s_norm_d.slot(), next_val)]);
+        assert_eq!(value(&app, &s_norm_d), Some(next_val), "unlocked draft applies edit");
+        assert!(
+            app.acceptance_issues().iter().any(|i| i.slot == s_norm_d.slot() && i.kind == IssueKind::NotChecked),
+            "edited draft value must be flagged as NotChecked before saving/writing"
+        );
+
+        // Compare per-side behavior: A unlocked (`draft_ok = true`), B still locked (`draft_ok = false`).
+        let mut b_cam = app.doc.as_ref().unwrap().original.clone();
+        b_cam.sections[0].get_mut(s_norm_d.id).unwrap().put(s_norm_d.index, next_val).unwrap();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b_cam));
+        app.cols = vec![Col::a(0), Col::b(0)];
+        assert!(!app.locked_for(Src::A, &s_norm_d, 0) && app.locked_for(Src::B, &s_norm_d, 0));
+        assert!(app.cell_editable(Col::a(0), std::slice::from_ref(&s_norm_d)));
+        assert!(!app.cell_editable(Col::b(0), std::slice::from_ref(&s_norm_d)));
+        app.apply(vec![Action::Set(0, s_norm_d.slot(), orig_val)]);
+        assert!(app.copy_row(std::slice::from_ref(&s_norm_d), Col::a(0), Col::b(0)).is_empty(), "locked B blocks copy");
+        assert!(app.swap_a_b(), "swap A and B");
+        assert!(app.locked_for(Src::A, &s_norm_d, 0) && !app.locked_for(Src::B, &s_norm_d, 0));
+
+        // Recovery journal Meta preserves `edit_draft`.
+        let meta = crate::recovery::Meta { source: "test.DAT".into(), edit_draft: true, ..Default::default() };
+        let round: crate::recovery::Meta = serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
+        assert!(round.edit_draft);
+
+        // When draft definition JSON + sample `.DAT` files sit locally beside `editor/definitions/` (untracked in CI),
+        // verify opening each real example allows unlocking & changing a setting outside Expert mode.
+        let defs_dir = std::path::Path::new("definitions");
+        if let Ok(rd) = std::fs::read_dir(defs_dir) {
+            let mut jsons: Vec<PathBuf> = rd.flatten().map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")))
+                .collect();
+            jsons.sort();
+            for jp in jsons {
+                let Ok(schema) = camset_editor::schema::Schema::from_file(&jp) else { continue };
+                if !schema.is_unverified_draft() { continue; }
+                let Some(sample_name) = schema.camera.sample.as_deref() else { continue };
+                let dat = jp.parent().unwrap().join(sample_name);
+                if !dat.is_file() { continue; }
+                let mut tmp = std::env::temp_dir().join(format!("draft_smoke_{}_{}.DAT", schema.model, std::process::id()));
+                let _ = std::fs::copy(&dat, &tmp);
+                let mut local = App::new(vec![], Prefs::default());
+                local.defs = camset_editor::schema::Definitions::load(
+                    Some(defs_dir.to_path_buf()),
+                    vec![],
+                    std::env::temp_dir().join(format!("camset_none_dir_{}", std::process::id())),
+                    &[],
+                );
+                local.prefs.expert = false;
+                local.open_now(tmp.clone()).unwrap();
+                let _ = std::fs::remove_file(&tmp);
+                tmp.clear();
+                assert!(local.schema.is_unverified_draft(), "{}", jp.display());
+                assert!(local.offers_edit_draft(local.doc.as_ref().unwrap()), "{}", jp.display());
+                let sys = local.system_in(0);
+                let cand = local.schema.settings.iter().find(|s| {
+                    s.area == "global"
+                        && s.scalar
+                        && s.text.is_none()
+                        && s.copies.is_empty()
+                        && s.copy_of.is_none()
+                        && local.shape_ok_in(s, 0)
+                        && local.is_draft_unlockable(s, 0)
+                        && local.edit_range(s).is_none()
+                        && s.offered(false).len() >= 2
+                        && local.doc.as_ref().and_then(|d| d.value(0, s.slot())).is_some()
+                }).cloned().unwrap_or_else(|| panic!("no editable candidate in {}", jp.display()));
+                let cur = local.doc.as_ref().unwrap().value(0, cand.slot()).unwrap();
+                let alt = cand.offered(false).into_iter().map(|(v, _)| v)
+                    .find(|&v| v != cur && cand.other_system(v, sys.as_deref()).is_none())
+                    .expect("alternate value");
+                assert!(local.locked(&cand, 0));
+                local.doc.as_mut().unwrap().draft_ok = true;
+                assert!(!local.locked(&cand, 0));
+                local.apply(vec![Action::Set(0, cand.slot(), alt)]);
+                assert_eq!(local.doc.as_ref().unwrap().value(0, cand.slot()), Some(alt), "{}", jp.display());
+                assert!(local.acceptance_issues().iter().any(|i| i.slot == cand.slot() && i.kind == IssueKind::NotChecked));
+            }
+        }
     }
 }

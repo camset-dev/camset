@@ -385,17 +385,17 @@ impl App {
             let can_take = |src_c: &LiveModeCell, dst_c: &LiveModeCell, dst_frac: Option<&(Setting, Setting)>, src_frac: Option<&(Setting, Setting)>| -> bool {
                 let sc = Col::with_mode(src, src_c.section, None);
                 let dc = Col::with_mode(src, dst_c.section, None);
-                if self.locked(&dst_c.record, dst_c.section) || self.compare_why(&dst_c.record).is_some() {
+                if self.locked_for(src, &dst_c.record, dst_c.section) || self.compare_why(&dst_c.record).is_some() {
                     return false;
                 }
                 if let (Some((dn, dd)), Some((sn, sd))) = (dst_frac, src_frac) {
-                    !self.locked(dn, dst_c.section) && !self.locked(dd, dst_c.section)
+                    !self.locked_for(src, dn, dst_c.section) && !self.locked_for(src, dd, dst_c.section)
                         && self.col_value(sc, sn).is_some() && self.col_value(sc, sd).is_some()
                         && self.col_value(dc, dn).is_some() && self.col_value(dc, dd).is_some()
                         && self.shape_ok_for_src(sn, src_c.section, src) && self.shape_ok_for_src(sd, src_c.section, src)
                         && self.shape_ok_for_src(dn, dst_c.section, src) && self.shape_ok_for_src(dd, dst_c.section, src)
                 } else {
-                    dst_c.linked.iter().all(|p| !self.locked(p, dst_c.section) && self.shape_ok_for_src(p, dst_c.section, src))
+                    dst_c.linked.iter().all(|p| !self.locked_for(src, p, dst_c.section) && self.shape_ok_for_src(p, dst_c.section, src))
                 }
             };
             let into_l = can_take(r, l, frac_recs[i - 1].as_ref(), frac_recs[i].as_ref())
@@ -451,7 +451,7 @@ impl App {
                 let whole = pairs.iter().all(|(s_r, d_r)| {
                     self.col_value(from_col, s_r).is_some()
                         && self.col_value(to_col, d_r).is_some()
-                        && !self.locked(d_r, to_sec)
+                        && !self.locked_for(src, d_r, to_sec)
                         && self.shape_ok_for_src(s_r, from_sec, src)
                         && self.shape_ok_for_src(d_r, to_sec, src)
                 });
@@ -499,7 +499,7 @@ impl App {
                 if self.col_text(to_col, d_rec).as_deref() == Some(st.as_str()) {
                     continue;
                 }
-                if self.locked(d_rec, to_sec) {
+                if self.locked_for(src, d_rec, to_sec) {
                     locked_hit = true;
                 } else {
                     actions.push(wrap(Action::SetText(to_sec, d_rec.id, st)));
@@ -512,7 +512,7 @@ impl App {
                 self.rows_set.borrow_mut().push((to_sec, d_rec.slot()));
                 continue;
             }
-            if self.locked(d_rec, to_sec) {
+            if self.locked_for(src, d_rec, to_sec) {
                 locked_hit = true;
             } else if d_rec.other_system(sv, sys.as_deref()).is_some() {
                 other_hit = true;

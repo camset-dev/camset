@@ -608,7 +608,7 @@ impl App {
         if !c.editable() || !self.editable_src(c.src) {
             return self.with_active_ref_why(c.src);
         }
-        if let Some((why, _)) = self.locked_why(s, c.section) {
+        if let Some((why, _)) = self.locked_why_for(c.src, s, c.section) {
             return why;
         }
         if let Some(why) = self.compare_why(s) {
@@ -1306,7 +1306,7 @@ impl App {
                                     };
                                     // a value of file A that is view only outside Expert mode says why it takes none (`locked_why`), and
                                     // one the camera keeps in more than one record what changing it changes (`copy_note`)
-                                    let r = match self.locked_why(cell_s, c.section).filter(|_| c.editable()) { Some((why, _)) => r.on_hover_text(why), None => r };
+                                    let r = match self.locked_why_for(c.src, cell_s, c.section).filter(|_| c.editable()) { Some((why, _)) => r.on_hover_text(why), None => r };
                                     // one of My Menu's places says where it is changed instead (`place_why`)
                                     let r = match self.compare_why(cell_s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
                                     // a fraction's part says it goes with its other part (`fraction_words`)

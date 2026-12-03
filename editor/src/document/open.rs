@@ -22,6 +22,8 @@ pub(crate) struct Doc {
     /// Editing turned on for a file of this model from a firmware the schema was not checked on
     /// (only settings it holds in the mapped shape; see unchecked_window).
     pub(crate) unchecked_ok: bool,
+    /// Editing turned on for settings covered by an unverified draft definition (see draft_unlock_window).
+    pub(crate) draft_ok: bool,
     /// How the file found its definition: its own firmware's, the nearest of its model, or none.
     pub(crate) how: Match,
     /// Expert mode: the definition chosen by hand to read the file with (where it was found), in place of the one
@@ -115,6 +117,7 @@ impl Doc {
             signature,
             source: Source::Disk,
             unchecked_ok: false,
+            draft_ok: false,
             how: Match::None,
             override_def: None,
             opened: next_open(),
@@ -239,7 +242,7 @@ impl App {
                 self.status += &note;
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
+                self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
                 self.close_unlike_compare();
                 self.remember_session();
                 Ok(())
@@ -277,7 +280,7 @@ impl App {
                 self.status = "Sample camera opened: explore and edit freely; it is not your camera, so it cannot be written to one.".into();
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path: PathBuf::from("Sample camera (built in)"), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
+                self.doc = Some(Doc { path: PathBuf::from("Sample camera (built in)"), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
                 self.close_unlike_compare();
                 self.remember_session();
             }
@@ -889,6 +892,7 @@ impl App {
         self.on_camera = None;
         self.show_history = false;
         self.show_unchecked = false;
+        self.show_draft_unlock = false;
         self.remember_session();
         self.status = if names.is_empty() { "Closed".into() } else { format!("Closed {}", names.join(" and ")) };
     }
@@ -901,6 +905,7 @@ impl App {
         self.on_camera = None;
         if self.review_src == Src::A { self.pending = None; }
         if self.unchecked_src == Src::A { self.show_unchecked = false; }
+        if self.draft_unlock_src == Src::A { self.show_draft_unlock = false; }
         self.prune_cols();
         if self.compare.is_none() { self.show_history = false; }
         self.remember_session();
@@ -914,6 +919,7 @@ impl App {
         self.drop_history_for(Src::B);
         if self.review_src == Src::B { self.pending = None; }
         if self.unchecked_src == Src::B { self.show_unchecked = false; }
+        if self.draft_unlock_src == Src::B { self.show_draft_unlock = false; }
         self.prune_cols();
         if self.doc.is_none() { self.show_history = false; }
         self.remember_session();

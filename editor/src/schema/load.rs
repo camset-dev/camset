@@ -766,6 +766,23 @@ impl Schema {
         if v.is_empty() { "unverified".into() } else { v.join(", ") }
     }
 
+    /// Whether this definition is an unverified draft rather than empirical on-camera proofs.
+    pub fn is_unverified_draft(&self) -> bool {
+        if self.provenance.as_ref().is_some_and(|p| p.evidence_tier == "unverified") {
+            return true;
+        }
+        let mut saw_proved = false;
+        for s in &self.settings {
+            if let Some(p) = &s.proved {
+                if !p.is_unverified() {
+                    return false;
+                }
+                saw_proved = true;
+            }
+        }
+        saw_proved
+    }
+
     pub fn layout(&self, signature: &str) -> Option<&Layout> {
         self.layouts.iter().find(|l| l.signature == signature)
     }

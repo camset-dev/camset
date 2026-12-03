@@ -622,6 +622,14 @@ impl App {
         // a setting no menu of the camera writes: view only outside Expert mode, and why (`locked_why`)
         if let Some((why, hover)) = locked {
             ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
+            if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d))
+                && linked.iter().any(|l| self.is_draft_unlockable(l, self.target))
+                && ui.small_button("Edit draft anyway…")
+                    .on_hover_text("Unlock draft definition settings in this file for editing outside Expert mode")
+                    .clicked()
+            {
+                self.open_draft_unlock.set(true);
+            }
             if space_after_locked {
                 ui.add_space(4.0);
             }
@@ -923,7 +931,17 @@ impl App {
                             self.detail_cursor.set(Some(next));
                             Some(next)
                         } else {
-                            if !bot_focused {
+                            if top_focused {
+                                let dx = self.detail_key_x.replace(0);
+                                let dy = self.detail_key_step.replace(0);
+                                if dx < 0 {
+                                    self.detail_next_focus.set(Some((Focus::Items, false)));
+                                } else if dx > 0 || dy > 0 {
+                                    self.detail_next_focus.set(Some((Focus::Detail, true)));
+                                    self.detail_sub_cursor.set(Some(0));
+                                    self.detail_sub_scroll.set(true);
+                                }
+                            } else if !bot_focused {
                                 let _ = self.detail_key_x.replace(0);
                             }
                             None
@@ -1593,6 +1611,14 @@ impl App {
             DetailSubKind::SubChoices => detail_focused && !self.detail_pane_sub.get(),
             DetailSubKind::Categorized | DetailSubKind::HybridParams => true,
         };
+        let detail_rect = ui.max_rect();
+        if sub_kind != DetailSubKind::Categorized
+            && !self.modal_open()
+            && !ui.ctx().memory(|m| m.any_popup_open())
+            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| detail_rect.contains(p)))
+        {
+            self.detail_next_focus.set(Some((Focus::Detail, false)));
+        }
         Self::pane_focus_bar(ui, sub_kind != DetailSubKind::Categorized && top_focused);
         Self::with_muted_selection(ui, top_focused, |ui| {
         // Sticky top header: setting name, badges, notices, and pinned current value + Revert
@@ -1758,9 +1784,9 @@ impl App {
                         Self::with_muted_selection(ui, top_focused, |ui| {
                         // numeric setting with a known range: only values the camera can produce
                         let step = s.step.unwrap_or(1).max(1);
-                        if self.mode == Mode::Edit && self.focus == Focus::Detail && can_edit && !ui.ctx().memory(|m| m.any_popup_open()) {
+                        if self.mode == Mode::Edit && self.focus == Focus::Detail && !ui.ctx().memory(|m| m.any_popup_open()) {
                             let d = self.detail_key_step.replace(0);
-                            if d != 0 {
+                            if can_edit && d != 0 {
                                 v = (v - (d as i64) * step).clamp(lo, hi);
                             }
                             self.detail_scroll_cursor.set(false);
@@ -1810,6 +1836,11 @@ impl App {
                             self.sub_choice_ui(ui, s, cur, editable, actions);
                         }
                     } else {
+                        if top_focused {
+                            self.detail_key_step.set(0);
+                            self.detail_scroll_cursor.set(false);
+                            self.detail_key_activate.set(false);
+                        }
                         Self::with_muted_selection(ui, top_focused, |ui| {
                             ui.label(RichText::new(Self::describe(s, cur)).strong());
                             ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));

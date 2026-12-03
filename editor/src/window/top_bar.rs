@@ -27,13 +27,27 @@ impl App {
         };
         let is_rtl = ui.layout().prefer_right_to_left();
         let show_edit_anyway = self.offers_edit_anyway(d);
+        let show_edit_draft = self.offers_edit_draft(d);
+        let show_draft_on = !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d);
 
         let chosen;
         let msg = if is_rtl {
             chosen = self.open_with_menu(ui);
+            if show_edit_draft
+                && ui.small_button("Edit draft anyway…")
+                    .on_hover_text("Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked")
+                    .clicked()
+            {
+                self.draft_unlock_src = Src::A;
+                self.show_draft_unlock = true;
+            } else if show_draft_on {
+                ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
+                    .on_hover_text("Draft settings unlocked for editing; unverified edits are flagged as not checked before saving or writing");
+            }
             if show_edit_anyway
                 && ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked").clicked()
             {
+                self.unchecked_src = Src::A;
                 self.show_unchecked = true;
             }
             let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
@@ -45,7 +59,19 @@ impl App {
             if show_edit_anyway
                 && ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked").clicked()
             {
+                self.unchecked_src = Src::A;
                 self.show_unchecked = true;
+            }
+            if show_edit_draft
+                && ui.small_button("Edit draft anyway…")
+                    .on_hover_text("Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked")
+                    .clicked()
+            {
+                self.draft_unlock_src = Src::A;
+                self.show_draft_unlock = true;
+            } else if show_draft_on {
+                ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
+                    .on_hover_text("Draft settings unlocked for editing; unverified edits are flagged as not checked before saving or writing");
             }
             chosen = self.open_with_menu(ui);
             m
@@ -777,12 +803,14 @@ impl App {
         if let Some(p) = recent {
             if src == Src::A { self.open(p); } else { self.open_compare(p); }
         }
-        if let Some((name, edits, badge, layout_json, offer_edit_anyway)) = self.doc_for(src).map(|d| (
+        if let Some((name, edits, badge, layout_json, offer_edit_anyway, offer_edit_draft, draft_on)) = self.doc_for(src).map(|d| (
             d.path.file_name().unwrap_or_default().to_string_lossy().to_string(),
             d.changes().len(),
             d.edited.clone(),
             (d.signature.clone(), d.unchecked_ok),
             self.offers_edit_anyway(d),
+            self.offers_edit_draft(d),
+            !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
         )) {
             ui.label(RichText::new(name).strong().color(src.tone(ui.visuals())));
             if edits > 0 {
@@ -807,6 +835,17 @@ impl App {
             {
                 self.unchecked_src = src;
                 self.show_unchecked = true;
+            }
+            if offer_edit_draft
+                && ui.small_button("Edit draft anyway…")
+                    .on_hover_text(format!("Unlock draft definition settings in file {letter} for editing outside Expert mode"))
+                    .clicked()
+            {
+                self.draft_unlock_src = src;
+                self.show_draft_unlock = true;
+            } else if draft_on {
+                ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
+                    .on_hover_text(format!("Draft settings unlocked for editing in file {letter}; unverified edits are flagged as not checked before saving or writing"));
             }
         } else {
             ui.label(RichText::new("none").color(tone::weak(ui.visuals())));

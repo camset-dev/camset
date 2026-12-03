@@ -530,6 +530,7 @@ impl App {
         self.review_src = flip(self.review_src);
         self.sent_src = flip(self.sent_src);
         self.unchecked_src = flip(self.unchecked_src);
+        self.draft_unlock_src = flip(self.draft_unlock_src);
         self.history_cache.borrow_mut().clear();
         self.diff_cursor = None;
         self.cmp_head = None;
@@ -760,7 +761,7 @@ impl App {
         if !Self::any_mode_col(cols) {
             let place = self.compare_why(s).is_some();
             let half = self.fraction_of(s).is_some_and(|(n, d, _)| [n, d].iter().any(|p| self.col_value(left, p).is_none() || self.col_value(right, p).is_none()));
-            let takes = |c: Col| c.editable() && self.editable_src(c.src) && !self.locked(s, c.section) && !place && !half;
+            let takes = |c: Col| c.editable() && self.editable_src(c.src) && !self.locked_for(c.src, s, c.section) && !place && !half;
             let has_both = if s.text.is_some() {
                 self.col_text(left, s).is_some() && self.col_text(right, s).is_some()
             } else {
@@ -780,7 +781,7 @@ impl App {
         if self.compare_why(lr).is_some() || self.compare_why(rr).is_some() {
             return (false, false);
         }
-        let takes = |c: Col, rec: &Setting| c.editable() && self.editable_src(c.src) && !self.locked(rec, c.section);
+        let takes = |c: Col, rec: &Setting| c.editable() && self.editable_src(c.src) && !self.locked_for(c.src, rec, c.section);
         if let Some((n, d, _)) = self.fraction_of(s) {
             let ln = self.col_record(cols, left, &n);
             let ld = self.col_record(cols, left, &d);
@@ -791,8 +792,8 @@ impl App {
             if lv.0.is_none() || lv.1.is_none() || rv.0.is_none() || rv.1.is_none() || lv == rv {
                 return (false, false);
             }
-            let lt = takes(left, ln) && !self.locked(ld, left.section);
-            let rt = takes(right, rn) && !self.locked(rd, right.section);
+            let lt = takes(left, ln) && !self.locked_for(left.src, ld, left.section);
+            let rt = takes(right, rn) && !self.locked_for(right.src, rd, right.section);
             return (lt, rt);
         }
         let diff = if lr.text.is_some() || rr.text.is_some() {
@@ -873,7 +874,7 @@ impl App {
         if !c.editable() || !self.editable_src(c.src) || !kept_in(s, c.section) || c.section >= self.n_sections_for(c.src) || !linked.iter().all(|l| self.shape_ok_for_src(l, c.section, c.src)) {
             return false;
         }
-        if self.locked(s, c.section) || self.compare_why(s).is_some() || self.fraction_of(s).is_some() {
+        if self.locked_for(c.src, s, c.section) || self.compare_why(s).is_some() || self.fraction_of(s).is_some() {
             return false;
         }
         let Some(doc) = self.doc_for(c.src) else { return false };
@@ -892,7 +893,7 @@ impl App {
                 return Vec::new();
             }
             return self.cols.iter().copied()
-                .filter(|c| c.editable() && *c != from && self.editable_src(c.src) && kept_in(s, c.section) && c.section < self.n_sections_for(c.src) && !self.locked(s, c.section))
+                .filter(|c| c.editable() && *c != from && self.editable_src(c.src) && kept_in(s, c.section) && c.section < self.n_sections_for(c.src) && !self.locked_for(c.src, s, c.section))
                 .collect();
         }
         if !self.col_present(&self.cols, from, s) {
@@ -911,7 +912,7 @@ impl App {
                     && self.col_present(&self.cols, *c, s)
                     && {
                         let d_rec = self.col_record(&self.cols, *c, s);
-                        self.compare_why(d_rec).is_none() && !self.locked(d_rec, c.section)
+                        self.compare_why(d_rec).is_none() && !self.locked_for(c.src, d_rec, c.section)
                     }
             })
             .collect()
@@ -1135,7 +1136,7 @@ impl App {
                     }
                     let src = self.set_for(from.src);
                     let whole = held.iter().all(|(a, b)| a.is_some() && b.is_some())
-                        && parts.iter().all(|p| !self.locked(p, to.section) && self.shape_ok_for_src(p, to.section, to.src) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
+                        && parts.iter().all(|p| !self.locked_for(to.src, p, to.section) && self.shape_ok_for_src(p, to.section, to.src) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
                     let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| parts.iter().all(|p| keys.contains(&p.key)));
                     if !whole || !shown {
                         let mut left = self.copy_skipped.get();
@@ -1190,7 +1191,7 @@ impl App {
                 let mut out = Vec::new();
                 covered(&mut tpairs.iter().filter(|(_, fv, tv)| fv == tv).map(|(l, _, _)| l.slot()));
                 for (l, fv, _) in tpairs.into_iter().filter(|(_, fv, tv)| fv != tv) {
-                    if self.locked(l, to.section) {
+                    if self.locked_for(to.src, l, to.section) {
                         locked = true;
                     } else {
                         out.push(wrap(Action::SetText(to.section, l.id, fv)));
@@ -1218,7 +1219,7 @@ impl App {
             let mut out = Vec::new();
             covered(&mut pairs.iter().filter(|(_, v, cur)| v == cur).map(|(l, _, _)| l.slot()));
             for (l, v, _) in pairs.into_iter().filter(|(_, v, cur)| v != cur) {
-                if self.locked(l, to.section) {
+                if self.locked_for(to.src, l, to.section) {
                     locked = true;
                 } else if l.other_system(v, sys.as_deref()).is_some() {
                     other = true;
@@ -1253,7 +1254,7 @@ impl App {
                 let whole = pairs.iter().all(|(sr, dr)| {
                     self.col_value(from, sr).is_some()
                         && self.col_value(to, dr).is_some()
-                        && !self.locked(dr, to.section)
+                        && !self.locked_for(to.src, dr, to.section)
                         && self.shape_ok_for_src(sr, from.section, from.src)
                         && self.shape_ok_for_src(dr, to.section, to.src)
                 });
@@ -1299,7 +1300,7 @@ impl App {
                 if self.col_text(to, dr).as_deref() == Some(st.as_str()) {
                     continue;
                 }
-                if self.locked(dr, to.section) {
+                if self.locked_for(to.src, dr, to.section) {
                     locked_hit = true;
                 } else {
                     actions.push(wrap(Action::SetText(to.section, dr.id, st)));
@@ -1312,7 +1313,7 @@ impl App {
                 self.rows_set.borrow_mut().push((to.section, dr.slot()));
                 continue;
             }
-            if self.locked(dr, to.section) {
+            if self.locked_for(to.src, dr, to.section) {
                 locked_hit = true;
             } else if dr.other_system(sv, sys.as_deref()).is_some() {
                 other_hit = true;

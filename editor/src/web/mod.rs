@@ -360,6 +360,7 @@ impl App {
             d.path.hash(&mut h);
             d.rev.hash(&mut h);
             d.unchecked_ok.hash(&mut h);
+            d.draft_ok.hash(&mut h);
         }
         a.is_some().hash(&mut h);
         b.is_some().hash(&mut h);
@@ -387,7 +388,7 @@ impl App {
         (self.prefs.expert, self.expert_mode_copies(), self.expert_unlock_edits(), &self.schema.origin, self.schema_gen).hash(&mut h);
         let (a, b) = self.true_docs();
         for d in [a, b].into_iter().flatten() {
-            (&d.path, d.rev, d.unchecked_ok).hash(&mut h);
+            (&d.path, d.rev, d.unchecked_ok, d.draft_ok).hash(&mut h);
         }
         a.is_some().hash(&mut h);
         b.is_some().hash(&mut h);
@@ -446,6 +447,8 @@ impl App {
                 "can_undo": !self.undo.is_empty(), "can_redo": !self.redo.is_empty(),
                 // Edit anyway is the desktop app's: the page says where it is, for a file that needs it
                 "edit_anyway_in_desktop": self.offers_edit_anyway(d),
+                "edit_draft_in_desktop": self.offers_edit_draft(d),
+                "draft_editing": !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
                 // the sample, or a file made from it: what the page says as it downloads it (never for a camera), else null
                 "sample_words": self.is_sample_doc().then_some(SAMPLE_NOT_FOR_A_CAMERA),
             })

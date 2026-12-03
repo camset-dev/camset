@@ -300,6 +300,8 @@ struct App {
     sent_src: Src,
     /// Which file (A or B) `show_unchecked` ("Edit anyway…") applies to.
     unchecked_src: Src,
+    /// Which file (A or B) `show_draft_unlock` ("Edit draft anyway…") applies to.
+    draft_unlock_src: Src,
     focus: Focus,
     /// The window before a save or a write (`Review`), with the edited values the camera may refuse.
     pending: Option<(Review, Vec<Issue>)>,
@@ -333,6 +335,10 @@ struct App {
     show_backups: bool,
     /// The window that turns editing on for a file from a firmware not checked.
     show_unchecked: bool,
+    /// The window that turns editing on for settings from an unverified draft definition.
+    show_draft_unlock: bool,
+    /// Deferred click trigger from inside `detail_panel` to open `show_draft_unlock` for file A.
+    open_draft_unlock: std::cell::Cell<bool>,
     /// The Backups window's list, read when it opens.
     backups: Vec<Backup>,
     discovered: Vec<Discovered>,
@@ -657,6 +663,7 @@ impl App {
             review_src: Src::A,
             sent_src: Src::A,
             unchecked_src: Src::A,
+            draft_unlock_src: Src::A,
             focus: Focus::Items,
             pending: None,
             camera_job: None,
@@ -676,6 +683,8 @@ impl App {
             show_history: false,
             show_backups: false,
             show_unchecked: false,
+            show_draft_unlock: false,
+            open_draft_unlock: std::cell::Cell::new(false),
             backups: Vec::new(),
             discovered: Vec::new(),
             discover_msg: String::new(),
@@ -1317,6 +1326,7 @@ impl eframe::App for App {
         self.history_window(ctx);
         self.backups_window(ctx);
         self.unchecked_window(ctx);
+        self.draft_unlock_window(ctx);
         self.def_replace_window(ctx);
         self.untick_window(ctx);
         self.recovery_window(ctx);
@@ -1381,12 +1391,20 @@ impl eframe::App for App {
                     };
                     ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
                     ui.separator();
+                } else if self.mode == Mode::Edit && (self.doc.is_some() || self.ftp_doc.is_some()) {
+                    let pane_txt = if self.focus == Focus::Tabs {
+                        "Pane: Menu · ↑/↓ move · →/Tab page"
+                    } else {
+                        "Pane: Page · ←/Tab menu"
+                    };
+                    ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
+                    ui.separator();
                 } else if self.mode == Mode::Compare && !self.compare_records && (self.doc.is_some() || self.compare.is_some()) {
                     let picker_open = self.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)));
                     let pane_txt = if picker_open {
                         "Pane: Value · ↑/↓ choose · Enter apply · Esc cancel"
                     } else if self.focus == Focus::Tabs {
-                        "Pane: Menu · ↑/↓ move · → matrix"
+                        "Pane: Menu · ↑/↓ move · →/Tab matrix"
                     } else if self.cmp_head.is_some() {
                         "Pane: Matrix · ↑/↓ move · ←/→/Enter fold"
                     } else {
@@ -1449,7 +1467,10 @@ impl eframe::App for App {
                     return Vec::new();
                 }
                 if self.mode == Mode::Edit && (self.view == View::Ftp || (self.doc.is_none() && self.ftp_doc.is_some())) {
-                    egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.ftp_page(ui));
+                    Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
+                        self.focus_items_on_click(ui);
+                        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.ftp_page(ui));
+                    });
                     return Vec::new();
                 }
                 match (self.mode, self.view.clone()) {
@@ -1462,19 +1483,22 @@ impl eframe::App for App {
                     }
                     (Mode::Edit, View::All) => self.all_settings_view(ui),
                     (Mode::Edit, View::Tab(t)) => self.menu_view(ui, &t),
-                    (Mode::Edit, v) => egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match v {
-                        View::Main => self.main_view(ui),
-                        View::Changes => self.changes_view(ui),
-                        View::Memories => self.memories_view(ui),
-                        View::MyMenu => self.mymenu_view(ui),
-                        View::Search => self.search_view(ui),
-                        View::Records => self.records_view(ui),
-                        View::Ftp => {
-                            self.ftp_page(ui);
-                            Vec::new()
-                        }
-                        _ => self.unmapped_view(ui),
-                    }).inner,
+                    (Mode::Edit, v) => Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
+                        self.focus_items_on_click(ui);
+                        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match v {
+                            View::Main => self.main_view(ui),
+                            View::Changes => self.changes_view(ui),
+                            View::Memories => self.memories_view(ui),
+                            View::MyMenu => self.mymenu_view(ui),
+                            View::Search => self.search_view(ui),
+                            View::Records => self.records_view(ui),
+                            View::Ftp => {
+                                self.ftp_page(ui);
+                                Vec::new()
+                            }
+                            _ => self.unmapped_view(ui),
+                        }).inner
+                    }),
                 }
             })
             .inner;
@@ -1489,9 +1513,14 @@ impl eframe::App for App {
         self.cmp_scroll_soft = false;
         self.cmp_picker_x_step.set(0);
         self.detail_key_step.set(0);
+        self.detail_key_x.set(0);
         self.detail_key_activate.set(false);
         self.detail_scroll_cursor.set(false);
         self.inline_fold_cmd.set(None);
+        if self.open_draft_unlock.replace(false) {
+            self.draft_unlock_src = Src::A;
+            self.show_draft_unlock = true;
+        }
         // a change that unticks a switch keeping copies apart waits for the question's answer (`untick_window`)
         let actions = self.hold_untick(actions);
         self.apply(actions);
@@ -1521,6 +1550,18 @@ impl eframe::App for App {
     /// The window closes as it should: the journal of unsaved edits goes (they were saved, or thrown away when asked).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.end_session();
+    }
+}
+
+impl App {
+    fn focus_items_on_click(&mut self, ui: &egui::Ui) {
+        let rect = ui.max_rect();
+        if !self.modal_open()
+            && !ui.ctx().memory(|m| m.any_popup_open())
+            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p)))
+        {
+            self.focus = Focus::Items;
+        }
     }
 }
 
