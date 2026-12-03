@@ -348,6 +348,15 @@ impl App {
             _ => self.prefs.search_tab = None,
         }
         if self.doc.is_some() {
+            let side_rect = ui.max_rect();
+            if !self.modal_open()
+                && !ui.ctx().memory(|m| m.any_popup_open())
+                && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| side_rect.contains(p)))
+            {
+                self.focus = Focus::Tabs;
+                self.item_strip = None;
+                self.items_has_grid_row.set(false);
+            }
             let focused = self.focus == Focus::Tabs;
             Self::pane_focus_bar(ui, focused);
             // the camera's menus head the Menu, as on the page
@@ -390,7 +399,7 @@ impl App {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.view = View::Main;
-                    self.focus = Focus::Items;
+                    self.focus = Focus::Tabs;
                 }
                 Some(BarKey::MyMenu) => {
                     self.nav_record_before_change();
@@ -398,7 +407,7 @@ impl App {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.view = View::MyMenu;
-                    self.focus = Focus::Items;
+                    self.focus = Focus::Tabs;
                 }
                 Some(BarKey::Tab(t)) => {
                     self.nav_record_before_change();
@@ -417,14 +426,14 @@ impl App {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.view = View::Search;
-                    self.focus = Focus::Items;
+                    self.focus = Focus::Tabs;
                 }
             }
             if !self.dial_sets().is_empty() && ui.selectable_label(self.view == View::Memories, self.memories_title()).on_hover_text("The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one").clicked() {
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 self.view = View::Memories;
-                self.focus = Focus::Items;
+                self.focus = Focus::Tabs;
             }
             // the lines All edits lists, setting by setting (`edit_lines`)
             let n_changes = self.doc.as_ref().map(|d| self.edit_lines(&d.original, &d.edited).len()).unwrap_or(0);
@@ -432,20 +441,20 @@ impl App {
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 self.view = View::Changes;
-                self.focus = Focus::Items;
+                self.focus = Focus::Tabs;
             }
             if self.expert_record_pages() {
                 if ui.selectable_label(self.view == View::Unmapped, "Unmapped records").clicked() {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.view = View::Unmapped;
-                    self.focus = Focus::Items;
+                    self.focus = Focus::Tabs;
                 }
                 if ui.selectable_label(self.view == View::Records, "Record map").on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours").clicked() {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.view = View::Records;
-                    self.focus = Focus::Items;
+                    self.focus = Focus::Tabs;
                 }
             }
         }
@@ -453,6 +462,15 @@ impl App {
             if self.doc.is_some() {
                 ui.separator();
             } else {
+                let side_rect = ui.max_rect();
+                if !self.modal_open()
+                    && !ui.ctx().memory(|m| m.any_popup_open())
+                    && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| side_rect.contains(p)))
+                {
+                    self.focus = Focus::Tabs;
+                    self.item_strip = None;
+                    self.items_has_grid_row.set(false);
+                }
                 Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
                 ui.heading("Menu");
                 ui.add_space(4.0);
@@ -470,7 +488,7 @@ impl App {
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 self.view = View::Ftp;
-                self.focus = Focus::Items;
+                self.focus = if self.doc.is_some() { Focus::Tabs } else { Focus::Items };
             }
         }
         if self.doc.is_some() && self.expert_tech_details() {
@@ -500,6 +518,13 @@ impl App {
         let differences = (!any_mode && cols.len() >= 2 && !self.menus().is_empty()).then(|| self.menu_differences(&self.search, &differs));
         let bar_menu = (!any_mode).then(|| self.compare_menu()).flatten();
         let entries = self.compare_bar(bar_menu.as_deref(), &self.search, &differs);
+        let side_rect = ui.max_rect();
+        if !self.modal_open()
+            && !ui.ctx().memory(|m| m.any_popup_open())
+            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| side_rect.contains(p)))
+        {
+            self.focus = Focus::Tabs;
+        }
         Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
         if !any_mode {
             self.menu_selector(ui, differences);
@@ -536,7 +561,14 @@ impl App {
             Mode::Edit => self.doc.is_none(),
             Mode::Compare => self.primary_doc().is_none(),
         };
-        if no_doc || self.focus != Focus::Tabs || typing(ctx) || ctx.memory(|m| m.any_popup_open()) {
+        let single_content_edit = self.mode == Mode::Edit && !matches!(self.view, View::Tab(_) | View::All);
+        if no_doc
+            || self.modal_open()
+            || (self.focus != Focus::Tabs && !single_content_edit)
+            || typing(ctx)
+            || ctx.memory(|m| m.any_popup_open())
+            || ctx.is_context_menu_open()
+        {
             return;
         }
         let menu = self.menu_shown();
@@ -565,10 +597,9 @@ impl App {
             i.events.retain(|e| !arrow(egui::Key::ArrowUp)(e) && !arrow(egui::Key::ArrowDown)(e));
             (up, down)
         });
-        if up || down {
-            self.keep_focus(ctx);
-        }
         let step = if down { 1 } else if up { -1 } else { return };
+        self.focus = Focus::Tabs;
+        self.keep_focus(ctx);
         let next = match pos { Some(p) => step_in(keys.len(), p, step), None => (!keys.is_empty()).then_some(0) };
         let Some(key) = next.map(|i| keys[i].clone()) else { return };
         match self.mode {
@@ -727,9 +758,17 @@ impl App {
         tab: &str,
         groups: &[(String, bool, Vec<Vec<Setting>>)],
         pick_group: &mut Option<String>,
+        focus_groups: &mut bool,
     ) {
         let group_focused = self.focus == Focus::Groups;
         egui::SidePanel::left("groups").resizable(true).default_width(220.0).show_inside(ui, |ui| {
+            let rail_rect = ui.max_rect();
+            if !self.modal_open()
+                && !ui.ctx().memory(|m| m.any_popup_open())
+                && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rail_rect.contains(p)))
+            {
+                *focus_groups = true;
+            }
             Self::with_pane_focus(ui, group_focused, |ui| {
                 ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
                 ui.separator();
@@ -862,6 +901,7 @@ impl App {
         let items_focused = self.focus == Focus::Items;
         egui::CentralPanel::default().show_inside(ui, |ui| {
             Self::with_pane_focus(ui, items_focused, |ui| {
+                self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, &cur_tab, Some(gname));
                 let mut drew_switch = false;
                 ui.horizontal(|ui| {
@@ -909,6 +949,7 @@ impl App {
         let items_focused = self.focus == Focus::Items;
         egui::CentralPanel::default().show_inside(ui, |ui| {
             Self::with_pane_focus(ui, items_focused, |ui| {
+                self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, tab, Some(gname));
                 let mut drew_switch = false;
                 ui.horizontal(|ui| {
@@ -1750,7 +1791,13 @@ impl App {
 
         // column 2: groups
         let mut pick_group = None;
-        self.menu_group_rail_ui(ui, tab, &groups, &mut pick_group);
+        let mut focus_groups = false;
+        self.menu_group_rail_ui(ui, tab, &groups, &mut pick_group, &mut focus_groups);
+        if focus_groups {
+            self.focus = Focus::Groups;
+            self.item_strip = None;
+            self.items_has_grid_row.set(false);
+        }
 
         if *family {
             self.menu_family_group_ui(ui, gname, rows, editable, &mut actions);
@@ -1808,6 +1855,7 @@ impl App {
             let items_focused = self.focus == Focus::Items;
             egui::CentralPanel::default().show_inside(ui, |ui| {
                 Self::with_pane_focus(ui, items_focused, |ui| {
+                self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, tab, Some(gname));
                 let has_folds = lines.iter().enumerate().any(|(li, l)| {
                     matches!(l, Line::Heading { .. })
@@ -2700,6 +2748,7 @@ impl App {
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             Self::with_pane_focus(ui, items_focused, |ui| {
+                self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, "", None);
                 let mut drew_switch = false;
                 ui.horizontal(|ui| {

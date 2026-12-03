@@ -2967,4 +2967,130 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn arrows_work_immediately_on_main_and_single_content_views() {
+        let (mut app, dir, user) = sample_app("mv_arrows_initial", None);
+        assert_eq!(app.focus, crate::window::keys::Focus::Tabs, "initial focus starts on Menu sidebar");
+
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+        let first_view = app.view.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_ne!(app.view, first_view, "ArrowDown immediately steps in Menu sidebar after open");
+        assert_eq!(app.focus, crate::window::keys::Focus::Tabs);
+
+        // Single-content views (Main, Changes) respond to Up/Down immediately, even when focus is on Items.
+        app.view = View::Main;
+        app.focus = crate::window::keys::Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_ne!(app.view, View::Main, "ArrowDown advances out of Main even when focus was Items");
+        assert_eq!(app.focus, crate::window::keys::Focus::Tabs);
+
+        app.view = View::MyMenu;
+        app.focus = crate::window::keys::Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_ne!(app.view, View::MyMenu, "ArrowDown advances from single-content view even when focus was Items");
+        assert_eq!(app.focus, crate::window::keys::Focus::Tabs);
+
+        // Up returns back cleanly.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.view, View::MyMenu);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn arrows_traverse_tabs_groups_items_detail_and_back() {
+        use crate::window::keys::Focus;
+
+        let (mut app, dir, user) = sample_app("mv_arrows_roundtrip", None);
+        let fm = app.schema.settings.iter()
+            .find(|s| s.name == "Focus Mode" && !crate::pages::detail::is_ordered_scale(s))
+            .unwrap()
+            .clone();
+        let fm_tab = app.layout_tab(&fm).to_string();
+        let fm_group = app.shown_group_of(&fm);
+
+        app.mode = Mode::Edit;
+        app.select(Some(View::Tab(fm_tab.clone())), Some(fm_group.clone()), Some((&fm.name, &fm.key)));
+        app.focus = Focus::Tabs;
+
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+
+        // Tabs -> Groups -> Items -> Detail and back to Tabs via Left.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Groups, "Right from Tabs enters Groups");
+
+        let group_before = app.group.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Groups);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.group, group_before, "Up returns to original Group");
+
+        app.select(Some(View::Tab(fm_tab)), Some(fm_group), Some((&fm.name, &fm.key)));
+        app.focus = Focus::Groups;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "Right from Groups enters Items");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail, "Right from Items enters Detail on multi-option setting");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "Left from Detail returns to Items");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Groups, "Left from Items returns to Groups");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Tabs, "Left from Groups returns to Tabs");
+
+        // Clicking a non-navigable single-value setting's detail_panel does not steal Focus::Detail from Items.
+        if let Some(ro) = app.schema.settings.iter().find(|s| {
+            s.text.is_none()
+                && s.values.len() <= 1
+                && s.range.is_none()
+                && app.edit_range(s).is_none()
+                && app.shown_group_of(s) != "*family"
+                && !app.schema.is_unverified_draft()
+        }).cloned() {
+            let tab = app.layout_tab(&ro).to_string();
+            let grp = app.shown_group_of(&ro);
+            app.select(Some(View::Tab(tab)), Some(grp), Some((&ro.name, &ro.key)));
+            app.focus = Focus::Items;
+            let out = sized_settle(&mut w, &mut app);
+            let accent = w.ctx.style().visuals.selection.stroke.color;
+            if let Some((click_pos, _)) = collect_test_focus_bars(&out.shapes, accent)
+                .1
+                .into_iter()
+                .find(|(p, t)| t == &ro.name && p.x > 650.0)
+            {
+                let _ = sized_step(&mut w, &mut app, vec![
+                    egui::Event::PointerMoved(click_pos),
+                    egui::Event::PointerButton { pos: click_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+                    egui::Event::PointerMoved(click_pos),
+                    egui::Event::PointerButton { pos: click_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+                ]);
+                let _ = sized_settle(&mut w, &mut app);
+                assert_eq!(app.focus, Focus::Items, "clicking non-navigable detail panel keeps Focus::Items");
+            }
+        }
+
+        done(&dir, &user);
+    }
 }

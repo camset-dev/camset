@@ -664,7 +664,7 @@ impl App {
             sent_src: Src::A,
             unchecked_src: Src::A,
             draft_unlock_src: Src::A,
-            focus: Focus::Items,
+            focus: Focus::Tabs,
             pending: None,
             camera_job: None,
             camera_report: None,

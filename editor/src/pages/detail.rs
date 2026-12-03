@@ -837,7 +837,10 @@ impl App {
             .show_inside(ui, |ui| {
                 Self::with_pane_focus(ui, top_focused, |ui| {
                 let top_rect = ui.max_rect();
-                if ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| top_rect.contains(p))) {
+                if !self.modal_open()
+                    && !ui.ctx().memory(|m| m.any_popup_open())
+                    && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| top_rect.contains(p)))
+                {
                     self.detail_next_focus.set(Some((Focus::Detail, false)));
                 }
                 egui::ScrollArea::vertical()
@@ -1611,8 +1614,11 @@ impl App {
             DetailSubKind::SubChoices => detail_focused && !self.detail_pane_sub.get(),
             DetailSubKind::Categorized | DetailSubKind::HybridParams => true,
         };
+        let has_nav_controls = sub_kind != DetailSubKind::None
+            || (s.text.is_none() && (self.edit_range(s).is_some() || s.values.len() >= 2));
         let detail_rect = ui.max_rect();
-        if sub_kind != DetailSubKind::Categorized
+        if has_nav_controls
+            && sub_kind != DetailSubKind::Categorized
             && !self.modal_open()
             && !ui.ctx().memory(|m| m.any_popup_open())
             && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| detail_rect.contains(p)))
