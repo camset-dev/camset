@@ -226,6 +226,16 @@ step that fails, unless that step is marked `go_on_after_error = true`, which go
 no meaning (its docstring says which). It then puts its end file back, but not after a step that exits 5, whose start
 file goes back by hand first (`kit/tools/upload_check.py`, section 10).
 
+**Unattended batches and speed presets.** After one-time terminal/camera prep (owner's blank-cards statement, mains power,
+optional `kit/tools/take_picture.py`, and checking gated menus via `kit/tools/equipment_sweep.py --list` for attached
+flash, headphones, mic, lens, or grip — which unlock visibility without waiving rule 1–4 safety checks), queue remote-only
+steps via `kit/tools/chain.py <chain>.toml --end <OWNER_FILE>`, leaving `--needs hand` items for one-action-at-a-time
+sessions (section 9). Depending on the owner's goal, choose **Quick** (`--skip-settled`, `--rows`/`--limit`,
+`scale_run.py --sample`, `--picker-sample`), **Statistically quick** (`scale_run.py --sample` 4-point BVA + exact linearity
+with automatic full-sweep fallback; `--picker-sample --picker-sample-k K --picker-sample-diff` proving unique options +
+`K` stratified shared options under `c = 0` with live auto-escalation to a full sweep on mismatch; default sampled ranges;
+and Stage 3a/3b grey harvesting), or **Full** (exhaustive option-by-option crawl and proofs without sampling).
+
 ## 7. Order of work
 
 Every kit command here runs with the venv's Python, as `.venv/bin/python -u kit/page_scan.py …`
@@ -247,6 +257,13 @@ expected yield, with what each next step needs) and `kit/tools/coverage.py --row
 on). Run `kit/tools/leads.py --write` before `--todo`, so the ledger knows which records no setting covers ever changed
 in the camera's downloads. Plan the session from `--todo`: remote work first, then one message to the owner per
 physical action (section 9).
+
+**Rechecking an already-mapped camera.** Start with `kit/tools/identify.py --camera`, `kit/tools/leads.py --write`, and
+`kit/tools/coverage.py --todo` (plus `kit/tools/equipment_sweep.py --list` when checking newly attached accessories).
+Use `--skip-settled` on `kit/prove_run.py` or target specific rows with `--rows`, `--retry-failed`, or `--redo` instead
+of re-proving settled items; reserve `--skip-settled` on `kit/crawl_run.py` for single-run `--own` checks rather than
+full Phase 1 `map_all.json` builds (holes fail `pass1_map.py` without `--own`). Finish with Phase 6 to refresh the
+report, definition, and coverage ledger.
 
 ### Phase 1: map the menu
 
@@ -282,10 +299,10 @@ shown (section 1, rule 2).
 |---|---|
 | Carousel options' second axes (‹ ›), first | `kit/axis_walk.py [--rows ROW ...]` |
 | Lists, carousels, number fields, checklists, side lists | `kit/prove_run.py` (below) |
-| Fn Menu, Custom Key/Dial, My Dial, Image Quality tables | `kit/table_walk.py --rows ...`, then `kit/prove_run.py --tables --picker-sample` |
+| Fn Menu, Custom Key/Dial, My Dial, Image Quality tables | `kit/table_walk.py --rows ...`, then `kit/prove_run.py --tables --picker-sample [--picker-sample-k K] [--picker-sample-diff]` |
 | Creative Look panels; White Balance grids; Picture Profile side lists | `kit/prove_run.py --looks`; `--wb`, then `--wb-corners`; `--pp PP1,PP2,...` |
 | Rows that change or blank HDMI | `kit/prove_run.py --eyes osd` |
-| Scales (a number between − and +), panel sliders | `kit/provers/scale_run.py --row ...` (`--panel-row`) |
+| Scales (a number between − and +), panel sliders | `kit/provers/scale_run.py [--sample] --row ...` (`--panel-row`) |
 | Exposure Comp., Flash Comp. | `kit/provers/sdk_run.py --property ExposureBiasCompensation --row "Exposure Comp." --values missing` |
 | Two-box screens (S&Q, Time-lapse frame rates) | `kit/provers/boxes_run.py --row ... --boxes "Left name,Right name"` |
 | A list option that draws its own boxes (Zebra Level > Custom 1, Custom 2) | `kit/provers/optboxes_run.py --row "Zebra Level" --option "Custom 1" --probe`, then without `--probe` (HDMI eyes: its number boxes step fast, and one screen stalls the link over OSD) |

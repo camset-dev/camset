@@ -74,17 +74,55 @@ what to search for yourself).
 - Put in cards that hold nothing they want kept, and answer `kit/tools/owner_statement.py cards` and `kit/tools/take_picture.py` in their own terminal; you never answer for them, nor write a statement yourself.
 - Choose the vision-language model (VLM) that reads the camera's screen, and pay for it if it costs money: one on their own computer or server first (Qwen3.8 27B is what this project used), a smaller local model next, then a paid service that offers one ([Choosing a reader](docs/QUICKSTART.md#choosing-a-reader)).
 
+## Session intake and run options
+
+Before running kit commands, walk a new owner (or a returning owner rechecking a body) through these four choices so the run matches their hardware, schedule, and thoroughness goal. Keep explicit defaults conservative (the default for every allowance is no).
+
+### 1. New mapping vs. recheck
+
+- **New model or new firmware** (`kit/tools/identify.py --camera` prints `UNKNOWN layout` or `Same model, different layout`, or only a `Draft` definition exists): follow [QUICKSTART](docs/QUICKSTART.md) steps 0 to 6, then the playbook's [section 16](docs/REMAPPING_PLAYBOOK.md#16-new-model-first-day) ("New model: first day") before Phases 1 to 6. Any existing `Draft` definition is a planning hint only, never proof ([decision 6](docs/decisions/0006-no-hand-made-settings-files.md)).
+- **Recheck or incremental update** (`identify.py --camera` prints `KNOWN`, or the owner wants to re-verify rows after a firmware tweak, kit fix, or accessory change): start from the coverage ledger (`kit/tools/leads.py --write`, `kit/tools/coverage.py --todo`) so settled work is not repeated needlessly. Reuse prior settled rows with `--skip-settled` on `kit/crawl_run.py` / `kit/prove_run.py` (or target specific rows with `--rows`, `--retry-failed`, or `--redo`), then regenerate outputs in Phase 6 (`kit/pass2_report.py`, `kit/schema_update.py`, `kit/tools/coverage.py --check`). Note: a `--skip-settled` crawl skips settled rows and produces holes for `--own`, so full Phase 1 map rebuilds omit `--skip-settled`.
+
+### 2. Attendance: unattended (remote-first) vs. interactive
+
+- **Unattended (remote-first batching):** After the owner completes one-time setup at the camera and their terminal (English menu, lens cap on, mains power if available, 1080p HDMI output if using HDMI capture, blank test cards + `kit/tools/owner_statement.py cards`, and optionally `kit/tools/take_picture.py` for Playback rows), batch **every remote-capable step that needs no hands-on action** through `kit/tools/chain.py <chain>.toml --end <OWNER_FILE>`.
+  - Never queue unattended runs in a raw shell script (`chain.py` enforces safe stopping via each run's `STOP` file, never kills open dialogs, restores `<OWNER_FILE>` at completion, and stops on exit status 5 / `RESTORE_BY_HAND.json` if manual recovery is needed; see [decision 15](docs/decisions/0015-every-run-starts-from-a-known-file-and-ends-restoring-it.md) and [section 10](docs/REMAPPING_PLAYBOOK.md#10-recovering-from-a-stopped-run)).
+  - Defer all physical-only checks (`kit/tools/coverage.py --todo --needs hand`: mode dial, physical Still/Movie/S&Q switch if not menu-switchable, grip orientation, `DISP` layouts, decision 8 by-hand rows, resets, and the final editor round-trip) to a single follow-up checklist delivered one physical action per message ([section 9](docs/REMAPPING_PLAYBOOK.md#9-working-with-the-owner)).
+- **Interactive:** Step phase-by-phase with the owner present, interleaving physical actions and visual checks as prompts arise.
+
+### 3. Attached equipment and explicit per-run allowances
+
+Ask once what hardware is attached and which optional allowances the owner wants for the session (run `kit/tools/equipment_sweep.py --list` or `--probe --equipment <category>` once coverage exists to list gated rows):
+
+- **Hardware checklist (unlocks equipment-gated menus; does not waive safety rules):**
+  - Mains / dummy-battery power and two blank test cards left in the camera; one Playback test frame via `kit/tools/take_picture.py` if Playback rows are in scope.
+  - External flash / hot-shoe accessory attached; headphones plugged in (and Screen Reader volume at its lowest setting first if checking [decision 3](docs/decisions/0003-the-screen-reader-only-with-headphones-in.md)); external mic / audio shoe; lens attached (for aperture/focus rows); vertical grip; and dual cards.
+  - Both USB cable and LAN setup ready (allows batching rows that drop one link over the other link).
+- **Important rule boundary:** Having a flash, headphones, mic, or lens attached unlocks those menu items for reading/navigation, **never** remote firing or silent relaxation of [decision 2](docs/decisions/0002-nothing-that-makes-sound-light-or-motion-is-changed-remotely.md) (flash/light/sound/lens motion stay by hand unless the owner explicitly approves harmless rows), [decision 3](docs/decisions/0003-the-screen-reader-only-with-headphones-in.md) (Screen Reader requires headphones, lowest volume, and the owner's word each time), or [decision 8](docs/decisions/0008-by-hand-only-usb-language-region-and-network-identity.md) (USB, language, region, network identity).
+- **Optional `--allow "ROW"` grants to ask up front (default: no):** only pass `--allow "ROW"` for rows the owner explicitly approves for that run — e.g. harmless brightness/volume rows, `Exposure Std. Adjust`, `Auto Power OFF Temp.`, `Intelligent Auto` (`shootmode_run.py`), `Reg. Custom Shoot Set` (`customshoot_run.py`), `Camera Set. Memory` (`memreg_run.py`), `Add Item` (`mymenu_run.py`), `Picture Profile Reset` (`pp_reset_run.py`), `Custom box Reset` (`boxsize_run.py`), or `Manage User LUTs` (`kit/tools/lut_import.py`). Card actions, network resets, and credentials screens require the owner's own dated decision (`kit/drive.py --owner --confirm`) per decisions 4, 5, and 9.
+
+### 4. Run depth and speed presets
+
+Offer these three run presets (wall-clock estimates live in [playbook section 11](docs/REMAPPING_PLAYBOOK.md#11-time-power-and-heat)):
+
+| Preset | Best for | Key kit flags & behavior | Output guarantees & limits |
+|---|---|---|---|
+| **Quick run** | Fast sanity check, firmware layout spot-check, or small row recheck | `identify.py --camera`, `coverage.py --todo`, targeted `crawl_run.py` / `prove_run.py` with `--skip-settled`, `--rows` / `--limit`, `--never-enter-grey`, `kit/provers/scale_run.py --sample`, and `prove_run.py --tables --picker-sample` (3-point check on identical secondary pickers) | Fastest feedback; leaves unprobed rows open or inferred and is not submission-complete on its own. |
+| **Statistically quick run** | Faster full mapping or comprehensive recheck using linearity, stratified sampling, and inference | • Scales/sliders: `kit/provers/scale_run.py --sample` (4-point boundary-value analysis + exact zero-residual collinearity, including signed `±0` scales; falls back automatically to a full sweep if non-linear or dead-zoned)<br>• Tables & pickers: `kit/prove_run.py --tables --picker-sample --picker-sample-k 8 --picker-sample-diff` (full anchor slot; secondary slots test all unique options plus `K` stratified shared options under `c = 0`, auto-escalating live to a full sweep on any mismatch against the anchor)<br>• Ranges & grey states: default sampled number fields/side lists (without `--every`), `--wb-corners` alongside `--wb`, `--skip-settled` on rechecks, and passive grey harvesting (`kit/tools/grey_harvest.py`, Stage 3a/3b) | Preserves [decisions 16](docs/decisions/0016-the-owner-s-values-never-reach-the-schema-or-the-docs.md), [23](docs/decisions/0023-a-ledger-says-what-is-settled-and-a-proof-is-made-once.md), and [25](docs/decisions/0025-a-proof-says-when-its-list-was-lent-by-another-setting.md): linear sampled ranges record `"sampled"` without leaking the owner's start value, and borrowed picker values stay marked inferred rather than individually proved. |
+| **Full run** | Exhaustive option-by-option proof bundle for first-time submission | Full `page_scan.py` and `crawl_run.py` per mode (omit `--skip-settled` on Phase 1 map crawls), `prove_run.py` (with `--every` where desired), `prove_run.py --tables` without `--picker-sample`, `scale_run.py` without `--sample`, full `--looks`, `--look-base`, `--wb`, `--wb-corners`, `--pp`, Stage 3b `greyrow_run.py`, Phase 5 hands-on sessions, offline frame re-check, and Phase 6 build | Proves every reachable option value directly on the camera (`proved`). |
+
 ## Order of work
 
-1. [docs/QUICKSTART.md](docs/QUICKSTART.md), steps 0 to 3: ask which camera, how it connects and whether there is a
-   capture dongle; once the person has put Sony's SDK zip into `kit/sdk/`, run `python3 kit/setup.py`, then check the
-   body.
-2. The playbook's [section 1](docs/REMAPPING_PLAYBOOK.md#1-rules-that-are-never-broken), the rules, before QUICKSTART
-   step 4, the first command that opens the camera's link.
-3. QUICKSTART steps 4 to 6; then, on a layout `identify.py` does not call KNOWN, the playbook's
-   [section 16](docs/REMAPPING_PLAYBOOK.md#16-new-model-first-day), "New model: first day".
-4. QUICKSTART steps 7 to 9, the first proved setting; then [the playbook](docs/REMAPPING_PLAYBOOK.md) from section 7's
-   Phase 1, its other sections as the work reaches them.
+0. **Session intake** (`## Session intake and run options` above): agree on (1) **new mapping vs. recheck**, (2) **unattended (`chain.py`) vs. interactive** attendance, (3) **attached equipment & explicit `--allow` grants** (default no), and (4) **Quick / Statistically quick / Full** preset.
+1. **New model or firmware:**
+   1. [docs/QUICKSTART.md](docs/QUICKSTART.md), steps 0 to 3: verify camera model, connection method, and eyes (`osd` or `hdmi`); once the person puts Sony's SDK zip into `kit/sdk/`, run `python3 kit/setup.py`, then `kit/tools/body_check.py`.
+   2. Review [section 1](docs/REMAPPING_PLAYBOOK.md#1-rules-that-are-never-broken) before QUICKSTART step 4, the first command that opens the camera's link.
+   3. QUICKSTART steps 4 to 6 (`identify.py --camera`, owner file backup, `selftest.py`); if not `KNOWN`, complete [section 16](docs/REMAPPING_PLAYBOOK.md#16-new-model-first-day), "New model: first day".
+   4. QUICKSTART steps 7 to 9 (first proved setting), then [the playbook](docs/REMAPPING_PLAYBOOK.md) Phases 1 to 6 using the chosen attendance mode (`chain.py` for remote work) and run preset.
+2. **Recheck or incremental update (`KNOWN` camera):**
+   1. Refresh local state and check what changed or remains: `kit/tools/identify.py --camera`, `kit/tools/leads.py --write`, `kit/tools/coverage.py --todo` (plus `kit/tools/equipment_sweep.py --list` if accessory-gated rows are in scope).
+   2. Run targeted or `chain.py`-batched remote steps with the chosen preset (`--skip-settled` / `--rows` / `--retry-failed` / `--sample` / `--picker-sample-k` / `--picker-sample-diff`), then hand-check any remaining `--needs hand` items one action per message.
+   3. Finish with Phase 6 (`pass2_report.py`, `schema_update.py --write`, `build_docs.py`, `coverage.py --write --check`) and verify the owner's original file is restored on the camera.
 
 ## Where things go
 

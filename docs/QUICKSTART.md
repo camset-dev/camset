@@ -34,6 +34,15 @@ Before installing anything, ask:
 2. **How will it connect?** A USB-C data cable, Ethernet or Wi-Fi.
 3. **Is there an HDMI capture dongle?** Without one the kit watches the camera's own screen image (OSD), on a body
    that has it.
+4. **New mapping or recheck?** Mapping a brand-new model/firmware for the first time, or rechecking/updating an
+   already-mapped body from its coverage ledger (`kit/tools/coverage.py --todo`).
+5. **Unattended batching & attached equipment:** Whether to batch all hands-off remote work into an unattended
+   `kit/tools/chain.py` run after one-time prep (blank cards, mains power, Playback test photo), and which accessories
+   are attached (flash, headphones with Screen Reader volume lowest, mic, lens, grip, USB + LAN) plus any explicit
+   per-run `--allow` grants ([REMAPPING_PLAYBOOK](REMAPPING_PLAYBOOK.md#1-rules-that-are-never-broken)).
+6. **Run speed / depth preset:** **Quick run** (`--skip-settled`, targeted `--rows`, `--sample`, `--picker-sample`),
+   **Statistically quick run** (`scale_run.py --sample` linearity + auto-fallback, `prove_run.py --tables --picker-sample --picker-sample-k 8 --picker-sample-diff`
+   with live `c > 0` auto-escalation, and passive grey harvesting), or **Full run** (exhaustive option-by-option proof).
 
 The body check at the end of step 1 checks the answers against Sony's tables.
 
