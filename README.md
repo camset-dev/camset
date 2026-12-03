@@ -94,9 +94,11 @@ Camset Editor opens, compares, and saves `.DAT` files without any Sony software.
 
 ## Supported cameras
 
-- **ILCE-1M2 (a1 II), firmware 4.00:** Mapped and shipped with the editor (unmapped records appear only in Expert mode).
+- **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit (currently **ILCE-1M2 (a1 II), firmware 4.00**); settings may be edited directly (unmapped records appear only in Expert mode).
+- **Draft / unverified definitions (`Draft`):** Preliminary definitions that have not yet been verified option-by-option on a physical camera. Files opened with a draft definition open **view-only by default** to protect your camera settings; keep an untouched backup saved from your camera before unlocking edits with **Edit draft anyway…**.
 - **Self-mapped cameras:** Load immediately via **Add definition…**; contributed definitions ship in the next release.
 - **Other firmware or models:** Another firmware on a known model opens view-only using the nearest layout (unlock matching fields via **Edit anyway…**); unknown models open view-only.
+- **Sample `.DAT` files:** Synthetic or hand-generated `.DAT` files are not shipped or committed as sample files ([decision 6](docs/decisions/0006-no-hand-made-settings-files.md)). Only real post-Initialize camera downloads scrubbed with `kit/tools/make_sample.py` are shipped alongside verified definitions.
 
 ## Repository layout
 
