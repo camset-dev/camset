@@ -230,7 +230,26 @@ def test_the_sdk_prover_plans_the_values_the_row_has_not_proved():
 
 def test_sdk_run_allows_explicit_values_without_definition_file(tmp_path, monkeypatch, capsys):
     """A new body with no definition JSON yet can run sdk_run --values ... without FileNotFoundError."""
+    import argparse
+    import re
+
     S = sdk_run_module()
+    assert S._normalize_argv(["--values", "-300,0,300", "--list"]) == ["--values=-300,0,300", "--list"]
+    assert S._normalize_argv(["--values", "--list"]) == ["--values", "--list"]
+
+    orig_init = argparse.ArgumentParser.__init__
+
+    def strict_init(self, *args, **kwargs):
+        orig_init(self, *args, **kwargs)
+        self._negative_number_matcher = re.compile(r"^-\d+$|^-\d*\.\d+$")
+
+    monkeypatch.setattr(argparse.ArgumentParser, "__init__", strict_init)
+    probe = argparse.ArgumentParser()
+    probe.add_argument("--values")
+    with pytest.raises(SystemExit):
+        probe.parse_args(["--values", "-300,0,300"])
+    capsys.readouterr()
+
     monkeypatch.setattr(S.definitions, "active", lambda: tmp_path / "missing.json")
     assert S.main(["--property", "ExposureBiasCompensation", "--row", "Exposure Comp.",
                    "--values", "-300,0,300", "--list"]) == 0
