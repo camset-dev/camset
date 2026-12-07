@@ -24,7 +24,7 @@ concurrency:
 jobs:
   kit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20          # generous: a hung test stops the job, instead of GitHub's default of 6 hours
+    timeout-minutes: 30          # generous: a hung test stops the job, instead of GitHub's default of 6 hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

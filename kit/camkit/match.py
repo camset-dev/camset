@@ -15,12 +15,41 @@ their own matchers: they pick the clearly closest of many readings, with a margi
 """
 import collections
 import difflib
+import functools
 import re
 
 CYRILLIC = str.maketrans("аеорсухкмтвн", "aeopcyxkmtbh")    # lower case of OCR's look-alikes ("С.Temp", "120р")
 # Cyrillic letters the screen readers return for Latin ones ("С.Temp./Filter"), both cases, as the camera's labels are
 # mended in camkit.placement and camkit.option_tree (camkit.safety folds these and more)
 LOOKALIKES = str.maketrans("СсАаЕеОоРрТтНМВКХху", "CcAaEeOoPpTtHMBKXxy")
+
+_DEC_DOT = re.compile(r"(?<=\d)\.(?=\d)")
+_WS_DOT = re.compile(r"[\s.]+")
+_FOLD_TRANS = str.maketrans("l1|0", "iiio")
+_DOT_DIGIT = re.compile(r"\d\.\d")
+_OK_RE = re.compile(r"(?<![a-z0-9])ok(?![a-z0-9])")
+_CLEAN_1 = re.compile(r"^[•·◦●○›▸▶>]\s*")
+_CLEAN_2 = re.compile(r"^[oO0]\s+(?=\S)")
+_CLEAN_3 = re.compile(r"^[oO](?=[\d+\-±‡])|^0(?=\d)")
+_CLEAN_4 = re.compile(r"(?<=\S)\s+[oO]$")
+_NORM_1 = re.compile(r"^[‡±I|]\s*(?=\d)")
+_NORM_2 = re.compile(r"^1(?=0\.0+$)")
+_NORM_3 = re.compile(r"^[+-]\s*(?=0(?:\.0+)?$)")
+_NUM_FULL = re.compile(r"[\d\s.,/:+\-±\"']+")
+_DIGIT = re.compile(r"\d")
+_WORD_RE = re.compile(r"[^\W_]+\+?|\+")
+_SPLIT_RE = re.compile(r"[\s:]+")
+
+
+@functools.lru_cache(maxsize=8192)
+def _folded(t: str) -> str:
+    t = t.lower().translate(CYRILLIC).replace("″", '"').replace("”", '"').replace("“", '"').replace("''", '"')
+    return _WS_DOT.sub("", t.translate(_FOLD_TRANS))
+
+
+@functools.lru_cache(maxsize=8192)
+def _key_str(s: str) -> str:
+    return _folded(_DEC_DOT.sub("p", s))
 
 
 def key(t) -> str:
@@ -29,12 +58,7 @@ def key(t) -> str:
     ). A decimal point between two digits stays, as norm keeps it ("p"): "F1.1" is never F11, nor 1.3" 13"
     (it merged 124 pairs of options of one setting on the a1 II's definition until the review, finding
     13). A reading that lost its point is a doubt where that point told two options apart (lost_point)."""
-    return _folded(re.sub(r"(?<=\d)\.(?=\d)", "p", str(t or "")))
-
-
-def _folded(t: str) -> str:
-    t = t.lower().translate(CYRILLIC).replace("″", '"').replace("”", '"').replace("“", '"').replace("''", '"')
-    return re.sub(r"[\s.]+", "", t.translate(str.maketrans("l1|0", "iiio")))
+    return _key_str(str(t or ""))
 
 
 def loose(t) -> str:
@@ -48,7 +72,7 @@ def lost_point(reading, options) -> bool:
     where the list holds 1.3" and 13", "F11" beside F1.1). Such a reading is a doubt, never a match: the caller asks
     the reader or fails closed, as it did when key merged the two."""
     t = str(reading or "")
-    if re.search(r"\d\.\d", t):
+    if _DOT_DIGIT.search(t):
         return False
     k = loose(t)
     return bool(k) and sum(1 for o in options or () if loose(o) == k) > 1
@@ -58,52 +82,89 @@ def offers_ok(text) -> bool:
     """A screen's footer offers OK: the word OK in any case, its Cyrillic look-alikes folded (CYRILLIC: OCR reads "ОK"
     and "Ок") and a 0 taken for the O, never inside a word or a number ("Look", "10K")."""
     t = str(text or "").lower().translate(CYRILLIC).replace("0", "o")
-    return re.search(r"(?<![a-z0-9])ok(?![a-z0-9])", t) is not None
+    return _OK_RE.search(t) is not None
+
+
+@functools.lru_cache(maxsize=8192)
+def _clean_str(s: str) -> str:
+    t = _CLEAN_1.sub("", s.strip())
+    t = _CLEAN_2.sub("", t)
+    t = _CLEAN_3.sub("", t)
+    t = _CLEAN_4.sub("", t)
+    return t.strip()
 
 
 def clean(t) -> str:
     """An option's reading without its radio mark: a grey dot before most options, a ring before or
     after the selected one, which OCR reads as "o", "O" or a "0" glued to the label."""
-    t = re.sub(r"^[•·◦●○›▸▶>]\s*", "", str(t or "").strip())
-    t = re.sub(r"^[oO0]\s+(?=\S)", "", t)
-    t = re.sub(r"^[oO](?=[\d+\-±‡])|^0(?=\d)", "", t)
-    t = re.sub(r"(?<=\S)\s+[oO]$", "", t)
-    return t.strip()
+    return _clean_str(str(t or ""))
+
+
+@functools.lru_cache(maxsize=8192)
+def _norm_str(s: str) -> str:
+    t = _NORM_1.sub("", _clean_str(s))
+    t = _NORM_2.sub("", t)                  # "10.0": the ± read as a one
+    t = _NORM_3.sub("", t)
+    return _key_str(_DEC_DOT.sub("p", t))
 
 
 def norm(label) -> str:
     """The option's key: the ± before a zero reads as "‡", "I" or "+" too, and a decimal point
     between digits stays ("F1.1" against "F11")."""
-    t = re.sub(r"^[‡±I|]\s*(?=\d)", "", clean(label))
-    t = re.sub(r"^1(?=0\.0+$)", "", t)                  # "10.0": the ± read as a one
-    t = re.sub(r"^[+-]\s*(?=0(?:\.0+)?$)", "", t)
-    return key(re.sub(r"(?<=\d)\.(?=\d)", "p", t))
+    return _norm_str(str(label or ""))
+
+
+@functools.lru_cache(maxsize=8192)
+def _numeric_str(s: str) -> bool:
+    return bool(_NUM_FULL.fullmatch(_clean_str(s))) and bool(_DIGIT.search(s))
 
 
 def _numeric(t) -> bool:
-    return bool(re.fullmatch(r"[\d\s.,/:+\-±\"']+", clean(t))) and bool(re.search(r"\d", t))
+    return _numeric_str(str(t or ""))
+
+
+@functools.lru_cache(maxsize=8192)
+def _wordy_str(s: str) -> bool:
+    return not _DIGIT.search(_clean_str(s))
 
 
 def _wordy(t) -> bool:
-    return not re.search(r"\d", clean(t))
+    return _wordy_str(str(t or ""))
+
+
+@functools.lru_cache(maxsize=8192)
+def _words_str(s: str) -> tuple:
+    return tuple(_WORD_RE.findall(_key_str(_clean_str(s))))
 
 
 def _words(t) -> list:
     """Words as key() spells them, split at the punctuation key() keeps ("Lo (E-Shutter)": lo, e, shutter)."""
-    return re.findall(r"[^\W_]+\+?|\+", key(clean(t)))
+    return list(_words_str(str(t or "")))
+
+
+@functools.lru_cache(maxsize=8192)
+def _last_norm_str(s: str) -> str:
+    return _norm_str(_SPLIT_RE.split(_clean_str(s).strip())[-1])
 
 
 def same(a, b) -> bool:
-    if norm(a) == norm(b):
+    na, nb = norm(a), norm(b)
+    if na == nb:
         # "Lo" and "10" share a key: a number never matches a word
         return not ((_numeric(a) and _wordy(b)) or (_numeric(b) and _wordy(a)))
-    if re.search(r"\d", f"{a}{b}") or difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() < 0.85:
+    if _DIGIT.search(str(a)) or _DIGIT.search(str(b)):
         return False
-    wa, wb = _words(a), _words(b)
+    la, lb = len(na), len(nb)
+    if (2.0 * min(la, lb)) / (la + lb) < 0.85 or difflib.SequenceMatcher(None, na, nb).ratio() < 0.85:
+        return False
+    wa, wb = _words_str(str(a or "")), _words_str(str(b or ""))
     if len(wa) == len(wb) and any(x != y and min(len(x), len(y)) <= 3 for x, y in zip(wa, wb, strict=True)):
         return False
-    ta, tb = (norm(re.split(r"[\s:]+", clean(t).strip())[-1]) for t in (a, b))
-    return ta == tb or min(len(ta), len(tb)) >= 5 and difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.8
+    ta, tb = _last_norm_str(str(a or "")), _last_norm_str(str(b or ""))
+    if ta == tb:
+        return True
+    lta, ltb = len(ta), len(tb)
+    return min(lta, ltb) >= 5 and (2.0 * min(lta, ltb)) / (lta + ltb) >= 0.8 and difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.8
 
 
 def index_of(options: list, reading) -> int | None:

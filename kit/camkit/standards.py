@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 from datetime import UTC, datetime
 from decimal import Decimal
+import functools
 import gzip
 import hashlib
 import hmac
@@ -167,29 +168,39 @@ def is_semver(text: str) -> bool:
     return isinstance(text, str) and bool(SEMVER_RE.fullmatch(text))
 
 
+@functools.lru_cache(maxsize=32)
+def _draft202012_validator(schema_file: Path, dir_state: tuple[tuple[str, int, int], ...]):
+    from jsonschema import Draft202012Validator
+    from referencing import Registry
+    from referencing.jsonschema import DRAFT202012
+
+    schema = json.loads(schema_file.read_text(encoding="utf-8"))
+    resources = []
+    for sibling in sorted(schema_file.parent.glob("*.json"), key=lambda p: p.name):
+        doc = json.loads(sibling.read_text(encoding="utf-8"))
+        res = DRAFT202012.create_resource(doc)
+        resources.append((sibling.name, res))
+        resources.append((sibling.as_uri(), res))
+        if isinstance(doc.get("$id"), str):
+            resources.append((doc["$id"], res))
+    registry = Registry().with_resources(resources)
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema, registry=registry)
+
+
 def validate_draft202012(payload: Any, schema_path: Path, label: str = "") -> str:
     """Validate `payload` against JSON Schema Draft 2020-12 at `schema_path`."""
     schema_file = Path(schema_path).resolve()
-    schema = json.loads(schema_file.read_text(encoding="utf-8"))
     tag = label or schema_file.name
     try:
-        from jsonschema import Draft202012Validator
-        from referencing import Registry
-        from referencing.jsonschema import DRAFT202012
-
-        resources = []
-        for sibling in sorted(schema_file.parent.glob("*.json")):
-            doc = json.loads(sibling.read_text(encoding="utf-8"))
-            res = DRAFT202012.create_resource(doc)
-            resources.append((sibling.name, res))
-            resources.append((sibling.as_uri(), res))
-            if isinstance(doc.get("$id"), str):
-                resources.append((doc["$id"], res))
-        registry = Registry().with_resources(resources)
-        Draft202012Validator.check_schema(schema)
-        Draft202012Validator(schema, registry=registry).validate(payload)
+        dir_state = tuple(
+            (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+            for p in sorted(schema_file.parent.glob("*.json"), key=lambda p: p.name)
+        )
+        _draft202012_validator(schema_file, dir_state).validate(payload)
         return f"Draft202012Validator({tag})"
     except ImportError:
+        schema = json.loads(schema_file.read_text(encoding="utf-8"))
         if isinstance(payload, dict):
             for key in schema.get("required", []):
                 if key not in payload:

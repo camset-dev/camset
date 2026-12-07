@@ -218,7 +218,7 @@ def definition_files() -> list:
     """[(path, definition)] of every definition in editor/definitions/ (read once)."""
     if ROOT not in _DEFINITIONS:
         found = []
-        for p in sorted((ROOT / "editor" / "definitions").glob("*.json")):
+        for p in sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name):
             try:
                 found.append((p, json.loads(p.read_text(encoding="utf-8"))))
             except ValueError:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 from pathlib import Path
+import shutil
 import sys
 
 import pytest
@@ -116,16 +117,21 @@ def test_all_project_schemas_strict_draft_2020_12():
 
 def test_export_definitions_roundtrip_and_tamper_detection(tmp_path):
     """Exporting editor/definitions/ produces verifiable RFC 8785 JCS + RFC 1952 gzip + W3C SRI bundles."""
+    defs_dir = tmp_path / "defs"
+    defs_dir.mkdir()
+    for name in ("ILCE-1_fw4.00.json", "ILCE-1M2_fw4.00.json"):
+        shutil.copy2(ROOT / "editor" / "definitions" / name, defs_dir / name)
+
     out_dir = tmp_path / "dist_defs"
     manifest = export_definitions.export_definitions(
-        ROOT / "editor" / "definitions",
+        defs_dir,
         out_dir,
         timestamp_utc="2026-11-27T18:00:00Z",
     )
     assert manifest["schema_version"] == "1.0.0"
     assert manifest["serialization"] == "rfc8785-jcs"
     assert manifest["updated_utc"] == "2026-11-27T18:00:00Z"
-    assert len(manifest["cameras"]) >= 1
+    assert [c["camera_id"] for c in manifest["cameras"]] == ["ILCE-1M2_fw4.00", "ILCE-1_fw4.00"]
 
     verified = export_definitions.verify_definitions_export(out_dir)
     assert len(verified) == len(manifest["cameras"])

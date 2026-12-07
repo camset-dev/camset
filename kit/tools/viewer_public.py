@@ -108,8 +108,13 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                   and not s.get("expert")]
         in_menu = True
     near = collections.defaultdict(list)          # (tab as shown, camera group) -> the settings listed there: beside()'s
+    near_row = collections.defaultdict(list)
+    near_key = collections.defaultdict(list)
     for o in listed:
-        near[(menu.layout_tab(o), menu_rows.camera_group(o))].append(o)
+        tg = (menu.layout_tab(o), menu_rows.camera_group(o))
+        near[tg].append(o)
+        near_row[(tg, menu_rows._row_bucket(o))].append(o)
+        near_key[(tg, o["key"])].append(o)
 
     def node(label, keys=(), mode=None) -> dict:
         n[0] += 1
@@ -190,12 +195,20 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                     x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)
                     # beside its options in the editor's detail panel (menu_rows.Menu.beside, its candidates found once
                     # above): here a heading per option, its choices under it
-                    there = near[(menu.layout_tab(s), menu_rows.camera_group(s))]
-                    subs = menu_rows.sub_choices(s, there) if menu_rows.is_own(s) else []
+                    tg = (menu.layout_tab(s), menu_rows.camera_group(s))
+                    peers = near_row[(tg, menu_rows._row_bucket(s))]
+                    subs = menu_rows.sub_choices(s, peers) if menu_rows.is_own(s) else []
                     for opt in dict.fromkeys(o for _, o in subs):
                         head = node(opt, (), mode)
-                        head["kids"] = [node(sub.get("name") or "", [y["key"] for y in there if menu_rows.links_with(y, sub)], mode)
-                                        for sub, o in subs if o == opt]
+                        head["kids"] = [
+                            node(
+                                sub.get("name") or "",
+                                [y["key"] for y in (peers if len(near_key[(tg, sub["key"])]) <= 1 else near[tg])
+                                 if menu_rows.links_with(y, sub)],
+                                mode,
+                            )
+                            for sub, o in subs if o == opt
+                        ]
                         x.setdefault("kids", []).append(head)
                     if x.get("kids"):
                         x["single"] = True

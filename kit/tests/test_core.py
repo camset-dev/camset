@@ -3876,8 +3876,8 @@ def test_check_public_finds_the_cameras_text_in_the_kits_strings(tmp_path, monke
 
 def test_published_schema_has_only_the_projects_own_help():
     """No definition carries help text but its data/<model>_fw<fw>/help_<model>_fw<fw>.json's (docs/decisions/0018)."""
-    from check_public import problems
-    assert [p for p in problems() if "editor/definitions/" in p] == []
+    from check_public import help_problems
+    assert [p for p in help_problems([]) if "editor/definitions/" in p] == []
 
 
 def test_check_public_refuses_another_cameras_help_file(tmp_path, monkeypatch, capsys):

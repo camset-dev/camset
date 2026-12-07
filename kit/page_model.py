@@ -28,6 +28,7 @@ records a mode keeps it.
 import argparse
 import collections
 import contextlib
+import functools
 import json
 import re
 import sys
@@ -129,27 +130,44 @@ _DASHES = str.maketrans(dict.fromkeys("−–—‐‑﹣－", "-"))
 # a sign before a lone zero is the plus-minus the camera draws there, however it is read ("+0.0", "-0", "+-0", OCR's
 # double dagger)
 _SIGN_ZERO = re.compile(r"^(?:\+-|-\+|[+\-±‡])\s*(?=0(?:\.0+)?(?![\d.]))")
+_DEC_DOT = re.compile(r"(?<=\d)\.(?=\d)")
+_OCR_ONE = re.compile(r"(?<=[a-z]{3})1(?![\d.])")
+_WS_DOT = re.compile(r"[\s.]+")
+_LI_TRANS = str.maketrans("l|", "ii")
+_CAP_SMALL = re.compile(r"[A-Z][a-z]")
+_DIGIT = re.compile(r"\d")
+
+
+@functools.lru_cache(maxsize=8192)
+def _icon_cut_str(s: str) -> str:
+    t = _ICON_MARKS.sub("", s.strip().translate(_DASHES))
+    return _ICON_WORD.sub("", t).strip()
 
 
 def icon_cut(s) -> str:
     """A label or a reading without the icon OCR read in front of it (_ICON_MARKS, then _ICON_WORD), every dash a
     hyphen. Case kept."""
-    t = _ICON_MARKS.sub("", str(s or "").strip().translate(_DASHES))
-    return _ICON_WORD.sub("", t).strip()
+    return _icon_cut_str(str(s or ""))
 
 
+@functools.lru_cache(maxsize=8192)
 def _key(t: str) -> str:
     t = _SIGN_ZERO.sub("±", t.strip()).lower().replace("›", ">").replace("’", "'")
-    t = re.sub(r"(?<=\d)\.(?=\d)", "p", t)                  # a decimal point between digits stays
-    t = re.sub(r"(?<=[a-z]{3})1(?![\d.])", "i", t)          # word-embedded OCR 1->l ("Leve1") without digit confusion
-    return re.sub(r"[\s.]+", "", t.translate(str.maketrans("l|", "ii")))
+    t = _DEC_DOT.sub("p", t)                  # a decimal point between digits stays
+    t = _OCR_ONE.sub("i", t)                  # word-embedded OCR 1->l ("Leve1") without digit confusion
+    return _WS_DOT.sub("", t.translate(_LI_TRANS))
+
+
+@functools.lru_cache(maxsize=8192)
+def _key_text_str(s: str) -> str:
+    return _key(_icon_cut_str(s))
 
 
 def key_text(s) -> str:
     """Compare labels/values without icon noise (icon_cut), case, spacing, stops or OCR look-alikes, a number's sign
     and decimal point and every word but an icon kept: no two options of one setting of the a1 II's definition fold to
     one key (kit/tests/test_review_pipeline.py)."""
-    return _key(icon_cut(s))
+    return _key_text_str(str(s or ""))
 
 
 def same_text(a, b) -> bool:
@@ -182,56 +200,69 @@ def _same(a, b, words: bool) -> bool:
     return ka == kb or _glued(a, kb) or _glued(b, ka) or _short_words(a, kb, words) or _short_words(b, ka, words)
 
 
+@functools.lru_cache(maxsize=8192)
+def _short_word_map(s: str, words: bool) -> dict[str, bool]:
+    t = _ICON_MARKS.sub("", s.strip().translate(_DASHES))
+    m = match.ICON.match(t)
+    if not m:
+        return {}
+    run = m.group(0).split()
+    out: dict[str, bool] = {}
+    for n in range(1, len(run) + 1):
+        lead = run[:n]
+        rest = re.sub(rf"^(?:\S{{1,2}}\s+){{{n}}}", "", t)
+        if not rest:
+            continue
+        k = _key(rest)
+        if k in out:
+            continue
+        if n == 1 and not words and _CAP_SMALL.fullmatch(lead[0]):
+            out[k] = False
+            continue
+        digits = [w for w in lead if _DIGIT.search(w)]
+        # two numbers, or a slash with a digit ("1 / 2 This Image", OCR'd "II / 2 This Image"), are the label's own
+        out[k] = not digits or (len(digits) == 1 and not any("/" in w for w in lead) and len(rest.split()) >= 2
+                                and rest[:1].isupper() and not _DIGIT.search(rest))
+    return out
+
+
 def _short_words(text, other: str, words: bool = True) -> bool:
     """`text` is `other` (a key_text) but for an icon OCR read as a run of short words in front of it (camkit.match.ICON:
     "9 Focus Area Limit", "sa R0 Shoot Mode", "R (› Focal Length", "Px Proxy Settings"); with words False never a lone
     word of a capital and a small letter (Tv, Av: a word of a label's own as often as an icon); and a run holding a digit
     only once, before a label of two words or more that starts with a capital and holds no digit itself (a number before
     a unit is the label's own: "Sec" is not "2 Sec", nor "Images" "9 Images")."""
-    t = _ICON_MARKS.sub("", str(text or "").strip().translate(_DASHES))
-    m = match.ICON.match(t)
-    if not m:
-        return False
-    run = m.group(0).split()
-    for n in range(1, len(run) + 1):
-        lead = run[:n]
-        rest = re.sub(rf"^(?:\S{{1,2}}\s+){{{n}}}", "", t)
-        if not rest or _key(rest) != other:
-            continue
-        if n == 1 and not words and re.fullmatch(r"[A-Z][a-z]", lead[0]):
-            return False
-        digits = [w for w in lead if re.search(r"\d", w)]
-        # two numbers, or a slash with a digit ("1 / 2 This Image", OCR'd "II / 2 This Image"), are the label's own
-        return not digits or (len(digits) == 1 and not any("/" in w for w in lead) and len(rest.split()) >= 2
-                              and rest[:1].isupper() and not re.search(r"\d", rest))
-    return False
+    return _short_word_map(str(text or ""), words).get(other, False)
 
 
-def _glued(text, other: str) -> bool:
-    """`text` is `other` (a key_text) but for one or two letters in front of it at a word's start (same_text)."""
-    t = icon_cut(text)
-    if len(other) < 4:
-        return False
-    if t[:1].isdigit() and t[1:2].isupper() and _key(t[1:]) == other:
-        return True                          # an icon read as one digit glued before a capital ("9Lo(E-Shutter)")
+@functools.lru_cache(maxsize=8192)
+def _glued_keys(s: str) -> frozenset[str]:
+    t = _icon_cut_str(s)
+    keys = []
+    if t[:1].isdigit() and t[1:2].isupper():
+        keys.append(_key(t[1:]))             # an icon read as one digit glued before a capital ("9Lo(E-Shutter)")
     letters = 0
     for i, c in enumerate(t):
         if c == " " and letters:
             continue
         if not c.isalpha() or letters == 2:
-            return False
+            break
         letters += 1
         head, rest = t[:i + 1].replace(" ", ""), t[i + 1:]
         if not rest:
-            return False
+            break
         if rest[0] == " ":
             if len(head) == 2 and not (head.isupper() or head.islower()):
                 continue
         elif not (rest.lstrip(".")[:1].isupper() or rest[0] == "("):        # "C.Temp./Filter": a stop between
             continue
-        if _key(rest) == other:
-            return True
-    return False
+        keys.append(_key(rest))
+    return frozenset(keys)
+
+
+def _glued(text, other: str) -> bool:
+    """`text` is `other` (a key_text) but for one or two letters in front of it at a word's start (same_text)."""
+    return len(other) >= 4 and other in _glued_keys(str(text or ""))
 
 
 def vote(readings: dict, *, compare=same_text, families: dict | None = None) -> tuple:

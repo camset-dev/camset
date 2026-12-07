@@ -404,6 +404,26 @@ def test_every_definition_is_named_by_its_camera_and_has_its_data():
         assert s is None or (s.parent == p.parent and s.exists())
 
 
+def test_every_definition_is_ordered_by_name_on_every_os(monkeypatch):
+    """definitions.every() sorts by file name rather than Path object so Windows keeps case-sensitive order."""
+    from pathlib import PureWindowsPath
+
+    class WindowsDefs(PureWindowsPath):
+        def glob(self, pattern):
+            return [self / f"{n}.json" for n in ("ILCE-1_fw4.00", "ILCE-1M2_fw4.00", "ILME-FX3_fw7.02", "ILME-FX3A_fw2.02")]
+
+    win_dir = WindowsDefs("C:/camset/editor/definitions")
+    assert sorted(win_dir.glob("*.json")) != sorted(win_dir.glob("*.json"), key=lambda p: p.name)
+    monkeypatch.setattr(definitions, "DIR", win_dir)
+    monkeypatch.setattr(definitions, "load", lambda p, evidence=True: {"stem": p.stem})
+    assert [p.stem for p, _ in definitions.every()] == [
+        "ILCE-1M2_fw4.00",
+        "ILCE-1_fw4.00",
+        "ILME-FX3A_fw2.02",
+        "ILME-FX3_fw7.02",
+    ]
+
+
 def test_the_definitions_round_trip_through_their_data():
     """What the kit takes from data/ (kit/schema_update.py's from_data: "$schema" and "definition_format", the camera
     section, the memory copies' names, the project's own help, the Expert marks, the notes' evidence apart) gives every

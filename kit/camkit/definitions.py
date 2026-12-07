@@ -124,7 +124,7 @@ def load_public(where) -> dict:
 def every(evidence: bool = True) -> list:
     """[(path, definition)] of every definition in editor/definitions/, by file name, each whole (load) or, with
     evidence=False, the public file alone."""
-    return [(p, load(p, evidence)) for p in sorted(DIR.glob("*.json"))]
+    return [(p, load(p, evidence)) for p in sorted(DIR.glob("*.json"), key=lambda p: p.name)]
 
 
 def inferred(proved: dict) -> set:

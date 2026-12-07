@@ -56,7 +56,7 @@ def export_definitions(
     elif not standards.is_rfc3339_utc(timestamp_utc):
         raise ValueError(f"timestamp_utc must be RFC 3339 UTC (YYYY-MM-DDTHH:MM:SSZ), got {timestamp_utc!r}")
 
-    def_files = sorted(p for p in Path(definitions_dir).glob("*.json") if p.is_file())
+    def_files = sorted((p for p in Path(definitions_dir).glob("*.json") if p.is_file()), key=lambda p: p.name)
     if not def_files:
         raise FileNotFoundError(f"No definition JSON files found in {definitions_dir}")
 

@@ -13,6 +13,8 @@ Which settings are laid out is the caller's (shown): the editor's Menu by defaul
 Expert ones; the viewer's Expert switch lists every setting, the memory sets' too.
 """
 import collections
+import functools
+import re
 
 OTHER_TAB = "Other"          # the editor's entry for the tabs a definition does not list (pages/menu.rs)
 MORE = "More settings in this group"
@@ -62,9 +64,17 @@ def leaf_label(s) -> str:
     return s.get("name") or ""
 
 
+_NON_ALNUM = re.compile(r"[^a-z0-9]+")
+
+
+@functools.lru_cache(maxsize=8192)
+def _norm_str(s: str) -> str:
+    return _NON_ALNUM.sub("", s.lower())
+
+
 def norm(s) -> str:
     """Lower-case letters and digits only, as the editor compares menu labels (menu_rows::norm)."""
-    return "".join(c for c in (s or "").lower() if c.isascii() and (c.islower() or c.isdigit()))
+    return _norm_str(s or "")
 
 
 # ---------------------------------------------------------------- a setting's place (editor/src/schema.rs, Setting)
@@ -93,9 +103,15 @@ def place_in(s, menu: str) -> dict:
     return p
 
 
+def _entry_placed(s, entry: dict) -> bool:
+    row = entry.get("row") if entry.get("row") is not None else s.get("row")
+    row_at = entry.get("row_at") if entry.get("row_at") is not None else s.get("row_at")
+    return bool(row) and len(row) == len(row_at or ())
+
+
 def placed_anywhere(s) -> bool:
     """Placed on a row of any of the camera's menus: its own row, or one of row_places (Setting::placed_anywhere)."""
-    return placed(s) or any(placed(place_in(s, m)) for m in s.get("row_places") or {})
+    return placed(s) or any(_entry_placed(s, entry or {}) for entry in (s.get("row_places") or {}).values())
 
 
 def menu_list(doc: dict) -> list:
@@ -114,7 +130,7 @@ def menus_of(doc: dict, s) -> list:
     out = [n for n in s.get("row_menus") or [] if n in names]
     if not out and placed(s):
         out = [s["row_mode"]] if s.get("row_mode") in names else [names[0]]
-    out += [m for m in s.get("row_places") or {} if m in names and placed(place_in(s, m)) and m not in out]
+    out += [m for m, entry in (s.get("row_places") or {}).items() if m in names and _entry_placed(s, entry or {}) and m not in out]
     return [n for n in names if n in out]
 
 
@@ -166,9 +182,22 @@ def nests_option(s, option: str) -> bool:
                for n in option_tree(s) or [])
 
 
+def _row_bucket(s) -> tuple:
+    """Hashable place key matching same_row() for O(1) bucket lookup before full equality check."""
+    return (tuple(s.get("row") or ()), tuple(s.get("row_at") or ()), s.get("row_mode"))
+
+
 def is_own(s) -> bool:
     """Its row's own setting: placed, named as the row, and not the sub-choice of an option."""
     return placed(s) and s.get("under_option") is None and norm(s["row"][-1]) == norm(s.get("name"))
+
+
+def _owner_indexed(own_by_row: dict, s):
+    """Return the row's own setting from a bucketed index if `s` has `under_option`."""
+    if s.get("under_option") is None:
+        return None
+    bucket = own_by_row.get(_row_bucket(s))
+    return next((o for o in bucket if same_row(o, s)), None) if bucket else None
 
 
 def owner(firsts, s):
@@ -178,10 +207,10 @@ def owner(firsts, s):
     return next((o for o in firsts if is_own(o) and same_row(o, s)), None)
 
 
-def beside_owner(firsts, s):
+def beside_owner(firsts, s, own_by_row=None):
     """The own setting that shows s beside its option, so that s is no row of its own (menu_rows::beside_owner)."""
     opt = s.get("under_option")
-    o = owner(firsts, s) if opt is not None else None
+    o = (_owner_indexed(own_by_row, s) if own_by_row is not None else owner(firsts, s)) if opt is not None else None
     return o if o is not None and any(lab == opt for _, lab in o.get("values") or []) and not nests_option(o, opt) else None
 
 
@@ -228,13 +257,13 @@ def opener_group(s, among) -> str | None:
 
 # ---------------------------------------------------------------- a group's rows (menu_rows::lay_out)
 
-def _key(rows: list, firsts: list, i: int) -> list:
+def _key(rows: list, firsts: list, i: int, own_by_row=None) -> list:
     s = rows[i][0]
     k = list(s["row_at"])
     if is_own(s):
         k += [-3, 0]
     elif s.get("under_option") is not None:
-        o = owner(firsts, s)
+        o = _owner_indexed(own_by_row, s) if own_by_row is not None else owner(firsts, s)
         labels = [lab for _, lab in (o or {}).get("values") or []]
         k += [-2, labels.index(s["under_option"]) if s["under_option"] in labels else 2 ** 63 - 1]
     else:
@@ -255,32 +284,35 @@ def _screens(rows: list, placed_rows: list) -> tuple:
     return masters, members
 
 
-def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tuple, lines: list) -> None:
-    def node(s, n):
-        k = strip(s)
+def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tuple, lines: list, own_by_row=None) -> None:
+    def node_at(s, k, n):
         return tuple(s["row_at"][k:k + n]), tuple(s["row"][k:k + n])
-    length = lambda s: len(s["row"]) - strip(s)          # noqa: E731
     here, deeper = collections.defaultdict(set), set()
     # the words each of the camera's rows is drawn with (row_icons): those every setting on or under it agrees on, none
     # where one has other words or none
     words, unset = {}, object()
+    stripped = {}
     for i in placed_rows:
         s = rows[i][0]
-        here[node(s, length(s))].add(row_of(s) if on_page(s) else s["key"])
-        for n in range(1, length(s)):
-            deeper.add(node(s, n))
-        for n in range(1, length(s) + 1):
+        k = strip(s)
+        stripped[i] = k
+        row_len = len(s["row"]) - k
+        here[node_at(s, k, row_len)].add(row_of(s) if on_page(s) else s["key"])
+        for n in range(1, row_len):
+            deeper.add(node_at(s, k, n))
+        for n in range(1, row_len + 1):
+            nd = node_at(s, k, n)
             for linked in rows[i]:
-                w = row_words(linked, strip(s) + n - 1)
-                prev = words.get(node(s, n), unset)
-                words[node(s, n)] = w if prev is unset or prev == w else None
+                w = row_words(linked, k + n - 1)
+                prev = words.get(nd, unset)
+                words[nd] = w if prev is unset or prev == w else None
     opened, row_here = [], None
     masters, members = screens
-    for i in sorted(placed_rows, key=lambda i: _key(rows, firsts, i)):
+    for i in sorted(placed_rows, key=lambda i: _key(rows, firsts, i, own_by_row)):
         if i in members:
             continue                    # a screen's record: its ("screen", ...) line stands for it
         s = rows[i][0]
-        k = strip(s)
+        k = stripped[i]
         path = list(zip(s["row_at"][k:], s["row"][k:], strict=True))
         common = 0
         while common < min(len(opened), len(path)) and opened[common] == path[common]:
@@ -291,10 +323,10 @@ def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tup
             continue
         row_here = None
         for level in range(common, len(path)):
-            label = with_words(path[level][1], words.get(node(s, level + 1)))
+            mine = node_at(s, k, level + 1)
+            label = with_words(path[level][1], words.get(mine))
             labels = ([mode] if mode else []) + [p[1] for p in path[:level + 1]]
             opened.append(path[level])
-            mine = node(s, level + 1)
             if level + 1 < len(path):
                 lines.append(("heading", label, level, labels))
             elif i in masters:
@@ -326,7 +358,11 @@ def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
     every_placed = [i for i in range(len(rows)) if placed(rows[i][0])]
     if not every_placed:
         return [("row", i, 0) for i in range(len(rows))]
-    placed_rows = [i for i in every_placed if beside_owner(firsts, rows[i][0]) is None]
+    own_by_row = collections.defaultdict(list)
+    for o in firsts:
+        if is_own(o):
+            own_by_row[_row_bucket(o)].append(o)
+    placed_rows = [i for i in every_placed if beside_owner(firsts, rows[i][0], own_by_row) is None]
     lead = []
     for i in placed_rows:
         s, n = rows[i][0], page_prefix(rows[i][0])
@@ -346,7 +382,7 @@ def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
         return 0 if s["row_at"][:n - 1] in nested else n if one else n - 1
     screens = _screens(rows, placed_rows)
     lines = []
-    _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") is None], None, strip, screens, lines)
+    _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") is None], None, strip, screens, lines, own_by_row)
     modes = {}
     for i in placed_rows:
         m = rows[i][0].get("row_mode")
@@ -354,7 +390,7 @@ def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
             modes[m] = min(modes.get(m, rows[i][0]["row_at"][0]), rows[i][0]["row_at"][0])
     for m in sorted(modes, key=lambda m: (modes[m], m)):
         lines.append(("mode", m))
-        _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") == m], m, strip, screens, lines)
+        _nest(rows, firsts, [i for i in placed_rows if rows[i][0].get("row_mode") == m], m, strip, screens, lines, own_by_row)
     rest = [i for i in range(len(rows)) if not placed(rows[i][0])]
     if rest:
         lines.append(("more",))
@@ -795,16 +831,29 @@ class Menu:
             (lambda kv: group_key(kv[1][0], kv[0], kv[1][1])) if self.camera else (lambda kv: (kv[1][0], kv[0]))
         for g, (_, items) in sorted(groups.items(), key=order):
             rows = []
+            by_key_idx = {}
+            by_place = collections.defaultdict(list)
             for s in items:
                 # one setting kept in several records: the same name in the same place on the camera, as the window
                 # has it (App::same_row, whose group this bucket answers for, and which keeps a record the definition
                 # places on no row apart from another of its name in another group)
-                r = next((r for r in rows if links_with(r[0], s) and self.layout_tab(r[0]) == self.layout_tab(s)
-                          and self.row_group_of(r[0]) == self.row_group_of(s)), None)
-                if r is None:
-                    rows.append([s])
+                tab, grp = self.layout_tab(s), self.row_group_of(s)
+                hit_key = by_key_idx.get((s["key"], tab, grp))
+                hit_place = None
+                if s.get("copy_of") is None:
+                    place_k = (s.get("name"), _row_bucket(s), s.get("under_option"), tab, grp)
+                    hit_place = next(((idx, r) for idx, r in by_place.get(place_k, ()) if same_row(r[0], s)), None)
+                match = min((c for c in (hit_key, hit_place) if c is not None), key=lambda c: c[0], default=None)
+                if match is None:
+                    row_idx = len(rows)
+                    new_row = [s]
+                    rows.append(new_row)
+                    by_key_idx.setdefault((s["key"], tab, grp), (row_idx, new_row))
+                    if s.get("copy_of") is None:
+                        place_k = (s.get("name"), _row_bucket(s), s.get("under_option"), tab, grp)
+                        by_place[place_k].append((row_idx, new_row))
                 else:
-                    r.append(s)
+                    match[1].append(s)
             out.append((g, None, rows))
         return out
 

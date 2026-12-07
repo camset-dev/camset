@@ -618,7 +618,7 @@ def record_name_files() -> dict:
     """{docs/formats/sony_camset_ids_<model>_fw<fw>.ksy: what writes it} of every definition in editor/definitions/
     (a second camera's definition gets its own file); each is written from its own definition, whatever `doc`."""
     return {camset_ksy.ids_path(p.stem): (lambda doc, p=p: camset_ksy.render(definitions.load_public(p)))
-            for p in sorted(definitions.DIR.glob("*.json"))}
+            for p in sorted(definitions.DIR.glob("*.json"), key=lambda p: p.name)}
 
 
 # what stays committed because other tools read it as a file: Kaitai's compiler, ImHex and the Web IDE read the

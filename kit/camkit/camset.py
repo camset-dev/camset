@@ -40,7 +40,7 @@ from camkit import ROOT
 # its definition. They are kept per model: a diff ignores only its own body's (one body's record id can be
 # another's setting). A new body's are written into its camera file before Phase 1 (the playbook's
 # "New model: first day").
-CAMERA_FILES = sorted((ROOT / "data").glob("*/camera_*_fw*.json"))
+CAMERA_FILES = sorted((ROOT / "data").glob("*/camera_*_fw*.json"), key=lambda p: p.as_posix())
 VOLATILE_BY_MODEL: dict[str, set] = {}
 for _f in CAMERA_FILES:
     _c = json.loads(_f.read_text(encoding="utf-8"))
@@ -387,7 +387,7 @@ def camera_blocks() -> list:
     from camkit import paths
     found = {}
     sources = [(f.parent.name, json.loads(f.read_text(encoding="utf-8"))) for f in CAMERA_FILES]
-    for p in sorted((ROOT / "editor" / "definitions").glob("*.json")):
+    for p in sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name):
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except ValueError:
