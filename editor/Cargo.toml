@@ -13,7 +13,7 @@ homepage = "https://camset-dev.github.io/camset/"
 
 [dependencies]
 eframe = "0.31"
-egui_extras = "0.31"   # resizable table columns; version-lockstep with eframe 0.31's egui (same author)
+egui_extras = "0.31"   # resizable table columns; version-lockstep with eframe 0.33's egui (same author)
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.17.2"
 pollster = "1.0"           # waits on a file dialog on its helper thread (rfd's Linux portal backend still takes 0.4: a Linux build has both)
