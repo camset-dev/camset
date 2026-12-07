@@ -115,7 +115,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev
       - name: Tests
         run: cargo test --release --locked
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-about@0.9.3
       - name: Third-party licences (the crates built for this system and the fonts egui builds in; every package below carries the page)
@@ -273,7 +273,7 @@ jobs:
         run: |
           shopt -s failglob
           sha256sum -- *.dmg *.tar.gz *.zip *.exe camset-viewer.html | cmp - SHA256SUMS
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
             dist/*.dmg
