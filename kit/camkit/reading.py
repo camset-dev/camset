@@ -1,5 +1,5 @@
 """One rule for reading the camera's screen: when OCR alone is trusted, and when the reader must be asked
-(docs/decisions/0022, the owner's rule of 2026-11-13: "a reader is required, preferred a VLM and OCR backup").
+(docs/decisions/0022, the owner's rule: "a reader is required, preferred a VLM and OCR backup").
 
     canonical(text)                       the one cleaning every reading gets before it is compared
     doubts(text, expect, ...)             why an OCR reading is not plain enough to be trusted alone ([] when it is)
@@ -24,7 +24,7 @@ how two readings are compared, by the kind of thing read, is agree()'s docstring
      digit; nothing read where something is lit; a number with no digit; a reading that names no option, several, or
      one only loosely.
   4. On a doubt the reader is asked first, before any press, proof line, guess or failure; then the owner's tie-break
-     (2026-11-13):
+     :
      - Two independent votes agree: the reading stands; no third vote.
      - OCR read nothing where something is lit, and the reader names exactly one expected option: it stands as one
        reader's reading, recorded so; for a press or a guard never on that alone (a second, independent vote is
@@ -54,7 +54,7 @@ how two readings are compared, by the kind of thing read, is agree()'s docstring
   7. A reader is required: it is never asked about a black frame, and with the reader unreachable a plain reading goes
      on, marked as OCR's alone, while a doubtful one is refused ("reader needed"); no other check stands in for it.
 
-What is in place (2026-11-13): these functions, their tests (kit/tests/test_reading.py) and the measuring tool
+What is in place: these functions, their tests (kit/tests/test_reading.py) and the measuring tool
 kit/tools/reader_census.py, which replays doubts(), agree(), outcome() and tally() over runs already made. The tests
 hold the comparison both ways on the a1 II's definition: no two options of one setting agree, by any of these rules,
 with their setting's options or without; no option with its digits read as look-alikes (every character the kit takes
@@ -66,9 +66,9 @@ the setting holds 0.4"; with no options, a zero and a space before a digit, and 
 agreement loses, and the test lists each such case with its reason. No caller reads through this module yet: camkit.match, page_model.key_text, camkit.safety and the other look-alike tables still compare as
 they did, and every run decides and presses as before. The callers move onto it site by site once the
 census has measured what that changes; the tests already say where canonical differs from each old table.
-Since 2026-11-13 also: one question to the reader per kind of screen (QUESTIONS, region; camkit.vlm's ".v2" prompts),
+Since also: one question to the reader per kind of screen (QUESTIONS, region; camkit.vlm's ".v2" prompts),
 which kit/tools/reader_census.py --questions measures against the old questions on recorded frames and no caller asks
-yet (since 2026-11-19 a kind whose item can be drawn grey names beside its question a ".grey" version that asks that
+yet (a kind whose item can be drawn grey names beside its question a ".grey" version that asks that
 too, Question.grey_prompt, whose answer's grey alone proving.greyed reads, greyed_of); and, for finding a row, an icon OCR read as letters in front of its label left out before the reading is judged
 (icon_left_out, doubts' find), as page_model.same_text leaves it out.
 
@@ -84,7 +84,7 @@ Votes are told apart by their source: "ocr:<engine>", the engine name camkit.ocr
 a build, so one model in two quantisations is one vote).
 ask() wraps the reader with a memo for the process (the role, the frame's bytes and the question). The black-frame
 refusal and the latch per role (after DOWN_AFTER failures in a row the reader counts as unreachable for DOWN_FOR seconds,
-so a server that is off costs a run one timeout, not one per doubt) are camkit.vlm.ask_role's since 2026-11-18, the call
+so a server that is off costs a run one timeout, not one per doubt) are camkit.vlm.ask_role's, the call
 every question passes, and ask takes them as no answer.
 
 This file holds no character outside ASCII: the look-alike letters are written as escapes, each with its Unicode name,
@@ -266,7 +266,7 @@ EXPECTS = ("label", "number", "code", "button", "text")
 PLAIN_MIN = 4              # characters a reading needs to be plain (spacing not counted)
 CONF_FLOOR = None          # OCR's confidence below which a reading is doubted: off until the census has calibrated it
 # a letter OCR reads for a digit (_DIGITS' Latin ones) right beside a digit or across a decimal point: "PP1O" for
-# PP10, "F2.o" for F2.8 (kit/provers/customshoot_values.py, 2026-11-07)
+# PP10, "F2.o" for F2.8 (kit/provers/customshoot_values.py)
 _BESIDE = re.compile(r"\d[.,]?[OoIl|!ZzSsBb]|[OoIl|!ZzSsBb][.,]?\d")
 # what canonical writes for a dash, a quotation mark, a prime or an angle quotation mark: a reading so cleaned changed
 # no word, and that alone is no doubt
@@ -570,7 +570,7 @@ def icon_left_out(text, choices) -> str | None:
     choices by its exact name, and the reading as read names none exactly and no other loosely: the label as finding a
     row takes it ("SAF Frame Move Amt", "& Priority Set in AWB"). None otherwise, and with no choices. Only the
     reading loses its front, never an option, so a short first word that tells two rows apart still does: "Tv
-    Auto/Manual Switch" never names Av Auto/Manual Switch (proving.screens.keeps_lead, 2026-10-31). What is left must
+    Auto/Manual Switch" never names Av Auto/Manual Switch (proving.screens.keeps_lead). What is left must
     be PLAIN_MIN characters or more."""
     choices = tuple(str(o) for o in choices or ())
     t = canonical(text)
@@ -735,7 +735,7 @@ def tally(votes, expect: str, choices=()) -> tuple:
     do not agree), so a reading two contradicting votes each lean to stands for neither. With choices a vote that names
     none of them backs nothing. A group that holds neither OCR's vote nor the second reader's (FIRST_TWO) never stands,
     whatever later votes back it (the second OCR engine, the site's check, the third readers): on the a1 II's own pass-1
-    lines, 7 of the 10 readings two third readers alone carried were wrong (2026-11-19, decision 22)."""
+    lines, 7 of the 10 readings two third readers alone carried were wrong (decision 22)."""
     choices = tuple(str(o) for o in choices or ())
     said = [v for v in votes if v.text and canonical(v.text)]
     group = standing(said, lambda a, b: agree(a.text, b.text, expect, choices), lambda v: v.source,
@@ -762,7 +762,7 @@ def standing(said: list, same, source, backs=None) -> list | None:
     the same thing; source(v): what cast it (an OCR engine, a model family, a site's check); backs(v): whether it may
     back a reading (with options: it names one), else every vote may.
       - A source whose readings do not all agree with each other casts no vote at all: one model in two builds that
-        read two things is not one vote on each side (2026-11-19, the review of several third readers).
+        read two things is not one vote on each side (the review of several third readers).
       - Votes stand together only as a group whose every two members agree, and a source stands in a group with every
         reading it gave or not at all.
       - The group of the most sources stands, when they are two or more and no other group has as many."""
@@ -901,7 +901,7 @@ class Question(NamedTuple):
 
 # One question per kind of screen, each asking for exactly the thing the kit reads there, in a pinned form, those that
 # read a lit item that may be missing with "none" for it (camkit.vlm's ".v2" prompts, and a ".v3" where a third measured
-# better, beside its second; the owner, 2026-11-13: "keep OCR
+# better, beside its second; the owner: "keep OCR
 # as main and VLM as back up, maybe we can feed a better prompt to the VLM"). Measured against the questions the kit
 # asks today by kit/tools/reader_census.py --questions, on frames already recorded, with the options expected there
 # handed to the reader and without; no caller asks them yet (the Regions above keep the old questions, whose answers
@@ -1412,7 +1412,7 @@ def read(frame, where: Region, expect: str, stakes: str, *, choices=None, fresh:
     anything is pressed); KeyError for a Region whose prompt is no camkit.vlm.PROMPTS key; and whatever camkit.ocr.read
     raises passes through (RuntimeError when the OCR helper cannot read a frame, ImportError when RapidOCR is not
     installed). A reader's failures never raise: they are no answer (ask).
-    Nothing calls this yet (2026-11-13): the callers move onto it site by site, once kit/tools/reader_census.py has
+    Nothing calls this yet: the callers move onto it site by site, once kit/tools/reader_census.py has
     measured what that changes."""
     if stakes not in STAKES:
         raise ValueError(f"stakes {stakes!r}: one of {', '.join(STAKES)}")

@@ -70,11 +70,11 @@ FILLED_MARK = dict(_LOADED["filled_mark"])
 # 1-3, Movie 4-6, S&Q 7-9, Time-lapse 10-12). A set section's records share one layout (the definition's set: keys), so
 # NOT_BY_FILE's three are the same records in each; seen in section 1 (kit2_small_1109), and in a Movie, S&Q or
 # Time-lapse section first by that family's first registration, whose own restore check (memreg_run's) counts every
-# other record of the file (2026-11-21, branch memreg-slots)
+# other record of the file (branch memreg-slots)
 MEMORY_SECTIONS = dict(_LOADED["memory_sections"])
 
 # what a registration writes besides NOT_BY_FILE in some sections, by model and section: in the S&Q and Time-lapse sets,
-# 0x0170 (the maintainer's log of 2026-10-30: "Records only registration writes: 0x023c, 0x11ab ..., 0x11ad and,
+# 0x0170 (the maintainer's log: "Records only registration writes: 0x023c, 0x11ab..., 0x11ad and,
 # in S&Q and Time-lapse sets, 0x0170"; kit2_memmirror 00316-00325 wrote set7:0x0170 beside set7:0x023c and 0x11ab,
 # 00427-00436 the same in set10). Whether a settings file puts it back has never been checked: memreg_run's own restore
 # leaves it counted (its section's three alone), so the first S&Q or Time-lapse registration shows it by key

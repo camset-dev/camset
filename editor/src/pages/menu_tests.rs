@@ -1991,18 +1991,49 @@ pub(crate) mod facts_tests {
         done(&dir, &user);
     }
 
-    /// The sample is a file beside its definition: offered while one is there, read with the shipped definition,
-    /// and not offered at all when no definition names one.
+    /// The samples are files beside their definitions: shipped Verified ones first followed by Draft ones,
+    /// read with shipped definitions, and not offered at all when no definition names one.
     #[test]
     fn the_sample_is_beside_its_definition() {
         let (dir, user) = (scratch("sample_ship"), scratch("sample_user"));
         let mut app = app_with(&user);
         let samples = app.defs.samples();
-        assert_eq!(samples.len(), 1);
+        assert!(!samples.is_empty());
         assert!(samples[0].1.ends_with("ILCE-1M2_fw4.00.DAT"));
+        assert!(!app.defs.list[samples[0].0].is_unverified_draft(), "verified shipped sample comes first");
         assert_eq!(app.defs.list[samples[0].0].camera.sample.as_deref(), Some("ILCE-1M2_fw4.00.DAT"));
+        // Every shipped sample matches its definition's `camera.sample` and opens cleanly; Verified always precedes Draft.
+        let mut saw_draft = false;
+        for &(idx, ref sp) in &samples {
+            let s = &app.defs.list[idx];
+            assert!(sp.ends_with(s.camera.sample.as_deref().unwrap()));
+            if s.is_unverified_draft() {
+                saw_draft = true;
+            } else {
+                assert!(!saw_draft, "verified sample must sort before draft sample");
+            }
+        }
+        assert!(saw_draft, "shipped draft samples are included alongside verified");
         app.open_sample();
         assert!(app.doc.as_ref().is_some_and(|d| d.source == Source::Sample) && app.schema.origin.is_shipped());
+        assert!(!app.show_draft_unlock && !app.show_unchecked, "verified sample opens cleanly without unlock modal");
+        // Opening ILCE-7M5 Verified sample switches to ILCE-7M5, is not marked Draft, and blocks camera write.
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        assert_eq!(app.schema.model, "ILCE-7M5");
+        assert!(!app.schema.is_unverified_draft());
+        assert!(!app.show_draft_unlock && !app.show_unchecked);
+        assert!(app.doc.as_ref().is_some_and(|d| d.source == Source::Sample));
+        assert!(app.send_blocked().is_some());
+        // Opening a Draft sample directly switches to its schema, marks it view-only draft, auto-opens the unlock modal, and blocks camera write.
+        let draft_idx = samples.iter().find(|(i, _)| app.defs.list[*i].is_unverified_draft()).unwrap().0;
+        let (dm, dfw) = (app.defs.list[draft_idx].model.clone(), app.defs.list[draft_idx].firmware().to_string());
+        app.open_sample_by_camera_now(&dm, &dfw);
+        assert_eq!(app.schema.model, dm);
+        assert!(app.schema.is_unverified_draft());
+        assert!(app.doc.as_ref().is_some_and(|d| d.source == Source::Sample && !d.draft_ok));
+        assert!(app.offers_edit_draft(app.doc.as_ref().unwrap()));
+        assert!(app.show_draft_unlock && app.draft_unlock_src == Src::A, "draft sample auto-opens Draft unlock modal");
+        assert!(app.send_blocked().is_some());
         // a shipped folder holding the definition without its sample: no sample to offer
         std::fs::copy(crate::definitions::definitions_tests::shipped().join("ILCE-1M2_fw4.00.json"), dir.join("ILCE-1M2_fw4.00.json")).unwrap();
         let mut app = App::new(vec![], Prefs::default());

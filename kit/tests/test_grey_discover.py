@@ -35,16 +35,16 @@ def test_build_discovery_plan_separates_automated_and_manual_only_safety():
             },
             {
                 "mode": "Still",
-                "path": ["Wireless Flash"],
+                "path": ["Audio signals"],
                 "already_mapped": False,
                 "grey_states": 2,
                 "white_states": 1,
                 "common_candidate_count": 1,
-                "notices": ["This function is currently disabled as follows: Flash Mode Flash Off"],
+                "notices": ["This function is currently disabled as follows: Audio Signal Volume Off"],
                 "candidates": [
                     {
                         "key": "global:0x0020",
-                        "name": "Flash Mode",
+                        "name": "Audio Signal Volume",
                         "in_all_pairs": True,
                         "pair_hits": 2,
                         "pair_total": 2,
@@ -55,7 +55,7 @@ def test_build_discovery_plan_separates_automated_and_manual_only_safety():
             },
             {
                 "mode": "Still",
-                "path": ["USB LUN Setting"],
+                "path": ["USB Cnct Mode (PORT1)"],
                 "already_mapped": False,
                 "grey_states": 1,
                 "white_states": 1,
@@ -88,14 +88,14 @@ def test_build_discovery_plan_separates_automated_and_manual_only_safety():
     defn = {
         "settings": [
             {"key": "global:0x0010", "name": "Shutter Type", "row": ["Shutter Type"]},
-            {"key": "global:0x0020", "name": "Flash Mode", "row": ["Flash Mode"]},
+            {"key": "global:0x0020", "name": "Audio Signal Volume", "row": ["Audio Signal Volume"]},
             {"key": "global:0x0030", "name": "USB Connection Mode", "row": ["USB Connection Mode"]},
         ]
     }
     plan = grey_discover.build_discovery_plan(harvest_report, defn=defn)
     assert plan["total_unmapped"] == 3
     assert [s["path"] for s in plan["automated"]] == [["Drive Mode"]]
-    assert sorted(s["path"] for s in plan["manual_only"]) == [["USB LUN Setting"], ["Wireless Flash"]]
+    assert sorted(s["path"] for s in plan["manual_only"]) == [["Audio signals"], ["USB Cnct Mode (PORT1)"]]
 
 
 def test_propose_rules_enforces_playbook_phase3():

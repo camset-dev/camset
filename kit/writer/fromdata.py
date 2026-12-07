@@ -26,26 +26,26 @@ def model_refused(run: Path, doc: dict) -> str:
 EXPERT_WORDS = ("copy", "flag", "alt numbering", "working", "in use", "toggle", "alternate")
 # the words of a record's mapping that a setting off every camera row may still carry in its name ("Drive Mode (third
 # record)", "Memory 1: Shutter speed: numerator", the SDK's "Unknown (...)"): such a setting is the kit's, not the
-# photographer's, so Expert mode only, whatever its source (2026-11-07). A setting on a camera row keeps its place in
+# photographer's, so Expert mode only, whatever its source. A setting on a camera row keeps its place in
 # the lists; its name is the kit's to make plain (RECORD_FIXES), and test_definitions' "mapping words" test holds it.
 MAPPING_WORDS = re.compile(r"\brecord\b|slot memory|numerator|denominator|raw stop|mirror|kind memory|copy\)|\(inferred|"
                            r"\bthird\b|second record|\bsdk\b|\bunknown\b|\(flag\b", re.I)
 NO_ROW = "it stands on no camera row"            # expert_why's words for MAPPING_WORDS' rule, which a refusal tells apart
 
 
-def expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset()) -> bool:
+def expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset(), tile_keys: frozenset = frozenset()) -> bool:
     """Shown in Expert mode only: a derived working copy, a flag or an alternate numbering, by its name (the rule the
-    editor held until 2026-11-05, decision 20, now the kit's); one of My Menu's places, a live setting of a record
+    editor held, decision 20, now the kit's); one of My Menu's places, a live setting of a record
     the camera's My Menu names (`slots`, mymenu_slots), which the editor's My Menu page edits place by place, so the
     raw places are a duplicate there; a field of the memories' live copy (`mirror`, mirror_of: each memory set holds
     its own, which the editor shows); a setting on no camera row whose name holds a mapping word (MAPPING_WORDS), a row
     given by hand (`hand`: the HAND_PLACES keys) counting as none, since a hand place never changes whether a record is
     shown (it shows under its row in Expert mode only); or a copy named so ("JPEG/HEIF Quality (Slot 1, copy)", which
     the camera writes with Slot 1's on every choice): the main one is the photographer's, the copy a duplicate."""
-    return expert_why(s, slots, mirror, hand) is not None
+    return expert_why(s, slots, mirror, hand, tile_keys) is not None
 
 
-def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset()) -> str | None:
+def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset(), tile_keys: frozenset = frozenset()) -> str | None:
     """Why expert() shows the setting in Expert mode only, in words a refusal can give, or None where it does not."""
     if s.get("area") == "global" and s.get("id") in slots:
         return "one of My Menu's places, which the editor's My Menu page edits place by place"
@@ -59,6 +59,9 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
                 "of how the kit found the record")
     # how the record's meaning was found ("source") is evidence (camkit.definitions): a definition read without its
     # evidence keeps the mark it has for this last rule
+    if ("row" not in s and s.get("key") not in tile_keys and bool(s.get("expert"))
+            and (s.get("proved") or {}).get("evidence_tier") == "unverified"):
+        return "marked Expert-only by an unverified draft definition with no camera row"
     derived = s["source"] == "Derived" if "source" in s else bool(s.get("expert"))
     name = re.sub(r"^copy:\s*", "", s["name"].lower())
     if derived and any(w in name for w in EXPERT_WORDS):
@@ -83,9 +86,9 @@ def with_scalar(s: dict) -> dict:
     return s
 
 
-def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset()) -> dict:
+def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, hand: frozenset = frozenset(), tile_keys: frozenset = frozenset()) -> dict:
     """The setting with "expert": true after "in_sets" when expert() says so, and without the key otherwise."""
-    flag = expert(s, slots, mirror, hand)
+    flag = expert(s, slots, mirror, hand, tile_keys)
     out = {}
     for k, v in s.items():
         if k == "expert":
@@ -126,7 +129,7 @@ def own_help(doc: dict) -> int:
     return help_files.put(doc, help_files.read(help_files.own_path(doc), doc))
 
 
-# the groups the first kit named by where it found them, under plain names (2026-11-07): "Other settings", not the
+# the groups the first kit named by where it found them, under plain names: "Other settings", not the
 # editor's own "Other" (the Menu's entry for tabs no list names); the memories' live copy, all Expert mode only (expert),
 # beside the exposure each memory set stores, "Memory exposure (stored per memory)"
 SETTING_GROUPS = {"Other (from SDK)": "Other settings",
@@ -192,7 +195,7 @@ def places_rebuilt(doc: dict) -> bool:
     holds proof paths (proved.menu, evidence: camkit.definitions), or no place at all (a new camera's first pass). A
     definition read without its evidence holds places and no path, and a write from it keeps every place and the
     camera's menus as it has them, whatever proof paths the pass then gives a few settings (from_data's `rebuild`): the
-    writer never takes a place from a setting for want of evidence it cannot see (2026-11-20: a made-up pass of three
+    writer never takes a place from a setting for want of evidence it cannot see (a made-up pass of three
     rows on a computer with the menu tree took the row off 1,676 settings)."""
     settings = doc.get("settings") or []
     return any("menu" in (s.get("proved") or {}) for s in settings) or not any("row" in s for s in settings)
@@ -734,7 +737,13 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     def placed(s):
         return s if found is None else with_place(s, found.get(s["key"], {}))
     by_hand = frozenset(tables.HAND_PLACES)
-    doc["settings"] = [with_scalar(with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand))
+    tile_keys = frozenset(
+        k
+        for page in (doc.get("camera") or {}).get("main_tiles") or []
+        for tile in page.get("tiles") or []
+        for k in list(tile.get("keys") or []) + list(tile.get("memory_keys") or [])
+    )
+    doc["settings"] = [with_scalar(with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand, tile_keys))
                        for s in doc["settings"]]
     with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
     camera_order(doc)                               # each setting's `order` from the camera's layout, the array sorted by it

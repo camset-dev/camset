@@ -1,7 +1,7 @@
 """A menu row's name as the camera draws it, where the records know the row by an older name: ROW_NAMES in the camera's
 hand tables (data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json, schemas/hand-tables.schema.json), each older row
 path and the camera's own, labels from the top-level row with " > " between ({"Proxy Settings > Px Proxy Recording":
-"Proxy Settings > Proxy Recording"}). Until 2026-11-20 the kit could read the icon the camera draws before a label into
+"Proxy Settings > Proxy Recording"}). Until the kit could read the icon the camera draws before a label into
 the label (page_model's icon_vote and camkit.crawl.icon_entry read it right of the icon since); the proof lines,
 crawls, seen records and walk patterns written before keep their names (nobody edits a run's line), and every
 comparison of a row's name exactly goes through here, so the older name and the camera's are one row: camkit.first_open's

@@ -136,8 +136,87 @@ function drawSend(j) {
 // (a test of the editor's holds the two together)
 const SETTINGS_ABOUT = 5;
 
-// the windows a question, Write and the Camera link report float in: they keep their place at the top of the stack
-const FIXED_WINDOWS = ["ask", "send", "report"];
+// the windows a question, Write, unlock confirmation and the Camera link report float in: they keep their place at the top of the stack
+const FIXED_WINDOWS = ["ask", "send", "unlock", "report"];
+
+function unlockDismissKey(fileInfo) {
+  return fileInfo && fileInfo.unlock ? `${fileInfo.opened}:${fileInfo.unlock.kind}` : "";
+}
+
+function closeUnlockModal(dismissKey = null) {
+  if (dismissKey) xp.dismissedUnlock.add(dismissKey);
+  const box = $("unlock");
+  if (!box.hidden) {
+    box.hidden = true;
+    box.replaceChildren();
+    box.dataset.key = "";
+    box.dataset.src = "";
+    box.dataset.dismissKey = "";
+    setDialog(box, false);
+  }
+}
+
+function openUnlockModal(src, fileInfo) {
+  const u = fileInfo && fileInfo.unlock;
+  if (!u) return;
+  const box = $("unlock");
+  const isB = src === "b";
+  const dismissKey = unlockDismissKey(fileInfo);
+  const key = JSON.stringify([src, dismissKey, u]);
+  if (!box.hidden && box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.dataset.src = src;
+  box.dataset.dismissKey = dismissKey;
+  const close = () => closeUnlockModal(dismissKey);
+  if (u.kind === "unchecked") {
+    const title = isB ? "Edit file B from another firmware" : "Edit a file from another firmware";
+    showWindow(box, title, close,
+      el("p", {}, `This file comes from firmware ${u.firmware}; the editor was checked on firmware ${u.checked_firmwares}. A firmware update can move settings, so the file opened view-only.`),
+      el("p", { class: "strong" }, "Editing it anyway:"),
+      el("ul", {},
+        el("li", {}, `${u.held} of ${u.total} live settings sit where the editor expects them, and can be changed. The others stay locked.`),
+        el("li", {}, "A setting a newer firmware changed may be refused: the camera can then reject the whole file, or change the value."),
+        el("li", {}, "Before writing, the editor keeps the camera's current settings, so ↩ Put the camera back can undo the write; afterwards it reads the camera back and lists what differs."),
+        el("li", {}, "Save As writes a new file. The file you opened stays as it is, and a copy of it is kept under 📂 Backups.")),
+      el("div", { class: "buttons" },
+        el("button", { onclick: async () => { closeUnlockModal(dismissKey); await act("edit_anyway", { src }); } }, "Edit this file"),
+        el("button", { onclick: close }, "Keep view-only")));
+  } else {
+    const title = isB ? "Edit file B with unverified draft definition" : "Edit with unverified draft definition";
+    showWindow(box, title, close,
+      el("p", {}, `${u.model} firmware ${u.firmware} is currently described by an unverified draft definition that has not yet been proved on a camera.`),
+      el("p", { class: "strong" }, "Editing draft settings anyway:"),
+      el("ul", {},
+        el("li", {}, `${u.held} of ${u.total} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.`),
+        el("li", {}, "Every edited value is flagged as not yet checked on a camera in the pre-save and write review window, and a camera may reject the file or rewrite a value."),
+        el("li", {}, "Before writing to a camera, the editor keeps the camera's current settings so ↩ Put the camera back can undo the write."),
+        el("li", {}, "Save As writes a new file. The file you opened stays untouched, and a backup copy is kept under 📂 Backups.")),
+      el("div", { class: "buttons" },
+        el("button", { onclick: async () => { closeUnlockModal(dismissKey); await act("edit_draft", { src }); } }, "Edit draft settings"),
+        el("button", { onclick: close }, "Keep view-only")));
+  }
+}
+
+function maybeAutoUnlock(f, cmpB) {
+  const box = $("unlock");
+  if (!box.hidden) {
+    const activeInfo = box.dataset.src === "b" ? cmpB : f;
+    const activeKey = unlockDismissKey(activeInfo);
+    if (!activeKey || activeKey !== box.dataset.dismissKey) {
+      closeUnlockModal();
+    } else {
+      return;
+    }
+  }
+  if (dialogs.some((d) => d.modal)) return;
+  for (const [src, fileInfo] of [["a", f], ["b", cmpB]]) {
+    const k = unlockDismissKey(fileInfo);
+    if (k && !xp.dismissedUnlock.has(k)) {
+      openUnlockModal(src, fileInfo);
+      break;
+    }
+  }
+}
 
 /** Put a window at the front of the stack, under the questions (`FIXED_WINDOWS`), and on top of `dialogs`, so that
  *  Escape closes it first. #windows does not scroll and each window is as tall as the screen at most, so the windows

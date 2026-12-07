@@ -26,7 +26,7 @@ to another record, current or retired. Renames stay allowed: the old identifier 
 cannot be read (git's conflict markers left in it) stops the write in plain words, never a traceback: the memory is
 never written over unread.
 
-Until 2026-11-19 the names were dealt out afresh in record order at every write, so a new record with a lower id took a
+Until the names were dealt out afresh in record order at every write, so a new record with a lower id took a
 name another record had borne (b3afe42: 0x01de took jpeg_heif_quality from 0x01ea), and then for a while a renamed
 record's old identifier left the file and could be taken again. The a1 II's retired identifiers were seeded from the
 published files (github/main, gitea/main, v0.2.0, v0.2.1): the ten its records bore there before they were renamed.

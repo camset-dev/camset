@@ -84,14 +84,14 @@ ELF_CPU = {62: "Linux64PC", 183: "Linux64ARMv8"}                     # e_machine
 CR_CORE = {"Mac": "libCr_Core.dylib", "Linux64PC": "libCr_Core.so", "Linux64ARMv8": "libCr_Core.so", "Win64": "Cr_Core.dll"}
 # libxml2 2.13.9, the last series whose library is libxml2.so.2 (docs/PORTING.md, Linux). The hash is the one
 # download.gnome.org publishes beside the tarball (libxml2-2.13.9.sha256sum), checked against the tarball itself
-# on 2026-11-04.
+# .
 LIBXML2_URL = "https://download.gnome.org/sources/libxml2/2.13/libxml2-2.13.9.tar.xz"
 LIBXML2_SHA256 = "a2c9ae7b770da34860050c309f903221c67830c86e4a7e760692b803df95143a"
 LIBXML2_FLAGS = ["--without-python", "--without-zlib", "--without-lzma", "--without-icu"]
 LDCONFIG_CPU = {"x86_64": "x86-64", "amd64": "x86-64", "aarch64": "AArch64", "arm64": "AArch64"}
 UDEV_RULE = Path("/etc/udev/rules.d/60-sony-camera.rules")
 # the camera's USB device to the user at the seat (systemd-logind's uaccess; the file sorts before 73-seat-late.rules),
-# not to every local user and process as MODE="0666" did: the camera takes uploads (security review S-16, 2026-11-05)
+# not to every local user and process as MODE="0666" did: the camera takes uploads (security review S-16)
 UDEV_LINE = 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", TAG+="uaccess"'
 USBFS = Path("/sys/module/usbcore/parameters/usbfs_memory_mb")
 # pkg-config name -> the Debian/Ubuntu package that has it
@@ -100,12 +100,12 @@ EDITOR_PACKAGES = {"xkbcommon": "libxkbcommon-dev", "wayland-client": "libwaylan
                    "xcb-shape": "libxcb-shape0-dev", "xcb-xfixes": "libxcb-xfixes0-dev"}
 TAIL = 40
 # The newest Python every package in kit/requirements.txt installs on: onnxruntime (RapidOCR's) had no build for 3.15
-# on 2026-11-04. Only a preference: .venv is made with the newest installed Python up to this one, else with the one
+# . Only a preference:.venv is made with the newest installed Python up to this one, else with the one
 # running this script.
 NEWEST_PY = (3, 14)
 # How long the long steps take, as the person is told before each starts, and when (seconds) its progress line says
 # it is taking unusually long: a generous multiple, never a stop. The tests: 2133 in 3 min 12 s on an Apple M2 Max
-# (2026-11-12, the full suite with the mapper's own evidence; a fresh clone skips some); on 2026-11-12 the first run on
+# (the full suite with the mapper's own evidence; a fresh clone skips some); the first run on
 # a Windows 11 PC was still going after several minutes, where the old hint said "under a minute". Windows' virus
 # scanner checks every file written and every program started, and the tests start many Pythons.
 LONGER = "a first run, a slower computer or a busy disk can take several times longer"
@@ -1589,7 +1589,7 @@ VIEWER_NO_RUNS = 3          # kit/tools/proof_viewer.py's exit status when the c
 
 def step_viewer(env: Env) -> None:
     """runs/<model>_fw<fw>/_viewer/index.html where the kit has run on the active camera, with its frames; none in a
-    fresh clone (2026-11-06, the owner: "Proof view shouldn't be available if the kit has never been run on a
+    fresh clone (the owner: "Proof view shouldn't be available if the kit has never been run on a
     camera"), where proof_viewer.py refuses and says why. Never --pack (that copies thousands of frames) and never
     --open. Optional: a refused or failed build is a "--" with its reason, so it fails nothing."""
     if env.check:

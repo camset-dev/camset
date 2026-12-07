@@ -347,20 +347,25 @@ int main() {
     request_ids();
     // the buttons: the menus' always, C4 and the other guarded ones only when allowed, C1-C3, C5-C7 and Movie never
     CHECK(never_touch::menuButton("down") && never_touch::menuButton("menu") && !never_touch::menuButton("c4"));
-    CHECK(never_touch::guardedButton("c4") && never_touch::guardedButton("playback"));
-    for (const char* b : {"c1", "c2", "c3", "c5", "c6", "c7", "movie", "af_on", "mode"}) CHECK(never_touch::neverButton(b));
-    CHECK(!never_touch::neverButton("c4") && !never_touch::neverButton("up"));
+    CHECK(never_touch::guardedButton("c4") && never_touch::guardedButton("playback")
+          && never_touch::guardedButton("mode"));
+    for (const char* b : {"c1", "c2", "c3", "c5", "c6", "c7", "movie", "af_on"}) CHECK(never_touch::neverButton(b));
+    CHECK(!never_touch::neverButton("c4") && !never_touch::neverButton("up") && !never_touch::neverButton("mode"));
     CHECK(never_touch::kMinHoldMs == 20 && never_touch::kMaxHoldMs == 2000);
 
-    // the properties: sound, light, motion, credentials, identity, actions and the buttons themselves are never set
-    for (const char* p : {"PreAF", "CrDeviceProperty_PreAF", "Focus_Operation", "FocusOperationWithInt16", "Zoom_Operation",
-                          "TallyLampControlRed", "AFIlluminator", "FlashMode", "WirelessFlash", "ImageStabilizationSteadyShot",
-                          "SilentModeShutterWhenPowerOff", "AudioSignals", "PlaybackVolumeSettings", "SetCopyright",
-                          "DateTime_Settings", "LanguageSetting", "WakeOnLAN", "FTP_Function", "CameraButtonFunction",
-                          "CameraDialFunction", "S1", "S2", "MediaSLOT1_FormatEnableStatus", "RecorderStartMain",
-                          "CustomWB_Capture", "PictureProfile_Copy", "SdkControlMode", "CameraPowerStatus"})
+    // the properties: active motion, active flash triggers, sound, credentials, identity, actions and buttons are never set
+    for (const char* p : {"Focus_Operation", "CrDeviceProperty_Focus_Operation", "FocusOperationWithInt16",
+                          "Zoom_Operation", "TestFlash", "ModelingFlash", "AudioSignals", "PlaybackVolumeSettings",
+                          "SetCopyright", "DateTime_Settings", "LanguageSetting", "WakeOnLAN", "FTP_Function",
+                          "CameraButtonFunction", "CameraDialFunction", "S1", "S2", "MediaSLOT1_FormatEnableStatus",
+                          "RecorderStartMain", "CustomWB_Capture", "PictureProfile_Copy", "SdkControlMode",
+                          "CameraPowerStatus"})
         CHECK(!never_touch::property(p).empty());
-    CHECK(never_touch::property("PreAF").rfind("sound, light or motion: motion", 0) == 0);
+    CHECK(never_touch::property("Focus_Operation").rfind("sound, light or motion: motion", 0) == 0);
+    // harmless menu-only light/motion configuration properties now pass
+    for (const char* p : {"PreAF", "AFIlluminator", "TallyLampControlRed", "FlashMode",
+                          "ImageStabilizationSteadyShot", "EyeStartAF", "VideoLightMode"})
+        CHECK(never_touch::property(p).empty());
     // a code or no name: never set either
     CHECK(!never_touch::property("0x1234").empty() && !never_touch::property("").empty());
     // the live exposure the kit sets (camkit.safety.SET_PROPERTIES), and settings that only hold a value, pass
@@ -383,10 +388,10 @@ int main() {
     // and the true refusals stay, each for its reason, with or without "CrDeviceProperty_": names in the a1 II's SDK
     // property list, as kit/tests/test_guards.py's TRUE_REFUSALS
     const std::pair<const char*, const char*> refusals[] = {
-        {"PreAF", "motion"}, {"Zoom_Operation", "motion"}, {"VideoStreamSettingVersion", "credentials"},
+        {"FocusPositionSetting", "motion"}, {"Zoom_Operation", "motion"}, {"VideoStreamSettingVersion", "credentials"},
         {"RemoteTouchOperation", "credentials"}, {"USBPowerSupply", "credentials"},
         {"MediaSLOT1_FormatEnableStatus", "action"}, {"DeleteContentOperationEnableStatusSLOT1", "action"},
-        {"TimeCodePresetResetEnableStatus", "action"}, {"AFIlluminator", "light"}, {"FTP_Function", "credentials"},
+        {"TimeCodePresetResetEnableStatus", "action"}, {"AudioSignals", "sound"}, {"FTP_Function", "credentials"},
         {"SetCopyright", "by hand"}, {"CameraButtonFunction", "a button"}};
     for (const auto& [name, kind] : refusals) {
         const std::string why = never_touch::property(name);

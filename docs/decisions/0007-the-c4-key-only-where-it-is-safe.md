@@ -1,12 +1,12 @@
 # 7. The C4 key only where it is safe
 
-- **Date:** 2026-11-01 to 2026-11-03; changed 2026-11-06, 2026-11-11, 2026-11-17 and 2026-11-19
+- **Date:** 2026-11-01 to 2026-11-03; changed 2026-11-06, 2026-11-11, 2026-11-17, 2026-11-19 and 2026-12-07
 - **Status:** accepted
 - **Never broken:** 6th in AGENTS.md's list
 - **Rule:** C4 only as guarded Help, on a menu or option screen whose footer draws the help button: never in Playback or
   with a picture displayed, where it deletes, nor on the shooting screen, where it does whatever the body assigns to it;
   where the body lists its operating mode, C4 also needs the camera to give one that is not Playback, and it never goes
-  where that mode, or whether the body lists it, cannot be read; C1-C3 and C5-C7 never.
+  where that mode, or whether the body lists it, cannot be read; `mode` is guarded (allowed only when explicitly named), and C1-C3 and C5-C7 never.
 
 ## Context
 
@@ -14,7 +14,8 @@ C4 is the trash button: in Playback, and wherever a picture is displayed, it del
 screen it does whatever the body assigns to it, for example switching a setting off and on, a change
 the kit must not make either. On some menu screens it is a harmless helper, which the screen's footer draws.
 Focus Area's SET, a Creative Look's Reset and a Custom box editor's Reset are one owner's go-aheads for their own body,
-never a default, so a run sends one only with that owner's word for it.
+never a default, so a run sends one only with that owner's word for it. Moving `mode` from `NEVER_INPUTS` to
+`GUARDED_INPUTS` lets a prover that explicitly allows `"mode"` step through shooting-mode transitions where needed, while blocking accidental `mode` presses everywhere else.
 
 ## Decision
 
@@ -22,13 +23,10 @@ The guard on C4 belongs where it can delete, and the screen is that guard. `Link
 screen read last is a menu, option, panel or editor screen of the kinds drive.py's checks allow, and refuses it on the
 shooting screen, in Playback (also when the camera's own operating mode says so) and with a picture displayed, saying
 which screen it was. There C4 is sent only as guarded Help (the In-Camera Guide, on a screen whose footer draws the
-help button), as Focus Area's SET with Custom 1-3 lit (2026-11-02), as a Creative Look panel's Reset (2026-11-03), and
-as the Reset of a Custom box's size editor, which puts that box back to its default size (2026-11-17: "yes kit can hit
-reset for custom box editor"); the last three are the a1 II's owner's go-aheads for that body, sent only when a run
-names them, the owner's word for that run (`kit/drive.py --c4-press` for the first two;
-`kit/provers/boxsize_run.py --allow "Custom box Reset"` for the third, only where the box's start size is its default).
-Delete and Format stay never-opened actions ([decision 4](0004-never-delete-or-format-the-cards.md)); C1-C3 and C5-C7
-are never sent.
+help button), as Focus Area's SET with Custom 1-3 lit, as a Creative Look panel's Reset, and
+as the Reset of a Custom box's size editor, which puts that box back to its default size;
+the last three are per-body owner go-aheads, sent only when a run names them (`kit/drive.py --c4-press` or `kit/provers/boxsize_run.py --allow "Custom box Reset"`, only where the box's start size is its default).
+Delete and Format stay never-opened actions ([decision 4](0004-never-delete-or-format-the-cards.md)); `mode` is a guarded input in `GUARDED_INPUTS` (requires explicit caller allowance and respects `shooting_refused` on the shooting screen); C1-C3 and C5-C7, `movie`, `af_on`, `ael`, `home`, and `thumbnail` are never sent.
 
 Before 2026-11-19 the Rule line also let C4 go as a per-run go-ahead on panel and editor screens on any camera, and
 AGENTS.md, which stated the rule by hand, put guarded Help on panel screens too; the playbook's rule 13 named the

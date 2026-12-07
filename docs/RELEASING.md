@@ -109,8 +109,8 @@ vulnerability and only warns of a crate that is unmaintained, unsound or yanked;
 
 `.github/dependabot.yml` proposes newer versions every Monday, one pull request each for the workflows' actions, the
 editor's crates and the kit's packages, with three exceptions moved by hand: `dtolnay/rust-toolchain` (pinned to its
-stable branch, which has no release tags), eframe from 0.32 (egui 0.32 rewrote the menus and popups the editor uses,
-so it does not build unchanged) and numpy (pinned twice by Python version; an update could break the pin Python 3.11
+stable branch, which has no release tags), eframe and egui_extras from 0.32 (egui 0.32 rewrote the menus and popups
+the editor uses, so it does not build unchanged, and egui_extras moves in lockstep with eframe) and numpy (pinned twice by Python version; an update could break the pin Python 3.11
 needs). A pin is raised only when its pull request is merged, after CI. Dependabot's commits carry no sign-off, so the
 maintainer takes a bump over in a signed-off commit of their own.
 

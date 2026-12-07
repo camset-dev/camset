@@ -10,7 +10,7 @@ that body's block.
 
 The vocabulary: offsets "0x3c" from the start of the file and "end-4" back from its end, a range running from its
 first offset up to, not including, its second; NUL-padded ASCII text; a major.minor firmware in two bytes (major_minor:
-04 00 is 4.00, 02 01 is 2.01) or, as the ILCE-1M2's block read it until 2026-11-06, three (major_minor3: 04 00 00 is
+04 00 is 4.00, 02 01 is 2.01) or, as the ILCE-1M2's block read it, three (major_minor3: 04 00 00 is
 4.00); a video system byte with a name per value (optional: the ILCE-1M2's at 0x38, 0 NTSC, 1 PAL); the checksums
 shift_sum (the low byte of the sum of each byte shifted left by its offset mod 8) and byte_sum (a u32 sum); one record
 framing, a u32 record count per section, then records of u16 id, u16 marker, u16 element size, u16 element count and
@@ -18,7 +18,7 @@ the value bytes, little-endian; and the project's layout signature fnv1a64. A ki
 block by name; a new one is a change to the program.
 
 A camera's firmware is the block's firmware bytes only: the ILCE-1M2 wrote 04 00 00 set to NTSC and 04 00 01 set to
-PAL with nothing else changed (2026-11-06), so files of one firmware under either system are one camera and firmware
+PAL with nothing else changed, so files of one firmware under either system are one camera and firmware
 to every check that compares them (camkit.models).
 
 read() tries every known block (every camera file's, and every definition's: the ILCE-1M2's first, so a caller that
@@ -34,11 +34,11 @@ from typing import NamedTuple
 from camkit import ROOT
 
 # Records that change on every load without any setting changing (such as 0x0c46, the load toggle flag on ILCE-1M2).
-# 0x04e2 (once listed here) was proved on 2026-11-30 to be the Tracking start area kept when Focus Area leaves Tracking,
+# 0x04e2 (once listed here) was proved to be the Tracking start area kept when Focus Area leaves Tracking,
 # and uploading a file restores it.
 # The ids are in each camera's data/<model>_fw<fw>/camera_<model>_fw<fw>.json (volatile_records), which the editor reads through
-# its definition; 2026-11-04. They are kept per model: a diff ignores only its own body's (one body's record id can be
-# another's setting, 2026-11-05). A new body's are written into its camera file before Phase 1 (the playbook's
+# its definition. They are kept per model: a diff ignores only its own body's (one body's record id can be
+# another's setting). A new body's are written into its camera file before Phase 1 (the playbook's
 # "New model: first day").
 CAMERA_FILES = sorted((ROOT / "data").glob("*/camera_*_fw*.json"))
 VOLATILE_BY_MODEL: dict[str, set] = {}

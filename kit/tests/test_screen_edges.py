@@ -253,6 +253,24 @@ def test_bare_signs_mirrored_and_alone():
     assert screen._bare_signs(g) is None
 
 
+def test_bare_signs_accepts_antialiased_76pct_minus_and_rejects_under_70pct():
+    """ILCE-7M5 Playback/Monitor. Vol. '0' draws an anti-aliased 27x4 minus (~76% filled); it passes at >=0.70,
+    while a sparser <70% component is rejected."""
+    for top_cols, want in ((1, (62, 355, 27, 4)), (0, None)):
+        g = np.zeros((480, 640), np.float32)
+        g[343:371, 562:565] = 255
+        g[355:359, 551:576] = 255
+        if top_cols:
+            # 3*27 + 1 = 82 px out of 27*4 = 108 (0.759 >= 0.70)
+            g[356:359, 62:89] = 255
+            g[355, 62] = 255
+        else:
+            # 2*27 + 20 = 74 px out of 108 (0.685 < 0.70) across 4 rows (8-connected via col 62)
+            g[357:359, 62:89] = 255
+            g[355:357, 62:62 + 10] = 255
+        assert screen._bare_signs(g) == want
+
+
 def test_an_old_match_wins():
     # classify tries the boxes alone first: a checklist whose page also holds a lone ▲ by its orange box stays a
     # checklist, though the fields rule comes first; the same with the boxed reading unknown reads fields
@@ -302,6 +320,19 @@ def test_a_lit_item_without_a_bar_is_found_only_where_one_may_be():
     assert live.lit_box(drawn((50, 50, 52, 52)), "dialog") is None, "a speck is nothing lit"
     page = drawn((138, 43, 636, 95), (544, 108, 631, 131), (556, 161, 629, 190))   # a row's bar, two value texts
     assert live.lit_box(page, "menu") == live.lit_box(page, "dialog") == (138, 43, 636, 95), "the bar wins"
+
+
+def test_bar_box_ignores_disconnected_left_rail_and_keeps_checkbox_row():
+    """bar_box isolates the highlight bar from disconnected red/orange left-rail badges on the same scanlines, while
+    keeping a checklist row's full bar across its black checkbox cutout; open_refused then accepts Audio signals alone."""
+    from camkit import live
+    menu = drawn((0, 46, 48, 96), (63, 58, 90, 82), (138, 43, 636, 96))
+    assert live.lit_box(menu, "menu") == (138, 43, 636, 96)
+    checklist = drawn((12, 60, 628, 114))
+    checklist[68:106, 18:46] = 0
+    assert live.lit_box(checklist, "checklist") == (12, 60, 628, 114)
+    assert live.open_refused("•Audio signals On", may_open=("Audio signals",)) == ""
+    assert live.open_refused("Im •Audio signals On", may_open=("Audio signals",))
 
 
 def test_a_lit_item_is_read_as_its_whole_text_line():
@@ -365,16 +396,18 @@ def test_the_lit_text_on_the_cameras_own_frames(path, want, exact, absent):
 
 
 def test_the_viewfinders_shooting_screen_is_the_shooting_screen():
-    """The finder's layout (the eye sensor covered) draws its battery smaller, further right and higher: with that icon
-    where the finder draws it a frame reads as the shooting screen, and a black frame without it does not."""
+    """The finder's layout (the eye sensor covered) draws its battery smaller, further right and higher (at x 588 on
+    ILCE-1M2, inset further left at x 532 on ILCE-7M5): with that icon where either body draws it a frame reads as
+    the shooting screen, and a black frame without it does not."""
     from PIL import Image
     icon = np.asarray(Image.open(Path(screen.__file__).parent / "glyphs" / "battery_finder.png").convert("L"))
     assert screen.classify(screen.features(np.zeros((480, 640, 3), np.uint8))) != "shooting"
-    a = np.zeros((480, 640, 3), np.uint8)       # a frame of its own: the reader keeps a frame's planes by the array
-    x0, y0 = screen.BATTERY_V["battery_finder"][:2]
-    a[y0:y0 + icon.shape[0], x0:x0 + icon.shape[1]] = icon[..., None]
-    f = screen.features(a)
-    assert f["battery_v"] > 0.85 and screen.classify(f) == "shooting"
+    y0 = screen.BATTERY_V["battery_finder"][1]
+    for x0 in (588, 532):
+        a = np.zeros((480, 640, 3), np.uint8)   # a frame of its own: the reader keeps a frame's planes by the array
+        a[y0:y0 + icon.shape[0], x0:x0 + icon.shape[1]] = icon[..., None]
+        f = screen.features(a)
+        assert f["battery_v"] > 0.85 and screen.classify(f) == "shooting", x0
 
 
 @pytest.mark.parametrize("path", [PASS2 / "239508_closing.png", A1 / "vf_bright2" / "shots" / "00005_settled.png"],
@@ -450,3 +483,36 @@ def test_for_viewfinder_shooting_screen_is_the_shooting_screen():
     vf = A1 / "kit2_probe_dispmode_stills2_1126" / "shots" / "for_viewfinder_osd.png"
     if vf.exists():
         assert read(vf).kind == "shooting"
+
+
+def _synthetic_boxed_slider() -> np.ndarray:
+    """A drawn slider with mirrored -/+ boxes and a footer rule (as Audio Rec Level draws over HDMI)."""
+    a = np.zeros((480, 640, 3), np.uint8)
+    a[425, :] = 100                                              # footer rule (50 < g < 160 -> footer_line > 0.45)
+    for x in (71, 161, 478, 568):                                # mirrored 92 px boxes (y 320..375)
+        a[320:375, x] = 200
+    a[345:349, 103:130] = 220                                    # minus sign inside left box
+    a[345:349, 510:537] = 220                                    # plus sign inside right box
+    a[333:360, 522:525] = 220
+    return a
+
+
+def test_slider_excludes_orange_digit_sliced_at_y290_while_keeping_real_marker():
+    """Audio Rec Level draws orange digits across y 270..300: the y=290 cut slices a 10px bottom tail that must NOT
+    be mistaken for s.marker (a 1px HDMI chroma jitter flipped marker // 2 and triggered ScreenChanged), whereas a
+    genuine marker wholly below y=290 still sets s.marker."""
+    f1 = _synthetic_boxed_slider()
+    f1[275:288, 322:334] = ORANGE                                # digit stem above y=290
+    f1[288:300, 321:335] = ORANGE                                # digit bottom tail width 14 crossing y=290
+    f2 = _synthetic_boxed_slider()
+    f2[275:288, 322:334] = ORANGE
+    f2[288:300, 320:335] = ORANGE                                # 1px wider jittered tail (width 15) crossing y=290
+    s1, s2 = screen.read(Frame(image=f1, t=0.0)), screen.read(Frame(image=f2, t=0.0))
+    assert s1.kind == "slider" and s2.kind == "slider"
+    assert s1.marker is None and s2.marker is None
+    assert screen.same_state(s1, s2)
+
+    f3 = _synthetic_boxed_slider()
+    f3[320:332, 400:412] = ORANGE                                # genuine 12x12 marker wholly below y=290
+    s3 = screen.read(Frame(image=f3, t=0.0))
+    assert s3.kind == "slider" and s3.marker == 406

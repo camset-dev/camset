@@ -104,7 +104,7 @@ class RestoreAfter(Exception):
 
 
 # How find_row found the row it is on, where not by OCR's reading of its bar: {row label: "lit letter"} for a lit
-# one-letter row OCR dropped and proving.screens.lit_letter labelled from two agreeing signs (2026-11-21); at_label keeps
+# one-letter row OCR dropped and proving.screens.lit_letter labelled from two agreeing signs; at_label keeps
 # it, and Tagged writes it into the row's proof lines ("row_by"), so kit/pass2_report.py never takes such a line's move
 # of a record another row's proofs own as the row's setting. Private-run detail: proofs.jsonl alone (decision 16)
 ROW_BY: dict = {}

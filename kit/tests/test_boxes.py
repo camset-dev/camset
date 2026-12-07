@@ -361,3 +361,159 @@ def test_the_proving_pass_takes_the_value_with_the_arrow_left_off(seen, monkeypa
     monkeypatch.setattr(boxes_run, "box_reading", lambda c, b=None: "ISO 250")
     got = boxes_run.step_ok(cam, None, None, ["ISO"], 0, ISO_VALS, 4, ["ISO AUTO Minimum", "ISO AUTO Maximum"])
     assert cam.presses == ["down", "enter"] and boxes_run.settled(got["vlm"]) == "ISO 250"
+
+
+def test_read_box_falls_back_to_crop_value_when_full_frame_ocr_drops_a_value(seen, monkeypatch):
+    """Interval Time 77307_down.png: full-frame OCR can miss a short string like '9 s' inside the orange box. When
+    value() returns '', read_box falls back to crop_value() without asking the second reader."""
+    vals = ["10s", "9s", "8s"]
+    asked = []
+    monkeypatch.setattr(boxes_run, "crop_value", lambda c, b: "9s" if c.vals[c.i] == "9s" else "")
+    monkeypatch.setattr(boxes_run, "box_reading", lambda c, b=None: asked.append(b) or "")
+    cam = WalkCam(vals, glued={("9s", 0): ""})
+    got_vals, held = boxes_run.look(cam, None, None, None, ["Frame Rate Settings"], 0)
+    assert got_vals == vals and held == "10s" and not asked
+    cam2 = WalkCam(vals, at=0, glued={("9s", 0): ""})
+    monkeypatch.setattr(boxes_run, "focus", lambda c: 0)
+    got = boxes_run.step_ok(cam2, None, None, ["Frame Rate Settings"], 0, vals, 1, ["Rec Frame Rate", "Interval Time"])
+    assert cam2.presses == ["down", "enter"] and boxes_run.settled(got["vlm"]) == ""
+
+
+def test_read_box_returns_empty_cleanly_after_refreshes_without_arrow_error(monkeypatch):
+    """If both full-frame and crop OCR return '' even across FRESH refreshes, read_box returns '' without entering
+    by_both or raising an arrow-sign error."""
+    monkeypatch.setattr(boxes_run, "value", lambda c, b: "")
+    monkeypatch.setattr(boxes_run, "crop_value", lambda c, b: "")
+    asked = []
+    monkeypatch.setattr(boxes_run, "box_reading", lambda c, b=None: asked.append(b) or "")
+    cam = WalkCam(["10s", "9s"])
+    assert boxes_run.read_box(cam, 0, row="Frame Rate Settings") == ""
+    assert cam.looks == boxes_run.FRESH and not asked
+
+
+def test_crop_value_saves_2x_box_crop_and_normalizes_text(tmp_path, monkeypatch):
+    """crop_value crops BOXES[b], resizes 2x, runs ocr.read on the crop PNG, and strips whitespace after LOOKALIKE."""
+    from PIL import Image
+
+    png = tmp_path / "77307_down.png"
+    Image.fromarray(picture("value", "value")).save(png)
+    x0, y0, x1, y1 = boxes_run.BOXES[1]
+    seen_crops = []
+
+    def fake_read(paths):
+        with Image.open(paths[0]) as cropped:
+            seen_crops.append(cropped.size)
+        return {paths[0]: [ocr.Line("9 s", 1.0, 10, 10, 40, 30)]}
+
+    monkeypatch.setattr(boxes_run.ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(boxes_run.ocr, "available", lambda: ["apple"])
+    monkeypatch.setattr(boxes_run.ocr, "read", fake_read)
+    cam = SimpleNamespace(frame=SimpleNamespace(image=None, path=png))
+    assert boxes_run.crop_value(cam, 1) == "9s"
+    assert seen_crops == [((x1 - x0) * 2, (y1 - y0) * 2)]
+
+
+def test_read_box_strips_arrow_letter_only_when_crop_confirms(seen, monkeypatch):
+    """In look(), a trailing/leading ARROW_LETTERS glitch ('ISO200v') is stripped only when crop_value proves the
+    arrow stood outside the box ('ISO200'); legitimate values like 'A24p' or empty crop keep the full-frame text."""
+    cam_glitch = WalkCam(["ISO100", "ISO200"], at=1, glued={("ISO200", 0): "ISO200v"})
+    monkeypatch.setattr(boxes_run, "crop_value", lambda c, b: "ISO200")
+    assert boxes_run.read_box(cam_glitch, 0, row="ISO") == "ISO200"
+
+    cam_real = WalkCam(["A24p"], at=0)
+    monkeypatch.setattr(boxes_run, "crop_value", lambda c, b: "A24p")
+    assert boxes_run.read_box(cam_real, 0, row="Frame Rate") == "A24p"
+
+    monkeypatch.setattr(boxes_run, "crop_value", lambda c, b: "")
+    assert boxes_run.read_box(cam_glitch, 0, row="ISO") == "ISO200v"
+
+
+def test_put_back_caches_other_box_values_across_repeated_pushes(monkeypatch):
+    """put_back looks up box j's values once and reuses known_vals on later pushes instead of re-walking."""
+    from proving.fields import Limits
+
+    looks = []
+
+    def fake_look(cam, link, cycle, model, path, b, seen=None):
+        looks.append(b)
+        return ["ISO100", "ISO200", "ISO400"], "ISO200"
+
+    monkeypatch.setattr(boxes_run, "look", fake_look)
+    monkeypatch.setattr(boxes_run, "choose", lambda cam, link, hdmi, cycle, model, path, b, vals, target, names: {
+        "dat": Path(f"{target}.DAT")})
+    monkeypatch.setattr(boxes_run, "camset", SimpleNamespace(read=lambda d: {"global:0x01": 1}, diff=lambda a, b: []))
+    limits = Limits(2, [], set(), {})
+    known: dict[int, list] = {}
+    for pushed in ("ISO200", "ISO400"):
+        boxes_run.put_back(None, None, None, None, None, ["ISO"], ["Min", "Max"], 0, pushed, 1,
+                           {"global:0x01"}, Path("base.DAT"), limits, {1: "ISO200"}, known_vals=known)
+    assert looks == [1]
+    assert known[1] == ["ISO100", "ISO200", "ISO400"]
+
+
+def test_prove_first_seeds_limits_so_clamped_other_box_is_put_back(monkeypatch, tmp_path):
+    """With empty box_history, --first's diff seeds Limits so clamping the --first box triggers put_back()."""
+    from proving import fields as F
+
+    start = Path("start.DAT")
+    state = {"min": 3, "max": 2}
+    snap_min, snap_max = {"min": "global:0x0e1b", "max": "global:0x0e21"}, {0: "ISO100", 1: "ISO125", 2: "ISO200"}
+    dats = {start: {"global:0x0e1b": 3, "global:0x0e21": 8}}
+    dat_n = [0]
+
+    def fake_look(cam, link, cycle, model, path, b, opened=None):
+        if b == 0:
+            return ["ISO100", "ISO125", "ISO200"], snap_max.get(state["min"], "ISO100")
+        return ["ISO100", "ISO125", "ISO200"], snap_max[state["max"]]
+
+    def fake_choose(cam, link, hdmi, cycle, model, path, b, vals, i, names):
+        if b == 0:
+            state["min"] = i
+            state["max"] = max(state["max"], i)
+        else:
+            state["max"] = i
+            if i == 0:
+                state["min"] = min(state["min"], 0)
+        dat_n[0] += 1
+        p = tmp_path / f"{dat_n[0]:05d}.DAT"
+        dats[p] = {snap_min["min"]: 5 if state["min"] == 0 else (6 if state["min"] == 1 else 8),
+                   snap_min["max"]: 5 if state["max"] == 0 else (6 if state["max"] == 1 else 8)}
+        return {"dat": p, "outcome": SimpleNamespace(notice=None, applied=True), "vlm": vals[i],
+                "chosen_frame": "f1.png", "row_frame": "f2.png"}
+
+    def fake_diff(a, b):
+        out = []
+        for k in sorted(set(a) | set(b)):
+            if a.get(k) != b.get(k):
+                out.append(SimpleNamespace(key=k, before=a.get(k), after=b.get(k)))
+        return out
+
+    put_backs = []
+    orig_put_back = boxes_run.put_back
+
+    def wrapped_put_back(*args, **kwargs):
+        put_backs.append((args[5], args[6][args[9]]))
+        return orig_put_back(*args, **kwargs)
+
+    monkeypatch.setattr(boxes_run, "look", fake_look)
+    monkeypatch.setattr(boxes_run, "choose", fake_choose)
+    monkeypatch.setattr(boxes_run, "put_back", wrapped_put_back)
+    monkeypatch.setattr(boxes_run, "camset", SimpleNamespace(read=lambda p: dats[p], diff=fake_diff))
+    monkeypatch.setattr(F, "readouts", lambda: set())
+    monkeypatch.setattr(F, "copies", lambda: {})
+
+    class Out(list):
+        f = SimpleNamespace(name=str(tmp_path / "empty_proofs.jsonl"))
+        context = "Movie mode"
+        def write(self, s):
+            import json
+            self.append(json.loads(s))
+        def flush(self):
+            pass
+
+    out = Out()
+    boxes_run.prove(None, None, None, None, None, ["ISO"], ["ISO AUTO Minimum", "ISO AUTO Maximum"],
+                    "ISO AUTO Maximum", ("ISO AUTO Minimum", "ISO125"), start, out)
+    assert put_backs == [(["ISO"], "ISO AUTO Minimum")]
+    assert [r["label"] for r in out] == ["ISO100", "ISO125", "ISO200"]
+    assert out[-1]["changes"] == []

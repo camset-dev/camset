@@ -1,9 +1,9 @@
 # Camset
 
-Camset opens Sony camera settings files (`CAMSET*.DAT`), displays settings under the camera's own menus, compares files and memories, and saves modified files back to a memory card or directly to the camera.
+**In plain English:** Camset opens Sony camera settings backup files (`CAMSET*.DAT`) so you can review every option by its camera menu name, compare slots and shooting modes, and save changes back to your card or directly to the camera.
 
-- **Everyday photographers:** Start with the [Editor guide](editor/getting-started.md), or open a file right now in the zero-install browser [definition viewer](viewer/) (your file stays on your computer).
-- **Camera mappers & developers:** Start with the [Quick start](QUICKSTART.md) and [Mapping playbook](REMAPPING_PLAYBOOK.md), or inspect the [File format](formats/index.md) and [Data schemas](DATA_CONTRACTS.md).
+- **Photographers:** Start with the [Editor guide](editor/getting-started.md), or open a file immediately in your browser with the zero-install [definition viewer](viewer/) (nothing leaves your computer).
+- **Camera mappers & contributors:** Follow the [Quick start](QUICKSTART.md) and [Mapping playbook](REMAPPING_PLAYBOOK.md), or inspect the [File format](formats/index.md) and [Data schemas](DATA_CONTRACTS.md).
 
 ![Camset Editor: the Main page of the built-in sample, its tiles and settings, with four edits marked in orange](images/editor-main.png)
 
@@ -15,7 +15,9 @@ Camset opens Sony camera settings files (`CAMSET*.DAT`), displays settings under
 
 | Camera | Firmware | Status |
 | --- | --- | --- |
-| ILCE-1M2 (a1 II) | 4.00 | Over 2,300 settings named (over 2,000 proved on camera). See [Status](STATUS.md) for exact counts. |
+| ILCE-1M2 (α1 II) | 4.00 | **Verified** — 2,344 settings named (2,081 proved on camera). See [ILCE-1M2 notes](models/ILCE-1M2_fw4.00.md) and [Status](STATUS.md). |
+| ILCE-7M5 (α7 V) | 2.00 | **Verified** — 1,762 settings proved on camera. See [ILCE-7M5 notes](models/ILCE-7M5_fw2.00.md) and [Status](STATUS.md). |
+| 14 Draft models (`ILCE-1`, `ILCE-6700`, `ILCE-7CM2`, `ILCE-7CR`, `ILCE-7M4`, `ILCE-7RM5`, `ILCE-7SM3`, `ILCE-9M3`, `ILME-FX2`, `ILME-FX3`, `ILME-FX3A`, `ILME-FX30`, `ZV-E1`, `ZV-E10M2`) | Latest mapped | **Draft (unverified)** — bundled with scrubbed sample files; open view-only with an automatic popup and optional **Edit draft anyway…** unlock on Desktop and Web UI. See [Status](STATUS.md) for per-camera counts. |
 
 To add another Sony body, check SDK compatibility in [Check the body](QUICKSTART.md#check-the-body) and follow the [Mapping playbook](REMAPPING_PLAYBOOK.md).
 
@@ -41,8 +43,8 @@ To map your own camera, clone the repository, open an AI coding agent, and ask i
 
 - **Editor (photographers):** [Getting started](editor/getting-started.md) · [Editing](editor/editing.md) · [Memories](editor/memories.md) · [Compare](editor/compare.md) · [Camera link](editor/camera-link.md) · [Expert mode & web UI](editor/advanced-and-web.md) · [Backups & recovery](editor/backups-and-recovery.md)
 - **Map a camera:** [Quick start](QUICKSTART.md) · [Mapping playbook](REMAPPING_PLAYBOOK.md) · [Windows & Linux setup](PORTING.md)
-- **Reference:** [Status](STATUS.md) · [File format](formats/index.md) · [Memory map](MEMORY_MAP.md) · [Data files & schemas](DATA_CONTRACTS.md) · [ILCE-1M2 notes](models/ILCE-1M2_fw4.00.md) · [Kit architecture](KIT_PLAN.md) · [Decisions](decisions/index.md) · [Releasing](RELEASING.md) · [Contributing](https://github.com/camset-dev/camset/blob/main/CONTRIBUTING.md)
+- **Reference:** [Status](STATUS.md) · [File format](formats/index.md) · [Memory map](MEMORY_MAP.md) · [Data files & schemas](DATA_CONTRACTS.md) · [ILCE-1M2 notes](models/ILCE-1M2_fw4.00.md) · [ILCE-7M5 notes](models/ILCE-7M5_fw2.00.md) · [Kit architecture](KIT_PLAN.md) · [Decisions](decisions/index.md) · [Releasing](RELEASING.md) · [Contributing](https://github.com/camset-dev/camset/blob/main/CONTRIBUTING.md)
 
 ## Version
 
-0.4.0 (released 2026-12-01; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).
+0.5.0 (released 2026-12-07; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).

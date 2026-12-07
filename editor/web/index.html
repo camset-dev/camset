@@ -482,6 +482,9 @@ button.card { flex-direction: column; align-items: flex-start; justify-content: 
 button.card:hover:not(:disabled) { border-radius: 6px; }
 button.card .ct { font-size: 1.429rem; color: var(--strong); }
 button.card .weak { max-width: 100%; overflow-wrap: anywhere; }   /* a card path (PRIVATE/SONY/…) breaks inside the card */
+.sample-picker { margin-top: 18px; }
+.sample-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin: 4px 0 8px; }
+.sample-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 /* memories */
 .mem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 10px; }
 .mem-banks, .mem-tabs, .mem-slot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 6px; margin: 6px 0 8px; }
@@ -841,6 +844,7 @@ td.mm-do button + button { margin-left: 4px; }
   <div id="backdrop" hidden></div>
   <section id="ask" class="window" hidden></section>
   <section id="send" class="window" hidden></section>
+  <section id="unlock" class="window" hidden></section>
   <section id="report" class="window" hidden></section>
   <section id="settings" class="window wide" hidden></section>
   <section id="connect" class="window wide" hidden></section>

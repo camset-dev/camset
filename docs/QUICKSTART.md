@@ -1,6 +1,7 @@
 # Quick start: from nothing to a first proved setting
 
-This page takes an agent, or a person, from a fresh machine to one setting proved on the camera, in about an hour.
+**In plain English (BLUF):** Go from a fresh computer to proving your first camera setting in about an hour, or launch a safe unattended mapping batch with `kit/tools/preflight.py` and `kit/tools/unattended.py` (which uses statistical reduced proving by default).
+
 **Read the [playbook](REMAPPING_PLAYBOOK.md)'s section 1 (the rules) before step 4, the first command that opens the
 camera's link.** Mapping with an older clone?
 [CONTRIBUTING](https://github.com/camset-dev/camset/blob/main/CONTRIBUTING.md) says how to take in a newer kit.
@@ -36,13 +37,17 @@ Before installing anything, ask:
    that has it.
 4. **New mapping or recheck?** Mapping a brand-new model/firmware for the first time, or rechecking/updating an
    already-mapped body from its coverage ledger (`kit/tools/coverage.py --todo`).
-5. **Unattended batching & attached equipment:** Whether to batch all hands-off remote work into an unattended
-   `kit/tools/chain.py` run after one-time prep (blank cards, mains power, Playback test photo), and which accessories
-   are attached (flash, headphones with Screen Reader volume lowest, mic, lens, grip, USB + LAN) plus any explicit
-   per-run `--allow` grants ([REMAPPING_PLAYBOOK](REMAPPING_PLAYBOOK.md#1-rules-that-are-never-broken)).
-6. **Run speed / depth preset:** **Quick run** (`--skip-settled`, targeted `--rows`, `--sample`, `--picker-sample`),
-   **Statistically quick run** (`scale_run.py --sample` linearity + auto-fallback, `prove_run.py --tables --picker-sample --picker-sample-k 8 --picker-sample-diff`
-   with live `c > 0` auto-escalation, and passive grey harvesting), or **Full run** (exhaustive option-by-option proof).
+5. **Unattended batching & readiness checks:** Whether to batch all hands-off remote stages through `kit/tools/unattended.py`
+   and `kit/tools/chain.py`. Before unattended runs start, `kit/tools/preflight.py` checks external/charging power,
+   asks the owner to confirm `Auto Power OFF Temp.` (`High` for long/Movie runs or `--keep-standard-temp`), checks
+   for overheat warnings, and requires headphones (`--allow-audio --headphones`) if audio rows are unlocked. Also confirm
+   attached accessories (flash, headphones with Screen Reader volume lowest, mic, lens, grip, USB + LAN) plus any
+   explicit per-run `--allow` flags ([REMAPPING_PLAYBOOK](REMAPPING_PLAYBOOK.md#1-rules-that-are-never-broken)).
+6. **Run depth profile:** **Quick run** (`--skip-settled`, targeted `--rows`, `--sample`),
+   **Reduced run (default, `--profile reduced`)** (`scale_run.py` auto-samples `>6`-step linear scales with full fallback;
+   `prove_run.py --tables` uses stratified picker sampling with live `c > 0` auto-escalation; sampled brackets, flash
+   reg, and custom shoot ranges; plus `unlock_prove` -> `grey_harvest` -> `grey_sweep`), or **Full run (`--profile full`)**
+   (exhaustive option-by-option crawl and proofs).
 
 The body check at the end of step 1 checks the answers against Sony's tables.
 
@@ -275,8 +280,19 @@ another, it stops and prints the command to run instead.
 
 ```sh
 python3 kit/setup.py --check                                  # what is set up, changing nothing (--force: build from clean; --editor: the editor too)
+.venv/bin/python kit/tools/preflight.py [--allow-audio --headphones] [--high-temp | --keep-standard-temp] [--allow-battery]   # pre-run readiness: power, thermal cutoff, overheat, headphones
+.venv/bin/python kit/tools/unattended.py --plan [--json]      # inspect planned stages (default: preflight first, --profile reduced, unlock_prove before grey_harvest)
+.venv/bin/python kit/tools/unattended.py --dry [--profile full] [--link auto|lan|usb] [--high-temp] [--allow-audio --headphones]   # validate & preview the chain.py TOML without connecting
+.venv/bin/python -u kit/provers/disp_run.py [--custom-sub]    # prove DISP checklists (and Custom sub-buttons with --custom-sub)
+.venv/bin/python -u kit/provers/filter_run.py --all --untick  # prove Playback Filter Condition rows, including conditional format rows
+.venv/bin/python -u kit/provers/focus_extras_run.py --last-left [--magnifier --allow "Focus Magnifier"] [--enlarge-screen --allow "Enlarge Screen"]   # Focus Area last-left memory, Magnifier, Enlarge Screen
+.venv/bin/python -u kit/provers/memreg_run.py --shutter --slot 1 --allow "Camera Set. Memory"   # electronic-only shutter-speed memory mirror into a filled slot
+.venv/bin/python -u kit/provers/memreg_extras_run.py --box-defaults --finder-rate --wb-custom [--afreg-memory --allow "Fn hold on the shooting screen"] --slot 1 --allow "Camera Set. Memory"   # memory slot defaults, Finder Rate, WB Custom, AF Area memory
+.venv/bin/python kit/tools/grey_harvest.py --write            # offline mine grey/white observations & safe sweep plan into grey_harvest.json
+.venv/bin/python -u kit/provers/grey_sweep_run.py [--in Stills|Movie|S&Q] [--eyes osd] [--list]   # sweep unmapped safe grey-out blockers & export draft_grey_rules.json
 .venv/bin/python -u kit/table_walk.py --rows "My Dial Settings"   # read-only walk of a table / Fn Menu / Custom Key
-.venv/bin/python -u kit/prove_run.py --tables --picker-sample --start kit2_pass2/dat/NNNNN_start.DAT   # prove what they walked
+.venv/bin/python -u kit/prove_run.py --tables --start kit2_pass2/dat/NNNNN_start.DAT   # prove walked tables (picker sampling enabled by default; pass --full for exhaustive sweeps)
+.venv/bin/python -u kit/provers/scale_run.py --row "Monitor Brightness" [--full]   # scale/slider prover (>6-step scales sample by default; pass --full for every step)
 .venv/bin/python -u kit/prove_run.py --map kit2_play2/map.json --rows "Rating Set(Custom Key)" --retry-failed --start kit2_pass2/dat/NNNNN_start.DAT
 .venv/bin/python -u kit/page_scan.py --camera ILCE-7M4_fw2.00 --mode Stills --run kit2_page_scan   # any command: another camera's runs
 .venv/bin/python kit/schema_update.py [--write]               # the active camera's definition from its runs (playbook, Phase 6)

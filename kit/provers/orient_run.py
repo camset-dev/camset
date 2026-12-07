@@ -5,9 +5,9 @@ Area per orientation.
     .venv/bin/python -u kit/provers/orient_run.py --grip down --af-point
 
 Held vertically (Vertical Display On) the camera draws the shooting screen and the dialogs opened
-from the menu in their portrait arrangement; the menu pages stay level (2026-10-30). HDMI shows a
+from the menu in their portrait arrangement; the menu pages stay level. HDMI shows a
 portrait screen turned a quarter, the SDK's picture (the OSD eyes) unturned but squeezed into its
-640 x 480 (2026-11-16). The prover's dialog reader can read neither, so this one reads the dialog
+640 x 480. The prover's dialog reader can read neither, so this one reads the dialog
 by OCR on the frame made upright, 480 x 640 (upright: HDMI's turned back, the SDK's resized): the
 title, and the option under the cursor in orange under it.
 
@@ -63,7 +63,7 @@ FOOTER_TOP = 580
 def squeezed(f) -> bool:
     """Whether the frame `f` is the SDK's picture of the camera's screen (the OSD eyes: camkit.frames' source "osd"),
     which shows a portrait screen (held vertically with Vertical Display On: Focus Area's carousel, the shooting screen)
-    unturned but squeezed into its 640 x 480, where HDMI shows the same picture turned a quarter (2026-11-16:
+    unturned but squeezed into its 640 x 480, where HDMI shows the same picture turned a quarter (
     kit2_a1fin_framepos_edges_gripdown_vdon's 00048_right.png resized to 480 x 640 matches kit2_pass2's
     116917_right_upright.png element for element). A frame of no source is taken for HDMI's, as before."""
     return getattr(f, "source", "") == "osd"

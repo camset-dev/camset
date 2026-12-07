@@ -15,7 +15,7 @@ screen: safety.identity_screen), MENU alone, and no reader is asked (camkit.vlm.
 screen read right after a MENU (or such an Enter) is the shooting screen, or the page the row was opened from with its
 lit bar on the row itself (network_left): never on a screen's kind alone, never on a later read, so a camera slow to
 draw the row's list, a MENU the camera ignored, or a list or a popup misread as a menu page, keeps it. The row's own
-screen read as the shooting screen before any MENU (Manage Paired Device's list, 2026-11-13) is judged as no known
+screen read as the shooting screen before any MENU (Manage Paired Device's list) is judged as no known
 kind, MENU alone, and from then on a frame read as the shooting screen ends the row only when the camera's own picture
 says so too (menu_closed).
 A row a dated owner decision names ("lifts": "owner", docs/decisions/0008) is opened only for kit/drive.py --owner, which
@@ -31,7 +31,7 @@ Before a Right the bar is read on a frame grabbed just then (look_before_right: 
 on the frame the last settle ended on; a screen that does not read as the caller's, nor once settled, gets no Right.
 It fails closed as drive.py does: when an orange bar is drawn but OCR reads no text in it, the vision reader is
 asked once for the row's label (reader_label), and the label it gives is judged the same way; when it gives none, the
-press is refused, since the never-open check cannot judge a row it cannot read (2026-11-08). The reader takes about a
+press is refused, since the never-open check cannot judge a row it cannot read. The reader takes about a
 second: where its frame is by then older than STALE_S, the press is judged again on a fresh frame, or refused where the
 screen changed meanwhile (lit_by_reader).
 
@@ -46,7 +46,7 @@ mode that draws no battery) is not caught: the kit presses on unknown screens on
 The screen judged is never one the camera has left behind this camera's back: the link counts what can move it (a
 download, an upload, any press or dial), and when that count has moved since the last read, the screen is grabbed and
 read afresh before the press is judged (_fresh: a refresh, never a refusal).
-Whether a screen asks is this camera's own check (confirm_refused, since 2026-11-14), made on every Enter, every press
+Whether a screen asks is this camera's own check (confirm_refused), made on every Enter, every press
 of the multi-selector's centre and every trash button, by the screen's shape and never by what it is called
 (safety.enter_refused): no Enter on a notice, a screen of no known kind, one whose text cannot be read or reads nothing,
 one that shows a question mark above its footer, or a carousel that asks (safety.asks); and always on the screen on
@@ -60,7 +60,7 @@ confirm, beside drive.py's word for an owner row's step or armed press, permit);
 question, ("profile_reset", "PPn"), which goes only where the screen read afresh is that question
 (profile_reset_passed); a row's own question under its run's --allow ROW, ("row_question", ROW), an Enter only where
 the screen read afresh is a notice whose whole text is that row's own question (safety.row_question, measured:
-Exposure Std. Adjust's on the a1 II, the maintainer's allowance of 2026-11-21) with OK lit (row_question_passed); a
+Exposure Std. Adjust's on the a1 II, the maintainer's allowance) with OK lit (row_question_passed); a
 consent named for one
 press on one named screen (answer_once: a prover's --allow for its own row's screen, drive.py's and card_actions.py's
 --confirm "SCREEN TEXT"), which lifts the shape and never the word list, or, for a row's own dialog drawn in its portrait
@@ -80,7 +80,7 @@ within OSD_LAG of the kit's last move); a held Enter.
 
 The orange cursor is found as a bar first (lit_box). A dialog or table that lights its item without one (the White
 Balance chooser's orange text, a two-slot table's narrow cell) is read from the largest orange region instead, on those
-screens alone: on a menu page a lit row is always a bar, and its orange texts are values on unlit rows (2026-11-08)."""
+screens alone: on a menu page a lit row is always a bar, and its orange texts are values on unlit rows."""
 import atexit
 import contextlib
 import os
@@ -97,7 +97,7 @@ import numpy as np
 from . import ocr, safety, screen, vlm
 from .frames import MENU, MENU_ROWS, OSD_LATE, SUBMENU_ROWS, OsdSource, keep, window
 from .link import CameraRefused, LinkError
-from .session import playback_kind
+from .session import kind_seen, playback_kind
 from .vlm import PROMPTS, ask_role, log_to, scrub
 
 
@@ -127,14 +127,28 @@ ITEM_MIN_AREA, ITEM_HEIGHT = 300, (12, 80)
 
 def bar_box(lit) -> tuple | None:
     """(x0, y0, x1, y1) of the orange cursor drawn as a bar (a menu row, a list's row, a dialog's button: the rows
-    whose orange covers 0.3 of the width, then the columns orange in half of those rows), or None."""
+    whose orange covers 0.3 of the width, then the largest connected orange region on those rows, trimmed to columns
+    orange in half of them), or None."""
     ys = (lit.mean(axis=1) > 0.3).nonzero()[0]
     if not len(ys):
         return None
-    xs = (lit[ys].mean(axis=0) > 0.5).nonzero()[0]
+    y0, y1 = int(ys[0]), int(ys[-1]) + 1
+    import cv2
+    n, _, stats, _ = cv2.connectedComponentsWithStats(lit[y0:y1].astype(np.uint8), connectivity=8)
+    if n <= 1:
+        return None
+    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    bx = int(stats[best, cv2.CC_STAT_LEFT])
+    bw = int(stats[best, cv2.CC_STAT_WIDTH])
+    by0 = y0 + int(stats[best, cv2.CC_STAT_TOP])
+    by1 = by0 + int(stats[best, cv2.CC_STAT_HEIGHT])
+    ys_in = ys[(ys >= by0) & (ys < by1)]
+    if not len(ys_in):
+        return None
+    xs = (lit[ys_in, bx:bx + bw].mean(axis=0) > 0.5).nonzero()[0]
     if not len(xs):
         return None
-    return int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1
+    return bx + int(xs[0]), by0, bx + int(xs[-1]) + 1, by1
 
 
 def item_box(lit) -> tuple | None:
@@ -262,27 +276,18 @@ def _may_open_matches(text: str, safe_may: list, values=None, labels=None) -> bo
 
 
 def open_refused(lit: str, may_open=frozenset(), network=frozenset(), screens: bool = False, values=None,
-                 readings=None, labels=None, look: bool = False, row=None, *, usb: bool = False) -> str:
-    """Why a press may not open the lit row, or "": the row's text is never-open, and no name the run was given
-    lifts it (drive.py --allow lifts what it may; never what safety.never_lifted names: the cards, Initialize, Reset
-    Network Set., credentials, and the camera's identity, a connection or its region, decision 8). A Wi-Fi or Bluetooth
-    setting or an address screen (safety.NETWORK, or its words in a row of another reason) is lifted only by a dated
-    owner decision naming the row (`network`, safety.network_decided's rows, for a run given --network:
-    safety.network_lifted, its label, or a reading of it another reader read as the label (`readings`), followed by
-    nothing or one of its `values`, an address screen only with `screens`; with no value known, a short tail that makes
-    of the bar no other label of `labels`, runner.label_readings), never by the substring match of `may_open`. When
-    `usb=True`, USB Streaming rows are refused (docs/decisions/0008). What is
-    judged is the row (safety.row_judged): a bar that is exactly a row label the kit knows followed by exactly one of
-    its known values (`values`) is judged by the label alone, so a value beside a row never refuses it.
-    On a look lap (`look`: a run given --network, docs/decisions/0024) a row safety.look_lap_refused refuses never opens,
-    whatever never_open says of it (look_refusal: OWNER_NEVER's rows and the Screen Reader, a row whose opening acts, a
-    format, delete or reset not seen opened); any other never-open row opens only where the bar is the row its caller
-    is about to open (`row`: bar_is_row) and that row is seen opened on this body or under its first open."""
+                 readings=None, labels=None, look: bool = False, row=None, *,
+                 usb: bool = False, connection: str | None = None, allow_audio: bool = False) -> str:
+    """Why a press may not open the lit row, or "": checks active transport conflicts (`link_refused`), never-open
+    words (`safety.never_open`), network decisions (`network_lifted`), opposite-transport lifts (`transport_lifted`),
+    audio-output lifts (`allow_audio` via `audio_row`, never Screen Reader), look laps, and explicit `may_open`."""
     judged = safety.row_judged(lit, values, labels)
-    if usb:
-        usb_why = next((w for w in (safety.usb_link_refused(j, usb=True) for j in (lit, *judged)) if w), None)
-        if usb_why:
-            return f"the lit row {lit.strip()!r} is never opened ({usb_why})"
+    mode = safety._conn_mode(usb=usb, connection=connection)
+    if mode == "usb" or (mode == "lan" and not look and not network):
+        link_why = next((w for w in (safety.link_refused(j, usb=usb, connection=connection) for j in (lit, *judged))
+                         if w), None)
+        if link_why:
+            return f"the lit row {lit.strip()!r} is never opened ({link_why})"
     seen, first = bar_is_row(judged, row) if look else (False, False)
     said = look_refusal(lit, judged, seen) if look else None
     if said:
@@ -292,6 +297,17 @@ def open_refused(lit: str, may_open=frozenset(), network=frozenset(), screens: b
         return ""
     if network and safety.network_lifted(lit, network, screens, values, readings, labels):
         return ""                       # a network decision names it: a Wi-Fi or Bluetooth setting, an identity row
+    if not look and (usb or connection) and all(
+        not safety.never_open(j) or safety.transport_lifted(j, usb=usb, connection=connection) for j in judged
+    ) and not any(
+        safety.never_lifted(x) for x in (lit, *judged)
+        if not safety.transport_lifted(x, usb=usb, connection=connection)
+    ):
+        return ""
+    if allow_audio and not any(
+        safety.never_lifted(x) or safety.network_words(x) or safety.owner_never_listed(x) for x in (lit, *judged)
+    ) and all(not safety.never_open(j) or safety.audio_row(j) for j in judged):
+        return ""
     if look and (first or seen):
         return ""                       # a look lap opens it, to look at only (docs/decisions/0024)
     if why.startswith(safety.NETWORK + ":") and not look:
@@ -359,7 +375,7 @@ MENU_REFUSED = "the notice has just refused MENU"     # the way past a notice th
 class UprightDialog:
     """A prover's consent for one Enter on its row's own dialog drawn in its portrait arrangement: held vertically with
     Vertical Display On, Focus Area's carousel is drawn so, which the SDK's picture squeezes into 640 x 480 and HDMI
-    turns a quarter, and camkit.screen reads it as no known kind, whose Enter the shape check refuses (2026-11-16,
+    turns a quarter, and camkit.screen reads it as no known kind, whose Enter the shape check refuses (
     kit2_a1fin_framepos_edges_gripdown_vdon2). Given through answer_once by afreg_run.choose_area's upright branch alone,
     after its own checks (the row's title read upright, the option it stepped to under the cursor, no confirmation's
     words), where --grip down|up is the operator's word that the camera is held so; judged here (confirm_refused:
@@ -377,9 +393,9 @@ class UprightDialog:
 @dataclass(frozen=True)
 class BoxEditor:
     """A prover's consent for one Enter on a Custom focus box's own size editor, the OK that keeps the size its dials
-    set: Focus Area's SET (C4) with the box lit opens it (the owner's go-ahead, 2026-11-02: kit2_freesize), and it reads
+    set: Focus Area's SET (C4) with the box lit opens it (the owner's go-ahead: kit2_freesize), and it reads
     as no known kind, whose Enter the shape check refuses, while its footer's Reset (the trash button) is a confirmation's
-    word, which a named consent's word list refuses (2026-11-17). Given through answer_once by kit/provers/boxsize_run.py
+    word, which a named consent's word list refuses. Given through answer_once by kit/provers/boxsize_run.py
     alone, under its --allow "Focus Area's SET", once it has read the screen as that box's editor; judged here
     (confirm_refused: editor_passed) on the frame judged, by the editor's own shape (box_editor_refused): its title the
     box's own, nothing above its footer but that title (the dials' icons read as a glyph or none), its footer the
@@ -394,7 +410,7 @@ class BoxEditor:
 class BoxReset:
     """A prover's consent for one C4 on a Custom focus box's own size editor, its Reset, which puts that box back to
     Sony's default size and nothing else (kit2_freesize 00563 -> 00564, the editor left open on the default box): the
-    a1 II's owner's word of 2026-11-17 (decision 7). Given through answer_once by kit/provers/boxsize_run.py alone,
+    a1 II's owner's word (decision 7). Given through answer_once by kit/provers/boxsize_run.py alone,
     under its --allow "Custom box Reset", only where the box's start size is its default records' (so a Reset restores
     exactly what the run found), once it has read the screen as that box's editor; judged here (confirm_refused:
     reset_passed) on the frame judged, by the editor's own shape as BoxEditor's OK is (box_editor_refused) and by the
@@ -409,14 +425,14 @@ class BoxReset:
 class TwoBoxes:
     """A prover's consent for one Enter on its row's own two-box screen, the OK that leaves it: S&Q and Time-lapse Frame
     Rate Settings (Movie mode) read as no known kind, whose Enter the shape check refuses (kit2_pass2 240079, XAVC HS
-    4K, 2026-11-17; the proofs before 2026-11-14 pressed it unguarded). The value a box shows is already the setting:
+    4K; the proofs pressed it unguarded). The value a box shows is already the setting:
     stepped to 24p and left with MENU, the box's row read "Recording Frame Rate: 24p" (240080) and the download after
     held it (240083), so the OK only leaves. Given through answer_once by kit/provers/boxes_run.py alone, once it has
     stepped its box to the value it proves; judged here (confirm_refused: boxes_passed) on the frame judged, by the
     screen's own shape (two_boxes_refused): its title ends with the row's name, each box's name stands above that box,
     each box reads a value, no question mark above the footer, no line where the screen draws none (the lines under the
     boxes are its own explanation), the footer drawing its Help button and its OK key and nothing else, OCR reading no
-    word in it but OK (the OK judged as drawn, 2026-11-18); then the confirmation words on what stands above
+    word in it but OK (the OK judged as drawn); then the confirmation words on what stands above
     the footer, which every consent keeps. It answers no other kind of screen, nor the trash button, and is spent by its
     press. Chosen over teaching camkit.screen a two-box kind: that kind would be trusted by every guard on every screen
     of its shape, from any caller, where this lifts one Enter on one named row's screen."""
@@ -430,7 +446,7 @@ class TwoBoxes:
 class OptionBoxes:
     """A prover's consent for one Enter on a list row's option that draws a row of boxes of its own, the OK that keeps
     the value its lit box was stepped to: the a1 II's Zebra Level > Custom 1 and Custom 2 (Type, Standard, Range, Lower
-    Limit; 2026-11-18). With Touch Operation Off the screen reads as a dialog, whose Enter the shape check judges as
+    Limit). With Touch Operation Off the screen reads as a dialog, whose Enter the shape check judges as
     any; read as no known kind (the same screen through other eyes, or with the touch buttons drawn), it is judged here
     (confirm_refused: option_passed) by its own shape (option_boxes_refused): the title line names the option, the word
     above the lit box is the box's, that box is lit and holds the value, the footer draws the OK key, and no question
@@ -450,7 +466,7 @@ class PanelSlider:
     """A prover's consent for one Enter on a panel's slider, the OK that keeps the number Left and Right stepped it to:
     the a1 II's Monitor Brightness and Viewfinder Bright. (a setup row, Brightness Setup, its option at the right; under
     it the slider, lit by an orange frame; a test chart below) read as no known kind, whose Enter the shape check refuses
-    (kit2_pass2 252551, 2026-11-19; the proofs of 2026-11-10 pressed it unguarded, before 2026-11-14). Given through
+    (kit2_pass2 252551; the proofs pressed it unguarded). Given through
     answer_once by kit/provers/scale_run.py alone, for a --panel-row, once it has read the slider on the number it
     proves; judged here (confirm_refused: panel_passed) by the panel's own shape (panel_slider_refused): its title the
     row's, the slider lit (an orange line across it at its top and at its bottom: drawn only with the setup row on the
@@ -464,15 +480,28 @@ class PanelSlider:
     setup_at: tuple     # where the setup row's option stands (x0, y0, x1, y1): the row is that band, the whole width
 
 
+@dataclass(frozen=True)
+class MyMenuPicker:
+    """A prover's consent for one Enter on My Menu > Add Item's own picker screens ("items", "location", "slot"):
+    Add Item: Select an item and Add Item: Select a location read as no known kind, and their right column lists menu
+    catalog entries whose names hold confirmation words (Format, Create New Folder, Time Code Format, Reset...).
+    Given through answer_once by kit/provers/mymenu_run.py alone under --allow "Add Item", judged on the picker's own
+    shape (mymenu_picker_refused): coloured tab strip, no notice/popup frame or OK button, the exact Add Item title
+    and counter for `stage`, no question mark above the footer, and the picker footer (Page, no OK/Cancel/Execute or
+    confirmation words). Answers no other screen or key and is spent by its press."""
+    name: str           # the consent's words, logged with the press
+    stage: str          # "items" | "location" | "slot"
+
+
 # the option's title line (its lit option under the row's name, "Custom 1") and the band where the camera writes the lit
 # box's name above the row of boxes (kit2_look_zebra_a 00013-00015, kit2_zebra_split: "Type", "Standard", "Range")
 OPTION_TITLE = (110, 60, 400, 106)
 BOX_WORD = (100, 280, 640, 342)
 VALUE_FOLD = str.maketrans({"‡": "±"})      # OCR's reading of the ± before a range ("‡5")
 # OCR's readings of the sign before a range's digits: all of them the box's own ± (kit2_pass2 241418-241440, the probe's
-# Range walk: "+5", "÷4", "¢5", "‡1", "±6"), and of the digits' look-alikes in a box of digits alone (241426 and 241431
+# Range walk: "+5", "÷4", "¢5", "‡1", "±6", "·5"), and of the digits' look-alikes in a box of digits alone (241426 and 241431
 # read a 3 as Cyrillic З; O, О, l, I and | are no digit's reading but these in such a field)
-BOX_SIGNS = "±+÷¢‡"
+BOX_SIGNS = "±+÷¢‡·"
 DIGIT_FOLD = str.maketrans({"З": "3", "з": "3", "О": "0", "о": "0", "O": "0", "o": "0", "l": "1", "I": "1", "|": "1"})
 _NUMBER_SHAPE = re.compile(rf"([{re.escape(BOX_SIGNS)}]?)([0-9ЗзОоOolI|]+)(\+?)")
 
@@ -626,7 +655,7 @@ def two_boxes_refused(consent: TwoBoxes, lines, image) -> str:
     OCR reads no word in it but OK (its trash icon and help glyph read as nothing, a letter, or "?"), and as drawn
     (camkit.screen.footer_keys, the kit's own glyphs, found by pixels) it holds the Help button (trash and "?") and the
     OK key ("● OK") and no ink besides them (footer_ink_outside: a second button, whatever OCR read of it). The OK is
-    judged as drawn, never by OCR finding it: on kit2_pass2 240268 (2026-11-18) OCR read that footer's "?" alone, the
+    judged as drawn, never by OCR finding it: on kit2_pass2 240268 OCR read that footer's "?" alone, the
     OK drawn pixel for pixel as on the frames it read "• OK". Fail closed: a screen read or drawn otherwise stops the
     run before its OK."""
     def text_at(box):
@@ -640,7 +669,14 @@ def two_boxes_refused(consent: TwoBoxes, lines, image) -> str:
         said = text_at(above)
         if not _compact(name) or not _compact(said).endswith(_compact(name)):
             return f"the name above a box ({said[:40]!r}) is not {name}"
-        if not re.search(r"[^\W_]", text_at((x0, y0, x1, y1))):
+        val = text_at((x0, y0, x1, y1))
+        if not val and image is not None:
+            val = ocr.read_crop(image, (x0, y0, x1, y1))
+            if safety.question_mark(val):
+                return "it holds a question mark above its footer"
+            if safety.confirmation_refused(val):
+                return f"its box {name} reads as a confirmation ({safety.confirmation_refused(val)})"
+        if not re.search(r"[^\W_]", val):
             return f"its box {name} reads no value"
         places += [above, (x0, y0, x1, y1)]
     places.append((0, max(b[3] for b in consent.at), 640, FOOTER_TOP))
@@ -723,7 +759,9 @@ def panel_slider_refused(consent: PanelSlider, lines, image) -> str:
                 and len(re.findall(r"[^\W\d_]", ln.text)) > 1:
             return f"a line ({ln.text.strip()[:40]!r}) stands where its panel draws none"
     words = re.findall(r"[a-z]{2,}", safety.fold(text_at((0, FOOTER_TOP, 640, 480))).lower())
-    others = [w for w in words if not any(w == k or (len(w) == len(k) + 1 and w.endswith(k)) for k in PANEL_KEYS)]
+    others = [w for w in words if not any(
+        w == k or (len(w) == len(k) + 1 and (w.endswith(k) or (k == "menu" and w.startswith(k))))
+        for k in PANEL_KEYS)]
     if others:
         return f"its footer reads {others[0]!r}, not its MENU and OK alone"
     keys = screen.footer_keys(image)
@@ -736,16 +774,57 @@ def panel_slider_refused(consent: PanelSlider, lines, image) -> str:
     return f"its footer draws more than its Help button, MENU and OK (ink at {stray})" if stray else ""
 
 
+def mymenu_picker_refused(consent: MyMenuPicker, lines, features: dict, lit: str) -> str:
+    """Why a screen whose OCR lines are `lines`, features `features` and lit text `lit` is not My Menu > Add Item's
+    own picker screen at `consent.stage` ("items", "location", or "slot"), or "" when it is."""
+    if consent.stage not in ("items", "location", "slot"):
+        return f"unknown My Menu picker stage {consent.stage!r}"
+    f = features or {}
+    if f.get("notice_frame", 0) >= 0.5 or f.get("popup_frame", 0) >= 0.5 or f.get("ok_button", 0) >= 0.5:
+        return "it draws a notice, popup, or OK button frame"
+    if f.get("tab_sat", 0) <= 20 or f.get("icon_tabs", 0) < 3 or f.get("dark_col", 1) >= 0.9:
+        return "it lacks the My Menu picker's coloured tab strip"
+    top = ocr.text_in(lines, (0, 0, 640, 48)).strip()
+    if consent.stage == "items":
+        if not (re.search(r"\badd\s+[il1]tem\s*:\s*select\s+an\s+[il1]tem\b", top, re.I)
+                and re.search(r"\b\d+\s*/\s*\d+\b", top)):
+            return f"its title ({top[:60]!r}) is not Add Item: Select an item"
+        if not str(lit or "").strip():
+            return "no item is lit on Select an item"
+    else:
+        if not (re.search(r"\badd\s+[il1]tem\s*:\s*select\s+a\s+location\b", top, re.I)
+                and re.search(r"\b[1-6]\s*/\s*6\b", top)):
+            return f"its title ({top[:60]!r}) is not Add Item: Select a location"
+        is_menu = bool(re.search(r"\bmy\s*menu\s*[1-6]\b", str(lit or ""), re.I))
+        if consent.stage == "location" and not is_menu:
+            return f"its lit bar ({str(lit or '').strip()[:40]!r}) is not My Menu1-6"
+        if consent.stage == "slot" and is_menu:
+            return f"its lit bar ({str(lit or '').strip()[:40]!r}) is still on a location page, not a slot"
+    body = ocr.text_in(lines, (0, 0, 640, FOOTER_TOP))
+    if "?" in body:
+        return "it holds a question mark above its footer"
+    foot = ocr.text_in(lines, (0, FOOTER_TOP, 640, 480))
+    foot_words = re.findall(r"[^\W\d_]{2,}", safety.fold(foot).lower())
+    if not any(w == "page" or (len(w) == 5 and w.endswith("page")) for w in foot_words):
+        return f"its footer ({foot[:40]!r}) lacks the picker's Page control"
+    if re.search(r"\b(ok|cancel|execute)\b", foot, re.I):
+        return f"its footer ({foot[:40]!r}) reads OK/Cancel/Execute"
+    said = safety.confirmation_refused(foot)
+    if said:
+        return f"its footer reads as a confirmation ({said})"
+    return ""
+
+
 # the size editor's title, top left above the box (kit2_freesize's 00394_c4.png); its footer's words, a key's word cut
 # short or an icon's glyph run onto it aside (box_editor_refused)
 EDITOR_TITLE = (0, 0, 400, 60)
 EDITOR_KEYS = ("reset", "menu", "cancel", "ok")
 
 
-def editor_texts(cam) -> tuple:
+def editor_texts(cam, eng: str | None = None) -> tuple:
     """(title, text above the footer band, footer) of a Custom box's size editor on the frame judged (BoxEditor)."""
     f = cam.frame
-    lines = ocr.read([f.path])[f.path]
+    lines = (ocr.read([f.path]) if eng is None else ocr.read([f.path], eng=eng))[f.path]
     return (ocr.text_in(lines, EDITOR_TITLE).strip(), ocr.text_in(lines, (0, 0, 640, FOOTER_TOP)).strip(),
             ocr.text_in(lines, (0, FOOTER_TOP, 640, 480)).strip())
 
@@ -775,11 +854,21 @@ def box_editor_refused(box: str, title, body, footer) -> str:
     return f"its footer lacks the editor's {missing[0]!r}" if missing else ""
 
 
+DIALOG_STRIP_RIGHT = 100    # px: carousel icon column (x 20-88, divider at x 112; camkit.screen._dialog)
+
+
 def body_of(cam) -> str:
     """The text OCR reads above the footer band (FOOTER_TOP): a screen's message, options and buttons, without its
-    footer's key hints and help glyph, whose "?" no question mark check takes for one (safety.enter_refused)."""
+    footer's key hints and help glyph, whose "?" no question mark check takes for one (safety.enter_refused). On a
+    carousel ("dialog"), OCR lines lying wholly inside the left icon strip (x + w <= DIALOG_STRIP_RIGHT, y >= 55;
+    graphical icons only, left of the divider at x 112) are also left out so a mangled icon glyph (e.g. 4K angle of
+    view Priority's "4K ON/OFF" icon misread as "¿ Lỡ") is never mistaken for a question mark; any text
+    crossing past DIALOG_STRIP_RIGHT (a question or popup) is still kept."""
     f = cam.frame
-    return ocr.text_in(ocr.read([f.path])[f.path], (0, 0, 640, FOOTER_TOP)).strip()
+    lines = ocr.read([f.path])[f.path]
+    if getattr(getattr(cam, "screen", None), "kind", None) == "dialog":
+        lines = [ln for ln in lines if not (ln.x + ln.w <= DIALOG_STRIP_RIGHT and ln.y >= 55)]
+    return ocr.text_in(lines, (0, 0, 640, FOOTER_TOP)).strip()
 
 
 def title_of(cam) -> str:
@@ -827,7 +916,7 @@ def menu_refused_enter(kind, image, path) -> str:
 # what an owner decision's permit allows that lifts the camera's check of what the screen asks (drive.py's word for an
 # owner row's step or armed press: LiveCamera.confirm_refused)
 ARMED_WHATS = ("step", "confirm", "final", "choose")
-# s the camera's own picture (OSD eyes) can lag the screen: it froze 3.25 s while the camera went on (2026-11-06,
+# s the camera's own picture (OSD eyes) can lag the screen: it froze 3.25 s while the camera went on (
 # camkit.frames.OsdSource), and OK held it about 3 s. A freeze longer than this (6.6 s was seen once) is not covered.
 # On the a1 II's OSD runs the next Enter was sent a median 1.17 s after the move before it (90 runs, 17,100 Enters), so
 # the wait before its look (osd_wait) is a median 2.3 s
@@ -848,7 +937,7 @@ def look_again(eyes, judged, tag: str, moved_at=None, read=None) -> tuple:
     screen.same_state), so a question the camera raised by itself while the kit read, or a popup drawn after the
     settle's quiet window, is seen before an Enter answers it. On the camera's own picture (OSD eyes, which can lag the
     screen by seconds) the grab waits until OSD_LAG has passed since the kit's own last move (`moved_at`: osd_wait), so
-    the frame shows that move's outcome (2026-11-14, a review: it replaced a second grab OSD_LAG after the first, which
+    the frame shows that move's outcome (a review: it replaced a second grab OSD_LAG after the first, which
     caught the same and cost 3.5 s on every Enter; a question the camera raises by itself within OSD_LAG of the press is
     missed by both). Nothing is pressed or saved. A grab or a reading that fails is a refusal. "Same state" compares the
     screen's kind and structure (a list: its title strip and lit row), not every word: the caller judges the frame
@@ -895,7 +984,7 @@ def same_row(a, fa, b, fb) -> bool:
     (boxes_alike), and the lit bar's label read alike on both (lit_text, folded and cleaned as the guards compare
     labels: safety.clean_label), never empty. What the other rows show is not compared: a page whose rows were still
     being drawn when the caller read it lights the same row once they are drawn (a submenu's own redraw after the Right
-    into it, 21 times in 19,124 HDMI presses, 2026-11-19)."""
+    into it, 21 times in 19,124 HDMI presses)."""
     if getattr(a, "kind", None) not in ROW_SCREENS or getattr(a, "kind", None) != getattr(b, "kind", None):
         return False
     if any(getattr(a, k, None) != getattr(b, k, None) for k in ("focus", "row", "group")):
@@ -975,7 +1064,7 @@ def leave_notice(cam) -> str:
     accepted": camkit.link.CameraRefused, which LiveCamera.press records) does Enter go, and the camera's own check
     lets it go only when the notice shows no question mark and its lit button is plainly its only one
     (safety.enter_refused, safety.lone_ok): "the one case of a notice that has just refused MENU where OK is its only
-    button" (2026-11-14), how the a1 II's "not available as follows" notices are left. The OK is bound to that very
+    button", how the a1 II's "not available as follows" notices are left. The OK is bound to that very
     notice (LiveCamera.press's require_notice): a screen read afresh as anything else gets no Enter. Only the camera's
     own refusal counts: a MENU that failed otherwise (no reply, a button left held) raises, and no OK goes. Returns
     "menu" when MENU was taken, "ok" when OK went; a refusal of that OK raises (safety.Refused)."""
@@ -1007,7 +1096,7 @@ BLACK = 6.0
 # 221 over its own picture) or orange; a blanked frame and its noise reach it in no 2 x 2 block of pixels. A frame with
 # at least INK_MIN such blocks shows something to read whatever the scene behind it: the a1 II's "Added." alone, the
 # smallest notice the runs hold, has 400 (kit2_pass2 223037, mean 1.0); "Lens: Invalid with this lens." over a capped
-# lens 3,128 (kit2_fin_look_zring1 00028, mean 4.1, taken for black on 2026-11-19)
+# lens 3,128 (kit2_fin_look_zring1 00028, mean 4.1, taken for black)
 INK = 128
 INK_MIN = 100
 
@@ -1031,7 +1120,7 @@ def drawn(image) -> bool:
 def black(frame) -> bool:
     """The frame shows nothing to read: its picture this dark on average (dark) with nothing drawn on it (drawn), as
     HDMI blanked shows (Auto Framing in Movie mode). A notice or a shooting screen over a dark scene is not black: its
-    text is drawn (2026-11-19, a capped lens's notice taken for black ended a first open with RESTORE_BY_HAND). A frame
+    text is drawn (a capped lens's notice taken for black ended a first open with RESTORE_BY_HAND). A frame
     without a picture is not."""
     return dark(frame) and not drawn(frame.image)
 
@@ -1066,8 +1155,11 @@ class _Rejudge(Exception):
 
 class LiveCamera:
     def __init__(self, link, hdmi, run, may_open=(), network=(), screens: bool = False, options=None, values=None,
-                 readings=None, owner=None, labels=None, look: bool = False):
+                 readings=None, owner=None, labels=None, look: bool = False, allow_audio: bool = False,
+                 connection: str | None = None):
         self.link, self.hdmi, self.run = link, hdmi, run
+        self.allow_audio = bool(allow_audio)
+        self.connection = connection
         # a look lap (a run given --network: kit/crawl_run.py, kit/drive.py; docs/decisions/0024): a never-open row opens
         # to look at, no decision naming it, but what safety.look_lap_refused refuses, and only where the lit bar is the
         # row its caller names for the press (press's row: bar_is_row), seen opened or under its first open; it is then
@@ -1106,6 +1198,7 @@ class LiveCamera:
         self.values = dict(values or {})
         self.readings = dict(readings or {})
         self.network_open = self.address_open = self.identity_open = None
+        self.secret_open = None
         # one row lifted for one press (kit/provers/pp_reset_run.py's Reset): a predicate (frame, lit) -> bool, set
         # by the caller for its next press and used up by that press; None (unset) changes nothing
         self.may_open_exact = None
@@ -1133,13 +1226,12 @@ class LiveCamera:
         return getattr(self.link, "moves", 0)
 
     def reading(self, f) -> screen.Screen:
-        """The screen on frame `f` as this camera reads it, every reading of its own made here: camkit.screen's, its
-        kind "playback" where it reads as the shooting screen while the camera says it is in Playback
-        (camkit.session.playback_kind, docs/decisions/0021), so the walkers, drive.py and the link (which lets no key
-        but MENU out there, and the Playback button only to leave it) see the playback view, never the shooting
-        screen."""
+        """The screen on frame `f` as this camera reads it, every reading of its own made here: camkit.screen's, a
+        black frame read on OSD when the link has it, an empty-card Playback placeholder, and "playback" where it reads
+        as the shooting screen while the camera says it is in Playback (camkit.session.kind_seen, docs/decisions/0021),
+        so the walkers, drive.py and the link see the playback view, never the shooting screen."""
         s = screen.read(f)
-        s.kind = playback_kind(getattr(self, "link", None), s.kind)
+        s.kind = kind_seen(getattr(self, "link", None), f, s)
         return s
 
     def _fresh(self, key: str):
@@ -1156,7 +1248,7 @@ class LiveCamera:
         """The frame a press (or a dial) is judged on, and its settle measures "moved" from, looked at afresh when it is
         older than STALE_S: the screen can change with nothing sent (a menu drawn late, a notice gone, the camera
         leaving the menu by itself), so after a caller's sleep or a reader's call the screen read last may no longer be
-        on show. 2026-11-18 (kit2_pass2 250526-250527): a MENU sent 4.7 s after the last read was judged, and settled,
+        on show. (kit2_pass2 250526-250527): a MENU sent 4.7 s after the last read was judged, and settled,
         against that frame, a menu page that had opened meanwhile; the MENU closed it, the settle took the old menu
         page for its result, and the next Left reached the shooting screen. A frame younger than STALE_S, as every
         press's own settle leaves one, takes no extra grab. A frame that carries no capture time is left as it is."""
@@ -1239,32 +1331,45 @@ class LiveCamera:
             # the caller's first open counts only while its marker is on disk (camkit.first_open, kit/drive.py)
             row = {**row, "first": bool(row.get("first")) and self.first_open_under_way()}
         looked = {}                 # a row a look lap opens with no decision naming it: its bar, and whether it is blanked
-        usb_link = (getattr(self.link, "connection", "") == "usb"
+        conn = getattr(self, "connection", None) or getattr(self.link, "connection", None)
+        usb_link = (conn == "usb"
                     or "--usb" in getattr(self.link, "args", ())
                     or os.environ.get("CAMSET_USB") == "1")
+        allow_audio = bool(getattr(self, "allow_audio", False))
+        secret_lit = None
         if safety.canonical_input(key) in OPENS and self.screen.kind in ROW_SCREENS:
             lit = lit_text(self.frame.image, self.frame.path)
             if not lit.strip() and lit_box(self.frame.image) is not None:
                 lit = self.lit_by_reader(key, known)    # a bar OCR read nothing in: the reader names it, or no press
             why = open_refused(lit, self.may_open, network, screens, values, readings, getattr(self, "labels", None),
-                               look, row, usb=usb_link)
+                               look, row, usb=usb_link, connection=conn, allow_audio=allow_audio)
             if not why and held is not None:
                 # the look before Right judged another frame: the caller's bar is judged too, so a key word a long
                 # label scrolled off one reading never lets a never-open row open on the other alone (the review of
-                # 2026-11-19; safety.never_open matches the words it reads)
+                #  safety.never_open matches the words it reads)
                 was = lit_text(held.image, held.path)
                 if was.strip():
                     why = open_refused(was, self.may_open, network, screens, values, readings,
-                                       getattr(self, "labels", None), look, row, usb=usb_link)
+                                       getattr(self, "labels", None), look, row, usb=usb_link, connection=conn,
+                                       allow_audio=allow_audio)
+                    if not why and safety.secret_screen_row(was):
+                        secret_lit = was
+            if not why and safety.secret_screen_row(lit):
+                secret_lit = lit
             if why and owner and getattr(self, "network_open", None) is None:
                 # the row an owner decision opens for this run, of the very class it was lifted from: Right alone, once
                 owner_row = safety.owner_lifted_row(lit, owner, values)
                 if owner_row is not None:
                     why, arming = self.owner_open_refused(key, owner_row, lit, permit)
-            if why and exact is not None and not safety.never_lifted(lit) and not safety.network_words(lit) \
-                    and exact(self.frame, lit):
-                self.run.log("press_lifted_exact", key=key, frame=self.frame.path.name, lit=lit)
-                why = ""
+            if why and exact is not None and not safety.never_lifted(lit) and not safety.network_words(lit):
+                self.judged_from = held
+                try:
+                    lifted = bool(exact(self.frame, lit))
+                finally:
+                    self.judged_from = None
+                if lifted:
+                    self.run.log("press_lifted_exact", key=key, frame=self.frame.path.name, lit=lit)
+                    why = ""
             if why:
                 self.refuse(key, why, row=True)     # about the lit row itself: a crawl skips it (safety.RowRefused)
             if owner_row is not None:
@@ -1297,7 +1402,7 @@ class LiveCamera:
         if getattr(self, "owner_only", False) and owner and canon in OPENS and owner_row is None \
                 and getattr(self, "network_open", None) is None:
             # set by kit/drive.py once the walk to the owner row is done: from then no row opens but the owner row, and
-            # no Enter goes out outside it, whatever the lit text reads as ("Formal" for Format: 2026-11-14, a review)
+            # no Enter goes out outside it, whatever the lit text reads as ("Formal" for Format: a review)
             self.refuse(key, "in an --owner run no row but the owner row opens and no Enter goes out outside it, and "
                              "the lit row does not read as the owner row (docs/decisions/0008)")
         if owner and canon in ("enter", "ms_enter"):
@@ -1369,8 +1474,14 @@ class LiveCamera:
                 self.address_open = self.frame.path.name
                 vlm.HELD = "an address screen is open"
                 self.run.log("address_screen_opened", key=key, frame=self.frame.path.name)
+        if secret_lit is not None and getattr(self, "secret_open", None) is None and not getattr(self, "blank", False):
+            tok = vlm.push_local_only()
+            self.secret_open = {"row": secret_lit, "frame": self.frame.path.name, "from": before, "token": tok}
+            if getattr(getattr(self, "run", None), "dir", None) is not None:
+                vlm.mark_local_only(self.run.dir)
+            self.run.log("secret_screen_opened", key=key, frame=self.frame.path.name, row=secret_lit)
         # every press expects a change: a press that seems ignored gets a full second before it counts
-        # as "nothing happened" (Picture Profile: a Down showed no change within 0.5 s, 2026-10-28)
+        # as "nothing happened" (Picture Profile: a Down showed no change within 0.5 s)
         self.pressed_from = self.frame          # the frame the press was made on (proving.screens.title_settled)
         on = step_place(before, key)            # the screen the step went out on, where its window was measured
         try:
@@ -1383,7 +1494,7 @@ class LiveCamera:
         except LinkError as e:
             # the key went: a screen read through the link that fails now (OSD eyes: "no OSD image", a dropped session)
             # is no refusal of it, so nobody sends it again or takes it as not gone (live.press, kit/drive.py's armed
-            # press; 2026-11-18, the review's finding 1). The next press reads the screen afresh (_fresh)
+            # press, the review's finding 1). The next press reads the screen afresh (_fresh)
             why = f"{key}: the press went, and its screen could not be read afterwards ({type(e).__name__}: {e})"
             self.run.log("press_unread", key=key, why=f"{type(e).__name__}")
             raise LinkError(why) from e
@@ -1393,21 +1504,22 @@ class LiveCamera:
         self.run.log("press", key=key, frame=f.path.name, screen=self.screen.kind, moved=moved,
                      timing=self.hdmi.timing)
         self._inside_after()
+        self._secret_after(canon)
 
     def look_late(self, key: str, before, moved: bool, seen_enough: bool = False, on=None, sent_at=None):
         """After a press settled: where its screen reads in the state it had before, look again a little later; the
         frame the press ends on. Live view behind a dialog that previews each option (Picture Profile) keeps changing,
-        which can end the settle before the cursor has moved (2026-10-28). OK that applies a setting can hold the OSD
-        image for about 3 s while the camera applies it (Drive Mode's self-timer over the OSD, 2026-11-06: the record
+        which can end the settle before the cursor has moved. OK that applies a setting can hold the OSD
+        image for about 3 s while the camera applies it (Drive Mode's self-timer over the OSD: the record
         had changed and the row page was back, the picture of it came 3.25 s after the press, where HDMI showed it in
         0.2 s): OK is given OK_LATE in all, a look every half second. seen_enough: a box prover's step of a box's value
         (kit/provers/optboxes_run.py, boxes_run.py), whose screen has no live view behind it and whose state does not
-        hold the value, so that every step read as nothing happened and waited 0.5 s (201 of 285 presses, 2026-11-18):
+        hold the value, so that every step read as nothing happened and waited 0.5 s (201 of 285 presses):
         there a change the settle saw (`moved`) is the press's, and no look again goes; a step whose change was not
         seen still gets it. Never the default. With OSD eyes a step that went out on a page's rows (`on`: step_place's
         MENU_ROWS or SUBMENU_ROWS, where the press must move the cursor) is looked at until OSD_LATE has passed since it
         went (`sent_at`): a scroll step of the lit row's long label can set the settle's `moved` and its 0.25 s window
-        end before the press's own change (the review of 2026-11-19), and a change taken for "nothing happened" passes
+        end before the press's own change, and a change taken for "nothing happened" passes
         unnoticed in places (frames.OSD_LATE's comment)."""
         f = self.frame
         if not screen.same_state(self.screen, before) or (seen_enough and moved):
@@ -1429,7 +1541,7 @@ class LiveCamera:
 
     def menu_watch(self, sent_at: float, f):
         """After a MENU judged on the shooting screen whose settle ended on no menu page (the shooting screen's own
-        redraw can end it before the menu is drawn: kit2_pass2 250525-250527, 2026-11-18), with HDMI eyes: the frames
+        redraw can end it before the menu is drawn: kit2_pass2 250525-250527), with HDMI eyes: the frames
         watched (glance, unsaved) until one reads as a menu page or MENU_LATE s have passed since the press (sent_at),
         and the press's result taken from that menu page, else from the last frame watched; saved as evidence, logged
         ("menu_watch": seen or not, after how long). The helper's own look (menu_check) then looks no more
@@ -1543,11 +1655,11 @@ class LiveCamera:
     def confirm_refused(self, key: str, permit, confirmed, answer=None, notice_ok: str = "", menu_refused=None,
                         require_notice: bool = False) -> int:
         """Refused, logged, for an Enter (or the multi-selector's centre, or the trash button) on a screen that asks or
-        may ask, judged by its shape and never by what it is called (safety.enter_refused, 2026-11-14): a notice, a
+        may ask, judged by its shape and never by what it is called (safety.enter_refused): a notice, a
         screen of no known kind, one whose text cannot be read or reads nothing, one that shows a question mark above
         its footer (body_of), a carousel that asks (safety.asks). This camera's own check, which every walker, prover
-        and drive.py press goes through, beside drive.py's, so that the lower layer rests on no caller's (2026-11-14, two
-        reviews). Until 2026-11-14 it only gated a list of English words (safety.confirmation_refused), and a question
+        and drive.py press goes through, beside drive.py's, so that the lower layer rests on no caller's (two
+        reviews). Until it only gated a list of English words (safety.confirmation_refused), and a question
         that held none ("Clear registered faces? OK Cancel"), or any question on a camera not set to English, passed.
         The screen it judges is the one press looked at again just before (look_before: one fresh grab, on OSD eyes once
         OSD_LAG has passed since the kit's last move, its text read afresh), so a question the camera raised by itself, a
@@ -1609,12 +1721,12 @@ class LiveCamera:
         passed, lone = "", None
         if safety.first_time_screen(kind, text):
             kind = "notice"         # a first-time screen (no notice's frame lines, a "Don't show this again." box)
-        if isinstance(answer, UprightDialog | BoxEditor | TwoBoxes | OptionBoxes | PanelSlider):
+        if isinstance(answer, UprightDialog | BoxEditor | TwoBoxes | OptionBoxes | PanelSlider | MyMenuPicker):
             consent, answer = answer, None      # a portrait dialog's, a size editor's, a two-box screen's, an option's
-            if kind == "unknown" and canon in safety.ENTER_KEYS and not require_notice:  # boxes' or a panel's slider's
+            if kind == "unknown" and canon in safety.ENTER_KEYS and not require_notice:  # boxes', panel's or picker's
                 passed_by = {UprightDialog: self.upright_passed, BoxEditor: self.editor_passed,   # consent answers it
                              TwoBoxes: self.boxes_passed, OptionBoxes: self.option_passed,       # alone
-                             PanelSlider: self.panel_passed}[type(consent)]
+                             PanelSlider: self.panel_passed, MyMenuPicker: self.mymenu_passed}[type(consent)]
                 return passed_by(key, consent, judged_at)
         if isinstance(answer, BoxReset):
             consent, answer = answer, None      # a size editor's Reset consent answers its C4 alone
@@ -1728,6 +1840,24 @@ class LiveCamera:
         self.run.log("enter_passed", key=key, frame=self.frame.path.name, screen=self.screen.kind, by=consent.name)
         return judged_at
 
+    def mymenu_passed(self, key: str, consent: MyMenuPicker, judged_at: int) -> int:
+        """An Enter on a screen of no known kind under My Menu > Add Item's picker consent (MyMenuPicker): the frame
+        judged (look_before's) read and judged by the picker's own shape, title, lit bar, and footer
+        (mymenu_picker_refused), leaving the right-column menu item names free of false confirmation hits. Returns
+        judged_at."""
+        try:
+            lines = boxes_lines(self)
+            lit = lit_text(self.frame.image, self.frame.path)
+        except Exception as e:
+            self.refuse(key, f"{consent.name}: the screen cannot be read ({type(e).__name__}), so whether it asks cannot "
+                             "be told")
+        why = mymenu_picker_refused(consent, lines, getattr(self.screen, "features", None) or {}, lit)
+        if why:
+            self.refuse(key, f"{consent.name}: {why}: no Enter")
+        self.run.log("enter_passed", key=key, frame=self.frame.path.name, screen=self.screen.kind,
+                     by=f"{consent.name} ({consent.stage})")
+        return judged_at
+
     def editor_passed(self, key: str, consent: BoxEditor | BoxReset, judged_at: int) -> int:
         """An Enter on a screen of no known kind under a size editor's consent (BoxEditor): the frame judged
         (look_before's) read as the editor (editor_texts) and judged by its own shape (box_editor_refused), then by the
@@ -1741,6 +1871,18 @@ class LiveCamera:
                              "be told")
         why = box_editor_refused(consent.box, title, body, footer)
         said = "" if why else safety.confirmation_refused(body)
+        if why and not safety.confirmation_refused(body) and (eng2 := ocr.second()):
+            try:
+                title2, body2, footer2 = editor_texts(self, eng=eng2)
+            except Exception:
+                title2 = body2 = footer2 = None
+            if title2 is not None:
+                why2 = box_editor_refused(consent.box, title2, body2, footer2)
+                c2 = safety.confirmation_refused(body2)
+                if not why2 and not c2:
+                    why, said = "", ""
+                elif c2:
+                    why, said = "", c2
         if why or said:
             self.refuse(key, f"{consent.name}: {why or f'it reads as a confirmation ({said})'}: no Enter")
         self.run.log("enter_passed", key=key, frame=self.frame.path.name, screen=self.screen.kind, by=consent.name)
@@ -1752,7 +1894,7 @@ class LiveCamera:
         (judge_fresh), so every check of the press, the never-open row's and what the screen asks among them, reads it.
         Refused, logged, when no frame could be grabbed or read; and when the screen changed since its caller read it
         (safety.ScreenChanged, the fresh frame and reading kept): the caller chose the press, and judged its words, on
-        the screen it read, so the press is never sent on another (2026-11-14, a third review: it was judged as it now
+        the screen it read, so the press is never sent on another (a third review: it was judged as it now
         was, and the proof recorded the old screen's choice). When the fresh frame is the caller's own picture, pixel
         for pixel, the caller's frame stays (its text, read already, is not read again)."""
         stale, fresh = look_again(getattr(self, "hdmi", None), self.screen, key, getattr(self.link, "moved_at", None))
@@ -1768,8 +1910,8 @@ class LiveCamera:
         """Before a Right (or the multi-selector's right) is judged: the screen looked at again as before an Enter
         (look_again), one grab at once on either eyes (OSD_LAG is Enter's wait, never Right's), so the lit bar and the
         never-open check read the screen on show, never the frame the last settle ended on: a menu caught mid-slide, or a
-        redraw that went on after the settle (2026-11-06: a frame read as the group column, and the Right meant to step
-        into the rows opened the row the cursor was on; the settle probe's finding of 2026-11-19, which every shorter
+        redraw that went on after the settle (a frame read as the group column, and the Right meant to step
+        into the rows opened the row the cursor was on; the settle probe's finding, which every shorter
         step window waits on). On a menu or submenu page (ROW_SCREENS) a fresh frame that reads as the caller's screen
         (screen.same_state) with its lit box in the same place (boxes_alike) is the frame judged (judge_fresh; the
         caller's own where the picture is the very same, pixel for pixel). Any other on such a page, or a fresh frame of
@@ -1838,7 +1980,7 @@ class LiveCamera:
         free words a caller writes lift every check. Anything else is refused.
         In the final design the destructive word list keeps "reset" and is lifted only by the owner's typed word: this
         question must then either be carved out of it by this exact match or move to the owner route (not decided
-        here, 2026-11-14)."""
+        here)."""
         what, profile = (tuple(confirmed) + ("", ""))[:2]
         if what != "profile_reset":
             self.refuse(key, f"{confirmed!r} is no way past this camera knows: no Enter")
@@ -1854,7 +1996,7 @@ class LiveCamera:
 
     def row_question_passed(self, key: str, confirmed: tuple, judged_at: int) -> int:
         """A row's own question under its run's --allow, ("row_question", ROW) (proving.screens.pass_row_question,
-        2026-11-21: Exposure Std. Adjust on the a1 II): the press goes only where it is an Enter, the screen read afresh
+        Exposure Std. Adjust on the a1 II): the press goes only where it is an Enter, the screen read afresh
         here is a notice whose whole text is that row's own question (safety.row_question: its words as measured on the
         camera's frames, its two buttons OK and Cancel, nothing else) and its lit button reads OK. So the lift covers that
         one question's OK alone; any other key, screen, row or lit button is refused, and nothing else gains anything."""
@@ -2032,7 +2174,7 @@ class LiveCamera:
     def menu_closed(self, inside: dict) -> bool:
         """Whether a screen read as the shooting screen right after a MENU (or a closing Enter) inside a row a network
         decision opened ends the row: always, unless the row's own screen read as the shooting screen before any closing
-        key went out ("suspect": Manage Paired Device's list did, 2026-11-13), when a frame reading as the shooting
+        key went out ("suspect": Manage Paired Device's list did), when a frame reading as the shooting
         screen says nothing; then only when that frame is not the screen read so inside the row (screen.same_state) and
         the camera's own picture of the screen (osd_kind, as judged_screen asks it) reads as the shooting screen too. A
         picture that cannot be fetched or read keeps the row open."""
@@ -2087,6 +2229,30 @@ class LiveCamera:
                 vlm.HELD = "a screen naming identity or credentials is open"
                 self.run.log("identity_screen", frame=self.frame.path.name)
 
+    def release_secret(self) -> None:
+        """Pop the local-only VLM guard pushed when opening a privacy-only read screen."""
+        secret = getattr(self, "secret_open", None)
+        if secret is None:
+            return
+        tok = secret.get("token")
+        if tok is not None:
+            with contextlib.suppress(ValueError):
+                vlm.pop_local_only(tok)
+        self.secret_open = None
+        if getattr(self, "run", None) is not None:
+            frame = self.frame.path.name if getattr(self, "frame", None) else ""
+            self.run.log("secret_screen_left", frame=frame, row=secret.get("row", ""))
+
+    def _secret_after(self, canon: str) -> None:
+        secret = getattr(self, "secret_open", None)
+        if secret is None:
+            return
+        kind = getattr(self.screen, "kind", None)
+        if kind == "shooting" or (
+            canon in ("menu", "back", "enter", "ms_enter") and kind in ROW_SCREENS | frozenset({"tiles", "shooting"})
+        ):
+            self.release_secret()
+
     def judged_screen(self, key: str):
         """The screen a press or turn of `key` is judged on at the link: the screen read last, except a screen read as
         no known kind whose frame is dark (HDMI blanked; dark, not black, so one with something drawn on it is asked
@@ -2124,7 +2290,7 @@ class LiveCamera:
         which, the reader taking about a second, a frame by then older than STALE_S is looked at again (look_again):
         where it is no longer the screen the label was read on, the press is refused as a changed screen, nothing sent
         (safety.ScreenChanged, the fresh frame the camera's); else press judges it again from the top on the fresh frame
-        (_Rejudge), every guard again, the label kept for that lit row (a gap found 2026-11-18: the key went out about
+        (_Rejudge), every guard again, the label kept for that lit row (a gap found the key went out about
         a second after its frame, on whatever the camera showed by then)."""
         box = lit_box(self.frame.image)
         if known is not None and same_screen(self.screen, known["screen"]) and same_box(box, known["box"]):
@@ -2189,7 +2355,7 @@ class LiveCamera:
     def rest(self, tag: str, tries: int = 3) -> screen.Screen:
         """A menu page caught while it slides in or across reads as a menu with no focus (the rows panel between
         its two places): look again, longer, until it stops. A frame of the menu at rest is what every position
-        check compares (2026-11-06: a mid-slide frame read as the group column, and the Right meant for it
+        check compares (a mid-slide frame read as the group column, and the Right meant for it
         opened the row the cursor was on)."""
         for _ in range(tries):
             if not (self.screen.kind == "menu" and self.screen.focus is None):
@@ -2264,7 +2430,7 @@ class PageLabels:
     cursor's bar moving down the page keeps the view, while a page that scrolls instead of paging (Recog. Target) is a
     new view at each scroll; the reader (about 2.5 s a call) is asked once per view, OCR on every frame as before. A
     reading the reader did not answer is not kept (the next row asks again), nor is a view where OCR read a row as
-    nothing (two views could share that key). Before 2026-11-18 the reader was asked at every row: the crawl's cache,
+    nothing (two views could share that key). Before the reader was asked at every row: the crawl's cache,
     keyed by screen.rows_key, was looked up only after the reading, and that key changes with the cursor (108 of 119
     submenu Downs, kit2_breadth_crawl). Each call is logged ("page_labels": frame, hit, calls, hits). What is checked
     at the press is not this: the never-open check at Right reads the live bar."""
@@ -2292,7 +2458,7 @@ class PageLabels:
         return got
 
 
-# The three below were card_actions.py's (now in kit/tools/) until 2026-11-04, when the scripts were grouped into
+# The three below were card_actions.py's (now in kit/tools/), when the scripts were grouped into
 # kit/provers/ and kit/tools/: every prover and walker closes the camera with close(), so it lives with the camera.
 
 def text_of(cam) -> str:
@@ -2309,7 +2475,7 @@ def menu_check(cam, tag: str = "menu-check", clock=None, poll: float = MENU_POLL
     menu already (LiveCamera.menu_watch, HDMI eyes: the screen read last is the frame its watch ended on), the screen
     read last, at once. Otherwise with HDMI eyes the frames are watched (LiveCamera.glance, unsaved) for up to MENU_LATE
     s and the first that reads as a menu page is taken at once (refresh(frame=)); where none comes, and with other eyes,
-    a fresh frame after the full MENU_LATE s (refresh), which alone may say the MENU was not taken (2026-10-29: a second
+    a fresh frame after the full MENU_LATE s (refresh), which alone may say the MENU was not taken (a second
     MENU on a menu that was only slow closed it, and the next Right, on the shooting screen, opened ISO). Logged
     ("menu_check": by "press" where the press's watch had looked, by "look" where this one did; seen, whether a menu page
     showed; waited, s). clock: the caller's time module (this module's by default)."""
@@ -2345,8 +2511,8 @@ def menu_from_shooting(cam, pressed: bool = False, shooting=None, clock=None, tr
     default its kind), a fresh look first (menu_check: the press's own watch where it had one, LiveCamera.menu_watch;
     else at once on a menu page with HDMI eyes, else a fresh frame after MENU_LATE s), and only then MENU once more, `tries` times at most. Never a second MENU without that look just before
     it: a MENU the camera took late (its settle ended on the shooting screen's own redraw) opens the menu meanwhile, and
-    a MENU then would close it, the next key landing on the shooting screen (kit2_pass2 250525-250527, 2026-11-18: a
-    Left; 2026-10-29: a Right that opened ISO)."""
+    a MENU then would close it, the next key landing on the shooting screen (kit2_pass2 250525-250527: a
+    Left: a Right that opened ISO)."""
     shooting = shooting or (lambda s: s.kind == "shooting")
     if not pressed:
         cam.press("menu")
@@ -2360,7 +2526,7 @@ def menu_from_shooting(cam, pressed: bool = False, shooting=None, clock=None, tr
 
 def press(cam, key: str, confirm=False, answer=None, **kw):
     """A press the camera may refuse for a moment while it reads the card (Select REC Folder
-    refused Up 0.3 s after opening and took MENU 1.6 s later, 2026-10-29). kw: LiveCamera.press's (on_shooting).
+    refused Up 0.3 s after opening and took MENU 1.6 s later). kw: LiveCamera.press's (on_shooting).
     confirm: the caller judged this press with the confirmation check lifted (the owner route's step or armed press;
     True, or the words naming it); answer: a consent named for this press's screen (LiveCamera.answer_once). Either is
     given to the first try, and to a later one only when the screen, read again, is the state the caller judged: a
@@ -2397,13 +2563,13 @@ def press(cam, key: str, confirm=False, answer=None, **kw):
 def withheld_on(cam, text) -> str:
     """`text` (an error's) as a print shows it on `cam`'s run: on a --network or --owner run (LiveCamera.network,
     LiveCamera.owner) its quoted texts withheld, as the run's first error line and LiveCamera.refuse withhold them: a
-    command's quoted argument can be the OSD frame's full path, with the home folder in it (2026-11-14)."""
+    command's quoted argument can be the OSD frame's full path, with the home folder in it."""
     return safety.quoted_withheld(text) if getattr(cam, "network", None) or getattr(cam, "owner", None) or getattr(cam, "look", False) else str(text)
 
 
 def close(cam, link):
     """Back to the shooting screen. The camera can refuse a button for a moment ("button not
-    accepted" right after Select REC Folder opened, while it read the card, 2026-10-29): wait and
+    accepted" right after Select REC Folder opened, while it read the card): wait and
     try again; never return with a screen open, since disconnecting then is not allowed. The camera's playback view
     (LiveCamera.reading) holds nothing open either: close stops there, with MENU alone sent, as it did while that view
     read as the shooting screen, and the run's end leaves it (proving.nav.leave_playback, before its download). On a

@@ -2,18 +2,20 @@
 a carousel's title and its second axis's strip, a row found by its label, the cursor's place without text, and the
 notices a choice can bring up (the camera's refusal, a one-time explanation, an information notice), each left with
 MENU first and given its OK only where the camera refuses MENU and OK is its only button (camkit.live.leave_notice), or
-where the run names it with --info-ok (pass_named_notice, pass_note), since 2026-11-14."""
+where the run names it with --info-ok (pass_named_notice, pass_note),."""
 import difflib
 import os
 import re
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+from PIL import Image
 
-from camkit import match, ocr, safety, screen
+from camkit import match, ocr, reading, safety, screen
 from camkit.live import info_ok_hint, info_ok_text, leave_notice
 from camkit.vlm import PROMPTS, ask_role
 from page_model import key_text, same_option, same_text
@@ -36,7 +38,7 @@ ROW_QUESTION: set = set()
 
 def refuse_or_fail(cam, name: str, what: str):
     """Right did not open the row's screen. The camera's own refusal ("not available as follows Gamma
-    HLG2": PP10's Black Gamma, 2026-10-29) is left as a notice the kit does not answer is left (leave_notice: MENU, and
+    HLG2": PP10's Black Gamma) is left as a notice the kit does not answer is left (leave_notice: MENU, and
     OK only where the camera refuses MENU there and OK is its only button) and raised as Blocked; anything else is
     Failed."""
     s = cam.read()
@@ -54,6 +56,12 @@ def refuse_or_fail(cam, name: str, what: str):
 def screen_text(cam) -> str:
     """All the text OCR reads on the frame on show."""
     return ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+
+
+def ask_box_value(frame_bytes: bytes, side: str, timeout: int = 25):
+    """Second reader's reading of a two-box field (`side`: 'left' or 'right') via `vlm.box_at`."""
+    from camkit import vlm
+    return ask_second(frame_bytes, vlm.box_at(side), timeout=timeout)
 
 
 def lit_icon_label(frame) -> str:
@@ -79,7 +87,7 @@ def lit_icon_label(frame) -> str:
 
 def bar_is_row(lit: str, row: str, frame=None) -> bool:
     """Whether the lit bar read `lit` (on `frame`, the frame before Right) is the row `row`: safety.bar_on_row on the lit
-    text, as everywhere; or, where an icon stands at the bar's start (lit_icon_label, measured 2026-11-21 on Exposure
+    text, as everywhere; or, where an icon stands at the bar's start (lit_icon_label, measured on Exposure
     Std. Adjust in the Movie and S&Q menus, read "SExposure Std. Adjust": kit2_crawl_expstd_mv 00013_down), the bar's
     label read with the icon covered passes bar_on_row, and the lit text is that reading with one token of at most
     camkit.row_names.ICON_LEAD characters in front (the icon's letters, glued on or set apart). The bar must still be the
@@ -104,7 +112,7 @@ def _reads_ok(lit) -> bool:
 
 def pass_row_question(cam, name: str, lit_before: str, before=None) -> dict | None:
     """The question a row asks before it opens, answered with OK on the run's word for that row alone (--allow ROW, the
-    owner's word: ROW_QUESTION; Exposure Std. Adjust on the a1 II, 2026-11-21). None where the row (`name`'s last label)
+    owner's word: ROW_QUESTION; Exposure Std. Adjust on the a1 II). None where the row (`name`'s last label)
     is not one the run named: its notice is the caller's, as ever. Otherwise Enter goes out once, and only when all hold:
     the screen is a notice; the lit bar read before Right (`lit_before`, on the frame `before`) is the row (bar_is_row:
     safety.bar_on_row, or its label right of an icon drawn before it); the screen's
@@ -156,7 +164,7 @@ def notice_before(cam, row: str, lit_before: str = "", words: bool = True) -> di
     """After Right on the row `row` ("A > B"): the screen the camera shows before the row's own, when it is one a run may
     pass (a first-time screen with "Don't show this again." and OK, Custom Key/Dial Set.'s after a settings reset: "In
     the next setting screen, you can check the function assigned to a specific button by pressing that button on the
-    device", 2026-11-07; or any notice where --info-ok names the row), passed as pass_note passes it; None for any other
+    device"; or any notice where --info-ok names the row), passed as pass_note passes it; None for any other
     screen, left as it is (a refusal notice is its caller's). Returns pass_note's answer."""
     if not info_screen(cam):
         return None
@@ -202,7 +210,7 @@ def pass_note(cam, row: str, lit_before: str, words: bool = True) -> dict:
     return {"row": row, "frame": frame, "by": "a lone OK after MENU was refused"}
 
 
-# An option drawn grey (the camera's own greyed state: Color Mode's entries with Gamma on HLG, 2026-11-19), told as
+# An option drawn grey (the camera's own greyed state: Color Mode's entries with Gamma on HLG), told as
 # camkit.screen._page_rows tells a greyed menu row: the 95th percentile of the text's pixels (grey above GREY_INK, not
 # orange) on the option's own line, ~120 on a greyed entry and ~225 on a white one, the lit bar's included (kit2_pass2
 # 260193-260368: 118-134 grey, 225-245 white); within GREY_TELL of GREY_LINE either way, or with fewer than GREY_MIN
@@ -230,7 +238,7 @@ def drawn_grey(cam) -> tuple:
 # camera takes the option, dim dark red where it greys it (kit2_pass2 119966 against 119947). The measure is the 95th
 # percentile of the red of the column's reddish pixels (red over ICON_INK, 40 over green and blue); on the first camera's
 # carousel proof frames it read 102-124 on all 13 options the camera refused (Flash Mode's and ISO's, two rows alone)
-# and 209-255 on all 221 it applied (kit/tools/reader_census.py --variants grey counts it again, 2026-11-20); between
+# and 209-255 on all 221 it applied (kit/tools/reader_census.py --variants grey counts it again); between
 # ICON_GREY and ICON_WHITE, or with fewer than ICON_MIN such pixels, it cannot be told
 CAROUSEL_COLUMN = (0, 40, 108, 410)             # x0, y0, x1, y1: the column of icons, left of its rule
 ICON_INK, ICON_GREY, ICON_WHITE, ICON_MIN = 90, 145, 185, 100
@@ -307,7 +315,7 @@ def bar_text(cam) -> str:
 def option_key(t: str) -> str:
     """Option labels compared without case, spaces, dots or OCR look-alikes, keeping a leading
     number and a decimal point between digits (camkit.match.key: "F1.1" is never F11). A Cyrillic look-alike
-    is its Latin letter ("С.Temp./Filter", 2026-10-31). The rules live in camkit/match.py."""
+    is its Latin letter ("С.Temp./Filter"). The rules live in camkit/match.py."""
     return match.key(t)
 
 
@@ -321,6 +329,30 @@ def carousel_text(cam) -> str:
     """OCR of the orange line under a carousel's title: the option under the cursor (pass 1's crop)."""
     f = cam.frame
     return ocr.text_in(ocr.read([f.path])[f.path], (110, 60, 636, 112)).strip()
+
+
+def carousel_text_orange(cam) -> str:
+    """OCR of the orange option line under a carousel's title with non-orange pixels (such as an overlapping white
+    focus-frame corner) stripped; empty when no RGB image or orange text is on show."""
+    img = getattr(getattr(cam, "frame", None), "image", None)
+    if not isinstance(img, np.ndarray) or img.ndim != 3 or img.shape[0] < 115 or img.shape[1] < 636 or img.shape[2] < 3:
+        return ""
+    crop = img[55:115, 110:636]
+    r = crop[:, :, 0].astype(np.int16)
+    b = crop[:, :, 2].astype(np.int16)
+    mask = (r > 120) & ((r - b) > 60)
+    if int(mask.sum()) < 20:
+        return ""
+    gray = np.full(crop.shape[:2], 255, dtype=np.uint8)
+    gray[mask] = 0
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+        tmp = Path(tf.name)
+    try:
+        Image.fromarray(gray).save(tmp)
+        lines = sorted(ocr.read([tmp])[tmp], key=lambda l: (l.y, l.x))
+        return " ".join(l.text for l in lines).strip()
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _matches(t: str, labels) -> list:
@@ -342,7 +374,7 @@ def _matches(t: str, labels) -> list:
 def option_answer(cam) -> dict | None:
     """The vision model's whole answer about the option under the cursor on the frame on screen (PROMPTS["option"]:
     "title", "selected", "value"); None when the reader fails or answers anything but an object. kit/provers/
-    scale_run.py reads a scale's number from it, which can come in "value" with "selected" empty (2026-11-10)."""
+    scale_run.py reads a scale's number from it, which can come in "value" with "selected" empty."""
     try:
         v = ask_second(cam.frame.path.read_bytes(), PROMPTS["option"], timeout=25)
     except Exception:
@@ -352,10 +384,17 @@ def option_answer(cam) -> dict | None:
 
 def vlm_option(cam) -> str:
     """The vision model's reading of the option under the cursor (its answer's "selected", option_answer): the decider
-    where OCR is unsure (short numbers, lost signs), and a second reading kept with every proof (user, 2026-10-29: use
-    vLLM all the time if it makes sense; ~1 s a call)."""
+    where OCR is unsure (short numbers, lost signs), and a second reading kept with every proof (user: use
+    vLLM all the time if it makes sense; ~1 s a call). When "selected" is only an axis cell's short code ("C1") and
+    "value" names the full option whose cell code it is ("Custom 1"), returns "value"."""
     v = option_answer(cam)
-    return str(v.get("selected") or "") if v else ""
+    if not v:
+        return ""
+    sel, val = str(v.get("selected") or ""), str(v.get("value") or "")
+    code = cell_text_code(sel)
+    if code and val and cell_code(val) == code and len(val) > len(sel):
+        return val
+    return sel
 
 
 # one worker: a proof's evidence question goes out while the run goes on (Enter, the download, the wait after it); the
@@ -369,7 +408,7 @@ class Later:
     the run shows next is never the one read), joined by result() before the proof line is written. The answer is the
     one read(cam) gives in line: the reader's failure is its empty answer, said once in the run by the reader
     (camkit.vlm.failing), as before, and so is anything read raises (option_answer takes every failure for no answer),
-    so that the line is written. The speed review of 2026-11-18: the evidence question cost 0.8-1.1 s a proof with the
+    so that the line is written. The speed review: the evidence question cost 0.8-1.1 s a proof with the
     reader free, 5-8 s with it slow, all of it waited."""
 
     def __init__(self, read, cam, pool=None):
@@ -409,7 +448,7 @@ def settled(v):
     return v.result() if isinstance(v, Later) else v
 
 
-# A carousel's title line redraws a moment after its side strip (ISO, 2026-10-29), so it was read after a fixed 0.4 s
+# A carousel's title line redraws a moment after its side strip (ISO), so it was read after a fixed 0.4 s
 # and a fresh grab, twice per option. With HDMI eyes it is now read once its strip has stopped changing (TITLE_QUIET),
 # having changed from the frame the press was made on where that press stepped within the carousel (a Down: the
 # title must change), or after a still TITLE_OPEN_QUIET where it opened it (the title's change from the menu page
@@ -600,8 +639,8 @@ SEEN: dict = {}                  # row label -> how OCR reads it on the camera (
 def keeps_lead(reading: str, label: str) -> bool:
     """A label's short first word ("Av", "Tv") must be in the reading too: label cleaning drops it as
     an icon, so "Tv Auto/Manual Switch" passed for "Av Auto/Manual Switch" and the Tv proofs were
-    made on the Av row (2026-10-31). An icon glued on in front still passes ("SAF Frame" for "AF Frame").
-    Before a bracket the camera may drop the space: "Lo(E-Shutter)" for "Lo (E-Shutter)" (2026-11-01)."""
+    made on the Av row. An icon glued on in front still passes ("SAF Frame" for "AF Frame").
+    Before a bracket the camera may drop the space: "Lo(E-Shutter)" for "Lo (E-Shutter)"."""
     m = re.match(r"([A-Za-z0-9]{1,2})\s+(?=[A-Z(])", (label or "").strip())
     return m is None or re.search(rf"{re.escape(m.group(1).lower())}[\s(]", (reading or "").lower()) is not None
 
@@ -609,7 +648,7 @@ def keeps_lead(reading: str, label: str) -> bool:
 def glued(label: str) -> str:
     """A short first word glued to its bracket, as the camera shows it: "Lo (E-Shutter)" is
     "Lo(E-Shutter)" on screen, and label cleaning drops a short word before a space as an icon, which
-    left "(e-shutter)" for all four speed rows (2026-11-01)."""
+    left "(e-shutter)" for all four speed rows."""
     return re.sub(r"^([A-Za-z0-9+]{1,3})\s+\(", r"\1(", (label or "").strip())
 
 
@@ -628,7 +667,7 @@ def _rows_outside(lines, x0, x1, bands) -> dict:
 
 def lit_letter(cam, prev) -> str:
     """The lit bar's label where OCR reads none on it (a lone white letter on the orange bar, which Apple Vision drops:
-    Color Depth's M and Y, kit2_pass2 304086 and 304087, 2026-11-21), resting on TWO signs that agree, else "": the
+    Color Depth's M and Y, kit2_pass2 304086 and 304087), resting on TWO signs that agree, else "": the
     label OCR read at the bar's place on the frame before (`prev`: the cursor moved one row), on the same page (every
     row both frames read outside the two bars reads alike, at least LIT_ROWS_ALIKE of them; a row one frame did not read
     is no difference), AND the second reader's label for the lit bar (camkit.live.reader_label: the "second" role alone,
@@ -694,7 +733,9 @@ def at_label(cam, kind, label, prev=None) -> bool:
     if not t and prev is not None:
         t = lit_letter(cam, prev)
         by = "lit letter" if t else ""
-    found = (same_text(t, glued(label)) and keeps_lead(t, label)) or (label in SEEN and same_text(t, SEEN[label]))
+    tc, lc = reading.canonical(t), reading.canonical(label)
+    found = (same_text(tc, glued(lc)) and keeps_lead(tc, lc)) or (
+        label in SEEN and same_text(tc, reading.canonical(SEEN[label])))
     if found and by:
         ROW_BY[label] = by              # the row's proof lines say so (proving.base.Tagged)
     elif found:
@@ -705,12 +746,13 @@ def at_label(cam, kind, label, prev=None) -> bool:
 def closest_row(texts: list, label) -> int | None:
     """The one reading in a lap of rows that is clearly the label's: the only one ending with the
     whole label (its icon read as a word in front: "uir Rear Dial R", too close to "t7Rear Dial L" by
-    ratio, 2026-10-31), else the closest when clearly closer than every other."""
-    k = key_text(label)
-    ends = [i for i, t in enumerate(texts) if len(k) >= 4 and key_text(t).endswith(k) and len(key_text(t)) - len(k) <= 4]
+    ratio), else the closest when clearly closer than every other."""
+    k = key_text(reading.canonical(label))
+    keys = [key_text(reading.canonical(t)) for t in texts]
+    ends = [i for i, kt in enumerate(keys) if len(k) >= 4 and kt.endswith(k) and len(kt) - len(k) <= 4]
     if len(ends) == 1:
         return ends[0]
-    score = sorted(((difflib.SequenceMatcher(None, key_text(t), key_text(label)).ratio(), i) for i, t in enumerate(texts)),
+    score = sorted(((difflib.SequenceMatcher(None, kt, k).ratio(), i) for i, kt in enumerate(keys)),
                    reverse=True)
     if not score or score[0][0] < 0.8 or (len(score) > 1 and score[0][0] - score[1][0] < 0.1):
         return None
@@ -719,7 +761,7 @@ def closest_row(texts: list, label) -> int | None:
 
 def place(cam) -> tuple:
     """Where the cursor is, without reading text: screen type, page (breadcrumb picture), cursor row.
-    OCR reads some labels several ways ("Fixed Speed STBY" / "SBY" / "siBy", 2026-10-29)."""
+    OCR reads some labels several ways ("Fixed Speed STBY" / "SBY" / "siBy")."""
     s = cam.read()
     return s.kind, screen.page_bits(cam.frame.image), s.row
 
@@ -754,9 +796,9 @@ def info_notice_ok(cam, name: str, kinds: tuple = ("notice", "unknown"), words: 
                    named: str = "") -> dict | None:
     """An information notice after a choice ("You can perform detailed settings ... Select on Cam &
     Send", with a "Don't show this again." box above its OK, after Send (This Image) on a playback Fn
-    tile, 2026-10-29): the cursor taken to its OK (Down, never ticking the box), then left as a notice the kit does not
+    tile): the cursor taken to its OK (Down, never ticking the box), then left as a notice the kit does not
     answer is left (leave_notice: MENU, which on the a1 II closes it and the menu with it; OK only where the camera
-    refuses MENU and OK is its only button), since 2026-11-14: OK straight away only where the screen's kind takes it (a
+    refuses MENU and OK is its only button),: OK straight away only where the screen's kind takes it (a
     list prover passes "table" for an information screen with buttons, Exposure Ctrl Type's) or the run names the
     notice with --info-ok (`named`, which pass_named_notice has judged: the camera judges it again, LiveCamera.press's
     notice_ok). Anything that reads like a confirmation, or a cursor that is not on OK, fails the cell. None when no
@@ -803,7 +845,7 @@ def notice_lit(cam) -> str:
 BUTTON_LINE = re.compile(r"[\s•●.]*(" + "|".join(sorted(safety.BUTTON_WORDS)) + r")[\s•●.]*", re.I)
 # what no line of such a notice but its OK may say, in any reading of the line (safety.readings): a second button, read
 # whole or not ("Cance1", "x Cancel", "Back"), its word whole (a button's word is no prefix of prose: "No" is no "not",
-# "Start" no "starts", 2026-11-15), or a word of a choice or an action, inflected too ("Apply", "deleted",
+# "Start" no "starts"), or a word of a choice or an action, inflected too ("Apply", "deleted",
 # "overwritten", "Executed.")
 NOT_BESIDE_OK = re.compile(r"canc|\b(?:yes|no|back|close|enter|start|return|stop|resume|retry|later|abort|quit|"
                            r"not now)\b|\b(?:execute|apply|register|proceed|continue|confirm|delete|format|reset|"
@@ -821,7 +863,7 @@ def _confirm_names() -> tuple:
 
 # safety.confirmation's words run together inside one word of the notice ("Deleteall", "Willbelost"; runner.joined, which
 # takes no name read across two words: "camera settings", "presets", "lens end"). The guards' own run-together view
-# (safety.confirmation_refused, safety.readings beyond safety.plain_view: 2026-11-14) takes every space out, so it reads
+# (safety.confirmation_refused, safety.readings beyond safety.plain_view:) takes every space out, so it reads
 # those across words and would refuse ordinary prose; a notice's text is judged in the plain view and by this check
 # (pass_named_notice), and the camera's own Enter check (camkit.live.LiveCamera.confirm_refused) still judges the notice
 # with confirmation_refused at the press. confirmation's words, a superset of confirmation_refused's run-together ones.
@@ -901,7 +943,7 @@ def pass_named_notice(cam, name: str, phrase: str, lit_before: str, words: bool 
     """--info-ok (runner.info_ok_or_exit): the information notice Right opened on the row `name` ("A > B" for a submenu's
     row) taken with its OK, so the screen behind it opens (Different Set for Still/Mv on the a1 II: "You can set
     different settings for still image mode and movie mode in the next screen. The setting set for ☑ is independent.",
-    a single OK, 2026-11-03). Only for a notice that explains and asks nothing, whose whole text the run gives
+    a single OK). Only for a notice that explains and asks nothing, whose whole text the run gives
     (`phrase`, runner.notice_words: letters, digits and single spaces; punctuation and glyphs ignored in both). Enter goes
     out once, and only when all hold:
     - the screen is a notice, or a first-time screen read as no known kind with a "Don't show this again." line
@@ -924,7 +966,7 @@ def pass_named_notice(cam, name: str, phrase: str, lit_before: str, words: bool 
       off the box (never ticking it) and judges OK lit, presses the Enter.
     Every reading judged is spaced as read (safety.plain_view: as read, folded, OCR's capital I as an l, slips undone):
     the guards' run-together view takes every space out of the text, so ordinary prose reads as what it never says ("a
-    different screen" holds "ntsc", "camera settings" "erase", "You can change" "canc"; 2026-11-14), and words run
+    different screen" holds "ntsc", "camera settings" "erase", "You can change" "canc"), and words run
     together are judged inside one word alone (runner.joined). The camera's own Enter check judges the notice again at
     the press (camkit.live.LiveCamera.confirm_refused, given the run's --info-ok as its notice_ok: no question mark, OK
     plainly its only button, safety.lone_ok, and safety.confirmation_refused, its words run together too).

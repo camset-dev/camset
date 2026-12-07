@@ -1,0 +1,305 @@
+{
+  "$schema": "../../schemas/camera.schema.json",
+  "_comment": "Camera-specific facts for ILCE-7M5 firmware 2.00 (docs/decisions/0020).",
+  "model": "ILCE-7M5",
+  "display_name": "α7 V",
+  "section_counts": [
+    1590,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075,
+    1075
+  ],
+  "file": {
+    "magic": {
+      "at": "0x00",
+      "bytes": "SONY1"
+    },
+    "model": {
+      "at": "0x05",
+      "to": "0x15",
+      "text": "ascii_nul"
+    },
+    "saved": {
+      "at": "0x15",
+      "to": "0x35",
+      "text": "ascii_nul"
+    },
+    "firmware": {
+      "at": "0x36",
+      "to": "0x38",
+      "decode": "major_minor"
+    },
+    "video_system": {
+      "at": "0x38",
+      "names": {
+        "0": "NTSC",
+        "1": "PAL"
+      }
+    },
+    "header_checksum": {
+      "kind": "shift_sum",
+      "over": [
+        "0x00",
+        "0x39"
+      ],
+      "at": "0x39"
+    },
+    "sections_start": "0x3c",
+    "records": {
+      "count": "u32",
+      "framing": "id_marker_size_count",
+      "marker": "0x02cf",
+      "endian": "le"
+    },
+    "trailer_checksum": {
+      "kind": "byte_sum",
+      "over": [
+        "0x3c",
+        "end-4"
+      ],
+      "at": "end-4"
+    },
+    "signature": "fnv1a64"
+  },
+  "memory_sets": {
+    "dial": [
+      1,
+      2,
+      3
+    ],
+    "modes": {
+      "Stills": [
+        1,
+        2,
+        3
+      ],
+      "Movie": [
+        4,
+        5,
+        6
+      ],
+      "S&Q": [
+        7,
+        8,
+        9
+      ],
+      "Time-lapse": [
+        10,
+        11,
+        12
+      ]
+    },
+    "names": {
+      "1": "Still Memory 1",
+      "2": "Still Memory 2",
+      "3": "Still Memory 3",
+      "4": "Movie Memory 1",
+      "5": "Movie Memory 2",
+      "6": "Movie Memory 3",
+      "7": "S&Q Memory 1",
+      "8": "S&Q Memory 2",
+      "9": "S&Q Memory 3",
+      "10": "Time-lapse Memory 1",
+      "11": "Time-lapse Memory 2",
+      "12": "Time-lapse Memory 3"
+    },
+    "other_prefix": "Memory set",
+    "short_names": {
+      "1": "Still 1",
+      "2": "Still 2",
+      "3": "Still 3",
+      "4": "Movie 1",
+      "5": "Movie 2",
+      "6": "Movie 3",
+      "7": "S&Q 1",
+      "8": "S&Q 2",
+      "9": "S&Q 3",
+      "10": "TL 1",
+      "11": "TL 2",
+      "12": "TL 3"
+    },
+    "default_columns": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "live_mode": {
+    "key": "global:0x1167",
+    "modes": {
+      "0": "Stills",
+      "1": "Movie",
+      "2": "S&Q"
+    }
+  },
+  "my_menu": {
+    "records": [
+      3207,
+      3214,
+      3221,
+      3228,
+      3235,
+      3242
+    ],
+    "empty": 2,
+    "max_items": 42,
+    "packed": true
+  },
+  "picture_profile_in_use": {
+    "live": "0x0053",
+    "stills": "0x0e33",
+    "movie": "0x0e35"
+  },
+  "families": [
+    {
+      "prefix": "Picture Profile PP",
+      "kind": "table",
+      "title": "Picture Profiles (PP1\u2013PP11)",
+      "column_label": "group_suffix",
+      "note": "Each column is one profile."
+    },
+    {
+      "prefix": "Creative Look ",
+      "kind": "table",
+      "title": "Creative Looks",
+      "column_label": "group_suffix",
+      "note": "Each column is one look."
+    }
+  ],
+  "volatile_records": [],
+  "tab_colors": {
+    "Shooting": [
+      214,
+      69,
+      80
+    ],
+    "Exposure/Color": [
+      155,
+      89,
+      182
+    ],
+    "Focus": [
+      46,
+      160,
+      67
+    ],
+    "Playback": [
+      52,
+      120,
+      220
+    ],
+    "Network": [
+      26,
+      160,
+      160
+    ],
+    "Setup": [
+      220,
+      160,
+      40
+    ]
+  },
+  "not_by_file": {
+    "slot_records": [
+      "0x0238",
+      "0x125b",
+      "0x125d"
+    ],
+    "filled_mark": {
+      "record": "0x0238",
+      "values": [
+        3,
+        4
+      ]
+    },
+    "memory_sections": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "set_extra": {},
+    "user_lut": []
+  },
+  "mirrors": [
+    {
+      "what": "The exposure block of each memory set (aperture, shutter speed, ISO and the like)",
+      "live_record": 392,
+      "set_record": 380,
+      "element_bytes": 320,
+      "first_section": 1,
+      "sections": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    }
+  ],
+  "sample": "ILCE-7M5_fw2.00.DAT",
+  "personal_records": {
+    "zeroed": [
+      {
+        "what": "Preset Focus/Zoom's registered lens list: each slot's lens name and serial number, and the lens data registered with it",
+        "records": [
+          "0x17e4",
+          "0x1809",
+          "0x17ea",
+          "0x17f0",
+          "0x17f6",
+          "0x17fc",
+          "0x1899",
+          "0x189f",
+          "0x1803",
+          "0x1864",
+          "0x0b72"
+        ]
+      }
+    ],
+    "defaults": [
+      {
+        "what": "File Name (prefix): three letters an owner chooses, often initials",
+        "record": "0x0b57",
+        "bytes": "44534300"
+      }
+    ],
+    "not_text": [
+      {
+        "what": "The memory exposure blocks, the live copy and each memory set's: numbers, never text",
+        "records": [
+          "0x0188",
+          "0x017c"
+        ]
+      }
+    ],
+    "keep_text": [
+      "DSC"
+    ]
+  }
+}

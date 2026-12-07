@@ -167,8 +167,8 @@ def test_a_guard_takes_canonical_beside_the_reading_never_instead():
     assert safety.never_open(init_raw) and canonical(init_raw) == "1lnitialize" and safety.never_open("1lnitialize")
     raw = f"{CIRCLED_ONE}De1ete"
     assert safety.never_open(raw) and canonical(raw) == "1De1ete" and not safety.never_open(canonical(raw))
-    for t in (f"F{CYR_O}rmat", FULLWIDTH_FORMAT, f"Wi{NB_HYPHEN}Fi Direct", f"For{ZWSP}mat", f"{GREEK_IOTA_CAP}nitialize",
-              "Forrnat", "Delete AII", "Format.", f"Pre{EN_DASH}AF"):
+    for t in (f"F{CYR_O}rmat", FULLWIDTH_FORMAT, f"Wi{NB_HYPHEN}Fi Direct Info.", f"For{ZWSP}mat",
+              f"{GREEK_IOTA_CAP}nitialize", "Forrnat", "Delete AII", "Format.", f"Anti{EN_DASH}dust Function"):
         assert safety.never_open(t) and safety.never_open(canonical(t)), t
 
 
@@ -1315,6 +1315,8 @@ MAY_NAME_THEM = {"kit/camkit/reading.py", "kit/camkit/vlm.py", "kit/tools/reader
 MAY_NAME_QUESTIONS = {"kit/proving/greyed.py", "kit/tools/label_audit.py"}
 BUT_QUESTIONS = re.compile(NEW_QUESTION_NAMES.pattern.replace(r"|\bQUESTIONS\b", ""))
 GREYED_MAY_ASK = '"entries.v2"'
+# proving/looks.py uses lookscale.v2 only as an OCR fallback when a Creative Look vertical scale end ('0'/'1') is dropped
+LOOKS_MAY_ASK = ("lookscale.v2",)
 
 
 def test_no_caller_asks_the_new_questions_or_reads_by_the_rule_yet():
@@ -1329,7 +1331,12 @@ def test_no_caller_asks_the_new_questions_or_reads_by_the_rule_yet():
             continue
         names = BUT_QUESTIONS if name in MAY_NAME_QUESTIONS else NEW_QUESTION_NAMES
         text = p.read_text(encoding="utf-8")
-        if names.search(text.replace(GREYED_MAY_ASK, "") if name in MAY_NAME_QUESTIONS else text):
+        if name in MAY_NAME_QUESTIONS:
+            text = text.replace(GREYED_MAY_ASK, "")
+        elif name == "kit/proving/looks.py":
+            for allowed in LOOKS_MAY_ASK:
+                text = text.replace(allowed, "lookscale")
+        if names.search(text):
             found.append(name)
     assert sorted(found) == [], f"these name the new questions or read through camkit.reading.read: {found}"
     assert BUT_QUESTIONS.search("reading.read(") and BUT_QUESTIONS.search('"lit.v2"') and \

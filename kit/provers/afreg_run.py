@@ -1,5 +1,5 @@
 """Prove AF Area Registration's records: each Focus Area option chosen in the menu, then Fn held on the shooting screen,
-which registers it ("Registered the focus area.") into the Registered AF area records (2026-11-09).
+which registers it ("Registered the focus area.") into the Registered AF area records.
 
     .venv/bin/python -u kit/provers/afreg_run.py --areas missing --list
     .venv/bin/python -u kit/provers/afreg_run.py --allow "Fn hold on the shooting screen" --areas missing [--limit N]
@@ -15,7 +15,7 @@ presses no key there but MENU unless a run names it (docs/decisions/0021). A cam
 and with any other --allow; every proof line carries it ("allowance", runner.allowed_or_exit). --list and --proved
 touch no camera and need none.
 
-The camera (the a1 II, firmware 4.00; runs/<model>_fw<fw>/kit2_afreg, 2026-11-02, did five of them by hand): with
+The camera (the a1 II, firmware 4.00; runs/<model>_fw<fw>/kit2_afreg, did five of them by hand): with
 AF Area Registration On, holding Fn on the shooting screen copies the orientation's live Focus Area memories into the
 "Registered AF area" records: its kind, its area (the 24 Focus Area options, numbered as the live memory 0x0f46) and,
 for a Tracking option, its start area in two numberings; with Switch V/H AF Area Off one hold writes all three
@@ -68,27 +68,27 @@ arrangement, is read made upright (orient_run.open_row and step_to; below), the 
 reads that orientation's area record.
 Not tried on the camera: whether the setup's lists stay level as the menu pages do (orient_run's note: menus stay
 level, dialogs turn); a list read turned fails the setup and the run restores. Each area's line ends "grip down writes:
-<names>" (2026-11-16): every record the hold changed, from the diff of the downloads before and after it, by the
+<names>": every record the hold changed, from the diff of the downloads before and after it, by the
 definition's name (one it does not name by its key), the diff whole, never filtered to the records the plan expects:
 the copies the plan does not expect are what it is for (the a1 II's "Spot size at AF Area Registration (vertical, grip
 down, copy)", the same in the alternate numbering, "Custom area at AF Area Registration (vertical, grip down, copy 1)"
-and "(…, copy 2)" were named so from these lines, 2026-11-16). Nothing is judged of them: they are listed
+and "(…, copy 2)" were named so from these lines). Nothing is judged of them: they are listed
 (names_written).
 
-Held vertically, Vertical Display decides what the screens look like (2026-11-16): it is read from the start download
+Held vertically, Vertical Display decides what the screens look like: it is read from the start download
 by the record the definition proves its row writes (vertical_display; the a1 II's global:0x18a6), never set, and the
 context says what it holds, "Switch V/H AF Area = AF Point + AF Area, camera grip down, Vertical Display Off" or "...,
 Vertical Display On" (the hand tables' ORIENTED pattern reads either as grip down), nothing added where it was not
 read. Off keeps every screen level: each is read as a level run reads it (no "upright"). On, or not read, the camera
 draws Focus Area's dialog and the shooting screen in their portrait arrangement (the menus stay level), and they are
 read made upright as 480 x 640 (orient_run.upright; "upright" on the lines): HDMI shows such a screen turned a
-quarter, turned back (2026-10-30), the SDK's picture (the OSD eyes) unturned but squeezed into its 640 x 480, resized
-(kit2_a1fin_framepos_edges_gripdown_vdon's 00048_right.png beside kit2_pass2's 116917_right_upright.png, 2026-11-16).
+quarter, turned back, the SDK's picture (the OSD eyes) unturned but squeezed into its 640 x 480, resized
+(kit2_a1fin_framepos_edges_gripdown_vdon's 00048_right.png beside kit2_pass2's 116917_right_upright.png).
 The portrait shooting screen the SDK's picture shows is read as it is (camkit.screen.portrait_battery, kit2_hdmi_watch
 09511_start.png). A dialog the upright reading cannot read stops the area, saying what the frame read as it is shows,
 which eyes the frame came from and how it was made upright (as_it_is).
 
---grip level (2026-11-16): the same setup with the camera standing level, so a hold writes the level copies alone,
+--grip level: the same setup with the camera standing level, so a hold writes the level copies alone,
 proved directly rather than by elimination from the two vertical holds, as kit/provers/framepos_run.py's --grip level
 does for the frame positions; every screen is read as a level run reads it (no frame turned upright), and "missing"
 and the plan read the horizontal records, as a level run's own area record. Its lines carry the context "Switch V/H AF
@@ -125,7 +125,7 @@ GROUPS = tuple(dict.fromkeys(ORIENTATIONS.values()))         # the three orienta
 TURNED = ("down", "up")
 VH = {None: "Off", "level": "AF Point + AF Area", "down": "AF Point + AF Area", "up": "AF Point + AF Area"}
 # Vertical Display: On (the camera's default) turns the shooting screen and some dialogs when the camera is held
-# vertically; Off keeps every screen level however it is held (the owner, 2026-11-16). Its row and options as the
+# vertically; Off keeps every screen level however it is held (the owner). Its row and options as the
 # definition names them; read from the start download (vertical_display), never set by a run
 VD_ROW, VD_ON, VD_OFF = "Vertical Display", "On", "Off"
 PARTS = ("area", "kind", "Tracking start area", "Tracking start area, alt numbering")
@@ -336,7 +336,7 @@ def vertical_display(index: dict, cs) -> tuple:
     the record the definition (`index`: its settings by key) proves the row writes and the codes its values give On and
     Off (setting_code); None where the definition names no such record, the file holds none, or it holds a code its
     values name neither, and the run reads its screens as with it On, as it did before it read the row. The state is
-    said by its label, which the run's context carries (the owner's wish, 2026-11-16); a code is never said. What is
+    said by its label, which the run's context carries (the owner's wish); a code is never said. What is
     said of On, and of not read, holds for either eyes (PORTRAIT_WORDS)."""
     from prove_run import held_value
     on, off = setting_code(index, [VD_ROW], VD_ON), setting_code(index, [VD_ROW], VD_OFF)
@@ -397,14 +397,33 @@ def setup_rows(grip: str | None, focus: bool) -> list:
     return rows + [([REG_ROW], "On"), ([VH_ROW], VH[grip])]
 
 
-def setup_steps(grip: str | None, focus: bool, drive: bool) -> list:
+def available_dials() -> set[str] | None:
+    """Which dial cells Mode Dial Control Set has in the camera's table walk (`proving.base.TABLES`);
+    None when the table file or row is absent (preserving legacy behavior for tests)."""
+    from proving import base
+    p = Path(base.TABLES)
+    if not p.exists():
+        return None
+    try:
+        entry = read_json(p).get(DIAL_ROW)
+    except (OSError, ValueError):
+        return None
+    cells = entry.get("cells") if isinstance(entry, dict) else None
+    if not isinstance(cells, list) or not cells:
+        return None
+    return {match.key(c.get("row_label")) for c in cells if c.get("row_label")}
+
+
+def setup_steps(grip: str | None, focus: bool, drive: bool, dials=None) -> list:
     """[(kind, text)] the whole setup in order: kind "dial" (a Mode Dial Control Set cell put on Set with Menu; text is
     the cell), "drive" (Drive Mode's carousel on Single Shooting) or "row" (a list row, set_row; text is its
-    "path = option")."""
+    "path = option"). A dial absent from `dials` (available_dials) is omitted."""
     steps = []
     if drive:
-        steps += [("dial", DRIVE_DIAL), ("drive", f"{DRIVE_ROW} = {SINGLE}")]
-    if focus:
+        if dials is None or match.key(DRIVE_DIAL) in dials:
+            steps.append(("dial", DRIVE_DIAL))
+        steps.append(("drive", f"{DRIVE_ROW} = {SINGLE}"))
+    if focus and (dials is None or match.key(FOCUS_DIAL) in dials):
         steps.append(("dial", FOCUS_DIAL))
     return steps + [("row", f"{' > '.join(p)} = {o}") for p, o in setup_rows(grip, focus)]
 
@@ -482,7 +501,7 @@ def main_of(reading: str, labels: list, axes: dict) -> int | None:
                 and option_key(main_name(lab, "dialog")) == option_key(main_name(reading, "dialog"))}
     if len(hits) != 1:
         # the title overdrawn by the frame's own corner ("Customß 7": the Custom 3 box's corner over the title, with the
-        # stand-in reader answering the lit cell alone, "C3"; kit2_framepos 01244_reread.png, 2026-11-09): the one
+        # stand-in reader answering the lit cell alone, "C3"; kit2_framepos 01244_reread.png): the one
         # option whose name, or whose axis values' common lead of three characters or more, the reading starts with
         leads = [os.path.commonprefix([option_key(v) for v in vals]) for vals in names]
         hits = {i for i, lead in enumerate(leads) if len(lead) >= 3 and k.startswith(lead)}
@@ -491,12 +510,16 @@ def main_of(reading: str, labels: list, axes: dict) -> int | None:
 
 def main_at(cam, labels: list, axes: dict) -> int | None:
     """The carousel option under the cursor: the title read once it has redrawn (it follows the strip), else the
-    vision reader's reading (the owner's rule: ask the reader before failing)."""
-    from proving.screens import carousel_text, vlm_option
+    orange-isolated title (when a white focus-frame corner overlaps it), else the vision reader's reading (the owner's
+    rule: ask the reader before failing)."""
+    from proving.screens import carousel_text, carousel_text_orange, vlm_option
     time.sleep(0.4)
     cam.refresh("reread")
-    i = main_of(carousel_text(cam), labels, axes)
-    return i if i is not None else main_of(vlm_option(cam), labels, axes)
+    for read in (lambda: carousel_text(cam), lambda: carousel_text_orange(cam), lambda: vlm_option(cam)):
+        i = main_of(read(), labels, axes)
+        if i is not None:
+            return i
+    return None
 
 
 def choose_level(cam, cycle, model, labels, axes, i, o, v) -> dict:
@@ -581,10 +604,27 @@ def choose_area(cam, run, cycle, model, labels, axes, r: tuple, grip: str | None
     if safety.confirmation(full):
         raise Failed(f"{ROW}: the dialog reads like a confirmation ({safety.confirmation(full)}): no OK")
     chosen, seen_vlm = cam.frame.path.name, later(vlm_option, cam)
-    if grip:
-        cam.answer_once = UprightDialog(f"{ROW}'s own dialog, read upright, held vertically (grip {grip})", ROW,
-                                        lambda c: dialog_reading(c, k, shots))
-    cam.press("enter")
+    for attempt in range(3):
+        if grip:
+            cam.answer_once = UprightDialog(f"{ROW}'s own dialog, read upright, held vertically (grip {grip})", ROW,
+                                            lambda c: dialog_reading(c, k, shots))
+        try:
+            cam.press("enter")
+            break
+        except safety.ScreenChanged as e:
+            if attempt == 2:
+                raise
+            fresh = (ocr.text_in(upright(cam, k, shots), (0, 0, 480, 640))
+                     if grip else ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480)))
+            if safety.confirmation(fresh):
+                raise Failed(f"{ROW}: the dialog reads like a confirmation ({safety.confirmation(fresh)}): no OK") from e
+            if not grip:
+                from proving.screens import carousel_text_orange
+                if cam.read().kind != "dialog":
+                    raise
+                if main_of(carousel_text(cam), labels, axes) != i and main_of(carousel_text_orange(cam), labels, axes) != i:
+                    raise
+            chosen = cam.frame.path.name
     step = f"{ROW} = {axes[o]['values'][v] if v is not None else labels[i]}"
     if grip and cam.read().kind not in ("shooting", "notice"):
         time.sleep(1.0)
@@ -608,7 +648,7 @@ def as_it_is(cam) -> str:
     row's title, and which eyes the frame came from with how it was made upright (orient_run.upright: HDMI's turned a
     quarter back, the SDK's picture, which squeezes the portrait dialog unturned into its 640 x 480, resized to 480 x
     640). Held vertically with Vertical Display On the camera draws the dialog in its portrait arrangement whatever the
-    eyes (2026-10-30 over HDMI, 2026-11-16 through the SDK's picture); no other way is guessed: the camera's own screen
+    eyes (over HDMI through the SDK's picture); no other way is guessed: the camera's own screen
     is to be looked at."""
     from camkit import ocr
     from orient_run import squeezed
@@ -720,7 +760,7 @@ def refused_by_notice(cam, say, step: str):
     return watch
 
 
-def set_setup_row(cam, cycle, model, path: list, option: str, mode: str = "Stills"):
+def set_setup_row(cam, cycle, model, path: list, option: str, mode: str = "Stills", allowed=()):
     """A setup row put on its option (mode_switch.set_row, on the menu of `mode`) with refused_by_notice watching; a
     failure said without the list's lit option (scrub)."""
     from mode_switch import set_row
@@ -729,7 +769,9 @@ def set_setup_row(cam, cycle, model, path: list, option: str, mode: str = "Still
     try:
         say = refused_by_notice(cam, lambda m: print(m, flush=True), step)
         # set_row's own default is Stills: the mode is passed only where it is another menu's
-        set_row(cam, cycle, model, path, option, say, **({} if mode == "Stills" else {"mode": mode}))
+        set_row(cam, cycle, model, path, option, say,
+                **({} if mode == "Stills" else {"mode": mode}),
+                **({"allowed": allowed} if allowed else {}))
     except Failed as e:
         raise Failed(scrub(str(e))) from None
 
@@ -800,7 +842,7 @@ def prepare(cam, link, hdmi, run, cycle, model, grip, focus: bool, drive: bool, 
     from runner import close_screen
     steps = []
     rows = {f"{' > '.join(p)} = {o}": (p, o) for p, o in setup_rows(grip, focus)}
-    for kind, what in setup_steps(grip, focus, drive):
+    for kind, what in setup_steps(grip, focus, drive, dials=available_dials()):
         open_menu(cam)
         if kind == "dial":
             focus_dial_by_menu(cam, cycle, model, what)
@@ -969,8 +1011,9 @@ def prove(a, doc: dict, todo: list, focus: bool, drive: bool, context: str, allo
     hdmi = eyes_from_config(run)
     index = {s["key"]: s for s in doc.get("settings") or []}
     lines = []
+    has_dial = any(k == "dial" for k, _ in setup_steps(a.grip, focus, drive, dials=available_dials()))
     with proofs_file(run, context, {"allowance": allowance} if allowance else None) as out, \
-            prover_session(run, hdmi, may_open=MAY_OPEN if focus or drive else (), show=0,
+            prover_session(run, hdmi, may_open=MAY_OPEN if has_dial else (), show=0,
                            end_why="the settings download after the registrations") as s:
         cam, link = s.cam, s.link
         # held vertically, Vertical Display in the start download says whether the screens turn (screens_held)
@@ -1013,6 +1056,66 @@ def prove(a, doc: dict, todo: list, focus: bool, drive: bool, context: str, allo
     return 0 if not missed else 1
 
 
+def discover_probes(grip: str | None) -> list:
+    """Fixed probe sequence to locate AF Area Registration records on a new body (--discover)."""
+    if grip == "level":
+        return ["Zone", "Wide", "Spot: S", "Tracking: Spot M", "Tracking: Zone", "Zone"]
+    return ["Zone", "Wide", "Spot: S", "Custom 1", "Tracking: Spot M", "Zone"]
+
+
+def discover(a, focus: bool, drive: bool, allowance: str, probes: list | None = None) -> int:
+    """Discover AF Area Registration record IDs by holding Fn across representative Focus Area options."""
+    from camkit import camset
+    from camkit.frames import eyes_from_config
+    from camkit.runs import Run
+    from mode_switch import MAY_OPEN
+    from pass3_run import labels_of
+    from prove_run import AXES, to_shooting
+    from proving.base import wait_lock
+    from runner import changes_of, load_scan, prover_session
+    probes = probes or discover_probes(a.grip)
+    labels, kind = labels_of([ROW])
+    if kind != "dialog":
+        sys.exit(f"{ROW} is a {kind} in pass 1's map, not a carousel")
+    axes = {o: info for o, info in read_json(AXES).get(ROW, {}).items() if len(info["values"]) > 1}
+    routes = {lab: route(lab, labels, axes) for lab in dict.fromkeys(probes)}
+    lost = [lab for lab, r in routes.items() if r is None]
+    if lost:
+        sys.exit(f"pass 1's map and the axis walk ({AXES}) do not name {lost} once: walk the axes first "
+                 "(kit/axis_walk.py --rows 'Focus Area')")
+    cycle, model = load_scan(a.scan)
+    run = Run(a.run)
+    hdmi = eyes_from_config(run)
+    has_dial = any(k == "dial" for k, _ in setup_steps(a.grip, focus, drive, dials=available_dials()))
+    ok = False
+    with prover_session(run, hdmi, may_open=MAY_OPEN if has_dial else (), show=0,
+                        end_why="the settings download after discovery") as s:
+        cam, link = s.cam, s.link
+        prepare(cam, link, hdmi, run, cycle, model, a.grip, focus, drive, s.start)
+        allowed = hold_allowed(a.allow)
+        for idx, label in enumerate(probes):
+            choose_area(cam, run, cycle, model, labels, axes, routes[label], None)
+            to_shooting(link, hdmi, f"the download before discovery step {idx} ({label})")
+            base = link.download(f"before-{idx:02d}-{slug(label)}")
+            based = time.monotonic()
+            ready_to_hold(cam, based)
+            hold = hold_fn(cam, run, None, allowed)
+            time.sleep(MESSAGE_S)
+            to_shooting(link, hdmi, f"the download after discovery step {idx} ({label})")
+            dat = link.download(f"after-{idx:02d}-{slug(label)}")
+            done = time.monotonic()
+            changes = changes_of(camset.diff(camset.read(base), camset.read(dat)))
+            jsonl.append(run.dir / "discover.jsonl", {
+                "step": idx, "label": label, "grip": a.grip, "base": base.name, "dat": dat.name,
+                "said": hold["said"], "changes": changes,
+            })
+            print(f"  [{idx}] {label}: {hold['said'] or 'no message'}; keys={[c['key'] for c in changes]}",
+                  flush=True)
+            wait_lock(done, hdmi, clock=time)
+        ok = True
+    return 0 if ok and s.restored else 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--areas", default="missing",
@@ -1037,6 +1140,8 @@ def main(argv=None) -> int:
                          "the copies a hold writes from the area move both ways)")
     ap.add_argument("--list", action="store_true", help="print the plan only; no camera")
     ap.add_argument("--proved", action="store_true", help="print the codes the run's applied lines proved; no camera")
+    ap.add_argument("--discover", action="store_true",
+                    help="discover Registered AF area record IDs on a new camera without requiring them in the definition")
     add_allow_argument(ap)
     add_info_ok_argument(ap)    # Mode Dial Control Set's note before its table (focus_dial_by_menu: pass_note)
     a = ap.parse_args(argv)
@@ -1048,6 +1153,28 @@ def main(argv=None) -> int:
         if not got:
             print("no applied proof in the run")
         return 0
+    if a.discover:
+        if a.grip not in (None, "level"):
+            sys.exit(f"afreg_run: --discover runs level or with --grip level, not --grip {a.grip}")
+        probes = discover_probes(a.grip)
+        tracking = any(p.startswith("Tracking") for p in probes)
+        focus = a.focus_mode == "menu" or (a.focus_mode == "auto" and tracking)
+        drive = a.drive_mode == "menu" or (a.drive_mode == "auto" and tracking)
+        context = context_of(a.grip, a.context)
+        sets = [step_name(k, w) for k, w in setup_steps(a.grip, focus, drive, dials=available_dials())]
+        print(f"discover {len(probes)} areas ({ORIENTATIONS[a.grip]}; context {context!r}; run {a.run}): {probes}",
+              flush=True)
+        print(f"set through the menu first: {'; '.join(sets)}; the start file put back at the end puts them back",
+              flush=True)
+        if a.list:
+            return 0
+        if not hold_allowed(a.allow):
+            sys.exit(f"afreg_run: Fn held on the shooting screen registers an area (a registration; docs/decisions/0021): "
+                     f"a run holds it only with the owner's word, --allow {FN_HOLD!r}")
+        others = [x for x in a.allow if not hold_allowed([x])]
+        if others:
+            sys.exit(f"afreg_run: --allow names {others}: this run is allowed nothing but {FN_HOLD!r}")
+        return discover(a, focus, drive, allowed_or_exit(a.allow), probes=probes)
     doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
     # --in-order, passed only where given (a plan stand-in that knows no such argument still serves the rest)
     todo = plan(doc, a.areas, a.grip, in_order=True) if a.in_order else plan(doc, a.areas, a.grip)
@@ -1057,7 +1184,7 @@ def main(argv=None) -> int:
     focus = a.focus_mode == "menu" or (a.focus_mode == "auto" and tracking)
     drive = a.drive_mode == "menu" or (a.drive_mode == "auto" and tracking)
     context = context_of(a.grip, a.context)
-    sets = [step_name(k, w) for k, w in setup_steps(a.grip, focus, drive)]
+    sets = [step_name(k, w) for k, w in setup_steps(a.grip, focus, drive, dials=available_dials())]
     print(f"{len(todo)} areas to register ({ORIENTATIONS[a.grip]}; context {context!r}; run {a.run}):", flush=True)
     try:
         from pass3_run import labels_of

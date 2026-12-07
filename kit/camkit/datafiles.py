@@ -84,7 +84,7 @@ def _shown(p: Path) -> str:
 
 def old_place(camera: str, kind: str) -> Path:
     """data/<model>_fw<fw>/<kind>_<model>_fw<fw>.json: where a file that is private whole (PRIVATE_WHOLE) was kept
-    before 2026-11-11; a clone brought up to date in the middle of a mapping can still have it there."""
+    ; a clone brought up to date in the middle of a mapping can still have it there."""
     return definitions.data_dir(camera) / f"{kind}_{camera}.json"
 
 

@@ -1,8 +1,10 @@
 """Creative Look's panels: each look's eight parameters on their scales (the marker's place, checked against the
 cell's number), and a custom slot's base look by the code in its title. A cell that does not read as the value chosen
-is read by the vision reader before the row fails (look_checked; the owner, 2026-11-06)."""
+is read by the vision reader before the row fails (look_checked; the owner)."""
 import json
+import os
 import re
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,7 +23,7 @@ LOOK_PARAMS = range(1, 9)          # the panel's cells after the look itself: Co
 def scale_end(text: str) -> int | None:
     """A scale end's number. The camera draws each end as one digit, signed on a symmetric scale ("+9", "-9") and not
     on the others ("9", "0", "5", "1"), so the end is the last digit read: what OCR reads before it is the sign, a
-    tick mark, or the plus itself read as a digit ("49" for "+9", Highlights 2026-11-08, which made the scale 9..49 and
+    tick mark, or the plus itself read as a digit ("49" for "+9", Highlights which made the scale 9..49 and
     the walk press Down twenty times from 0)."""
     d = re.sub(r"\D", "", text or "")
     return int(d[-1]) if d else None
@@ -50,7 +52,7 @@ def scale_from_ticks(ticks: int | None, lo: int | None, hi: int | None, seen: se
     - this run has read both ends of this parameter beside that many ticks, as that scale and no other (`seen`, the
       scales look_cell kept for the cell and count): the body has shown it draws this scale so, and another parameter
       with as many ticks proves nothing of this one. Without that, the scale stays unread and the row stops, as before.
-    Apple's OCR since macOS 27.2 misses an end on about half of the a1 II's look frames (2026-11-13). The marker's
+    Apple's OCR since macOS 27.2 misses an end on about half of the a1 II's look frames. The marker's
     value on a scale an end chose is no second reading of it: the cell's number comes from the same OCR, in the same
     typeface, and at the scale's end shows the very digit the end shows."""
     if not ticks or not seen:
@@ -65,6 +67,61 @@ def scale_from_ticks(ticks: int | None, lo: int | None, hi: int | None, seen: se
     return a, b
 
 
+def _scale_end_crop(f, box, scale: int = 3, pad: int = 20, y_max: int | None = None) -> str:
+    """OCR a crop of frame `f` (optionally padded with a black border and upscaled), filtering lines above `y_max`."""
+    from PIL import Image
+
+    path = Path(tempfile.gettempdir()) / f"camkit_look_end_{os.getpid()}.png"
+    try:
+        arr = getattr(f, "image", None)
+        im = Image.fromarray(arr) if arr is not None else Image.open(f.path)
+        crop = im.crop(box)
+        if pad:
+            bg = Image.new("RGB", (crop.width + 2 * pad, crop.height + 2 * pad), (0, 0, 0))
+            bg.paste(crop, (pad, pad))
+            crop = bg
+        if scale > 1:
+            crop = crop.resize((crop.width * scale, crop.height * scale), Image.Resampling.BICUBIC)
+        crop.save(path)
+        lines = ocr.read([path])[path]
+    except Exception:
+        return ""
+    finally:
+        path.unlink(missing_ok=True)
+    if y_max is not None:
+        lines = [ln for ln in lines if ln.y / scale - pad + box[1] < y_max]
+    return " ".join(ln.text for ln in lines).strip()
+
+
+def _reader_scale(f) -> tuple[str, str]:
+    """Ask the vision reader for a look panel's vertical scale ends when OCR misses them. Returns ('', '') on fake frames."""
+    try:
+        data = f.path.read_bytes()
+        if data[:4] != b"\x89PNG":
+            return "", ""
+        v = ask_second(data, PROMPTS["lookscale.v2"], timeout=30)
+    except Exception:
+        return "", ""
+    if not isinstance(v, dict):
+        return "", ""
+    return str(v.get("top") or "").strip(), str(v.get("bottom") or "").strip()
+
+
+def _apply_scale_rules(top: str, hi: int | None, lo: int | None, ticks: int | None,
+                       seen: dict | None, here: tuple) -> tuple[int | None, int | None, str | None]:
+    """Infer symmetry ('+9'/'-9' or matching ends) and validate against `ticks`."""
+    both = hi is not None and lo is not None
+    if hi is not None and (top.lstrip().startswith("+") or (lo == hi and hi > 0)):
+        lo = -hi
+    how = None if lo is None or hi is None else "ends"
+    if how and ticks:
+        if both and seen is not None:
+            seen.setdefault(here, set()).add((lo, hi))
+        if ticks != hi - lo + 1:
+            return None, None, None
+    return lo, hi, how
+
+
 def look_cell(cam, known=None, seen=None) -> tuple:
     """(value in the active cell or None, the parameter's name, the scale's (low, high), the value the ▶ marker shows,
     how the scale was read: "ends", "ticks", or None when it is unread or `known` stands in for it). The scale's ends
@@ -72,34 +129,51 @@ def look_cell(cam, known=None, seen=None) -> tuple:
     negative), one digit each (scale_end). Where the screen counted the scale's ticks (screen._look_ticks), ends that
     give a scale of another number of steps leave it unread (a tick read as "+" would make 1..5's "5" a -5..+5), both
     ends read are kept in `seen` (scales_seen) under the lit cell and the ticks beside them, and an end OCR missed may
-    come from the ticks (scale_from_ticks). A frame with no cell lit names no parameter: it keeps nothing and takes no
-    scale from the ticks (its ends alone may give one, still held to the ticks beside them)."""
+    come from the ticks (scale_from_ticks) or the vision reader (`lookscale.v2`). A frame with no cell lit names no
+    parameter: it keeps nothing and takes no scale from the ticks (its ends alone may give one, still held to the ticks
+    beside them)."""
     s, f = cam.read(), cam.frame
     lines = ocr.read([f.path])[f.path]
     c = screen.LOOK_CELLS
     txt = ocr.text_in(lines, (c[s.field], 350, c[s.field + 1], 404)).strip() if s.field is not None else ""
     m = re.search(r"([+\-±*]?)\s*(\d+)\s*$", txt)
+    if m is None and s.field is not None:
+        txt = _scale_end_crop(f, (c[s.field], 350, c[s.field + 1], 404), 3)
+        m = re.search(r"([+\-±*]?)\s*(\d+)\s*$", txt)
     val = None if not m else int(m.group(2)) * (-1 if m.group(1) == "-" else 1)
     top, bot = (ocr.text_in(lines, b).strip() for b in ((586, 80, 640, 120), (586, 220, 640, 262)))
     hi, lo = scale_end(top), scale_end(bot)
-    both = hi is not None and lo is not None
-    # "+9" over "-9" is symmetric; OCR can drop the "+" ("9" over "-9", Shadows 2026-10-29): the same
-    # number at both ends can only be a symmetric scale (the others run 0..9 and 1..5)
-    if hi is not None and (top.lstrip().startswith("+") or (lo == hi and hi > 0)):
-        lo = -hi
-    how = None if lo is None or hi is None else "ends"
+    if hi is None:
+        cropped = _scale_end_crop(f, (605, 80, 640, 120), 3)
+        if scale_end(cropped) is None:
+            # tick-bar anchor recovers lone "1"/"0" if isolated digit was skipped; strip leading sign from tick
+            cropped = re.sub(r"^\D+", "", _scale_end_crop(f, (586, 84, 636, 118), 2))
+        if scale_end(cropped) is not None:
+            top, hi = cropped, scale_end(cropped)
+    if lo is None:
+        cropped = _scale_end_crop(f, (605, 224, 638, 258), 3)
+        if scale_end(cropped) is None:
+            cropped = _scale_end_crop(f, (586, 228, 636, 254), 2)
+        if scale_end(cropped) is None:
+            # keeping the [−] button below as context lets Apple OCR keep isolated "1" / "0"
+            cropped = _scale_end_crop(f, (560, 220, 640, 340), scale=1, pad=0, y_max=262)
+        if scale_end(cropped) is not None:
+            bot, lo = cropped, scale_end(cropped)
     here = (s.field, s.ticks)
     if s.field is None:
         seen = None                         # no cell lit: no parameter to keep evidence for, or to take it from
-    if how and s.ticks:
-        if both and seen is not None:
-            seen.setdefault(here, set()).add((lo, hi))
-        if s.ticks != hi - lo + 1:
-            lo, hi, how = None, None, None
-    elif not how:
+    lo, hi, how = _apply_scale_rules(top, hi, lo, s.ticks, seen, here)
+    if not how:
         got = scale_from_ticks(s.ticks, lo, hi, seen.get(here) if seen is not None else None)
         if None not in got:
             (lo, hi), how = got, "ticks"
+    if not how:
+        vt, vb = _reader_scale(f)
+        if hi is None and scale_end(vt) is not None:
+            top, hi = re.sub(r"^-\s*", "", vt), scale_end(vt)
+        if lo is None and scale_end(vb) is not None:
+            bot, lo = vb, scale_end(vb)
+        lo, hi, how = _apply_scale_rules(top, hi, lo, s.ticks, seen, here)
     if known and (lo is None or hi is None or (lo, hi) != tuple(known)):
         (lo, hi), how = known, None         # the scale this parameter showed first (its ends unread now)
     name = ocr.text_in(lines, (130, 285, 520, 335)).strip()
@@ -112,7 +186,7 @@ def look_cell(cam, known=None, seen=None) -> tuple:
 def look_value(cam, known=None, seen=None):
     """(the active cell's value, the parameter's name, the scale, how the scale was read: look_cell). The value is
     where the ▶ marker sits on the scale (geometry, not text), checked against the size of the number in the cell when
-    OCR reads one; OCR loses the minus sign ("•9" for -9, Contrast 2026-10-29), so the sign is the marker's. Without
+    OCR reads one; OCR loses the minus sign ("•9" for -9, Contrast), so the sign is the marker's. Without
     a marker, the cell's text."""
     for _ in range(2):
         val, name, rng, mark, how = look_cell(cam, known, seen)
@@ -161,7 +235,7 @@ def reader_on_scale(cam, scale) -> tuple:
 def look_checked(cam, read, want, what: str, scale) -> tuple:
     """(the cell's value, how it was read) when OCR and the marker give `read` and the walk wants `want` on `scale`:
     read itself when they agree; else, before the row fails, the vision reader's reading of the active cell, which
-    decides when it gives one on the scale (the owner, 2026-11-06: ask the reader before failing a row; it reads the
+    decides when it gives one on the scale (the owner: ask the reader before failing a row; it reads the
     short digits OCR drops), else read. The words name both readings for the failure and the log."""
     if read == want:
         return read, ""
@@ -183,7 +257,7 @@ def open_look_panel(cam, job, top, row_place, name: str, again: bool):
     if cam.read().kind != "dialog":
         raise Failed(f"{name}: Right opened {cam.read().kind}, not the carousel")
     # a custom slot's icon shows the look it is based on, so once its base has changed it can look
-    # like a preset ("1 VV2" vs "VV2", 2026-10-30). The first opening committed the slot as the look in
+    # like a preset ("1 VV2" vs "VV2"). The first opening committed the slot as the look in
     # use, and the carousel opens on the look in use: base-look jobs go straight in after that
     if not ((again and job["kind"] == "lookbase") or job.get("in_use")):
         cur = icon_index(cam, job)
@@ -314,7 +388,7 @@ def prove_look_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
                                   "changes": [], "applied": True}) + "\n")
             out.flush()
             # MENU from the panel steps back to the carousel, a second MENU cancels that (the look
-            # itself is committed already): BW's greyed Saturation, 2026-10-29
+            # itself is committed already): BW's greyed Saturation
             for _ in range(3):
                 if cam.read().kind not in ("look", "dialog"):
                     break

@@ -4,8 +4,8 @@
     .venv/bin/python -u kit/tools/card_actions.py run "Create New Folder" --allow "Create New Folder" \\
         --press "right" --press "enter:REGEX"
 
-The user put two SD cards in the camera for this on 2026-10-28 ("you can use for format, folder
-creation, etc."); on 2026-11-01 they asked that nothing on the cards be deleted, so Format is
+The user put two SD cards in the camera for this ("you can use for format, folder
+creation, etc."); they asked that nothing on the cards be deleted, so Format is
 no longer offered. Only the rows in CARD_ROWS are opened, and only by this script: the walkers keep
 them on safety's never-open list. Each is an action on the cards, so a run opens its row only when --allow names it,
 the owner's word (as the provers' --allow: runner.allowed_or_exit), and refuses to start without it or with any other.
@@ -19,7 +19,7 @@ run   goes to the row and sends the presses in order, each judged as kit/drive.p
       read, never on Initialize or Reset Network Set., never on a screen that reads like a confirmation (a question
       to format, delete or reset goes only by the owner route, drive.py --owner --confirm), and on a screen that asks
       by its shape (a notice, a screen of no known kind, a question mark) only once, where --confirm "SCREEN TEXT"
-      gives that screen's whole text (since 2026-11-14); Right or Enter onto a never-open row only when --allow names
+      gives that screen's whole text; Right or Enter onto a never-open row only when --allow names
       it, never on the cards' Format
       or Delete, Initialize, Reset Network Set., credentials or the camera's identity (safety.never_lifted); no key but
       MENU on the shooting screen (decision 21).
@@ -50,7 +50,7 @@ from crawl_run import go_to  # noqa: E402
 from runner import (LATEST_SCAN, add_allow_argument, add_scan_argument, allowed_or_exit, changes_of,  # noqa: E402
                     close_menu_and_wait, confirm_phrase_or_exit, load_scan, prover_session, restoring, wait_shooting)
 
-# 2026-11-01 (user): "Please don't delete the cards." Format is off the list: nothing on the cards
+# "Please don't delete the cards." Format is off the list: nothing on the cards
 # is deleted or formatted remotely (Delete was never on it)
 CARD_ROWS = {"Create New Folder", "Select REC Folder", "Recover Image DB"}
 

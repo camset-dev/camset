@@ -250,7 +250,7 @@ function drawCompareBar(s, f) {
   const bar = $("bar-compare");
   const canSaveA = cmpCanSave(f);
   const canSaveB = cmpCanSave(c.b);
-  const slotSig = (x) => x && [x.name, x.model, x.model_words, x.camera_name, x.saved, x.badge, x.changes, x.source, cmpCanSave(x), x.edit_anyway_in_desktop, x.edit_draft_in_desktop, x.draft_editing];
+  const slotSig = (x) => x && [x.name, x.model, x.model_words, x.camera_name, x.saved, x.badge, x.changes, x.source, cmpCanSave(x), x.edit_anyway, x.edit_draft, x.draft_editing, x.unlock];
   const key = JSON.stringify([slotSig(f), slotSig(c.b), slotSig(c.base), c.video_note, c.firmware_note]);
   if (bar.dataset.key !== key) {
     bar.dataset.key = key;
@@ -277,8 +277,8 @@ function drawCompareBar(s, f) {
           ? el("button", { class: "small", "data-ctl": `cmp-save-${src}`, title: `Save / download file ${src.toUpperCase()} with its edits`, onclick: () => downloadFile(src) }, `Save ${src.toUpperCase()}`)
           : null,
         ...badge(x.badge, src),
-        x.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
-        x.edit_draft_in_desktop ? editDraftInDesktop() : (x.draft_editing ? draftEditingBadge() : null),
+        x.edit_anyway ? editAnywayButton(src, x) : null,
+        x.edit_draft ? editDraftButton(src, x) : (x.draft_editing ? draftEditingBadge() : null),
       ];
     };
     $("cmp-a").replaceChildren(...file(f, "a").filter(Boolean));

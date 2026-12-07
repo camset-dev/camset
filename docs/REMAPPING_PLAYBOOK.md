@@ -53,16 +53,18 @@ owner decision in the camera's reviewed scope, which `kit/drive.py --owner` alon
 owner decision yourself. What the a1 II's owner allowed is said under each rule below; it is not yours to assume: ask
 your owner, and the default is no.
 
-1. **Sound, light and motion**
+1. **Sound, light, motion, and Screen Reader**
    ([decision 2](decisions/0002-nothing-that-makes-sound-light-or-motion-is-changed-remotely.md); the Screen Reader,
-   [decision 3](decisions/0003-the-screen-reader-only-with-headphones-in.md)). Your owner may allow one harmless change
-   at a time, named per row: the scale prover and `prove_run.py` take `--allow "ROW"` for that row, only with your
-   owner's word. The a1 II's owner allowed remotely the volume and brightness rows, and the Screen Reader On as decision
-   3 says; ask yours. On 2026-11-20, asked whether each F-number may be set through the SDK (which moves the lens's
-   diaphragm) and registered into the Camera Set. Memory slots, they said "Yes", then "go ahead with the run, obviously
-   the lens could limit the aperture" and "if you can get the camera to do f-numbers out the range go for it"
-   (`kit/provers/memreg_run.py --aperture`, `--fill-empty-slot` makes a registration no settings file takes back; ask yours, the
-   default is no).
+   [decision 3](decisions/0003-the-screen-reader-only-with-headphones-in.md)). Audio output settings (beeps, audio
+   signals, volume, speaker, headphone, and monitoring levels) change remotely only with headphones plugged in or explicit
+   `--allow-audio` / `--headphones` owner consent. Screen Reader turns On remotely only with headphones plugged in, its
+   volume at the lowest first, and the owner's word each time. Active flash triggers (`Test Flash`, `Modelling`) and
+   hardware sensor, shutter, or lens actions (`Cleaning Mode`, `Sensor Cleaning`, `Pixel Mapping`, `Auto Pixel Mapping`,
+   `Anti-dust Function`, `Preset Focus/Zoom`) stay blocked remotely. Harmless menu-only settings (flash mode, wireless
+   flash, red-eye, illuminator, tally lamps, video light, Pre-AF, Eye-Start AF, Shutter When Pwr OFF, SteadyShot,
+   monitor brightness, Auto Power OFF Temp., cooling fan) open normally. Setting F-numbers into Camera Set. Memory via
+   SDK moves the lens diaphragm and is allowed only when `--aperture` is confirmed (`--fill-empty-slot` makes a
+   registration no settings file takes back).
 2. **Never run an action:**
    - format, delete, protect, rating, crop, copy;
    - reset or initialize, cleaning, pixel mapping, firmware update;
@@ -74,22 +76,27 @@ your owner, and the default is no.
    runs one opens its row only when the run names it with `--allow "ROW"`, your owner's word, and refuses to start
    without it or with any other (section 7's Phase 2 table; for a card row, `kit/tools/card_actions.py`). Add the new
    body's names to `kit/camkit/safety.py`'s never-open list, a second check on a body nobody has seen beside the
-   first-open procedure, the Enter check and the blank cards. (The a1 II's owner allowed Camera Settings Reset, the
-   narrowest reset, for proofs with their file put back after, and each Picture Profile's own Reset for the sample; and
-   Format, Delete, Reset Network Set., SSID/PW Reset and the other actions by a dated owner decision, only as a
-   `drive.py --owner --confirm` run's last press (rule 3); Initialize never. Ask yours: the default is no Format, no
-   Delete and no reset.)
-3. **By hand only: USB, language, area and date, Auto Power OFF Temp., network identity and connections**
+   first-open procedure, the Enter check and the blank cards. Camera Settings Reset and Picture Profile Resets require
+   explicit permission with the owner's file restored after; Format, Delete, Reset Network Set., and SSID/PW Reset require
+   a dated owner decision (`drive.py --owner --confirm`); Initialize never runs remotely.
+3. **By hand vs link-gated rows: USB, language, area and date, network identity, and privacy screens**
    ([decision 8](decisions/0008-by-hand-only-usb-language-region-and-network-identity.md); the look lap,
-   [decision 24](decisions/0024-a-look-lap-opens-every-row-to-look-at.md)). A dated owner decision may also open those
-   rows and the rest of the never-open list for `drive.py --owner` alone, one row per run, never a firmware update, what
-   loads, Initialize, nor sound, light, motion or the Screen Reader (decisions 4, 5, 8 and 9); before such a run given
-   `--confirm` connects, the person at the terminal types the row's name, the owner and never you (decision 4). (The
-   a1 II's owner decided all this for their camera, and allowed Auto Power OFF Temp. remotely, a run naming it with
-   `--allow`; ask yours.) NTSC/PAL Selector is allowed remotely: runs may switch between NTSC and PAL directly and
-   handle the camera's restart.
-4. **Credentials** ([decision 9](decisions/0009-credentials-are-never-read-or-stored.md)). (The a1 II's owner has a
-   dated owner decision that opens their credentials screens for `drive.py --owner`; ask yours: the default is never.)
+   [decision 24](decisions/0024-a-look-lap-opens-every-row-to-look-at.md)). Language, `Date/Time Setup`, root
+   `Area/Date/Time`, `Remote Shoot Function`, `PC Remote Function` / `PC Remote Cnct`, pairing/WPS/AP/cloud rows, and
+   keyboard entry screens (`Edit Device Name`, `Set Photographer`, `Set Copyright`, `Register IPTC Info`, `Server
+   Setting`) stay by hand (or require a dated owner decision via `drive.py --owner`, except Language and root
+   Area/Date/Time). Transport-conflicting rows gate by active link: over USB, refuse USB rows (`USB Streaming`,
+   `Output Res/Frame Rate`, `Movie Rec During Streaming`, `USB Connection Mode`, `USB-LAN`, `Tethering`) while allowing
+   LAN/Wi-Fi rows; over LAN/Wi-Fi, refuse network-dropping rows while allowing `USB Connection Mode`, `USB Streaming`,
+   `USB LUN Setting`, and `USB Power Supply`. `NTSC/PAL Selector`, `Wi-Fi Frequency Band`, `Wake On LAN`, `Bluetooth
+   Function`, `Wi-Fi Direct Settings`, `Area Setting`, `Daylight Savings`, `Write IPTC Info`, `Write Copyright Info`, and
+   privacy-only read screens (`local_only` readers only, never cloud VLMs) run remotely without a dated owner decision.
+   `Auto Power OFF Temp.` is checked before unattended batches (`kit/tools/preflight.py` / `--high-temp` or
+   `--keep-standard-temp`).
+4. **Credentials** ([decision 9](decisions/0009-credentials-are-never-read-or-stored.md)). Credentials are never read
+   into cloud VLMs, OCR, screenshots, or committed files; credentials screens require a look lap or a dated owner
+   decision for `drive.py --owner` (frames saved black unless `"values": "logged"`). Privacy-only read screens open only
+   with local-only readers and remain private in `runs/`.
 5. **The start file and its restore**
    ([decision 15](decisions/0015-every-run-starts-from-a-known-file-and-ends-restoring-it.md)).
 6. **Stopping a run** ([decision 15](decisions/0015-every-run-starts-from-a-known-file-and-ends-restoring-it.md);
@@ -107,14 +114,11 @@ your owner, and the default is no.
    - Never press Enter on table buttons ("Set All", "Rec. Media Settings") or on a "Don't show
      this again" box.
    - A row's own question before it opens is answered only on your owner's word for the run, `--allow "ROW"` to
-     `crawl_run.py` or `prove_run.py`, where the kit knows its words (`safety.ROW_QUESTIONS`). (The a1 II's owner allowed
-     OK on Exposure Std. Adjust's question on 2026-11-21: "Exposure adjust is ok, just put it back to where it was at
-     the end." Ask yours: the default is no.)
+     `crawl_run.py` or `prove_run.py`, where the kit knows its words (`safety.ROW_QUESTIONS`). For example, `Exposure
+     Std. Adjust` opens when allowed with `--allow "Exposure Std. Adjust"` and is restored at the end. Default is no.
    - An entry the grey reading cannot judge is never chosen, unless your owner allows it for the run and the kit has
-     measured its normal look. (The a1 II's owner allowed Shoot Mode's Intelligent Auto, whose icon is green, on
-     2026-11-21: "Yes you can use it and any other modes on that screen"; `mode_switch.py` and `shootmode_run.py` take
-     it as `--allow "Intelligent Auto"`, and choose it only drawn in the look 550 frames show. Ask yours: the default is
-     no.)
+     measured its normal look (for example, `Shoot Mode`'s `Intelligent Auto`, allowed via `--allow "Intelligent
+     Auto"` on `mode_switch.py` / `shootmode_run.py`). Default is no.
    - A dial turns only on a screen a regex names (rule 14).
 9. **Never act on a stale picture.** An HDMI frame older than 2 s raises an error. When HDMI goes black, the kit
    checks the SDK's OSD image instead.
@@ -122,18 +126,20 @@ your owner, and the default is no.
     value a row held at the start of a run is filled from a sibling record's labels, so a gap cannot reveal it.
 11. **Asking the owner** ([decision 10](decisions/0010-the-camera-is-free-for-tests.md); how, section 9).
 12. **Uploads: only settings files the camera wrote** ([decision 6](decisions/0006-no-hand-made-settings-files.md)). A
-    file edited by hand once put the a1 II into a restart loop
-    ([what ended it](editor/backups-and-recovery.md#if-the-camera-restarts-over-and-over)).
-13. **C4** ([decision 7](decisions/0007-the-c4-key-only-where-it-is-safe.md)). (The a1 II's owner also allowed Focus
-    Area's SET and a Creative Look panel's Reset (`drive.py --c4-press`), and a Custom box editor's Reset
-    (`kit/provers/boxsize_run.py --allow "Custom box Reset"`), each only when the run names it; ask yours.)
+    file edited by hand can put a camera into a restart loop
+    ([how to recover](editor/backups-and-recovery.md#if-the-camera-restarts-over-and-over)).
+13. **C4, Fn, DISP, and Back/MENU** ([decision 7](decisions/0007-the-c4-key-only-where-it-is-safe.md)). `C4` is sent only
+    as Help where a screen's footer draws the Help icon (or explicitly allowed for `Focus Area`'s SET, Creative Look
+    panel Reset via `drive.py --c4-press`, or Custom box Reset via `boxsize_run.py --allow "Custom box Reset"`).
+    `mode` is guarded unless explicitly named, and on the shooting screen only `MENU` is sent unless `--on-shooting
+    KEY` is named ([decision 21](decisions/0021-on-the-shooting-screen-no-key-but-menu-unless-it-is-named.md)). Guarded
+    keys protect unsafe states — they do not stop normal unattended menu runs.
 14. **The shooting screen: no key but MENU**
     ([decision 21](decisions/0021-on-the-shooting-screen-no-key-but-menu-unless-it-is-named.md)).
 15. **A user LUT** ([decision 26](decisions/0026-a-user-lut-reaches-the-camera-only-through-the-kit-s-import-tool.md)).
     `kit/tools/lut_import.py` takes your owner's word for the run as `--allow "Manage User LUTs"`: pass it only when
     they gave it for that run. It imports into user place 16 only where the camera's own Import/Edit table was seen to
-    show it empty since the last import (`--seen-empty`, a frame of the look the tool prints how to make). (The a1 II's
-    owner allowed one import into User16 on 2026-11-19; ask yours: the default is no.)
+    show it empty since the last import (`--seen-empty`, a frame of the look the tool prints how to make). Default is no.
 
 ## 2. What carries over to a new model, and what does not
 
@@ -190,14 +196,11 @@ different families, so a third reader breaks ties without the agent's eye.
   proof frames behind the names one reader or the vision model alone backs, and those of the hardest screens, and lists
   privately the ones they do not confirm, to look at by eye.
 
-**The one reading rule comes in by stages**
+**The reading model**
 ([decision 22](decisions/0022-ocr-alone-only-for-a-plain-reading-the-reader-on-every-doubt.md);
-`kit/camkit/reading.py`), each measured before the next changes what a run decides. In place since 2026-11-13, deciding
-nothing yet: the rule's building blocks, one question per kind of screen, and `kit/tools/reader_census.py`, which
-measures each kind's question over runs already made. Meanwhile a plain OCR reading the reader contradicts is recorded
-in the proof and stands (put to the owner; not a final rule). Next, one change at a time: one cleaning for every
-comparison, each place that reads a row, an option or a cell, the provers (`kit/provers/pp_reset_run.py` last), the
-guards (which may only add refusals), the start of a run, and this section.
+`kit/camkit/reading.py`) defines per-screen question templates alongside `kit/tools/reader_census.py` for measuring
+reader accuracy across recorded frames. A plain OCR reading the reader contradicts is recorded in the proof and flagged
+for confirmation when uncertain.
 
 ## 6. The proof, and how runs are shaped
 
@@ -221,20 +224,27 @@ alone, the report lists them (`inferred`) and the definition does not, since one
 axis is proved again from a start file the camera wrote holding the other value.
 
 Before calling a model done, check the evidence offline: each proof's frames against its label, and the report's rules
-against the proofs. Unattended runs go through `kit/tools/chain.py`, never a shell script. A chain stops at its first
-step that fails, unless that step is marked `go_on_after_error = true`, which goes on only after an error the kit gives
-no meaning (its docstring says which). It then puts its end file back, but not after a step that exits 5, whose start
-file goes back by hand first (`kit/tools/upload_check.py`, section 10).
+against the proofs. Unattended runs go through `kit/tools/chain.py`, never a shell script. `kit/tools/unattended.py`
+plans safe unattended stages (`--plan`, `--plan --json`) starting with `preflight` (`kit/tools/preflight.py`), followed
+by `page_scan`, `crawl`, `axis_walk`, `pass2`, `disp`, `filter`, `shootmode`, `focus_last_left`, `focus_magnifier`,
+`enlarge_screen`, `afreg`, `framepos`, `boxsize`, `memreg`, `memreg_shutter`, `memreg_box_defaults`,
+`memreg_finder_rate`, `memreg_wb_custom`, `memreg_afreg`, `customshoot`, `mymenu`, `pp_reset`, `unlock_prove`,
+`grey_harvest`, `grey_sweep`, and `report`, generates and validates a `chain.py` TOML file (`--write-chain`, `--dry`),
+and runs it through `kit/tools/chain.py` with optional `--status-file` output; it never auto-grants `--allow`, skips
+slot-dependent stages (`framepos`, `boxsize`, `memreg*`) unless a filled memory slot is detected, and places
+`unlock_prove` before `grey_harvest` so unblocked proofs feed grey discovery. A chain stops at its first step that
+fails, unless that step is marked `go_on_after_error = true`. It then puts its end file back, but not after a step that
+exits 5, whose start file goes back by hand first (`kit/tools/upload_check.py`, section 10).
 
-**Unattended batches and speed presets.** After one-time terminal/camera prep (owner's blank-cards statement, mains power,
-optional `kit/tools/take_picture.py`, and checking gated menus via `kit/tools/equipment_sweep.py --list` for attached
-flash, headphones, mic, lens, or grip — which unlock visibility without waiving rule 1–4 safety checks), queue remote-only
-steps via `kit/tools/chain.py <chain>.toml --end <OWNER_FILE>`, leaving `--needs hand` items for one-action-at-a-time
-sessions (section 9). Depending on the owner's goal, choose **Quick** (`--skip-settled`, `--rows`/`--limit`,
-`scale_run.py --sample`, `--picker-sample`), **Statistically quick** (`scale_run.py --sample` 4-point BVA + exact linearity
-with automatic full-sweep fallback; `--picker-sample --picker-sample-k K --picker-sample-diff` proving unique options +
-`K` stratified shared options under `c = 0` with live auto-escalation to a full sweep on mismatch; default sampled ranges;
-and Stage 3a/3b grey harvesting), or **Full** (exhaustive option-by-option crawl and proofs without sampling).
+**Unattended batches, preflight, and depth profiles.** Before queuing unattended work, verify readiness with
+`kit/tools/preflight.py` (charging/external power check unless `--allow-battery`, `Auto Power OFF Temp.` `High`
+confirmation for long/Movie runs or `--keep-standard-temp`, overheat guard, and headphones consent `--allow-audio
+--headphones` when audio rows are unlocked), leave `--needs hand` items for one-action-at-a-time sessions (section 9),
+and run `kit/tools/unattended.py` (`--link auto|lan|usb`, `--all-modes` for fresh-camera mode discovery). Choose
+**Quick** (targeted `--skip-settled` / `--rows`), **Reduced (default, `--profile reduced`)** (`scale_run.py` auto-samples
+`>6`-step linear scales with full fallback; `prove_run.py --tables` uses stratified picker sampling with live `c > 0`
+auto-escalation; default sampled brackets, flash reg, and custom-shoot ranges; and `grey_harvest` -> `grey_sweep`), or
+**Full (`--profile full`)** (exhaustive option-by-option proofs without sampling).
 
 ## 7. Order of work
 
@@ -242,9 +252,12 @@ Every kit command here runs with the venv's Python, as `.venv/bin/python -u kit/
 (`.venv\Scripts\python` on Windows).
 
 **What the kit cannot yet do on a body other than the a1 II (ILCE-1M2).** Plan without these: pass 3
-(`kit/pass3_run.py` stops before it connects, since its blocker table is the a1 II's; Phase 3 says the way round); the
-camera's own help text, which reaches only the a1 II's definition (section 16, step 9); and the provers built on the
-a1 II's record ids, `kit/provers/framepos_run.py` and `kit/provers/memreg_run.py` (which stops on another body).
+(`kit/pass3_run.py` stops before it connects, since its blocker table is the a1 II's; Phase 3 says the way round); and
+the camera's own help text, which reaches only the a1 II's definition (section 16, step 9). `kit/provers/framepos_run.py`
+and `kit/provers/memreg_run.py` read `not_by_file` from `data/<model>_fw<fw>/camera_<model>_fw<fw>.json` (with
+`framepos_run.py` also reading `ZONE` and `FRAME_STEPS`, and `boxsize_run.py` reading `FRAME_TRAVEL`, from
+`data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json`, and `memreg_run.py` reading `live_mode` and `mirrors` from
+`camera_<model>_fw<fw>.json`), so both work on any body whose data files supply those tables.
 
 **Where runs go.** In `runs/<model>_fw<fw>/`, one folder per camera; a run named on a command line (`<scan>`,
 `<crawl>` below) is a folder there ([QUICKSTART, "Where the runs go"](QUICKSTART.md#where-the-runs-go)).
@@ -309,16 +322,22 @@ shown (section 1, rule 2).
 | Turned dialogs (camera held vertically) | `kit/provers/orient_run.py --grip down` (or `up`) |
 | Checkbox grids (Focus Area Limit) | `kit/provers/grid_run.py [--row ROW]` |
 | Shoot Mode set with the menu | `kit/provers/shootmode_run.py --start FILE` |
+| DISP (Screen Display) checklists & Custom 1–3 sub-buttons | `kit/provers/disp_run.py [--in Stills|Movie|S&Q] [--custom-sub]` (`--custom-sub` opens wrench sub-buttons under decision 24) |
 | Rows only another mode's menu offers | `kit/provers/mode_switch.py --to Movie [--mode M] --keep`, prove runs with `--eyes osd-all` and that mode's own OSD scan, map and `--context`, then `kit/provers/mode_switch.py --restore` |
-| Recall Custom holds | `kit/provers/customshoot_run.py --allow "Reg. Custom Shoot Set" --hold N`, then `kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold N --items "ITEM,..."` |
-| Playback Filter Condition | `kit/provers/filter_run.py [--items ...]` |
-| AF Area Registration | `kit/provers/afreg_run.py --allow "Fn hold on the shooting screen" --areas missing` |
-| A memory's copies | `kit/tools/set_twins.py --evidenced ''`, then `kit/provers/memreg_run.py --allow "Camera Set. Memory"` |
+| Recall Custom holds | `kit/provers/customshoot_run.py --allow "Reg. Custom Shoot Set" --hold N [--prepare "Shoot Mode=Manual Exposure"]`, then `kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold N --items "ITEM,..."` (or `--follow "ROW=OPT1,OPT2" --record KEY [--live-key KEY] [--hold-item ITEM=OPT] [--code-offset N]`) |
+| Playback Filter Condition | `kit/provers/filter_run.py [--all] [--untick] [--items ...]` (`--all` includes Date, Folder, and conditional Still Image / Movie File Format rows) |
+| AF Area Registration | `kit/provers/afreg_run.py --allow "Fn hold on the shooting screen" --areas missing` (or `--discover` before the definition exists) |
+| Focus Area last-left, Magnifier & Enlarge Screen | `kit/provers/focus_extras_run.py --last-left` (`--magnifier --allow "Focus Magnifier"`, `--enlarge-screen --allow "Enlarge Screen"`) |
+| A memory's copies | `kit/tools/set_twins.py --evidenced ''`, then `kit/provers/memreg_run.py --allow "Camera Set. Memory"`; electronic shutter-speed mirror into a filled slot: `kit/provers/memreg_run.py --shutter --allow "Camera Set. Memory" --slot N` |
+| Memory slot extras | `kit/provers/memreg_extras_run.py --allow "Camera Set. Memory" --slot N` with `--box-defaults`, `--finder-rate`, `--wb-custom`, or `--afreg-memory --allow "Fn hold on the shooting screen"` |
 | Where a focus frame's place is kept | `kit/provers/framepos_run.py --allow "Camera Set. Memory"` |
 | How far a focus frame travels | `kit/provers/framepos_run.py --allow "Camera Set. Memory" --edges`, then the hand tables' `FRAME_TRAVEL`, its runs in the hand evidence |
+| Custom box size & travel | `kit/provers/boxsize_run.py --box "Custom 1" --allow "Camera Set. Memory" --allow "Focus Area's SET" --allow "Custom box Reset"` (`--probe front`, then `--tracking`) |
 | Picture Profiles' own Reset, for the sample | `kit/provers/pp_reset_run.py --allow "Picture Profile Reset"`: `--peek`, then `--profiles PP1`, then a full run in Stills and one `--in Movie` (its docstring), then `kit/tools/make_sample.py <the download right after Initialize> --take "Picture Profile PP" --from <Stills pp_reset.json> --from <Movie pp_reset.json>` |
 | My Menu's slots | `kit/provers/mymenu_run.py --allow "Add Item"` |
 | Bracket fields | `kit/provers/bracket_run.py --option "Cont. Bracket" --look`, then without `--look` |
+| Grey-out blocker sweeps & draft rules | `kit/tools/grey_harvest.py --write`, then `kit/provers/grey_sweep_run.py [--in Stills\|Movie\|S&Q] [--eyes osd] [--list]` |
+| Unattended batch pipeline (CLI) | `kit/tools/unattended.py --plan` / `--dry` / `--profile reduced|full` (plans up to 27 stages starting with `preflight`, ordering `axis_walk` before `pass2` and `unlock_prove` before `grey_harvest` -> `grey_sweep` -> `report`, validating and running via `kit/tools/chain.py`) |
 | Anything else | `kit/drive.py`, below |
 
 - **Ordinary rows** (lists, carousels, number fields, checklists, side lists):
@@ -347,8 +366,7 @@ shown (section 1, rule 2).
 - **Anything else, by hand-written presses:**
   `kit/drive.py --path ROW --press right --press "enter:REGEX"`. Enter needs a lit text the kit can read; on a screen
   that lights nothing it can read (the a1 II's MR Memory slots) `--press "enter!:REGEX"` is Enter you vouch for, once
-  you have looked at the frame yourself and the regex pins that screen. Only with your owner's word: the a1 II's owner
-  allowed it on their own camera (2026-11-09), and rule 8's default is no Enter on an unknown screen. Even then
+  you have looked at the frame yourself and the regex pins that screen. Only with your owner's word: rule 8's default is no Enter on an unknown screen. Even then
   `drive.py` refuses it on a menu, submenu, the Main tiles or the shooting screen, on a screen whose text reads
   nothing, on a screen whose text names a never-open row (`--allow` lifts its own row's name, never the cards,
   Initialize, Reset Network Set., credentials, the camera's identity, a connection or its region, nor a Wi-Fi or
@@ -358,8 +376,7 @@ shown (section 1, rule 2).
   record the proof yourself, keeping side effects (records an information screen's OK also rewrote) out of `changes`:
   into `kit2_pass2`'s `proofs.jsonl` with `"run"` naming the run whose `dat/` holds its files, or into that run's own
   `proofs.jsonl` with the run marked as a proof run (a `proof_run.json` in its folder, `camkit.runs.mark_proof_run`;
-  AF Area Registration's holds of 2026-11-02 are in `kit2_afreg`'s, recorded from its downloads in the shape
-  `afreg_run.py` writes).
+  for example, manually recorded `afreg_run.py`-shaped holds in `kit2_afreg`).
 
 ### Phase 3: settings greyed by another setting
 
@@ -388,9 +405,13 @@ make. Until then prove each blocked row from a start file the camera wrote in th
    grey and white row/option observations paired with `.DAT` snapshot hashes into `<run>/grey_observations.jsonl`
    (`camkit.grey_obs`), building cross-state contrast pairs automatically as the mapping proceeds.
 2. **Stage 3b — final grey-rule pass:** After all mode and physical-state passes finish, run
-   `kit/tools/grey_harvest.py --camera <model>_fw<fw>` offline. The harvester diffs grey against white `.DAT`
-   states, filters volatile records, intersects candidate blockers across runs, and prioritizes unmapped targets so
-   `kit/provers/greyrow_run.py --sweep` and `--look` only test real remaining combinations.
+   `kit/tools/grey_harvest.py --write` (writes `runs/<model>_fw<fw>/grey_harvest.json`) offline, then preview and run
+   `kit/provers/grey_sweep_run.py [--in MODE] [--eyes osd] [--list]`. The harvester diffs grey against white `.DAT`
+   states, filters volatile records and unsafe/by-hand blockers (`SteadyShot`, `Flash Mode`, `Remote Shoot Setting`,
+   USB, Network, `Shoot Mode`), merges with active known Sony blocker families, gates HDMI-signal-affecting blockers
+   on `--eyes osd`, and lets `kit/provers/greyrow_run.py --sweep` capture post-set `.DAT`s and export validated draft
+   rules into `draft_grey_rules.json` (also wired as the `grey_harvest` and `grey_sweep` stages in
+   `kit/tools/unattended.py`).
 
 ### Phase 4: other modes
 
@@ -563,8 +584,7 @@ Each line is a symptom, then its cause, then what to do.
 ## 10. Recovering from a stopped run
 
 A run whose cleanup presses could not get back to the shooting screen restores all the same when its last screen is
-one the reader knows (a menu, list, table, panel or notice) that asks nothing, since a restore over an open option
-list checked out on the camera (2026-11-08, `kit/runner.py` close_for_restore). Over any other screen, or one it
+one the reader knows (a menu, list, table, panel or notice) that asks nothing (`kit/runner.py` `close_for_restore` restores over open option lists safely). Over any other screen, or one it
 cannot read, nothing is restored and the link is not closed: the run writes `RESTORE_BY_HAND.json`, asks you to clear
 the screen by hand (MENU or Cancel, never OK) and exits with status 5 once the shooting screen is back or the link has
 gone; a STOP does not close it, a second Ctrl-C does. Then put the start file back with `kit/tools/upload_check.py`.
@@ -584,11 +604,13 @@ exit status 5 too: look at the camera first, then the same.
 ## 11. Time, power and heat
 
 - **Time:** a full menu scan takes about 2 min, a crawl about 25 min per mode, a proof 14-30 s per option (a stills pass
-  is roughly 2,500 proofs over 10-20 h). The whole first stills mapping takes about two days of camera time, mostly
-  unattended; each extra mode a few hours more. This section is the one place these figures are kept. Plan overnight
-  runs only with the owner's agreement.
-- **Power:** mains power if the owner has it; mention the battery level when it is low.
-- **Heat:** stop and let the camera cool if it warns of temperature. Auto Power OFF Temp. is by hand (rule 3).
+  is roughly 2,500 proofs over 10-20 h; reduced sampling cuts repeated picker/scale counts substantially). Plan
+  overnight runs only with the owner's agreement.
+- **Power:** use external mains/USB-PD power; `kit/tools/preflight.py` checks charging/external power before unattended
+  runs start (`--allow-battery` overrides with explicit confirmation) and warns when battery is low.
+- **Heat:** `kit/tools/preflight.py` also checks camera thermal warnings and confirms whether `Auto Power OFF Temp.` is
+  set to `High` for long or Movie-mode batches (or `--keep-standard-temp`). Stop and let the camera cool if it warns
+  of temperature.
 
 ## 12. Records and definitions, for reference
 

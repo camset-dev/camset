@@ -14,9 +14,9 @@ namespace never_touch {
 // buttons pressed whenever asked: the menus' arrows, Enter and Menu, the multi-selector and the dials
 inline const char* const kMenuButtons[] = {"down", "enter", "front", "left", "menu", "ms_down", "ms_enter", "ms_left", "ms_left_down", "ms_left_up", "ms_right", "ms_right_down", "ms_right_up", "ms_up", "rear_l", "rear_r", "right", "up", "wheel"};
 // buttons pressed only where the caller says it allows them, on a screen it checked first (C4 is the trash button)
-inline const char* const kGuardedButtons[] = {"back", "c4", "delete", "display", "fn", "playback"};
+inline const char* const kGuardedButtons[] = {"back", "c4", "delete", "display", "fn", "mode", "playback"};
 // buttons never pressed: they record, light up, drive the lens or run what they are assigned
-inline const char* const kNeverButtons[] = {"ael", "af_on", "c1", "c2", "c3", "c5", "c6", "c7", "home", "mode", "movie", "thumbnail"};
+inline const char* const kNeverButtons[] = {"ael", "af_on", "c1", "c2", "c3", "c5", "c6", "c7", "home", "movie", "thumbnail"};
 // how long a press holds its button, in ms: a Down accepted and an Up refused would leave it held
 constexpr int kMinHoldMs = 20, kMaxHoldMs = 2000;
 
@@ -29,8 +29,8 @@ struct Rule {
     const char* pattern;
 };
 inline const Rule kProperties[] = {
-    {"sound, light or motion: motion", "Pre_?AF|Eye_?Start|Focus_?Operation|FocusDriv|FocusPositionSetting|FollowFocus|PushAuto|Zoom|Iris_?Drive|IrisClose|NDFilterPosition|Pan_?Tilt|PanLimit|PanPosition|TiltLimit|TiltPosition|PTZF|ShutterWhenPower|SteadyShot|ImageStabilization"},
-    {"sound, light or motion: light", "Illuminator|Tally|Lamp|FlashMode|WirelessFlash|RedEye|TestFlash|Modell?ing|Video_?Light"},
+    {"sound, light or motion: motion", "Focus_?Operation|FocusDriv|FocusPositionSetting|FollowFocus|PushAuto|Zoom|Iris_?Drive|IrisClose|NDFilterPosition|Pan_?Tilt|PanLimit|PanPosition|TiltLimit|TiltPosition|PTZF"},
+    {"sound, light or motion: light", "TestFlash|Modell?ing"},
     {"sound, light or motion: sound", "Volume|AudioSignal|Beep|Speaker|Headphone|Sound|ScreenReader"},
     {"credentials or connection", "Password|SSH|User_?Name|Authen|Fingerprint|Network|Wired|Wireless|Wi_?Fi|Bluetooth|WakeOnLAN|IPSetup|IP_?Address|MAC_?Address|SSID|FTP|Stream|Pairing|Tether|USB|Remote|Remocon|Monitoring|SdkControlMode|DebugMode"},
     {"by hand only", "DateTime|TimeZone|Language|Power|Copyright|Photographer|Artist|Owner|Camera_?Name|Device_?Name|Serial|IPTC|ImageID"},

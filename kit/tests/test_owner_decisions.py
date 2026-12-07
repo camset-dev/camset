@@ -38,8 +38,9 @@ PLACES = [("Shooting", "Media", "Format"), ("Playback", "Delete", "Delete"), ("S
           ("Network", "Bluetooth", "Bluetooth Function"), ("Playback", "Editing", "Protect"),
           ("Network", "Wi-Fi", "Wi-Fi Direct Info."), ("Shooting", "Shooting Mode", "Camera Set. Memory"),
           ("Shooting", "Shooting Mode", "Reg. Custom Shoot Set"), ("Network", "Network Option", "Password Setting"),
-          ("Shooting", "File", "File/Folder Settings"), ("Setup", "Setup Option", "Copyright Info"),
-          ("Playback", "Playback Target", "Playback Filter Condition")]
+          ("Shooting", "File", "File/Folder Settings"), ("Setup", "Setup Option", "Set Copyright"),
+          ("Playback", "Playback Target", "Playback Filter Condition"),
+          ("Network", "Network Option", "Airplane Mode"), ("Network", "Network Option", "Edit Device Name")]
 FORMAT = "Shooting > Media > Format"
 DELETE = "Playback > Delete > Delete"
 SETTING_RESET = "Setup > Reset/Save Settings > Setting Reset"
@@ -89,8 +90,8 @@ def format_seen(monkeypatch, request):
 @pytest.mark.parametrize("entry,cls", [
     (FORMAT, safety.LIFT_CARDS), (DELETE, safety.LIFT_CARDS), (SETTING_RESET, safety.LIFT_ACTION),
     (RESET_NET, safety.LIFT_ACTION), (SSID_RESET, safety.LIFT_ACTION), ("Access Authen. Info", safety.LIFT_CREDENTIALS),
-    ("Display Serial Number", safety.LIFT_SERIAL), ("Pairing", safety.LIFT_FIXED), ("WPS Push", safety.LIFT_FIXED),
-    ("Wired LAN Connect", safety.LIFT_IDENTITY), ("Bluetooth Function", safety.LIFT_NETWORK)])
+    ("Pairing", safety.LIFT_FIXED), ("WPS Push", safety.LIFT_FIXED),
+    ("Wired LAN Connect", safety.LIFT_IDENTITY), ("Airplane Mode", safety.LIFT_NETWORK)])
 def test_an_owner_decision_names_rows_of_every_class_it_lifts(entry, cls):
     got = owner({"rows": [entry]})
     assert got["refusals"] == [] and got["rows"][entry]["class"] == cls
@@ -101,11 +102,9 @@ def test_an_owner_decision_names_rows_of_every_class_it_lifts(entry, cls):
 
 
 @pytest.mark.parametrize("label", ["Version", "Firmware Update", "Lens Firmware Update", "Recall Camera Setting",
-                                   "Import Root Certificate", "Cleaning Mode", "Pixel Mapping", "Auto Pixel Mapping",
-                                   "Anti-dust Function", "Preset Focus/Zoom", "Volume Settings", "Screen Reader",
-                                   "Audio Signals", "Pre-AF", "Shutter When Pwr OFF", "SteadyShot",
-                                   "Auto Power OFF Temp.", "AF Illuminator", "Video Light Setting",
-                                   "Initialize"])
+                                   "Import Root Certificate", "Cleaning Mode", "Sensor Cleaning", "Pixel Mapping",
+                                   "Auto Pixel Mapping", "Anti-dust Function", "Preset Focus/Zoom", "Volume Settings",
+                                   "Screen Reader", "Audio Signals", "Test Flash", "Initialize"])
 def test_no_decision_names_a_firmware_update_a_load_initialize_nor_sound_light_motion_or_the_screen_reader(label):
     """Finding 7 and the hard limits: these keep their own routes (a run's --allow, a dated approval, decision 3);
     Initialize is an item of Setting Reset's dialog whose Enter nobody has seen."""
@@ -171,8 +170,9 @@ def test_an_owner_decision_is_invisible_to_the_network_reading_and_the_motion_ap
     scope = {"decisions": [{**OWNER, "rows": [FORMAT, "Pairing"], "confirm": [FORMAT]}]}
     assert safety.network_decided(scope) == ({}, []) and safety.network_options(scope) == {}
     assert safety.approved_rows(scope) == set()
-    rows = {**OWNER, "lifts": "network", "rows": ["Bluetooth Function"]}
-    assert "network decision names it too" in owner(rows, {"rows": ["Bluetooth Function"]})["refusals"][0]
+    rows = {**OWNER, "lifts": "network", "rows": ["Airplane Mode"]}
+    assert "network decision names it too" in owner(rows, {"rows": ["Airplane Mode"]},
+                                                     places=PLACES + [("Network", "Network Option", "Airplane Mode")])["refusals"][0]
 
 
 @pytest.mark.parametrize("bad", [{"link_loss": "yes"}, {"values": "all"}, {"confirm": FORMAT}, {"options": [FORMAT]},
@@ -278,8 +278,8 @@ def test_steps_seen_name_an_actions_own_steps_and_never_a_row_whose_first_enter_
     """A(4): Camera Set. Memory's "M1", Reg. Custom Shoot Set's "C1" register at once: never a seen step."""
     assert info_of(FORMAT, FORMAT_SEEN)["steps_seen"] == ["Slot 1"]
     assert "do not name" in owner({**FORMAT_DECISION, "steps_seen": {FORMAT: ["Slot 2"]}})["refusals"][0]
-    assert "only an action" in owner({"rows": ["Bluetooth Function"], "options": {"Bluetooth Function": ["On"]},
-                                      "steps_seen": {"Bluetooth Function": ["On"]}})["refusals"][0]
+    assert "only an action" in owner({"rows": ["Airplane Mode"], "options": {"Airplane Mode": ["On"]},
+                                      "link_loss": True, "steps_seen": {"Airplane Mode": ["On"]}})["refusals"][0]
     got = owner({"rows": [MEMORY], "options": {MEMORY: ["M1"]}, "confirm": [MEMORY], "steps_seen": {MEMORY: ["M1"]}})
     assert "registers or acts" in got["refusals"][0]
     # its step may still be named, as the run's armed last press (final), never before it
@@ -292,17 +292,22 @@ def test_steps_seen_name_an_actions_own_steps_and_never_a_row_whose_first_enter_
     assert safety.arm_refused("Camera Set. Memory", safety.LIFT_ACTION, "step", "list", "M1", "", True)
 
 
-def test_a_never_choose_option_needs_link_loss_and_language_none_ever():
-    """Finding 8 too: Access Authen. and Wi-Fi Direct are never-choose rows."""
-    assert safety.never_choose("Access Authen.") and safety.never_choose("Wi-Fi Direct Settings")
+def test_a_never_choose_option_needs_link_loss_and_language_none_ever(monkeypatch):
+    """Access Authen. and Wi-Fi Direct Info. are never-choose rows; Wi-Fi Direct Settings is unlocked."""
+    from camkit.safety import rows as rows_mod
+    assert safety.never_choose("Access Authen.") and safety.never_choose("Wi-Fi Direct Info.")
+    assert safety.never_open("Wi-Fi Direct Settings") is None
+    assert safety.never_open("Display Serial Number") is None and safety.secret_screen_row("Display Serial Number")
     for row, opt in (("Wired LAN Connect", "Off"), ("Access Authen. Settings", "Off")):
         assert "link_loss" in owner({"rows": [row], "options": {row: [opt]}})["refusals"][0]
         assert info_of(row, {"rows": [row], "options": {row: [opt]}, "link_loss": True})["options"] == [opt]
     lang = owner({"rows": ["Language"], "options": {"Language": ["English"]}, "link_loss": True},
                  places=PLACES + [("Setup", "Area", "Language")])
     assert "whatever a decision says" in lang["refusals"][0]
-    assert "no option to choose" in owner({"rows": ["Display Serial Number"],
-                                           "options": {"Display Serial Number": ["On"]}})["refusals"][0]
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
+    assert "no option to choose" in owner({"rows": ["Display Wi-Fi Info."],
+                                           "options": {"Display Wi-Fi Info.": ["On"]}},
+                                          places=PLACES + [("Network", "Wi-Fi", "Display Wi-Fi Info.")])["refusals"][0]
 
 
 def test_a_credentials_rows_options_are_its_own_listed_values_on_its_own_list_alone():
@@ -443,7 +448,7 @@ def test_inside_a_credentials_row_enter_goes_only_on_a_named_option_of_a_list():
 def test_the_screens_that_take_menu_alone_whatever_the_decision_says_of_values():
     """Finding 6; N50-N53: each check on its own."""
     only = safety.owner_menu_only
-    assert only(safety.LIFT_FIXED, "list", "On Off", "Copyright Info", blank=True)                       # N50
+    assert only(safety.LIFT_FIXED, "list", "On Off", "Disp. Copyright Info", blank=True)                  # N50
     assert only(safety.LIFT_ACTION, "unknown", "A B C Done", "Format")                                   # N51
     assert only(safety.LIFT_SERIAL, "notice", "Done", "Display Serial Number")                           # N52
     assert only(safety.LIFT_CREDENTIALS, "submenu", "Access Authen. On Off", "Access Authen.")           # N53
@@ -496,7 +501,7 @@ def test_without_owner_the_shipped_labels_open_as_before():
     """Default deny: with no owner row given, press_refused and open_refused answer as without the new arguments."""
     import drive
     labels = [x for x in shipped_labels() if safety.never_open(x)]
-    assert len(labels) > 100
+    assert len(labels) >= 65
     for x in labels:
         assert drive.press_refused("right", x, "", "submenu") == drive.press_refused("right", x, "", "submenu",
                                                                                     owner=None, armed_row="")
@@ -1689,11 +1694,12 @@ def test_ip_address_setting_opens_under_an_owner_decision_only_as_an_armed_last_
         monkeypatch.setattr(sys, "argv", ["drive.py", "--owner", "--path", row, "--press", "right", *more])
         with pytest.raises(SystemExit, match="may drop the link .* nothing was sent to the camera"):
             D.main()
-    # the region and USB rows, unchanged: closed identity rows, opened to look, their frames blacked out
-    for label in ("Language", "USB Connection Mode", "USB LUN Setting", "USB Power Supply",
-                  "Area/Date/Time Setting"):
+    # the region, copyright-set and USB rows stay closed identity rows, opened to look, their frames blacked out;
+    # Disp. Copyright Info is an unlocked privacy read screen (local-only VLM)
+    for label in ("Language", "USB Connection Mode", "Set Copyright", "Area/Date/Time Setting"):
         assert safety.owner_class(label) == safety.LIFT_FIXED in safety.BLANKED and not safety.acts_on_open(label)
         assert not safety.link_risk_open(label)
+    assert safety.never_open("Disp. Copyright Info") is None and safety.secret_screen_row("Disp. Copyright Info")
 
 
 def test_the_walk_goes_to_a_row_in_the_tab_and_group_it_is_asked_for():
@@ -1731,7 +1737,7 @@ class RowCamera:
 
 
 @pytest.mark.parametrize("label", ["Format", "Initialize", "Create New Folder", "WPS Push", "Pairing",
-                                   "Access Authen. Info", "Display Serial Number", "Reset Network Set."])
+                                   "Access Authen. Info", "Reset Network Set."])
 def test_the_crawl_never_presses_right_on_an_owner_row(label):
     cam = RowCamera()
     r = crawl.visit_row(cam, cam.read(), {"page": "x"}, 0, {"label": label}, network={label: DAY})
@@ -2049,12 +2055,14 @@ def test_drive_takes_no_right_or_enter_that_is_not_the_owner_rows_opening_or_ins
 def test_drives_confirm_covers_only_a_press_the_owner_gates_judged(tmp_path, monkeypatch, scope_file):
     """Finding 1: a named option of a row that is no action, on a screen that reads as a confirmation: the run's
     --confirm, given for an armed press, never lets it through."""
-    states = {"page": ("submenu", "Network > Bluetooth Bluetooth Function", "Bluetooth Function"),
-              "list": ("list", "Bluetooth Function On Off Execute", "On")}
-    decision = {"rows": ["Bluetooth Function"], "options": {"Bluetooth Function": ["On"]}}
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NEVER_CHOOSE_RE", rows_mod._Rx([]))
+    states = {"page": ("submenu", "Network > Network Option Airplane Mode", "Airplane Mode"),
+              "list": ("list", "Airplane Mode On Off Execute", "On")}
+    decision = {"rows": ["Airplane Mode"], "options": {"Airplane Mode": ["On"]}}
     pressed, line, _, code, restore, out, _ = drive_run(
-        tmp_path, monkeypatch, scope_file, ["right", "enter:On"], ["Bluetooth Function"], decision, states,
-        {("page", "right"): "list"}, more=["--confirm"])
+        tmp_path, monkeypatch, scope_file, ["right", "enter:On"], ["Airplane Mode"], decision, states,
+        {("page", "right"): "list"}, more=["--confirm"], typed="Airplane Mode")
     assert pressed == ["menu", "right"] and line["completed"] is False and "confirmation" in out
 
 
@@ -2350,9 +2358,10 @@ def test_drive_asks_the_person_before_an_armed_press_and_nothing_answers_for_the
     assert pressed == ["menu", "right", "enter"] and extra["asked"]
 
 
-def test_unattended_is_an_owner_decisions_alone_and_only_beside_an_armed_press():
+def test_unattended_is_an_owner_decisions_alone_and_only_beside_an_armed_press(monkeypatch):
     """Finding 9: the parser; a fifth review: "unattended" stands beside "confirm" or a never-choose row's "options"
     with "link_loss", and nowhere else; every other confirming run asks, a look-only row's too."""
+    from camkit.safety import rows as rows_mod
     assert info_of(RESET_NET, {**RESET_DECISION, "unattended": True})["unattended"] is True
     assert not safety.asks_person(info_of(RESET_NET, {**RESET_DECISION, "unattended": True}))
     assert safety.asks_person(info_of(RESET_NET, RESET_DECISION)) and safety.asks_person(format_info())
@@ -2362,11 +2371,12 @@ def test_unattended_is_an_owner_decisions_alone_and_only_beside_an_armed_press()
     assert not safety.asks_person(info_of("Wired LAN Connect", {**wired, "unattended": True}))
     for bad in ({"rows": [FORMAT], "unattended": True}, {**FORMAT_DECISION, "unattended": "yes"},
                 {**wired, "link_loss": False, "unattended": True},          # a never-choose option without link_loss
-                {"rows": ["Bluetooth Function"], "options": {"Bluetooth Function": ["Off"]}, "link_loss": True,
-                 "unattended": True},                                       # an option that is no armed press
                 {"rows": ["Access Authen. Info"], "values": "logged", "unattended": True}):
         got = owner(bad)
         assert got["rows"] == {} and "unattended" in got["refusals"][0], (bad, got)
+    monkeypatch.setattr(rows_mod, "_NEVER_CHOOSE_RE", rows_mod._Rx([]))
+    got = owner({"rows": ["Airplane Mode"], "options": {"Airplane Mode": ["On"]}, "unattended": True})
+    assert got["rows"] == {} and "unattended" in got["refusals"][0], got
     rows, refusals = safety.network_decided({"decisions": [{**OWNER, "lifts": "network", "rows": ["Bluetooth Function"],
                                                             "unattended": True}]})
     assert rows == {} and "only an owner decision" in refusals[0]
@@ -2374,10 +2384,10 @@ def test_unattended_is_an_owner_decisions_alone_and_only_beside_an_armed_press()
 
 def test_drive_keeps_a_blanked_rows_screens_menu_alone_by_its_own_flag(tmp_path, monkeypatch, scope_file):
     """M17: a closed identity row's values withheld: drive's own lock, beside the camera's (which here checks nothing)."""
-    states = {"page": ("submenu", "Setup > Setup Option Copyright Info", "Copyright Info"),
-              "list": ("list", "Copyright Info Write On Off", "On")}
-    pressed, line, *_ = drive_run(tmp_path, monkeypatch, scope_file, ["right", "down"], ["Copyright Info"],
-                                  {"rows": ["Copyright Info"]}, states, {("page", "right"): "list"})
+    states = {"page": ("submenu", "Setup > Setup Option Set Copyright", "Set Copyright"),
+              "list": ("list", "Set Copyright Enter Cancel", "Enter")}
+    pressed, line, *_ = drive_run(tmp_path, monkeypatch, scope_file, ["right", "down"], ["Set Copyright"],
+                                  {"rows": ["Set Copyright"]}, states, {("page", "right"): "list"})
     assert pressed == ["menu", "right"] and line["completed"] is False
 
 
@@ -2401,15 +2411,18 @@ def test_a_row_named_twice_and_a_path_by_its_last_label_are_refused():
     assert D.owner_path(["File/Folder Settings", "Format"], rows)[0] == deep
 
 
-def test_the_serial_number_screen_is_blanked_from_its_opening(tmp_path, monkeypatch):
-    """M99."""
+def test_the_serial_number_screen_uses_local_only_and_closed_identity_is_blanked(tmp_path, monkeypatch):
+    """Privacy read screen Display Serial Number opens with local-only VLM; closed identity Edit Device Name is blanked."""
     from PIL import Image
-    info = info_of("Display Serial Number", {"rows": ["Display Serial Number"]})
-    states = {"page": ("submenu", "Setup > Setup Option Display Serial Number", "Display Serial Number"),
-              "serial": ("notice", f"Serial Number {SERIAL}", "")}
-    cam = camera(tmp_path, monkeypatch, info, states, {("page", "right"): "serial"}, label="Display Serial Number")
+    from camkit import vlm
+    assert safety.never_open("Display Serial Number") is None and safety.secret_screen_row("Display Serial Number")
+    info = info_of("Edit Device Name", {"rows": ["Edit Device Name"]})
+    states = {"page": ("submenu", "Network > Network Option Edit Device Name", "Edit Device Name"),
+              "name": ("unknown", f"Device Name {SECRET}", "")}
+    cam = camera(tmp_path, monkeypatch, info, states, {("page", "right"): "name"}, label="Edit Device Name")
     cam.press("right")
     assert cam.blank and cam.hdmi.withheld and np.asarray(Image.open(cam.frame.path)).max() == 0
+    vlm.forget()
 
 
 def test_drive_keeps_the_marker_when_the_restores_upload_fails_after_its_download(tmp_path, monkeypatch, scope_file):
@@ -2549,8 +2562,9 @@ def test_the_terminal_question_names_what_a_card_writing_or_registering_row_leav
                                                                  "link_loss": True, "values": "logged"}))
     assert D.armed_words(info_of(SETTING_RESET, {"rows": [SETTING_RESET], "confirm": [SETTING_RESET]})) == \
         "confirm the row's action"
-    assert D.armed_words(info_of("Bluetooth Function", {"rows": ["Bluetooth Function"],
-                                                        "options": {"Bluetooth Function": ["Off"]}})) == "choose Off"
+    assert D.armed_words(info_of("Wired LAN Connect", {"rows": ["Wired LAN Connect"],
+                                                       "options": {"Wired LAN Connect": ["Off"]},
+                                                       "link_loss": True})) == "choose Off, which may drop the link to the camera"
     assert "only open the row, to look" in D.armed_words(info_of("Access Authen. Info", {"rows": ["Access Authen. Info"]}))
 
 

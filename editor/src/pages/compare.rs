@@ -265,6 +265,8 @@ impl App {
         if let Some(why) = self.compare.as_ref().and_then(|d| self.compare_refusal(&d.edited, "file B")) {
             self.compare = None;
             self.drop_history_for(Src::B);
+            if self.unchecked_src == Src::B { self.show_unchecked = false; }
+            if self.draft_unlock_src == Src::B { self.show_draft_unlock = false; }
             self.status = format!("{} {why}", self.status).trim_start().to_string();
         }
         if let Some(why) = self.base.as_ref().and_then(|(_, c)| self.compare_refusal(c, "the base file")) {
@@ -392,6 +394,7 @@ impl App {
                     self.status = format!("{}. {note}", self.status);
                 }
                 self.remember_session();
+                self.prompt_unlock_if_needed(Src::B);
                 Ok(())
             }
             Err(e) => {
@@ -1504,9 +1507,9 @@ impl App {
     /// Compare's rows of Menu entry `entry` in the camera's menu `menu`, for the search `q`: the one list the window
     /// draws, counts on its bar (`compare_bar`), exports and merges over, and the page answers with. In a menu (one of
     /// `menus`), as Edit shows that entry there (`entry_rows`): its groups and rows in the camera's layout and order in
-    /// that menu, each row bound to the record of the mode the open file was saved in (`compare_record`, the design of
-    /// 2026-11-24: whichever menu is viewed, every column shows that mode's copy, or the live record where the mode is
-    /// not known). Without one, as before menus: All settings is the rows Compare always had (`build_matrix_rows`), a tab,
+    /// that menu, each row bound to the record of the mode the open file was saved in (`compare_record`: whichever
+    /// menu is viewed, every column shows that mode's copy, or the live record where the mode is
+    /// not known). Without one, All settings shows the rows (`build_matrix_rows`), a tab,
     /// Other, the entry for what the menus do not hold or My Menu those of them Edit lists under it (its tab as laid
     /// out, `menu_entry_of`, or `off_menu`), under its name, so each row is under one entry; Main its tiles' settings
     /// (`entry_rows`). Every record a Main tile shows is All's too, under the entry that shows it (`tile_records`). Kept
@@ -1613,9 +1616,8 @@ impl App {
     }
 
     /// The shooting mode the open file was saved in (`set_mode` of the live settings, its `camera.live_mode` record):
-    /// the mode every Compare column binds its rows by, whichever menu is viewed (the design of 2026-11-24,
-    /// "option a"). None where it is not known - no `camera.live_mode`, or its record holds a value no mode names -
-    /// and the rows fall back to the live record.
+    /// the mode every Compare column binds its rows by, whichever menu is viewed. None where it is not known - no
+    /// `camera.live_mode`, or its record holds a value no mode names - and the rows fall back to the live record.
     pub(crate) fn compare_saved_mode(&self) -> Option<String> {
         self.set_mode(0)
     }
@@ -1630,12 +1632,11 @@ impl App {
         hits.next().is_none().then_some(first)
     }
 
-    /// The record a Compare row shows in place of `s` (a row's placed record or a definition's setting) under the
-    /// design of 2026-11-24 ("option a"): for a setting the camera keeps copies of, the copy of the file's saved mode
-    /// (`compare_saved_mode`) - or the setting itself, the live record, where the mode is not known or no copy names
-    /// it - in whatever menu is viewed, never the menu's own mode's. None where the row holds that record already, or
-    /// the camera keeps no copies of the setting. A swapped record keeps the row's place, as `listed` places the
-    /// record it binds.
+    /// The record a Compare row shows in place of `s` (a row's placed record or a definition's setting): for a setting
+    /// the camera keeps copies of, the copy of the file's saved mode (`compare_saved_mode`) - or the setting itself,
+    /// the live record, where the mode is not known or no copy names it - in whatever menu is viewed, never the menu's
+    /// own mode's. None where the row holds that record already, or the camera keeps no copies of the setting. A swapped
+    /// record keeps the row's place, as `listed` places the record it binds.
     pub(crate) fn compare_record(&self, s: &Setting, menu: &str) -> Option<Setting> {
         let d = self.main_of(s).unwrap_or_else(|| self.def_of(s));
         if d.copies.is_empty() {
@@ -1650,9 +1651,8 @@ impl App {
         Some(b)
     }
 
-    /// The rows menu `menu` lists (`entry_rows_in`, bound each to the record for that menu) bound as the design of
-    /// 2026-11-24 says instead (`compare_record`): every row shows the file's saved mode's record, whichever menu is
-    /// viewed. Expert mode lists each record as a row of its own and binds nothing, so its rows are left as they are.
+    /// Rebinds `entry_rows_in` rows using `compare_record`: every row shows the file's saved mode's record, whichever
+    /// menu is viewed. Expert mode lists each record as a row of its own and binds nothing, so its rows stay untouched.
     fn rebind_rows(&self, rows: Vec<Row>, menu: &str) -> Vec<Row> {
         if self.expert_mode_copies() {
             return rows;
@@ -1660,7 +1660,7 @@ impl App {
         rows.into_iter().map(|(t, g, linked)| (t, g, linked.into_iter().map(|s| self.compare_record(&s, menu).unwrap_or(s)).collect())).collect()
     }
 
-    /// The label of the copy a Compare row of `s` shows in menu `menu` (the design of 2026-11-24), the page's row
+    /// The label of the copy a Compare row of `s` shows in menu `menu`, the page's row
     /// field `"mode"`: the mode the open file was saved in, where the row shows that mode's copy, else "Live" - the
     /// live record the row falls back to where the mode is not known or no copy names it. None for a setting the
     /// camera keeps no copies of (its record is the same in every mode: no choice of copy to label), without a

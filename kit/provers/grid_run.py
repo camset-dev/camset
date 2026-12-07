@@ -1,4 +1,4 @@
-"""Prove a checkbox grid: Focus Area Limit (24 focus areas in 7 columns, two rows in view; 2026-10-30).
+"""Prove a checkbox grid: Focus Area Limit (24 focus areas in 7 columns, two rows in view).
 
     .venv/bin/python -u kit/provers/grid_run.py [--row "Focus Area Limit"] [--scan kit2_page_scan]
 
@@ -8,7 +8,7 @@ the last cell back and must leave nothing changed. The pixel reader gives the cu
 cell's tick ("checkgrid"); the cell's name is the subtitle over the grid (OCR), checked against pass 1's
 labels before Enter. Down from the grid reaches the buttons; OK is the left one. The screen after OK is read by
 proving.commit.after_ok: a cell the camera will not untick ("Item not selected.", a refusal) is recorded as refused, and
-an information notice is closed with MENU, the visit applied (before 2026-11-19 any notice was a refusal). Proofs go to
+an information notice is closed with MENU, the visit applied (any notice was a refusal). Proofs go to
 runs/<model>_fw<fw>/kit2_pass2/proofs.jsonl as kind "checklist", so the report and schema_update read them unchanged;
 the start file goes back on at the end and is checked.
 """
@@ -61,7 +61,8 @@ def tick(cam) -> bool | None:
 
 
 def labels_of(path: list) -> list:
-    row = next(r for r in read_json(PASS1 / "map.json")["rows"] if r["path"] == path)
+    map_path = PASS1 / ("map.json" if (PASS1 / "map.json").exists() else "map_all.json")
+    row = next(r for r in read_json(map_path)["rows"] if r["path"] == path)
     if row["kind"] != "checkgrid":
         sys.exit(f"{' > '.join(path)} is a {row['kind']}, not a checkbox grid")
     return [o["label"] for o in sorted(row["options"], key=lambda o: tuple(o["index"]))]
@@ -87,7 +88,7 @@ def cell_now(cam, labels: list) -> int | None:
 
 def to_cell(cam, labels: list, k: int):
     """To cell k by rows and columns: the subtitle says which cell the cursor is on; Left/Right stay in
-    a grid row, Up/Down change rows (2026-10-30: Right from a row's last cell does not go on)."""
+    a grid row, Up/Down change rows (Right from a row's last cell does not go on)."""
     for _ in range(12):
         at = cell_now(cam, labels)
         if at is None:
@@ -96,7 +97,7 @@ def to_cell(cam, labels: list, k: int):
             return
         (r, c), (tr, tc) = divmod(at, COLS), divmod(k, COLS)
         # along the row first: the last row is short (3 cells), and Down where no cell lies below goes
-        # to the buttons (2026-10-30)
+        # to the buttons
         key, steps = (("right" if tc > c else "left"), abs(tc - c)) if c != tc else (("down" if tr > r else "up"), abs(tr - r))
         for _ in range(steps):
             cam.press(key)
@@ -138,7 +139,7 @@ def visit(cam, link, hdmi, cycle, model, path, labels, cells: list) -> dict:
     chosen, seen_vlm = cam.frame.path.name, later(vlm_option, cam)
     cam.press("enter")
     # what the camera did with it (proving.commit.after_ok, the grid's refusal words): a refusal or an information
-    # notice closed with MENU, never OK, and only the refusal is no applied visit (before 2026-11-19 any notice was)
+    # notice closed with MENU, never OK, and only the refusal is no applied visit (any notice was)
     got = after_ok(cam, " > ".join(path), refusal=REFUSED)
     row_frame = cam.frame.path.name
     to_shooting(link, hdmi, "the download after OK")    # camlink waits up to 5 s for the camera to allow the download

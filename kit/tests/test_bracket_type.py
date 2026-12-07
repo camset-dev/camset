@@ -2292,3 +2292,48 @@ def test_the_first_number_starts_only_from_the_boxes_the_look_read(own_runs, mon
         run_fields(F, root, "Focus Bracket", "--number", "7")
     assert "box 3 holds '5', the look read '3'" in capsys.readouterr().out
     assert cam.keys.count("enter") == 1 and fields_lines() == []
+
+
+def test_bracket_run_defaults_to_sample_12_and_full_proves_all(tmp_path, monkeypatch, capsys):
+    import contextlib
+    import bracket_run as B
+
+    start = tmp_path / "start.DAT"
+    start.write_bytes(b"x")
+    lists = {"0.3 EV": [f"{i} Img." for i in range(20)]}
+    seen_counts = []
+
+    class FakeRun:
+        def __init__(self, name):
+            self.dir = tmp_path / name
+            self.dir.mkdir(parents=True, exist_ok=True)
+            self.dat = self.dir
+
+        def stop_requested(self):
+            return True
+
+    for argv, expected_phrase in (
+        (["bracket_run.py", "--option", "Cont. Bracket", "--scan", "fake"], "12 to prove"),
+        (["bracket_run.py", "--option", "Cont. Bracket", "--scan", "fake", "--full"], "20 to prove"),
+    ):
+        monkeypatch.setattr(B, "Run", FakeRun)
+        monkeypatch.setattr(B, "load_scan", lambda s: ([], {}))
+        monkeypatch.setattr(B, "eyes_from_config", lambda r: SimpleNamespace())
+        monkeypatch.setattr(B, "prover_session", lambda *a, **k: contextlib.nullcontext(
+            SimpleNamespace(cam=object(), link=SimpleNamespace(download=lambda t: start), start=start)
+        ))
+        monkeypatch.setattr(B, "look", lambda *a, **k: lists)
+        monkeypatch.setattr(B, "close_screen", lambda *a, **k: None)
+        monkeypatch.setattr(B, "open_carousel", lambda *a, **k: None)
+        monkeypatch.setattr(B, "fields", lambda c: {"step": "0.3 EV", "images": "3 Img."})
+        monkeypatch.setattr(B, "step_of", lambda s: 0.3)
+        monkeypatch.setattr(B, "images_of", lambda s: (3, "Img."))
+        monkeypatch.setattr(B, "commit", lambda *a, **k: SimpleNamespace(applied=True))
+        monkeypatch.setattr(B, "to_shooting", lambda *a, **k: None)
+        monkeypatch.setattr(B, "wait_lock", lambda *a, **k: None)
+        monkeypatch.setattr(B, "camset", SimpleNamespace(read=lambda p: p))
+        monkeypatch.setattr(sys, "argv", argv)
+        B.main()
+        out = capsys.readouterr().out
+        seen_counts.append(expected_phrase in out)
+    assert seen_counts == [True, True]

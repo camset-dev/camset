@@ -69,6 +69,7 @@ A1_PASS_ONLY = {}
 # a table no pass reads: a test keeps the ILCE-1M2's notes in step with it
 NO_READER = {"FRAME_STEPS": "the steps a press moved a focus frame, which only a test of the ILCE-1M2's notes reads"}
 WHOLE = re.compile(r"(global|set):0x([0-9a-f]{4})")         # a whole record's key, no slot or block
+FIELD = re.compile(r"(global|set):0x([0-9a-f]{4})(?:@(\d+))?")  # whole record or 16-bit byte field (@offset)
 LIVE = re.compile(r"global:0x([0-9a-f]{4})")                # a whole live record's key
 # a hand proof's fields in the hand evidence (FRAME_PROOFS), and those it must name to be written
 PROOF = ("proved", "sampled", "linear", "run", "date", "menu")
@@ -104,8 +105,9 @@ def refusals(tables) -> list:
     out += [f"KEEPS_APART's {k!r}: {e['setting']!r} is in COPY_MODES_UNKNOWN, so nothing says whose mode each copy is"
             for k, es in tables.KEEPS_APART.items() for e in es
             if e["setting"] in tables.COPIES and e["setting"] in tables.COPY_MODES_UNKNOWN]
-    out += [f"NEW_RECORDS' {k!r}: a record found by hand is a whole record, \"global:0x....\" or \"set:0x....\""
-            for k in tables.NEW_RECORDS if not WHOLE.fullmatch(k)]
+    out += [f"NEW_RECORDS' {k!r}: a record found by hand is a whole record or 16-bit byte field, \"global:0x....\", "
+            "\"set:0x....\" or \"...@offset\""
+            for k in tables.NEW_RECORDS if not FIELD.fullmatch(k)]
     out += [f"NEW_LIKE's {k!r}: a record laid out like a sibling is a whole live record, \"global:0x....\""
             for k in tables.NEW_LIKE if not LIVE.fullmatch(k)]
     out += [f"NEW_LIKE's {' -> '.join(c)}: a cycle, each record laid out like the next, so none of them can be laid "
@@ -195,7 +197,7 @@ def _copy(x):
 def run_start(run_root: Path, run: Path) -> Path:
     """The run's newest start file, by the camera's downloads manifest (camkit.provenance.newest_start): a new record's
     size, count and memory-set presence are read from it, and like_setting's fill asks whether its value is among the
-    proofs. Until 2026-11-11 the file names sorted as text chose it, an old download ("93438_before.DAT" after
+    proofs. Until the file names sorted as text chose it, an old download ("93438_before.DAT" after
     "239606_before.DAT")."""
     from camkit import provenance
     got = provenance.newest_start(run_root, under=run)
@@ -246,9 +248,9 @@ def like_setting(key: str, by_key: dict, e: dict, r: dict, like_table: dict, who
 
 def by_lines_of(frame_proofs: dict) -> set:
     """The records a hand table lists values for but gives no proof (FRAME_PROOFS with "values" and without "proved" or
-    "sampled": the Registered AF area records, whose holds are proof lines since 2026-11-09), proved by the report
+    "sampled": the Registered AF area records, whose holds are proof lines), proved by the report
     alone: what the table once listed is in the lines, and a value it listed that no line credits goes. An entry with a
-    note only (AF Frame Move Amt's, 2026-11-09) is none of them: it sets the note, and the proof the definition holds
+    note only (AF Frame Move Amt's) is none of them: it sets the note, and the proof the definition holds
     is merged with the report's (kept_proof), as any setting's is."""
     return {k for k, fp in frame_proofs.items() if "values" in fp and not {"proved", "sampled"} & set(fp)}
 
@@ -315,7 +317,7 @@ def laid_in_sets(s: dict, info: dict, cs, changed: list) -> None:
     download it is laid out from (`cs`), both ways: false once the entry says "live_only", and back to what set 1 holds
     once it no longer does, as the table's schema says; a change said. A live setting a memory set's own setting of
     the same id describes is kept out of the sets later in the write as before (writer/proofs.without_set_twins)."""
-    m = WHOLE.fullmatch(s.get("key") or "")
+    m = FIELD.fullmatch(s.get("key") or "")
     want = new_in_sets(info, cs, int(m[2], 16)) if m else bool(s.get("in_sets"))
     if bool(s.get("in_sets")) != want:
         changed.append((s["key"], s["name"], "in_sets", s.get("in_sets"), want))
@@ -378,19 +380,27 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
                 hand_note(by_key[k], info["note"], words, changed)
             laid_in_sets(by_key[k], info, cs, changed)
             continue
-        m = WHOLE.fullmatch(k)                       # refusals() stops a key that is no whole record first
+        m = FIELD.fullmatch(k)                       # refusals() stops any other key first
         rec = cs.get(1 if m[1] == "set" else 0, int(m[2], 16)) if m else None
         if info["like"] not in by_key or rec is None:
             print(f"  new record  {k} {info['name'][:40]!r}: not added, "
                   + (f"the definition has no {info['like']} to lay it out like yet" if info["like"] not in by_key
                      else "the run's newest download holds no such record"))
             continue
+        off = int(m[3]) if m[3] is not None else None
+        if off is not None and off + 2 > rec.size * rec.count:
+            print(f"  new record  {k} {info['name'][:40]!r}: not added, byte offset {off} runs past the record's "
+                  f"{rec.size * rec.count} bytes")
+            continue
         rid = int(m[2], 16)
         base = by_key[info["like"]]
-        s = {f: base[f] for f in ("area", "tab", "group", "order", "scalar", "modes") if f in base}
-        s.update(key=k, id=rid, name=info["name"], source="Derived", values=_copy(vals), note=info["note"],
+        fields = ("area", "tab", "group", "order", "scalar", "modes") + (("range", "unit") if off is not None else ())
+        s = {f: base[f] for f in fields if f in base}
+        s.update(key=k, area=m[1], id=rid, name=info["name"], source="Derived", values=_copy(vals), note=info["note"],
                  in_sets=new_in_sets(info, cs, rid), size=rec.size, count=rec.count,
                  scalar="@" in k or "[" in k or rec.count == 1)
+        if off is not None:
+            s["index"] = 0x8000 | off
         if words and k not in tables.FRAME_PROOFS:
             s["note_evidence"] = "; ".join(words)
         doc["settings"].append(s)

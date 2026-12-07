@@ -1,14 +1,14 @@
 """Measure what a Custom focus box's size allows: resized in its editor by the dials, each size kept and registered, the
 smallest and largest width and height and the pattern of the dials' steps read from the registrations, and the box's
-travel limits measured at chosen sizes against the rule (2026-11-17).
+travel limits measured at chosen sizes against the rule.
 
     .venv/bin/python -u kit/provers/boxsize_run.py --box "Custom 1" --list
     .venv/bin/python -u kit/provers/boxsize_run.py --allow "Camera Set. Memory" --allow "Focus Area's SET" --box "Custom 1" --probe rear_l
     .venv/bin/python -u kit/provers/boxsize_run.py --allow "Camera Set. Memory" --allow "Focus Area's SET" --allow "Custom box Reset" --box "Custom 1"
     .venv/bin/python -u kit/provers/boxsize_run.py --allow "Camera Set. Memory" --allow "Focus Area's SET" --allow "Custom box Reset" --put-back RUN
 
-The camera (the a1 II; runs/<model>_fw<fw>/kit2_freesize, 2026-11-02, by kit/drive.py; kit2_boxsize_c1_probe_w3,
-_probe_h3 and _width, 2026-11-17): on Focus Area's chooser with a Custom box lit, the trash button reads SET, and SET
+The camera (the a1 II; runs/<model>_fw<fw>/kit2_freesize, by kit/drive.py; kit2_boxsize_c1_probe_w3,
+_probe_h3 and _width): on Focus Area's chooser with a Custom box lit, the trash button reads SET, and SET
 (C4) opens the box's size editor, a screen of no known kind: its title ("Custom 1"), the box drawn in orange, the three
 dials' icons, its footer Reset (the trash button), MENU Cancel and OK. There the front dial sets the height, 12 a click,
 and the rear dial L the width, 16 a click, from 28 to 548 for Custom 1; each click steps from the size the box has and
@@ -53,7 +53,7 @@ the box, rule_of, at the Aspect Ratio the start download holds): match, or each 
 The size put back: by counted clicks from the steps measured (seek), each landing kept and registered, never guessed;
 where no click lands on the start (two sizes a click apart either side of it) or an end lies before it, by the editor's
 Reset (reset_back) when the start size is the default records' and the run has the owner's word for it, --allow "Custom
-box Reset" (the a1 II's owner, 2026-11-17: decision 7): the editor opened, C4 with the camera's consent for that press
+box Reset" (the a1 II's owner: decision 7): the editor opened, C4 with the camera's consent for that press
 on that editor (camkit.live.BoxReset, which hands the link the size editor kind decision 7 names), the
 screen read again as that editor (a question or any other screen stops the run there, nothing answered), OK kept,
 slot 1 registered, the size judged against the default records and the start's. Else, or where a Reset does not give
@@ -100,7 +100,7 @@ DIALS = {"rear_l": "width", "front": "height"}          # the editor's dials and
 DIAL_WORDS = {"rear_l": "the rear dial L", "front": "the front dial"}
 SET_WORD = "Focus Area's SET"                            # the owner's word for SET (drive.py's c4set), given per run
 # the owner's word for the size editor's Reset, given per run as drive.py takes each C4 go-ahead apart (its c4set and
-# c4reset): the a1 II's owner's of 2026-11-17 (decision 7)
+# c4reset): the a1 II's owner's (decision 7)
 RESET_WORD = "Custom box Reset"
 BLOCK, CONFIRM, PATTERN = 40, 2, 6                       # a turn toward an end; the clicks that check it; single clicks
 ENDS_TRIES, SEEK_TRIES = 8, 8                            # turns toward an end; landings on the way back
@@ -269,10 +269,13 @@ def context_of(aspect: str | None, amt: str | None = "Standard") -> str:
 
 def chooser_refused(kind, text, lit, box: str) -> str:
     """Why SET (C4) may not go here, or "": only on Focus Area's chooser (a dialog, its title read), its trash button
-    reading SET (as it does with a Custom box lit; a glyph run onto it, "ISET", aside), the lit area `lit` that box."""
+    reading SET (as it does with a Custom box lit; a glyph or diacritic run onto it, "ISET"/"ESÈT", aside), the lit
+    area `lit` that box."""
+    import unicodedata
     if kind != "dialog":
         return f"the screen reads as {kind!r}, not Focus Area's chooser"
-    if not re.search(r"focus\s*area", str(text or ""), re.I) or not re.search(r"SET\b", str(text or "")):
+    folded = "".join(c for c in unicodedata.normalize("NFKD", str(text or "")) if not unicodedata.combining(c))
+    if not re.search(r"focus\s*area", folded, re.I) or not re.search(r"(?<!RE)SET\b", folded):
         return "the screen does not read as Focus Area's chooser with SET on its trash button"
     if bare(lit or "") != bare(box):
         return f"the lit area reads {str(lit or '').strip()[:30]!r}, not {box}"
@@ -326,7 +329,7 @@ def setup_words(probe: bool, tracking: bool) -> list:
     """The setup through the menu, as framepos_run sets it: Switch V/H AF Area Off; with the edges, Circ. of Focus Point
     and AF Frame Move Amt Standard; with --tracking, Focus Mode Continuous AF and its dials."""
     return [afreg_run.step_name(k, w) for k, w in F.setup_steps(tracking, tracking, None if probe else "Standard", None,
-                                                                not probe)]
+                                                                not probe, dials=afreg_run.available_dials())]
 
 
 def plan_lines(a, recs: dict) -> list:
@@ -388,6 +391,26 @@ def turn(cam, box: str, dial: str, clicks: int) -> None:
         s = cam.dial(dial, step)
 
 
+def _press_on_editor(cam, box: str, what: str, key: str, consent_fn, **press_kw) -> None:
+    """Press `key` on `box`'s size editor (`editor_refused` checked before each try), retrying transient
+    `safety.ScreenChanged` up to 3 times with `cam.answer_once` re-armed only after re-validating the fresh screen."""
+    from camkit import safety
+    from camkit.live import text_of
+    from prove_run import Failed
+    for attempt in range(3):
+        why = editor_refused(cam.read().kind, text_of(cam), box)
+        if why:
+            raise Failed(f"{why}: no {what} ({cam.frame.path.name})")
+        cam.answer_once = consent_fn()
+        try:
+            cam.press(key, **press_kw)
+            return
+        except safety.ScreenChanged:
+            cam.answer_once = None
+            if attempt == 2:
+                raise
+
+
 def press_reset(cam, box: str) -> None:
     """The size editor's Reset: C4, allowed by name, on `box`'s editor read just before (editor_refused), with the
     camera's consent for that one press on that editor (camkit.live.BoxReset: the editor judged by its own shape, and the
@@ -397,12 +420,12 @@ def press_reset(cam, box: str) -> None:
     kept in the run's events. The callers judge the size by the registration after OK (Sizes.reset_back)."""
     from camkit.live import BoxReset, text_of
     from prove_run import Failed
-    why = editor_refused(cam.read().kind, text_of(cam), box)
-    if why:
-        raise Failed(f"{why}: no Reset ({cam.frame.path.name})")
-    cam.answer_once = BoxReset(f"{box}'s size editor: Reset puts the default size back ({RESET_WORD}, the owner's word, "
-                               "2026-11-17)", box)
-    cam.press("c4", allow=frozenset({"c4"}))
+    _press_on_editor(
+        cam, box, "Reset", "c4",
+        lambda: BoxReset(f"{box}'s size editor: Reset puts the default size back ({RESET_WORD}, the owner's word, "
+                         "2026-11-17)", box),
+        allow=frozenset({"c4"}),
+    )
     kind = cam.read().kind
     why = editor_refused(kind, text_of(cam), box)
     if why:
@@ -415,13 +438,12 @@ def keep_size(cam, box: str) -> None:
     """OK in `box`'s size editor, read as that editor just before (editor_refused), with the camera's consent for that
     one press on that editor (camkit.live.BoxEditor): the size kept, the shooting screen. A notice after it is kept in
     the run's events and fails the size; any other screen than the shooting screen, looked at again, fails it too."""
-    from camkit.live import BoxEditor, text_of
+    from camkit.live import BoxEditor
     from prove_run import Failed
-    why = editor_refused(cam.read().kind, text_of(cam), box)
-    if why:
-        raise Failed(f"{why}: no OK ({cam.frame.path.name})")
-    cam.answer_once = BoxEditor(f"{box}'s size editor: OK keeps its size ({SET_WORD}, the owner's word)", box)
-    cam.press("enter")
+    _press_on_editor(
+        cam, box, "OK", "enter",
+        lambda: BoxEditor(f"{box}'s size editor: OK keeps its size ({SET_WORD}, the owner's word)", box),
+    )
     kind = cam.read().kind
     if kind not in ("shooting", "notice"):
         time.sleep(1.0)
@@ -440,18 +462,28 @@ def open_editor(sw) -> None:
     (afreg_run.choose_level, every step read), the chooser read as Focus Area's with that box lit and SET on its trash
     button (chooser_refused: the lit axis value read again), SET (C4, allowed by name), the editor read as the box's own
     (editor_refused); Failed else, what showed kept in the run's events."""
+    from camkit import safety
     from camkit.live import text_of
     from prove_run import Failed, axis_reading
     from proving.screens import carousel_text
     cam, box, (i, o, v) = sw.cam, sw.box, sw.r
     afreg_run.choose_level(cam, sw.cycle, sw.model, sw.labels, sw.axes, i, o, v)
     vals = sw.axes[o]["values"] if o else None
-    got = axis_reading(cam, vals)[0] if vals else None
-    lit = vals[got] if got is not None else carousel_text(cam)
-    why = chooser_refused(cam.read().kind, text_of(cam), lit, box)
-    if why:
-        raise Failed(f"SET not pressed: {why} ({cam.frame.path.name})")
-    cam.press("c4", allow=frozenset({"c4"}))
+    for attempt in range(3):
+        got = axis_reading(cam, vals)[0] if vals else None
+        lit = vals[got] if got is not None else carousel_text(cam)
+        txt = text_of(cam)
+        if safety.confirmation(txt):
+            raise Failed(f"SET not pressed: confirmation ({safety.confirmation(txt)}) ({cam.frame.path.name})")
+        why = chooser_refused(cam.read().kind, txt, lit, box)
+        if why:
+            raise Failed(f"SET not pressed: {why} ({cam.frame.path.name})")
+        try:
+            cam.press("c4", allow=frozenset({"c4"}))
+            break
+        except safety.ScreenChanged:
+            if attempt == 2:
+                raise
     why = editor_refused(cam.read().kind, text_of(cam), box)
     if why:
         name = afreg_run.kept_notice(cam, f"SET on {box}", None, "editor_screen")
@@ -882,7 +914,8 @@ def prove(a, doc: dict, recs: dict, table: dict, allowance: str) -> int:
     tag = {"context": "", **({"allowance": allowance} if allowance else {})}
     ok = False
     with prover_session(run, hdmi, may_open={F.MEMORY_ROW} | (set(MAY_OPEN) if a.tracking else set()), show=0,
-                        expected=frozenset(F.EXPECTED_LEFT), end_why="the settings download after the sizes") as s:
+                        expected=frozenset(F.slot_records(1, model=doc.get("model"))),
+                        end_why="the settings download after the sizes") as s:
         ok = body(s, a, run, hdmi, cycle, model, labels, axes, index, recs, rule_of(table), t, r, tr, tag)
     print(f"{recs['box']}: {'measured and put back' if ok else 'NOT all measured or put back'} "
           f"({paths.shown(run.dir / OUT)})", flush=True)
@@ -968,7 +1001,7 @@ def target_travel(edges: dict | None, start: dict) -> dict | None:
 
 def say_trace(e: BaseException) -> None:
     """The traceback of an exception that is no Failed, no STOP and no Ctrl-C, printed to the console before the
-    session's own end takes over: "stopped: KeyError: 0" alone says nothing of where (2026-11-17)."""
+    session's own end takes over: "stopped: KeyError: 0" alone says nothing of where."""
     import traceback
 
     from camkit.link import StopRequested
@@ -1030,7 +1063,8 @@ def put_back_main(a) -> int:
     hdmi = eyes_from_config(run)
     tag = {"context": start.get("context"), "source": a.put_back}
     ok = False
-    with prover_session(run, hdmi, may_open={F.MEMORY_ROW}, show=0, expected=frozenset(F.EXPECTED_LEFT),
+    with prover_session(run, hdmi, may_open={F.MEMORY_ROW}, show=0,
+                        expected=frozenset(F.slot_records(1, model=doc.get("model"))),
                         end_why="the settings download after the put-back") as s:
         try:
             from camkit import camset

@@ -5,7 +5,7 @@ Every settings file the link downloads is recorded, with its SHA-256, in its cam
 kit/tools/upload_check.py send a file only when its bytes are those of a download in that manifest: a download of one
 camera is never taken for another's. A copy of a download passes wherever it sits; a file written or edited by anything else
 does not, whatever folder it is in: a value written in with camset.with_values, make_sample.py's output, the
-editor's sample, a file with the right name in a dat/ folder. On 2026-11-01 a file edited by hand put the a1 II into
+editor's sample, a file with the right name in a dat/ folder. On a file edited by hand put the a1 II into
 a restart loop in Movie mode; since then settings are changed on the camera and watched, and only what the camera
 wrote goes back to it.
 
@@ -64,7 +64,7 @@ def entries(root: Path = None) -> list[dict]:
 def newest_start(root: Path = None, under: Path = None) -> Path | None:
     """The camera's newest session start file: the last *_before.DAT the downloads manifest lists that is still there
     (under: within that run folder only), None when there is none. The manifest's order is the order of download; a
-    file name's number is not (a run's counter starts again, and "93438" sorts after "239606" as text, 2026-11-11)."""
+    file name's number is not (a run's counter starts again, and "93438" sorts after "239606" as text)."""
     root = _root(root)
     inside = Path(under).resolve() if under is not None else None
     for e in reversed(entries(root)):

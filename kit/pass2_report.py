@@ -128,7 +128,7 @@ def _marked_nums(t) -> set[str]:
 
 def kept(t) -> str:
     """norm(t) with each decimal point, colon or fraction slash between two digits kept (_BETWEEN_DIGITS): how judge,
-    option_key and alike compare labels, where norm alone made 1.3" and 13" one label (the review of 2026-11-18)."""
+    option_key and alike compare labels, where norm alone made 1.3" and 13" one label."""
     return norm(_BETWEEN_DIGITS.sub(lambda m: _MARKS[m[1]], str(t or "")))
 
 
@@ -176,7 +176,7 @@ def same_label(a, b) -> bool:
     return reading.agree(a, b, "label") or kept(a) == kept(b)
 
 
-TICKED, UNTICKED = re.compile(r"allow|tick|\bon\b|target|includ|regist", re.I), re.compile(r"exclud|\boff\b|not", re.I)
+TICKED, UNTICKED = re.compile(r"allow|tick|\bon\b|target|includ|regist", re.I), re.compile(r"exclud|\boff\b|not|untick", re.I)
 
 
 def judge_ticks(vals: dict, known: dict) -> tuple:
@@ -200,7 +200,7 @@ def strip_icon(t: str) -> str:
 
 
 def picker_stars(o: dict) -> int | None:
-    """The stars on a picker row ("Add Rating" for each count read alike, 2026-10-29), counted from
+    """The stars on a picker row ("Add Rating" for each count read alike), counted from
     the pixels of the frame the proof chose it on."""
     from camkit import screen
     from camkit.frames import load
@@ -321,7 +321,7 @@ BUTTONS = {"register", "ok", "cancei", "enter", "back", "menu"}     # norm of th
 def menu_names(tree) -> set:
     """norm() of every row label and group name in the camera's menu tree (private/evidence/<model>_fw<fw>/menu_tree_...,
     `tree`, a path or None; none when it is not there: camkit.datafiles), every mode's. An Add Item proof's option is a menu row itself, so a vision reading that is another
-    row's name or a page's group ("AF/MF" over Preset Focus/Zoom, 2026-11-07) is a neighbour or the header read, never
+    row's name or a page's group ("AF/MF" over Preset Focus/Zoom) is a neighbour or the header read, never
     the item (name_of leaves it out, as reads_a_row does a row's name over an option)."""
     names = set()
     if tree and not Path(tree).exists():
@@ -370,7 +370,7 @@ def name_of(o: dict) -> tuple:
     ("pixels"), a look's or fields' number is the value set ("number"), and a picker's
     function is picker_label's ("two readers" when V backs it, else "one reader (ocr)"). A scale prover's line whose
     number the reader alone read on the frame chosen (read_by "reader": OCR read none there, and V is the same answer
-    that read it) is one reader, never two: L, "vision model" (2026-11-09). Any other scale line ("scale": true) has
+    that read it) is one reader, never two: L, "vision model". Any other scale line ("scale": true) has
     L and S from one OCR reading of the number, so its readers are OCR and the vision model: "two readers" only when V
     is the same number (scale_key), else L, "one reader (ocr)" (a scale's end word "Fast", or the next number)."""
     kind, L, S, V = o["kind"], str(o["label"]), o.get("shown") or "", str(o.get("vlm") or "")
@@ -392,7 +392,7 @@ def name_of(o: dict) -> tuple:
         return L, ("two readers" if V and kept_close(V, L) >= AGREE else "one reader (map)"), None
     if kind in ("dialog", "axis", "lookbase"):
         # the title the camera showed is the fuller name only when it reads like the label: a slot's title is its
-        # contents (Custom Look 5 shows the look it was made from, the user's own: 2026-10-29)
+        # contents (Custom Look 5 shows the look it was made from, the user's own:)
         lab = L if not S or kept_close(S, L) < 0.5 else S
         return lab, ("two readers" if V and kept_close(V, lab) >= AGREE else "carousel"), None
     L = unglue(L, S, V)
@@ -453,7 +453,7 @@ def judge_functions(vals: dict, known: dict) -> tuple:
     camera's reading is loosely like it (OCR of icons and arrows), and only labels nothing like it
     are conflicts, for a person to look at. A schema label that is the reading less a word of the camera's (cut_words:
     "Transition Speed" for "AF Transition Speed") is no agreement but "wording": the camera's words replace it where two
-    readers read them (the writer, "sure"); until 2026-11-20 the likeness let it stand. A reading that is another
+    readers read them (the writer, "sure"); the likeness let it stand. A reading that is another
     value's schema name in the list ("S&Q Record Setting" for 765 while 767 is named so) is no cut form: the writer
     would give the value its neighbour's name."""
     notes, worst = [], "agrees"
@@ -491,7 +491,7 @@ def only_a_segment(s: str, lab: str) -> bool:
     """Whether the schema's s is one whole part of the camera's slash compound ("Off" and "Auto" both of "Auto/Off"):
     a compound offers the states it names as one, so a label that is only one of them lacks the rest of what the
     camera showed, and is the camera's wording, not an agreement (Release Lag/Start Disp. 2, proved "Auto/Off",
-    agreed with the schema's "Off" until 2026-11-24 and the wrong label stuck). A label that is no whole part of the
+    agreed with the schema's "Off" and the wrong label stuck). A label that is no whole part of the
     compound is left to contained's own weighing, whether it spans the slash or sits in a part beside other words:
     "Memory/Recall Media" of "MB Memory/Recall Media", "20" of "20 images/s", "Ticked" of "Eye/Head/Body: ticked"
     agree as they did (over the a1 II's kit2_pass2 report this rule turns 1 record of 3199 from "agrees" to
@@ -625,7 +625,7 @@ def struck_lines(camera: str) -> dict:
     numbers it), "sha256" (of the line's own bytes, its newline aside: a file that moved cannot strike another line),
     "why"}]}. A line its run holds with other bytes stops the report; one its run does not hold strikes nothing there
     (a proofs file only grows: a shorter one is another run, a test's made-up one). Lines stay in runs/ as evidence (nobody edits a run's line); a struck line is one whose proof the report
-    must not read (the a1 II's Intelligent Auto lines of 2026-11-21, whose rows then credited other rows' records to
+    must not read (the a1 II's Intelligent Auto, whose rows then credited other rows' records to
     every exposure-mode label). {} where there is no file; one out of its shape stops the report."""
     p = struck_file(camera)
     if not p.exists():
@@ -673,8 +673,8 @@ def proofs_of(run: Path) -> list:
 MAIN_RUN = runs.MAIN_RUN       # the run the definition is written from (kit/schema_update.py's RUN)
 # the proof runs read beside it (proof_runs) are the run folders marked as one (runs.PROOF_RUN): kit/provers/afreg_run.py
 # keeps its proofs in a run of its own and marks it, filter_run.py marks the run --run names, and proof lines recorded
-# by hand into a run's own folder need the mark written with them (the a1 II's AF Area Registration holds of 2026-11-02).
-# A run made to check the kit is never marked: kit2_review_list (the review of 2026-11-07/08) proved rows again to test
+# by hand into a run's own folder need the mark written with them (the a1 II's AF Area Registration).
+# A run made to check the kit is never marked: kit2_review_list proved rows again to test
 # the provers, in whatever state the camera was in then, which its proofs do not name; taken in beside the mapping's,
 # they would tell that state (docs/decisions/0016)
 FILE_FIELDS = ("dat", "base", "chosen_frame", "row_frame", "diffed_with")     # a proof's files, by name in its run
@@ -765,7 +765,7 @@ def not_applied_entry(o: dict) -> dict:
     pressed on it; "entered for its reason": the one Enter of its row on an option drawn grey, to read the camera's
     notice; "refused"), the blocker its row's reason named (proving.greyed; a refused line's notice is in the entry's
     "notices"), where that reason was read, and which eyes told it grey ("told": the line's "greyed_by", "pixels",
-    "reader" or "both", since 2026-11-19)."""
+    "reader" or "both")."""
     how = ("entered for its reason" if o.get("entered") else "greyed as drawn") if o.get("greyed") == "drawn" \
         else "refused"
     b = o.get("blocker") if isinstance(o.get("blocker"), dict) else None
@@ -866,7 +866,7 @@ def record_allowances(opts: dict, vals: dict, label_of: dict) -> list:
 
 def own_changes(r: dict) -> dict:
     """A proof as the report reads it where its choice also moved another field or box ("moved_other": proving.fields,
-    kit/provers/boxes_run.py, 2026-11-18): its changes without that other's records, which are no value of its option
+    kit/provers/boxes_run.py): its changes without that other's records, which are no value of its option
     (the prover put the other back before its next proof)."""
     other = {c.get("key") for c in (r.get("moved_other") or {}).get("changes") or []}
     return {**r, "changes": [c for c in r.get("changes") or [] if c.get("key") not in other]} if other else r
@@ -915,7 +915,7 @@ def silent_modes(run: Path, save: bool = True) -> dict:
     The report's rows and what they credit stay as the contexts give them: a proof made in S&Q of a record every mode
     shares (the key tables, Playback's filter) is that record's proof all the same. The writer keeps these modes in
     the proofs' evidence (writer/proofs.with_menu_modes), and placement takes them from there alone. The camera's
-    files said S&Q for 162 silent lines of 2026-11-07 (Custom Key/Dial Set., Fn Menu Settings, Playback Filter
+    files said S&Q for 162 silent (Custom Key/Dial Set., Fn Menu Settings, Playback Filter
     Condition) and Movie for 24 (kit2_drive_tcub's Time Code and User Bit Presets). save: keep what was read in the
     camera's cache (camkit.live_modes; a dry run keeps none). {} for a run with no proofs."""
     if not (run / "proofs.jsonl").exists():
@@ -1082,7 +1082,7 @@ def stood_rows(proofs: list, skip: set = frozenset(), modes=()) -> dict:
     `modes`: the camera's shooting modes (camera.live_mode's names, the first the top menu's): a line whose context
     names another of them (camkit.placement.mode_of) is a row of that mode's menu, and only lines of the same mode stand
     for it, for leaving it out would lose its menu's row (the a1 II's Zebra Level boxes in Movie and S&Q, beside the
-    Stills lines that name Shoot Mode M, 2026-11-21); none given, every line counts as the top menu's.
+    Stills lines that name Shoot Mode M); none given, every line counts as the top menu's.
     The report leaves out those of them whose every value its records credit the rows that stand for them credit as
     well, backed by readers as well (stood_out); the writer reads the lines the report left out (stood_on)."""
     rows_walked = walked_rows(proofs)
@@ -1164,7 +1164,7 @@ def credit_inputs(proofs: list, skip: set, rows: dict, hand: set) -> tuple:
     values carried over (carried_over), each marked whether a hand rule names its record; not_credited: those no hand
     rule names, by download and record; kept_over: all of them so (a value a hand rule names is still the option
     before's when the records a function's own screen writes are told apart: Rating's copies (0x16bd-0x16c1), which
-    the next key option kept, are Rating Set's, not that option's, though KEEP_LABELS names them; 2026-11-08: crediting
+    the next key option kept, are Rating Set's, not that option's, though KEEP_LABELS names them: crediting
     them to the AEL key put "Ticked" on every playback key); owners: each row's records its (not checklist) proofs
     change."""
     carried = carried_over(proofs, skip)
@@ -1193,7 +1193,7 @@ def row_values(rows: dict, name: str, opts: dict, schema: dict, owners: dict, no
                kept_over: frozenset, readouts: frozenset, moves: dict | None = None) -> tuple:
     """(records, inferred, sources, disputes, held back) of one report row, as values_of credits them (moves: the row's
     session_moves). A record another (not checklist) row's proofs change is that row's: in a checklist it moved with
-    the setting in use (Focus Area Limit unticking the area in use, 2026-10-30)."""
+    the setting in use (Focus Area Limit unticking the area in use)."""
     elsewhere = frozenset(k for row, keys in owners.items() if base_row(row) != base_row(name) for k in keys)
     inferred, sources, disputes, held_back = {}, {}, {}, {}
     recs = values_of(opts, elsewhere, {k: x["name"] for k, x in schema.items()}, own_records(rows, name, opts),
@@ -1271,7 +1271,7 @@ PUT_BACK: dict = {}            # attempt -> what its put-back left differing and
 
 def put_back_notes(run: Path) -> dict:
     """{attempt: {"kept": [keys], "not_offered": [keys], "mirrors": {key: {"box", "ticked"}}}} from attempts.jsonl:
-    the records a finished attempt's put-back left differing and the prover's reason (2026-11-07). A kept record
+    the records a finished attempt's put-back left differing and the prover's reason. A kept record
     was set by one option as a side effect and held since (the keys Flexible Exp. Mode reassigns): it is no value
     of this row's, so it is credited to no option. A mirrored record is a copy of a box's tick: credited to that
     box, ticked and unticked, whatever visit moved it."""
@@ -1302,7 +1302,7 @@ def unfinished(proofs: list, done: set, failing: dict, kept: frozenset = frozens
     left a record differing; a side list's last proof is a put-back the camera would not let back, its frame among
     `kept`: camera_kept). Only the last failure's proof used to go: session A's two Focus Area / Custom 1
     attempts each stopped at Custom 3, and their Custom 2 visits, which wrote what Custom 2's registered frame loaded
-    (two values in two attempts), counted (2026-11-08)."""
+    (two values in two attempts), counted."""
     out = {i for i, r in enumerate(proofs) if r.get("attempt") and r["attempt"] not in done}
     for k, frames in failing.items():
         legacy = [(i, r) for i, r in enumerate(proofs) if not r.get("attempt") and fail_key(r) == k]
@@ -1314,7 +1314,7 @@ def unfinished(proofs: list, done: set, failing: dict, kept: frozenset = frozens
             group = [(i, r) for i, r in legacy if r.get("base") == base]
             last = max(group, key=lambda x: proof_frame(x[1]))[1]
             # an axis put-back ends its attempt even when it left a record differing (explained, not failed, since
-            # 2026-11-07); a list row's last proof with changes is a sticky side effect, and that attempt never ended
+            # ); a list row's last proof with changes is a sticky side effect, and that attempt never ended
             ended = bool(last.get("final")) if last.get("kind") == "axis" else \
                 not last.get("changes") and (last.get("final") or last.get("kind") in ("list", "dialog")) \
                 or proof_frame(last) in kept
@@ -1341,13 +1341,13 @@ def rows_of(run: Path, proofs: list | None = None, skip: set = frozenset()) -> d
     kept (option_key); a grid's line (carousel_fields_run.py --grid) goes under its own attempt, so a later grid, cut
     short by its deadline, never takes the place of a whole one's put-back or pairs (every_pair_moved reads each grid
     whole), and an option another walk chose too is one option in the counts (proved_options, two_labels_one_value).
-    Before 2026-11-11 it took the other option's place, and options of the a1 II's pass 2 lost
+    Before it took the other option's place, and options of the a1 II's pass 2 lost
     their proof so, the two hold values among them kept only from an older definition. A number field's index is its
     value, the same option whatever its label shows of the other fields. A later line the camera refused, and one that
     only put its session's own start back (put_back_only), never takes the place of an applied line of its option
     (a refused one does take the place of an applied line that moved nothing of its own, its changes exactly the line's
     before it in its session): the first wrote nothing, the second wrote nothing against its own start, and a put-back is never a sample, nor does
-    it unmake one (2026-11-19: Exposure Comp.'s +2.7 EV put back last in a session that began on it hid the line that
+    it unmake one (Exposure Comp.'s +2.7 EV put back last in a session that began on it hid the line that
     chose it from +0.0 EV and wrote all four records)."""
     proofs = proofs_of(run) if proofs is None else proofs
     last = {}               # (row, base) -> its session's last download, by number (put_back_only)
@@ -1358,7 +1358,7 @@ def rows_of(run: Path, proofs: list | None = None, skip: set = frozenset()) -> d
             last[s] = max(last.get(s, -1), dat_number(r.get("dat")))
             sessions[s].append((dat_number(r.get("dat")), i))
     # a line whose changes are exactly the line's before it in its session moved nothing of its own: whether its choice
-    # took, its diff cannot tell (2026-11-19: a BT.2020 the camera refused, taken for applied, wrote S-Gamut3's value)
+    # took, its diff cannot tell (a BT.2020 the camera refused, taken for applied, wrote S-Gamut3's value)
     idle = {id(proofs[i]) for lines in sessions.values()
             for (_, h), (_, i) in zip(sorted(lines), sorted(lines)[1:], strict=False)
             if proofs[i].get("changes") and proofs[i].get("changes") == proofs[h].get("changes")}
@@ -1506,7 +1506,7 @@ def carried_over(proofs: list, skip: set = frozenset()) -> list:
 def two_labels_one_value(opts: dict, recs: dict) -> dict:
     """{key: [labels]} for a list row whose options write one record only: two options seen writing one value. Two
     lines of one label (same_label) that wrote one value are one option, whatever their index: a grid's line, which
-    option_key keys by its attempt, and another walk's line of the same pair (Bracket Type, 2026-11-20). One label
+    option_key keys by its attempt, and another walk's line of the same pair (Bracket Type). One label
     writing two values is not_one_to_one's."""
     if len(recs) != 1 or not all(o["kind"] == "list" for o in opts.values()):
         return {}
@@ -1535,7 +1535,7 @@ def proved_options(opts: dict) -> int:
     ("walk": "grid") and another line of the row with its label (same_label) that wrote the same (writes) are one
     option. option_key keys a grid's line by its attempt, so that each grid stays whole (every_pair_moved), and an
     option another walk of the row chose too is held twice: Bracket Type's grids, 60 pairs beside the fields' own walks
-    along their edges, were 78 options (2026-11-20)."""
+    along their edges, were 78 options."""
     lines = [(str(o.get("label")), writes(o), o.get("walk") == "grid") for o in opts.values() if credited(o)]
     grids = [(lab, w) for lab, w, grid in lines if grid]
     n, seen = 0, []
@@ -1733,7 +1733,7 @@ def session_values_differ(sessions, key: str) -> bool:
     that left the record alone holding that session's own value before, or between the values the sessions wrote. A
     session that never wrote the record says nothing of it: it was already where the other session's tests put it (S&Q
     Motion's Intelligent Auto chosen alone, in S&Q already, beside a session that entered S&Q from Stills and moved the
-    mode's own records, White Balance's 0x0367 among them, with every axis value: 2026-11-21)."""
+    mode's own records, White Balance's 0x0367 among them, with every axis value:)."""
     written = set()
     for ts in sessions:
         before = next((c["before"] for o in ts for c in o["changes"] if c["key"] == key), None)
@@ -1754,7 +1754,7 @@ def axis_values(opts: dict, own: dict | None = None, names: dict | None = None,
     axis back on the value it held: that value's number is the records' value before.
     A two-value axis has one test, where nothing can differ: there the option's own records are the
     ones the carousel's own proof of the option wrote, with the same value (`own`, key -> value;
-    WB / DRO Bracket Hi, whose 0x04ca / 0x04cc had been dropped, 2026-10-31).
+    WB / DRO Bracket Hi, whose 0x04ca / 0x04cc had been dropped).
     The value the axis held is credited to the last visit's label, as a list's own start is (the playbook, "Seen, or
     inferred": one option per row), on a record only the axis writes: none the carousel's own row wrote with any of
     its options, and no live readout (main_keys; Focus Area's full-memory records hold the option the carousel opened
@@ -1963,7 +1963,7 @@ def check_values(opts: dict, elsewhere: frozenset = frozenset(), names: dict | N
     on_ok = set.intersection(*own.values()) if len(own) >= 2 else set()
     # a box's own records change in its own visit only: the run's next visit puts the box back, so a
     # record still changed then moved with something else (the focus area in use when its cell is
-    # unticked, Focus Area Limit 2026-10-30; it stays after the cell is ticked again)
+    # unticked, Focus Area Limit it stays after the cell is ticked again)
     by_base = collections.defaultdict(list)
     for o in opts.values():
         if not o.get("together_with"):
@@ -1975,7 +1975,7 @@ def check_values(opts: dict, elsewhere: frozenset = frozenset(), names: dict | N
             still[(a.get("base"), a["index"])] = {c["key"] for c in b["changes"]}
     out = {}
     # copies of a box's tick the prover told apart (prove_run.mirrored_boxes, Rating Set(Custom Key)'s second
-    # copies, 2026-11-07): each is its box's, ticked and unticked, whatever visit moved it
+    # copies): each is its box's, ticked and unticked, whatever visit moved it
     mirrors = {k: m for o in opts.values() for k, m in ((PUT_BACK.get(o.get("attempt")) or {}).get("mirrors") or {}).items()}
     for key, m in mirrors.items():
         out[key] = {f"{m['box']}: ticked": m["ticked"], f"{m['box']}: unticked": 1 - m["ticked"]}
@@ -1986,7 +1986,7 @@ def check_values(opts: dict, elsewhere: frozenset = frozenset(), names: dict | N
         skip = set(on_ok) | set(elsewhere) | set(mirrors) | \
             (still.get((o.get("base"), o["index"]), set()) if not o.get("together_with") else set())
         # a visit that changed a record the schema names for this row ("Focus Area Limit: Wide") keeps
-        # that one; the rest moved with the setting in use (spot size, Free Size slot, 2026-10-30)
+        # that one; the rest moved with the setting in use (spot size, Free Size slot)
         named = {c["key"] for c in o["changes"] if (names or {}).get(c["key"], "").startswith(o["path"][-1] + ":")}
         if named:
             skip |= {c["key"] for c in o["changes"]} - named
@@ -2011,13 +2011,13 @@ def check_values(opts: dict, elsewhere: frozenset = frozenset(), names: dict | N
 
 
 # records only some of a row's options write: a Recall Custom hold keeps its continuous speed when a
-# bracket or Single Shooting is registered (2026-10-31), so the other options say nothing about it. The ILCE-1M2's
+# bracket or Single Shooting is registered, so the other options say nothing about it. The ILCE-1M2's
 # record id, emptied for another body's run (main). TODO: into data/<model>_fw<fw>/camera_*.json (decisions 19, 20)
 WRITTEN_BY = {"global:0x0bf1": re.compile(r"^Cont\. Shooting")}
 # AF Area Registration's Tracking start area copies (kit/provers/afreg_run.py): a Tracking area's hold writes its start
 # area; any other area's hold copies the live Tracking start area, the camera's own setting and no value of that area,
-# which the prover keeps out of the proof's changes (2026-11-09). Its lines name those copies in "side_effects" since
-# 2026-11-09, which values_of never credits (side_named, any body); this rule keeps the a1 II's earlier lines, which
+# which the prover keeps out of the proof's changes. Its lines name those copies in "side_effects" since
+# which values_of never credits (side_named, any body); this rule keeps the a1 II's earlier lines, which
 # named only the copies that changed, from crediting an unchanged copy to a non-Tracking area
 WRITTEN_BY.update({f"global:0x{rid:04x}": re.compile(r"^Tracking:")
                    for rid in (0x0e74, 0x0e76, 0x0e78, 0x0f8c, 0x0f8e, 0x0f90)})
@@ -2040,7 +2040,7 @@ def base_file(base: str) -> Path | None:
 def base_value(base: str | None, key: str):
     """A record's value in a proof's base file, read from the file itself. An option that changed nothing is
     credited with the value its own session started from; `befores` knows only the bases of proofs that changed
-    the record, so a put-back made in a session of its own (the saved option alone, 2026-11-07: Fn Menu's "Follow
+    the record, so a put-back made in a session of its own (the saved option alone: Fn Menu's "Follow
     Still Fnct Menu" credited with the October session's 935 instead of its own 882) must read its base."""
     if not base or not (_BASE_DIRS or _RUNS_ROOT):
         return None
@@ -2072,7 +2072,7 @@ def base_value(base: str | None, key: str):
 def screen_records(opts: dict, carried: frozenset = frozenset()) -> set:
     """The records only picker functions with a screen of their own wrote (values carried over from them aside): that
     screen's doing, not the key's (a Recall Custom hold's registration copies the hold into the working slot 0x18cb[3]
-    and its kin, Rating Set writes its copies, 2026-11-07). The record the other functions write, the key's own, is
+    and its kin, Rating Set writes its copies). The record the other functions write, the key's own, is
     credited as for any function; these are credited to nothing and raise no question when carried over."""
     if not any(o.get("own_screen") for o in opts.values()):
         return set()
@@ -2110,34 +2110,60 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
                 [c for c in element_changes(o) if c["key"] not in side_kept(o)]} for i, o in opts.items()}
     if any(o.get("via") == OPTION_FIELDS for o in opts.values()):
         return option_fields_values(opts, sources)
+    def keep_changes(pred):
+        return {i: {**o, "changes": [c for c in o["changes"] if pred(c)]} for i, o in opts.items()}
+
+    def dominant_keys():
+        """Non-elsewhere changed record key(s) taking the most distinct values across applied options."""
+        seen_vals = collections.defaultdict(set)
+        for o in opts.values():
+            if o.get("applied") is False:
+                continue
+            for c in o["changes"]:
+                seen_vals[c["key"]].add(json.dumps(c["after"]))
+        pool = [k for k in seen_vals if k not in elsewhere] or list(seen_vals)
+        most = max((len(seen_vals[k]) for k in pool), default=0)
+        return {k for k in pool if len(seen_vals[k]) == most}
+
     screens = screen_records(opts, carried | kept_over)
     if screens:
-        opts = {i: {**o, "changes": [c for c in o["changes"] if c["key"] not in screens]} for i, o in opts.items()}
+        opts = keep_changes(lambda c: c["key"] not in screens)
     if any(o["kind"] == "checklist" for o in opts.values()):
         return check_values(opts, elsewhere, names)
     if any(o.get("family_of") for o in opts.values()):
         # Shoot Mode's family (kit/provers/shootmode_run.py): switching to Movie also loads the records Different
         # Set keeps per mode (ISO, White Balance, Picture Profile...), which belong to their own rows
-        # (ISO AUTO Max in use too, 2026-10-30): only the records about the family are the family's
+        # (ISO AUTO Max in use too): only the records about the family are the family's; on a camera
+        # with no prior matching names, keep the non-elsewhere key(s) taking the most distinct values across families.
         fam = re.compile(r"family|S&Q mode active", re.I)
-        opts = {i: {**o, "changes": [c for c in o["changes"] if c["key"] not in elsewhere
-                                     and fam.search((names or {}).get(c["key"], ""))]} for i, o in opts.items()}
+        has_fam = any(c["key"] not in elsewhere and fam.search((names or {}).get(c["key"], ""))
+                      for o in opts.values() for c in o["changes"])
+        if has_fam:
+            opts = keep_changes(lambda c: c["key"] not in elsewhere and fam.search((names or {}).get(c["key"], "")))
+        else:
+            keep = dominant_keys()
+            opts = keep_changes(lambda c: c["key"] in keep)
     if any(o["kind"] == "lookbase" for o in opts.values()):
         # a custom look's base: changing it also resets the slot's parameters to that look's own
-        # (Fade, Sharpness, Clarity, 2026-10-30); only the Base Look record is the row's
-        opts = {i: {**o, "changes": [c for c in o["changes"] if (names or {}).get(c["key"], "").startswith("Base Look")]}
-                for i, o in opts.items()}
+        # (Fade, Sharpness, Clarity); only the Base Look record is the row's; on a camera with no
+        # prior "Base Look" names, keep the non-elsewhere key(s) taking the most distinct values across bases.
+        has_base = any((names or {}).get(c["key"], "").startswith("Base Look")
+                       for o in opts.values() for c in o["changes"])
+        if has_base:
+            opts = keep_changes(lambda c: (names or {}).get(c["key"], "").startswith("Base Look"))
+        else:
+            keep = dominant_keys()
+            opts = keep_changes(lambda c: c["key"] in keep)
     if any(o.get("boxes") is True for o in opts.values()):
         # two boxes on one screen (ISO AUTO Minimum / Maximum): the camera keeps Minimum <= Maximum, so
-        # a box pushes the other's records too (Maximum follows Minimum up, 2026-11-01). A box's own
+        # a box pushes the other's records too (Maximum follows Minimum up). A box's own
         # records follow every visit; one that took fewer than half as many values moved with the other
         moved = collections.defaultdict(set)
         for o in opts.values():
             for c in o["changes"]:
                 moved[c["key"]].add(json.dumps(c["after"]))
         most = max((len(v) for v in moved.values()), default=0)
-        opts = {i: {**o, "changes": [c for c in o["changes"] if 2 * len(moved[c["key"]]) >= most]}
-                for i, o in opts.items()}
+        opts = keep_changes(lambda c: 2 * len(moved[c["key"]]) >= most)
     if any(o["kind"] == "axis" for o in opts.values()):
         return axis_values(opts, own, names, main_keys)
     if any(o["kind"] == "wbgrid" for o in opts.values()):
@@ -2149,7 +2175,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
             moves[o.get("base")] |= {c["key"] for c in o["changes"]}
     # a record another row's proofs own (elsewhere) that every option of this row that changed anything wrote to one
     # value moved with the state the first option put the camera in, not with the options (S&Q Shoot Mode's proofs
-    # both carry the S&Q exposure mode the camera set on entering S&Q Motion, 2026-11-07): not this row's
+    # both carry the S&Q exposure mode the camera set on entering S&Q Motion): not this row's
     moved = [o for o in opts.values() if o["changes"] and o.get("applied") is not False]
     if len(moved) >= 2:
         for key in list(keys):
@@ -2161,7 +2187,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
         before = next(c["before"] for o in opts.values() for c in o["changes"] if c["key"] == key)
         # a row proved in two runs has two starting values: an option that changed nothing holds its
         # own run's (Shooting Interval's home visit, in a run of its own, read the other run's start,
-        # 2026-10-31)
+        # )
         befores = {}
         for o in opts.values():
             for c in o["changes"]:
@@ -2169,7 +2195,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
                     befores.setdefault(o.get("base"), c["before"])
         written = {json.dumps(c["after"]) for o in opts.values() for c in o["changes"] if c["key"] == key}
         # a label seen to change the record outranks the same label taken from "nothing changed": a
-        # visit can miss its option (Drive Mode's self-timer read "Single Shooting" after OK, 2026-10-31)
+        # visit can miss its option (Drive Mode's self-timer read "Single Shooting" after OK)
         vals, seen, src = {}, set(), {}
         for i, o in opts.items():
             ch = [c for c in o["changes"] if c["key"] == key]
@@ -2207,7 +2233,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
                 if key in elsewhere and len(written) == 1 and \
                         not (names or {}).get(key, "").startswith(own_name(o)):
                     # another row's record, which one option of this row pushed to one value as a side effect (ISO
-                    # Auto/Manual Set = Auto puts ISO on AUTO, 2026-11-07): what it held before is that row's value,
+                    # Auto/Manual Set = Auto puts ISO on AUTO): what it held before is that row's value,
                     # not this option's. A record this row's options take through several values is a setting of
                     # the row's (Tracking Shift Range, reached by two routes), and one the definition names for the
                     # row is its own though another row writes it too (S&Q Shoot Mode's, which the Shoot Mode
@@ -2216,7 +2242,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
                     continue
                 if moves.get(o.get("base")) and key not in moves[o.get("base")]:
                     # its session moved other records of the row, never this one: no option's value (ISO AUTO Minimum's
-                    # movie copy in a session made with its Different Set box ticked held its factory 3, 2026-11-19)
+                    # movie copy in a session made with its Different Set box ticked held its factory 3)
                     continue
                 base = o.get("base")
                 v = befores.get(base)
@@ -2360,9 +2386,9 @@ def own_records(rows: dict, name: str, opts: dict) -> dict | None:
     if not option:
         return None
     # the carousel's own row in the same context, else without one (an axis proved again in a
-    # switched state: WB / DRO Bracket held on Hi by a file, 2026-10-31); last, the same context's row with its space
+    # switched state: WB / DRO Bracket held on Hi by a file); last, the same context's row with its space
     # before " [" kept, for a carousel that has no row without a context (Bracket Type, which opens only with the drive
-    # mode dial on BRK, 2026-11-19). Only last: the first lookup's form stands for the rows it has always found
+    # mode dial on BRK). Only last: the first lookup's form stands for the rows it has always found
     main = rows.get(re.sub(r" / [^\[]*", "", name, count=1).rstrip()) or rows.get(base_row(name)) \
         or rows.get(re.sub(r" / [^\[]*?(?= \[|$)", "", name, count=1))
     if not main:
@@ -2561,7 +2587,7 @@ def _build_row_entry(name: str, opts: dict, ctx: SimpleNamespace) -> tuple[dict,
     fallback = "carousel" if "axis" in kinds else "box" if "checklist" in kinds else \
         "grid readout" if "wbgrid" in kinds else None
     # a row found by its lit letter alone (proving.screens.lit_letter: "row_by" on its lines): its move of a record
-    # another row's proofs own is no setting of its own, but a question for a person (2026-11-21)
+    # another row's proofs own is no setting of its own, but a question for a person
     lit = [o for o in opts.values() if o.get("row_by") == "lit letter"]
     owned = frozenset(k for row, keys in owners.items() if base_row(row) != base_row(name) for k in keys)
     others = owned if lit else frozenset()
@@ -2788,7 +2814,7 @@ def code_clashes(report: list, picker_rows: set) -> list:
     prove_run.py --picker-sample prove one slot of each list in full and only three functions on the
     others (the project log). A function that wrote different codes in two slots disproves that for
     them: [(label, {code: [rows]})], each such slot to be proved in full (--rows, no --picker-sample)."""
-    # one code table per screen (proved 2026-10-29: Pre-Capture is 2081 on the Fn Menu, 2110 on a
+    # one code table per screen (proved Pre-Capture is 2081 on the Fn Menu, 2110 on a
     # Custom Key; the stills and movie halves of a screen share theirs): compared within a screen only.
     # Each record's own reading, so twins told apart by an icon (two "Fixed Speed STBY") are not one
     seen = collections.defaultdict(lambda: collections.defaultdict(set))
@@ -2807,7 +2833,7 @@ def failing_frames(run: Path) -> dict:
     whether it still fails or not (never the blocked ones): each failure cut an attempt short (unfinished). An axis
     proof carries no attempt tag, so a later retry that passes (Custom 3 proved alone after session A's two cut
     Focus Area / Custom 1 attempts, which the camera notes call for) would otherwise bring the cut attempts back, and
-    with them the Custom 2 visits' values on the Spot size memories (review 4, 2026-11-09). Other rows' failures before
+    with them the Custom 2 visits' values on the Spot size memories. Other rows' failures before
     a later proof stay out: their attempts are tagged, or their row finished since."""
     path = run / "failures.jsonl"
     if not path.exists():
@@ -2827,7 +2853,7 @@ def camera_kept(run: Path) -> dict:
     side-list lines carry no attempt tag) applied; and every record it left differing from the session's start the
     camera's doing, as a list row's put-back is judged (proving.putback.put_back_leftovers, over the attempt's lines the
     camera applied): kept since an earlier option, or a start value no applied line wrote back, the start greyed in that
-    state (a Picture Profile's Color Mode with its Gamma on HLG, 2026-11-19). prove_run restores the start file by upload
+    state (a Picture Profile's Color Mode with its Gamma on HLG). prove_run restores the start file by upload
     after it, as after any failed row. Such an attempt ended as the camera allows: its failure cuts nothing (unfinished)
     and stands for no row (still_failing), so no older failure of its row counts again. A put-back failure with any
     other leftover, or a put-back the camera refused, and every other failure, cut as before."""
@@ -2878,7 +2904,7 @@ def still_failing(run: Path) -> tuple:
         here = " > ".join(row_names.renamed(r["path"], placement.camera()))
         last_proof[here] = max(last_proof[here], last_proof[key(r)])
         if r.get("part_of"):                  # a row proved by its parts, each a row of its own (Playback Filter
-            last_proof[r["part_of"]] = max(last_proof[r["part_of"]], last_proof[key(r)])   # Condition, 2026-11-07)
+            last_proof[r["part_of"]] = max(last_proof[r["part_of"]], last_proof[key(r)])   # Condition)
     blocked, failed = {}, {}
     for r in jsonl.read(path):
         k = key(r)

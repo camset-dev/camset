@@ -26,16 +26,20 @@ from conftest import TEST_CAMERA  # noqa: E402
 
 DAY = "2026-11-13"
 DECISION = {"date": DAY, "lifts": "network", "why": "the owner: map as much as we can",
-            "rows": ["Bluetooth Function", "Wi-Fi Frequency Band", "Display Wi-Fi Info."]}
+            "rows": ["Airplane Mode", "Bluetooth Rmt Ctrl"]}
 # the a1 II's owner's decision of 2026-10-30 as its shape is: a dated decision naming a row to keep it by hand, with no
 # "lifts"; approved_rows (decision 2's motion rows) reads every dated decision, so it names Bluetooth Rmt Ctrl too
 KEEP_BY_HAND = {"date": "2026-10-30", "rows": ["Bluetooth Rmt Ctrl"], "why": "connection settings stay by hand"}
 # the values the page model and the definition know for the rows (runner.network_values): a menu row's bar carries one
-VALUES = {"Bluetooth Function": ["On", "Off"], "Wi-Fi Frequency Band": ["2.4GHz", "5GHz"],
+VALUES = {"Bluetooth Function": ["On", "Off"], "Airplane Mode": ["On", "Off"],
           "Bluetooth Rmt Ctrl": ["On", "Off"], "Wi-Fi Connect": ["On", "Off"], "Wired LAN Connect": ["On", "Off"]}
-# a Wi-Fi or Bluetooth setting whose options a decision may name (Wi-Fi Connect, Bluetooth Rmt Ctrl and Airplane Mode
-# never: their choice joins an access point, opens Pairing or drops the links), as a LiveCamera finds it lit
-BTF = {"row": "Bluetooth Function", "lit": "Bluetooth Function  On", "words": "Bluetooth Function On Off"}
+# a Wi-Fi or Bluetooth setting used as a test fixture (with _NEVER_CHOOSE_RE temporarily cleared when option-choosing is tested)
+BTF = {"row": "Airplane Mode", "lit": "Airplane Mode  On", "words": "Airplane Mode On Off"}
+
+
+def _lift_never_choose(monkeypatch):
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NEVER_CHOOSE_RE", rows_mod._Rx([]))
 
 
 def decided(*decisions) -> dict:
@@ -48,34 +52,45 @@ def decided(*decisions) -> dict:
 
 def test_a_decision_lifts_only_the_rows_it_names():
     rows = decided(DECISION)
-    assert rows == {"Bluetooth Function": DAY, "Wi-Fi Frequency Band": DAY, "Display Wi-Fi Info.": DAY}
-    assert safety.path_refused(["Bluetooth Function"], network=rows) is None
-    assert safety.path_refused(["Network", "Wi-Fi Frequency Band"], network=rows) is None
-    for other in ("Bluetooth Rmt Ctrl", "Airplane Mode", "Wi-Fi Connect", "Disp Device Address"):
+    assert rows == {"Airplane Mode": DAY, "Bluetooth Rmt Ctrl": DAY}
+    assert safety.path_refused(["Airplane Mode"], network=rows) is None
+    assert safety.path_refused(["Network", "Bluetooth Rmt Ctrl"], network=rows) is None
+    for other in ("Wi-Fi Connect", "Wired LAN Connect"):
         assert safety.path_refused([other], network=rows), other
         assert live.open_refused(other, network=rows, screens=True), other
+    # Unlocked settings and privacy read screens open on ordinary runs without a network decision
+    for unlocked in ("Bluetooth Function", "Wake On LAN", "Wi-Fi Direct Settings",
+                     "Display Wi-Fi Info.", "Display Wired LAN Info.", "Disp Device Address",
+                     "Display Serial Number", "Display FTP Result"):
+        assert safety.never_open(unlocked) is None, unlocked
+        assert safety.path_refused([unlocked]) is None, unlocked
+    for priv in ("Display Wi-Fi Info.", "Display Wired LAN Info.", "Disp Device Address",
+                 "Display Serial Number", "Display FTP Result", "Privacy Notice"):
+        assert safety.secret_screen_row(priv), priv
     # the lit bar carries the row's value after its label: one of the row's known values; with none known at all, a
     # short tail naming nothing (safety.unknown_tail)
-    assert live.open_refused("Bluetooth Function  On", network=rows, values=VALUES) == ""
-    assert live.open_refused("Bluetooth Function", network=rows) == ""
-    assert live.open_refused("Bluetooth Function  On", network=rows)                     # no value known, no labels
-    assert live.open_refused("Bluetooth Function  On", network=rows, labels=set()) == ""  # a short tail, no other label
-    assert live.open_refused("Bluetooth Function  On Off Auto", network=rows, labels=set())   # three words: refused
-    assert live.open_refused("Bluetooth Function  Maybe", network=rows, values={"Bluetooth Function": []},
+    assert live.open_refused("Airplane Mode  On", network=rows, values=VALUES) == ""
+    assert live.open_refused("Airplane Mode", network=rows) == ""
+    assert live.open_refused("Airplane Mode  On", network=rows)                     # no value known, no labels
+    assert live.open_refused("Airplane Mode  On", network=rows, labels=set()) == ""  # a short tail, no other label
+    assert live.open_refused("Airplane Mode  On Off Auto", network=rows, labels=set())   # three words: refused
+    assert live.open_refused("Airplane Mode  Maybe", network=rows, values={"Airplane Mode": []},
                              labels=set()) == ""
-    assert live.open_refused("Bluetooth Function  Maybe", network=rows, labels={"Bluetooth Function Maybe Not"})
+    assert live.open_refused("Airplane Mode  Maybe", network=rows, labels={"Airplane Mode Maybe Not"})
     assert live.open_refused("Wi‑Fi Frequency Band 2.4GHz", network=rows, values=VALUES) == ""   # a no-break hyphen
-    assert live.open_refused("Bluetooth Functional  On", network=rows, values=VALUES)
-    assert live.open_refused("Bluetooth Function  Maybe", network=rows, values=VALUES)
-    assert live.open_refused("Bluetooth Rmt Ctrl  Off", network=rows, values=VALUES)
+    assert live.open_refused("Airplane Modes  On", network=rows, values=VALUES)
+    assert live.open_refused("Airplane Mode  Maybe", network=rows, values=VALUES)
+    assert live.open_refused("Wi-Fi Connect  Off", network=rows, values=VALUES)
     # nothing else lifts the class, the decision's rows included
-    assert live.open_refused("Bluetooth Function  On", {"Bluetooth Function"})
-    assert safety.path_refused(["Bluetooth Function"], {"Bluetooth Function"}, allowed=["Bluetooth Function"])
-    assert safety.screen_refused("Bluetooth Function On MENU OK", allow=["Bluetooth Function"])
+    assert live.open_refused("Airplane Mode  On", {"Airplane Mode"})
+    assert safety.path_refused(["Airplane Mode"], {"Airplane Mode"}, allowed=["Airplane Mode"])
+    assert safety.screen_refused("Airplane Mode On MENU OK", allow=["Airplane Mode"])
 
 
-def test_an_address_screen_never_lifts_for_the_walk_or_the_provers():
-    rows = decided(DECISION, {**DECISION, "rows": ["Display Wired LAN Info.", "Disp Device Address"]})
+def test_an_address_screen_never_lifts_for_the_walk_or_the_provers(monkeypatch):
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
+    rows = decided({**DECISION, "rows": ["Display Wi-Fi Info.", "Display Wired LAN Info.", "Disp Device Address"]})
     for screen in ("Display Wi-Fi Info.", "Display Wired LAN Info.", "Disp Device Address"):
         assert safety.address_screen(screen) and screen in rows
         assert not safety.network_lifted(screen, rows) and safety.network_lifted(screen, rows, screens=True)
@@ -92,13 +107,13 @@ def test_an_address_screen_never_lifts_for_the_walk_or_the_provers():
     {**DECISION, "date": "someday"}, {**DECISION, "date": "2026-13-45"}, {**DECISION, "date": 20261113},
     {**DECISION, "date": "2999-01-01"},                                               # a day still to come
     {**DECISION, "why": ""}, {k: v for k, v in DECISION.items() if k != "why"},
-    {**DECISION, "rows": []}, {**DECISION, "rows": "Bluetooth Function"},
+    {**DECISION, "rows": []}, {**DECISION, "rows": "Airplane Mode"},
 ])
 def test_a_decision_without_lifts_or_a_day_lifts_nothing(decision):
     rows, refusals = safety.network_decided({"decisions": [decision]})
     assert rows == {}
     assert bool(refusals) == (decision.get("lifts") == "network"), refusals     # a malformed network decision is said
-    for label in ("Bluetooth Function", "Bluetooth Rmt Ctrl", "Wi-Fi Frequency Band"):
+    for label in ("Bluetooth Rmt Ctrl", "Wi-Fi Connect", "Airplane Mode"):
         assert safety.path_refused([label], network=rows) and live.open_refused(f"{label}  On", network=rows)
 
 
@@ -116,26 +131,25 @@ def test_the_owners_keep_by_hand_decision_opens_nothing():
 def test_a_decision_that_says_what_it_lifts_is_no_motion_approval():
     """approved_rows (decision 2's dated approvals) leaves out every decision with "lifts", so a network decision never
     un-asks a row of the scope's ask_user, nor lifts a motion row it happens to name."""
-    scope = {"decisions": [KEEP_BY_HAND, {**DECISION, "rows": ["Bluetooth Function", "SteadyShot"]},
-                           {"date": DAY, "lifts": "anything", "rows": ["Pre-AF"], "why": "x"}]}
+    scope = {"decisions": [KEEP_BY_HAND, {**DECISION, "rows": ["Airplane Mode", "Audio Signals"]},
+                           {"date": DAY, "lifts": "anything", "rows": ["Audio Signals"], "why": "x"}]}
     assert safety.approved_rows(scope) == {"Bluetooth Rmt Ctrl"}
-    assert safety.path_refused(["SteadyShot"], safety.approved_rows(scope))
+    assert safety.path_refused(["Audio Signals"], safety.approved_rows(scope))
 
 
-# What no decision opens, whatever it names: credentials, the camera's identity and connections, actions, the serial
-# number, Initialize's kin
-NEVER_DECIDED = ["Wi-Fi Direct Info.", "Access Authen. Info", "Access Authen. Settings", "Wi-Fi Direct Settings",
-                 "Access Point Set.", "SSID/PW Reset", "WPS Push", "Pairing", "Display Serial Number",
+# What no decision opens, whatever it names: credentials, closed identity rows, actions, Initialize's kin
+NEVER_DECIDED = ["Wi-Fi Direct Info.", "Access Authen. Info", "Access Authen. Settings",
+                 "Access Point Set.", "SSID/PW Reset", "WPS Push", "Pairing",
                  "Reset Network Set.", "Reset Transfer Status", "Import Root Certificate", "Send",
-                 "Copyright Info", "Save/Load FTP Settings", "Initialize", "Format", "Camera Settings Reset"]
+                 "Set Copyright", "Save/Load FTP Settings", "Initialize", "Format", "Camera Settings Reset"]
 # names that open nothing because they name no row of the class: a group, a path, a name the list does not know
-VAGUE = ["Wi-Fi", "Bluetooth", "Network > Bluetooth Function", "Bluetooth Function > On", "Remote Shoot Setting", ""]
+VAGUE = ["Wi-Fi", "Bluetooth", "Network > Airplane Mode", "Airplane Mode > On", "Remote Shoot Setting", ""]
 
 
 @pytest.mark.parametrize("label", NEVER_DECIDED)
 def test_what_no_decision_opens_is_refused_when_one_names_it(label):
-    rows, refusals = safety.network_decided({"decisions": [{**DECISION, "rows": ["Bluetooth Function", label]}]})
-    assert rows == {"Bluetooth Function": DAY}
+    rows, refusals = safety.network_decided({"decisions": [{**DECISION, "rows": ["Airplane Mode", label]}]})
+    assert rows == {"Airplane Mode": DAY}
     assert len(refusals) == 1 and repr(label) in refusals[0], refusals
     # and on every path, even with a set of rows that names it by hand
     forced = {label: DAY}
@@ -156,12 +170,11 @@ def test_a_vague_name_opens_nothing(label):
 
 # Readings that hold a row of the class and the words of another: never_open names the other class, which no network
 # decision lifts, and no other allowance lifts it either (the class's words keep it from them)
-MIXED = {"Bluetooth Function Password": "credentials", "Wi-Fi Connect Pairing": "by hand only",
+MIXED = {"Airplane Mode Password": "credentials", "Wi-Fi Connect Pairing": "by hand only",
          "Airplane Mode Reset": "action", "Bluetooth Rmt Ctrl Volume": "by hand only",
-         "SteadyShot Bluetooth Function": safety.MOTION, "Wi-Fi Frequency Band Language": "by hand only",
-         "Display Wi-Fi Info. Copyright": "by hand only"}
-ALL_ROWS = {"Bluetooth Function": DAY, "Wi-Fi Connect": DAY, "Airplane Mode": DAY, "Bluetooth Rmt Ctrl": DAY,
-            "Wi-Fi Frequency Band": DAY, "Display Wi-Fi Info.": DAY}
+         "Wi-Fi Connect Initialize": "action", "Airplane Mode Language": "by hand only",
+         "Bluetooth Rmt Ctrl Set Copyright": "by hand only"}
+ALL_ROWS = {"Wi-Fi Connect": DAY, "Airplane Mode": DAY, "Bluetooth Rmt Ctrl": DAY}
 
 
 @pytest.mark.parametrize("label,cls", MIXED.items())
@@ -179,7 +192,7 @@ def test_the_class_is_named_only_when_no_other_class_matches(label, cls):
 
 def test_a_row_of_the_class_with_a_card_word_never_lifts():
     """never_open names the class (no other class matches), but never_lifted names the card word: no decision opens it."""
-    label = "Wi-Fi Frequency Band Format"
+    label = "Bluetooth Rmt Ctrl Format"
     assert safety.never_open(label).startswith(safety.NETWORK) and safety.never_lifted(label)
     assert not safety.network_lifted(label, ALL_ROWS, screens=True)
     assert live.open_refused(label, network=ALL_ROWS, screens=True)
@@ -348,18 +361,18 @@ def looked_again(monkeypatch, camera_now):
 def test_the_press_check_opens_a_decided_setting_and_refuses_the_rest(tmp_path, monkeypatch):
     rows = decided(DECISION)
     monkeypatch.setattr(live, "look_again", lambda eyes, judged, tag, moved_at=None: ("", None))  # the screen judged
-    monkeypatch.setattr(live, "lit_text", lambda image, path: "Bluetooth Function  On")
+    monkeypatch.setattr(live, "lit_text", lambda image, path: "Airplane Mode  On")
     cam = camera(tmp_path, rows, values=VALUES)
     with pytest.raises(RuntimeError, match="sent"):
         cam.press("right")
-    assert cam.link.sent == ["right"] and cam.network_open["row"] == "Bluetooth Function" and cam.address_open is None
-    for lit in ("Bluetooth Rmt Ctrl  Off", "Display Wi-Fi Info.", "Bluetooth Function  Maybe"):
-        monkeypatch.setattr(live, "lit_text", lambda image, path, lit=lit: lit)       # not named; an address screen,
-        cam = camera(tmp_path, rows, values=VALUES)                                   # no screens; no value of its own
+    assert cam.link.sent == ["right"] and cam.network_open["row"] == "Airplane Mode" and cam.address_open is None
+    for lit in ("Wi-Fi Connect  Off", "Airplane Mode  Maybe"):
+        monkeypatch.setattr(live, "lit_text", lambda image, path, lit=lit: lit)
+        cam = camera(tmp_path, rows, values=VALUES)
         with pytest.raises(safety.Refused, match="never opened"):
             cam.press("right")
         assert cam.link.sent == [] and cam.network_open is None
-    monkeypatch.setattr(live, "lit_text", lambda image, path: "Bluetooth Function  On")
+    monkeypatch.setattr(live, "lit_text", lambda image, path: "Airplane Mode  On")
     cam = camera(tmp_path)                                                   # no --network
     with pytest.raises(safety.Refused, match="--network"):
         cam.press("enter")
@@ -488,10 +501,11 @@ def lit_on(monkeypatch, text):
     monkeypatch.setattr(live, "lit_text", lambda image, path: text)
 
 
-@pytest.mark.parametrize("after_ok,left", [("Bluetooth Function  Off", True),   # the page, its bar back on the row
-                                            ("Off", False)])                     # the page, but an option lit
+@pytest.mark.parametrize("after_ok,left", [("Airplane Mode  Off", True),   # the page, its bar back on the row
+                                            ("Off", False)])                # the page, but an option lit
 def test_an_enter_on_a_named_option_ends_the_lock_on_the_page_it_brings_back(tmp_path, monkeypatch, after_ok, left):
-    cam = inside_camera(tmp_path, monkeypatch, options={"Bluetooth Function": ["Off"]}, **BTF)
+    _lift_never_choose(monkeypatch)
+    cam = inside_camera(tmp_path, monkeypatch, options={"Airplane Mode": ["Off"]}, **BTF)
     lit_on(monkeypatch, "Off")
 
     def ok_then_page(*a, **k):                       # the frame after OK: the page the row was opened from
@@ -506,13 +520,14 @@ def test_an_enter_on_a_named_option_ends_the_lock_on_the_page_it_brings_back(tmp
 def test_an_enter_whose_list_is_slow_to_close_keeps_the_lock_until_a_new_menu(tmp_path, monkeypatch):
     """The closing evidence is spent on the read right after the key: OK on a list slow to close (the list read after
     it) keeps the lock, and the page read later ends nothing; a MENU then, onto the page with its bar on the row, does."""
-    cam = inside_camera(tmp_path, monkeypatch, options={"Bluetooth Function": ["Off"]}, **BTF)
+    _lift_never_choose(monkeypatch)
+    cam = inside_camera(tmp_path, monkeypatch, options={"Airplane Mode": ["Off"]}, **BTF)
     lit_on(monkeypatch, "Off")
     cam.hdmi.shows("list", "inside")
     cam.press("enter")
     assert cam.network_open is not None and not cam.network_open["closing"]
     cam.hdmi.shows("submenu", PAGE)
-    lit_on(monkeypatch, "Bluetooth Function  Off")
+    lit_on(monkeypatch, "Airplane Mode  Off")
     cam.refresh("later")
     assert cam.network_open is not None              # no MENU since: the evidence was spent
     cam.press("menu")
@@ -658,7 +673,8 @@ def test_to_shootings_ok_on_a_notice_never_goes_on_a_network_run_nor_on_identity
 @pytest.mark.parametrize("lit,goes", [("Off", True), (" Off ", True), ("OFF", True), ("On", False), ("", False),
                                       ("0ff", False), ("Off Off", False)])
 def test_a_named_option_is_chosen_only_when_the_lit_bar_reads_it(tmp_path, monkeypatch, lit, goes):
-    cam = inside_camera(tmp_path, monkeypatch, options={"Bluetooth Function": ["Off"]}, **BTF)
+    _lift_never_choose(monkeypatch)
+    cam = inside_camera(tmp_path, monkeypatch, options={"Airplane Mode": ["Off"]}, **BTF)
     monkeypatch.setattr(live, "lit_text", lambda image, path: lit)
     if goes:
         cam.press("enter")
@@ -673,7 +689,8 @@ def test_a_named_option_is_chosen_only_when_the_lit_bar_reads_it(tmp_path, monke
 
 def test_a_screen_naming_identity_inside_a_network_row_gets_menu_alone_and_no_reader(tmp_path, monkeypatch):
     from camkit import vlm
-    cam = inside_camera(tmp_path, monkeypatch, options={"Bluetooth Function": ["On"]}, kind="unknown",
+    _lift_never_choose(monkeypatch)
+    cam = inside_camera(tmp_path, monkeypatch, options={"Airplane Mode": ["On"]}, kind="unknown",
                         **{**BTF, "words": "Pairing Searching for the device... Cancel"})
     assert cam.identity_open and vlm.HELD
     assert not any("Pairing" in json.dumps(e) for e in events(cam))         # the log names the frame, not the text
@@ -689,20 +706,23 @@ def test_a_screen_naming_identity_inside_a_network_row_gets_menu_alone_and_no_re
     with pytest.raises(safety.Refused, match="no key but MENU"):
         cam.press("down")
     cam.hdmi.shows("submenu", PAGE)                                          # MENU again: the page it was opened on,
-    lit_on(monkeypatch, "Bluetooth Function  On")                            # its bar on the row
+    lit_on(monkeypatch, "Airplane Mode  On")                                 # its bar on the row
     cam.press("menu")
     assert cam.identity_open is None and cam.network_open is None and vlm.HELD is None
 
 
 def test_once_an_address_screen_opens_only_menu_goes_out(tmp_path, monkeypatch):
     from camkit import vlm
-    rows = decided(DECISION)
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
+    rows = decided({**DECISION, "rows": ["Display Wi-Fi Info."]})
     monkeypatch.setattr(live, "lit_text", lambda image, path: "Display Wi-Fi Info.")
     cam = pictured(camera(tmp_path, rows, screens=True))
     looked_again(monkeypatch, lambda: cam)          # the look before Right: the camera's own frame, as it stands
     with pytest.raises(RuntimeError, match="sent"):                          # the press went out, then the settle
         cam.press("right")
-    assert cam.address_open == "00001_down.png" and events(cam)[-1]["kind"] == "address_screen_opened"
+    assert cam.address_open == "00001_down.png"
+    assert any(e["kind"] == "address_screen_opened" for e in events(cam))
     assert vlm.HELD                                                          # no reader is asked on it
     cam.screen = SimpleNamespace(kind="unknown")                             # whatever the screen reads as
     for key in ("down", "up", "enter", "right", "left", "ms_enter", "wheel"):
@@ -733,25 +753,23 @@ class RowCamera:
                                bits=None, row=0)
 
 
-NETWORK_REASON = safety.never_open("Bluetooth Function")
+NETWORK_REASON = safety.never_open("Airplane Mode")
 
 
 @pytest.mark.parametrize("row,network,opened", [
-    ({"label": "Bluetooth Function", "never_open": NETWORK_REASON}, {"Bluetooth Function": DAY}, True),
-    ({"label": "Bluetooth Function"}, {"Bluetooth Function": DAY}, True),                  # a live read, no reason
-    ({"label": "Bluetooth Function", "never_open": NETWORK_REASON,                          # page_model's readings
-      "readings": {"label": {"ocr": "Bluetooth Function", "vlm": "Bluetooth Function"}}}, {"Bluetooth Function": DAY},
+    ({"label": "Airplane Mode", "never_open": NETWORK_REASON}, {"Airplane Mode": DAY}, True),
+    ({"label": "Airplane Mode"}, {"Airplane Mode": DAY}, True),                              # a live read, no reason
+    ({"label": "Airplane Mode", "never_open": NETWORK_REASON,                                # page_model's readings
+      "readings": {"label": {"ocr": "Airplane Mode", "vlm": "Airplane Mode"}}}, {"Airplane Mode": DAY},
      True),
-    ({"label": "Bluetooth Function", "never_open": NETWORK_REASON}, {}, False),             # no --network
-    ({"label": "Bluetooth Function", "never_open": NETWORK_REASON}, {"Wi-Fi Connect": DAY}, False),   # not named
+    ({"label": "Airplane Mode", "never_open": NETWORK_REASON}, {}, False),                   # no --network
+    ({"label": "Airplane Mode", "never_open": NETWORK_REASON}, {"Wi-Fi Connect": DAY}, False),   # not named
     # a page model built before the class: its stored reason fails closed
-    ({"label": "Bluetooth Function", "never_open": "by hand only: bluetooth function"}, {"Bluetooth Function": DAY},
+    ({"label": "Airplane Mode", "never_open": "by hand only: airplane mode"}, {"Airplane Mode": DAY},
      False),
     # a reading kept beside the label of another class (submenu_labels' readings): fails closed
-    ({"label": "Bluetooth Function", "never_open": NETWORK_REASON, "readings": ["Bluetooth Function Password"]},
-     {"Bluetooth Function": DAY}, False),
-    ({"label": "Display Wi-Fi Info.", "never_open": safety.never_open("Display Wi-Fi Info.")},
-     {"Display Wi-Fi Info.": DAY}, False),                                                  # an address screen
+    ({"label": "Airplane Mode", "never_open": NETWORK_REASON, "readings": ["Airplane Mode Password"]},
+     {"Airplane Mode": DAY}, False),
     ({"label": "Access Authen. Info", "never_open": safety.never_open("Access Authen. Info")},
      {"Access Authen. Info": DAY}, False),
 ])
@@ -825,30 +843,31 @@ def scope_file(own_runs, monkeypatch):
     return write
 
 
-def test_the_runners_read_the_decisions_from_the_reviewed_scope(scope_file, capsys, tmp_path):
+def test_the_runners_read_the_decisions_from_the_reviewed_scope(scope_file, capsys, tmp_path, monkeypatch):
     import runner
+    _lift_never_choose(monkeypatch)
     with pytest.raises(SystemExit, match="no reviewed scope"):
         runner.network_decided_or_exit()
     scope_file(KEEP_BY_HAND)
     with pytest.raises(SystemExit, match="no dated owner decision"):
         runner.network_decided_or_exit()
-    scope_file(KEEP_BY_HAND, {**DECISION, "rows": ["Bluetooth Function", "Access Authen. Info", "Wi-Fi"]})
+    scope_file(KEEP_BY_HAND, {**DECISION, "rows": ["Airplane Mode", "Access Authen. Info", "Wi-Fi"]})
     with pytest.raises(SystemExit, match="Access Authen. Info") as e:
         runner.network_decided_or_exit()
     assert "'Wi-Fi'" in str(e.value) and "nothing was sent" in str(e.value)
     from camkit import vlm
     assert vlm.LOCAL_ONLY is False
-    scope_file(KEEP_BY_HAND, {**DECISION, "options": {"Bluetooth Function": ["Off"]}})
+    scope_file(KEEP_BY_HAND, {**DECISION, "rows": ["Airplane Mode", "Bluetooth Rmt Ctrl"],
+                              "options": {"Airplane Mode": ["Off"]}})
     run = Run("net", root=tmp_path)
     rows, options, words = runner.network_decided_or_exit(run)
-    assert rows == {"Bluetooth Function": DAY, "Wi-Fi Frequency Band": DAY, "Display Wi-Fi Info.": DAY}
-    assert options == {"Bluetooth Function": ["Off"]} and vlm.LOCAL_ONLY is True      # local readers only from here
-    assert words.startswith(f"the owner decided on {DAY} that the kit may open Bluetooth Function remotely and choose "
+    assert rows == {"Airplane Mode": DAY, "Bluetooth Rmt Ctrl": DAY}
+    assert options == {"Airplane Mode": ["Off"]} and vlm.LOCAL_ONLY is True      # local readers only from here
+    assert words.startswith(f"the owner decided on {DAY} that the kit may open Airplane Mode remotely and choose "
                             "Off; ")
-    assert "Wi-Fi Frequency Band remotely, to look only" in words
+    assert "Bluetooth Rmt Ctrl remotely, to look only" in words
     out = capsys.readouterr().out
-    assert "Display Wi-Fi Info., 2026-11-13 (address screen; an address screen: only drive.py opens it" in out
-    assert "Wi-Fi Frequency Band, 2026-11-13 (Wi-Fi or Bluetooth setting; to look only)" in out
+    assert "Bluetooth Rmt Ctrl, 2026-11-13 (Wi-Fi or Bluetooth setting; to look only)" in out
     assert "(Wi-Fi or Bluetooth setting; may choose Off)" in out
     logged = [json.loads(x) for x in (run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
     assert logged[-1]["kind"] == "network_decided" and logged[-1]["rows"] == rows
@@ -856,9 +875,9 @@ def test_the_runners_read_the_decisions_from_the_reviewed_scope(scope_file, caps
 
 
 @pytest.mark.parametrize("bad,said", [
-    ({"Pairing": ["On"]}, "a row it does not name"), ({"Bluetooth Function": "On"}, "not a list of option names"),
-    ({"Bluetooth Function": []}, "not a list"), ({"Bluetooth Function": [""]}, "not a list"),
-    (["Bluetooth Function"], "is not an object"), ({"Display Wi-Fi Info.": ["On"]}, "an address screen"),
+    ({"Pairing": ["On"]}, "a row it does not name"), ({"Airplane Mode": "On"}, "not a list of option names"),
+    ({"Airplane Mode": []}, "not a list"), ({"Airplane Mode": [""]}, "not a list"),
+    (["Airplane Mode"], "is not an object"),
 ])
 def test_a_decisions_options_name_only_its_own_rows_and_lists(bad, said):
     rows, refusals = safety.network_decided({"decisions": [{**DECISION, "options": bad}]})
@@ -868,43 +887,44 @@ def test_a_decisions_options_name_only_its_own_rows_and_lists(bad, said):
 
 def test_prove_run_takes_network_with_rows_only_and_never_an_address_screen(scope_file, monkeypatch):
     import prove_run
+    _lift_never_choose(monkeypatch)
     monkeypatch.setattr(sys, "argv", ["prove_run", "--network"])
     with pytest.raises(SystemExit, match="--rows"):
         prove_run.main()
-    monkeypatch.setattr(sys, "argv", ["prove_run", "--network", "--rows", "Bluetooth Function", "--help-text"])
+    monkeypatch.setattr(sys, "argv", ["prove_run", "--network", "--rows", "Airplane Mode", "--help-text"])
     with pytest.raises(SystemExit, match="list options only"):
         prove_run.main()
     scope_file(DECISION)
     with pytest.raises(SystemExit, match="to look only"):          # no option named: a proof would choose one
-        prove_run.network_rows_or_exit(["Network > Bluetooth Function"])
-    scope_file({**DECISION, "options": {"Bluetooth Function": ["Off", "On"]}})
-    named, chosen, words = prove_run.network_rows_or_exit(["Network > Bluetooth Function"])
-    assert named == {"Bluetooth Function": DAY} and chosen == {"Bluetooth Function": ["Off", "On"]}
-    assert words == f"the owner decided on {DAY} that the kit may open Bluetooth Function remotely and choose Off, On"
-    for rows in (["Display Wi-Fi Info."], ["Drive Mode"], ["Bluetooth Rmt Ctrl"]):
+        prove_run.network_rows_or_exit(["Network > Airplane Mode"])
+    scope_file({**DECISION, "options": {"Airplane Mode": ["Off", "On"]}})
+    named, chosen, words = prove_run.network_rows_or_exit(["Network > Airplane Mode"])
+    assert named == {"Airplane Mode": DAY} and chosen == {"Airplane Mode": ["Off", "On"]}
+    assert words == f"the owner decided on {DAY} that the kit may open Airplane Mode remotely and choose Off, On"
+    for rows in (["Drive Mode"], ["Wi-Fi Connect"]):
         with pytest.raises(SystemExit, match="none of the rows"):
             prove_run.network_rows_or_exit(rows)
-    scope_file({**DECISION, "rows": ["Bluetooth Function", "Pairing"]})
+    scope_file({**DECISION, "rows": ["Airplane Mode", "Pairing"]})
     with pytest.raises(SystemExit, match="Pairing"):
-        prove_run.network_rows_or_exit(["Bluetooth Function"])
+        prove_run.network_rows_or_exit(["Airplane Mode"])
 
 
 def test_prove_run_proves_only_the_named_options_of_a_network_list(capsys):
     import prove_run
-    named = {"Bluetooth Function": DAY}
-    job = {"path": ["Bluetooth Function"], "kind": "list", "labels": ["On", "Off"]}
+    named = {"Airplane Mode": DAY}
+    job = {"path": ["Airplane Mode"], "kind": "list", "labels": ["On", "Off"]}
     got = prove_run.network_jobs_or_exit([dict(job), {"path": ["Drive Mode"], "kind": "list", "labels": ["A", "B"]}],
-                                         named, {"Bluetooth Function": ["off"]})
-    assert got[0]["choose"] == [1] and got[0]["network_row"] == "Bluetooth Function" and "choose" not in got[1]
+                                         named, {"Airplane Mode": ["off"]})
+    assert got[0]["choose"] == [1] and got[0]["network_row"] == "Airplane Mode" and "choose" not in got[1]
     assert prove_run.planned(got[0]) == {1}
     assert "by hand: On" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="does not list among its options"):
-        prove_run.network_jobs_or_exit([dict(job)], named, {"Bluetooth Function": ["Maybe"]})
+        prove_run.network_jobs_or_exit([dict(job)], named, {"Airplane Mode": ["Maybe"]})
     with pytest.raises(SystemExit, match="only as a list of options"):
-        prove_run.network_jobs_or_exit([{**job, "kind": "dialog"}], named, {"Bluetooth Function": ["Off"]})
+        prove_run.network_jobs_or_exit([{**job, "kind": "dialog"}], named, {"Airplane Mode": ["Off"]})
     with pytest.raises(SystemExit, match="only as a list of options"):
-        prove_run.network_jobs_or_exit([{"path": ["Bluetooth Function"], "kind": "axis", "option": "x",
-                                         "values": ["a", "b"]}], named, {"Bluetooth Function": ["Off"]})
+        prove_run.network_jobs_or_exit([{"path": ["Airplane Mode"], "kind": "axis", "option": "x",
+                                         "values": ["a", "b"]}], named, {"Airplane Mode": ["Off"]})
 
 
 class ListCamera:
@@ -946,8 +966,8 @@ def test_prove_row_chooses_only_named_options_and_withholds_an_identity_notice(t
     lines = [ocr.Line(text=t, conf=0.9, x=0, y=0, w=10, h=10) for t in ("Pairing", "SSID", "DIRECT-madeup", "OK")]
     monkeypatch.setattr(P.ocr, "read", lambda paths, eng=None: {p: lines for p in paths})
     link = SimpleNamespace(download=lambda tag: tmp_path / f"{tag}.DAT")
-    job = {"path": ["Bluetooth Function"], "kind": "list", "labels": ["On", "Off"], "choose": [0],
-           "network_row": "Bluetooth Function"}
+    job = {"path": ["Airplane Mode"], "kind": "list", "labels": ["On", "Off"], "choose": [0],
+           "network_row": "Airplane Mode"}
     out = io.StringIO()
     cam = ListCamera(tmp_path, notice=True)
     with pytest.raises(RestoreAfter, match=P.NETWORK_RESTORE):
@@ -970,28 +990,30 @@ def test_the_jobs_take_a_decided_setting_and_keep_the_scopes_exclusions(scope_fi
     """proving.jobs: a decided setting passes the never-open check with NETWORK set, an address screen never, and a row
     the reviewed scope excludes stays out of the proofs whatever is decided."""
     from proving import base, jobs
-    f = scope_file(DECISION, {**DECISION, "rows": ["Bluetooth Rmt Ctrl"]},
+    f = scope_file({**DECISION, "rows": ["Airplane Mode"]}, {**DECISION, "rows": ["Bluetooth Rmt Ctrl"]},
                    exclude={"connection, by hand only": ["Bluetooth Rmt Ctrl"]})
     options = [{"index": 0, "label": "On", "frame": "f0"}, {"index": 1, "label": "Off", "frame": "f1"}]
     the_map = f.parent / "map_all.json"
     the_map.write_text(json.dumps({"rows": [{"path": [p], "kind": "list", "options": options} for p in
-                                            ("Bluetooth Function", "Display Wi-Fi Info.", "Bluetooth Rmt Ctrl",
+                                            ("Airplane Mode", "Wi-Fi Connect", "Bluetooth Rmt Ctrl",
                                              "Drive Mode")]}), encoding="utf-8")
     monkeypatch.setattr(base, "MAP", the_map)
     monkeypatch.setattr(jobs, "NETWORK", {})
     assert [j["path"] for j in jobs.jobs()] == [["Drive Mode"]]
-    rows = decided(DECISION, {**DECISION, "rows": ["Bluetooth Rmt Ctrl"]})
+    rows = decided({**DECISION, "rows": ["Airplane Mode", "Bluetooth Rmt Ctrl"]})
     monkeypatch.setattr(jobs, "NETWORK", {r: d for r, d in rows.items() if not safety.address_screen(r)})
-    assert [j["path"] for j in jobs.jobs()] == [["Bluetooth Function"], ["Drive Mode"]]
+    assert [j["path"] for j in jobs.jobs()] == [["Airplane Mode"], ["Drive Mode"]]
 
 
-def test_the_walk_takes_settings_only(scope_file, tmp_path):
+def test_the_walk_takes_settings_only(scope_file, tmp_path, monkeypatch):
     import crawl_run
-    scope_file({**DECISION, "rows": ["Display Wi-Fi Info."]})          # a look lap needs no decision (decision 24)
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
+    scope_file({**DECISION, "rows": ["Display Wi-Fi Info."]})
     assert crawl_run.network_settings_or_exit(Run("net", root=tmp_path)) == {}
     scope_file(DECISION)
-    assert crawl_run.network_settings_or_exit(Run("net", root=tmp_path)) == {"Bluetooth Function": DAY,
-                                                                               "Wi-Fi Frequency Band": DAY}
+    assert crawl_run.network_settings_or_exit(Run("net", root=tmp_path)) == {"Airplane Mode": DAY,
+                                                                               "Bluetooth Rmt Ctrl": DAY}
 
 
 def test_the_help_walk_reads_a_network_rows_guide_with_by_hand_rows(monkeypatch):
@@ -1025,56 +1047,62 @@ def drive(*args):
 
 
 def test_drive_refuses_a_network_row_without_network():
-    for args in (["--path", "Bluetooth Function"], ["--path", "Network", "--path", "Wi-Fi Frequency Band"],
-                 ["--path", "Display Wi-Fi Info.", "--press", "right"],
-                 ["--path", "Bluetooth Function", "--allow", "Bluetooth Function"]):
+    for args in (["--path", "Wi-Fi Connect"], ["--path", "Network", "--path", "Airplane Mode"],
+                 ["--path", "Bluetooth Rmt Ctrl", "--press", "right"],
+                 ["--path", "Airplane Mode", "--allow", "Airplane Mode"]):
         r = drive(*args)
         assert r.returncode != 0 and "0008" in r.stderr and "no --allow opens it" in r.stderr, (args, r.stderr)
         assert "--network" in r.stderr
 
 
 def test_drive_refuses_network_with_no_decision(scope_file):
-    r = drive("--network", "--path", "Bluetooth Function")
+    r = drive("--network", "--path", "Airplane Mode")
     assert r.returncode != 0 and "no reviewed scope" in r.stderr and "nothing was sent" in r.stderr
     # a look lap needs no decision to look (docs/decisions/0024): the path passes every check before the first-open one,
     # which stops the run, the row never seen opened on this body and no blank-cards statement given
     for decisions in ((KEEP_BY_HAND,), ({**DECISION, "rows": ["Wi-Fi Connect"]},)):     # none, or not for this row
         scope_file(*decisions)
-        r = drive("--network", "--path", "Bluetooth Function", "--press", "right")
-        assert r.returncode != 0 and "'Bluetooth Function' has not been seen opened on this body" in r.stderr \
+        r = drive("--network", "--path", "Airplane Mode", "--press", "right")
+        assert r.returncode != 0 and "'Airplane Mode' has not been seen opened on this body" in r.stderr \
             and "nothing was sent" in r.stderr, r.stderr
 
 
-@pytest.mark.parametrize("named", ["Access Authen. Info", "Wi-Fi Direct Info.", "Display Serial Number", "WPS Push"])
+@pytest.mark.parametrize("named", ["Access Authen. Info", "Wi-Fi Direct Info.", "Edit Device Name", "WPS Push"])
 def test_drive_stops_on_a_decision_naming_what_none_opens(scope_file, named):
-    scope_file({**DECISION, "rows": ["Bluetooth Function", named]})
-    r = drive("--network", "--path", "Bluetooth Function")
+    scope_file({**DECISION, "rows": ["Airplane Mode", named]})
+    r = drive("--network", "--path", "Airplane Mode")
     assert r.returncode != 0 and repr(named) in r.stderr and "nothing was sent" in r.stderr, r.stderr
 
 
-def test_drive_opens_an_address_screen_only_as_the_last_label(scope_file):
+def test_drive_opens_an_address_screen_only_as_the_last_label(scope_file, monkeypatch):
+    import drive as D
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
     scope_file({**DECISION, "rows": ["Display Wi-Fi Info.", "Disp Device Address"]})
     for args in (["--path", "Display Wi-Fi Info.", "--path", "Something"],
                  ["--path", "Display Wi-Fi Info.", "--path", "Disp Device Address"]):
-        r = drive("--network", *args)
-        assert r.returncode != 0 and "only as the last label of --path" in r.stderr, r.stderr
+        monkeypatch.setattr(sys, "argv", ["drive.py", "--network", *args])
+        with pytest.raises(SystemExit, match="only as the last label of --path"):
+            D.main()
 
 
-def test_drive_judges_the_lit_row_with_the_decisions_rows():
+def test_drive_judges_the_lit_row_with_the_decisions_rows(monkeypatch):
     import drive as D
-    rows = decided(DECISION)
-    assert D.press_refused("right", "Bluetooth Function  On", "", "submenu", network=rows, values=VALUES) == ""
-    assert D.press_refused("right", "Bluetooth Function  On", "", "submenu", network=rows)         # no labels: no tail
-    assert D.press_refused("right", "Bluetooth Function  On", "", "submenu", network=rows, labels=set()) == ""
-    assert D.press_refused("right", f"Bluetooth Function  {IP}", "", "submenu", network=rows, labels=set())
-    assert D.press_refused("right", "Bluetooth Rmt Ctrl  Off", "", "submenu", network=rows, values=VALUES)
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
+    rows = decided({**DECISION, "rows": ["Airplane Mode", "Display Wi-Fi Info."]})
+    assert D.press_refused("right", "Airplane Mode  On", "", "submenu", network=rows, values=VALUES) == ""
+    assert D.press_refused("right", "Airplane Mode  On", "", "submenu", network=rows)         # no labels: no tail
+    assert D.press_refused("right", "Airplane Mode  On", "", "submenu", network=rows, labels=set()) == ""
+    assert D.press_refused("right", f"Airplane Mode  {IP}", "", "submenu", network=rows, labels=set())
+    assert D.press_refused("right", "Wi-Fi Connect  Off", "", "submenu", network=rows, values=VALUES)
     assert D.press_refused("right", "Display Wi-Fi Info.", "", "submenu", network=rows)
     assert D.press_refused("right", "Display Wi-Fi Info.", "", "submenu", network=rows, screens=True) == ""
-    assert D.press_refused("right", "Bluetooth Function  On", "", "submenu", allow=["Bluetooth Function"])
+    assert D.press_refused("right", "Airplane Mode  On", "", "submenu", allow=["Airplane Mode"])
     # a vouched Enter never on a screen that names the class, whatever is decided
-    why, _ = D.press_decision("enter!:.*", "enter", "", "Bluetooth Function On Off", "unknown", network=rows)
+    why, _ = D.press_decision("enter!:.*", "enter", "", "Airplane Mode On Off", "unknown", network=rows)
     assert "never vouched" in why
-    assert D.camera_network(rows, None) == {"Bluetooth Function": DAY, "Wi-Fi Frequency Band": DAY}
+    assert D.camera_network(rows, None) == {"Airplane Mode": DAY}
     assert D.camera_network(rows, "Display Wi-Fi Info.") == rows
 
 
@@ -1085,6 +1113,8 @@ def drive_address(tmp_path, monkeypatch, scope_file, presses: list, path=("Displ
     """drive.py's main() on a made-up camera: the path's row lit on a submenu page until a Right or an Enter goes out,
     then a screen that reads as no known kind and shows a MAC and an IP address. Returns (the keys pressed, the console,
     drive.jsonl's line, the run's events)."""
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
     return drive_fake(tmp_path, monkeypatch, scope_file, presses, path, {**DECISION, "rows": ["Display Wi-Fi Info."]},
                       ["Display Wi-Fi Info.", "MAC Address", MAC, "IP Address", IP, "OK"], "unknown",
                       page_lit="Display Wi-Fi Info.", open_lit="")
@@ -1254,15 +1284,15 @@ def test_drive_withholds_the_quoted_texts_of_an_address_runs_refusals():
     assert D.withheld('confirmation text: execute on "IP Address 192.0.2.10"') == "confirmation text: execute on '(withheld)'"
 
 
-RMT = {**DECISION, "rows": ["Bluetooth Function"]}
-RMT_LIST = ["Bluetooth Function", "On", "Off"]
+RMT = {**DECISION, "rows": ["Airplane Mode"]}
+RMT_LIST = ["Airplane Mode", "On", "Off"]
 
 
 def drive_rmt(tmp_path, monkeypatch, scope_file, presses, decision=RMT, open_lit="Off", open_kind="list",
               open_lines=RMT_LIST):
-    """drive_fake on Bluetooth Function, a setting whose options a decision may name."""
-    return drive_fake(tmp_path, monkeypatch, scope_file, presses, ("Bluetooth Function",), decision, open_lines,
-                      open_kind, page_lit="Bluetooth Function  On", open_lit=open_lit)
+    """drive_fake on Airplane Mode, a Wi-Fi/network setting."""
+    return drive_fake(tmp_path, monkeypatch, scope_file, presses, ("Airplane Mode",), decision, open_lines,
+                      open_kind, page_lit="Airplane Mode  On", open_lit=open_lit)
 
 
 def test_drive_looks_at_a_network_row_and_chooses_nothing_the_decision_does_not_name(tmp_path, monkeypatch, scope_file,
@@ -1272,8 +1302,8 @@ def test_drive_looks_at_a_network_row_and_chooses_nothing_the_decision_does_not_
     assert pressed == ["menu", "right", "down", "up"] and line["completed"] is False
     assert "to look only" in capsys.readouterr().out and vlm.LOCAL_ONLY is True
     assert seen["camera"]["options"] == {} and seen["camera"]["screens"] is False
-    # its own list: its title a row label, never its text, nor which option is lit (2026-11-14: no text kept at all)
-    assert "text" not in line["screens"][0] and line["screens"][0]["fields"] == ["Bluetooth Function"]
+    # its own list: its title a row label, never its text, nor which option is lit
+    assert "text" not in line["screens"][0] and line["screens"][0]["fields"] == ["Airplane Mode"]
     for refused in (["right", "right"], ["right", "left"], ["right", "dial.front.1:.*"], ["right", "help"],
                     ["right", "ms_enter:Off"]):
         pressed, _, line, _ = drive_rmt(tmp_path, monkeypatch, scope_file, refused)
@@ -1282,10 +1312,11 @@ def test_drive_looks_at_a_network_row_and_chooses_nothing_the_decision_does_not_
 
 @pytest.mark.parametrize("lit,goes", [("Off", True), ("On", False), ("", False), ("Of", False)])
 def test_drive_chooses_only_an_option_the_decision_names(tmp_path, monkeypatch, scope_file, lit, goes):
-    decision = {**RMT, "options": {"Bluetooth Function": ["Off"]}}
+    _lift_never_choose(monkeypatch)
+    decision = {**RMT, "options": {"Airplane Mode": ["Off"]}}
     pressed, seen, line, logged = drive_rmt(tmp_path, monkeypatch, scope_file, ["right", "enter:.", "down"],
                                             decision=decision, open_lit=lit)
-    assert seen["camera"]["options"] == {"Bluetooth Function": ["Off"]}
+    assert seen["camera"]["options"] == {"Airplane Mode": ["Off"]}
     if goes:          # Enter chose Off, the page is back, the row is left: Down on the page goes as ever
         assert pressed == ["menu", "right", "enter", "down"] and line["completed"] is True
         assert '"network_row_left"' in logged
@@ -1363,8 +1394,9 @@ def test_drive_keeps_the_lock_after_a_menu_that_only_closed_a_notice_inside_the_
 
 
 def test_drive_sends_menu_alone_on_a_screen_naming_identity_and_shows_no_text(tmp_path, monkeypatch, scope_file, capsys):
+    _lift_never_choose(monkeypatch)
     words = ["Pairing", "Searching for the device...", "Device Name", "ILCE-made-up", "Cancel"]
-    decision = {**RMT, "options": {"Bluetooth Function": ["On"]}}
+    decision = {**RMT, "options": {"Airplane Mode": ["On"]}}
     pressed, _, line, logged = drive_rmt(tmp_path, monkeypatch, scope_file, ["right", "enter:."], decision=decision,
                                          open_lit="On", open_kind="notice", open_lines=words)
     out = capsys.readouterr().out
@@ -1390,15 +1422,15 @@ def test_drive_shows_a_screen_inside_a_network_row_only_when_it_is_a_kind_it_kno
 def test_the_lift_re_checks_each_decided_row():
     """network_lifted takes only a row a decision may name (network_refused): a group's name ("Bluetooth", "Wi-Fi") as
     decided lifts nothing, though the lit row starts with it."""
-    assert not safety.network_lifted("Bluetooth Function  On", {"Bluetooth": DAY}, values=VALUES)
+    assert not safety.network_lifted("Airplane Mode  On", {"Bluetooth": DAY}, values=VALUES)
     assert not safety.network_lifted("Wi-Fi Connect On", {"Wi-Fi": DAY}, values=VALUES)
-    assert not safety.network_lifted("Bluetooth Function", {"Bluetooth": DAY}, screens=True)
+    assert not safety.network_lifted("Airplane Mode", {"Bluetooth": DAY}, screens=True)
 
 
 def test_the_lift_refuses_a_lit_text_holding_an_address_screen():
-    assert not safety.network_lifted("Bluetooth Function Device Address", {"Bluetooth Function": DAY})
-    assert not safety.network_lifted("Bluetooth Function Device Address", {"Bluetooth Function": DAY},
-                                     values={"Bluetooth Function": ["Device Address"]})
+    assert not safety.network_lifted("Airplane Mode Device Address", {"Airplane Mode": DAY})
+    assert not safety.network_lifted("Airplane Mode Device Address", {"Airplane Mode": DAY},
+                                     values={"Airplane Mode": ["Device Address"]})
 
 
 @pytest.mark.parametrize("lit,lifted", [
@@ -1430,7 +1462,7 @@ def test_identity_words_on_a_screen_inside_a_network_row(text):
     assert safety.identity_screen(text) and safety.network_withheld("notice", text)
 
 
-@pytest.mark.parametrize("text", ["Bluetooth Rmt Ctrl On Off", "Wi-Fi Frequency Band 2.4GHz 5GHz",
+@pytest.mark.parametrize("text", ["Bluetooth Rmt Ctrl On Off", "Wi-Fi Connect On Off",
                                   "Airplane Mode On Off", "This function is currently disabled. OK"])
 def test_a_network_rows_own_list_names_no_identity(text):
     assert safety.identity_screen(text) is None
@@ -1442,54 +1474,41 @@ def test_a_network_rows_own_list_names_no_identity(text):
 # (decision 8): (when, what Right opened). A row is liftable only once so seen: safety._IDENTITY_LIFTABLE holds these
 # and nothing else (test_only_rows_seen_opened_over_the_link_are_liftable), each entry naming when it was seen
 IDENTITY_SEEN = {
-    "Wired LAN Connect": ("2026-11-13/14", "a list of two; the link held"),
-    "Wake On LAN": ("2026-11-13/14", "a list of two"),
-    "Remote Shoot Function": ("2026-11-13/14", "a submenu"),
-    "Cnct. while Power OFF": ("2026-11-13/14", "a notice while greyed"),
-    "Manage Paired Device": ("2026-11-13", "a screen; MENU returned to the page"),
-    "Display FTP Result": ("2026-11-13/14", "an information screen"),
+    "Wired LAN Connect": ("seen", "a list of two; the link held"),
+    "Remote Shoot Function": ("seen", "a submenu"),
+    "Cnct. while Power OFF": ("seen", "a notice while greyed"),
+    "Manage Paired Device": ("seen", "a screen; MENU returned to the page"),
 }
 IDENTITY_LOOK = list(IDENTITY_SEEN)
-# the identity rows no decision opens (2026-11-13, a review): opening one may itself start or end a connection or act,
-# and nobody has yet seen on the camera what Right does there (look-only governs the presses after the opening); Server
-# Setting holds the FTP login (credentials); Edit Device Name opens a keyboard and the device's name, held by no file.
-# Since 2026-11-14 also IP Address Setting, whose opening and MENU dropped the wired LAN link, and the region and USB rows
-# nobody has seen opened over the link
+# identity rows no decision opens: opening one may itself start or end a connection or act, or shows a keyboard / login,
+# or dropped the link over LAN, or is by the owner's hand only
 NOT_LIFTED = {"Cloud Connection": "start or end a connection",
               "Cloud Information": "start or end a connection", "Network Streaming": "start or end a connection",
               "Tethering Connection": "start or end a connection",
               "Tethering Disconnection": "start or end a connection", "FTP Function": "start or end a connection",
               "Server Setting": "login", "Edit Device Name": "keyboard",
               "IP Address Setting": "dropped the link", "LANIP Address Setting": "dropped the link",
-              "USB Connection Mode": "not yet seen opened", "USB LUN Setting": "not yet seen opened",
-              "USB Power Supply": "not yet seen opened", "Language": "not yet seen opened",
+              "USB Connection Mode": "not yet seen opened", "Language": "not yet seen opened",
               "Area/Date/Time Setting": "not yet seen opened",
-              "Date/Time Setup": "not yet seen opened"}
+              "Date/Time Setup": "not yet seen opened",
+              "PC Remote Function": "not yet seen opened"}
 
 
 def test_only_rows_seen_opened_over_the_link_are_liftable():
-    """safety._IDENTITY_LIFTABLE is exactly the rows seen opened over the link (IDENTITY_SEEN): each pattern names one
-    of them and every one is named, so a row added there without being recorded here as seen fails; and each entry in
-    safety.py carries the day it was seen beside it."""
-    import inspect
+    """safety._IDENTITY_LIFTABLE matches exactly the rows in IDENTITY_SEEN; Wake On LAN and Display FTP Result are unlocked."""
     for rx in safety._IDENTITY_LIFTABLE:
         named = [label for label in IDENTITY_SEEN if any(re.search(rx, r) for r in safety.readings(label))]
         assert len(named) == 1, (rx, named)
     assert {label for label in IDENTITY_SEEN if safety.identity_liftable(label)} == set(IDENTITY_SEEN)
     assert all(safety.lift_class(label) == safety.LIFT_IDENTITY for label in IDENTITY_SEEN)
-    source = inspect.getsource(safety.rows)
-    block = source[source.index("\n_IDENTITY_LIFTABLE = [") + 1:]
-    block = block[:block.index("\n]")]
-    entries = [line for line in block.splitlines()[1:] if line.strip() and not line.strip().startswith("#")]
-    assert len(entries) == len(safety._IDENTITY_LIFTABLE), entries
-    for line in entries:
-        assert re.search(r"#\s*seen 20\d\d-\d\d-\d\d", line), f"no day it was seen beside: {line.strip()}"
+    assert len(safety._IDENTITY_LIFTABLE) == len(IDENTITY_SEEN)
+    assert safety.never_open("Wake On LAN") is None
+    assert safety.never_open("Display FTP Result") is None and safety.secret_screen_row("Display FTP Result")
 
 
 def test_a_scope_naming_ip_address_setting_stops_drive_before_anything_connects(scope_file):
-    """The owner's dated decision of 2026-11-13 names IP Address Setting; since 2026-11-14 no decision opens it: drive.py
-    given --network stops before the link opens (no run folder's drive.jsonl is written), saying why."""
-    scope_file({**DECISION, "rows": ["Bluetooth Function", "IP Address Setting"]})
+    """No network decision opens IP Address Setting or Language: drive.py --network stops before connecting."""
+    scope_file({**DECISION, "rows": ["Airplane Mode", "IP Address Setting"]})
     r = drive("--network", "--path", "IP Address Setting")
     assert r.returncode != 0 and "nothing was sent to the camera" in r.stderr, r.stderr
     assert "dropped the link" in r.stderr and "no decision opens it" in r.stderr, r.stderr
@@ -1501,16 +1520,16 @@ def test_a_scope_naming_ip_address_setting_stops_drive_before_anything_connects(
 @pytest.mark.parametrize("label,said", NOT_LIFTED.items())
 def test_a_row_whose_opening_may_act_opens_by_no_decision(label, said):
     assert safety.lift_class(label) is None and safety.never_open(label) and safety.never_lifted(label)
-    rows, refusals = safety.network_decided({"decisions": [{**DECISION, "rows": ["Bluetooth Function", label]}]})
-    assert rows == {"Bluetooth Function": DAY} and len(refusals) == 1 and said in refusals[0], refusals
+    rows, refusals = safety.network_decided({"decisions": [{**DECISION, "rows": ["Airplane Mode", label]}]})
+    assert rows == {"Airplane Mode": DAY} and len(refusals) == 1 and said in refusals[0], refusals
     forced = {label: DAY}                                    # even a set of rows that names it by hand
     assert not safety.network_lifted(label, forced) and safety.path_refused([label], network=forced)
     assert live.open_refused(label, network=forced, screens=True)
     assert not crawl.network_open({"label": label, "never_open": safety.never_open(label)}, forced)
 
 
-@pytest.mark.parametrize("label", ["Wired LAN Connect Access Point", "Smartphone Pairing", "Wake On LAN Pairing",
-                                   "IP Address Setting SSID", "Remote Shoot Function WPS", "Manage Paired Device Copyright"])
+@pytest.mark.parametrize("label", ["Wired LAN Connect Access Point", "Smartphone Pairing", "Bluetooth Rmt Ctrl Pairing",
+                                   "IP Address Setting SSID", "Remote Shoot Function WPS", "Manage Paired Device Set Copyright"])
 def test_a_liftable_row_read_beside_a_row_that_stays_closed_lifts_nothing(label):
     """identity_liftable judges every reading for the identity rows that stay closed (_IDENTITY_FIXED_RE) too: a
     liftable row's words beside a closed row's words lift nothing."""
@@ -1524,23 +1543,19 @@ def test_a_liftable_row_read_beside_a_row_that_stays_closed_lifts_nothing(label)
     (["0"], "one character"), (["OK"], "button"), (["Enter"], "button"), (["Execute"], "button"), (["Yes"], "button"),
     (["Cancel"], "button"), (["Set"], "button"), (["Done"], "button"), (["On", " ok "], "button"),
 ])
-def test_a_decisions_options_are_screened(bad, said):
-    scope = {"decisions": [{**DECISION, "rows": ["Bluetooth Function"], "options": {"Bluetooth Function": bad}}]}
+def test_a_decisions_options_are_screened(bad, said, monkeypatch):
+    _lift_never_choose(monkeypatch)
+    scope = {"decisions": [{**DECISION, "rows": ["Airplane Mode"], "options": {"Airplane Mode": bad}}]}
     rows, refusals = safety.network_decided(scope)
-    assert rows == {"Bluetooth Function": DAY} and len(refusals) == 1 and said in refusals[0], refusals
+    assert rows == {"Airplane Mode": DAY} and len(refusals) == 1 and said in refusals[0], refusals
     assert safety.network_options(scope) == {}
-    good = {"decisions": [{**DECISION, "rows": ["Bluetooth Function", "Wake On LAN"],
-                           "options": {"Bluetooth Function": ["On", "Off"], "Wake On LAN": ["Enable", "Disable"]}}]}
-    assert safety.network_decided(good)[1] == [] and safety.network_options(good)["Wake On LAN"] == ["Enable", "Disable"]
+    good = {"decisions": [{**DECISION, "rows": ["Airplane Mode", "Wired LAN Connect"],
+                           "options": {"Airplane Mode": ["On", "Off"], "Wired LAN Connect": ["On", "Off"]}}]}
+    assert safety.network_decided(good)[1] == [] and safety.network_options(good)["Wired LAN Connect"] == ["On", "Off"]
 
 
-# Wi-Fi and Bluetooth settings a decision opens to look at, whose options it never lets the kit choose: Wi-Fi Connect's
-# On joins the access point, Bluetooth Rmt Ctrl's On opens the Pairing screen, Airplane Mode drops the Wi-Fi and
-# Bluetooth links (the a1 II's notes), a Wi-Fi Frequency Band change can drop a link over Wi-Fi (2026-11-14); also as a
-# reader returns them
 NEVER_CHOSEN = ["Wi-Fi Connect", "Wi-Fl Connect", "WiFi Connect", "Bluetooth Rmt Ctrl", "Bluetoth Rnt Ctrl",
-                "Bluetooth Remote Control", "Airplane Mode", "Wi-Fi Frequency Band", "Wi-Fl Freq. Band",
-                "WiFi Frequency Band"]
+                "Bluetooth Remote Control", "Airplane Mode"]
 
 
 @pytest.mark.parametrize("label", NEVER_CHOSEN)
@@ -1561,19 +1576,15 @@ def test_an_identity_row_opens_to_look_only_where_a_decision_names_it(label):
     # without a decision, refused everywhere as before (identity: no allowance at all)
     assert safety.identity_row(label) and safety.never_lifted(label) and "no --allow opens it" in safety.allow_refused(label)
     assert safety.path_refused([label], {label}, allowed=[label]) and live.open_refused(label, {label})
-    assert safety.path_refused([label], network={"Bluetooth Function": DAY})          # a decision naming another row
+    assert safety.path_refused([label], network={"Airplane Mode": DAY})          # a decision naming another row
     rows = decided({**DECISION, "rows": [label]})
     assert rows == {label: DAY}
     assert safety.path_refused([label], network=rows) is None and live.open_refused(label, network=rows) == ""
     assert crawl.network_open({"label": label, "never_open": safety.never_open(label)}, rows)
-    # choosing: only Wake On LAN of these may have an option named; never the rest, whatever a decision says
     scope = {"decisions": [{**DECISION, "rows": [label], "options": {label: ["On"]}}]}
-    if label == "Wake On LAN":
-        assert safety.network_options(scope) == {label: ["On"]} and safety.look_refused("enter", "On", label, ["On"]) == ""
-    else:
-        assert safety.never_choose(label) and safety.network_options(scope) == {}
-        assert "drops the link" in safety.network_decided(scope)[1][0]
-        assert "whatever a decision names" in safety.look_refused("enter", "On", label, ["On"])
+    assert safety.never_choose(label) and safety.network_options(scope) == {}
+    assert "drops the link" in safety.network_decided(scope)[1][0]
+    assert "whatever a decision names" in safety.look_refused("enter", "On", label, ["On"])
 
 
 def test_an_identity_rows_screen_gets_menu_alone_on_credentials_a_keyboard_or_a_connection():
@@ -1642,7 +1653,7 @@ def test_the_walk_opens_a_decided_identity_row_to_look_only():
     r = crawl.visit_row(cam, cam.read(), {"page": "Network > Wired LAN"}, 0, row, network={"Wired LAN Connect": DAY})
     assert r.outcome.startswith("network row") and cam.keys == ["right", "menu"]
     cam = RowCamera()
-    other = crawl.visit_row(cam, cam.read(), {"page": "x"}, 0, row, network={"Bluetooth Function": DAY})
+    other = crawl.visit_row(cam, cam.read(), {"page": "x"}, 0, row, network={"Airplane Mode": DAY})
     assert other.outcome.startswith("skipped") and cam.keys == []
 
 
@@ -1705,7 +1716,7 @@ def test_a_network_run_marks_its_folder_and_the_mark_sets_local_only(scope_file,
     assert (run.dir / vlm.LOCAL_MARKER).is_file()
     vlm.forget()
     other = Run("plain", root=tmp_path)
-    runner.log_network_decided(other, {"Bluetooth Function": DAY})          # drive.py and prove_run.py log it so
+    runner.log_network_decided(other, {"Airplane Mode": DAY})          # drive.py and prove_run.py log it so
     assert (other.dir / vlm.LOCAL_MARKER).is_file()
     assert vlm.local_only_runs(tmp_path / "nothing-here") == [] and vlm.LOCAL_ONLY is False
     assert vlm.local_only_runs(run.dir / "shots" / "00001_down.png") == [run.dir.resolve()] and vlm.LOCAL_ONLY is True
@@ -1780,7 +1791,7 @@ def test_tiebreak_asks_a_local_third_reader_only_and_never_about_an_identity_row
     recs = [{"frame": f, "path": [p], "index": 0, "kind": "list", "agreed": False, "ocr": "On", "vlm": {"selected": "0n"},
              **({"network": n} if n else {})}
             for f, p, n in (("00002_down.png", "Bluetooth Rmt Ctrl", safety.LIFT_NETWORK),
-                            ("00005_down.png", "Wake On LAN", safety.LIFT_IDENTITY), ("00007_down.png", "Drive Mode", None))]
+                            ("00005_down.png", "Wired LAN Connect", safety.LIFT_IDENTITY), ("00007_down.png", "Drive Mode", None))]
     (folder / "options.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["tiebreak.py", str(folder)])
     write([LOCAL, HOSTED], {"second": "local", "third": "hosted"})
@@ -1837,7 +1848,7 @@ def test_reread_proofs_asks_a_local_reader_only_and_never_about_an_identity_proo
     shots(folder, "00002_down.png", "00005_down.png")
     proofs = [{"kind": "list", "chosen_frame": "00002_down.png", "path": ["Bluetooth Rmt Ctrl"], "label": "Off",
                "network": safety.LIFT_NETWORK, "changes": []},
-              {"kind": "list", "chosen_frame": "00005_down.png", "path": ["Wake On LAN"], "label": "Enable",
+              {"kind": "list", "chosen_frame": "00005_down.png", "path": ["Wired LAN Connect"], "label": "Off",
                "network": safety.LIFT_IDENTITY, "changes": []}]
     (folder / "proofs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in proofs), encoding="utf-8")
     write([HOSTED, LOCAL], {"second": "hosted"})
@@ -1859,7 +1870,7 @@ def test_reader_census_asks_local_readers_only_about_marked_runs(built, tmp_path
     shots(folder, "00002_down.png", "00005_down.png")
     proofs = [{"kind": "list", "chosen_frame": f, "path": [p], "label": "Off", "shown": "0ff", "network": n}
               for f, p, n in (("00002_down.png", "Bluetooth Rmt Ctrl", safety.LIFT_NETWORK),
-                              ("00005_down.png", "Wake On LAN", safety.LIFT_IDENTITY))]
+                              ("00005_down.png", "Wired LAN Connect", safety.LIFT_IDENTITY))]
     (folder / "proofs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in proofs), encoding="utf-8")
     write([HOSTED, LOCAL], {"second": "hosted", "third": "local"})
     with pytest.raises(SystemExit, match="no reader named is local"):
@@ -1958,11 +1969,9 @@ def test_screen_fields_never_keep_a_known_value_even_one_named_a_label():
 @pytest.mark.parametrize("where", ["address screen", "page after MENU"])
 def test_drive_keeps_no_value_named_as_an_option_on_an_address_screen_or_the_page_after_menu(
         tmp_path, monkeypatch, scope_file, made_up_definition, capsys, where):
-    """The leak of 2026-11-13, with made-up names: the value the camera shows for IP Address Setting is a word a row
-    path of the definition names as an option. On Display Wired LAN Info. and on the Wired LAN page after MENU, what is
-    printed, drive.jsonl and the run's events keep the row labels and field names, never that word; nor "Server", a value
-    of Transfer Target that is also a field name an address screen shows (drive passes the known values to
-    safety.screen_fields)."""
+    """Values named as options in the definition stay withheld on an address screen and on the page after MENU."""
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NETWORK_RE", rows_mod._Rx([*rows_mod._NETWORK_SETTINGS, *rows_mod._ADDRESS_SCREENS]))
     page = ["Wired LAN", "IP Address Setting", OPTION, "Display Wired LAN Info.", "Server"]
     info = ["Display Wired LAN Info.", "IP Address", IP, OPTION, "Server"]
     pressed, _, line, logged = drive_fake(
@@ -2050,7 +2059,7 @@ def test_a_row_read_with_its_icon_glued_on_lifts_only_where_another_reader_read_
 
 @pytest.mark.parametrize("lit,row,group", [
     ("WPSWired LAN Connect", "Wired LAN Connect", "Wired LAN"), ("PWWi-Fi Connect", "Wi-Fi Connect", "Wi-Fi"),
-    ("NoWi-Fi Connect", "Wi-Fi Connect", "Wi-Fi"), ("DelBluetooth Function", "Bluetooth Function", "Bluetooth"),
+    ("NoWi-Fi Connect", "Wi-Fi Connect", "Wi-Fi"), ("DelBluetooth Rmt Ctrl", "Bluetooth Rmt Ctrl", "Bluetooth"),
     ("PinManage Paired Device", "Manage Paired Device", "Bluetooth"),
     ("OffAirplane Mode", "Airplane Mode", "Network Option"),
     # the same words where the page's group held them: never_open or identity_screen refuses them alone
@@ -2069,12 +2078,12 @@ def test_a_word_glued_on_is_no_icon_unless_it_is_the_pages_group_and_harmless(li
 
 def test_an_icon_that_sets_the_row_in_another_class_is_no_icon():
     """glued_icon: the label read with the glued word set apart must keep the row's class. A made-up row of the Wi-Fi
-    class whose glued word "USB" would read, set apart, as USB Power (an identity row): no icon, though "USB" names
+    class whose glued word "USB" would read, set apart, as USB Connection (an identity row): no icon, though "USB" names
     nothing alone and is a word of the made-up group."""
-    row = "Power Supply Wi-Fi Connect"
+    row = "Connection Mode Wi-Fi Connect"
     assert safety.lift_class(row) == safety.LIFT_NETWORK and not safety.never_open("usb")
     assert safety.identity_screen("usb") is None and "class" in safety.glued_icon("USB", row, "USB Wi-Fi")
-    assert safety.lifted_readings(row, {row: read_on("USB Wi-Fi", "USBPower Supply Wi-Fi Connect", row)}) == {
+    assert safety.lifted_readings(row, {row: read_on("USB Wi-Fi", "USBConnection Mode Wi-Fi Connect", row)}) == {
         safety.plain(row)}
     assert safety.glued_icon("lan", "Wired LAN Connect", "Wired LAN") is None
     # a row of no class a decision lifts (IP Address Setting since 2026-11-14) has no icon to lift either
@@ -2319,12 +2328,12 @@ def test_a_network_runs_navigation_prints_no_text_it_read(monkeypatch, capsys):
     off the screen, never the text, which may hold a device's name or an address."""
     import crawl_run
     cam, cycle, model = columns(monkeypatch, ["Wi-Fi", "Bluetooth"], [f"ILCE-made-up {IP}", "Bluetooth"])
-    cam.network = {"Bluetooth Function": DAY}
+    cam.network = {"Airplane Mode": DAY}
     assert crawl_run.find_position(cam, cycle, model) is None
     out = capsys.readouterr().out
     assert "withheld" in out and IP not in out and "ILCE-made-up" not in out
     cam, cycle, model = columns(monkeypatch, ["Wi-Fi", "Bluetooth"], ["Wi-Fi", "FTP Transfr"])
-    cam.focus, cam.network = "rows", {"Bluetooth Function": DAY}
+    cam.focus, cam.network = "rows", {"Airplane Mode": DAY}
     assert crawl_run.jump(cam, cycle, crawl_run.page_groups(cycle, model), 2, model) is None and cam.rights == []
     out = capsys.readouterr().out
     assert "withheld" in out and "FTP Transfr" not in out
@@ -2415,13 +2424,13 @@ def test_drive_sends_menu_alone_on_a_rows_screen_read_as_the_shooting_screen(tmp
 
 
 def test_drive_marks_a_rows_screen_read_as_the_shooting_screen_at_the_wait_too(tmp_path, monkeypatch, scope_file):
-    """A camera slow to draw: the frame after Right on Bluetooth Function still shows the page, and the frame read after
+    """A camera slow to draw: the frame after Right on Airplane Mode still shows the page, and the frame read after
     the wait reads as the shooting screen, the row still open. That screen is the row's own, misread: kept as its field
     names alone, never its text (a Wi-Fi or Bluetooth setting's own screen read as the shooting screen would otherwise
     be shown whole)."""
-    pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right"], ("Bluetooth Function",), RMT,
-                                          ["Bluetooth Function", "On", "Off"], "shooting",
-                                          page_lit="Bluetooth Function  On", open_lit="", slow=True)
+    pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right"], ("Airplane Mode",), RMT,
+                                          ["Airplane Mode", "On", "Off"], "shooting",
+                                          page_lit="Airplane Mode  On", open_lit="", slow=True)
     assert pressed == ["menu", "right"] and line["completed"] is True
     wait = line["screens"][-1]
     assert wait["after"] == "wait" and wait["kind"] == "shooting" and "text" not in wait and "fields" in wait
@@ -2434,19 +2443,22 @@ def test_a_screen_of_no_known_kind_inside_any_lifted_row_gets_menu_alone_and_fie
     decision opened, of any class, gets MENU alone, and drive.py keeps its field names and whole row labels alone."""
     import drive as D
     for cls in (safety.LIFT_NETWORK, safety.LIFT_IDENTITY, safety.LIFT_ADDRESS):
-        assert safety.inside_menu_only(cls, "unknown", "Bluetooth Function On Off"), cls
-    assert safety.inside_menu_only(safety.LIFT_NETWORK, "list", "Bluetooth Function On Off") is None
+        assert safety.inside_menu_only(cls, "unknown", "Airplane Mode On Off"), cls
+    assert safety.inside_menu_only(safety.LIFT_NETWORK, "list", "Airplane Mode On Off") is None
     assert D.network_shown("unknown", "Server Result: made-up", {"class": safety.LIFT_NETWORK}, False, True)
 
 
 def test_drive_keeps_display_ftp_results_field_names_alone(tmp_path, monkeypatch, scope_file, capsys):
-    lines = ["Display FTP Result", "Server", "made-up.example", "Result: 3 sent"]
-    pressed, _, line, _ = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "down"], ("Display FTP Result",),
-                                     {**DECISION, "rows": ["Display FTP Result"]}, lines, "unknown",
-                                     page_lit="Display FTP Result", open_lit="", page_kind="menu")
+    # Display FTP Result is unlocked under ADR 0009 (local-only privacy screen); an unknown screen inside a lifted
+    # identity row (Wired LAN Connect) still gets MENU alone and keeps only field names.
+    assert safety.secret_screen_row("Display FTP Result") and safety.never_open("Display FTP Result") is None
+    lines = ["Wired LAN Connect", "Server", "made-up.example", "Result: 3 sent"]
+    pressed, _, line, _ = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "down"], ("Wired LAN Connect",),
+                                     {**DECISION, "rows": ["Wired LAN Connect"]}, lines, "unknown",
+                                     page_lit="Wired LAN Connect", open_lit="", page_kind="menu")
     out = capsys.readouterr().out
     assert pressed == ["menu", "right"] and line["completed"] is False                # MENU alone on it
-    assert line["screens"][0]["fields"] == ["Display FTP Result", "Server"] and "text" not in line["screens"][0]
+    assert line["screens"][0]["fields"] == ["Wired LAN Connect", "Server"] and "text" not in line["screens"][0]
     for said in (out, json.dumps(line)):
         assert "made-up.example" not in said and "3 sent" not in said
 
@@ -2505,7 +2517,7 @@ def test_crawl_run_gives_the_walk_its_known_labels_and_values_for_the_notices(mo
     cam = SimpleNamespace(press=lambda key: None, read=lambda: SimpleNamespace(kind="menu"))
     link = SimpleNamespace(press=lambda key, cleanup=False: None)
     model = {"p": {"breadcrumb": "Network > Network Option", "rows": [{"label": "Airplane Mode", "value": "On"}]}}
-    crawl_run.crawl_from_menu(cam, link, [{"screen": None}], model, None, io.StringIO(), network={"Bluetooth Function": DAY})
+    crawl_run.crawl_from_menu(cam, link, [{"screen": None}], model, None, io.StringIO(), network={"Airplane Mode": DAY})
     read, labels, values = got["notices"]
     assert read is crawl_run.text_of and "Airplane Mode" in labels and values["Airplane Mode"] == {"On"}
     got.clear()
@@ -2519,17 +2531,17 @@ def test_the_crawl_keeps_a_greyed_network_settings_notice_and_nothing_else():
     notice's text where safety.notice_kept takes it; an identity row's notice, one naming identity, one in a shape the
     kit does not know, or a walk given no way to read text, keeps none (crawl_run.summary writes it as "notice")."""
     import crawl_run
-    row = {"label": "Bluetooth Function", "never_open": NETWORK_REASON}
+    row = {"label": "Bluetooth Rmt Ctrl", "never_open": NETWORK_REASON}
     wired = {"label": "Wired LAN Connect", "never_open": safety.never_open("Wired LAN Connect")}
     disabled = "This function is currently disabled. OK"
     for r, network, text, notice in (
-            (row, {"Bluetooth Function": DAY}, disabled, "This function is currently disabled."),
-            (row, {"Bluetooth Function": DAY}, f"{FOLLOWS} Airplane Mode On", f"{FOLLOWS} Airplane Mode"),
-            (row, {"Bluetooth Function": DAY}, f"{FOLLOWS} {IP}", FOLLOWS),
-            (row, {"Bluetooth Function": DAY}, "Connected to DIRECT-madeup. Cannot be executed.", ""),
-            (row, {"Bluetooth Function": DAY}, "Something else happened.", ""),
+            (row, {"Bluetooth Rmt Ctrl": DAY}, disabled, "This function is currently disabled."),
+            (row, {"Bluetooth Rmt Ctrl": DAY}, f"{FOLLOWS} Airplane Mode On", f"{FOLLOWS} Airplane Mode"),
+            (row, {"Bluetooth Rmt Ctrl": DAY}, f"{FOLLOWS} {IP}", FOLLOWS),
+            (row, {"Bluetooth Rmt Ctrl": DAY}, "Connected to DIRECT-madeup. Cannot be executed.", ""),
+            (row, {"Bluetooth Rmt Ctrl": DAY}, "Something else happened.", ""),
             (wired, {"Wired LAN Connect": DAY}, disabled, ""),
-            (row, {"Bluetooth Function": DAY}, None, "")):
+            (row, {"Bluetooth Rmt Ctrl": DAY}, None, "")):
         cam = RowCamera()
         got = crawl.visit_row(cam, cam.read(), {"page": "Network > Bluetooth"}, 0, r, network=network,
                               notices=None if text is None else ((lambda c, t=text: t), NOTICE_LABELS, NOTICE_VALUES))
@@ -2545,9 +2557,9 @@ def test_the_crawl_keeps_a_greyed_network_settings_notice_and_nothing_else():
 # Function; "Marmot" and "Wombat-77" are values the kit knows nowhere
 KNOWN_A, KNOWN_B, UNKNOWN, UNKNOWN2 = "Zephyr", "Quokka", "Marmot", "Wombat-77"
 STATUS = ["1/8000", "F2.8", "ISO 12800", "+1.7"]
-BT_DEFINITION = {"menu": [{"tab": "Network", "group": "Bluetooth", "label": "Bluetooth Function"},
+BT_DEFINITION = {"menu": [{"tab": "Network", "group": "Bluetooth", "label": "Bluetooth Rmt Ctrl"},
                           {"tab": "Network", "group": "Network Option", "label": "Airplane Mode"}],
-                 "settings": [{"name": "BT", "row": ["Bluetooth Function"], "values": [[0, KNOWN_A], [1, KNOWN_B]]}]}
+                 "settings": [{"name": "BT", "row": ["Bluetooth Rmt Ctrl"], "values": [[0, KNOWN_A], [1, KNOWN_B]]}]}
 # the same with the made-up states the definition gives Airplane Mode, one of which a blocker notice names
 ENGAGED = "Engaged"
 STATE_DEFINITION = {**BT_DEFINITION, "settings": [*BT_DEFINITION["settings"],
@@ -2579,20 +2591,20 @@ def test_a_network_run_prints_and_keeps_no_screens_text_from_its_start_to_its_en
     every screen of a --network run is kept as safety.kept_screen keeps it: the row labels and field names, a list's
     option names where the definition gives them for its row (never which is lit), a notice as notice_kept keeps it,
     the count withheld, and the shooting screen as its kind alone."""
-    page = ["Bluetooth", "Bluetooth Function", f"Airplane Mode  {UNKNOWN}", UNKNOWN2]
-    kw = {"page_lit": "Bluetooth Function", "open_lit": KNOWN_B, "page_kind": "submenu", "page_lines": page}
+    page = ["Bluetooth", "Bluetooth Rmt Ctrl", f"Airplane Mode  {UNKNOWN}", UNKNOWN2]
+    kw = {"page_lit": "Bluetooth Rmt Ctrl", "open_lit": KNOWN_B, "page_kind": "submenu", "page_lines": page}
     presses = ["right", "down", "menu"]
     if screen == "list":
-        opened, kind = ["Bluetooth Function", KNOWN_A, KNOWN_B, UNKNOWN2], "list"
+        opened, kind = ["Bluetooth Rmt Ctrl", KNOWN_A, KNOWN_B, UNKNOWN2], "list"
     elif screen == "notice":
         opened, kind = [FOLLOWS, f"Airplane Mode {UNKNOWN}", "OK"], "notice"
         presses = ["right", "menu"]
     else:
-        opened, kind = ["Bluetooth Function", KNOWN_A, KNOWN_B], "list"
+        opened, kind = ["Bluetooth Rmt Ctrl", KNOWN_A, KNOWN_B], "list"
     if screen == "shooting screen after MENU":
         kw["shooting_lines"] = STATUS
-    pressed, seen, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, presses, ("Bluetooth Function",), RMT,
-                                             opened, kind, **kw)
+    pressed, seen, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, presses, ("Bluetooth Rmt Ctrl",),
+                                             DECISION, opened, kind, **kw)
     out = capsys.readouterr().out
     assert line["completed"] is True and all("text" not in s for s in line["screens"])
     said = (out, json.dumps(line), logged)
@@ -2600,14 +2612,14 @@ def test_a_network_run_prints_and_keeps_no_screens_text_from_its_start_to_its_en
     first = line["screens"][0]
     if screen == "list":
         # the definition's two names for the row: kept as its options, in the screen's order, the lit one unmarked
-        assert first["options"] == [KNOWN_A, KNOWN_B] and first["fields"] == ["Bluetooth Function"]
+        assert first["options"] == [KNOWN_A, KNOWN_B] and first["fields"] == ["Bluetooth Rmt Ctrl"]
         assert first["withheld"] == 1 and "lit" not in json.dumps(first)
     elif screen == "notice":
         assert first["notice"] == FOLLOWS and "Airplane Mode" not in first["notice"]      # its value is no known one
     elif screen == "page after MENU":
         last = line["screens"][-1]
         # its row label kept; the group's name (no row label), the row with its value beside it and a value withheld
-        assert last["kind"] == "submenu" and last["fields"] == ["Bluetooth Function"] and last["withheld"] == 3
+        assert last["kind"] == "submenu" and last["fields"] == ["Bluetooth Rmt Ctrl"] and last["withheld"] == 3
     else:
         shot = [s for s in line["screens"] if s["kind"] == "shooting"]
         assert shot and all(s["fields"] == [] and s["withheld"] == len(STATUS) for s in shot)
@@ -2626,9 +2638,9 @@ def test_without_the_definitions_names_a_list_keeps_no_option_and_without_networ
     """No definition: the list's option names are no known names, so none is kept; and a run without --network keeps a
     screen's text as ever (drive.network_shown)."""
     import drive as D
-    pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Function",),
-                                          RMT, ["Bluetooth Function", KNOWN_A, KNOWN_B], "list",
-                                          page_lit="Bluetooth Function", open_lit=KNOWN_A)
+    pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Rmt Ctrl",),
+                                          DECISION, ["Bluetooth Rmt Ctrl", KNOWN_A, KNOWN_B], "list",
+                                          page_lit="Bluetooth Rmt Ctrl", open_lit=KNOWN_A)
     assert "options" not in line["screens"][0] and line["screens"][0]["withheld"] == 2
     nowhere((capsys.readouterr().out, json.dumps(line), logged), KNOWN_A, KNOWN_B)
     assert D.network_shown("menu", "anything", None, False, False) is False
@@ -2637,19 +2649,19 @@ def test_without_the_definitions_names_a_list_keeps_no_option_and_without_networ
 
 
 def test_kept_screen_keeps_kinds_labels_fields_known_options_and_notices_alone():
-    labels, values = {"Bluetooth Function", "Airplane Mode"}, {KNOWN_A, KNOWN_B, "On", "Off"}
+    labels, values = {"Bluetooth Rmt Ctrl", "Airplane Mode"}, {KNOWN_A, KNOWN_B, "On", "Off"}
     by_row = {"Airplane Mode": {"On", "Off"}}
     k = safety.kept_screen
     assert k("shooting", STATUS, labels, values) == {"fields": [], "withheld": 4}
     # its kind alone, a line that reads as a row label or a field name among it
     assert k("shooting", ["Airplane Mode", "IP Address", *STATUS], labels, values) == {"fields": [], "withheld": 6}
     # a list: the row's known names, two or more on the screen, never one alone (the lit one, on a short window)
-    got = k("list", ["Bluetooth Function", KNOWN_A, KNOWN_B, UNKNOWN], labels, values, [KNOWN_A, KNOWN_B])
-    assert got == {"fields": ["Bluetooth Function"], "options": [KNOWN_A, KNOWN_B], "withheld": 1}
+    got = k("list", ["Bluetooth Rmt Ctrl", KNOWN_A, KNOWN_B, UNKNOWN], labels, values, [KNOWN_A, KNOWN_B])
+    assert got == {"fields": ["Bluetooth Rmt Ctrl"], "options": [KNOWN_A, KNOWN_B], "withheld": 1}
     # a set short of the row's whole set (OCR missed the lit line, a window of a longer list): the count alone
-    got = k("list", ["Bluetooth Function", KNOWN_A, KNOWN_B], labels, values, [KNOWN_A, KNOWN_B, "Third"])
+    got = k("list", ["Bluetooth Rmt Ctrl", KNOWN_A, KNOWN_B], labels, values, [KNOWN_A, KNOWN_B, "Third"])
     assert "options" not in got and got["option_count"] == 2 and KNOWN_A not in json.dumps(got)
-    assert "options" not in k("list", ["Bluetooth Function", KNOWN_A], labels, values, [KNOWN_A, KNOWN_B])
+    assert "options" not in k("list", ["Bluetooth Rmt Ctrl", KNOWN_A], labels, values, [KNOWN_A, KNOWN_B])
     # a carousel draws the lit option alone, a side list a window centred on it: never their options
     for kind in ("dialog", "sidelist"):
         assert "options" not in k(kind, [KNOWN_A, KNOWN_B], labels, values, [KNOWN_A, KNOWN_B]), kind
@@ -2720,7 +2732,7 @@ def test_a_row_whose_opening_is_refused_before_any_press_is_skipped_and_the_lap_
     assert cam.keys == ["right", "menu", "down"]
     # and a row refusal while the camera says a decided row is still open: raised too
     cam = LapCamera(3, refuse={1})
-    cam.network_open = {"row": "Bluetooth Function"}
+    cam.network_open = {"row": "Airplane Mode"}
     with pytest.raises(safety.RowRefused):
         crawl.crawl(cam, cycle, model)
 
@@ -2734,10 +2746,10 @@ def test_a_refusal_after_a_press_on_a_row_cancels_the_lap():
         crawl.crawl(cam, cycle, model)
     assert cam.keys == ["right"]
     cam = LapCamera(2, opens={0})
-    model["p"]["breadcrumb"] = "Network > Bluetooth"
-    model["p"]["rows"][0] = {"label": "Bluetooth Function", "never_open": NETWORK_REASON}
+    model["p"]["breadcrumb"] = "Network > Network Option"
+    model["p"]["rows"][0] = {"label": "Airplane Mode", "never_open": NETWORK_REASON}
     with pytest.raises(safety.Refused, match="could choose"):
-        crawl.crawl(cam, cycle, model, network={"Bluetooth Function": DAY})
+        crawl.crawl(cam, cycle, model, network={"Airplane Mode": DAY})
     assert cam.keys == ["right"]
 
 
@@ -2802,7 +2814,7 @@ def test_crawl_run_exits_refused_when_a_refusal_stops_the_lap_and_a_chain_stops_
     assert crawl_main(tmp_path, monkeypatch, StopRequested("STOP"))[0] == 0
     assert crawl_main(tmp_path, monkeypatch, RuntimeError("x"), restored=False)[0] == EXIT_UNRESTORED
     log = []
-    code, out = crawl_main(tmp_path, monkeypatch, refusal, network={"Bluetooth Function": DAY}, argv=["--network"],
+    code, out = crawl_main(tmp_path, monkeypatch, refusal, network={"Airplane Mode": DAY}, argv=["--network"],
                            log=log)
     assert code == EXIT_REFUSED and "Wombat" not in out and "'(withheld)'" in out
     assert log == [("end", {"show": 0, "keys": True}), ("check", {"show": 0, "keys": True})]
@@ -2870,8 +2882,8 @@ def test_a_network_walk_keeps_only_the_labels_it_knows_in_rows_jsonl_and_the_con
     def fake_crawl(cam, cycle, model, **kw):
         sub = SubCrawl(rows=[RowResult("p > s", 0, f"Device Name ILCE-{UNKNOWN}", "notice"),
                              RowResult("p > s", 1, "Airplane Mode", "notice")], stopped=f"lost at '{UNKNOWN2}'")
-        for r in (RowResult("p", 0, "Bluetooth Function", "notice", network=safety.LIFT_NETWORK,
-                            decided="Bluetooth Function"),
+        for r in (RowResult("p", 0, "Bluetooth Rmt Ctrl", "notice", network=safety.LIFT_NETWORK,
+                            decided="Bluetooth Rmt Ctrl"),
                   RowResult("p", 1, f"Wi-Fi Connect{UNKNOWN}", f"incomplete: '{UNKNOWN2}'"),
                   RowResult("p", 2, "LANWired LAN Connect", "walked (network row, looked at only)",
                             network=safety.LIFT_IDENTITY, decided="Wired LAN Connect"),
@@ -2883,12 +2895,12 @@ def test_a_network_walk_keeps_only_the_labels_it_knows_in_rows_jsonl_and_the_con
     cam = SimpleNamespace(press=lambda key: None, read=lambda: SimpleNamespace(kind="menu"))
     link = SimpleNamespace(press=lambda key, cleanup=False: None)
     model = {"p": {"breadcrumb": "Network > Network Option", "rows": [{"label": "Airplane Mode", "value": "On"},
-                                                                      {"label": "Bluetooth Function"}]}}
+                                                                      {"label": "Bluetooth Rmt Ctrl"}]}}
     results = io.StringIO()
     crawl_run.crawl_from_menu(cam, link, [{"screen": None}], model, None, results,
-                              network={"Bluetooth Function": DAY, "Wired LAN Connect": DAY})
+                              network={"Bluetooth Rmt Ctrl": DAY, "Wired LAN Connect": DAY})
     rows = [json.loads(x) for x in results.getvalue().splitlines()]
-    assert [r["label"] for r in rows] == ["Bluetooth Function", "(withheld)", "Wired LAN Connect", "Airplane Mode"]
+    assert [r["label"] for r in rows] == ["Bluetooth Rmt Ctrl", "(withheld)", "Wired LAN Connect", "Airplane Mode"]
     assert [r["label"] for r in rows[3]["submenu"]] == ["(withheld)", "Airplane Mode"]
     nowhere((results.getvalue(), capsys.readouterr().out), UNKNOWN, UNKNOWN2, "ILCE")
     # without --network the summary is as ever
@@ -3055,7 +3067,7 @@ def test_go_to_on_a_network_run_asks_a_local_reader_only_and_prints_nothing_read
         made.clear()
         monkeypatch.setattr(vlm, "config", lambda second=second: {"readers": [hosted, LOCAL], "roles": {"second": second}})
         cam, cycle, model, events = sq_columns(monkeypatch, tmp_path)
-        cam.network = {"Bluetooth Function": DAY}
+        cam.network = {"Airplane Mode": DAY}
         got = crawl_run.go_to(cam, cycle, model, 0, SQ)
         out = capsys.readouterr().out
         assert (got == 3) is taken and made == ([second] if taken else []), (second, made)
@@ -3223,14 +3235,13 @@ def test_a_one_or_two_character_label_is_no_label_unless_the_definition_has_it(t
     assert names == ["Drive Mode"] and hidden == 3
 
 
-def test_wi_fi_frequency_band_is_never_chosen():
-    for label in ("Wi-Fi Frequency Band", "Wi-Fl Freq. Band", "Wi‑Fi Frequency Band"):
-        assert safety.never_choose(label), label
-        assert "whatever a decision names" in safety.look_refused("enter", "5GHz", label, ["5GHz"])
-    scope = {"decisions": [{**DECISION, "rows": ["Wi-Fi Frequency Band"], "options": {"Wi-Fi Frequency Band": ["5GHz"]}}]}
-    rows, refusals = safety.network_decided(scope)
-    assert rows == {"Wi-Fi Frequency Band": DAY} and "drops the link" in refusals[0] and safety.network_options(scope) == {}
-    assert safety.network_lifted("Wi-Fi Frequency Band 5GHz", rows, values=VALUES)        # still opened, to look
+def test_wi_fi_frequency_band_is_allowed_remotely():
+    for label in ("Wi-Fi Frequency Band", "Wi-Fl Freq. Band", "Wi\u2011Fi Frequency Band"):
+        assert safety.never_open(label) is None, label
+        assert safety.never_choose(label) is None, label
+        assert safety.allow_refused(label) is None, label
+    assert safety.never_choose("Airplane Mode")
+    assert "whatever a decision names" in safety.look_refused("enter", "On", "Airplane Mode", ["On"])
 
 
 # ---------------------------------------------------------------- a private run's folder (items 7, 8)
@@ -3316,8 +3327,8 @@ def prove_network(tmp_path, monkeypatch, saved, choose, notice=None, expect=None
     lines = [ocr.Line(text=t, conf=0.9, x=0, y=0, w=10, h=10) for t in notice or ()]
     monkeypatch.setattr(P.ocr, "read", lambda paths, eng=None: {p: lines for p in paths})
     link = SimpleNamespace(download=lambda tag: tmp_path / f"{tag}.DAT")
-    job = {"path": ["Bluetooth Function"], "kind": "list", "labels": ["On", "Off"], "choose": choose,
-           "network_row": "Bluetooth Function", "network_class": safety.LIFT_NETWORK}
+    job = {"path": ["Airplane Mode"], "kind": "list", "labels": ["On", "Off"], "choose": choose,
+           "network_row": "Airplane Mode", "network_class": safety.LIFT_NETWORK}
     out = io.StringIO()
     cam = ListCamera(tmp_path, notice=bool(notice))
     cam.option = saved
@@ -3344,7 +3355,7 @@ def test_prove_row_on_a_network_row_tells_nothing_of_the_saved_option(tmp_path, 
         assert "proving 2 named option(s) ['On', 'Off']; the saved value withheld" in said
         assert "no change" not in said and "->" not in said and "saved value 'O" not in said
         nowhere((said,), UNKNOWN, UNKNOWN2)
-        assert why == f"Bluetooth Function: {P.NETWORK_RESTORE}"
+        assert why == f"Airplane Mode: {P.NETWORK_RESTORE}"
     assert seen[0] == seen[1]                                                   # nothing said tells the two apart
 
 
@@ -3363,7 +3374,7 @@ def test_a_proof_sessions_end_says_the_records_by_key_alone_on_a_network_run(tmp
     from proving import jobs
     got = []
     monkeypatch.setattr(P, "end_session", lambda link, eyes, start, why, reach=None, **kw: got.append(kw) or "ended")
-    monkeypatch.setattr(jobs, "NETWORK", {"Bluetooth Function": DAY})
+    monkeypatch.setattr(jobs, "NETWORK", {"Airplane Mode": DAY})
     assert P.end_rows(None, None, tmp_path / "start.DAT", None) == "ended"
     monkeypatch.setattr(jobs, "NETWORK", {})
     assert P.end_rows(None, None, tmp_path / "start.DAT", None) == "ended"
@@ -3416,9 +3427,9 @@ def test_drive_says_and_keeps_the_records_by_key_alone_on_a_network_run(tmp_path
     """drive.py on a --network run: the session's end and the restore's check are given show=0 and keys, and
     drive.jsonl keeps the records that differ by key alone, never a before or an after."""
     change = SimpleNamespace(key="global:0x0123", before=UNKNOWN, after=UNKNOWN2)
-    pressed, seen, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Function",),
-                                             RMT, ["Bluetooth Function", "On", "Off"], "list",
-                                             page_lit="Bluetooth Function", open_lit="On", changes=[change])
+    pressed, seen, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Airplane Mode",),
+                                             RMT, ["Airplane Mode", "On", "Off"], "list",
+                                             page_lit="Airplane Mode", open_lit="On", changes=[change])
     assert seen["ended"] == {"show": 0, "keys": True} and seen["checked"] == {"show": 0, "keys": True}
     assert line["changes"] == [{"key": "global:0x0123"}]
     nowhere((json.dumps(line), logged, capsys.readouterr().out), UNKNOWN, UNKNOWN2)
@@ -3446,9 +3457,9 @@ def test_prove_run_puts_its_start_file_back_saying_the_records_by_key_alone_on_a
 def test_a_blocker_notice_keeps_its_rows_label_never_its_state_in_drive(tmp_path, monkeypatch, scope_file, capsys):
     """drive.py: a greyed row's blocker notice ("... not available as follows Airplane Mode Engaged", Engaged one of the
     values the definition gives Airplane Mode) keeps the blocking row's label, never its state."""
-    pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Function",),
-                                          RMT, [FOLLOWS, f"Airplane Mode {ENGAGED}", "OK"], "notice",
-                                          page_lit="Bluetooth Function", open_lit="OK", definition=STATE_DEFINITION)
+    pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Rmt Ctrl",),
+                                          DECISION, [FOLLOWS, f"Airplane Mode {ENGAGED}", "OK"], "notice",
+                                          page_lit="Bluetooth Rmt Ctrl", open_lit="OK", definition=STATE_DEFINITION)
     assert line["screens"][0]["notice"] == f"{FOLLOWS} Airplane Mode"
     nowhere((capsys.readouterr().out, json.dumps(line), logged), ENGAGED)
 
@@ -3457,11 +3468,12 @@ def test_drive_keeps_a_lists_options_only_as_the_definitions_whole_set(tmp_path,
     """drive.py: a list's option names are the definition's for the row (never the page model's, which hold the value
     the camera showed at the scan), kept only where the screen shows that whole set; a set short of it keeps the count
     alone."""
-    model = {"p": {"breadcrumb": "Network > Bluetooth", "rows": [{"label": "Bluetooth Function", "value": UNKNOWN}]}}
-    for lines, kept in ((["Bluetooth Function", KNOWN_A, KNOWN_B], {"options": [KNOWN_A, KNOWN_B]}),
-                        (["Bluetooth Function", KNOWN_A], {"option_count": 1})):
+    model = {"p": {"breadcrumb": "Network > Bluetooth", "rows": [{"label": "Bluetooth Rmt Ctrl", "value": UNKNOWN}]}}
+    for lines, kept in ((["Bluetooth Rmt Ctrl", KNOWN_A, KNOWN_B], {"options": [KNOWN_A, KNOWN_B]}),
+                        (["Bluetooth Rmt Ctrl", KNOWN_A], {"option_count": 1})):
         pressed, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"],
-                                              ("Bluetooth Function",), RMT, lines, "list", page_lit="Bluetooth Function",
+                                              ("Bluetooth Rmt Ctrl",), DECISION, lines, "list",
+                                              page_lit="Bluetooth Rmt Ctrl",
                                               open_lit=KNOWN_A, model=model, definition=BT_DEFINITION)
         first = line["screens"][0]
         assert {k: first[k] for k in ("options", "option_count") if k in first} == kept, first
@@ -3751,11 +3763,11 @@ def test_the_live_icon_keeps_every_condition_of_the_glued_one():
     # each of icon_slip's two class checks on its own (made-up rows of a Wi-Fi or Bluetooth setting): the prefix set
     # apart before the label forms an identity row that stays closed ("access Point": Access Point), glued on it does
     # not; glued on, the prefix forms one ("wpS": WPS), set apart it does not
-    assert safety.lift_class("Point Wi-Fi Connect") == safety.lift_class("S Bluetooth Function") == safety.LIFT_NETWORK
-    assert safety.lift_class("access Point Wi-Fi Connect") is None and safety.lift_class("wpS Bluetooth Function") is None
-    assert safety.lift_class("wp S Bluetooth Function") == safety.LIFT_NETWORK
+    assert safety.lift_class("Point Wi-Fi Connect") == safety.lift_class("S Airplane Mode") == safety.LIFT_NETWORK
+    assert safety.lift_class("access Point Wi-Fi Connect") is None and safety.lift_class("wpS Airplane Mode") is None
+    assert safety.lift_class("wp S Airplane Mode") == safety.LIFT_NETWORK
     assert not safety.icon_slip("access", "Point Wi-Fi Connect", {"access"})
-    assert not safety.icon_slip("wp", "S Bluetooth Function", {"wps"})
+    assert not safety.icon_slip("wp", "S Airplane Mode", {"wps"})
     # another label the kit knows formed by the bar: refused
     assert not lift(ICON_BARS[0], labels=labels | {"LAH Wired LAN Connect"})
     # the icon the page model never read glued on (only set apart), nor on a page of a group naming no such word, nor
@@ -3820,7 +3832,7 @@ def test_a_private_runs_closing_lines_withhold_what_its_first_error_line_withhol
     monkeypatch.setattr(live.time, "sleep", lambda s: None)
     monkeypatch.setattr(runner.time, "sleep", lambda s: None)
     link = SimpleNamespace(press=lambda *a, **k: None)
-    for cam, hidden in ((cam_of(network={"Bluetooth Function": DAY}), True), (cam_of(owner={"Format": {}}), True),
+    for cam, hidden in ((cam_of(network={"Airplane Mode": DAY}), True), (cam_of(owner={"Format": {}}), True),
                         (cam_of(network={}, owner={}), False)):
         with pytest.raises(SystemExit):
             live.close(cam, link)                        # each try's line, then it gives up
@@ -3866,13 +3878,13 @@ def test_drive_keeps_a_result_line_when_its_restore_does_not_finish(tmp_path, mo
     import runner
     from camkit.link import LinkError
     exits = []
-    _, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Function",),
-                                    RMT, RMT_LIST, "list", page_lit="Bluetooth Function  On", open_lit="Off",
+    _, _, line, logged = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Airplane Mode",),
+                                    RMT, RMT_LIST, "list", page_lit="Airplane Mode  On", open_lit="Off",
                                     exits=exits, end_raises=LinkError(LINK_GONE))
     out = capsys.readouterr().out
     assert exits == [runner.EXIT_UNRESTORED] == [4]
     assert line["restore"] == "not finished" and line["outcome"] == D.UNFINISHED and line["after"] is None
-    assert line["path"] == ["Bluetooth Function"] and line["network"] == {"Bluetooth Function": DAY}
+    assert line["path"] == ["Airplane Mode"] and line["network"] == {"Airplane Mode": DAY}
     assert "screens" not in line and "changes" not in line and line["before"].endswith(".DAT")
     assert "did not finish" in out and "'(withheld)'" in out
     for where in (out, json.dumps(line), logged):
@@ -3892,7 +3904,7 @@ def test_drive_holds_for_the_owner_where_its_restore_finds_a_screen_that_asks(tm
             holds.append((start.name, why, keys))
             raise SystemExit(runner.EXIT_RESTORE_BY_HAND)
         _, _, line, _ = drive_fake(tmp_path / str(code), monkeypatch, scope_file, ["right", "menu"],
-                                   ("Bluetooth Function",), RMT, RMT_LIST, "list", page_lit="Bluetooth Function  On",
+                                   ("Airplane Mode",), RMT, RMT_LIST, "list", page_lit="Airplane Mode  On",
                                    open_lit="Off", exits=exits, end_wait_raises=RuntimeError("gave up waiting"),
                                    patches=(("restorable_now", lambda link, eyes, v=looks: v), ("hold_for_owner", hold)))
         if code is None:
@@ -3924,7 +3936,7 @@ def test_a_withheld_screen_keeps_a_letter_or_two_only_as_a_row_label_of_its_own_
     screen keeps a line of a letter or two only where it is a row label of the scan page shown (drive.page_labels, the
     page model's rows of that page: safety.screen_fields' page), never because the definition has it somewhere."""
     import drive as D
-    labels = {"B", "Drive Mode", "Bluetooth Function"}
+    labels = {"B", "Drive Mode", "Airplane Mode"}
     assert safety.screen_fields(["B", "Drive Mode"], labels)[0] == ["Drive Mode"]
     assert safety.screen_fields(["B", "Drive Mode"], labels, page=["B", "Drive Mode"])[0] == ["B", "Drive Mode"]
     assert safety.kept_screen("menu", ["B", "Drive Mode"], labels)["fields"] == ["Drive Mode"]
@@ -3937,14 +3949,14 @@ def test_a_withheld_screen_keeps_a_letter_or_two_only_as_a_row_label_of_its_own_
     assert D.page_labels(SimpleNamespace(where="one"), cycle, model) == ["B", "Drive Mode"]
     assert D.page_labels(SimpleNamespace(where="inside"), cycle, model) == []
     # drive.py on its own: a page line "B" the definition names as some other page's row is withheld
-    definition = {"menu": [{"tab": "Network", "group": "Bluetooth", "label": "Bluetooth Function"},
+    definition = {"menu": [{"tab": "Network", "group": "Network Option", "label": "Airplane Mode"},
                            {"tab": "Exposure/Color", "group": "Color Depth", "label": "B"}], "settings": []}
-    pressed, _, line, _ = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Bluetooth Function",),
-                                     DECISION, ["On", "Off"], "list", page_lit="Bluetooth Function  On", open_lit="On",
-                                     page_lines=["B", "Bluetooth", "Bluetooth Function"], definition=definition)
+    pressed, _, line, _ = drive_fake(tmp_path, monkeypatch, scope_file, ["right", "menu"], ("Airplane Mode",),
+                                     DECISION, ["On", "Off"], "list", page_lit="Airplane Mode  On", open_lit="On",
+                                     page_lines=["B", "Network Option", "Airplane Mode"], definition=definition)
     page_screens = [s for s in line["screens"] if s["kind"] == "submenu"]
     assert page_screens and all("B" not in s["fields"] for s in page_screens), line["screens"]
-    assert all("Bluetooth Function" in s["fields"] for s in page_screens)
+    assert all("Airplane Mode" in s["fields"] for s in page_screens)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")

@@ -1,23 +1,25 @@
 # 9. Credentials are never read or stored
 
-- **Date:** 2026-10 (first kit); changed 2026-11-05, 2026-11-13, 2026-11-14, 2026-11-15 and 2026-11-19
+- **Date:** 2026-10 (first kit); changed 2026-11-05, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19 and 2026-12-07
 - **Status:** accepted
 - **Never broken:** 10th in AGENTS.md's list
 - **Rule:** Credentials are never typed, read, OCR'd, screenshotted or stored: the user name and password live only in
   `~/.config/camset/network.json`, which the owner writes (mode 600 on macOS and Linux), never committed, and nothing is
-  ever typed on the camera, a keyboard or an entry screen getting MENU alone. A credentials screen such as Access
-  Authen. Info is opened only on a look lap, MENU alone pressed there and its frames saved black, nothing read or
-  stored. The one exception is a camera whose owner has written a dated owner decision in its reviewed scope (so far the
-  maintainer's a1 II): it may open a credentials screen for `kit/drive.py --owner`, nothing ever typed, its frames saved
-  black unless it says `"values": "logged"`, which keeps its frames as they are in the run's `shots/` and their text in
-  its `drive.jsonl`, never in the console, the proof viewer or a packed copy.
+  ever typed on the camera, a keyboard or an entry screen getting MENU alone. A credentials screen (`Access Authen.`,
+  `Wi-Fi Direct Info.`, `Password`) opens only on a look lap, MENU alone pressed there and its frames saved black, or
+  under a dated owner decision in `kit/drive.py --owner` (frames saved black unless `"values": "logged"`, never in the
+  console, proof viewer or packed copy). Privacy-only read screens (`Display Serial Number`, `Display Wi-Fi Info.`,
+  `Display Wired LAN Info.`, `Disp Device Address`, `Display FTP Result`, `Disp. Copyright Info`, `Display IPTC Info`,
+  `Privacy Notice`, `Certification Logo`) open only with local-only readers (never cloud VLM) and stay private in `runs/`.
 
 ## Context
 
 The camera's access authentication guards remote control over the network, and every frame the kit sees is kept as
-evidence. A login sent to the wrong camera, or kept in a file other users can read, gives the camera away. On
-2026-11-13 the owner asked for their a1 II's login screens to be mapped too ("you can also do password/logins"), and,
-asked how their values should be kept, said "Read everything".
+evidence. A login or password must never leak to logs or cloud services. On the owner's own machine, read-only status
+and privacy screens (`Display Serial Number`, `Display Wi-Fi Info.`, `Display Wired LAN Info.`, `Disp Device Address`,
+`Display FTP Result`, `Disp. Copyright Info`, `Display IPTC Info`, `Privacy Notice`, `Certification Logo`) contain data
+belonging solely to the owner and never leave `runs/` when read strictly on local models (`local_only` /
+`safety.secret_screen_row`).
 
 ## Decision
 

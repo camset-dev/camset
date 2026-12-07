@@ -411,3 +411,55 @@ def test_an_off_scale_reading_sets_no_press_count(tmp_path, monkeypatch):
                                      r"the scale -9\.\.9\)"):
         run()
     assert "enter" not in cam.presses and out.getvalue() == ""
+
+
+def test_cropped_scale_end_reads_missed_plus_nine():
+    """Opt-in: ILCE-7M5 look frames where full-frame OCR missed '+9' (or '-9') recover (-9, 9) via cropped OCR."""
+    from camkit import ROOT
+    from camkit.frames import load
+    shots = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_pass2" / "shots"
+    names = ("30365_right.png", "30382_right.png", "30402_right.png")
+    if not all((shots / n).exists() for n in names):
+        pytest.skip("ILCE-7M5 look frames not on disk")
+    for n in names:
+        f = load(shots / n)
+        cam = SimpleNamespace(frame=f, read=lambda f=f: screen.read(f), refresh=lambda tag: None)
+        val, name, rng, mark, how = looks.look_cell(cam, seen={})
+        assert (rng, how, mark) == ((-9, 9), "ends", 0), n
+
+
+def test_cropped_scale_end_reads_lone_zero_and_active_cell():
+    """Opt-in: ILCE-7M5 Sharpness frames where Apple OCR dropped bottom '0' and active cell '4'."""
+    from camkit import ROOT
+    from camkit.frames import load
+    shots = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_pass2" / "shots"
+    names = ("34465_reread.png", "34466_reread.png")
+    if not all((shots / n).exists() for n in names):
+        pytest.skip("ILCE-7M5 Sharpness frames not on disk")
+    for n in names:
+        f = load(shots / n)
+        cam = SimpleNamespace(frame=f, read=lambda f=f: screen.read(f), refresh=lambda tag: None)
+        assert looks.look_cell(cam, seen={}) == (4, "Sharpness", (0, 9), 4, "ends"), n
+
+
+def test_scale_end_context_and_vlm_fallback_read_sharpness_range_and_clarity(monkeypatch):
+    """Opt-in: ILCE-7M5 Sharpness Range ('1' bottom) recovers via OCR context crop and Clarity ('0' bottom) via lookscale.v2."""
+    from camkit import ROOT
+    from camkit.frames import load
+    shots = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_pass2" / "shots"
+    names = ("50133_right.png", "50545_right.png", "50997_right.png")
+    if not all((shots / n).exists() for n in names):
+        pytest.skip("ILCE-7M5 Sharpness Range / Clarity frames not on disk")
+    off = Reader(OSError("the reader is off"))
+    monkeypatch.setattr(looks, "ask_second", off)
+    for n in ("50133_right.png", "50545_right.png"):
+        f = load(shots / n)
+        cam = SimpleNamespace(frame=f, read=lambda f=f: screen.read(f), refresh=lambda tag: None)
+        assert looks.look_cell(cam, seen={}) == (3, "Sharpness Range", (1, 5), 3, "ends"), n
+    assert off.asked == []
+    vlm_reader = Reader({"top": "9", "bottom": "0"})
+    monkeypatch.setattr(looks, "ask_second", vlm_reader)
+    f = load(shots / "50997_right.png")
+    cam = SimpleNamespace(frame=f, read=lambda f=f: screen.read(f), refresh=lambda tag: None)
+    assert looks.look_cell(cam, seen={}) == (1, "Clarity", (0, 9), 1, "ends")
+    assert vlm_reader.asked == [looks.PROMPTS["lookscale.v2"]]

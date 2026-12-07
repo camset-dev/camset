@@ -436,6 +436,7 @@ impl App {
                 "definition": self.definition_words().map(|(text, tip)| json!({ "text": text, "tip": tip, "model": self.schema.model, "firmware": self.schema.firmware(),
                     "source": self.schema.origin.word(), "chosen": d.override_def.is_some() })),
                 "saved": saved,
+                "opened": d.opened,
                 "editable": self.editable(),
                 // why it is view only, its real cause in the window's words (`view_only_why`), else null
                 "view_only": (!self.editable()).then(|| self.view_only_why(true)),
@@ -446,10 +447,10 @@ impl App {
                 "issues": self.issue_count(),
                 "undo": self.undo.len(), "redo": self.redo.len(),
                 "can_undo": !self.undo.is_empty(), "can_redo": !self.redo.is_empty(),
-                // Edit anyway is the desktop app's: the page says where it is, for a file that needs it
-                "edit_anyway_in_desktop": self.offers_edit_anyway(d),
-                "edit_draft_in_desktop": self.offers_edit_draft(d),
+                "edit_anyway": self.offers_edit_anyway(d),
+                "edit_draft": self.offers_edit_draft(d),
                 "draft_editing": !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
+                "unlock": self.web_unlock_info(d),
                 // the sample, or a file made from it: what the page says as it downloads it (never for a camera), else null
                 "sample_words": self.is_sample_doc().then_some(SAMPLE_NOT_FOR_A_CAMERA),
             })
@@ -569,6 +570,15 @@ impl App {
                 "help_refused": s.help_refusals() })).collect::<Vec<_>>(),
             "dirs": { "originals": shown_path(&Self::originals_dir()), "camera": shown_path(&Self::camera_dir()) },
             "sample": !self.defs.samples().is_empty(),
+            "samples": self.defs.samples().into_iter().map(|(i, _)| {
+                let s = &self.defs.list[i];
+                json!({
+                    "model": s.model,
+                    "model_words": s.model_words(),
+                    "firmware": s.firmware(),
+                    "draft": s.is_unverified_draft(),
+                })
+            }).collect::<Vec<_>>(),
             // the Read card's words, the Read button's hover and how long a read usually takes, the window's
             "read_sub": self.read_sub(), "read_tip": self.read_tip(""), "read_time": self.read_words(),
             // the welcome page's words, the window's
@@ -688,6 +698,37 @@ impl App {
         })
     }
 
+    /// Details for the Web unlock confirmation modal when `d` can be unlocked via `edit_anyway` or `edit_draft`.
+    pub(super) fn web_unlock_info(&self, d: &Doc) -> Option<Value> {
+        let shape_ok = |s: &Setting| s.size == 0 || shape_ok_for(&d.edited, 0, s);
+        if self.offers_edit_anyway(d) {
+            let mapped: Vec<&Setting> = self.schema.settings.iter().filter(|s| s.area == "global" && s.scalar && s.size > 0).collect();
+            let held = mapped.iter().filter(|s| shape_ok(s)).count();
+            return Some(json!({
+                "kind": "unchecked",
+                "model": self.schema.model,
+                "firmware": d.edited.firmware(),
+                "checked_firmwares": self.schema.firmwares(),
+                "held": held,
+                "total": mapped.len(),
+            }));
+        }
+        if self.offers_edit_draft(d) {
+            let unlockable: Vec<&Setting> = self.schema.settings.iter()
+                .filter(|s| s.area == "global" && s.scalar && self.is_draft_unlockable(s, 0))
+                .collect();
+            let held = unlockable.iter().filter(|s| shape_ok(s)).count();
+            return Some(json!({
+                "kind": "draft",
+                "model": self.schema.model,
+                "firmware": self.schema.firmwares(),
+                "held": held,
+                "total": unlockable.len(),
+            }));
+        }
+        None
+    }
+
     /// The window's firmware badge beside a file's name (`firmware_badge`), in its words: checked,
     /// not checked with editing turned on anyway, or view only.
     fn web_badge(&self, c: &CamSet, signature: &str, unchecked_ok: bool) -> Value {
@@ -697,10 +738,14 @@ impl App {
         match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
             _ if !c.checksums_ok() => json!({ "kind": "bad", "text": "⚠ file looks damaged: view only",
                 "tip": format!("{} · saved {saved}\nThe file's checksum does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model()) }),
+            Some(l) if self.schema.is_unverified_draft() => json!({ "kind": "warn", "text": format!("⚠ draft firmware {}{video}", l.firmware),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by an unverified draft definition (layout {signature}): settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             Some(l) => json!({ "kind": "ok", "text": format!("✔ firmware {}{video}", l.firmware),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known (layout {signature}).\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             None if unchecked_ok => json!({ "kind": "warn", "text": format!("⚠ firmware {} not checked: editing on{video}", c.firmware()),
                 "tip": format!("{} · saved {saved}{video_tip}\nSettings are matched by record number. The ones this file does not hold in the shape they were mapped in stay view-only. Checked firmware: {}.", c.model(), self.schema.firmwares()) }),
+            None if self.foreign_model(c).is_some() => json!({ "kind": "bad", "text": format!("⚠ {} is not supported yet: view only", c.model()),
+                "tip": format!("{}\nSupported so far: {}.", self.foreign_words(&c.model()), self.defs.works_with().join(", ")) }),
             None => json!({ "kind": "bad", "text": format!("⚠ firmware not checked yet: view only{video}"),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis file comes from a firmware the editor has not checked yet (layout {signature}); a firmware update can move or resize settings. Settings are shown, but editing is off so the file cannot be damaged.", c.model()) }),
         }

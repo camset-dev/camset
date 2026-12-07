@@ -829,7 +829,7 @@ def test_the_crawl_the_first_open_check_afreg_and_prove_run_go_through_the_one_w
     monkeypatch.setattr(session, "wait_lock", wait_lock)
     monkeypatch.setattr(base, "wait_lock", wait_lock)
     # afreg: the setup's download, then an area put off (held already), then an area registered
-    monkeypatch.setattr(afreg_run, "setup_steps", lambda *a: [])
+    monkeypatch.setattr(afreg_run, "setup_steps", lambda *a, **k: [])
     monkeypatch.setattr(afreg_run, "setup_rows", lambda *a: [])
     monkeypatch.setattr(afreg_run.time, "sleep", lambda s: None)
     import camkit.camset as camset

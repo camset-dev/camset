@@ -1,4 +1,4 @@
-"""Prove My Menu's item codes: Add Item on every item the camera offers, one settings download per add (2026-11-07).
+"""Prove My Menu's item codes: Add Item on every item the camera offers, one settings download per add.
 
     .venv/bin/python -u kit/provers/mymenu_run.py --allow "Add Item" [--in Movie] [--scan RUN] [--limit N] [--lap-only]
     .venv/bin/python -u kit/provers/mymenu_run.py --relabel                (the run's proofs named again; no camera)
@@ -8,7 +8,7 @@ only when given --allow "Add Item", the owner's word, refuses to start without i
 proof line carries it ("allowance", runner.allowed_or_exit).
 
 My Menu's six pages are 42 slot records (camera.my_menu.records), each holding a menu-item code; the a1 II names 260
-codes, 42 of them read back from a file on 2026-10-31, the rest derived. This prover proves the rest on the camera:
+codes, 42 of them read back from a file, the rest derived. This prover proves the rest on the camera:
 My Menu Setting > Add Item opens a picker that is the camera's menu again ("Add Item: Select an item", 59 pages here;
 no Playback items), Enter on an item asks for a location (My Menu1-6), Enter on a page moves into its slots, Enter adds
 ("Added."), and the picker comes back on the item just added. A download works inside the picker, and closes it (MENU and Enter reopen it on the same item). Each add is diffed
@@ -38,7 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, jsonl, ocr, safety  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
-from camkit.live import lit_text  # noqa: E402
+from camkit.live import MyMenuPicker, lit_text  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.match import LOOKALIKES, clean as clean_option, norm  # noqa: E402
 from camkit.runs import Run  # noqa: E402
@@ -94,7 +94,7 @@ def item_name(lit: str, vlm: str, rows: dict) -> tuple:
     """(name, source) of a picker item from the two readings of its lit row: the OCR text (`lit`), which carries icon
     noise and, on a page's first row, the group's name before the item's ("Image Quality/Rec Log Shooting Setting"),
     and the vision reader's words (`vlm`), which now and then are the group's instead of the item's ("AF/MF" for
-    Preset Focus/Zoom, 2026-11-07). The camera's own row names (`rows`, row_names) settle it:
+    Preset Focus/Zoom). The camera's own row names (`rows`, row_names) settle it:
       "map"      the row name the OCR text ends with, the longest; when the reader's words are one of those too,
                  theirs ("Camera Set. Memory" over the movie menu's "MR Camera Set. Memory"); failing an ending, the
                  row the reader's words make with words the OCR text has ("Shoot Mode" + "S&Q": "S&Q Shoot Mode")
@@ -172,6 +172,45 @@ def item_key(st: dict) -> tuple:
     return (st["page"], norm(st["lit"]))
 
 
+_FOLD_LI = str.maketrans("l1", "ii")
+
+
+def _match_squash(t) -> str:
+    return squash(t).translate(_FOLD_LI)
+
+
+def base_label(it: dict) -> str:
+    return re.sub(r"\s*\(\d+\)$", "", str(it.get("label") or ""))
+
+
+def item_matches(page, lit: str, it: dict) -> bool:
+    """Whether a picker row on `page` reading `lit` is `it`, tolerating OCR icon-prefix drift (up to 3 leading
+    characters, e.g. '& () Focal Length' vs '8 () Focal Length') without cross-matching distinct rows on the same
+    page (e.g. 'Auto Pixel Mapping' vs 'Pixel Mapping')."""
+    if page != it["page"]:
+        return False
+    if norm(lit) == norm(it["lit"]):
+        return True
+    o = _match_squash(lit)
+    if not o:
+        return False
+    b = _match_squash(base_label(it))
+    if b and (o == b or (len(b) >= 4 and o.endswith(b) and 0 <= len(o) - len(b) <= 3)
+              or (len(o) >= 4 and b.endswith(o) and 0 <= len(b) - len(o) <= 3)):
+        return True
+    cl = re.sub(r"^[^a-z]+", "", _match_squash(it["lit"]))
+    return len(cl) >= 6 and ((o.endswith(cl) and 0 <= len(o) - len(cl) <= 3)
+                             or (cl.endswith(o) and 0 <= len(cl) - len(o) <= 3))
+
+
+def occ_on_page(items: list, idx: int) -> int:
+    """0-based occurrence index of items[idx] among matching items on the same picker page (distinguishes twins
+    like Still vs Movie SteadyShot on page 12)."""
+    it = items[idx]
+    return sum(1 for j in range(idx) if items[j]["page"] == it["page"]
+               and item_matches(items[j]["page"], items[j]["lit"], it))
+
+
 def to_add_item(cam, cycle, model):
     """From the menu just opened to the Add Item row, lit, then Enter into the picker."""
     j = find_position(cam, cycle, model)
@@ -190,8 +229,8 @@ def lap(cam, rows: dict, say) -> list:
     reading of an item OCR has read only names it: it goes out on a worker while the lap steps on (proving.screens.
     later, as many at once as the second reader takes: lap_workers), and every answer is joined, in the lap's order,
     before any item is named. An item OCR read nothing in is keyed by the reader's words, so that question is asked in
-    line (the owner's rule of 2026-11-06: the reader is asked where it decides). A lap of about 400 items asked one
-    question at a time, about 2 s each: 10 minutes (2026-11-19)."""
+    line (the owner's rule: the reader is asked where it decides). A lap of about 400 items asked one
+    question at a time, about 2 s each: 10 minutes."""
     seen_at, first = [], None
     pool = ThreadPoolExecutor(max_workers=lap_workers(), thread_name_prefix="lap")
     try:
@@ -236,7 +275,7 @@ def kept_lap(path: Path, mode: str, scan: str, say) -> list | None:
     """The items of the lap kept at `path` (lap_kept) where it was made in this run's shooting mode with this run's
     page scan; else None, said in one line (none kept: nothing said): a lap made in another mode or with another scan,
     or kept before it said either, is made again, never taken (a lap made in Movie was taken in Stills, and the run
-    failed only after a whole lap, 5.5 minutes, with "item ... not found in a lap of the picker", 2026-11-19)."""
+    failed only after a whole lap, 5.5 minutes, with "item... not found in a lap of the picker")."""
     if not path.exists():
         return None
     doc = read_json(path)
@@ -277,16 +316,25 @@ def relabel(proofs: Path, rows: dict, say) -> int:
     return changed
 
 
-def to_item(cam, key: tuple, say) -> dict:
-    """Down until the lit item is `key` (page, normalised label), at most one lap."""
+def to_item(cam, item: dict, occ: int, say) -> dict:
+    """Down until the lit item matches `item` (occurrence `occ` on its page when entering the page from another),
+    at most one lap."""
+    seen, need = 0, None
     for _ in range(LAP_MAX):
         st = settle_items(cam, "to the item")
         if not st["lit"]:
             st["lit"] = vlm_option(cam)
-        if item_key(st) == key:
-            return st
+        if st["page"] != item["page"]:
+            seen, need = 0, occ
+        else:
+            if need is None:
+                need = 0
+            if item_matches(st["page"], st["lit"], item):
+                if seen == need:
+                    return st
+                seen += 1
         cam.press("down")
-    raise Failed(f"item {key} not found in a lap of the picker")
+    raise Failed(f"item ({item['page']}, {item['label']!r}, occ={occ}) not found in a lap of the picker")
 
 
 def move_pages(cam, page: int):
@@ -305,10 +353,9 @@ def add_one(cam, link, item: dict, page: int, slot: int, prev: Path, records: li
     """Add the lit item to My Menu `page` below its `slot` items, download, and diff with `prev`: the page's record
     must gain the code in slot `slot` and nothing else move."""
     chosen = cam.frame.path.name
-    # each Enter on Add Item's own screens (its picker, the location, the slots) goes by the run's --allow "Add Item",
-    # consent to answer that row's screens, whatever kind they read as (the camera's answer_once, 2026-11-14): the
-    # confirmation words still judge them
-    cam.answer_once = CONSENT
+    # each Enter on Add Item's own screens (its picker, the location, the slots) goes under MyMenuPicker under
+    # --allow "Add Item", judged on the picker's own shape and footer without scanning right-column item names
+    cam.answer_once = MyMenuPicker(CONSENT, "items")
     cam.press("enter")
     st = state(cam)
     if st["kind"] == "items":
@@ -320,12 +367,12 @@ def add_one(cam, link, item: dict, page: int, slot: int, prev: Path, records: li
             cam.press("menu")
         raise Failed(f"Enter on {item['label']!r} opened {st['kind']} ({cam.frame.path.name}): {st['text'][:80]!r}")
     move_pages(cam, page)
-    cam.answer_once = CONSENT
+    cam.answer_once = MyMenuPicker(CONSENT, "location")
     cam.press("enter")
     st = state(cam)
     if st["kind"] != "slot":
         raise Failed(f"Enter on My Menu{page} left {st['kind']} ({cam.frame.path.name})")
-    cam.answer_once = CONSENT
+    cam.answer_once = MyMenuPicker(CONSENT, "slot")
     cam.press("enter")                   # the slot cursor opens below the page's items: the item is appended
     end = time.monotonic() + 8.0
     while state(cam)["kind"] not in ("added", "items"):
@@ -426,10 +473,14 @@ def main():
         sys.exit(f"the definition names {len(records)} My Menu page records, not {PAGES}")
     run = Run(a.run)
     out = proofs_file(run, None, {"allowance": allowance})
-    proved = set()
+    proved_idx, proved_legacy = set(), set()
     for r in jsonl.read(run.dir / "proofs.jsonl"):
         if r.get("path") == PATH and r.get("applied"):
-            proved.add((r.get("picker_page"), norm(r.get("shown") or r["label"])))
+            if isinstance(r.get("index"), int):
+                proved_idx.add(r["index"])
+            else:
+                proved_legacy.add((r.get("picker_page"), norm(r.get("shown") or r["label"])))
+    proved_count = lambda: len(proved_idx) + len(proved_legacy)  # noqa: E731
     check_readers()     # no reader listed: stop before the link opens, nothing pressed
     hdmi = eyes_from_config(run)
     items, k, added_total, unrestored = None, 0, 0, False
@@ -450,11 +501,11 @@ def main():
                         cached, scan_name = run.dir / "mymenu_items.json", scan_dir(in_mode(a.scan, a.in_mode)).name
                         items = None if a.lap_only else kept_lap(cached, a.in_mode, scan_name, say)
                         if items is not None:
-                            say(f"{len(items)} items from {cached.name}; {len(proved)} proved before")
+                            say(f"{len(items)} items from {cached.name}; {proved_count()} proved before")
                         else:
                             items = lap(cam, rows, say)
                             write_json(cached, lap_kept(items, a.in_mode, scan_name), indent=1)
-                            say(f"{len(items)} items in the picker; {len(proved)} proved before")
+                            say(f"{len(items)} items in the picker; {proved_count()} proved before")
                         if a.lap_only:
                             lap_only = True
                     if not lap_only:                    # --lap-only: the items listed, nothing added
@@ -462,10 +513,10 @@ def main():
                         while k < len(items) and fill < PAGES * SLOTS and (not a.limit or added_total < a.limit):
                             it = items[k]
                             key = (it["page"], norm(it["lit"]))
-                            if key in proved:
+                            if k in proved_idx or key in proved_legacy:
                                 k += 1
                                 continue
-                            to_item(cam, key, say)
+                            to_item(cam, it, occ_on_page(items, k), say)
                             page = fill % PAGES + 1               # round the pages: each takes up to 7 a fill
                             slot = per_page[page - 1]
                             got = add_one(cam, link, it, page, slot, prev, records, say)
@@ -485,7 +536,7 @@ def main():
                             out.write(json.dumps(rec) + "\n")
                             out.flush()
                             say(f"{k + 1:3d}/{len(items)} {it['label']!r:36s} -> My Menu{page} (item {slot + 1}): code {got['code']}")
-                            proved.add(key)
+                            proved_idx.add(k)
                             prev, fill, added_total = got["dat"], fill + 1, added_total + 1
                             per_page[page - 1] += 1
                             k += 1
@@ -503,7 +554,7 @@ def main():
             # download (runner.session_start), and the restore's check has just reconnected and downloaded (10 s stood
             # here, waiting for nothing the kit could name)
             say(f"My Menu emptied by the start file; {len(items) - k} items to go")
-        say(f"finished: {added_total} items added and proved this run; {len(proved)} proved in all")
+        say(f"finished: {added_total} items added and proved this run; {proved_count()} proved in all")
     finally:
         hdmi.close()
         out.close()

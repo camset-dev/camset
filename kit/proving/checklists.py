@@ -20,7 +20,7 @@ from .putback import mirrored_boxes, put_back_leftovers, say_put_back
 from .screens import INFO_OK, later, option_key, pass_named_notice, place, same_place, settled, vlm_option
 
 CHECK_LATER = ("DISP",)          # DISP (Screen Disp) Set: radio sub-options inside, done last, by itself (--rows names it)
-OK_RIGHT = ("DISP (Screen Disp) Set",)   # checklists whose OK/Cancel sit in a column right of the boxes (Down wraps)
+OK_RIGHT = ("DISP (Screen Disp) Set", "DISP (Screen Display)")   # checklists whose OK/Cancel sit right of the boxes (Down wraps)
 # --info-ok: {row: the notice's whole text as its words} (runner.info_ok_or_exit), set by kit/prove_run.py's main(): the
 # information notice Right opens on such a row before its checklist (the a1 II's Different Set for Still/Mv) is taken
 # with its OK on each visit, by pass_named_notice's judgement; a row not named, or a notice it refuses, fails as before.
@@ -83,10 +83,26 @@ def check_state(cam) -> bool | None:
 
 def on_radio(cam) -> bool:
     """The cursor is on a radio sub-option: an indented bar the reader gives no slot (DISP Set's
-    "Exposure: On" / "Exposure: TimeOut" under a box, 2026-10-30)."""
+    "Exposure: On" / "Exposure: TimeOut" under a box)."""
     s = cam.read()
     return s.kind == "checklist" and s.focus == "rows" and s.row is None and bool(s.bar) and \
         bool(s.boxes) and s.boxes[0][0] >= 20
+
+
+def radio_parent_label(labels: list[str], index: int, radio_indices: set[int] | None = None) -> str | None:
+    """Parent checkbox label directly above an indented radio sub-option at `index`, or None."""
+    if not radio_indices or index < 0 or index >= len(labels) or index not in radio_indices:
+        return None
+    for j in range(index - 1, -1, -1):
+        if j not in radio_indices and labels[j]:
+            return labels[j]
+    return None
+
+
+def on_sub_button(cam) -> bool:
+    """Non-checkbox sub-settings icon button inside a checklist (e.g. DISP Custom 1..3 wrench button)."""
+    s = cam.read()
+    return s.kind == "checklist" and s.focus is None and s.row is None and s.bar is None
 
 
 def radio_state(cam) -> bool | None:
@@ -116,20 +132,28 @@ def focused_button(cam) -> str:
     # level with "For viewfinder") must not widen the box
     runs = np.split(xs, np.nonzero(np.diff(xs) > 1)[0] + 1)
     xs = max(runs, key=len)
-    return ocr.text_in(ocr.read([f.path])[f.path], (int(xs.min()), s.bar[0], int(xs.max()) + 1, s.bar[1] + 1)).strip()
+    box = (int(xs.min()), s.bar[0], int(xs.max()) + 1, s.bar[1] + 1)
+    text = ocr.text_in(ocr.read([f.path])[f.path], box).strip()
+    if not text and (eng := ocr.second()):
+        text = ocr.text_in(ocr.read([f.path], eng=eng)[f.path], box).strip()
+    return text
 
 
-def read_boxes(cam, name: str, labels: list) -> tuple[set, set]:
+def read_boxes(cam, name: str, labels: list) -> tuple[set, set] | tuple[set, set, set]:
     """Before the first visit: Right into the checklist, Down through every box reading its state, then
-    MENU (Cancel) back to the row. Returns (the radio sub-options, the boxes ticked or chosen). Only
-    lists with radio sub-options need it; others return at once with nothing read."""
+    MENU (Cancel) back to the row. Returns (radio, held) or (radio, held, skip) where `skip` holds
+    non-checkbox sub-settings icon buttons. Only lists with radio sub-options need it; others return at
+    once with nothing read."""
     if not name.startswith(CHECK_LATER):
         return set(), set()
     cam.press("right")
-    radio, held = set(), set()
+    radio, held, skip = set(), set(), set()
     for i in range(len(labels)):
         if i:
             cam.press("down")
+        if on_sub_button(cam):
+            skip.add(i)
+            continue
         if not on_box(cam, labels, i):
             raise Failed(f"{name}: reading the boxes, the cursor is on {check_box_label(cam)!r}, not {labels[i]!r}")
         state = check_state(cam)
@@ -140,9 +164,10 @@ def read_boxes(cam, name: str, labels: list) -> tuple[set, set]:
         if state:
             held.add(i)
     print(f"   boxes ticked or chosen: {[labels[i] for i in sorted(held)]}; radio sub-options: "
-          f"{[labels[i] for i in sorted(radio)]}", flush=True)
+          f"{[labels[i] for i in sorted(radio)]}"
+          + (f"; sub-settings skipped: {[labels[i] for i in sorted(skip)]}" if skip else ""), flush=True)
     cam.press("menu")
-    return radio, held
+    return (radio, held, skip) if skip else (radio, held)
 
 
 def prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
@@ -158,7 +183,7 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
     a last visit puts the last box back and must leave nothing changed. Each box is found by counting
     Downs from the top row and checked by its label; its tick is read before and after Enter.
     A box the camera will not untick on its own (the only one ticked: Rating Set's "Item not
-    selected.", 2026-10-29) is proved afterwards together with the box below it, then both put back.
+    selected.") is proved afterwards together with the box below it, then both put back.
     Records written on every OK whatever the boxes (Rating Set's second copy of the 1-star box stays
     0 until the screen is first saved) do not fail the last visit; they are kept as "written_on_ok".
     A row --info-ok names (INFO_OK) has its information notice taken with its OK after each Right, once a visit, where
@@ -213,8 +238,10 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
             after = check_state(cam)
             if before is None or after is None or after == before:
                 raise Failed(f"{name}: Enter did not flip {labels[box]!r} ({before} -> {after})")
+            parent_lbl = radio_parent_label(labels, box, radio)
             changed_boxes.append({"box": box, "label": labels[box], "ticked": after,
-                                  **({"radio": labels[partner[box]]} if box in partner else {})})
+                                  **({"radio": labels[partner[box]]} if box in partner else {}),
+                                  **({"parent": parent_lbl} if parent_lbl else {})})
         if name.startswith(OK_RIGHT):         # the buttons sit right of the boxes; Down only wraps round
             cam.press("right")
         for _ in range(n + 3):                  # down to the buttons; the first is OK (Enter on Rating Set)
@@ -271,12 +298,12 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
     def all_back(changes):
         nonlocal put_back
         # DISP Set: unticking the display mode in use moves the current mode (0x04e5 monitor, 0x04e6
-        # finder) and ticking it again does not move it back (2026-10-30); the start file does
+        # finder) and ticking it again does not move it back; the start file does
         rest = [ch for ch in changes if (applied < 2 or ch.key not in (every or set())) and
                 not (name.startswith(OK_RIGHT) and ch.key in DISP_MODES)]
         if rest:
             # a record the camera keeps once touched (Rating Set(Custom Key)'s second copies, 0 until a box is
-            # ticked and 1 from then on, 2026-11-07): no failure, the session's upload puts it back
+            # ticked and 1 from then on): no failure, the session's upload puts it back
             why = put_back_leftovers(rest, history) or mirrored_boxes(rest, history, flips, labels)
             if why is None:
                 raise Failed(f"{name}: every box back, {len(rest)} records still differ")
@@ -285,8 +312,9 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
         if changes:
             print(f"   written on every OK: {[ch.key for ch in changes]}", flush=True)
 
-    radio, held = read_boxes(cam, name, labels)
-    if radio:
+    got = read_boxes(cam, name, labels)
+    radio, held, skip = got if len(got) == 3 else (*got, set())
+    if radio or skip:
         to_row(cam, path, top, row_place)
     groups, g = [], []                          # runs of radio sub-options under one box
     for i in range(n):
@@ -303,25 +331,31 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
                for i in radio if chosen.get(i) is not None}
     alone = []                                  # boxes refused on their own
     for i in range(n + 1):
+        if i < n and i in skip:
+            print(f"   {labels[i]!r} is a sub-settings button; skipping", flush=True)
+            continue
         if i < n and i in radio and i in held:  # the chosen sub-option: its partners' visits prove it
             print(f"   {labels[i]!r} is the chosen sub-option; its partners prove it", flush=True)
             continue
         boxes = flipped + ([i] if i < n else [])
-        refused, changes = visit(boxes, i, labels[i] if i < n else "(all back)", bool(radio) is False and i == 0, {})
+        refused, changes = visit(boxes, i, labels[i] if i < n else "(all back)", bool(radio or skip) is False and i == 0, {})
         if refused and i < n:
             alone.append(i)
         back = chosen.get(i) if i in radio else i       # a radio is put back by choosing the one chosen before
         flipped = [] if refused or i >= n or back is None else [back]
         if i == n:
             all_back(changes)
-    for i in alone:                             # with the box below it changed too (proved on its own)
-        j = (i + 1) % n
-        refused, _ = visit([i, j], i, labels[i], False, {"together_with": labels[j]})
-        if refused:
-            print(f"   {labels[i]!r} refused together with {labels[j]!r} too", flush=True)
-            continue
-        _, changes = visit([i, j], n, "(all back)", False, {})
-        all_back(changes)
+    if len(skip) < n:
+        for i in alone:                             # with the box below it changed too (proved on its own)
+            j = (i + 1) % n
+            while j in skip:
+                j = (j + 1) % n
+            refused, _ = visit([i, j], i, labels[i], False, {"together_with": labels[j]})
+            if refused:
+                print(f"   {labels[i]!r} refused together with {labels[j]!r} too", flush=True)
+                continue
+            _, changes = visit([i, j], n, "(all back)", False, {})
+            all_back(changes)
     finish_attempt(run, attempt, name, put_back)
     to_row(cam, path, top, row_place)
     return last

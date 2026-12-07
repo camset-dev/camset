@@ -18,7 +18,7 @@ def clean(label: str) -> str:
     t = re.sub(r"\blmg\.", "Img.", t)
     t = re.sub(r"^O(?=→)", "0", t)
     t = re.sub(r"^(\d+)\s+\(", r"\1(", t)
-    t = re.sub(r":\s*\(No Import\)$", "", t)       # a User LUT slot's state after its name (2026-10-30)
+    t = re.sub(r":\s*\(No Import\)$", "", t)       # a User LUT slot's state after its name
     icon = icon_word(t)                            # the icon's word before the name: "LIGHT Light", "STD Standard"
     return icon[1] if icon else t
 
@@ -51,7 +51,7 @@ def tick_values(proved: dict) -> tuple:
 
 def check_labels(s: dict, proved: dict, changed: list):
     """A checklist box's record keeps the schema's words when they mean what the camera showed, and
-    has them swapped when they say the opposite (Recog Trgt Select: Airplane, 2026-10-29: ticked
+    has them swapped when they say the opposite (Recog Trgt Select: Airplane: ticked
     wrote 1, the schema called 0 "Allowed (ticked)"). Returns "kept" when the schema's words stood."""
     on, off = tick_values(proved)
     if on is None or off is None:

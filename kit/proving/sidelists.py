@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from camkit import camset, ocr, safety, screen
+from camkit import camset, match, ocr, safety, screen
 from camkit.frames import load
 from runner import changes_of
 
@@ -21,7 +21,7 @@ from .screens import later, option_key, place, refuse_or_fail, same_place, settl
 
 # --spread: a side list proves its lowest, middle and highest value (numbers already sample so; a long
 # text list takes its first, middle and last), the owner's choice for rows whose codes are proved
-# elsewhere (Picture Profile in Movie mode after Stills, 2026-11-01)
+# elsewhere (Picture Profile in Movie mode after Stills)
 SPREAD = False
 
 
@@ -91,14 +91,14 @@ def side_text(cam) -> str:
     s, f = cam.read(), cam.frame
     if s.kind != "sidelist" or not s.bar:
         return ""
-    return ocr.text_in(ocr.read([f.path])[f.path], (290, s.bar[0] - 4, 612, s.bar[1] + 4)).strip(" •o")
+    return match.clean(ocr.text_in(ocr.read([f.path])[f.path], (290, s.bar[0] - 4, 612, s.bar[1] + 4)))
 
 
 def side_index(cam, job, margin: int = 5) -> int | None:
     """Which value is under the cursor: OCR when it names exactly one value; a number OCR read without
     its sign ("5": +5 or -5) by the rows above and below; pass 1's pictures only when OCR found
     nothing usable (a lone "0"). Pictures come last: two were caught mid-scroll at a lap's wrap and
-    looked like other values (Knee Point 75%, Slope -5, 2026-10-29)."""
+    looked like other values (Knee Point 75%, Slope -5)."""
     s = cam.read()
     if s.kind != "sidelist" or not s.bar:
         return None
@@ -140,7 +140,7 @@ def side_index(cam, job, margin: int = 5) -> int | None:
 
 def bar_ocr(cam) -> str:
     """OCR of the side list's cursor bar alone, its white text made dark on white and enlarged three
-    times: the whole frame's OCR returns nothing for "-7" on the bar (Color Phase, 2026-10-29)."""
+    times: the whole frame's OCR returns nothing for "-7" on the bar (Color Phase)."""
     import tempfile
     from PIL import Image
     s, f = cam.read(), cam.frame
@@ -289,7 +289,7 @@ def _prove_side_row(cam, link, run, job, base_path: Path, out, top, flags) -> Pa
             if safety.confirmation(text_n):
                 raise Failed(f"{name}: after OK a confirmation came up ({cam.frame.path.name})")
             # "not available as follows Gamma Movie": the value is refused and stays (Color Mode
-            # BT.2020 needs an HLG gamma, 2026-10-29)
+            # BT.2020 needs an HLG gamma)
             refused = bool(re.search(r"not available|invalid", text_n, re.I))
             notice = {"text": text_n, "frame": cam.frame.path.name}
             print(f"   {'refused' if refused else 'notice after OK'}: {text_n[:90]!r}", flush=True)

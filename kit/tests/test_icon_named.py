@@ -292,3 +292,10 @@ def test_set_hands_set_row_the_mode_the_waiting_switch_left(monkeypatch, tmp_pat
     monkeypatch.setattr(sys, "argv", ["mode_switch.py", "--set", "File Format=XAVC HS 8K", "--run", "made_up"])
     M.main()
     assert seen == [(["File Format"], "XAVC HS 8K", "Movie")] and scans == ["Movie"]
+
+
+def test_bar_names_matches_icon_prefixed_label_in_list(ms):
+    labels = ["J JPEG", "H HEIF(4:2:0)", "H HEIF(4:2:2)"]
+    assert ms.bar_names("H HEIF(4:2:0)", "HEIF(4:2:0)", labels)
+    assert not ms.bar_names("H HEIF(4:2:2)", "HEIF(4:2:0)", labels)
+    assert not ms.bar_names("J JPEG", "HEIF(4:2:0)", labels)

@@ -88,9 +88,9 @@ def test_diff_checksums_as_the_editor_has_them(tmp_path):
 
 # ---------------------------------------------------------------- safety
 
-@pytest.mark.parametrize("label", ["Format", "  Delete", "Screen Reader", "Auto Power OFF Temp.", "Language",
-                                   "Wired LAN Connect", "Cleaning Mode", "Area/Date/Time Setting", "Audio signals",
-                                   "AF Illuminator", "Tally Lamp", "Save/Load Settings", "S Version",
+@pytest.mark.parametrize("label", ["Format", "  Delete", "Screen Reader", "Test Flash", "Language",
+                                   "Wired LAN Connect", "Cleaning Mode", "Sensor Cleaning", "Area/Date/Time Setting",
+                                   "Audio signals", "Save/Load Settings", "S Version",
                                    "Forced File Number Reset", "Send", "Playback > Delete > Delete Slot1/2",
                                    "Setup > Setup Option > Auto Pixel Mapping", "Airplane Mode",
                                    "Playback/Monitor. Vol.", "Reset", "PP Reset", "Crop"])
@@ -103,7 +103,8 @@ def test_never_open(label):
                                    "AF Area Auto Clear", "AF Area Registration", "Area Disp. dur Tracking",
                                    "File Number", "Folder Name", "Delete pressing twice",
                                    "Pre-Capture", "Playback > Delete > Delete confirm.",
-                                   "Airplane", "Car/Train", "Insect"])           # Recognition Target subjects
+                                   "Airplane", "Car/Train", "Insect",
+                                   "Auto Power OFF Temp.", "AF Illuminator", "Tally Lamp"])
 def test_walked(label):
     assert safety.never_open(label) is None
 
@@ -955,6 +956,84 @@ def test_table_walk_explores_every_cell_once_per_arrow(monkeypatch):
     assert w["wrapped"] and [o["label"] for o in w["options"]] == ["option 0", "option 1", "option 2"]
 
 
+def test_table_walk_explore_handles_right_opening_chooser_on_single_column_table(monkeypatch):
+    """Single-column Image Quality Settings on ILCE-7M5: Right on an enabled cell opens its list (cancelled to the
+    cell); Right or Enter on a disabled cell opens a 'not available' notice whose MENU exits to row_place, so both
+    explore and walk_table re-enter the table with Right and finish cleanly."""
+    import table_walk as T
+    from camkit import ocr as cam_ocr
+
+    class FakeSingleColTable(FakeTable):
+        CELLS = {(0, 0): (464, 120), (1, 0): (464, 174), (2, 0): (464, 228)}
+
+        def __init__(self):
+            super().__init__()
+            self.frame = type("F", (), {"path": Path("fake.png"), "image": None})()
+            self.notice = False
+            self.on_menu = True
+
+        def press(self, key):
+            self.presses.append(key)
+            if self.on_menu:
+                if key == "right":
+                    self.on_menu, self.at = False, (0, 0)
+                return
+            if self.notice:
+                if key == "menu":
+                    self.notice, self.on_menu = False, True
+                return
+            if self.opened:
+                if key == "down":
+                    self.option = (self.option + 1) % 3
+                elif key == "menu":
+                    self.opened = False
+                return
+            if (key == "enter" or key == "right") and self.at != "ok":
+                if key == "enter":
+                    self.enters.append(self.at)
+                if self.at == (1, 0):
+                    self.notice = True
+                else:
+                    self.opened, self.option = True, 0
+                return
+            if key == "menu":
+                self.on_menu = True
+                return
+            if self.at == "ok":
+                self.at = (2, 0) if key == "up" else "ok"
+                return
+            r, c = self.at
+            if key == "down":
+                self.at = "ok" if r == 2 else (r + 1, c)
+            elif key == "up":
+                self.at = (max(r - 1, 0), c)
+
+        def read(self):
+            if self.on_menu:
+                return screen.Screen(kind="menu", row=1, signature="menu1", struct=(b"menu1",))
+            if self.notice:
+                return screen.Screen(kind="notice", signature="notice", struct=(b"notice",))
+            return super().read()
+
+    monkeypatch.setattr(T, "place", lambda c: ("menu", 1) if c.on_menu else ("table", c.at))
+    monkeypatch.setattr(T, "same_place", lambda a, b: a == b)
+    monkeypatch.setattr(T, "cell_labels", lambda c, *a: {
+        "row_label": str(c.at), "col_label": "SLOT 1", "value": "OK" if c.at == "ok" else str(c.at), "frame": "fake.png"})
+    monkeypatch.setattr(T, "bar_text", lambda c: f"option {c.read().row}")
+    monkeypatch.setattr(T, "lit_text", lambda *a: "Image Quality Settings")
+    monkeypatch.setattr(T.ocr, "read", lambda ps: {
+        ps[0]: [cam_ocr.Line("This operation or setting not available as follows File Format JPEG OK", 1.0, 10, 10, 100, 20)]})
+    monkeypatch.setattr(T, "leave_notice", lambda c: (c.press("menu"), "menu")[1])
+
+    cam = FakeSingleColTable()
+    out = T.walk_table(cam, "Image Quality Settings", 10)
+    assert len(out["cells"]) == 3
+    assert [c["opens"] for c in out["cells"]] == ["list", "notice", "list"]
+    assert cam.on_menu is True
+    assert {tuple(m[0]): tuple(m[2]) for m in out["moves"] if m[1] == "right" and m[0][0] == "cell"} == {
+        ("cell", 464, 120): ("opens",), ("cell", 464, 172): ("opens",), ("cell", 464, 228): ("opens",)}
+
+
 class FakeMyDial(FakeTable):
     """My Dial Settings as the camera did it (2026-10-29): 3 columns x 4 rows over an OK button.
     Left/Right wrap round a row; Up from the top row and Down from the bottom go to the button; the
@@ -1086,6 +1165,137 @@ def test_custom_key_walk_visits_every_key_and_grid_cell(monkeypatch):
     assert all(len(i["options"]) == 3 and i["wrapped"] for p in out["pages"] for i in p["items"])
     assert sorted(cam.enters[-8:], key=lambda e: e[1]) == [(5, (r, c)) for r in range(4) for c in range(2)]
     assert cam.where == "row"
+
+
+def test_keyset_single_column_dial_wheel_cell_and_walk(monkeypatch):
+    """Single-column Dial/Wheel page when 'Separate M mode and other modes.' is unticked (ILCE-7M5 04933_enter.png):
+    screen._keyset sees focus=='cell' for the 238-px cell while keeping the checkbox row as 'other', and
+    table_walk.walk_keyset steps Down through rows without pressing Right or Left."""
+    import numpy as np
+    import table_walk as T
+
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    img[193:244, 110:348] = (220, 90, 20)
+    s = screen.Screen(kind="keyset")
+    screen._keyset(img, s)
+    assert (s.focus, s.marker, s.boxes) == ("cell", (229, 218), [(110, 347)])
+
+    chk = np.zeros((480, 640, 3), dtype=np.uint8)
+    chk[106:154, 64:524] = (220, 90, 20)
+    s_chk = screen.Screen(kind="keyset")
+    screen._keyset(chk, s_chk)
+    assert s_chk.focus == "other"
+
+    real_frame = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_tables" / "shots" / "04933_enter.png"
+    if real_frame.exists():
+        assert screen.read(load(real_frame)).focus == "cell"
+
+    class FakeSingleColKeyset(FakeKeyset):
+        def press(self, key):
+            if self.where == "grid":
+                assert key not in ("right", "left"), f"single-column grid must not press {key!r}"
+            super().press(key)
+
+        def read(self):
+            s0 = super().read()
+            if self.where == "grid":
+                r, _ = self.cell
+                s0.boxes = [(110, 347)]
+                s0.marker = (229, 218 + 52 * r)
+            return s0
+
+    stub = type("O", (), {"read": staticmethod(lambda paths: {p: [] for p in paths}),
+                          "text_in": staticmethod(lambda lines, box: "")})
+    monkeypatch.setattr(T, "ocr", stub)
+    monkeypatch.setattr(T, "picker_text", lambda c: f"fn {c.read().row}")
+    monkeypatch.setattr(T, "picker_where", lambda c: {})
+    monkeypatch.setattr(T, "key_info", lambda c: {"key": "", "value": "", "frame": ""})
+    cam = FakeSingleColKeyset()
+    out = T.walk_keyset(cam, "Custom Key/Dial Set.", 10)
+    assert [p["tab"] for p in out["pages"]] == [0, 1, 2, 3, 4, 5]
+    assert [len(p["items"]) for p in out["pages"]] == FakeKeyset.KEYS + [4]
+    assert cam.enters[-4:] == [(5, (r, 0)) for r in range(4)]
+    assert cam.where == "row"
+
+
+def test_keyset_two_tabs_and_table_jobs_duplicate_picker_pages(tmp_path, monkeypatch):
+    """Playback's Custom Key Setting on the ILCE-7M5 has 2 tabs (08913_enter.png) with no full footer line,
+    and Movie Fn Menu pickers repeat 'Record Setting' with n/N page numbers: _is_keyset accepts 2 tabs without
+    matching menu screens, and table_jobs keeps picker twins when every option carries a page number."""
+    import json
+    from proving import base as pb, tables as pt
+
+    assert screen._is_keyset({"top_bar": 0.858, "title_line": 0.0, "icon_tabs": 2,
+                              "divider": 0.094, "icon_gap": 0.0, "grey_tabs": 5, "footer_line": 0.121})
+    assert not screen._is_keyset({"top_bar": 0.858, "title_line": 0.0, "icon_tabs": 2,
+                                  "icon_gap": 0.0, "grey_tabs": 5, "footer_line": 0.95})
+    real_frame = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_tables" / "shots" / "08913_enter.png"
+    if real_frame.exists():
+        s = screen.read(load(real_frame))
+        assert (s.kind, s.focus, s.group) == ("keyset", "tabs", 0)
+
+    tables_path = tmp_path / "tables.json"
+    tables_path.write_text(json.dumps({
+        "Fn Menu Settings": {
+            "path": ["Fn Menu Settings"],
+            "screen": "fnmenu",
+            "cells": [{
+                "pos": [0, 0], "opens": "picker", "wrapped": True,
+                "row_label": "Movie Upper", "col_label": "1",
+                "options": [
+                    {"label": "Record Setting", "page": "1/11", "saved": True},
+                    {"label": "Record Setting", "page": "2/11"},
+                ],
+            }],
+        },
+        "Bad List": {
+            "path": ["Bad List"],
+            "screen": "table",
+            "cells": [{
+                "pos": [100, 100], "col_label": "Col", "row_label": "Row",
+                "opens": "list", "wrapped": True,
+                "options": [{"label": "Same", "saved": True}, {"label": "Same"}],
+            }],
+        },
+    }))
+    monkeypatch.setattr(pb, "TABLES", tables_path)
+    jobs = pt.table_jobs()
+    assert len(jobs) == 1
+    assert jobs[0]["table_row"] == "Fn Menu Settings"
+    assert jobs[0]["labels"] == ["Record Setting", "Record Setting"]
+
+
+def test_to_key_skips_separate_modes_when_cell_matches_single_column(monkeypatch):
+    """proving.tables.to_key skips separate_modes when Dial/Wheel opens in 1-column mode on cell[1] (x=229),
+    and still calls separate_modes when the walked cell is in a 2-column position (x=160)."""
+    from proving import tables as pt
+
+    class FakeDialCam:
+        def __init__(self, marker_x=229):
+            self.at_tabs = True
+            self.marker_x = marker_x
+            self.frame = type("F", (), {"path": Path("fake.png")})()
+
+        def read(self):
+            if self.at_tabs:
+                return screen.Screen(kind="keyset", focus="tabs", group=4)
+            return screen.Screen(kind="keyset", focus="cell", group=4,
+                                 marker=(self.marker_x, 218), boxes=[(110, 347)])
+
+        def press(self, key):
+            if key == "enter":
+                self.at_tabs = False
+
+    calls = []
+    monkeypatch.setattr(pt, "separate_modes", lambda c: calls.append("separate"))
+    monkeypatch.setattr(pt, "to_cell", lambda c, cell, kind=None: calls.append(("to_cell", cell, kind)))
+
+    pt.to_key(FakeDialCam(229), [4, 229, 218])
+    assert calls == [("to_cell", [229, 218], "keyset")]
+
+    calls.clear()
+    pt.to_key(FakeDialCam(229), [4, 160, 218])
+    assert calls == ["separate", ("to_cell", [160, 218], "keyset")]
 
 
 @pytest.mark.parametrize("name,stars", [("00987_right.png", None), ("00988_down.png", 0), ("00989_down.png", 1),
@@ -2786,18 +2996,34 @@ def test_option_index_of_picks_one_or_none():
 
 def test_bracket_fields_read_and_label():
     import bracket_run as B
-    assert [B.step_of(t) for t in ("1.0EV", "1.OEV", "O.7EV", "O.ZEV", "1.SEV", "0,3EV", "3.0 EV", "", "5 Images")] == \
-        [1.0, 1.0, 0.7, 0.7, 1.5, 0.3, 3.0, None, None]
+    assert [B.step_of(t) for t in ("1.0EV", "1.OEV", "O.7EV", "O.ZEV", "1.SEV", "0,3EV", "O.ЗEV", "3.0 EV", "", "5 Images")] == \
+        [1.0, 1.0, 0.7, 0.7, 1.5, 0.3, 0.3, 3.0, None, None]
     # Down lowers both fields: the images run 9, 7, 5, 3, 2 (-), 2 (+)
     order = [(9, ""), (7, ""), (5, ""), (3, ""), (2, "-"), (2, "+")]
     assert sorted(order, key=lambda v: B.rank("images", v), reverse=True) == order
-    assert [B.images_of(t) for t in ("5 lmages", "9 Images", "2 Images +", "2 Images -", "1.0EV")] == \
-        [(5, ""), (9, ""), (2, "+"), (2, "-"), None]
+    assert [B.images_of(t) for t in ("5 lmages", "9 Images", "2 Images +", "2 Images -", "1 Images", "1.0EV")] == \
+        [(5, ""), (9, ""), (2, "+"), (2, "-"), None, None]
     assert B.label(0.3, (2, "+")) == "0.3 EV 2 Img. +" and B.label(1.0, (5, "")) == "1.0 EV 5 Img."
     # the schema's labels for the live record are in this form
     import json
     s = {x["key"]: x for x in json.loads(Path(DEFINITION).read_text(encoding="utf-8"))["settings"]}
     assert "1.0 EV 5 Img." in dict((v, l) for v, l in s["global:0x04c6"]["values"]).values()
+
+
+def test_wb_reading_translates_cyrillic_lookalikes(monkeypatch):
+    from proving import wbgrid
+    p = Path("fake_wb.png")
+    cam = type("C", (), {"frame": type("F", (), {"path": p})()})()
+    monkeypatch.setattr(wbgrid.ocr, "read", lambda paths: {paths[0]: []})
+    monkeypatch.setattr(wbgrid.ocr, "text_in", lambda lines, box: "А-В: AО.5")
+    assert wbgrid.wb_reading(cam, "A-B") == -500
+    assert wbgrid._parse_wb("А-В: АЗ", "A", "B") == -3000
+    monkeypatch.undo()
+    for name, want in (("21740_reread.png", -500), ("22957_reread.png", -3000)):
+        real_frame = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_pass2" / "shots" / name
+        if real_frame.exists():
+            rcam = type("C", (), {"frame": type("F", (), {"path": real_frame})()})()
+            assert wbgrid.wb_reading(rcam, "A-B") == want
 
 
 def test_bracket_field_search_on_a_simulated_strip(monkeypatch):
@@ -3009,6 +3235,53 @@ def test_short_first_word_rows():
         assert P.closest_row(readings, P.glued(label)) == want, label
 
 
+def test_submenu_row_matching_folds_lookalikes_for_e_shutter_rows(monkeypatch):
+    """proving.screens.at_label and closest_row fold Cyrillic look-alikes before page_model.same_text / key_text:
+    '\u0428Hi+(\u0415-Shutter)' matches 'Hi+ (E-Shutter)' while distinguishing Hi, Mid and Lo."""
+    from types import SimpleNamespace
+    import proving.screens as S
+    readings = ["\u0428Hi+(\u0415-Shutter)", "-Hi(E-Shutter)", "\u2014Mid(E-Shutter)", "JLo(E-Shutter)"]
+    labels = ["Hi+ (E-Shutter)", "Hi (E-Shutter)", "Mid (E-Shutter)", "Lo (E-Shutter)"]
+    cam = SimpleNamespace(read=lambda: SimpleNamespace(kind="submenu"))
+    for want, label in enumerate(labels):
+        hits = []
+        for i, reading_text in enumerate(readings):
+            monkeypatch.setattr(S, "bar_text", lambda _cam, text=reading_text: text)
+            if S.at_label(cam, "submenu", label):
+                hits.append(i)
+        assert hits == [want], (label, hits)
+        assert S.closest_row(readings, S.glued(label)) == want, label
+
+
+def test_checklist_focused_button_falls_back_to_second_ocr_engine(monkeypatch, tmp_path):
+    """proving.checklists.focused_button falls back to ocr.second() when the primary OCR engine misses 'OK' inside
+    the orange button (Recog. Part Sel. Settings on ILCE-7M5)."""
+    from types import SimpleNamespace
+    import numpy as np
+    from camkit import ocr
+    import proving.checklists as C
+
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    img[355:410, 74:315] = (220, 90, 20)
+    frame_path = tmp_path / "ok.png"
+    frame_path.write_bytes(b"")
+    cam = SimpleNamespace(
+        read=lambda: SimpleNamespace(kind="checklist", focus="button", bar=(355, 409)),
+        frame=SimpleNamespace(image=img, path=frame_path),
+    )
+    seen = []
+
+    def fake_read(paths, eng=None):
+        seen.append(eng)
+        return {Path(p): ([] if eng is None else [ocr.Line(text="OK", conf=1.0, x=170, y=365, w=50, h=30)])
+                for p in paths}
+
+    monkeypatch.setattr(C.ocr, "read", fake_read)
+    monkeypatch.setattr(C.ocr, "second", lambda: "rapidocr")
+    assert C.focused_button(cam) == "OK"
+    assert seen == [None, "rapidocr"]
+
+
 def test_upload_refuses_files_that_change_the_profile_in_use(own_runs):
     """2026-11-01: a test file that rewrote PP11 while Movie had it in use boot-looped the camera. A made-up run in the
     test's own runs: the owner's file and a quiet start file, both the camera's downloads (in the manifest), and a file
@@ -3165,6 +3438,24 @@ def test_a_carousel_previewing_a_grey_look_is_no_notice():
     assert screen.read(load(sh)).kind == "dialog"
     assert screen.read(load(panel)).kind == "look"            # SH's own parameter panel
     assert screen.read(load(notice)).kind == "notice"
+
+
+def test_dialog_with_look_strip_and_low_top_bar_stays_dialog():
+    """Bright SH previews or S-Log3 noise wash out top_bar while keeping the carousel divider and footer_line."""
+    base = {
+        "battery_v": 0.0, "battery": 0.0, "notice_frame": 0.0, "popup_frame": 0.0,
+        "radios": 0, "help_frame": 0.0, "tab_sat": 10.0, "top_bar": 0.066,
+        "divider": 1.0, "footer_line": 1.0, "look_strip": 0.925,
+    }
+    assert screen._classify(base) == "dialog"
+    assert screen._classify({**base, "look_strip": 0.0, "top_bar": 0.507, "divider": 0.983}) == "dialog"
+    assert screen._classify({**base, "divider": 0.034}) == "look"
+    for rel in ("runs/ILCE-7M5_fw2.00/kit2_pass2/shots/30320_down.png",
+                "runs/ILCE-7M5_fw2.00/kit2_pass2/shots/30331_up.png",
+                "runs/ILCE-7M5_fw2.00/kit2_pass2/shots/51187_right.png"):
+        p = ROOT / rel
+        if p.exists():
+            assert screen.read(load(p)).kind == "dialog"
 
 
 def test_c4_as_set_only_on_focus_areas_custom_boxes():
@@ -4373,3 +4664,121 @@ def test_the_clone_guard_says_a_kit_writer_running_meanwhile_can_cause_it():
     words = guard_words(["data/X/settings_reset_X.json"])
     assert "data/X/settings_reset_X.json" in words and "at the same time as the tests" in words
     assert "kit/schema_update.py --write" in words
+
+
+def test_jobs_creative_look_icon_frames_without_a1ii_table(tmp_path, monkeypatch):
+    """When ICON_ROWS is cleared for a non-A1II body, Creative Look dialog jobs keep icon_frames when custom slots are labelled."""
+    import json
+    from proving import base as pb, jobs as pj
+
+    m = {
+        "rows": [{
+            "path": ["Creative Look"],
+            "kind": "dialog",
+            "options": [
+                {"index": 0, "label": "ST(Standard)", "frame": "001_down.png"},
+                {"index": 1, "label": "Custom Look 1", "frame": "002_down.png"},
+            ],
+        }]
+    }
+    mp = tmp_path / "map_all.json"
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    monkeypatch.setattr(pb, "MAP", mp)
+    monkeypatch.setattr(pj, "scope_file", lambda: {"prove": [], "exclude": {}, "ask_user": {}, "decisions": []})
+    monkeypatch.setattr(pj, "ICON_ROWS", {})
+    got = pj.jobs({"Creative Look"})
+    assert len(got) == 1
+    assert got[0]["icon_frames"] == ["001_down.png", "002_down.png"]
+    assert len(pj.look_jobs()) == 2
+    assert pj.look_base_jobs() == []
+
+
+def test_jobs_sidelist_with_empty_prove_scope(tmp_path, monkeypatch):
+    """When pass2_scope has empty 'prove', Picture Profile > option 1 sidelists are still scheduled for PP1."""
+    import json
+    from proving import base as pb, jobs as pj
+
+    m = {
+        "rows": [{
+            "path": ["Picture Profile", "option 1", "Black Level"],
+            "kind": "sidelist",
+            "options": [{"index": i, "label": str(i), "frame": f"{i}.png"} for i in range(-15, 16)],
+        }]
+    }
+    mp = tmp_path / "map_all.json"
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    monkeypatch.setattr(pb, "MAP", mp)
+    monkeypatch.setattr(pj, "scope_file", lambda: {"prove": [], "exclude": {}, "ask_user": {}, "decisions": []})
+    monkeypatch.setattr(pj, "PPS", ["PP1"])
+    monkeypatch.setattr(pj, "KINDS", {"sidelist"})
+    got = pj.jobs()
+    assert [j["path"] for j in got] == [["Picture Profile", "PP1", "Black Level"]]
+
+
+def test_usb_retry_on_transient_connect_error(tmp_path, monkeypatch):
+    """Link.open retries up to 3 times on USB Connect_SessionAlreadyOpened / Connect_TimeOut."""
+    import io, json
+    from camkit import link as L, runs
+
+    replies = iter([
+        json.dumps({"ok": False, "error": "Connect_SessionAlreadyOpened"}).encode() + b"\n",
+        json.dumps({"ok": True, "ready": "ILCE-7M5", "connection": "usb", "upload_sha256": True}).encode() + b"\n",
+    ])
+
+    class FakeProc:
+        def __init__(self, *a, **k):
+            self.stdin = io.BytesIO()
+            self.stdout = io.BytesIO(next(replies))
+            self.stderr = io.BytesIO(b"")
+        def wait(self, timeout=None): return 0
+        def terminate(self): pass
+        def kill(self): pass
+
+    monkeypatch.setattr(L.subprocess, "Popen", FakeProc)
+    slept = []
+    lk = L.Link(runs.Run("retry_test", root=tmp_path), usb=True, binary=["fake"], catch_signals=False)
+    lk._sleep = slept.append
+    assert lk.open() is lk
+    assert lk.model == "ILCE-7M5" and slept == [3.0]
+    lk.close()
+
+    # Non-transient USB error does not retry
+    replies = iter([
+        json.dumps({"ok": False, "error": "Connect_Fail"}).encode() + b"\n",
+    ])
+    lk2 = L.Link(runs.Run("retry_fail", root=tmp_path), usb=True, binary=["fake"], catch_signals=False)
+    slept2 = []
+    lk2._sleep = slept2.append
+    with pytest.raises(L.LinkError, match="Connect_Fail"):
+        lk2.open()
+    assert slept2 == []
+
+
+def test_prove_run_tables_samples_pickers_by_default_and_full_disables_it(tmp_path, monkeypatch):
+    import prove_run as P
+
+    sampled_calls = []
+
+    def stop_earlier(*a, **k):
+        raise RuntimeError("done_planning")
+
+    monkeypatch.setattr(P, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(P.models, "current", lambda root: "TEST-CAM_fw9.99")
+    monkeypatch.setattr(P, "definition", lambda: {})
+    monkeypatch.setattr(P, "jobs", lambda *a: [])
+    monkeypatch.setattr(P, "axis_jobs", lambda *a: [])
+    monkeypatch.setattr(P, "chose_info_ok_or_exit", lambda v: [])
+    monkeypatch.setattr(P, "table_jobs", lambda rows: [{"kind": "table", "path": ["Fn Menu Settings"], "table_row": "Fn Menu Settings", "option": "1", "labels": ["A", "B"]}])
+    monkeypatch.setattr(P, "sample_pickers", lambda todo, **kw: sampled_calls.append(kw) or todo)
+    monkeypatch.setattr(P, "check_readers", stop_earlier)
+
+    for argv in (
+        ["prove_run.py", "--tables", "--scan", "fake"],
+        ["prove_run.py", "--tables", "--scan", "fake", "--full"],
+        ["prove_run.py", "--tables", "--scan", "fake", "--no-picker-sample"],
+    ):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(RuntimeError, match="done_planning"):
+            P.main()
+
+    assert len(sampled_calls) == 1

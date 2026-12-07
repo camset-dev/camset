@@ -11,7 +11,7 @@ import numpy as np
 from camkit import camset, match, ocr, safety, screen
 from camkit.live import leave_notice, lit_text
 from camkit.vlm import PROMPTS
-from runner import read_json, changes_of, write_json
+from runner import INFO_OK_SLACK, read_json, changes_of, write_json
 
 from . import base
 from .base import RUN_ROOT, Failed, RestoreAfter
@@ -20,24 +20,79 @@ from .options import function_name, option_index, same_functions
 from .putback import put_back_leftovers, say_put_back
 from .sampling import (plan_picker_sample, stratified_sample_indices,
                        verify_picker_equivalence)
-from .screens import (BAR_X, _matches, ask_second, bar_text, info_notice_ok, later, notice_before, option_key,
-                      place, refuse_or_fail, same_place, settled, vlm_option)
+from .screens import (BAR_X, BUTTON_LINE, CONFIRM_NAMES, OK_BAND, _matches, ask_second, bar_text, dont_show,
+                      info_notice_ok, info_screen, joined, later, notice_before, notice_cover, notice_lit,
+                      option_key, place, refuse_or_fail, same_place, settled, vlm_option)
+
+# Post-choice information notice texts explicitly permitted via prove_run.py --chose-info-ok (lone OK only, no 'register')
+CHOSE_INFO_OK: list[str] = []
+CHOSE_NOT_BESIDE_OK = re.compile(
+    r"canc|\b(?:yes|no|back|close|enter|start|return|stop|resume|retry|later|abort|quit|not now)\b|"
+    r"\b(?:execute|apply|proceed|continue|confirm|delete|format|reset|overwrit|eras|initiali[sz])"
+)
+
+
+def chose_notice_matched(cam) -> str | None:
+    """Return the matching CHOSE_INFO_OK phrase if the current post-choice screen is an information notice matching
+    it safely (lone OK button, no '?', no confirmation/identity/second-button words), else None."""
+    if not CHOSE_INFO_OK or not info_screen(cam):
+        return None
+    lines = ocr.read([cam.frame.path])[cam.frame.path]
+    text = " ".join(ln.text for ln in lines).strip()
+    if not text:
+        return None
+    spaced = safety.plain_view(safety.readings, text)
+    if any(q in r for r in spaced for q in "?？"):
+        return None
+    if (safety.confirmation(text) or safety.confirmation_refused(text)
+            or joined(text, CONFIRM_NAMES)
+            or safety.plain_view(safety.screen_refused, text)
+            or safety.plain_view(safety.identity_screen, text)):
+        return None
+
+    def an_ok(ln) -> bool:
+        m = BUTTON_LINE.fullmatch(ln.text or "")
+        return bool(m) and m[1].lower() == "ok"
+
+    buttons = [ln for ln in lines if BUTTON_LINE.fullmatch(ln.text or "")]
+    if [BUTTON_LINE.fullmatch(ln.text)[1].lower() for ln in buttons] != ["ok"]:
+        return None
+    ok_line = buttons[0]
+    others = [ln for ln in lines if ln is not ok_line]
+    if any(CHOSE_NOT_BESIDE_OK.search(r) for ln in others for r in safety.plain_view(safety.readings, ln.text)):
+        return None
+    if any(ln.y + ln.h / 2 >= ok_line.y - OK_BAND for ln in others):
+        return None
+    lit = notice_lit(cam) or ""
+    if not re.fullmatch(r"\W*OK\W*", lit) and not re.search(r"don.?t show", lit, re.I):
+        return None
+    said = [ln for ln in lines if not an_ok(ln)]
+    aside = [ln for ln in said if not dont_show(ln)]
+    for phrase in CHOSE_INFO_OK:
+        cover = notice_cover(phrase, aside)
+        if cover is None and len(aside) < len(said):
+            cover = notice_cover(phrase, said)
+        if cover is not None:
+            left_over, why = cover
+            if not why and left_over <= INFO_OK_SLACK:
+                return phrase
+    return None
 
 # Picker functions that open a setup screen of their own when chosen (a Recall Custom hold's registration, which
 # copies that hold into the registration working copy; Rating's Rating Set; Recog. Target Select's targets) are
-# proved like any other since 2026-11-07: the key takes the function, MENU leaves the screen (its footer's Cancel),
+# proved like any other: the key takes the function, MENU leaves the screen (its footer's Cancel),
 # and the proof goes on (leave_own_screen). Until then they were passed over, never chosen (the old kit's Custom
-# Key runs, 2026-10-22). A function whose screen MENU does not leave that way is learned here and passed over from
+# Key runs). A function whose screen MENU does not leave that way is learned here and passed over from
 # then on, as before.
 OWN_FILE = RUN_ROOT / "kit2_pass2" / "own_screen.json"
 # a saved Recall Custom hold is not chosen back to put the key as it was: its registration copies that hold into a
-# working slot the camera keeps through an upload (0x18cb[3], 2026-10-29); the session's upload puts the key back
+# working slot the camera keeps through an upload (0x18cb[3]); the session's upload puts the key back
 HOLD = re.compile(r"recall\s*custom", re.I)
 
 
 def own_screen(label: str, screen: str | None = None) -> bool:
     """A function learned on this screen to open a screen of its own that MENU does not leave with the key on its
-    cell (own_screen.json; Rating opens Rating Set on a playback key, not on a playback Fn tile, 2026-10-30)."""
+    cell (own_screen.json; Rating opens Rating Set on a playback key, not on a playback Fn tile)."""
     if screen is None or not OWN_FILE.exists():
         return False
     return any(x["screen"] == screen and x["name"] == function_name(label) for x in read_json(OWN_FILE))
@@ -55,15 +110,16 @@ def screen_of(job) -> str | None:
     return f"{job['path'][0]}#{job.get('nth', 0)}" if job.get("path") else None
 
 
-def table_jobs(scope_names=None) -> list:
+def table_jobs(scope_names=None, *, tables_path=None) -> list:
     """One job per table cell kit/table_walk.py saw open a list or the function picker and come round:
     {"path": [row], "kind": "table", "option": "<row label> / <column label>", "cell": [x, y] (the
     cursor's centre on it), "columns": [the x of each column the walk saw, left to right], "opens": "list" |
     "picker", "labels": [options in Down order]}."""
-    if not base.TABLES.exists():
+    src = Path(tables_path) if tables_path is not None else Path(base.TABLES)
+    if not src.exists():
         return []
     out = []
-    for row, t in read_json(base.TABLES).items():
+    for row, t in read_json(src).items():
         if t.get("screen") == "keyset":
             out += key_jobs(row, t, scope_names)
             continue
@@ -79,12 +135,13 @@ def table_jobs(scope_names=None) -> list:
             labels = [o["label"] for o in c["options"]]
             if scope_names and not in_scope(scope_names, row, t, name):
                 continue
-            if len({option_key(l) for l in labels}) != len(labels):
+            if len({option_key(l) for l in labels}) != len(labels) and not (
+                    c["opens"] == "picker" and all(re.fullmatch(r"\d+/\d+", o.get("page") or "") for o in c["options"])):
                 print(f"skipping {row} / {name}: two options read the same ({labels})", flush=True)
                 continue
             out.append({"path": t["path"], "kind": "table", "screen": t.get("screen", "table"), "option": name,
-                        "nth": t.get("nth", 0), "commit": t.get("commit", "ok"), "cell": c["pos"], "columns": columns,
-                        "opens": c["opens"],
+                        "table_row": row, "nth": t.get("nth", 0), "commit": t.get("commit", "ok"), "cell": c["pos"],
+                        "columns": columns, "opens": c["opens"],
                         "labels": labels, "frames": [o.get("frame") for o in c["options"]],
                         "pages": [o.get("page") for o in c["options"]], "saved": saved_index(c["options"])})
     return out
@@ -184,9 +241,9 @@ def key_jobs(row: str, t: dict, scope_names=None) -> list:
                 # for each star count) are found by page and row; without the pages they cannot be
                 print(f"skipping {row} / {name}: two functions read the same", flush=True)
                 continue
-            out.append({"path": t["path"], "kind": "table", "screen": "keyset", "nth": t.get("nth", 0),
-                        "option": name, "cell": cell, "opens": "picker", "labels": labels,
-                        "frames": [o.get("frame") for o in it["options"]],
+            out.append({"path": t["path"], "kind": "table", "screen": "keyset", "table_row": row,
+                        "nth": t.get("nth", 0), "option": name, "cell": cell, "opens": "picker",
+                        "labels": labels, "frames": [o.get("frame") for o in it["options"]],
                         "pages": [o.get("page") for o in it["options"]], "saved": saved_index(it["options"])})
     return out
 
@@ -211,7 +268,9 @@ def to_key(cam, cell):
         if not (s.kind == "keyset" and s.focus == "keys" and s.row == cell[2] and s.group == cell[0]):
             raise Failed(f"the cursor is not on key {cell[2]} of page {cell[0]} ({s.kind}, {s.focus}, {s.row})")
     else:
-        separate_modes(cam)
+        s = cam.read()
+        if not (s.kind == "keyset" and s.focus == "cell" and s.marker and abs(s.marker[0] - cell[1]) <= 6):
+            separate_modes(cam)
         to_cell(cam, cell[1:], kind="keyset")
 
 
@@ -220,7 +279,7 @@ SEPARATE_BOX = (slice(110, 134), slice(72, 98))     # the "Separate M mode and o
 
 def separate_ticked(frame) -> bool:
     """Whether the Dial/Wheel page's "Separate M mode and other modes." box is ticked: a red tick fills it (119 of
-    624 pixels red when ticked, none when not, 2026-11-07)."""
+    624 pixels red when ticked, none when not)."""
     roi = np.asarray(frame.image)[SEPARATE_BOX].astype(int)
     red = (roi[..., 0] > 150) & (roi[..., 1] < 110) & (roi[..., 2] < 110)
     return int(red.sum()) > 30
@@ -229,7 +288,7 @@ def separate_ticked(frame) -> bool:
 def separate_modes(cam):
     """The Dial/Wheel page's dials were walked with "Separate M mode and other modes." ticked (two columns, M mode
     and Other); the owner's settings reset unticked it, which leaves one column where the cells were recorded
-    (2026-11-07). The cursor opens the page on the first dial row: Up reaches the box, Enter ticks it, Down comes
+    . The cursor opens the page on the first dial row: Up reaches the box, Enter ticks it, Down comes
     back. The start file unticks it again when the run restores it."""
     if separate_ticked(cam.frame):
         return
@@ -253,7 +312,7 @@ def table_column(s, cell, columns=None) -> str:
     from the lit cell the reader sees (s.boxes[0]: its x0, x1; s.marker: its centre): "here", "left" or "right",
     or "gone" when the table now shows fewer columns than the walk saw and this one is not among them.
     The lit box spanning the walked x is the cell's column, whatever its width: Image Quality Settings draws one
-    column 336 px wide, SLOT 1 only, when the camera records to one slot, and two of 168 px with two (2026-11-08: the
+    column 336 px wide, SLOT 1 only, when the camera records to one slot, and two of 168 px with two (the
     walk's SLOT 1 at x 376 lies inside the one column centred at 464). A centre within 6 px of the walked x is too
     (the walk's own layout: both readings agree). A lit box that spans more than one walked column (`columns`, the
     job's) stands for the first of them only, so a later slot's cell is "gone", never taken for the first's."""
@@ -310,8 +369,10 @@ DIAL_NAME_BOX = (380, 320, 640, 370)        # the lit cell's dial, named under t
 
 
 def dial_table(kind: str, text: str) -> bool:
-    """The screen is Mode Dial Control Set's table: read as a table, with its Set All buttons' words in its text."""
-    return kind == "table" and bool(re.search(r"set\s*all\s*with", text, re.I))
+    """The screen is Mode Dial Control Set's table: read as a table, with its Set All buttons' words
+    or its title and Shooting Mode Dial label (on a 1-dial body without Set All buttons) in its text."""
+    return kind == "table" and bool(
+        re.search(r"set\s*all\s*with|mode\s*dial\s*control\s*set.*shooting\s*mode\s*dial", text, re.I | re.S))
 
 
 def dial_cell(name: str) -> list:
@@ -354,7 +415,7 @@ TILE_STALL_S = 7.0
 def to_tile(cam, tile, limit: int = 12):
     """Arrows to the Fn Menu tile (row, column), rows first. Each press is checked from the frame, and the next
     press steers from wherever the cursor really is, so a press seen late is corrected rather than failed: the OSD
-    image can hold a stale picture for up to 7 s after a press the camera took (a Right on the Still row, 2026-11-07).
+    image can hold a stale picture for up to 7 s after a press the camera took (a Right on the Still row).
     A press that shows no move after that long, twice in a row, fails the walk."""
     stalls = 0
     for _ in range(limit):
@@ -383,7 +444,7 @@ OWN_KINDS = ("list", "checklist", "fields", "sidelist", "dialog", "slider", "tab
 
 
 def leave_own_screen(cam, job, name: str, label: str) -> dict:
-    """A picker function whose choice opened a setup screen of its own (2026-11-07): a Recall Custom hold's
+    """A picker function whose choice opened a setup screen of its own: a Recall Custom hold's
     registration checklist (the hold's items, Import Current Setting and Register, "MENU Cancel" in its footer),
     Rating's Rating Set, Recog. Target Select's targets, a My Dial function's My Dial Settings table. The key took
     the function; MENU leaves the screen, nothing on it is pressed (Register would write the hold). A radio list
@@ -457,9 +518,9 @@ def to_option(cam, labels, cur: int, k: int, kind: str, job, name: str) -> list:
     ("Lossless Comp (M) KAW", "50м L: 50M"), which is why option_index goes by the walk's row there.
     A list showing another number of options is walked by its labels: the camera offers options the walk never saw
     (File Format's RAW, RAW & JPEG and JPEG when it records to one slot, where the two-slot walk knew RAW and JPEG, so a
-    step by the walk's order landed on RAW & JPEG, 2026-11-08). The wanted label's row among the options read (option
+    step by the walk's order landed on RAW & JPEG). The wanted label's row among the options read (option
     matching: "O JPEG" is JPEG), else among the rows the vision reader reads, asked once before the row fails (the
-    owner, 2026-11-06); then Down or Up the rows between. A label neither finds fails in plain words, naming what each
+    owner); then Down or Up the rows between. A label neither finds fails in plain words, naming what each
     read. A list that scrolls, a picker or a carousel is stepped by the walk's order (move_to)."""
     seen = list_options(cam) if kind == "list" else []
     if seen and len(seen) != len(labels):
@@ -609,7 +670,8 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
         cam.press("enter")
         chose_info, own = None, None
         if not on_cell(cam, job) and cam.read().kind not in OWN_KINDS:
-            chose_info = info_notice_ok(cam, name)                 # an information notice after the choice: its OK
+            matched = chose_notice_matched(cam)
+            chose_info = info_notice_ok(cam, name, **({"named": f"{name} ({labels[k]})"} if matched else {}))
         if not on_cell(cam, job) and cam.read().kind in OWN_KINDS:
             own = leave_own_screen(cam, job, name, labels[k])      # a setup screen of its own, left as it is
         if not on_cell(cam, job):
@@ -623,9 +685,9 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
             cam.press("enter")
         info = None
         if cam.read().kind == "notice":
-            # an information notice after OK (2026-10-29: after a My Dial choice, a note that a custom key brings
+            # an information notice after OK (after a My Dial choice, a note that a custom key brings
             # that dial set up), left as a notice the kit does not answer is left (leave_notice: MENU, which closes it
-            # and the menu with it; its OK only where the camera refuses MENU and OK is its only button, 2026-11-14);
+            # and the menu with it; its OK only where the camera refuses MENU and OK is its only button);
             # anything that reads like a confirmation fails the cell
             text_n = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
             if not text_n or safety.confirmation(text_n) or not re.search(r"can be|will be|is set|recalled", text_n, re.I):
@@ -634,8 +696,12 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
             info["left_by"] = leave_notice(cam)
             print(f"   information after OK, {'closed with MENU' if info['left_by'] == 'menu' else 'taken with its OK'}: "
                   f"{text_n[:70]!r}", flush=True)
-            if info["left_by"] == "menu" and cam.read().kind == "shooting":
-                info["menu_closed"] = True      # MENU closed the notice and the menu: the download shows what applied
+            if info["left_by"] == "menu":
+                after_kind = cam.read().kind
+                if after_kind == where:
+                    cam.press("menu")               # MENU closed only the notice back to the table (ILCE-7M5 My Dial)
+                elif after_kind == "shooting":
+                    info["menu_closed"] = True      # MENU closed the notice and the menu: the download shows what applied
         if not same_place(place(cam), row_place) and not (info or {}).get("menu_closed"):
             raise Failed(f"{name}: after the table's OK the screen is {cam.read().kind} ({cam.frame.path.name}), "
                          f"not the row")
@@ -687,3 +753,198 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
                                f"the session's upload puts it back")
     to_row(cam, path, top, row_place)
     return last
+
+
+def _table_entry(table_row: str) -> dict | None:
+    """Return the walked table entry for `table_row` from ``base.TABLES``, or None."""
+    tables = read_json(base.TABLES) if Path(base.TABLES).exists() else {}
+    if not isinstance(tables, dict):
+        return None
+    if table_row in tables and isinstance(tables[table_row], dict):
+        return tables[table_row]
+    want = option_key(table_row)
+    for k, t in tables.items():
+        if not isinstance(t, dict):
+            continue
+        if option_key(k) == want or option_key(" > ".join(t.get("path") or [k])) == want:
+            return t
+    return None
+
+
+def _find_table_cell(t: dict, cell_name: str, col_label: str | None = None) -> tuple[dict, str]:
+    """Locate a walked table cell by row label (and optional column label)."""
+    cells = t.get("cells") or []
+    names = match.walked_cell_names(t)
+    want_cell = option_key(cell_name)
+    want_col = option_key(col_label) if col_label else ""
+    hits: list[tuple[dict, str]] = []
+    for c, n in zip(cells, names, strict=True):
+        base_n = n.split(" @", 1)[0]
+        row_part = match.clean(base_n.split(" / ", 1)[0])
+        col_part = c.get("col_label") or (base_n.split(" / ", 1)[1] if " / " in base_n else "")
+        if want_col:
+            if option_key(row_part) == want_cell and option_key(col_part) == want_col:
+                hits.append((c, n))
+        elif " / " in cell_name:
+            if option_key(base_n) == want_cell or option_key(n) == want_cell:
+                hits.append((c, n))
+        else:
+            if option_key(row_part) == want_cell:
+                hits.append((c, n))
+    if not hits:
+        where = " > ".join(t.get("path") or [])
+        suffix = f" / {col_label!r}" if col_label else ""
+        raise Failed(f"{where}: no walked table cell matches {cell_name!r}{suffix}")
+    if len(hits) > 1 and not col_label:
+        slot1 = [h for h in hits if option_key(h[0].get("col_label") or "") in {option_key("SLOT 1"), option_key("1")}]
+        if len(slot1) == 1:
+            return slot1[0]
+        where = " > ".join(t.get("path") or [])
+        raise Failed(f"{where}: multiple cells match {cell_name!r}; specify column ({[h[1] for h in hits]})")
+    return hits[0]
+
+
+def set_table_cell(
+    cam,
+    cycle,
+    model,
+    table_row: str,
+    cell_name: str,
+    option: str,
+    say,
+    *,
+    col_label: str | None = None,
+) -> None:
+    """Choose `option` inside a walked ``commit == 'ok'`` table cell and commit via its OK button."""
+    from proving.prereq import _provers_on_path
+
+    with _provers_on_path():
+        from mode_switch import bar_names, grey_refused
+        from mode_switch import text as row_text
+
+    t = _table_entry(table_row)
+    if t is None:
+        raise Failed(f"{table_row!r}: no walked table in {base.TABLES}; run kit/table_walk.py first")
+    if t.get("screen", "table") != "table" or t.get("commit", "ok") != "ok":
+        raise Failed(
+            f"{table_row!r}: table screen {t.get('screen')!r} (commit {t.get('commit')!r}) is not an OK table"
+        )
+    cell_doc, _walked_name = _find_table_cell(t, cell_name, col_label=col_label)
+    cell_path = [table_row, cell_name] + ([col_label] if col_label else [])
+    columns = t.get("columns")
+
+    cam.press("right")
+    if cam.read().kind != "table":
+        if cam.read().kind == "notice":
+            note = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+            leave_notice(cam)
+            raise Failed(f"{' > '.join(cell_path)}: Right opened a notice ({note[:80]!r}), not the table")
+        opened = cam.read().kind
+        cam.press("menu")
+        raise Failed(f"{' > '.join(cell_path)}: Right on {table_row!r} opened {opened}, not a table")
+
+    try:
+        to_cell(cam, cell_doc["pos"], columns=columns)
+    except Exception:
+        if cam.read().kind == "table":
+            cam.press("menu")
+        raise
+
+    cam.press("enter")
+    if cam.read().kind != "list":
+        if cam.read().kind == "notice":
+            note = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+            leave_notice(cam)
+            if cam.read().kind == "table":
+                cam.press("menu")
+            raise Failed(f"{' > '.join(cell_path)}: cell is unavailable ({note[:80]!r})")
+        opened = cam.read().kind
+        cam.press("menu")
+        if cam.read().kind == "table":
+            cam.press("menu")
+        raise Failed(f"{' > '.join(cell_path)}: Enter on cell opened {opened}, not a list")
+
+    walked_opts = [match.clean(o.get("label") or "") for o in cell_doc.get("options") or [] if o.get("label")]
+    want_key = match.norm(option)
+    labels = walked_opts if any(match.norm(w) == want_key for w in walked_opts) else None
+
+    seen_keys: list[str] = []
+    for step in range(40):
+        cur_raw = bar_text(cam) or row_text(cam)
+        cur = match.clean(cur_raw)
+        cur_key = match.norm(cur) or option_key(cur_raw)
+        if bar_names(cur_raw, option, labels) or bar_names(cur, option, labels) or (want_key and cur_key == want_key):
+            why = grey_refused(
+                cam,
+                cell_path,
+                option,
+                labels,
+                read_bar=lambda c: match.clean(bar_text(c) or row_text(c)),
+            )
+            if why:
+                if cam.read().kind == "table":
+                    cam.press("menu")
+                raise Failed(why)
+            say(f"{' > '.join(cell_path)}: choosing {cur or option!r}")
+            cam.press("enter")
+            break
+        if step > 0 and (
+            (seen_keys and cur_key == seen_keys[-1])
+            or (len(set(seen_keys)) > 1 and cur_key == seen_keys[0])
+        ):
+            if cam.read().kind == "list":
+                cam.press("menu")
+            if cam.read().kind == "table":
+                cam.press("menu")
+            raise Failed(f"{' > '.join(cell_path)}: {option!r} not in cell list ({seen_keys})")
+        seen_keys.append(cur_key)
+        cam.press("down")
+        if cam.read().kind != "list":
+            opened = cam.read().kind
+            if opened == "notice":
+                note = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+                leave_notice(cam)
+                if cam.read().kind == "table":
+                    cam.press("menu")
+                raise Failed(f"{' > '.join(cell_path)}: stepping list opened notice ({note[:80]!r})")
+            if cam.read().kind in ("list", "table", "submenu"):
+                cam.press("menu")
+            if cam.read().kind == "table":
+                cam.press("menu")
+            raise Failed(f"{' > '.join(cell_path)}: Down left the list ({opened})")
+    else:
+        if cam.read().kind == "list":
+            cam.press("menu")
+        if cam.read().kind == "table":
+            cam.press("menu")
+        raise Failed(f"{' > '.join(cell_path)}: {option!r} not found in 40 list steps ({seen_keys})")
+
+    if cam.read().kind == "notice":
+        note = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+        leave_notice(cam)
+        if cam.read().kind == "table":
+            cam.press("menu")
+        raise Failed(f"{' > '.join(cell_path)} = {option}: camera showed notice ({note[:80]!r})")
+    if cam.read().kind != "table":
+        opened = cam.read().kind
+        if cam.read().kind in ("list", "table", "submenu"):
+            cam.press("menu")
+        raise Failed(f"{' > '.join(cell_path)} = {option}: choosing returned to {opened}, not the table")
+
+    try:
+        to_ok(cam)
+    except Exception:
+        if cam.read().kind == "table":
+            cam.press("menu")
+        raise
+    if cam.read().kind != "table" or option_key(table_button(cam)) != "ok":
+        cam.press("menu")
+        raise Failed(f"{' > '.join(cell_path)} = {option}: OK button lost before Enter ({cam.frame.path.name})")
+    cam.press("enter")
+    if cam.read().kind == "notice":
+        note = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+        if not note or safety.confirmation(note) or not re.search(r"can be|will be|is set|recalled", note, re.I):
+            leave_notice(cam)
+            raise Failed(f"{' > '.join(cell_path)} = {option}: OK opened notice ({note[:80]!r})")
+        leave_notice(cam)
+

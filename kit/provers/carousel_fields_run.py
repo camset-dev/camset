@@ -1,7 +1,7 @@
 """Prove a carousel option's own fields, one value a download: the a1 II's Bracket Type (Shooting > Drive Mode > Bracket
 Settings > Bracket Type, open only with the drive mode dial on BRK), whose Cont. Bracket and Single Bracket draw
 Exposure Value and Number of Shots under the title, and Focus Bracket Step Width and Number of Shots in three digit
-boxes (2026-11-19).
+boxes.
 
     CAMSET_EYES=osd .venv/bin/python -u kit/provers/carousel_fields_run.py --scan SCAN --map kit2_fin_crawl_brk/map.json \\
         --row "Bracket Settings > Bracket Type" --option "Cont. Bracket" --context "Drive Mode dial on BRK" --look
@@ -27,7 +27,7 @@ same way; at most --most values each way (MOST, the deadline; the run says where
 one visit: the row, the option, Right to the box, the box checked on the value the last OK chose, the keys to the next
 value (each step through a value already seen checked against its picture), the value read, Enter, a download, a proof
 line, written once the next opening shows the camera kept the value. A value it did not keep is a finding, not a
-failure (Focus Bracket's number of shots 000, kept as 2, its lowest, 2026-11-19): where the box opens on another value
+failure (Focus Bracket's number of shots 000, kept as 2, its lowest): where the box opens on another value
 and the download after that OK bears it out (a record holds the number the box's field now makes, or the same changes
 as that value's own line), the line says "applied": false, "asked" and "kept" (as drawn), credits nothing, and the
 walk steps the box back onto the place asked and goes on from there; otherwise the walk stops. The value held is proved
@@ -190,7 +190,7 @@ def title_reads(cam, labels: list, box_lit: bool = False) -> str | None:
     box_lit (box_refused's alone): where the frame the title was read from has a field lit, OCR's reading also stands
     where it is exactly one option's name and its only doubt is that it is short (short_title_stands): the second
     reader's option question answers the lit box there, not the title, so it can never confirm a short one (movie
-    Self-timer's "On", the reader saying "3 s" on box 0, kit2_pass2 270328, 2026-11-20). A title that names another
+    Self-timer's "On", the reader saying "3 s" on box 0, kit2_pass2 270328). A title that names another
     option still names it, and any other doubt still asks. What was read, and by whom, is kept for the proof line
     (TITLE_READ)."""
     title_settled(cam)
@@ -209,7 +209,7 @@ def title_reads(cam, labels: list, box_lit: bool = False) -> str | None:
     log = getattr(getattr(cam, "run", None), "log", None)
     if j is None and v and i is not None and short_exact(t, labels[i], why):
         # the reader answered but named no option of the carousel (the movie Self-timer's title "On", its strip's "3 s"
-        # read instead: mv_selftimer_prove, kit2_pass2 277154, 2026-11-20): OCR's exact reading, short its only doubt,
+        # read instead: mv_selftimer_prove, kit2_pass2 277154): OCR's exact reading, short its only doubt,
         # stands; a reader naming an option is taken, as below
         TITLE_READ.update(title=labels[i], read=t, by="ocr", reader=v, frame=frame)
         if log:
@@ -361,7 +361,7 @@ def voters_said(votes: tuple) -> str:
 
 
 # Characters OCR reads into a lit box that the camera never draws in one: the bullet it read for the minus sign of
-# "2 Images (-)" (16 of the 327 HDMI frames of that value, none of the 554 of "(+)", none over OSD). Measured 2026-11-20 on
+# "2 Images (-)" (16 of the 327 HDMI frames of that value, none of the 554 of "(+)", none over OSD). Measured on
 # the 11,612 dialog frames recorded with a box lit (Apple Vision; 483 readings): the bullet in those 16 alone, and no
 # other dot-like character (a middle dot, a dot operator) in any. A reading holding one is doubted (box_doubts), so the
 # second reader reads the box on a read with OCR alone too, where the bullet would make another value
@@ -381,10 +381,10 @@ def lit_read(cam, always: bool) -> BoxRead:
     camera never draws there, BOX_MISREADS) and `always` is False. Otherwise,
     and always where `always` (a new value, the value held, a value Enter goes on: each decides a proof), the second
     reader is asked about the lit box itself (ask_box): where OCR was unsure, its reading is taken (the owner's rule,
-    2026-11-06: the reader is right where OCR drops or mangles short digits, and it is asked before a row fails); where
+    the reader is right where OCR drops or mangles short digits, and it is asked before a row fails); where
     OCR was plain, both must hold the same number (key), and the reader's words are kept, OCR dropping letters of them.
     Where they hold two numbers, the third role's readers vote (box_vote: OCR read a bullet for the minus sign of the
-    second reader's "2 Images (-)", kit2_pass2 266268, 2026-11-20), and the reading that stands is taken, said so
+    second reader's "2 Images (-)", kit2_pass2 266268), and the reading that stands is taken, said so
     ("votes"). A reader
     that does not answer where it must, or two numbers apart that no vote settles, stop the row: the kit does not
     guess."""
@@ -445,7 +445,7 @@ def sub_panel_box(cam, k: int) -> bool:
     counts it a box after the option's fields (kit2_pass2 177248/177249: x 573-624, its top line 249 grey, the value
     boxes' 85-102); with Touch Operation Off it is drawn bare and is no box (261861). Right onto it is never pressed:
     Right across Cont. Bracket's fields once reached its › and opened Bracket Settings, which committed the option
-    (camkit.crawl.walk_dialog_deep, 2026-10-28)."""
+    (camkit.crawl.walk_dialog_deep)."""
     s = cam.read()
     if s.bar is None or k >= len(s.boxes):
         return False
@@ -549,7 +549,7 @@ def at_end(cam, option: str, b: int, count: int, way: str, name: str) -> bool | 
     it stood still (stood_still: two presses, a fresh frame between), one step back must move it, one step on must
     bring it back to that picture, and one more press must leave it standing still, on a fresh frame too. True: an end;
     False: that last press moved it, so the stand-still before was presses lost (two in a row, the review of
-    2026-11-19), and the box stands on the next value; None: it moves neither way, an end no answered press confirms
+    ), and the box stands on the next value; None: it moves neither way, an end no answered press confirms
     (a box of one value, or a link that stopped answering), which the grid then calls not whole. Three presses an end."""
     if not stood_still(cam, option, b, count, way, name):
         return False
@@ -727,7 +727,7 @@ def on_opening(cam, look_: Look, b: int, w: Walk, out, name: str) -> None:
     (w.off since an earlier opening): that value again. On another value than the last OK chose: where the download
     after that OK bears the box out (bears_out: the camera's own correction, Focus Bracket's 000 kept as 2), the line
     says what was asked and what the camera kept ("applied": false, "asked", "kept", as drawn), credits nothing, and
-    the walk goes on from the place asked (find_asked); otherwise the walk stops, as it did before 2026-11-19."""
+    the walk goes on from the place asked (find_asked); otherwise the walk stops, as it did."""
     pic = box_pic(cam, b)
     if w.off is not None:
         if not same_pic(pic, w.off[0]) and key(lit_read(cam, False).text) != key(w.off[1]):
@@ -872,7 +872,7 @@ def not_this_option(rec: dict, ch, name: str) -> str:
     session's start (BASE_MOVED), the option's own record (Self-timer's 0x1012, Bracket Type's 0x02bf), which no value of
     the option's own boxes moves: Enter chose its boxes under another option, whatever its title read (a short title OCR
     read as this option's exactly). The line is marked "applied": false with "option_moved" the records, and the walk
-    stops on the reason returned; none of the camera's 262 carousel-fields lines of 2026-11-19/20 touches such a
+    stops on the reason returned; none of the camera's 262 carousel-fields/20 touches such a
     record. What it does not cover: a session that started on the option already (125 of those 262 lines) has a base
     that moved nothing, so nothing is guarded there; and BASE_MOVED holds every record the base moved, not the option's
     alone, so a box value that rightly writes one of the others would be stopped too (none of the 262 has)."""

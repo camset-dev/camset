@@ -51,7 +51,7 @@ def _pkg():
 
 # ------------------------------------------------------------------ owner decisions (decisions 4, 5, 8 and 9)
 #
-# The a1 II's owner, the maintainer, decided on 2026-11-13 for their own camera: "you can also do password/logins,
+# The a1 II's owner, the maintainer, decided for their own camera: "you can also do password/logins,
 # actions, and display serial number... I have generic sd cards in so you can format, delete, etc"; of the password
 # screens' values, "Read everything"; and they want the resets that wipe the link (Initialize, Reset Network Set.,
 # SSID/PW Reset) possible as a run's last press, restored by hand. A dated decision in the camera's reviewed scope that
@@ -95,10 +95,10 @@ CONFIRM_BUTTONS = frozenset({"enter", "ok", "execute", "yes"})          # with t
 # What loads settings or a file from a card or the camera's memory: never pressed whatever is decided (decision 6: only
 # settings files the camera wrote go back, checked by their bytes). Save/Load Settings may be named, to look and to
 # Save; its Load never ("save/load" is the row's name, not a load). IPTC Information's Register IPTC Info reads a preset
-# from the card (2026-11-14, a fourth review); Manage User LUTs' Import, Import Root Certificate and Recall Camera
+# from the card (a fourth review); Manage User LUTs' Import, Import Root Certificate and Recall Camera
 # Setting are caught by their words; nothing else on the a1 II's menu reads a file from a card. The menu's Import stays
 # refused: a user LUT reaches the camera only through kit/tools/lut_import.py, which opens no row (decision 26). Each word judged where a word may
-# start, whatever follows it ("RecallCamera Setting", and "Re call Camera Setting" with its spaces taken out: 2026-11-14,
+# start, whatever follows it ("RecallCamera Setting", and "Re call Camera Setting" with its spaces taken out:
 # a review), so "Download", "Upload" and "important" are none
 _LOADS = (r"(?<!save/)(?<!save /)(?<![a-z])load|(?<![a-z])recall|(?<![a-z])import(?!ant)|"
           r"(?<![a-z])register\s?iptc")
@@ -109,39 +109,39 @@ OWNER_NEVER = [
     (_LOADS, "it loads settings or a file from a card or the camera's memory (docs/decisions/0006)"),
     # motion: Cleaning Mode shakes the sensor, Pixel Mapping and Anti-dust close the shutter, Preset Focus/Zoom drives
     # the lens (decision 2): their own routes, never an owner decision; Cleaning Mode and Pixel Mapping act on opening
-    (r"cleaning\s?mode|pixel\s?mapping|anti-?\s?dust|preset\s?focus", "it moves the sensor, the shutter or the lens "
-                                                                      "(docs/decisions/0002)"),
+    (r"cleaning\s?mode|sensor\s?cleaning|pixel\s?mapping|anti-?\s?dust|preset\s?focus",
+     "it moves the sensor, the shutter or the lens (docs/decisions/0002)"),
     # Initialize is an item of Setting Reset's dialog (kit2_csr 00118_right.png: "Setting Reset Camera Settings Reset
     # Initialize", kit/tests/test_core.py), not a row a path walks to, and what Enter on it does (a question, or the
-    # reset at once) has never been seen; drive.py's lit check refuses Enter on it whatever is decided (2026-11-13, a
+    # reset at once) has never been seen; drive.py's lit check refuses Enter on it whatever is decided (a
     # review): it stays closed until the owner has shown that screen
     (r"initiali[sz]e", "Initialize is an item of Setting Reset's dialog, not a row, and what Enter on it does has never "
                        "been seen (docs/decisions/0005)"),
 ]
 _OWNER_NEVER_RES = [(re.compile(rx), why) for rx, why in OWNER_NEVER]
-# Rows that act as soon as they open (2026-11-13, a review): a Right on them starts a pairing, WPS, an access point
+# Rows that act as soon as they open (a review): a Right on them starts a pairing, WPS, an access point
 # search, a connection or a transfer, imports a certificate, or creates a folder (Create New Folder: Right alone may act,
 # kit/tools/card_actions.py; Forced File Number Reset opens with OK preselected and creates a folder). Their opening
 # press is their confirmation: it needs the row under "confirm", --confirm and the run's last press (arm_refused's
 # "open"), and nothing is pressed in them after it
-# IP Address Setting too: opened and left with MENU over the wired LAN link it dropped the link (2026-11-14), so it is
+# IP Address Setting too: opened and left with MENU over the wired LAN link it dropped the link, so it is
 # never opened as a plain look
 # Two more, whole labels as the camera writes them (an icon read before the label and the signs after it aside), each
-# judged in every reading (2026-11-19): Cont. Play for Interval (Playback > Viewing) starts the continuous play of the
+# judged in every reading: Cont. Play for Interval (Playback > Viewing) starts the continuous play of the
 # card's pictures as it opens (kit2_fin_look_contplay 00019), and Zoom (Shooting > Zoom) opens the zoom itself once Zoom
 # Range allows it (kit/pass3_run.py). Zoom is on this list alone, not on the never-open list's actions (_ACTIONS): there
 # its name would also close the group Shooting > Zoom to the group column (group_refused), and with it the way to Zoom
 # Range, Custom Key Z. Speed and Remote Zoom Speed
 _ACTS_WHOLE = r"^(?:[^0-9a-z(]+|[0-9a-z]{1,2} )?(?:cont\. ?play for interval|zoom)[\s.:;,!?…]*$"
 _ACTS_ON_OPEN = [r"\bwps\b", r"pairing", r"access point", r"root certif", r"create new folder",
-                 r"forced file number reset", r"tether", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming",
+                 r"forced file number reset", r"tether", r"usb[\s-]?lan", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming",
                  r"ftp function", r"ftp transfer", r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$",
-                 r"cleaning\s?mode", r"pixel\s?mapping", r"wps push",
+                 r"cleaning\s?mode", r"sensor\s?cleaning", r"pixel\s?mapping", r"wps push",
                  r"wps pin", r"ip address", _ACTS_WHOLE]
 _ACTS_ON_OPEN_RE = _Rx(_ACTS_ON_OPEN)
 # Of those, the ones whose opening may change or drop the network the run's link is on: they need "link_loss" too, and
 # the run then restores by hand (loses_link)
-_LINK_RISK_OPEN_RE = _Rx([r"\bwps\b", r"wps push", r"wps pin", r"pairing", r"access point", r"tether",
+_LINK_RISK_OPEN_RE = _Rx([r"\bwps\b", r"wps push", r"wps pin", r"pairing", r"access point", r"tether", r"usb[\s-]?lan",
                           _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"ftp function", r"ftp transfer",
                           r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$", r"ip address"])
 # The actions whose confirmation wipes the network setup and the access authentication, and the run's link with them;
@@ -153,17 +153,17 @@ LINK_WIPING_ENTER = re.compile(_LINK_WIPING, re.I)
 # the one reset decision 5 allows, which shares its dialog with Initialize (Setting Reset's two items)
 CAMERA_SETTINGS_RESET = re.compile(r"camera\s+settings?\s+reset", re.I)
 # The places of the action and card rows the kit has seen open a list, a dialog of items or a question, each (tab, group,
-# row [, row ...]) folded as plain() folds it: only a row at one of these very places opens to look (2026-11-13, a third
+# row [, row...]) folded as plain folds it: only a row at one of these very places opens to look (a third
 # review: a name alone also matched Face Memory's Delete and Save/Load Settings' Delete, which nobody has seen open);
 # every other action's or card's opening press is its armed last press, as a row that acts on opening (opens_acting).
 # Setting Reset: a dialog of two items, Camera Settings Reset and Initialize (kit2_csr 00118_right.png,
 # kit/tests/test_core.py). Camera Set. Memory: the slot screen "MR Memory 1 2 3 M1 M2 M3 M4" (kit/provers/memreg_run.py,
 # kit2_small_1109 00021_enter.png). Reg. Custom Shoot Set: its holds' list (kit/provers/customshoot_run.py). Add Item: a
 # picker, the camera's menu again (kit/provers/mymenu_run.py). Select REC Folder: its folder list, which took MENU 1.6 s
-# after opening (kit/tools/card_actions.py, 2026-10-29). Their places are the a1 II's definition's menu and its Help
+# after opening (kit/tools/card_actions.py). Their places are the a1 II's definition's menu and its Help
 # Guide's (data/ILCE-1M2_fw4.00/help_guide_menu_ILCE-1M2_fw4.00.jsonl). Format and Delete are not among them: no frame
-# the repository names shows what Right on either does. kit/tools/card_actions.py offered Format from 2026-10-28 to
-# 2026-11-01 and records no look at it, and the Format and Delete questions in the tests are written for the
+# the repository names shows what Right on either does. `kit/tools/card_actions.py` offers Format only under guarded runs,
+# and Format/Delete prompt texts in the tests exist only to verify the confirmation check (never observed in frames).
 # confirmation check, from no frame (kit/tests/test_core.py, test_guards.py, test_scripts.py). Their opening is the armed
 # last press until a run's frame shows it, and that frame is cited here
 OPENS_TO_LOOK = frozenset({
@@ -183,7 +183,7 @@ _REGISTERS_RE = _Rx([r"camera set\. memory", r"reg\. custom shoot set", r"face m
 _WRITES_CARD_RE = _Rx([r"create new folder", r"forced file number reset", r"recover image db", r"\bprotect\b",
                        r"\brotate\b", r"\bcrop\b", r"\brating\b", r"photo capture", r"create still image",
                        r"clip flag", r"save/load"])
-# Words a step never holds: a button's or a go-ahead's, whose Enter answers the action's question (2026-11-13, a review:
+# Words a step never holds: a button's or a go-ahead's, whose Enter answers the action's question (a review:
 # "Continue" on Format's own question passed for a step), each judged as a word in every reading (look-alikes folded,
 # OCR's slips undone)
 STEP_WORDS = frozenset({"continue", "start", "apply", "proceed", "accept", "confirm", "register", "agree", "begin",
@@ -351,12 +351,12 @@ def _own_words(row) -> list:
 
 
 def action_confirmation(text, row) -> str | None:
-    """confirmation of a screen's whole text, as read and never with anything taken out (2026-11-13, a review: taking
+    """confirmation of a screen's whole text, as read and never with anything taken out (a review: taking
     the row's own label out made "Format the memory card in Slot 1?" read as no confirmation), when that text also
     names the action `row` by one of its own words (_own_words): "Initialize? ... Enter Cancel" for Initialize, "Reset
     network settings?" for Reset Network Set.; None otherwise. A permission (arm_refused arms on it): the word is looked
     for in the readings spaced as read alone (plain_view), so "Forma t? All data will be lost." arms nothing for Format
-    (2026-11-14, a review)."""
+    (a review)."""
     said = _pkg().confirmation(text)
     if not said:
         return None
@@ -372,8 +372,8 @@ def own_question(kind, text, row) -> str | None:
     (confirm_pair with no row: Enter, OK, Execute or Yes with Cancel, never the row's own action word, so that "Reset
     network settings in progress. Cancel" asks nothing: a fifth review), and whose whole text, as read, is the action's
     confirmation (action_confirmation) or, with a "?", reads as a confirmation (confirmation). A notice that says the
-    action was done ("The SSID and password have been reset. OK") asks nothing and is no question (2026-11-14, a fourth
-    review). kit/drive.py cancels a question with MENU alone and says nothing was confirmed (2026-11-13, a third review:
+    action was done ("The SSID and password have been reset. OK") asks nothing and is no question (a fourth
+    review). kit/drive.py cancels a question with MENU alone and says nothing was confirmed (a third review:
     a reset's question was left open)."""
     if kind not in CONFIRM_KINDS:
         return None
@@ -388,7 +388,7 @@ def confirm_pair(text, row) -> str | None:
     """The words of a dialog's two buttons on the screen inside the owner row `row`, or None: Cancel with a confirm
     button (Enter, OK, Execute, Yes, or a word of the row's name that names an action: "Delete Cancel"), each a whole
     word in any reading of the text with the row's own title off (_title_off). What makes a step never a step: a
-    question whose "?" OCR dropped, read as a list (2026-11-13, a third review)."""
+    question whose "?" OCR dropped, read as a list (a third review)."""
     own = {w for w in re.findall(r"[a-z]+", _pkg().plain(row)) if _CONFIRM_RE.fullmatch(w)}
     for r in readings(_title_off(text, row)):
         found = set(re.findall(r"[a-z]+", r))
@@ -403,7 +403,7 @@ def _without_own_words(text, row) -> list:
     written, folded or with its slips undone: plain_view), and each of those with every space then taken out: what the
     MENU-only check of an action's, a credentials list's or an identity row's screen judges, so that SSID/PW Reset's own
     question, or Access Authen.'s own list, does not read as a connection or credentials screen. The label goes whole,
-    never word by word: "Access Point" beside Access Authen.'s own name stays an access point (2026-11-14, a review);
+    never word by word: "Access Point" beside Access Authen.'s own name stays an access point (a review);
     the label run together on the screen ("AccessAuthen. On Off") is not taken out, as before. The readings of the text
     are those spaced as read and with their CamelCase set apart (which lose the label so set apart too), each with its
     slips undone; the reading with every space taken out is made from what is left once the label is out (the one made
@@ -463,7 +463,7 @@ def owner_option_refused(option, row, cls) -> str:
     text, one character, a button's word, a name of the never-open list or of identity), a keyboard's key by its word
     or a text with no two letters or digits running (_KEYBOARD_WORDS), anything that loads (_LOADS), and, in an action
     (its steps), the action's own name, a word of it that names an action, and anything confirmation takes for a
-    confirmation: a step is never the confirmation (2026-11-13, a review)."""
+    confirmation: a step is never the confirmation (a review)."""
     why = option_refused(option)
     if why:
         return why
@@ -484,7 +484,7 @@ def owner_option_refused(option, row, cls) -> str:
 def owner_values_refused(info, values=()) -> str:
     """Why the options an owner decision names for a credentials row (`info`, owner_decided's) may not be chosen, or "":
     each must be one of the row's own listed values (`values`: the page scan's and the definition's,
-    runner.network_values), never anything else (2026-11-13, a review: no keyboard key, no text). Other classes: ""."""
+    runner.network_values), never anything else (a review: no keyboard key, no text). Other classes: ""."""
     if (info or {}).get("class") != LIFT_CREDENTIALS or not info.get("options"):
         return ""
     known = {_pkg().plain(v) for v in values or () if isinstance(v, str) and _pkg().plain(v)}
@@ -529,11 +529,11 @@ def owner_row_refused(entry, places=()) -> tuple:
     writes it, or by its path, "Tab > Group > Row [> Row ...]" as the definition and the Help Guide name its place. The label must be of a class owner_class gives and of nothing owner_never names. A path's tab, group
     and first row must be a top-level place the kit knows (`places`); a label alone must be one the kit knows in
     exactly one place, and never an action's or a card's (their names, Delete, Format, Reset, recur inside rows the kit
-    never opens and so never sees): those are named by their path (2026-11-13, a review). A label that reads otherwise
+    never opens and so never sees): those are named by their path (a review). A label that reads otherwise
     once its words are run together or split than as written (OWNER_JUDGES: its class, whether its opening acts or may
     change the network, whether its confirmation wipes the link, whether its first Enter registers, whether no option of
     it is chosen; "DeleteAll", "Wake OnLAN", "Access Authen. AccessPoint": _read_otherwise) is refused: a decision names
-    the row as the camera writes it (2026-11-14, a review)."""
+    the row as the camera writes it (a review)."""
     if not isinstance(entry, str) or not entry.strip():
         return "a row is named by its label as the camera writes it, or by its path", "", None
     parts = [p.strip() for p in entry.split(">")]
@@ -676,7 +676,7 @@ def owner_decided(scope, places=()) -> dict:
             elif info["acts_on_open"] and _pkg().loses_link(info["label"], "open") and info["class"] in BLANKED \
                     and said != "logged":
                 # its screens are blanked unless logged: the screen after its opening could never be judged, so the run
-                # would always end by hand with a pairing, search or connection window left open (2026-11-14, a review)
+                # would always end by hand with a pairing, search or connection window left open (a review)
                 refusals.append(f"{where} ({day}): its \"confirm\" names {entry!r}, whose opening may change the network "
                                 "and whose screens are blanked: only with \"values\": \"logged\", so that the screen "
                                 "after its opening can be judged and cancelled")
@@ -770,7 +770,7 @@ def _title_off(text, row) -> str:
 def owner_enter(row: str, cls, kind, lit, text, options=(), seen=()) -> tuple:
     """(why an Enter inside the owner row `row` of class `cls` may never go, or "", what it is), the screen read now
     (kind, lit text, whole text). Inside an action or a card row any Enter may be the final one, since the kit cannot
-    know for an unseen body whether Enter on a slot acts at once (2026-11-13, a review): an Enter is a "step" only where
+    know for an unseen body whether Enter on a slot acts at once (a review): an Enter is a "step" only where
     its lit text is a step the decision names (`options`) that it also marks seen safe on this camera (`seen`, its
     "steps_seen": the owner has seen that Enter on it only leads to a question), on a screen that is no dialog or notice
     (CONFIRM_KINDS), holds no question mark, reads as no confirmation once its own title is off (_title_off;
@@ -903,7 +903,7 @@ def owner_said(info) -> str:
 
 def asks_person(info) -> bool:
     """Whether a run given --confirm asks the person at the terminal before anything connects, in the owner row of
-    `info` (owner_decided's): in every row, unless the decision says "unattended": true (2026-11-14, a fourth review:
+    `info` (owner_decided's): in every row, unless the decision says "unattended": true (a fourth review:
     the decision is a local file and --confirm a flag, both of which an agent can write; kit/drive.py's typed_word
     asks). Every row, not only an action's: a never-choose option is an armed press that may drop the link too (a fifth
     review), and a question asked of every confirming run leaves no class of row to have been forgotten."""
@@ -914,7 +914,7 @@ def waives_question(d, places=None) -> bool:
     """Whether the owner decision `d`, as written, has an armed press whose terminal question "unattended": true may
     waive: a row under "confirm", or a never-choose row's "options" with "link_loss": true (an option chosen there is
     the run's armed last press): a row the decision names under "rows" too, written as the camera writes it (it reads
-    alike in both views, _read_otherwise: "USBConnection Mode" waives nothing, 2026-11-14, a review), of a class an
+    alike in both views, _read_otherwise: "USBConnection Mode" waives nothing, a review), of a class an
     owner decision lifts whose option owner_decided may take as a never-choose choice (no action, serial number or
     address screen, reset that wipes the link, opening that acts, or Language or Area/Date/Time row), and,
     where the menu places the kit knows are given (`places`, as owner_decided gives them), a row owner_row_refused

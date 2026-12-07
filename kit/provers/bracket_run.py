@@ -1,5 +1,5 @@
 """Prove Drive Mode's Cont. / Single Bracket settings: the step and image fields of its carousel
-(2026-10-31). Stills mode; the drive mode set from the menu.
+. Stills mode; the drive mode set from the menu.
 
     .venv/bin/python -u kit/provers/bracket_run.py --option "Cont. Bracket" --look      # read the fields only
     .venv/bin/python -u kit/provers/bracket_run.py --option "Cont. Bracket"             # every step and count
@@ -7,7 +7,7 @@
 
 The carousel shows the option's fields under it: [1.0EV] [5 Images] [>]. Right moves the focus from
 the carousel to the step field, then the images field, then the > box, which opens Bracket Settings
-and once wrote five records (2026-10-28): so Right is never pressed with the focus on the images
+and once wrote five records: so Right is never pressed with the focus on the images
 field, and a > lit by mistake is left with Left. Up/Down change the focused field.
 One visit: the option, the step, the images, both fields read back as wanted, OK, a settings
 download and a diff. The option is chosen once with its fields unchanged before the base download,
@@ -42,20 +42,31 @@ OPTIONS = ["Single Shooting", "Continuous Shooting", "Self-timer(Single)", "Self
 
 def fields(cam) -> dict:
     lines = ocr.read([cam.frame.path])[cam.frame.path]
-    return {k: ocr.text_in(lines, (x0 + 2, y0 + 2, x1 - 2, y1 - 2)).strip() for k, (x0, y0, x1, y1) in BOXES.items()}
+    out = {k: ocr.text_in(lines, (x0 + 2, y0 + 2, x1 - 2, y1 - 2)).strip() for k, (x0, y0, x1, y1) in BOXES.items()}
+    if (step_of(out["step"]) is None or images_of(out["images"]) is None) and ocr.second():
+        lines2 = ocr.read([cam.frame.path], ocr.second())[cam.frame.path]
+        for k, parser in (("step", step_of), ("images", images_of)):
+            if parser(out[k]) is None:
+                x0, y0, x1, y1 = BOXES[k]
+                alt = ocr.text_in(lines2, (x0 + 2, y0 + 2, x1 - 2, y1 - 2)).strip()
+                if parser(alt) is not None:
+                    out[k] = alt
+    return out
 
 
 def step_of(t: str) -> float | None:
-    t = re.sub(r"(?<=[.,])Z", "7", re.sub(r"(?<=[.,])S", "5", t or ""))   # "O.ZEV", "1.SEV"
+    t = (t or "").translate(match.LOOKALIKES).replace("З", "3").replace("з", "3")
+    t = re.sub(r"(?<=[.,])Z", "7", re.sub(r"(?<=[.,])S", "5", t))      # "O.ZEV", "1.SEV"
     t = re.sub(r"(?<=[.,])[oO]|[oO](?=[.,]\d)", "0", t)                # "1.OEV", "O.7EV"
     m = re.search(r"(\d)\s*[.,]\s*(\d)\s*E", t)
     return float(f"{m.group(1)}.{m.group(2)}") if m else None
 
 
 def images_of(t: str) -> tuple | None:
-    """(count, sign): "5 Images" -> (5, ""); a two-image bracket's direction as "+" or "-"."""
+    """(count, sign): "5 Images" -> (5, ""); a two-image bracket's direction as "+" or "-".
+    Rejects counts < 2 ("1 Images" is OCR misreading "7 Images")."""
     m = re.search(r"(\d+)\s*[Il|]?m?a?g", t or "")
-    if not m:
+    if not m or int(m.group(1)) < 2:
         return None
     sign = "+" if "+" in t else "-" if re.search(r"[-−–]", t) else ""
     return int(m.group(1)), sign
@@ -110,7 +121,7 @@ def right_to(cam, field: str):
 
 
 def rank(field: str, v):
-    """A field's value as a number that Down lowers (the look, 2026-10-31): the step itself, and the
+    """A field's value as a number that Down lowers (the look): the step itself, and the
     images 9, 7, 5, 3, 2 (-), 2 (+) in that order."""
     if v is None:
         return None
@@ -122,7 +133,7 @@ def rank(field: str, v):
 
 def read_field(cam, field: str, read):
     """The focused field's value; a reading that does not parse is looked at once more ("0.7EV" read
-    "O.ZEV" on the frame right after the press, 2026-10-31)."""
+    "O.ZEV" on the frame right after the press)."""
     v = read(fields(cam)[field])
     if v is None:
         time.sleep(0.5)
@@ -204,7 +215,7 @@ def look(cam, cycle, model, option: str) -> dict:
 def commit(cam, option: str, label: str | None = None):
     """OK, from a field: once to leave the field if the dialog stays, then OK on the carousel. Returns what the camera
     did with it (proving.commit.after_ok, on the screen once the carousel is gone: a refusal closed with MENU, never OK;
-    `label` the setting's, for its messages). Before 2026-11-19 any screen but the carousel was taken for the setting
+    `label` the setting's, for its messages). Before any screen but the carousel was taken for the setting
     kept, and the line said "applied": true."""
     for _ in range(2):
         t = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
@@ -227,7 +238,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--option", required=True, choices=("Cont. Bracket", "Single Bracket"))
     ap.add_argument("--look", action="store_true", help="read every step's image counts, choose nothing")
-    ap.add_argument("--sample", type=int, default=0, help="prove this many settings spread over the list")
+    ap.add_argument("--sample", type=int, default=12,
+                    help="prove this many settings spread over the list (default: 12; pass --full or 0 for all)")
+    ap.add_argument("--full", action="store_true",
+                    help="prove every bracket setting instead of sampling")
     ap.add_argument("--rest", action="store_true", help="leave out the settings already proved (a run cut short)")
     add_scan_argument(ap)
     ap.add_argument("--context", default=None)
@@ -251,9 +265,12 @@ def main():
             done = {r["label"] for r in jsonl.read(run.dir / "proofs.jsonl")
                     if r.get("path") == ["Drive Mode", a.option] and r.get("applied")}
             todo = [x for x in todo if label(*x) not in done]
-        if a.sample and len(todo) > a.sample:
+        sample_n = 0 if a.full else a.sample
+        if sample_n and len(todo) > sample_n:
             n = len(todo)
-            todo = [todo[i] for i in sorted({round(i * (n - 1) / (a.sample - 1)) for i in range(a.sample)})]
+            todo = [todo[0]] if sample_n == 1 else [
+                todo[i] for i in sorted({round(i * (n - 1) / (sample_n - 1)) for i in range(sample_n)})
+            ]
         # the option once, its fields as they are: the base
         open_carousel(cam, cycle, model, a.option)
         held = (step_of(fields(cam)["step"]), images_of(fields(cam)["images"]))

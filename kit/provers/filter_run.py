@@ -1,4 +1,4 @@
-"""Prove Playback Filter Condition: a checklist whose boxes open a chooser each (2026-11-07).
+"""Prove Playback Filter Condition: a checklist whose boxes open a chooser each.
 
     .venv/bin/python -u kit/provers/filter_run.py [--in Movie] [--scan RUN] [--run kit2_pass2] [--items Protect ...]
 
@@ -8,7 +8,7 @@ under them. Enter on a box opens that condition's chooser instead of ticking it;
 choice after its name, and the camera writes the condition to the settings file (Protect = No wrote three records).
 The generic checklist prover expects Enter to tick, so it failed the row ("Enter did not flip 'Date'"); and the
 camera answers "There are no target images." for every box while the playback target holds no image (the a1 II's
-cards once, 2026-10-29).
+cards once).
 
 Each item is proved as a list row of its own, path ["Playback Filter Condition", item]: its chooser's options in
 turn, a download and a diff against the start file after each, the proofs tagged as one attempt. No option gives the
@@ -20,7 +20,7 @@ left with MENU. Execute Filter, Cancel Filter and Fn (Reset Condition, a confirm
 --run other than the main run (kit2_pass2) marks that run as one of the camera's proof runs (camkit.runs.PROOF_RUN), so
 kit/pass2_report.py reads its proofs beside the main run's; a run made only to check the kit loses its mark by hand.
 
---untick (2026-11-09) also proves each box's value 0, "Not ticked": with the box ticked (by the item's own proof just
+--untick also proves each box's value 0, "Not ticked": with the box ticked (by the item's own proof just
 made, else by choosing its chooser's option in force again), the cursor goes to the box column, a download is made, Enter
 unticks the box, the screen must show it unticked, and a second download is diffed against the first. The proof is
 a list row's too (label "Not ticked", its own attempt), `applied` only when the box's own record went 1 -> 0.
@@ -42,7 +42,7 @@ from camkit.live import LiveCamera  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import MAIN_RUN, Run, mark_proof_run  # noqa: E402
 from mode_switch import find, open_menu  # noqa: E402
-from runner import (EXIT_UNRESTORED, LATEST_SCAN, add_in_argument, close_for_restore, end_session, in_mode,  # noqa: E402
+from runner import (EXIT_UNRESTORED, LATEST_SCAN, CloseGaveUp, add_in_argument, close_screen, end_session, in_mode,  # noqa: E402
                     load_scan, proofs_file, restore_checked, scan_arg, slow_or_exit)
 from prove_run import (Failed, after_download, bar_text, check_box_label, check_state,  # noqa: E402
                        finish_attempt, focused_button, is_box, move_to, option_key, to_shooting, vlm_option)
@@ -53,6 +53,23 @@ ROW = "Playback Filter Condition"
 ITEMS = ["Date", "Folder", "Still Images/Movies", "Rating", "Protect", "Shot Mark", "FTP Transfer Status",
          "Smartphone Trans State", "Voice Memo"]
 DATA = {"Date", "Folder"}                     # choosers of data on the card, not of options
+CONDITIONAL_ITEMS = {
+    "Still Image File Format": ("Still Images/Movies", "Still Image", "File Format"),
+    "Movie File Format": ("Still Images/Movies", "Movie", "File Format"),
+}
+
+
+def resolve_items(requested=None, all_items: bool = False) -> list[str]:
+    """Resolve CLI filter items: `--items` if given, `--all` (all ITEMS + CONDITIONAL_ITEMS), else non-DATA ITEMS."""
+    valid = list(ITEMS) + list(CONDITIONAL_ITEMS)
+    if requested is not None:
+        bad = [x for x in requested if x not in valid]
+        if bad:
+            sys.exit(f"unknown items {bad}: one of {valid}")
+        return list(requested)
+    if all_items:
+        return list(ITEMS) + list(CONDITIONAL_ITEMS)
+    return [x for x in ITEMS if x not in DATA]
 
 
 def download(link, name: str, say) -> Path:
@@ -91,9 +108,9 @@ def box_column_state(kind: str, focus, row, boxes, slots) -> bool | None:
     return slots[row] == "ticked"
 
 
-def to_box(cam, i: int):
-    """The checklist's cursor on item i: to the top first (the screen reopens on the box used last), then Down."""
-    for _ in range(len(ITEMS) + 2):
+def to_box(cam, target):
+    """The checklist's cursor on `target` (int index into ITEMS or str dynamic row label): to the top first, then Down."""
+    for _ in range(len(ITEMS) + 4):
         if is_box(box_label(cam), ITEMS, 0):
             break
         cam.press("up")
@@ -101,10 +118,23 @@ def to_box(cam, i: int):
             raise Failed(f"Up left the checklist ({cam.read().kind}, {cam.frame.path.name})")
     else:
         raise Failed(f"the top box {ITEMS[0]!r} was not reached ({box_label(cam)!r})")
-    for _ in range(i):
+    if isinstance(target, int):
+        for _ in range(target):
+            cam.press("down")
+        if cam.read().kind != "checklist" or not is_box(box_label(cam), ITEMS, target):
+            raise Failed(f"the cursor is not on {ITEMS[target]!r} ({box_label(cam)!r}, {cam.frame.path.name})")
+        return
+    want = option_key(str(target))
+    for step in range(len(ITEMS) + 4):
+        cur = box_label(cam)
+        if option_key(cur) == want or (want and want in option_key(cur)):
+            return
         cam.press("down")
-    if cam.read().kind != "checklist" or not is_box(box_label(cam), ITEMS, i):
-        raise Failed(f"the cursor is not on {ITEMS[i]!r} ({box_label(cam)!r}, {cam.frame.path.name})")
+        if cam.read().kind != "checklist":
+            raise Failed(f"Down left the checklist ({cam.read().kind}, {cam.frame.path.name})")
+        if step > 0 and is_box(box_label(cam), ITEMS, 0):
+            break
+    raise Failed(f"the dynamic box {target!r} did not appear ({box_label(cam)!r}, {cam.frame.path.name})")
 
 
 def open_row(cam, cycle, model):
@@ -159,7 +189,6 @@ def list_labels(cam) -> list:
 def prove_item(cam, link, run, cycle, model, i: int, start: Path, out, say) -> int:
     """Item i's chooser, every option; the number of proofs written."""
     name = f"{ROW} > {ITEMS[i]}"
-    base = camset.read(start)
     open_row(cam, cycle, model)
     to_box(cam, i)
     open_chooser(cam)
@@ -176,48 +205,138 @@ def prove_item(cam, link, run, cycle, model, i: int, start: Path, out, say) -> i
         run.log("filter_item", item=ITEMS[i], opened=s.kind, frame=cam.frame.path.name, text=t[:200])
         cam.press("menu")
         return 0
+    def _at_target_box(lbl: str) -> bool:
+        return is_box(lbl, ITEMS, i) if isinstance(i, int) else (
+            option_key(lbl) == option_key(str(i)) or option_key(str(i)) in option_key(lbl)
+        )
+
+    def _prove_list_options(box_target, item_label: str, list_base_path: Path) -> int:
+        base = camset.read(list_base_path)
+        list_name = f"{ROW} > {item_label}"
+        labels = list_labels(cam)
+        say(f"{list_name}: {len(labels)} options {labels}")
+        attempt = f"{run.dir.name}-{time.time_ns():x}"
+        cur, n, written = len(labels) - 1, len(labels), set()
+        for j in range(n):
+            if j:
+                open_row(cam, cycle, model)
+                to_box(cam, box_target)
+                open_chooser(cam)
+                if cam.read().kind != "list":
+                    raise Failed(f"{list_name}: {cam.read().kind} ({cam.frame.path.name}), not the chooser, for option {j}")
+                cur = j - 1                           # the chooser opens on the option chosen last
+            move_to(cam, cur, j, n)
+            shown, chosen, seen = bar_text(cam), cam.frame.path.name, later(vlm_option, cam)
+            from proving.greyed import choice_refused
+            why = choice_refused(cam, list_name, shown)
+            if why:
+                raise Failed(why)
+            cam.press("enter")
+            if cam.read().kind != "checklist" or not _at_target_box(box_label(cam)):
+                raise Failed(f"{list_name}: after choosing {labels[j]!r} the screen is {cam.read().kind} "
+                             f"({cam.frame.path.name}), not the checklist on the box")
+            back = cam.frame.path.name
+            cam.press("menu")                         # back to the row, where the download is made
+            if cam.read().kind != "menu":
+                raise Failed(f"{list_name}: MENU off the checklist left {cam.read().kind} ({cam.frame.path.name})")
+            dat = link.download(f"{item_label}-{j}".replace("/", "-").replace(" ", "-"))
+            done = time.monotonic()
+            changes = camset.diff(base, camset.read(dat))
+            written |= {c.key for c in changes}
+            out.write(json.dumps({"path": [ROW, item_label], "kind": "list", "index": j, "label": labels[j],
+                                  "shown": shown, "chosen_frame": chosen, "vlm": settled(seen), "row_frame": back,
+                                  "dat": dat.name, "base": list_base_path.name, "applied": True, "attempt": attempt,
+                                  "part_of": ROW,
+                                  "changes": [{"key": c.key, "before": c.before, "after": c.after} for c in changes]})
+                      + "\n")
+            out.flush()
+            brief = ", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in changes[:6]) or "no change"
+            say(f"   {labels[j]!r:24s} {brief}")
+            after_download(cam, done)                 # the saving banner clears; the menu back if it closed
+        # a box starts unticked ("-"), which no option of its chooser gives back: the start file puts it back
+        finish_attempt(run, attempt, list_name, {"kept": [], "not_offered": sorted(written)})
+        return n
+
+    return _prove_list_options(i, ITEMS[i], start)
+
+
+def prove_conditional_item(cam, link, run, cycle, model, item_name: str, start: Path, out, say,
+                           untick: bool = False, defn: dict | None = None) -> int:
+    """Set prerequisite `Still Images/Movies` first so dynamic `File Format` appears, then prove all options."""
+    prereq_item, prereq_opt, dyn_label = CONDITIONAL_ITEMS[item_name]
+    prereq_i = ITEMS.index(prereq_item)
+    open_row(cam, cycle, model)
+    to_box(cam, prereq_i)
+    open_chooser(cam)
+    if cam.read().kind != "list":
+        raise Failed(f"{ROW} > {prereq_item}: expected list to select {prereq_opt!r}, got {cam.read().kind}")
+    p_labels = list_labels(cam)
+    want_k = option_key(prereq_opt)
+    p_idx = next((idx for idx, lbl in enumerate(p_labels) if option_key(lbl) == want_k), None)
+    if p_idx is None:
+        raise Failed(f"{ROW} > {prereq_item}: {prereq_opt!r} not in chooser {p_labels}")
+    move_to(cam, len(p_labels) - 1, p_idx, len(p_labels))
+    cam.press("enter")
+    if cam.read().kind != "checklist":
+        raise Failed(f"{ROW} > {prereq_item}: choosing {prereq_opt!r} left {cam.read().kind}")
+    cam.press("menu")
+    if cam.read().kind != "menu":
+        raise Failed(f"{ROW} > {item_name}: MENU off checklist left {cam.read().kind}")
+    base_dat = download(link, f"{item_name}-prereq".replace(" ", "-"), say)
+    after_download(cam, time.monotonic())
+
+    base = camset.read(base_dat)
+    open_row(cam, cycle, model)
+    to_box(cam, dyn_label)
+    open_chooser(cam)
+    if cam.read().kind != "list":
+        t = text(cam)
+        cam.press("menu")
+        raise Failed(f"{ROW} > {item_name}: dynamic chooser opened {cam.read().kind}: {t[:80]!r}")
     labels = list_labels(cam)
-    say(f"{name}: {len(labels)} options {labels}")
+    say(f"{ROW} > {item_name}: {len(labels)} options {labels}")
     attempt = f"{run.dir.name}-{time.time_ns():x}"
     cur, n, written = len(labels) - 1, len(labels), set()
     for j in range(n):
         if j:
             open_row(cam, cycle, model)
-            to_box(cam, i)
+            to_box(cam, dyn_label)
             open_chooser(cam)
             if cam.read().kind != "list":
-                raise Failed(f"{name}: {cam.read().kind} ({cam.frame.path.name}), not the chooser, for option {j}")
-            cur = j - 1                           # the chooser opens on the option chosen last
+                raise Failed(f"{ROW} > {item_name}: {cam.read().kind}, not the chooser, for option {j}")
+            cur = j - 1
         move_to(cam, cur, j, n)
         shown, chosen, seen = bar_text(cam), cam.frame.path.name, later(vlm_option, cam)
         from proving.greyed import choice_refused
-        why = choice_refused(cam, name, shown)
+        why = choice_refused(cam, f"{ROW} > {item_name}", shown)
         if why:
             raise Failed(why)
         cam.press("enter")
-        if cam.read().kind != "checklist" or not is_box(box_label(cam), ITEMS, i):
-            raise Failed(f"{name}: after choosing {labels[j]!r} the screen is {cam.read().kind} "
-                         f"({cam.frame.path.name}), not the checklist on the box")
+        if cam.read().kind != "checklist":
+            raise Failed(f"{ROW} > {item_name}: choosing {labels[j]!r} left {cam.read().kind}")
         back = cam.frame.path.name
-        cam.press("menu")                         # back to the row, where the download is made
+        cam.press("menu")
         if cam.read().kind != "menu":
-            raise Failed(f"{name}: MENU off the checklist left {cam.read().kind} ({cam.frame.path.name})")
-        dat = link.download(f"{ITEMS[i]}-{j}".replace("/", "-"))
+            raise Failed(f"{ROW} > {item_name}: MENU off checklist left {cam.read().kind}")
+        dat = link.download(f"{item_name}-{j}".replace("/", "-").replace(" ", "-"))
         done = time.monotonic()
         changes = camset.diff(base, camset.read(dat))
         written |= {c.key for c in changes}
-        out.write(json.dumps({"path": [ROW, ITEMS[i]], "kind": "list", "index": j, "label": labels[j], "shown": shown,
-                              "chosen_frame": chosen, "vlm": settled(seen), "row_frame": back, "dat": dat.name,
-                              "base": start.name, "applied": True, "attempt": attempt, "part_of": ROW,
+        out.write(json.dumps({"path": [ROW, item_name], "kind": "list", "index": j, "label": labels[j],
+                              "shown": shown, "chosen_frame": chosen, "vlm": settled(seen), "row_frame": back,
+                              "dat": dat.name, "base": base_dat.name, "applied": True, "attempt": attempt,
+                              "part_of": ROW,
                               "changes": [{"key": c.key, "before": c.before, "after": c.after} for c in changes]})
                   + "\n")
         out.flush()
-        brief = ", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in changes[:6]) or "no change"
-        say(f"   {labels[j]!r:24s} {brief}")
-        after_download(cam, done)                 # the saving banner clears; the menu back if it closed
-    # a box starts unticked ("-"), which no option of its chooser gives back: the start file puts it back
-    finish_attempt(run, attempt, name, {"kept": [], "not_offered": sorted(written)})
-    return n
+        say(f"   {labels[j]!r:24s} " + (", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in changes[:6]) or "no change"))
+        after_download(cam, done)
+    finish_attempt(run, attempt, f"{ROW} > {item_name}", {"kept": [], "not_offered": sorted(written)})
+    total = n
+    if untick and n:
+        total += int(untick_item(cam, link, run, cycle, model, dyn_label, box_key(defn or {}, item_name),
+                                 out, say, proof_item=item_name))
+    return total
 
 
 def _orange_px(cam) -> int:
@@ -357,6 +476,10 @@ def prove_folder(cam, link, run, cycle, model, i: int, start: Path, out, say) ->
             cam.refresh("folder-settled")
         if nav == "down" and _row0_lit():
             live.press(cam, "down")
+            if _row0_lit():
+                say(f"{name}: only 1 folder on card; stopping after {count_written} trial(s)")
+                _close_to_filter(cam, name)
+                break
         elif nav == "up" and not _row0_lit():
             live.press(cam, "up")
         chosen = cam.frame.path.name
@@ -384,7 +507,7 @@ def prove_folder(cam, link, run, cycle, model, i: int, start: Path, out, say) ->
 
 
 # Rating's chooser: a grid of star boxes, two columns, Down walking the left column then the right (the a1 II,
-# 2026-11-07: ★, ★★, ★★★ on the left, ★★★★, ★★★★★ and ★OFF on the right, as the records 0x1282-0x1287 and the
+# ★, ★★, ★★★ on the left, ★★★★, ★★★★★ and ★OFF on the right, as the records 0x1282-0x1287 and the
 # copies 0x16bd-0x16c2 Rating Set(Custom Key) mirrors confirm), then its Enter and Cancel buttons
 STARS = ["★", "★★", "★★★", "★★★★", "★★★★★", "★OFF"]
 
@@ -495,20 +618,28 @@ def in_box_column(cam) -> bool | None:
     return box_state(cam)
 
 
-def untick_item(cam, link, run, cycle, model, i: int, key: str | None, out, say) -> bool:
-    """Item i's box, ticked, unticked by Enter in the box column and proved by a download before and after. The menu
-    is open on the row (prove_item left it so). True when the proof was written applied."""
-    name = f"{ROW} > {ITEMS[i]}"
-    dat0 = download(link, f"{ITEMS[i]}-untick-before".replace("/", "-"), say)
+def untick_item(cam, link, run, cycle, model, i, key: str | None, out, say, proof_item: str | None = None) -> bool:
+    """Box `i` (index or dynamic label), ticked, unticked by Enter in the box column and proved by a download before
+    and after. True when the proof was written applied."""
+    item_label = proof_item or (ITEMS[i] if isinstance(i, int) else str(i))
+    name = f"{ROW} > {item_label}"
+    tag_stem = item_label.replace("/", "-").replace(" ", "-")
+
+    def _on_target(lbl: str) -> bool:
+        return is_box(lbl, ITEMS, i) if isinstance(i, int) else (
+            option_key(lbl) == option_key(str(i)) or option_key(str(i)) in option_key(lbl)
+        )
+
+    dat0 = download(link, f"{tag_stem}-untick-before", say)
     done = time.monotonic()
     after_download(cam, done)
     open_row(cam, cycle, model)
     to_box(cam, i)
     state = in_box_column(cam)
-    if state is None or not is_box(box_label(cam), ITEMS, i):
+    if state is None or not _on_target(box_label(cam)):
         raise Failed(f"{name}: the cursor is not on the box in the box column ({cam.read().kind}, {cam.frame.path.name})")
     if not state:                                 # unticked: its chooser's option in force ticks it again
-        if ITEMS[i] == "Rating":
+        if item_label == "Rating":
             raise Failed(f"{name}: the box is not ticked and Rating's grid is not chosen again here")
         open_chooser(cam)
         if cam.read().kind != "list":
@@ -523,7 +654,7 @@ def untick_item(cam, link, run, cycle, model, i: int, key: str | None, out, say)
         cam.press("menu")
         if cam.read().kind != "menu":
             raise Failed(f"{name}: MENU off the checklist left {cam.read().kind} ({cam.frame.path.name})")
-        dat0 = download(link, f"{ITEMS[i]}-untick-before2".replace("/", "-"), say)
+        dat0 = download(link, f"{tag_stem}-untick-before2", say)
         after_download(cam, time.monotonic())
         open_row(cam, cycle, model)
         to_box(cam, i)
@@ -543,12 +674,12 @@ def untick_item(cam, link, run, cycle, model, i: int, key: str | None, out, say)
     if cam.read().kind != "menu":
         raise Failed(f"{name}: MENU off the checklist left {cam.read().kind} ({cam.frame.path.name})")
     back = cam.frame.path.name
-    dat = download(link, f"{ITEMS[i]}-unticked".replace("/", "-"), say)
+    dat = download(link, f"{tag_stem}-unticked", say)
     done = time.monotonic()
     changes = [{"key": c.key, "before": c.before, "after": c.after} for c in camset.diff(camset.read(dat0), camset.read(dat))]
     applied = untick_applied(changes, key)
     attempt = f"{run.dir.name}-{time.time_ns():x}"
-    out.write(json.dumps({"path": [ROW, ITEMS[i]], "kind": "list", "index": 0, "label": "Not ticked",
+    out.write(json.dumps({"path": [ROW, item_label], "kind": "list", "index": 0, "label": "Not ticked",
                           "shown": "Not ticked", "chosen_frame": chosen, "vlm": settled(seen), "row_frame": back,
                           "dat": dat.name, "base": dat0.name, "applied": applied, "attempt": attempt,
                           "part_of": ROW, "untick": True, "ticked_frame": ticked, "changes": changes}) + "\n")
@@ -569,6 +700,8 @@ def main():
     ap.add_argument("--run", default="kit2_pass2")
     ap.add_argument("--untick", action="store_true",
                     help="after each item's proof, untick its box (Enter in the box column) and prove value 0")
+    ap.add_argument("--all", action="store_true",
+                    help="include Date, Folder, and conditional Still Image / Movie File Format items")
     ap.add_argument("--items", nargs="*", default=None, help="the items to prove (default: all but the data choosers)")
     a = ap.parse_args()
     run = Run(a.run)
@@ -577,10 +710,7 @@ def main():
               f"{MAIN_RUN}'s", flush=True)
     say = lambda m: print(m, flush=True)
     cycle, model = load_scan(in_mode(a.scan, a.in_mode))
-    items = a.items if a.items is not None else [x for x in ITEMS if x not in DATA]
-    bad = [x for x in items if x not in ITEMS]
-    if bad:
-        sys.exit(f"unknown items {bad}: one of {ITEMS}")
+    items = resolve_items(a.items, all_items=a.all)
     defn = {}
     if a.untick:
         df = definitions.path(run.dir.parent.name)          # its box names are public (definitions.load_public)
@@ -593,7 +723,7 @@ def main():
     try:
         with proofs_file(run, None) as out:
             for item in items:
-                i, stop = ITEMS.index(item), False
+                stop = False
                 with Link(run) as link:
                     hdmi.attach(link)
                     to_shooting(link, hdmi, "the start download")
@@ -602,20 +732,29 @@ def main():
                     wait_lock(time.monotonic(), hdmi, clock=time)   # the menu's lock after it (camkit.session.wait_lock)
                     cam = LiveCamera(link, hdmi, run)
                     try:
-                        open_menu(cam)
-                        n = prove_item(cam, link, run, cycle, model, i, start, out, say)
-                        proofs += n
-                        if a.untick and n:
-                            proofs += untick_item(cam, link, run, cycle, model, i, box_key(defn, item), out, say)
+                        if item in CONDITIONAL_ITEMS:
+                            proofs += prove_conditional_item(
+                                cam, link, run, cycle, model, item, start, out, say, untick=a.untick, defn=defn
+                            )
+                        else:
+                            i = ITEMS.index(item)
+                            open_menu(cam)
+                            n = prove_item(cam, link, run, cycle, model, i, start, out, say)
+                            proofs += n
+                            if a.untick and n:
+                                proofs += untick_item(cam, link, run, cycle, model, i, box_key(defn, item), out, say)
                     except (Failed, LinkError) as e:      # LinkError: a press the camera did not take ("button not
-                        say(f"{item}: failed: {e}")        # accepted" while it drew Folder's list, 2026-11-07)
+                        say(f"{item}: failed: {e}")        # accepted" while it drew Folder's list)
                         with open(run.dir / "failures.jsonl", "a", encoding="utf-8", newline="\n") as f:
                             f.write(json.dumps({"path": [ROW, item], "why": str(e), "frame": cam.frame.path.name}) + "\n")
                     except Exception as e:                # a STOP, the eyes' feed gone: the item's start goes back, then stop
                         say(f"{item}: stopped: {type(e).__name__}: {e}")
                         stop = True
                     finally:
-                        close_for_restore(cam, link, start)
+                        try:
+                            close_screen(cam, link)
+                        except (CloseGaveUp, LinkError, RuntimeError) as e:
+                            say(f"closing: {type(e).__name__}: {e}; restoring all the same")
                     # each item ends restoring its start file, whatever ended it (decision 15)
                     ending = end_session(link, hdmi, start, "the check after the item", tag="check")
                 unrestored = not restore_checked(run, ending, start,

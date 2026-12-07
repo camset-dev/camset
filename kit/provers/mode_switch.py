@@ -1,4 +1,4 @@
-"""Put the camera in another shooting mode through the menu, for the rows only that mode's menu offers (2026-11-07).
+"""Put the camera in another shooting mode through the menu, for the rows only that mode's menu offers.
 
     .venv/bin/python -u kit/provers/mode_switch.py --to Movie [--mode P] --keep [--in Stills] [--scan RUN]
     ... the Movie-menu rows: kit/prove_run.py --scan kit2_page_scan_movie_dm_osd --map ... --context "Movie mode" ...
@@ -38,7 +38,7 @@ runner.latest_scan); --set, with a switch waiting, the menu of the mode the swit
 --set takes a list row ("ROW=OPTION", set_row), a side-strip dialog row DIALOG_ROWS names ("Picture Profile=PP11": its
 entries told by the title and the mode's map, choose_in_dialog) or a two-box row's box, never a row its owner changes
 by hand (hand_refused: safety.never_open's rows and SET_BY_HAND's, the flash among them; docs/decisions/0002, 0008) ("S&Q Settings > Frame Rate Settings > Rec
-Frame Rate=24p", 2026-11-18): a row the definition holds exactly two boxes under on that menu and boxes_run has proved
+Frame Rate=24p"): a row the definition holds exactly two boxes under on that menu and boxes_run has proved
 (two_box; anything else stops before the link opens when the definition and those proofs have the row on another
 menu, or not that box). The box is set by boxes_run's own opening, look, stepping and OK (boxes_run.set_value: its
 screen's consent, the drawn OK key, the dash check), and a download after it must show exactly one record moved, one
@@ -54,7 +54,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, match, ocr, paths, safety, session, start  # noqa: E402
+from camkit import camset, live, match, ocr, paths, safety, screen, session, start  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, LinkError  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
@@ -84,22 +84,26 @@ MAY_OPEN = {"Accessibility"}
 # --set never chooses in a row its owner changes by hand (docs/decisions/0002 and 0008), whatever screen its Right opens
 # (hand_refused, before the link opens and before any press): every row safety.never_open names (sound, light, motion,
 # the Screen Reader, Auto Power OFF Temp., USB, language, area and date, network identity and connections,
-# credentials, actions), and these, which no list of camkit.safety names (2026-11-21, the reviewer of set-dialog-row),
+# credentials, actions), and these, which no list of camkit.safety names (the reviewer of set-dialog-row),
 # by the words of a row's name: the flash rows (Flash Mode, Wireless Flash, Red Eye Reduction, Flash Comp., Flash Sync
 # Spd. Prty., ...), the area and date rows never_open misses, and the network, connection and USB rows it misses
 SET_BY_HAND = (
-    ("a flash row, which its owner sets by hand (docs/decisions/0002)", re.compile(r"flash|red\s*-?\s*eye", re.I)),
-    ("an area or date row, which its owner sets by hand (docs/decisions/0008)",
-     re.compile(r"^\s*area\s*setting|daylight|summer\s*time|time\s*zone|auto\s*time\s*corr|auto\s*area", re.I)),
+    ("a time/date row, which its owner sets by hand (docs/decisions/0008)",
+     re.compile(r"time\s*zone|auto\s*time\s*corr|auto\s*area", re.I)),
     ("a network or connection row, which its owner sets by hand (docs/decisions/0008)",
-     re.compile(r"(?<![a-z])ftp|ipsec|pc\s*remote|location\s*info|network|wi\s?-?\s?f[il1|]|bluetooth|"
-                r"(?<![a-z])lan(?![a-z])|remote\s*shoot", re.I)),
-    ("a USB row, which its owner sets by hand (docs/decisions/0008)", re.compile(r"(?<![a-z])usb", re.I)),
+     re.compile(r"(?<![a-z])ftp|ipsec|pc\s*remote\s*(?:function|cnct)|location\s*info|network|wi\s?-?\s?f[il1|]"
+                r"(?!\s*freq)|bluetooth\s*(?:r(?:m|n|rn)t|remote)|(?<![a-z])lan(?![a-z])|remote\s*shoot|usb[\s-]*lan",
+                re.I)),
+    ("a USB row, which its owner sets by hand (docs/decisions/0008)",
+     re.compile(r"(?<![a-z])usb(?!\s*(?:streaming|lun|power))", re.I)),
 )
 # The dialog rows --set chooses in (choose_in_dialog), by name, widened as a chain needs one, each addition a reviewed
 # change. Shoot Mode is none: its Down crosses the families and its title names the mode alone, so an OK could switch to
 # another family's mode behind the kept switch's record (--to is its path); the flash rows are the owner's (above)
-DIALOG_ROWS = frozenset({"Picture Profile"})
+DIALOG_ROWS = frozenset({"Picture Profile", "Drive Mode", "ISO", "Metering Mode"})
+SUBMENU_RADIO_ROWS = frozenset({"Recognition Target"})
+BUTTON_ROWS = frozenset({"Disp Set of Multi Media", "Play Set of Multi. Media"})
+TABLE_CELL_ROWS = frozenset({"Image Quality Settings"})
 KEPT = SWITCH_KEPT                             # in the run folder: the switch waiting for --restore (runner reads it)
 MODES = {"P": "Program Auto", "A": "Aperture Priority", "S": "Shutter Priority", "M": "Manual Exposure",
          "Auto": "Intelligent Auto"}            # Flash Mode's Autoflash and Flash Off are offered in Auto alone
@@ -124,7 +128,7 @@ def find(cam, cycle, model, label: str):
 def open_menu(cam):
     menu_from_shooting(cam)              # MENU, once more if it went unanswered after a download
     # on the Main tab's page (crawl_run.on_main) a Right goes onto its headings or tiles: find takes it off the page by
-    # the columns instead (crawl_run.from_main, 2026-11-21)
+    # the columns instead (crawl_run.from_main)
     if cam.read().kind == "menu" and cam.read().focus == "groups" and not on_main(text(cam)):
         # the menu reopens where a hand left it, the focus in the group column; a never-open group left lit there
         # (FTP Transfer, Accessibility) is stepped off first, since Right is refused on it (as prove_run's session)
@@ -137,13 +141,13 @@ def open_menu(cam):
 
 def dial_by_menu(cam, cycle, model, say):
     """Mode Dial Control Set = Set with Menu. Right on the row shows a note about the setting first (its OK leads on,
-    2026-11-01), then one of two screens:
+    ), then one of two screens:
     - a two-option list: Down to Set with Menu, OK (choose_by_menu);
     - the table of one cell per dial with the Set All buttons below (the a1 II's: kit2_a1fin_movie_m
       00016_right.png), known as afreg_run knows it (proving.tables.dial_table): shooting_cell_by_menu puts the
       Shooting Mode Dial's cell alone on Set with Menu and never presses a Set All button.
     Any other screen stops the switch. The note's OK goes only as the run's --info-ok names it, or where the camera
-    refuses MENU on it and OK is its only button (proving.screens.pass_note, since 2026-11-14): MENU on a note the camera
+    refuses MENU on it and OK is its only button (proving.screens.pass_note): MENU on a note the camera
     takes cancels the row, and the switch stops there."""
     from proving.screens import pass_note
     find(cam, cycle, model, DIAL_ROW)
@@ -227,15 +231,16 @@ def back_to_menu(cam, where: str):
                      f"{cam.frame.path.name})")
 
 
-def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool = False) -> str:
-    """Shoot Mode's carousel: Down to the family, Right to the mode (or the family's remembered one), OK. Returns
-    the title chosen. auto: the owner's word for Intelligent Auto (auto_allowed_or_exit)."""
+def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool = False, opened: int = 0) -> str:
+    """Shoot Mode's carousel: Down from `opened` to `family`, Right to `mode` (or the family's remembered one), OK.
+    Returns the title chosen. auto: the owner's word for Intelligent Auto (auto_allowed_or_exit)."""
     find(cam, cycle, model, "Shoot Mode")
     cam.press("right")
     head = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 50))
     if cam.read().kind != "dialog" or "shoot mode" not in head.lower():
         raise Failed(f"Right on Shoot Mode opened {cam.read().kind} ({head!r}, {cam.frame.path.name})")
-    for _ in range(family):
+    steps = (family - opened) % len(FAMILIES)
+    for _ in range(steps):
         cam.press("down")
     got = mode_name(cam)
     say(f"Shoot Mode: the {FAMILIES[family]} family is on {got!r}")
@@ -309,13 +314,29 @@ def dialog_title(cam) -> str:
     return carousel_text(cam)
 
 
+def find_dialog_family(labels: list, option: str) -> tuple[int | None, bool]:
+    """Locate `option` vertically in dialog `labels`: `(idx, sub_cycle)` where `sub_cycle` is True whenever
+    `option` has a `prefix: sub` horizontal sub-option (exact match or prefix family), needing Right verification."""
+    if not labels:
+        return None, False
+    want = match.index_of(labels, option)
+    if want is not None:
+        return want, ":" in option
+    if ":" in option:
+        prefix = option_key(option.split(":", 1)[0])
+        for i, lbl in enumerate(labels):
+            if ":" in lbl and option_key(lbl.split(":", 1)[0]) == prefix:
+                return i, True
+    return None, False
+
+
 def choose_in_dialog(cam, path: list, option: str, mode: str) -> None:
     """The open dialog of the row at `path` brought onto `option`, nothing pressed after: Down until its title names
-    the option by the labels the map of `mode` gives the row (dialog_labels, dialog_at), one round and two more Downs
-    at most (a dialog wraps); then the entry judged on the frame Enter would go on (proving.greyed.choice_refused:
-    drawn grey, or a drawing no reading can tell, is no choice). Each refusal is a Failed after MENU alone closed the
-    dialog (proving.greyed.leave); what the title read is the run's events', never the message's (it can name the
-    owner's entry, the one the dialog opened on)."""
+    the option (or its `prefix:` family, then Right for its horizontal sub-option) by the labels the map of `mode`
+    gives the row (dialog_labels, dialog_at), one round and two more Downs at most (a dialog wraps); then the entry
+    judged on the frame Enter would go on (proving.greyed.choice_refused: drawn grey, or a drawing no reading can tell,
+    is no choice). Each refusal is a Failed after MENU alone closed the dialog (proving.greyed.leave); what the title
+    read is the run's events', never the message's (it can name the owner's entry, the one the dialog opened on)."""
     from proving import greyed
     name = " > ".join(path)
     if option_key(path[-1]) not in {option_key(r) for r in DIALOG_ROWS}:
@@ -324,7 +345,7 @@ def choose_in_dialog(cam, path: list, option: str, mode: str) -> None:
                      f"({', '.join(sorted(DIALOG_ROWS))}; each one added by a reviewed change): nothing was chosen, "
                      "MENU closed the dialog")
     labels = dialog_labels(path, mode)
-    want = match.index_of(labels, option) if labels else None
+    want, sub_cycle = find_dialog_family(labels, option) if labels else (None, False)
     if want is None:
         greyed.leave(cam, name)
         missing = (f"{option!r} is not among the labels the {mode} menu's map gives it" if labels else
@@ -340,10 +361,91 @@ def choose_in_dialog(cam, path: list, option: str, mode: str) -> None:
         greyed.leave(cam, name)
         raise Failed(f"{name!r}: {option!r} did not come round in its dialog ({frame}; what its title read is in the "
                      "run's events.jsonl): nothing was chosen, MENU closed the dialog")
+    if sub_cycle:
+        for _ in range(8):
+            if match.same(dialog_title(cam), option):
+                break
+            cam.press("right")
+        else:
+            cam.run.log("set_row_missed", step=name, frame=cam.frame.path.name, title=dialog_title(cam))
+            frame = cam.frame.path.name
+            greyed.leave(cam, name)
+            raise Failed(f"{name!r}: horizontal option {option!r} did not come round ({frame}): nothing was chosen, "
+                         "MENU closed the dialog")
     refused = greyed.choice_refused(cam, name, option)
     if refused:
         greyed.leave(cam, name)
         raise Failed(f"{refused}; MENU closed the dialog")
+
+
+def _button_text(cam) -> str:
+    """Text on the currently lit box of an open 'buttons' screen (lit_text, else OCR over the lit box)."""
+    lit = lit_text(cam.frame.image, cam.frame.path).strip()
+    if lit:
+        return lit
+    s = cam.read()
+    row = getattr(s, "row", None)
+    rows = getattr(s, "rows", None) or ()
+    boxes = getattr(s, "boxes", None) or ()
+    if row is not None and 0 <= row < len(rows) and row < len(boxes):
+        y0, y1 = rows[row]
+        x0, x1 = boxes[row]
+        return ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (x0, y0, x1, y1)).strip()
+    return ""
+
+
+def _buttons_title_and_body(cam) -> tuple[str, str]:
+    lines = ocr.read([cam.frame.path])[cam.frame.path]
+    return (
+        ocr.text_in(lines, (0, 0, 640, 60)).strip(),
+        ocr.text_in(lines, (0, 0, 640, 430)).strip(),
+    )
+
+
+def choose_in_buttons(cam, path: list, option: str) -> str:
+    """Select `option` on an open allowlisted 'buttons' screen, verify title and safety, and return the consent string."""
+    name = " > ".join(path)
+    s = cam.read()
+    if s.kind != "buttons":
+        raise Failed(f"{name!r}: expected 'buttons' screen, got {s.kind} ({cam.frame.path.name})")
+    title, _ = _buttons_title_and_body(cam)
+    if not option_key(title) or option_key(path[-1]) not in option_key(title):
+        raise Failed(f"{name!r}: buttons screen title {title[:60]!r} does not name {path[-1]!r} ({cam.frame.path.name})")
+
+    def matched() -> bool:
+        got = _button_text(cam)
+        return bool(got and (bar_names(got, option, None) or match.same(got, option)))
+
+    limit = max(getattr(s, "count", 0) or 0, 4) + 1
+    if not matched():
+        for key in ("down", "up"):
+            for _ in range(limit):
+                prev = cam.read()
+                cam.press(key)
+                cur = cam.read()
+                if cur.kind != "buttons" or screen.same_state(prev, cur):
+                    break
+                if matched():
+                    break
+            if matched():
+                break
+    if not matched():
+        cam.run.log("set_row_missed", step=name, frame=cam.frame.path.name, bar=_button_text(cam))
+        raise Failed(f"{name!r}: {option!r} did not come round on its buttons screen ({cam.frame.path.name}; "
+                     "what it read is in the run's events.jsonl)")
+
+    cur = cam.read()
+    if cur.kind != "buttons":
+        raise Failed(f"{name!r}: left buttons screen onto {cur.kind} ({cam.frame.path.name})")
+    title, body = _buttons_title_and_body(cam)
+    if not option_key(title) or option_key(path[-1]) not in option_key(title):
+        raise Failed(f"{name!r}: buttons screen title changed to {title[:60]!r} ({cam.frame.path.name})")
+    if safety.question_mark(body):
+        raise Failed(f"{name!r}: buttons screen shows '?' above footer ({cam.frame.path.name})")
+    said = safety.confirmation_refused(text(cam))
+    if said:
+        raise Failed(f"{name!r}: buttons screen reads as confirmation ({said}) ({cam.frame.path.name})")
+    return f"{name} = {option}"
 
 
 def definition(run) -> dict:
@@ -357,26 +459,40 @@ def definition(run) -> dict:
         return {}
 
 
-def box_proofs(run) -> set:
-    """The paths boxes_run proved as boxes of a two-box screen: its proof lines (kind "list", "boxes": true; a
-    checklist's carry "boxes" too, kind "checklist") in its run beside `run` (boxes_run.PROOF_RUN), each the row's path
-    and a box's name; empty where there are none."""
+def _iter_box_proofs(run):
+    """Yield valid boxes_run list proof entries from the `proofs.jsonl` beside `run` (never checklist entries)."""
     import boxes_run
     try:
         f = Path(run.dir).parent / boxes_run.PROOF_RUN / "proofs.jsonl"
         lines = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
     except OSError:
-        return set()
-    out = set()
+        return
     for line in lines:
-        if '"boxes": true' not in line:
+        if '"boxes"' not in line:
             continue
         try:
             r = json.loads(line)
         except ValueError:
             continue
         if r.get("boxes") is True and r.get("kind") == "list" and isinstance(r.get("path"), list):
-            out.add(tuple(r["path"]))
+            yield r
+
+
+def box_proofs(run) -> set:
+    """The paths boxes_run proved as boxes of a two-box screen: its proof lines (kind "list", "boxes": true; a
+    checklist's carry "boxes" too, kind "checklist") in its run beside `run` (boxes_run.PROOF_RUN), each the row's path
+    and a box's name; empty where there are none."""
+    return {tuple(r["path"]) for r in _iter_box_proofs(run)}
+
+
+def box_proof_keys(run) -> dict[tuple, set[str]]:
+    """The changed record keys recorded per proved two-box path by boxes_run beside `run`."""
+    out: dict[tuple, set[str]] = {}
+    for r in _iter_box_proofs(run):
+        keys = out.setdefault(tuple(r["path"]), set())
+        for c in r.get("changes") or ():
+            if isinstance(c, dict) and isinstance(c.get("key"), str):
+                keys.add(c["key"])
     return out
 
 
@@ -390,7 +506,7 @@ def _boxes_under(row: list, depth: int, doc: dict, mode: str | None) -> list:
             and s["row"][:-1] == row and (mode is None or _fits(s, mode))]
 
 
-# The S&Q menu's own family of rows (2026-11-20): S&Q Settings and Time-lapse Settings, drawn on the S&Q menu whatever
+# The S&Q menu's own family of rows: S&Q Settings and Time-lapse Settings, drawn on the S&Q menu whatever
 # menu the definition names their two-box screens on (the a1 II's names the Movie menu for S&Q Settings > Frame Rate
 # Settings, where the crawls first met it: row_mode Movie, row_menus Movie). On that menu two_box takes such a row only
 # where the menu's own page scan draws its top label (family_row): the camera's own word, read from the scan.
@@ -403,16 +519,13 @@ def family_row(path: list, mode: str, shown=None) -> bool:
     return bool(path) and path[0] in FAMILY_ROWS.get(mode, ()) and shown is not None and path[0] in shown()
 
 
-def two_box(path: list, mode: str, doc: dict, proved: set, shown=None) -> dict | None:
+def two_box(path: list, mode: str, doc: dict, proved: set, shown=None, proof_keys: dict | None = None) -> dict | None:
     """The two-box row `path` names a box of, on the menu of the shooting `mode` (S&Q Settings > Frame Rate Settings >
     Rec Frame Rate): the definition (`doc`) holds exactly two boxes under the row on that menu (settings whose row is the
     row's path and a box's name, their row_mode that mode or none), and boxes_run has proved the row's boxes (`proved`,
-    box_proofs). The maps hold no such row (the crawl meets the screen as an unknown one, kit2_crawl_movie), and the
-    definition alone does not tell a two-box screen from a submenu of two rows (Time-lapse Settings, BULB Timer Settings,
-    40 rows of the a1 II's), so boxes_run's own proofs say which it is. {"row", "box", "names", "keys": the definition's
-    records at that row and box, one for each movie format}, or None: a list row, set by set_row as before. A row of the
-    S&Q family on the S&Q menu whose boxes the definition names on another menu only is taken where that menu's page
-    scan draws it (family_row, `shown`)."""
+    box_proofs). When `doc` has no settings yet (pre-definition mapping), falls back fail-closed to `proved` and
+    `proof_keys` (`box_proof_keys`) when `shown` confirms the row's top label on this menu. {"row", "box", "names",
+    "keys": the records at that row and box}, or None: a list row, set by set_row as before."""
     if len(path) < 2:
         return None
     row, box = list(path[:-1]), path[-1]
@@ -420,27 +533,43 @@ def two_box(path: list, mode: str, doc: dict, proved: set, shown=None) -> dict |
     if not under and family_row(path, mode, shown):
         under = _boxes_under(row, len(path), doc, None)
     names = sorted({s["row"][-1] for s in under})
-    if len(names) != 2 or not any((*row, n) in proved for n in names):
-        return None
-    return {"row": row, "box": box, "names": names, "keys": [s["key"] for s in under if s["row"][-1] == box]}
+    if len(names) == 2 and any((*row, n) in proved for n in names):
+        return {"row": row, "box": box, "names": names, "keys": [s["key"] for s in under if s["row"][-1] == box]}
+    if not (doc.get("settings") or []) and proof_keys and shown is not None and row[0] in shown():
+        pnames = sorted({p[-1] for p in proved if len(p) == len(path) and list(p[:-1]) == row})
+        if len(pnames) == 2:
+            keys = sorted(proof_keys.get((*row, box), ()))
+            if box not in pnames or keys:
+                return {"row": row, "box": box, "names": pnames, "keys": keys}
+    return None
 
 
-def hand_refused(path: list) -> str:
-    """Why --set does not choose in the row at `path`, or "": a part of it that safety.never_open names, or that one of
-    SET_BY_HAND's patterns matches (a row decision 2 or 8 leaves to the owner's hand), in plain words."""
+def hand_refused(path: list, allowed=(), *, connection: str | None = None, usb: bool = False,
+                 allow_audio: bool = False) -> str:
+    """Why --set does not choose in the row at `path`, or "": never-open / by-hand checks."""
     name = " > ".join(path)
     for part in path:
+        link_why = safety.link_refused(part, usb=usb, connection=connection)
+        if link_why:
+            return f"{name!r} is not set by --set: {part!r} ({link_why})"
         why = safety.never_open(part)
         if why:
+            if safety.transport_lifted(part, usb=usb, connection=connection):
+                continue
+            if allow_audio and safety.audio_row(part) and not safety.never_lifted(part) and not safety.network_words(part):
+                continue
+            if allowed and part in allowed and not safety.allow_refused(part):
+                continue
             return (f"{name!r} is not set by --set: {part!r} is a row the kit never opens or its owner changes by hand "
                     f"({why}; docs/decisions/0002 and 0008)")
-        said = next((words for words, rx in SET_BY_HAND if rx.search(part)), None)
-        if said:
-            return f"{name!r} is not set by --set: {part!r} is {said}"
+        if not safety.transport_lifted(part, usb=usb, connection=connection):
+            said = next((words for words, rx in SET_BY_HAND if rx.search(part)), None)
+            if said:
+                return f"{name!r} is not set by --set: {part!r} is {said}"
     return ""
 
 
-def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None) -> list:
+def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None, proof_keys: dict | None = None) -> list:
     """[(path, option, two_box or None)] for --set's items on the menu of `mode`; stops before the link opens on an
     item with no value, on a row its owner changes by hand (hand_refused), on a box its two-box row does not have, and
     on a two-box row the definition holds on another mode's menu only, unless it is the S&Q family's own and the menu's
@@ -454,7 +583,7 @@ def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None) -> list
         why = hand_refused(path)
         if why:
             sys.exit(f"--set {item!r}: {why}: nothing was sent to the camera")
-        box = two_box(path, mode, doc, proved, shown)
+        box = two_box(path, mode, doc, proved, shown, proof_keys=proof_keys)
         if box is not None and box["box"] not in box["names"]:
             sys.exit(f"--set {item!r}: {box['box']!r} is not one of its two boxes ({' and '.join(box['names'])}): "
                      "nothing was sent to the camera")
@@ -464,6 +593,11 @@ def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None) -> list
             menus = sorted({s.get("row_mode") or "" for s in anywhere} - {""})
             sys.exit(f"--set {item!r}: not a two-box row on the {mode} menu: the definition has it on the "
                      f"{', '.join(menus)} menu only. Nothing was sent to the camera")
+        if box is None and not (doc.get("settings") or []) and proof_keys and len(path) > 1:
+            pnames = sorted({p[-1] for p in proved if len(p) == len(path) and list(p[:-1]) == list(path[:-1])})
+            if len(pnames) == 2:
+                sys.exit(f"--set {item!r}: not a two-box row on the {mode} menu (not drawn in its page scan or not yet "
+                         "proved with record keys). Nothing was sent to the camera")
         plan.append((path, option, box))
     return plan
 
@@ -488,6 +622,9 @@ def bar_names(reading, option: str, labels: list | None) -> bool:
     if option_key(clean(reading)) == option_key(option):
         return True
     want = match.index_of(labels, option) if labels else None
+    if want is None and labels:
+        hits = [i for i, lbl in enumerate(labels) if match.icon_named([option], lbl) == 0]
+        want = hits[0] if len(hits) == 1 else None
     return want is not None and match.icon_named(labels, reading) == want
 
 
@@ -573,13 +710,13 @@ def grey_refused(cam, path: list, option: str, labels, read_bar=None) -> str:
             f"{frame}), so it was not chosen; {said}; nothing was pressed on it but {pressed}, which closed its list")
 
 
-def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills"):
+def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills", allowed=()):
     """A list row (a top-level row, or a submenu's: "Proxy Settings > Px Proxy Recording"), a side-list row inside a
     panel ("Picture Profile > PP10 > Gamma=Movie"), or a side-strip dialog row put on `option` and left there: to the
     row by the scan, Right, Down through the list or side list to the option (by the bar's text), OK; an information
     screen with buttons after the choice is taken with its OK where it reads as a table (Exposure Ctrl Type), and where
     it reads as no known kind left with MENU, its OK only where the camera refuses MENU and OK is its only button
-    (proving.screens.info_notice_ok, 2026-11-14); a notice closed with MENU. For the state a prove run needs; the switch's --restore puts the start file back over it. The bar is read
+    (proving.screens.info_notice_ok); a notice closed with MENU. For the state a prove run needs; the switch's --restore puts the start file back over it. The bar is read
     without the radio ring OCR can put before the saved option ("o Set with Dial", kit2_tables 08452_enter.png), so a
     row already on `option` is found there too (camkit.match.clean), and, by the labels the map of the shooting `mode`
     (the menu the camera shows) gives the row (list_labels), with an icon OCR reads as text before the label
@@ -597,18 +734,45 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
     grey, or a drawing neither eye can tell, is no choice; the run stops with status 1, the switch waiting for its
     --restore. A row its owner changes by hand (hand_refused: decision 2's and 8's) is refused before any press, and a
     dialog row only DIALOG_ROWS names is chosen in."""
-    why = hand_refused(path)
+    why = hand_refused(path, allowed=allowed)
     if why:
         raise Failed(why)
     find(cam, cycle, model, path[0])
     row_refused(cam, path[:1])
+    if len(path) >= 2 and option_key(path[0]) in {option_key(r) for r in TABLE_CELL_ROWS}:
+        from proving.tables import set_table_cell
+
+        set_table_cell(
+            cam,
+            cycle,
+            model,
+            path[0],
+            path[1],
+            option,
+            say,
+            col_label=path[2] if len(path) >= 3 else None,
+        )
+        return
     if len(path) > 1:
         enter_any(cam, path, 0)
         row_refused(cam, path)
     cam.press("right")
     opened = cam.read().kind
+    commit_answer = None
     if opened == "dialog":
         choose_in_dialog(cam, path, option, mode)
+    elif opened == "submenu" and option_key(path[-1]) in {option_key(r) for r in SUBMENU_RADIO_ROWS}:
+        for _ in range(24):
+            if bar_names(bar_text(cam), option, None):
+                break
+            cam.press("down")
+        else:
+            cam.run.log("set_row_missed", step=" > ".join(path), frame=cam.frame.path.name, bar=bar_text(cam))
+            raise Failed(f"{' > '.join(path)!r}: {option!r} did not come round in its submenu ({cam.frame.path.name}; "
+                         "what its bar read is in the run's events.jsonl)")
+        row_refused(cam, [*path, option])
+    elif opened == "buttons" and option_key(path[-1]) in {option_key(r) for r in BUTTON_ROWS}:
+        commit_answer = choose_in_buttons(cam, path, option)
     elif opened not in ("list", "sidelist"):
         raise Failed(f"Right on {' > '.join(path)!r} opened {opened}, not a list or a dialog, or a sidelist ({cam.frame.path.name})")
     else:
@@ -628,7 +792,10 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
         if refused:
             raise Failed(refused)
     say(f"{' > '.join(path)}: choosing {option!r}")
-    cam.press("enter")
+    if commit_answer:
+        live.press(cam, "enter", answer=commit_answer)
+    else:
+        cam.press("enter")
     kind = cam.read().kind
     if kind == opened:
         # OK went unanswered (the press already waited for a late one, camkit.live.OK_LATE): one fresh look, and
@@ -638,6 +805,11 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
         if kind == opened:
             raise Failed(f"{' > '.join(path)!r}: OK on {option!r} went unanswered, its {opened} still open "
                          f"({cam.frame.path.name})")
+    if commit_answer and kind == "unknown" and session.in_playback_now(getattr(cam, "link", None)):
+        time.sleep(0.8)
+        kind = cam.refresh("playback-settle").kind
+    if kind == "playback":
+        return
     if len(path) > 1 and option_key(path[0]) in option_key(ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path],
                                                                        (0, 0, 640, 52))):
         return                                   # back in the panel (or submenu) the row is in: the choice is made
@@ -868,9 +1040,13 @@ def switch_video_system(run, target: str, *, scan=LATEST_SCAN, mode: str = "Stil
                 except LinkError as e:
                     say(f"{VIDEO_SYSTEM_ROW}: link dropped during reboot as expected ({e})")
             finally:
-                if not rebooting:
-                    with contextlib.suppress(Exception):
-                        close_screen(cam, link)
+                try:
+                    if not rebooting:
+                        with contextlib.suppress(Exception):
+                            close_screen(cam, link)
+                finally:
+                    if hasattr(cam, "release_secret"):
+                        cam.release_secret()
             with contextlib.suppress(Exception):
                 link.close()
             link = None
@@ -1005,10 +1181,12 @@ def main():
                 scanned.append(load_scan(in_mode(a.scan, now)))
             return {r.get("label") for p in scanned[0][1].values() for r in p.get("rows") or [] if r.get("label")}
         # a box no two-box row here has: stopped before the link opens
-        why = set_refused(definition(run), a.set)
+        doc = definition(run)
+        why = set_refused(doc, a.set)
         if why:
             sys.exit(why)
-        plan = set_plan(a.set, now, definition(run), box_proofs(run), shown)
+        keys = box_proof_keys(run)
+        plan = set_plan(a.set, now, doc, box_proofs(run), shown, **({"proof_keys": keys} if keys else {}))
         cycle, model = scanned[0] if scanned else load_scan(in_mode(a.scan, now))
         check_readers()     # no reader listed: stop before the link opens, nothing pressed
         import boxes_run
@@ -1045,7 +1223,11 @@ def main():
                             raise Failed(f"{' > '.join(path)}={option}: {why}")
                         last = now_dat
                 finally:
-                    close_screen(cam, link)
+                    try:
+                        close_screen(cam, link)
+                    finally:
+                        if hasattr(cam, "release_secret"):
+                            cam.release_secret()
                 to_shooting(link, hdmi, "the download after the settings")
                 time.sleep(2)
                 after = link.download("after-set")
@@ -1109,12 +1291,17 @@ def main():
                 close_screen(cam, link)
                 time.sleep(1.0)
                 open_menu(cam)
-                title = shoot_mode(cam, cycle, model, family, mode, say, **({'auto': True} if auto else {}))
+                opened = next((i for i, f in enumerate(FAMILIES) if scan_mode(f) == scan_mode(a.in_mode or "Stills")), 0)
+                title = shoot_mode(cam, cycle, model, family, mode, say, **({'auto': True} if auto else {}), opened=opened)
                 # the camera's mode is the switch's from here: the menu's lock after a download goes by it
                 # (camkit.session.MODE, which runner.load_scan set to the mode the run started in)
                 session.MODE = switched_mode(a.to)
             finally:
-                close_screen(cam, link)
+                try:
+                    close_screen(cam, link)
+                finally:
+                    if hasattr(cam, "release_secret"):
+                        cam.release_secret()
             to_shooting(link, hdmi, "the download after the switch")
             time.sleep(2)
             after = link.download(f"mode-{re.sub(r'[^A-Za-z0-9]+', '-', a.to)}")

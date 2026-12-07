@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schemas/hand-tables.schema.json",
+  "camera": "ILCE-1_fw4.00",
+  "MENUS": [
+    {
+      "name": "Still",
+      "modes": [
+        "Stills"
+      ],
+      "main_tiles": "Stills",
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Still: still image shooting."
+    },
+    {
+      "name": "Movie",
+      "modes": [
+        "Movie"
+      ],
+      "main_tiles": "Movie",
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Movie: movie shooting."
+    },
+    {
+      "name": "S&Q",
+      "label": "S&Q / Time-lapse",
+      "modes": [
+        "S&Q"
+      ],
+      "main_tiles": "S&Q",
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on S&Q: slow & quick motion, and time-lapse."
+    }
+  ],
+  "ROW_ICONS": {
+    "Setup > Operation Customize > Custom Key/Dial Set.": "Still",
+    "Setup > Operation Customize > Custom Key/Dial Set.#1": "Movie",
+    "Shooting > Media > Rec. Media Settings > Recording Media": "Still",
+    "Shooting > Media > Rec. Media Settings > Recording Media#1": "Movie"
+  }
+}

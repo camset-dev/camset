@@ -1,4 +1,4 @@
-"""Prove Reg. Custom Shoot Set: a Recall Custom hold's ticks (2026-10-30).
+"""Prove Reg. Custom Shoot Set: a Recall Custom hold's ticks.
 
     .venv/bin/python -u kit/provers/customshoot_run.py --allow "Reg. Custom Shoot Set" --hold 1 [--first 0] [--count 13]
 
@@ -59,8 +59,28 @@ from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, EXIT_UNRESTORED, add_allow_ar
                     proofs_file, prover_session, restoring, scan_position, write_json)
 
 ROW = "Reg. Custom Shoot Set"
-ITEMS = ["Shoot Mode", "Aperture", "Shutter Speed", "Drive Mode", "Cnt Shoot Speed Boost", "Exposure Comp.", "ISO",
-         "Metering Mode", "Focus Mode", "Focus Area", "AF Lvl for Crossing", "AF Trk for Spd Chng", "AF On"]
+DEFAULT_ITEMS = ["Shoot Mode", "Aperture", "Shutter Speed", "Drive Mode", "Cnt Shoot Speed Boost",
+                 "Exposure Comp.", "ISO", "Metering Mode", "Focus Mode", "Focus Area", "AF Lvl for Crossing",
+                 "AF Trk for Spd Chng", "AF On"]
+ITEMS_BY_MODEL = {
+    "ILCE-7M5": ["Shoot Mode", "Aperture", "Shutter Speed", "Drive Mode", "Cnt Shoot Speed Boost", "Shutter Type",
+                 "Exposure Comp.", "ISO", "Metering Mode", "Focus Mode", "Focus Area", "AF Lvl for Crossing",
+                 "AF Trk for Spd Chng", "AF On"],
+}
+ITEMS = list(DEFAULT_ITEMS)
+
+
+def select_items(run=None, model: str | None = None) -> list[str]:
+    """Update ITEMS in place for the active camera model (from `model`, `run.dir`, or configured camera)."""
+    if model is None:
+        if run is not None:
+            camera_key = Path(run.dir).parent.name
+        else:
+            root = paths.run_root(required=False)
+            camera_key = root.name if root is not None else ""
+        model = camera_key.split("_fw")[0]
+    ITEMS[:] = list(ITEMS_BY_MODEL.get(model, DEFAULT_ITEMS))
+    return ITEMS
 ROW_Y0, ROW_DY = 97, 50                  # the first visible item's centre, the item pitch
 REGISTER_BOX = (425, 360, 610, 405)
 IMPORT_BOX = (30, 360, 395, 405)
@@ -70,8 +90,12 @@ LAST_OPENED = 3                          # the hold whose screen the owner's fil
 # the upload after that put every other hold record's fourth slot back but not this one (93435 -> 93436), and hold 3's
 # screen opened and left put it back (93436 -> 93437, kit2_drive 00011 -> 00022). A run's restore check leaves it out
 # (prover_session's expected) and its put-back's last download checks it. Its other three slots are the holds', a value
-# each (2, 2 and 0 in the owner's file of 2026-10-31, 0 in all three after a reset) that no proof has named yet
-WORKING_COPY = {"ILCE-1M2": "global:0x18cb"}
+# each (2, 2 and 0 in the owner's file, 0 in all three after a reset) that no proof has named yet
+WORKING_COPY = {
+    "ILCE-1M2": "global:0x18cb",
+    # ILCE-7M5 has no non-file-restorable working copy (discover_working_copy found 0 candidates, and .DAT upload restores global:0x0bd2).
+    "ILCE-7M5": None,
+}
 OPENED = {"hold": None}                  # the hold whose screen this run opened (open_hold), None until one is
 REGISTERED = "registered"                # the camera's word on its notice after Register, and the whole of it
 PROVER = "kit/provers/customshoot_values.py"     # its --put-back puts the working copy back as a run of its own
@@ -136,7 +160,7 @@ def tick(cam) -> bool | None:
 
 
 def to_item(cam, k: int):
-    """To item k. OCR names the item; where it cannot (2026-10-30: "ISO" read as "SO" beside the
+    """To item k. OCR names the item; where it cannot ("ISO" read as "SO" beside the
     orange tick box), the count of presses since the last sure reading does."""
     for _ in range(4):
         at = item_now(cam)
@@ -247,9 +271,9 @@ def working_copy_keys(run) -> frozenset:
 
     camera_key = Path(run.dir).parent.name
     model = camera_key.split("_fw")[0]
-    key = WORKING_COPY.get(model)
-    if key:
-        return frozenset({key})
+    if model in WORKING_COPY:
+        key = WORKING_COPY[model]
+        return frozenset({key}) if key else frozenset()
     try:
         defn_path = definitions.path(camera_key)
     except ValueError:
@@ -525,13 +549,24 @@ def main():
     ap.add_argument("--context", default=None, help="the state these proofs are made in")
     ap.add_argument("--first", type=int, default=0, help="start at this item (the items before it proved already)")
     ap.add_argument("--count", type=int, default=99, help="prove this many items, then put the last back")
+    ap.add_argument("--run", default="kit2_pass2", help="run directory name under runs/<camera>/ (default: kit2_pass2)")
+    ap.add_argument("--prepare", action="append", default=[],
+                    help="first choose ITEM=OPTION on the hold and register it so dependent checkboxes unlock "
+                         "(e.g. 'Shoot Mode=Manual Exposure')")
     add_allow_argument(ap)
     a = ap.parse_args()
     if not a.discover_working_copy and a.hold is None:
         ap.error("--hold is required unless --discover-working-copy is given")
     allowance = allowed(a.allow, "customshoot_run")
     cycle, model = load_scan(a.scan)
-    run = Run("kit2_pass2")
+    run = Run(a.run)
+    select_items(run)
+    prepares = []
+    for raw_prep in a.prepare:
+        item, _, option = raw_prep.partition("=")
+        if item.strip() not in ITEMS or not option.strip():
+            sys.exit(f"--prepare wants 'ITEM=OPTION' with an item of a hold; the items are {ITEMS}")
+        prepares.append((item.strip(), option.strip()))
     if a.discover_working_copy:
         hdmi = eyes_from_config(run)
         return sys.exit(discover_working_copy(run, hdmi, cycle, model, a.allow))
@@ -549,8 +584,25 @@ def main():
                                end_why="the settings download after the hold", expected=keys,
                                note="the start file left records apart (see above)") as s, noted(stopped):
             cam, link, start = s.cam, s.link, s.start
-            base = camset.read(start)
-            print(f"start file: {start.name}; hold {h}, {n} items", flush=True)
+            base_path = start
+            if prepares:
+                from camkit.match import index_of
+                import customshoot_values as V
+                for prep_i, (prep_item, prep_opt) in enumerate(prepares):
+                    pk = ITEMS.index(prep_item)
+                    opts, _, wraps = V.look(cam, link, cycle, model, h, pk)
+                    j = index_of(opts, prep_opt)
+                    if j is None:
+                        raise Failed(f"--prepare: {prep_opt!r} is not in {prep_item}'s list {opts}")
+                    V.open_item(cam, cycle, model, h, pk)
+                    V.to_option(cam, opts, j, wraps)
+                    cam.press("enter")
+                    if cam.read().kind != "checklist":
+                        raise Failed(f"--prepare {prep_item}={prep_opt}: left {cam.read().kind} ({cam.frame.path.name})")
+                    _, base_path, _ = V.register(cam, link, hdmi, f"hold{h}-prep-{prep_i}")
+                    print(f"prepared: {prep_item} = {opts[j]!r} -> base {base_path.name}", flush=True)
+            base = camset.read(base_path)
+            print(f"start file: {start.name}; base: {base_path.name}; hold {h}, {n} items", flush=True)
             flipped = []
             upto = min(n, a.first + a.count)
             for i in list(range(a.first, upto)) + [n]:
@@ -560,7 +612,7 @@ def main():
                 label = ITEMS[i] if i < n else "(all back)"
                 rec = {"path": path, "kind": "checklist", "index": i, "label": label, "boxes": got["boxes"],
                        "chosen_frame": got["chosen_frame"], "vlm": settled(got["vlm"]), "row_frame": got["row_frame"],
-                       "dat": got["dat"].name, "base": start.name, "said": got["said"],
+                       "dat": got["dat"].name, "base": base_path.name, "said": got["said"],
                        "notice": {"text": "greyed: the tick did not flip", "frame": got["refused"][0]["frame"]}
                        if greyed else None,
                        "applied": not greyed,

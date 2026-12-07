@@ -231,6 +231,7 @@ const xp = {
   sending: false,                                             // Write… is being opened: a second tap waits for it
   sendRound: 0,                                               // the login ends a Write check still running (`checkSend`)
   opened: undefined,                                          // the opening of the file the camera's menu was picked for
+  dismissedUnlock: new Set(),                                 // unlock modals dismissed with Keep view-only (`opened:kind`)
 };
 
 let searchTimer = null;    // the search box's wait for the typing to stop

@@ -1,5 +1,5 @@
 """Why a menu row is drawn grey, asked of the camera: Help first, then one Right for its notice (proving.greyrow; the
-owner, 2026-11-20).
+owner).
 
     .venv/bin/python -u kit/provers/greyrow_run.py --in Movie --row "Framing Stabilizer"
     .venv/bin/python -u kit/provers/greyrow_run.py --in Stills --context "Stills mode, M" \\
@@ -39,12 +39,13 @@ compared folded) gets none again: another --context (another state) or --run ask
 """
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import first_open, jsonl, match, safety  # noqa: E402
+from camkit import camset, first_open, grey_rules, jsonl, match, paths, safety, slow_states  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to, target_of  # noqa: E402
@@ -52,8 +53,8 @@ from proving import greyrow, prereq  # noqa: E402
 from proving.base import Failed  # noqa: E402
 from proving.nav import enter_any  # noqa: E402
 from runner import (LATEST_SCAN, add_allow_argument, add_in_argument, allowed_or_exit, blocker_labels,  # noqa: E402
-                    close_screen, definition, in_mode, load_scan, menu_from_shooting, prover_session, scan_arg,
-                    scan_position, write_json)
+                    close_screen, current_eyes, definition, in_mode, load_scan, menu_from_shooting, prover_session,
+                    read_json, scan_arg, scan_position, write_json)
 
 LINES = "greyrows.jsonl"
 NOT_REACHED, STOPPED = "not reached", "stopped"
@@ -153,6 +154,164 @@ def reach(cam, cycle, model, path) -> None:
     enter_any(cam, path, 0)
 
 
+def _option_code_for(path: list[str], opt_label: str, doc: dict | None) -> int | None:
+    """Resolve integer option code for `opt_label` on setting `path` from active definition."""
+    if not doc or not opt_label:
+        return None
+    want = [match.key(x) for x in path]
+    want_opt = match.norm(opt_label) or match.key(opt_label)
+    for st in (doc.get("settings") or ()):
+        if [match.key(str(x)) for x in (st.get("row") or ())] != want:
+            continue
+        for code, lab in (st.get("values") or ()):
+            if (match.norm(str(lab)) or match.key(str(lab))) == want_opt:
+                return int(code)
+    return None
+
+
+def _option_labels_for(path: list[str], doc: dict | None, run_root: Path | None = None) -> list[str]:
+    """Return known option labels for `path` (crawl map first, then active definition)."""
+    try:
+        return sweep_options_for(list(path), run_root=run_root)
+    except SystemExit:
+        pass
+    want = [match.key(x) for x in path]
+    labels: list[str] = []
+    seen_l: set[str] = set()
+    for st in (doc or {}).get("settings") or ():
+        if [match.key(str(x)) for x in (st.get("row") or ())] != want:
+            continue
+        for _, lab in st.get("values") or ():
+            s = str(lab).strip()
+            k = match.norm(s) or match.key(s)
+            if s and k not in seen_l:
+                seen_l.add(k)
+                labels.append(s)
+    return labels
+
+
+def _drawn_from_drawing(d) -> bool | None:
+    if d.grey_by():
+        return True
+    if d.pixels is False or (d.pixels is None and d.reader is False):
+        return False
+    return None
+
+
+def look_options(
+    cam,
+    cycle,
+    model,
+    path,
+    seen,
+    stored=None,
+    say=_say,
+    option_labels: list[str] | None = None,
+) -> list[dict]:
+    """Open a list/sidelist row once and read each option's drawn grey/white state with Down only (never Enter)."""
+    from mode_switch import _option_text, option_drawn
+    from proving import greyed
+
+    path = [str(x) for x in path]
+    name = " > ".join(path)
+    why = greyrow.closed(path, seen, stored)
+    if why:
+        say(f"{name}: passed over, nothing pressed: {why}")
+        return [{"kind": greyrow.LOOK, "path": path, "outcome": greyrow.PASSED, "why": why}]
+    try:
+        reach(cam, cycle, model, path)
+    except Failed as e:
+        say(f"{name}: not reached: {e}")
+        return [{"kind": greyrow.LOOK, "path": path, "outcome": NOT_REACHED, "why": str(e)}]
+
+    try:
+        row_line = greyrow.look(cam, path, seen=seen, stored=stored, say=say)
+    except greyrow.RowFailed as e:
+        say(f"{name}: failed: {e}")
+        return [e.line]
+
+    if row_line.get("outcome") in (greyrow.DRAWN_GREY, greyrow.PASSED, greyrow.FAILED, STOPPED):
+        return [row_line]
+
+    why_open = greyrow.open_refused(path, greyrow.lit_of(cam), seen, stored=stored)
+    if why_open:
+        say(f"{name}: passed over before Right: {why_open}")
+        return [{"kind": greyrow.LOOK, "path": path, "outcome": greyrow.PASSED, "why": why_open,
+                 "row_frame": row_line.get("row_frame")}]
+
+    cam.press("right")
+    opened = cam.read().kind
+    if opened not in ("list", "sidelist"):
+        frame = getattr(getattr(cam, "frame", None), "path", None)
+        fname = frame.name if frame is not None else ""
+        if opened in ("notice", "question"):
+            greyed.leave(cam, name)
+        elif hasattr(cam, "cancel_to_menu"):
+            cam.cancel_to_menu()
+        return [{
+            "kind": greyrow.LOOK,
+            "path": path,
+            "outcome": greyrow.FAILED,
+            "why": f"Right opened {opened}, not a list or sidelist",
+            "row_frame": fname,
+        }]
+
+    flags = greyed.Flags(option_labels) if (opened == "sidelist" and option_labels) else None
+    results: list[dict] = []
+    seen_keys: list[str] = []
+    try:
+        for step in range(40):
+            if cam.read().kind != opened:
+                break
+            raw_lbl = _option_text(cam, opened)
+            lbl = match.clean(raw_lbl)
+            lbl_key = match.norm(lbl) or match.key(raw_lbl)
+            if step > 0 and (
+                (seen_keys and lbl_key == seen_keys[-1])
+                or (len(set(seen_keys)) > 1 and lbl_key == seen_keys[0])
+            ):
+                break
+            seen_keys.append(lbl_key)
+            if flags is not None:
+                k_idx = match.index_of(flags.labels, lbl)
+                if k_idx is not None:
+                    d = greyed.drawing(cam, k=k_idx, flags=flags)
+                    drawn = _drawn_from_drawing(d)
+                else:
+                    drawn, d = option_drawn(cam)
+            else:
+                drawn, d = option_drawn(cam)
+            outcome = greyrow.DRAWN_GREY if drawn is True else (greyrow.NOT_GREY if drawn is False else greyrow.UNSURE)
+            frame = getattr(getattr(cam, "frame", None), "path", None)
+            fname = frame.name if frame is not None else ""
+            rec = {
+                "kind": greyrow.LOOK,
+                "path": path,
+                "option_looks": True,
+                "screen_kind": opened,
+                "option_label": lbl or raw_lbl,
+                "drawn_grey": drawn,
+                "grey": None if getattr(d, "level", None) is None else round(d.level, 1),
+                "outcome": outcome,
+                "row_frame": fname,
+            }
+            say(f"  {name} [{rec['option_label']}]: {outcome}")
+            results.append(rec)
+            cam.press("down")
+    finally:
+        if flags is not None:
+            flags.close()
+        if cam.read().kind in ("list", "sidelist"):
+            cam.press("menu")
+    return results or [{
+        "kind": greyrow.LOOK,
+        "path": path,
+        "outcome": greyrow.FAILED,
+        "why": f"no options read on {opened}",
+        "row_frame": row_line.get("row_frame"),
+    }]
+
+
 def one_row(cam, cycle, model, path, seen, tried: set, keys, labels, say=_say, look=False) -> dict:
     """The row's line: passed over before anything is pressed where the kit may not open or reach it (proving.greyrow.
     closed), else reached and asked (proving.greyrow.ask_why); a row that fails, or is not reached, says why. A row that
@@ -212,28 +371,357 @@ def classify_sweep(looks: list[dict]) -> dict:
     }
 
 
-def sweep_options_for(blocker_path: list[str], explicit: str | None = None) -> list[str]:
-    """Return blocker option labels from --options or from the active camera definition."""
+def _active_definition_or_none() -> dict | None:
+    try:
+        return definition()
+    except (SystemExit, OSError, ValueError):
+        return None
+
+
+def _extract_map_options(row_obj: dict) -> list[str]:
+    labels: list[str] = []
+    seen: set[str] = set()
+    for opt in row_obj.get("options") or ():
+        raw = opt.get("label") if isinstance(opt, dict) else opt
+        lab = str(raw or "").strip()
+        k = match.key(lab)
+        if k and k not in seen:
+            seen.add(k)
+            labels.append(lab)
+    return labels
+
+
+def sweep_options_for(blocker_path: list[str], explicit: str | None = None, run_root: Path | None = None) -> list[str]:
+    """Return blocker option labels from --options, crawl maps (for list/dialog rows), definition values, or submenu children."""
     if explicit:
         opts = [x.strip() for x in explicit.split(",") if x.strip()]
         if opts:
             return opts
     want = [match.key(x) for x in blocker_path]
-    doc = definition()
+    doc = _active_definition_or_none()
+    search_root = run_root if run_root is not None else paths.module_root()
+    map_candidates: list[Path] = []
+    if search_root is not None and Path(search_root).is_dir():
+        map_candidates.append(Path(search_root) / "kit2_pass1" / "map_all.json")
+        map_candidates.extend(sorted(Path(search_root).glob("*/map*.json")))
+
+    # Check crawl maps for list/dialog rows first (exact option labels without merged multi-setting definition blowup)
+    for mp in map_candidates:
+        if not mp.is_file():
+            continue
+        try:
+            mdoc = read_json(mp)
+        except (OSError, ValueError):
+            continue
+        for r in mdoc.get("rows") or ():
+            rpath = r.get("path") or []
+            if [match.key(str(x)) for x in rpath] == want and r.get("kind") in ("list", "dialog"):
+                labels = _extract_map_options(r)
+                if labels:
+                    return labels
+
+    # Check walked safe commit=='ok' tables (e.g. Image Quality Settings > File Format)
+    if len(blocker_path) >= 2 and search_root is not None and Path(search_root).is_dir():
+        tables_path = Path(search_root) / "kit2_tables" / "tables.json"
+        if tables_path.is_file():
+            try:
+                tdoc = read_json(tables_path)
+            except (OSError, ValueError):
+                tdoc = {}
+            want_table = match.key(blocker_path[0])
+            tentry = next(
+                (
+                    t
+                    for k, t in (tdoc or {}).items()
+                    if isinstance(t, dict)
+                    and (match.key(k) == want_table or match.key(" > ".join(t.get("path") or [k])) == want_table)
+                ),
+                None,
+            )
+            if isinstance(tentry, dict) and tentry.get("screen", "table") == "table" and tentry.get("commit", "ok") == "ok":
+                from proving.tables import _find_table_cell
+
+                try:
+                    cell_doc, _ = _find_table_cell(
+                        tentry,
+                        blocker_path[1],
+                        col_label=blocker_path[2] if len(blocker_path) >= 3 else None,
+                    )
+                    dedup: list[str] = []
+                    seen_t: set[str] = set()
+                    for o in cell_doc.get("options") or ():
+                        lab = match.clean(o.get("label") or "")
+                        tk = match.key(lab)
+                        if lab and tk and tk not in seen_t:
+                            seen_t.add(tk)
+                            dedup.append(lab)
+                    if dedup:
+                        return dedup
+                except Failed:
+                    pass
+
     labels: list[str] = []
     seen_labels: set[str] = set()
-    for s in doc.get("settings") or []:
-        row = s.get("row") or []
+    matching_settings = [
+        s for s in (doc or {}).get("settings") or []
+        if [match.key(str(x)) for x in (s.get("row") or [])] == want
+    ]
+    primary_settings = [s for s in matching_settings if " / " not in str(s.get("name") or "")]
+    for s in (primary_settings or matching_settings):
+        for _, lab in s.get("values") or []:
+            lab = str(lab)
+            k = match.key(lab)
+            if k and k not in seen_labels:
+                seen_labels.add(k)
+                labels.append(lab)
+    if labels:
+        return labels
+
+    # Fallback to non-dialog map rows, or submenu radio children (e.g. Recognition Target > Auto/Human/...)
+    for mp in map_candidates:
+        if not mp.is_file():
+            continue
+        try:
+            mdoc = read_json(mp)
+        except (OSError, ValueError):
+            continue
+        for r in mdoc.get("rows") or ():
+            rpath = r.get("path") or []
+            if [match.key(str(x)) for x in rpath] == want:
+                for lab in _extract_map_options(r):
+                    k = match.key(lab)
+                    if k and k not in seen_labels:
+                        seen_labels.add(k)
+                        labels.append(lab)
+                if labels:
+                    return labels
+        child_labels: list[str] = []
+        child_seen: set[str] = set()
+        for r in mdoc.get("rows") or ():
+            rpath = r.get("path") or []
+            if len(rpath) > len(want) and [match.key(str(x)) for x in rpath[:len(want)]] == want:
+                child = str(rpath[len(want)]).strip()
+                ck = match.key(child)
+                if ck and ck not in child_seen:
+                    child_seen.add(ck)
+                    child_labels.append(child)
+        if len(child_labels) >= 2:
+            return child_labels
+    sys.exit(
+        f"--sweep {' > '.join(blocker_path)!r}: give --options A,B,... "
+        "(not found with option values in definition or crawl maps)"
+    )
+
+
+def _blocker_settings_in_doc(doc: dict | None, blocker_path: list[str]) -> list[dict]:
+    """Return global non-live-mode settings matching `blocker_path`."""
+    if not doc:
+        return []
+    want = [match.key(x) for x in blocker_path]
+    live_key = str(((doc.get("camera") or {}).get("live_mode") or {}).get("key") or "")
+    out = []
+    for st in doc.get("settings") or ():
+        key = str(st.get("key") or "")
+        if not key.startswith("global:") or (live_key and key == live_key):
+            continue
+        row = st.get("row") or []
         if [match.key(str(x)) for x in row] == want:
-            for _, lab in s.get("values") or []:
-                lab = str(lab)
-                k = match.key(lab)
-                if k and k not in seen_labels:
-                    seen_labels.add(k)
-                    labels.append(lab)
-    if not labels:
-        sys.exit(f"--sweep {' > '.join(blocker_path)!r}: give --options A,B,... (not found with option values in definition)")
-    return labels
+            out.append(st)
+    return out
+
+
+def _decode_blocker_code(post_dat: Path | None, blocker_path: list[str], opt_label: str, doc: dict | None) -> int | None:
+    """Decode integer value code written for `blocker_path` in `post_dat`, falling back to `doc` option lookup."""
+    from proving.screens import option_key
+
+    candidates = _blocker_settings_in_doc(doc, blocker_path)
+    want_opt = option_key(opt_label)
+    if post_dat is not None and post_dat.is_file() and candidates:
+        try:
+            cs = camset.read(post_dat)
+            from prove_run import held_value
+
+            for st in candidates:
+                val = held_value(cs, st["key"])
+                if not isinstance(val, int) or isinstance(val, bool):
+                    continue
+                val_map = {int(v): option_key(str(lab)) for v, lab in st.get("values") or ()}
+                if val in val_map and val_map[val] == want_opt:
+                    return int(val)
+            for st in candidates:
+                val = held_value(cs, st["key"])
+                if isinstance(val, int) and not isinstance(val, bool):
+                    return int(val)
+        except (OSError, ValueError):
+            pass
+    for st in candidates:
+        for v, lab in st.get("values") or ():
+            if option_key(str(lab)) == want_opt and isinstance(v, int) and not isinstance(v, bool):
+                return int(v)
+    return None
+
+
+def _rule_record_id_and_index(setting: dict) -> tuple[int | None, int | None]:
+    key = str(setting.get("key") or "")
+    if not key.startswith("global:0x"):
+        return None, None
+    rest = key.split(":", 1)[1]
+    if "[" in rest and rest.endswith("]"):
+        hex_part, idx_part = rest.split("[", 1)
+        try:
+            return int(hex_part, 16), int(idx_part[:-1])
+        except ValueError:
+            return None, None
+    try:
+        return int(rest, 16), None
+    except ValueError:
+        return None, None
+
+
+def draft_rules_from_sweep(
+    summary: dict,
+    greyrows_lines: list[dict],
+    run_name: str,
+    doc: dict | None,
+    hdmi: str | None = None,
+) -> dict:
+    """Build schema-compatible draft RECORD_FIXES and private look evidence from a completed sweep."""
+    blocker_path = list(summary.get("blocker") or [])
+    mode = str(summary.get("mode") or "Stills")
+    hdmi_eff = hdmi or summary.get("hdmi")
+    live_names = grey_rules.live_names((doc or {}).get("camera") or {})
+
+    # Map (row_key, option_plain) -> 1-based line index in greyrows.jsonl
+    line_index: dict[tuple[str, str], int] = {}
+    for idx, ln in enumerate(greyrows_lines, 1):
+        sw = ln.get("sweep") or {}
+        opt = str(sw.get("option") or "")
+        path_s = " > ".join(ln.get("path") or ())
+        if path_s and opt:
+            line_index[(path_s, safety.plain(opt))] = idx
+
+    blocker_settings = _blocker_settings_in_doc(doc, blocker_path)
+    primary_blocker = blocker_settings[0] if blocker_settings else None
+    rec_id, rec_idx = _rule_record_id_and_index(primary_blocker) if primary_blocker else (None, None)
+    blocker_name = (
+        str((primary_blocker.get("row") or [])[-1])
+        if primary_blocker and primary_blocker.get("row")
+        else (blocker_path[-1] if blocker_path else "")
+    )
+
+    by_row_settings: dict[tuple[str, ...], list[str]] = {}
+    for st in (doc or {}).get("settings") or ():
+        row = st.get("row") or []
+        key = st.get("key")
+        if row and key:
+            rp = tuple(match.key(str(x)) for x in row)
+            by_row_settings.setdefault(rp, []).append(str(key))
+
+    use_hdmi_if = (
+        hdmi_eff == "in"
+        and bool(blocker_path)
+        and re.sub(r"[^a-z0-9]+", " ", blocker_path[-1].lower()).strip() == "hdmi info display"
+    )
+
+    draft_fixes: dict[str, dict] = {}
+    draft_looks: dict[str, dict] = {}
+    unmatched_targets: dict[str, dict] = {}
+    problems: dict[str, list[str]] = {}
+
+    for row_name, res in (summary.get("rows") or {}).items():
+        if res.get("status") != "varies":
+            continue
+        looks_data = res.get("looks") or []
+        grey_codes: set[int] = set()
+        white_pairs: list[tuple[int, str]] = []
+        built_looks: list[dict] = []
+        missing_codes = False
+
+        for look in looks_data:
+            dg = look.get("drawn_grey")
+            if dg not in (True, False):
+                continue
+            opt_lbl = str(look.get("option") or "")
+            code = look.get("blocker_code")
+            if not isinstance(code, int) or isinstance(code, bool):
+                code = _decode_blocker_code(None, blocker_path, opt_lbl, doc)
+            if not isinstance(code, int) or isinstance(code, bool):
+                missing_codes = True
+                break
+            if dg is True:
+                grey_codes.add(int(code))
+            else:
+                white_pairs.append((int(code), opt_lbl))
+            line_no = int(look.get("line") or line_index.get((row_name, safety.plain(opt_lbl)), 1))
+            lk: dict = {
+                "run": run_name,
+                "line": line_no,
+                "mode": mode,
+                "drawn": "grey" if dg else "white",
+                "blocker": int(code),
+                "kit_set": ["mode", "blocker"],
+            }
+            look_hdmi = look.get("hdmi") or hdmi_eff
+            if look_hdmi in ("in", "out"):
+                lk["hdmi"] = look_hdmi
+            if dg is True and (look.get("notice") or look.get("help_text")):
+                lk["help"] = "another setting"
+            built_looks.append(lk)
+
+        if missing_codes or rec_id is None or not grey_codes or not white_pairs or not built_looks:
+            if res.get("status") == "varies":
+                unmatched_targets[row_name] = {
+                    "blocker": blocker_path,
+                    "grey_options": res.get("grey_options") or [],
+                    "white_options": res.get("white_options") or [],
+                    "reason": "missing blocker record id or integer option code" if (rec_id is None or missing_codes) else "incomplete looks",
+                }
+            continue
+
+        rule: dict = {
+            "record": rec_id,
+            **({"index": rec_idx} if rec_idx is not None else {}),
+            "name": blocker_name,
+            "values": sorted(grey_codes),
+            "unlock": white_pairs[0][0],
+            "unlock_label": white_pairs[0][1],
+        }
+        field = "inactive_when"
+        if use_hdmi_if:
+            rule["hdmi_device"] = True
+            field = "inactive_if"
+
+        shape_errs = grey_rules.shape_problems(built_looks, live_names)
+        look_errs = grey_rules.look_problems({field: rule}, built_looks, live_names) if field == "inactive_if" else []
+        all_errs = shape_errs + look_errs
+
+        row_segs = [x.strip() for x in row_name.split(" > ") if x.strip()]
+        target_keys = by_row_settings.get(tuple(match.key(x) for x in row_segs), [])
+        if not target_keys:
+            unmatched_targets[row_name] = {
+                field: rule,
+                "looks": built_looks,
+                "reason": "no matching setting key in active definition",
+            }
+            if all_errs:
+                problems[row_name] = all_errs
+            continue
+
+        for tk in target_keys:
+            draft_fixes[tk] = {field: rule}
+            draft_looks[tk] = {"looks": built_looks}
+            if all_errs:
+                problems[tk] = all_errs
+
+    return {
+        "blocker": blocker_path,
+        "mode": mode,
+        "hdmi": hdmi_eff,
+        "RECORD_FIXES": draft_fixes,
+        "evidence": {"RECORD_FIXES": draft_looks},
+        "unmatched_targets": unmatched_targets,
+        "problems": problems,
+    }
 
 
 def _drawn_grey_of(line: dict):
@@ -260,6 +748,8 @@ def main():
                     help="sweep every option of BLOCKER_ROW and check whether each --row turns grey or white")
     ap.add_argument("--options", default=None, metavar="OPT1,OPT2,...",
                     help="with --sweep: explicit comma-separated blocker options (default: active definition's values)")
+    ap.add_argument("--hdmi", choices=("in", "out"), default=None,
+                    help="with --sweep: physical HDMI socket state to record on swept looks")
     ap.add_argument("--context", default="",
                     help="the state the camera is in, in words (on every line; a row's one Right is spent per run "
                          "folder, mode and context)")
@@ -268,6 +758,9 @@ def main():
                     help="only look: reach each row and read whether it is drawn grey, white or unsure, pressing "
                          "nothing on it (no Help, no Right) and spending no Right; for a chain that sets a blocker's "
                          "value (mode_switch.py --set) and looks, value by value")
+    ap.add_argument("--option-looks", action="store_true",
+                    help="open each target list/sidelist row once, step every option with Down (never Enter), "
+                         "and record each option's drawn grey/white state")
     a = ap.parse_args()
     rows = row_paths(a.rows)
     if not rows:
@@ -276,25 +769,52 @@ def main():
     allowance = allowed_or_exit(a.allow) if a.allow else ""
     base_context = prereq.format_context(sets, a.context) or ""
     blocker_path, options = [], []
+    hdmi_state = a.hdmi or ("in" if (a.sweep and current_eyes() == "hdmi") else None)
+    doc = _active_definition_or_none() if (a.sweep or a.option_looks) else None
     if a.sweep:
         blocker_path = [x.strip() for x in a.sweep.split(" > ") if x.strip()]
         if not blocker_path:
             ap.error("--sweep: give a non-empty blocker row path")
-        options = sweep_options_for(blocker_path, a.options)
+        options = sweep_options_for(blocker_path, a.options, run_root=paths.module_root())
         prereq.parse_sets([f"{' > '.join(blocker_path)}={opt}" for opt in options], a.allow)
+        if a.options:
+            for opt in options:
+                why_slow = slow_states.sets_state(doc, blocker_path, opt)
+                if why_slow:
+                    sys.exit(why_slow)
+        else:
+            filtered_opts: list[str] = []
+            for opt in options:
+                why_slow = slow_states.sets_state(doc, blocker_path, opt)
+                if why_slow:
+                    _say(f"sweep {' > '.join(blocker_path)}: skipping slow state {opt!r} ({why_slow})")
+                else:
+                    filtered_opts.append(opt)
+            options = filtered_opts
+            if not options:
+                sys.exit(f"--sweep {' > '.join(blocker_path)!r}: every candidate option is refused by slow_states")
     cycle, model = load_scan(in_mode(a.scan, a.in_mode))
     rows = distinct_rows(cycle, model, rows)
     run = Run(a.run)
     out_path = run.dir / LINES
-    tried = set() if a.look else spent_rows(out_path, a.in_mode, base_context)       # a look spends none
+    look_mode = a.look or a.option_looks
+    tried = set() if look_mode else spent_rows(out_path, a.in_mode, base_context)       # a look spends none
     seen = first_open.seen_record(run.root.name)
     labels = blocker_labels(model)
     hdmi = eyes_from_config(run)
+    line_num = (
+        len(out_path.read_text(encoding="utf-8").splitlines())
+        if out_path.exists()
+        else 0
+    )
+    greyrows_written: list[dict] = []
+    sweep_summary: dict | None = None
     with open(out_path, "a", encoding="utf-8", newline="\n") as out, \
             prover_session(run, hdmi, reach=this_body_first(run.root.name),
                            **({"may_open": set(a.allow)} if a.allow else {})) as s:
-        def write(line: dict, keys, ctx: str, extra: dict | None = None) -> None:
-            spent = {} if a.look else {"spent": any(k in tried for k in keys)}       # a look's line spends no Right
+        def write(line: dict, keys, ctx: str, extra: dict | None = None, obs_dat: Path | None = None) -> int:
+            nonlocal line_num
+            spent = {} if look_mode else {"spent": any(k in tried for k in keys)}       # a look's line spends no Right
             rec = {"t": round(time.time(), 3), "mode": a.in_mode, "context": ctx,
                    "start": s.start.name, **line, "keys": [list(k) for k in keys], **spent}
             if allowance:
@@ -303,81 +823,230 @@ def main():
                 rec.update(extra)
             out.write(json.dumps(rec) + "\n")
             out.flush()
+            line_num += 1
+            greyrows_written.append(rec)
             try:
                 from camkit import grey_obs
                 dg = _drawn_grey_of(line)
-                if dg is not None:
+                if dg is not None and not line.get("option_looks"):
+                    use_dat = obs_dat if obs_dat is not None else (None if (sets or a.sweep) else s.start)
                     grey_obs.record(
                         run.dir,
                         source="greyrow",
                         path=line.get("path") or (),
                         drawn="grey" if dg else "white",
-                        dat_path=None if (sets or a.sweep) else s.start,
+                        dat_path=use_dat,
                         mode=a.in_mode,
                         notice=line.get("notice"),
                         context=ctx,
                     )
             except Exception:
                 pass
+            return line_num
 
         if sets:
-            prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=a.in_mode)
+            prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=a.in_mode,
+                              **({"allowed": tuple(a.allow)} if a.allow else {}))
 
         if not a.sweep:
             for path, keys in rows:
-                try:
-                    line = one_row(s.cam, cycle, model, path, seen, tried, keys, labels, look=a.look)
-                except Exception as e:
-                    write(getattr(e, "line", None) or {**({"kind": greyrow.LOOK} if a.look else {"right": None}),
-                                                       "path": path, "outcome": STOPPED,
-                                                       "why": f"{type(e).__name__}: {e}"}, keys, base_context)
-                    raise
-                write(line, keys, base_context)
-                close_screen(s.cam, s.link)
-        else:
-            from afreg_run import set_setup_row
-            from mode_switch import open_menu
-            by_row = {" > ".join(path): [] for path, _ in rows}
-            for opt in options:
-                open_menu(s.cam)
-                set_setup_row(s.cam, cycle, model, blocker_path, opt, mode=a.in_mode)
-                close_screen(s.cam, s.link)
-                time.sleep(1.0)
-                sweep_ctx = prereq.format_context([(blocker_path, opt)], base_context) or opt
-                if not a.look:
-                    tried = spent_rows(out_path, a.in_mode, sweep_ctx)
-                for path, keys in rows:
-                    row_name = " > ".join(path)
+                if a.option_looks:
+                    opt_labels = _option_labels_for(path, doc, run_root=run.root)
+                    try:
+                        lines_out = look_options(
+                            s.cam, cycle, model, path, seen,
+                            stored=stored_reason(cycle, model, path),
+                            option_labels=opt_labels,
+                        )
+                    except Exception as e:
+                        write(getattr(e, "line", None) or {"kind": greyrow.LOOK, "path": path, "outcome": STOPPED,
+                                                           "why": f"{type(e).__name__}: {e}"},
+                              keys, base_context)
+                        raise
+                    for ln in lines_out:
+                        opt_lbl = ln.get("option_label")
+                        code = _option_code_for(path, opt_lbl, doc) if opt_lbl else None
+                        write(ln, keys, base_context, extra={"option_code": code} if code is not None else None)
+                else:
                     try:
                         line = one_row(s.cam, cycle, model, path, seen, tried, keys, labels, look=a.look)
                     except Exception as e:
                         write(getattr(e, "line", None) or {**({"kind": greyrow.LOOK} if a.look else {"right": None}),
                                                            "path": path, "outcome": STOPPED,
-                                                           "why": f"{type(e).__name__}: {e}"},
-                              keys, sweep_ctx, {"sweep": {"blocker": blocker_path, "option": opt}})
+                                                           "why": f"{type(e).__name__}: {e}"}, keys, base_context)
                         raise
-                    write(line, keys, sweep_ctx, {"sweep": {"blocker": blocker_path, "option": opt}})
-                    by_row[row_name].append({
-                        "option": opt,
-                        "drawn_grey": _drawn_grey_of(line),
-                        "outcome": line.get("outcome"),
-                        "grey": line.get("grey"),
-                        "help_text": (line.get("help") or {}).get("text"),
-                        "notice": (line.get("notice") or {}).get("text"),
-                        "row_frame": line.get("row_frame"),
-                    })
+                    write(line, keys, base_context)
+                close_screen(s.cam, s.link)
+        else:
+            from prove_run import to_shooting
+            from proving.base import wait_lock
+
+            by_row = {" > ".join(path): [] for path, _ in rows}
+            by_option: dict[str, dict[str, list[dict]]] = {" > ".join(path): {} for path, _ in rows}
+            for opt_idx, opt in enumerate(options):
+                sweep_ctx = prereq.format_context([(blocker_path, opt)], base_context) or opt
+                try:
+                    prereq.apply_blocker_option(
+                        s.cam,
+                        s.link,
+                        hdmi,
+                        cycle,
+                        model,
+                        blocker_path,
+                        opt,
+                        mode=a.in_mode,
+                        allowed=tuple(a.allow),
+                        allow_held=True,
+                        close_fn=close_screen,
+                    )
+                except Failed as e:
+                    _say(f"sweep {' > '.join(blocker_path)}={opt!r}: refused by camera ({e}); skipping option")
                     close_screen(s.cam, s.link)
-            summary = {
+                    skip_line_no = write(
+                        {**({"kind": greyrow.LOOK} if look_mode else {"right": None}),
+                         "path": blocker_path, "outcome": "blocker_option_refused", "why": str(e)},
+                        (greyrow.label_key(blocker_path),),
+                        sweep_ctx,
+                        {"sweep": {"blocker": blocker_path, "option": opt},
+                         **({"hdmi": hdmi_state} if hdmi_state else {})},
+                    )
+                    for row_name in by_row:
+                        by_row[row_name].append({
+                            "option": opt,
+                            "drawn_grey": None,
+                            "outcome": "blocker_option_refused",
+                            "grey": None,
+                            "help_text": None,
+                            "notice": None,
+                            "row_frame": None,
+                            "blocker_code": None,
+                            "line": skip_line_no,
+                            "why": str(e),
+                        })
+                    continue
+
+                close_screen(s.cam, s.link)
+                if hasattr(s.link, "download"):
+                    to_shooting(s.link, hdmi, f"sweep {opt}")
+                    post_dat = s.link.download(f"sweep-{opt_idx:02d}")
+                    done_t = time.monotonic()
+                    wait_lock(done_t, hdmi, clock=time)
+                else:
+                    post_dat = s.start
+                    time.sleep(1.0)
+                blocker_code = _decode_blocker_code(post_dat, blocker_path, opt, doc)
+
+                if not look_mode:
+                    tried = spent_rows(out_path, a.in_mode, sweep_ctx)
+                for path, keys in rows:
+                    row_name = " > ".join(path)
+                    extra_info = {
+                        "sweep": {"blocker": blocker_path, "option": opt},
+                        "dat": post_dat.name,
+                        "kit_set": ["mode", "blocker"],
+                    }
+                    if blocker_code is not None:
+                        extra_info["blocker_code"] = blocker_code
+                    if hdmi_state:
+                        extra_info["hdmi"] = hdmi_state
+                    if a.option_looks:
+                        opt_labels = _option_labels_for(path, doc, run_root=run.root)
+                        try:
+                            lines_out = look_options(
+                                s.cam, cycle, model, path, seen,
+                                stored=stored_reason(cycle, model, path),
+                                option_labels=opt_labels,
+                            )
+                        except Exception as e:
+                            write(getattr(e, "line", None) or {"kind": greyrow.LOOK, "path": path, "outcome": STOPPED,
+                                                               "why": f"{type(e).__name__}: {e}"},
+                                  keys, sweep_ctx, extra_info, obs_dat=post_dat)
+                            raise
+                        for ln in lines_out:
+                            opt_lbl = ln.get("option_label")
+                            code = _option_code_for(path, opt_lbl, doc) if opt_lbl else None
+                            line_extra = {**extra_info, **({"option_code": code} if code is not None else {})}
+                            written_no = write(ln, keys, sweep_ctx, line_extra, obs_dat=post_dat)
+                            if ln.get("option_looks"):
+                                by_option[row_name].setdefault(str(opt_lbl or ""), []).append({
+                                    "option": opt,
+                                    "option_label": opt_lbl,
+                                    "option_code": code,
+                                    "drawn_grey": ln.get("drawn_grey"),
+                                    "outcome": ln.get("outcome"),
+                                    "grey": ln.get("grey"),
+                                    "row_frame": ln.get("row_frame"),
+                                    "dat": post_dat.name,
+                                    "blocker_code": blocker_code,
+                                    "kit_set": ["mode", "blocker"],
+                                    **({"hdmi": hdmi_state} if hdmi_state else {}),
+                                    "line": written_no,
+                                })
+                            else:
+                                by_row[row_name].append({
+                                    "option": opt,
+                                    "drawn_grey": _drawn_grey_of(ln),
+                                    "outcome": ln.get("outcome"),
+                                    "grey": ln.get("grey"),
+                                    "help_text": (ln.get("help") or {}).get("text"),
+                                    "notice": (ln.get("notice") or {}).get("text"),
+                                    "row_frame": ln.get("row_frame"),
+                                    "dat": post_dat.name,
+                                    "blocker_code": blocker_code,
+                                    "kit_set": ["mode", "blocker"],
+                                    **({"hdmi": hdmi_state} if hdmi_state else {}),
+                                    "line": written_no,
+                                })
+                    else:
+                        try:
+                            line = one_row(s.cam, cycle, model, path, seen, tried, keys, labels, look=a.look)
+                        except Exception as e:
+                            write(getattr(e, "line", None) or {**({"kind": greyrow.LOOK} if a.look else {"right": None}),
+                                                               "path": path, "outcome": STOPPED,
+                                                               "why": f"{type(e).__name__}: {e}"},
+                                  keys, sweep_ctx, extra_info, obs_dat=post_dat)
+                            raise
+                        written_no = write(line, keys, sweep_ctx, extra_info, obs_dat=post_dat)
+                        by_row[row_name].append({
+                            "option": opt,
+                            "drawn_grey": _drawn_grey_of(line),
+                            "outcome": line.get("outcome"),
+                            "grey": line.get("grey"),
+                            "help_text": (line.get("help") or {}).get("text"),
+                            "notice": (line.get("notice") or {}).get("text"),
+                            "row_frame": line.get("row_frame"),
+                            "dat": post_dat.name,
+                            "blocker_code": blocker_code,
+                            "kit_set": ["mode", "blocker"],
+                            **({"hdmi": hdmi_state} if hdmi_state else {}),
+                            "line": written_no,
+                        })
+                    close_screen(s.cam, s.link)
+            sweep_summary = {
                 "blocker": blocker_path,
                 "options": options,
                 "mode": a.in_mode,
+                **({"hdmi": hdmi_state} if hdmi_state else {}),
                 "context": base_context,
                 "rows": {row_name: classify_sweep(looks) for row_name, looks in by_row.items()},
+                **({"option_rows": {
+                    row_name: {opt_lbl: classify_sweep(looks) for opt_lbl, looks in opt_map.items()}
+                    for row_name, opt_map in by_option.items() if opt_map
+                }} if a.option_looks else {}),
             }
-            write_json(run.dir / "sweep_summary.json", summary, indent=1)
-            for row_name, res in summary["rows"].items():
-                print(f"sweep {row_name}: {res['status']} "
-                      f"(grey={res['grey_options']}, white={res['white_options']})", flush=True)
+            write_json(run.dir / "sweep_summary.json", sweep_summary, indent=1)
+            for row_name, res in sweep_summary["rows"].items():
+                if res.get("looks"):
+                    print(f"sweep {row_name}: {res['status']} "
+                          f"(grey={res['grey_options']}, white={res['white_options']})", flush=True)
+            for row_name, opt_map in (sweep_summary.get("option_rows") or {}).items():
+                for opt_lbl, res in opt_map.items():
+                    print(f"sweep {row_name} [{opt_lbl}]: {res['status']} "
+                          f"(grey={res['grey_options']}, white={res['white_options']})", flush=True)
+    if sweep_summary is not None:
+        all_lines = jsonl.read(out_path, bad="skip") if out_path.is_file() else greyrows_written
+        drafts = draft_rules_from_sweep(sweep_summary, all_lines, run.dir.name, doc, hdmi=hdmi_state)
+        write_json(run.dir / "draft_grey_rules.json", drafts, indent=1)
 
 
 if __name__ == "__main__":

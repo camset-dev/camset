@@ -32,7 +32,7 @@ OPPOSITE = {"down": "up", "up": "down", "right": "left", "left": "right"}
 def walk_cycle(cam, budget: int = 60, forward: str = "down", strict_back: bool = True) -> Walk:
     """Down (or `forward`) until the opening screen comes back: n presses for n options, from
     wherever the cursor starts. Lists, carousels and side lists wrap (97 of 97 recorded ends,
-    2026-10-28). Predict, then check: after a screen the reader marks as the last option, the next
+    ). Predict, then check: after a screen the reader marks as the last option, the next
     one must be the first.
 
     A press that changes nothing is an end, not a wrap (ISO Range Limit's minimum cannot pass its
@@ -71,7 +71,7 @@ def walk_cycle(cam, budget: int = 60, forward: str = "down", strict_back: bool =
             # a list that scrolls: one option can sit on another row depending on the way it was
             # reached, so the opening screen need not come back; an exact earlier screen does, and
             # the list's period is the presses between the two (Operation Area: 11 - 2 = 9 options;
-            # Pre-Capture Rec Time 17, 2026-10-28). Pixel comparison across rows cannot tell options
+            # Pre-Capture Rec Time 17). Pixel comparison across rows cannot tell options
             # apart reliably (a digit change can be closer than one option drawn on two rows).
             w.options = order[hit:]
             w.wrapped = w.complete = True
@@ -89,7 +89,7 @@ def walk_cycle(cam, budget: int = 60, forward: str = "down", strict_back: bool =
 def _walk_back(cam, w: Walk, order: list, back: str, budget: int, strict: bool = True) -> Walk:
     """`order` ran from the start to an end that does not wrap: go back past the start (the known
     screens must come back in reverse, unless `strict` is off: coupled number fields, where moving
-    ISO Range Limit's maximum pushes the minimum along, 2026-10-28), then on until this direction
+    ISO Range Limit's maximum pushes the minimum along), then on until this direction
     stops too."""
     for expected in reversed(order[:-1]):
         cam.press(back)
@@ -121,7 +121,7 @@ def walk_to_end(cam, key: str, arrow: str, budget: int = 120, kind: str | None =
     """Press `key` until the reader stops showing `arrow` (the end of that axis), the screen stops
     changing, or it comes round to a screen already seen (it wraps). With `kind`, it also stops the
     moment the screen is no longer of that type ("left"): a carousel left through a panel commits
-    its option (2026-10-28). (signatures, how, presses)."""
+    its option. (signatures, how, presses)."""
     first = cam.read()
     seen, screens = [first.signature], [first]
     presses = 0
@@ -154,8 +154,8 @@ class FieldsWalk:
 def walk_fields(cam, budget_per_field: int = 120) -> FieldsWalk:
     """Number fields: for each field (Right moves to the next), Up until the value it started on
     comes back. Number fields wrap (Shooting Interval 59 -> 60 -> 1 with both arrows shown, HDMI
-    2026-10-28), so this sees every value once; values are read from the saved frames afterwards.
-    Leave with MENU: it cancels (controlled test 2026-10-28)."""
+    ), so this sees every value once; values are read from the saved frames afterwards.
+    Leave with MENU: it cancels (controlled test)."""
     fw = FieldsWalk()
     s = cam.read()
     n = s.count or 1
@@ -231,7 +231,7 @@ class GridWalk:
 
 def walk_grid(cam, budget: int = 300) -> GridWalk:
     """Checkbox grid (Focus Area Limit): Right across a row wraps within that row (7 cells,
-    2026-10-28), so each row is a walk_cycle with Right; Down moves to the next row, and the walk ends
+    ), so each row is a walk_cycle with Right; Down moves to the next row, and the walk ends
     when the row it started on comes round again (or Down reaches the OK/Cancel buttons)."""
     gw = GridWalk()
     first_row = cam.read().row

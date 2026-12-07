@@ -1,6 +1,5 @@
-//! Compare's column shows the copy of the mode the file was saved in, and says which mode's that is - the
-//! owner-approved design of 2026-11-24 ("option a"), pinned here as acceptance tests that pass against the
-//! shipped `compare_record` / `compare_mode_label` (pages/compare.rs).
+//! Compare's column shows the copy of the mode the file was saved in, and says which mode's that is —
+//! pinned here as acceptance tests that pass against the shipped `compare_record` / `compare_mode_label` (pages/compare.rs).
 //!
 //! The camera keeps a setting like ISO once per shooting mode: one live record ("ISO") and a copy per mode
 //! (`copy_of` / `copy_for`: "ISO (stills)" for ["Stills"], "ISO (movie)" for ["Movie", "S&Q", "Time-lapse"]).

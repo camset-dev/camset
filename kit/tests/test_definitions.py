@@ -4254,3 +4254,21 @@ def test_listgaps_held_flattens_multivalue_lists(tmp_path):
     f2.write_bytes(camset.with_values(cs, {(0, 0x0c05): bytes([7, 12, 7, 12])}))
     got = listgaps.held([f1, f2], [PUB_BY["global:0x0c05"]])
     assert got["global:0x0c05"] == collections.Counter({4: 1, 7: 2, 12: 1})
+
+
+def test_camset_definitions_dir_overrides_dir_without_moving_shipped(tmp_path, monkeypatch):
+    """CAMSET_DEFINITIONS_DIR points definitions.DIR at a local folder while SHIPPED stays editor/definitions."""
+    import importlib
+    draft = tmp_path / "draft_defs"
+    draft.mkdir()
+    monkeypatch.setenv("CAMSET_DEFINITIONS_DIR", str(draft))
+    reloaded = importlib.reload(definitions)
+    try:
+        assert reloaded.DIR.resolve() == draft.resolve()
+        assert reloaded.SHIPPED.resolve() == (ROOT / "editor" / "definitions").resolve()
+        fake_def = draft / "ILCE-7M5_fw2.00.json"
+        assert reloaded.path("ILCE-7M5_fw2.00") == fake_def
+        assert reloaded.evidence_path(fake_def) == draft / "ILCE-7M5_fw2.00.evidence.json"
+    finally:
+        monkeypatch.delenv("CAMSET_DEFINITIONS_DIR", raising=False)
+        importlib.reload(definitions)

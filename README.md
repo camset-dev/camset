@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/camset-dev/camset)](https://github.com/camset-dev/camset/releases) [![Downloads](https://img.shields.io/github/downloads/camset-dev/camset/total)](https://github.com/camset-dev/camset/releases) [![Editor CI](https://github.com/camset-dev/camset/actions/workflows/editor-ci.yml/badge.svg)](https://github.com/camset-dev/camset/actions/workflows/editor-ci.yml)
 
-Camset opens Sony camera settings files (`CAMSET*.DAT`) saved via `MENU > Setup > Reset/Save Settings > Save/Load Settings`, displays settings under the camera's own menus, compares files and memories, and writes changes back. It has two parts: the **Camset Editor** desktop/web app, and a **mapping kit** that proves settings directly on a camera to build new definitions.
+**Camset opens, compares, and edits Sony camera settings backup files (`CAMSET*.DAT`)** saved from `MENU > Setup > Reset/Save Settings > Save/Load Settings` — no Sony software required. It has two parts: the **Camset Editor** app (desktop + phone/tablet web UI) and the **mapping kit** that verifies settings on real cameras.
 
 ![Camset Editor: the Main page of the built-in sample, its tiles and settings, with four edits marked in orange](docs/images/editor-main.png)
 
@@ -16,7 +16,10 @@ Download the latest release from the [Releases page](https://github.com/camset-d
 - **Linux:** Unpack the tarball and run `sh install.sh` inside the folder to install per-user without root.
 - **Windows** (10 or 11, 64-bit): Run the per-user installer `camset-editor-<version>-windows-x64-setup.exe` (no admin rights needed; updates in place), or unpack the portable zip `camset-editor-<version>-windows-x64.zip` and run `camset_editor.exe`. Neither touches [your own files](docs/editor/backups-and-recovery.md#what-the-editor-keeps-on-this-computer). Because binaries are not code-signed yet ([code signing policy](https://camset-dev.github.io/camset/CODE_SIGNING_POLICY/)), SmartScreen prompts on first run (**More info > Run anyway**), and Smart App Control blocks unsigned apps where enabled.
 
-**Quick start:** Save a backup from your camera (`Save/Load Settings > Save` to `PRIVATE/SONY/CAMSET`), open the `.DAT` file in Camset Editor, make changes, **Save As…** under a new name, copy it back to `PRIVATE/SONY/CAMSET`, and load it on the camera. Without a camera, click **Explore a sample**. See [Getting started](docs/editor/getting-started.md) for details, or [The camera link](docs/editor/camera-link.md) to read and write over USB/network.
+**Quick start (3 steps):**
+1. On the camera, run `Save/Load Settings > Save` to write `CAMSET*.DAT` into `PRIVATE/SONY/CAMSET`, and copy an untouched backup onto your computer.
+2. Open the `.DAT` file in Camset Editor (or click **Explore a sample** to try any of the 16 bundled cameras), make edits, and **Save As…** under a new name.
+3. Copy the new file back to `PRIVATE/SONY/CAMSET` and run `Save/Load Settings > Load` on the camera (or read/write directly over USB/network with [The camera link](docs/editor/camera-link.md)). See [Getting started](docs/editor/getting-started.md).
 
 ### Check a download
 
@@ -41,13 +44,9 @@ Add `--source-ref refs/tags/v<version>` to pin a specific release tag.
 ## Warning
 
 <!-- --8<-- [start:warning] -->
-**Writing an edited settings file to a camera is at your own risk.** A file edited by hand once put a camera
-into a restart loop in Movie mode, which ended when Initialize was run on the camera; Initialize also clears
-the network setup and the memories. The editor and the camera may refuse or change values. Always keep the camera's
-own backup, a settings file it saved itself, to load back: on the card and on your computer.
+**Write edited files at your own risk.** Always keep an untouched backup saved directly by your camera on your card and computer. Unchecked edits outside Camset's verified settings can cause the camera to refuse values, change settings unexpectedly, or enter a restart loop until reset via Initialize (which also clears memories, network logins, and FTP profiles).
 
-This is an independent project, not affiliated with or endorsed by Sony. Sony and the camera names are used
-only to say what the files are.
+Camset is an independent open-source project and is not affiliated with or endorsed by Sony.
 <!-- --8<-- [end:warning] -->
 
 Recovery steps if needed: [If the camera restarts over and over](docs/editor/backups-and-recovery.md#if-the-camera-restarts-over-and-over).
@@ -65,7 +64,7 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
 
 To add support for another Sony camera with an AI terminal agent (Claude Code, Codex, or Gemini CLI), you need a Sony SDK-supported camera, Sony's Camera Remote SDK zip, a macOS/Linux/Windows 11 PC with USB-C, and a vision-language model ([what you need](docs/QUICKSTART.md#what-you-need), [choosing a reader](docs/QUICKSTART.md#choosing-a-reader)).
 
-Clone the repository, start your agent, and ask it to `"read AGENTS.md and map my camera"`. At the end, load your generated `editor/definitions/<model>_fw<fw>.json` immediately via **Settings > Camera support & web page > Add definition…**, and submit a PR ([CONTRIBUTING](CONTRIBUTING.md)). Local runs also generate a [proof viewer](docs/QUICKSTART.md#the-proof-viewer) (`kit/tools/proof_viewer.py --open`) showing each value beside its camera screenshots:
+Clone the repository, start your agent, and ask it to `"read AGENTS.md and map my camera"`. Before unattended mapping batches, run `kit/tools/preflight.py` (verifies charging/external power, confirms `Auto Power OFF Temp.`, checks thermal status, and asks about headphones for audio rows) and launch `kit/tools/unattended.py` (which uses statistical reduced proving by default via `--profile reduced`, with `--profile full` optional). At the end, load your `editor/definitions/<model>_fw<fw>.json` immediately via **Settings > Camera support & web page > Add definition…**, and submit a PR ([CONTRIBUTING](CONTRIBUTING.md)). Local runs also generate a [proof viewer](docs/QUICKSTART.md#the-proof-viewer) (`kit/tools/proof_viewer.py --open`) showing each value beside its camera screenshots:
 
 ![The proof viewer's Menu view: the Playback tab, the Playback Target group's rows, and the chosen row's two values, each proved, with the camera's screen that proved the first](docs/images/proof-viewer-menu.png)
 
@@ -94,11 +93,15 @@ Camset Editor opens, compares, and saves `.DAT` files without any Sony software.
 
 ## Supported cameras
 
-- **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit (currently **ILCE-1M2 (a1 II), firmware 4.00**); settings may be edited directly (unmapped records appear only in Expert mode).
-- **Draft / unverified definitions (`Draft`):** Preliminary definitions that have not yet been verified option-by-option on a physical camera. Files opened with a draft definition open **view-only by default** to protect your camera settings; keep an untouched backup saved from your camera before unlocking edits with **Edit draft anyway…**.
+- **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit — currently
+  **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
+  records appear only in Expert mode).
+- **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-1** (4.00), **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
+  **ILCE-7M4** (6.02), **ILCE-7RM5** (4.00), **ILCE-7SM3** (5.01), **ILCE-9M3** (4.00), **ILME-FX2** (1.01),
+  **ILME-FX3** (7.02), **ILME-FX3A** (2.02), **ILME-FX30** (6.01), **ZV-E1** (2.02), and **ZV-E10M2** (1.02). Draft files open **view-only by default** and show an automatic explanation popup so you can review before clicking **Edit draft anyway…** (Desktop and Web UI).
 - **Self-mapped cameras:** Load immediately via **Add definition…**; contributed definitions ship in the next release.
-- **Other firmware or models:** Another firmware on a known model opens view-only using the nearest layout (unlock matching fields via **Edit anyway…**); unknown models open view-only.
-- **Sample `.DAT` files:** Synthetic or hand-generated `.DAT` files are not shipped or committed as sample files ([decision 6](docs/decisions/0006-no-hand-made-settings-files.md)). Only real post-Initialize camera downloads scrubbed with `kit/tools/make_sample.py` are shipped alongside verified definitions.
+- **Other firmware or models:** Another firmware on a known model opens view-only using the nearest layout with an automatic popup (unlock matching fields via **Edit anyway…**); unknown models open view-only.
+- **Sample `.DAT` files:** Synthetic or hand-generated `.DAT` files are never shipped or committed ([decision 6](docs/decisions/0006-no-hand-made-settings-files.md)). Scrubbed sample `.DAT` files (file name prefix `DSC`) are bundled alongside all 16 supported camera definitions (`ILCE-1M2`, `ILCE-7M5`, and all 14 Draft cameras) to explore in the editor; `ILCE-7M5_fw2.00.DAT` was scrubbed from a camera-written baseline with memory slots cleared and personal records wiped via `kit/tools/make_sample.py`.
 
 ## Repository layout
 

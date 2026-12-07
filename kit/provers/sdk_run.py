@@ -1,7 +1,7 @@
 """Prove a live exposure setting's values through the Camera Remote SDK: the camera's own setter takes each value, it
 is read back, a settings download is diffed against the start, and a proof line goes to the run's proofs, as a menu
 proof's would. For a setting no menu list proves on a line (Exposure Comp.'s codes mix 1/3 and 1/2 steps, so every
-value must be seen; Flash Comp. likewise): unseen-values plan, Session B, 2026-11-08.
+value must be seen; Flash Comp. likewise): unseen-values plan, Session B.
 
     .venv/bin/python -u kit/provers/sdk_run.py --property ExposureBiasCompensation --row "Exposure Comp." \\
         --values missing --context "Shoot Mode A (dial set with the menu)"
@@ -173,7 +173,8 @@ def main(argv=None):
     ap.add_argument("--context", default=None, help="the state the proofs are made in (proofs.jsonl's context)")
     ap.add_argument("--list", action="store_true", help="print the plan only; no camera")
     a = ap.parse_args(argv)
-    doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
+    active = definitions.active()
+    doc = definitions.with_evidence(read_json(active), active) if active and active.exists() else {"settings": []}
     plan = planned(doc, a.property, a.row, a.values)
     every = planned(doc, a.property, a.row, "all") if a.values != "all" and row_settings(doc, a.row) else plan
     print(f"{a.property} through {a.row!r}: {len(plan)} values to set "

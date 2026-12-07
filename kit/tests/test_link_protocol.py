@@ -430,7 +430,7 @@ def test_every_command_goes_through_the_guards(spaced):
     stray.write_bytes(b"not the camera's")
     with Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False) as link:
         for line in ("press c1", "press movie 60", "press c4 60 allowed", "press fn", "press up 5000", "press up 60 now",
-                     "dial wheel x", "dial thumbnail 1", "set PreAF 1", "set TallyLampControlRed 1",
+                     "dial wheel x", "dial thumbnail 1", "set Focus_Operation 1", "set TestFlash 1",
                      "set CameraButtonFunction 1310721", "set 0x5021 1", "set DriveMode 1", "set ShutterSpeed",
                      'setstr SetCopyright "x"', "setstr ImageID_String x", "format", "quit"):
             with pytest.raises(safety.Refused):
@@ -449,8 +449,8 @@ def test_every_command_goes_through_the_guards(spaced):
         assert link.set("ShutterSpeed", 65786)["args"] == ["ShutterSpeed", "65786"]
         assert link.dial("wheel", -2, screen="menu")["args"] == ["wheel", "-2"]
     sent = b"".join(received(log))
-    for word in (b"c1", b"movie", b"c4", b"5000", b"PreAF", b"Tally", b"CameraButton", b"0x5021", b"DriveMode",
-                 b"setstr", b"format", b"made_by_hand"):
+    for word in (b"c1", b"movie", b"c4", b"5000", b"Focus_Operation", b"TestFlash", b"CameraButton", b"0x5021",
+                 b"DriveMode", b"setstr", b"format", b"made_by_hand"):
         assert word not in sent, word
     events = [json.loads(x) for x in (run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
     assert sum(e["kind"] == "cmd_refused" for e in events) >= 20
@@ -536,13 +536,14 @@ def test_a_stop_file_left_from_before_is_said_and_refuses_the_first_press(spaced
 
 def test_never_set_properties_and_the_exposure_the_kit_sets():
     from camkit import safety
-    for name in ("PreAF", "CrDeviceProperty_PreAF", "FocusOperationWithInt16", "ImageStabilizationSteadyShot",
-                 "AFIlluminator", "TallyLampControlGreen", "FlashMode", "AudioSignalsVolume", "PlaybackVolumeSettings",
+    for name in ("Focus_Operation", "CrDeviceProperty_Focus_Operation", "FocusOperationWithInt16", "Zoom_Operation",
+                 "TestFlash", "ModelingFlash", "AudioSignalsVolume", "PlaybackVolumeSettings",
                  "SetCopyright", "SetPhotographer", "LanguageSetting", "DateTime_Settings", "USBPowerSupply",
                  "WakeOnLAN", "CameraButtonFunction", "CameraLeverFunction", "S1", "RecorderStartMain", "0x5021", ""):
         assert safety.never_property(name), name
-    assert safety.never_property("PreAF").startswith(safety.MOTION)
-    for name in safety.SET_PROPERTIES | {"WhiteBalance", "FocusMode", "DriveMode"}:
+    assert safety.never_property("Focus_Operation").startswith(safety.MOTION)
+    for name in safety.SET_PROPERTIES | {"WhiteBalance", "FocusMode", "DriveMode", "PreAF", "AFIlluminator",
+                                         "TallyLampControlGreen", "FlashMode", "ImageStabilizationSteadyShot"}:
         assert safety.never_property(name) is None, name
     with pytest.raises(safety.Refused, match="not one the kit sets"):
         safety.check_property("DriveMode")
@@ -833,3 +834,81 @@ def test_ftp_inspect_offline(tmp_path):
     assert rep["diffs"]["different_password"]["diff_count"] == 8
     assert rep["diffs"]["different_password"]["common_prefix_len"] == 8
     assert rep["diffs"]["different_password"]["common_suffix_len"] == 24
+
+
+def test_link_open_retries_transient_lan_errors_and_fast_fails_permanent(tmp_path, monkeypatch):
+    import io
+    from camkit import link as L
+    from camkit.runs import Run
+
+    replies = iter([
+        json.dumps({"ok": False, "error": "Connect_TimeOut"}).encode() + b"\n",
+        json.dumps({"ok": False, "error": "Connect_FailBusy"}).encode() + b"\n",
+        json.dumps({"ok": True, "ready": "ILCE-7M5", "connection": "network", "upload_sha256": True}).encode() + b"\n",
+    ])
+
+    class FakeProc:
+        def __init__(self, *a, **k):
+            self.stdin = io.BytesIO()
+            self.stdout = io.BytesIO(next(replies))
+            self.stderr = io.BytesIO(b"")
+
+        def wait(self, timeout=None):
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(L.subprocess, "Popen", FakeProc)
+    slept = []
+    lk = L.Link(Run("lan_retry", root=tmp_path), ip="192.0.2.10", binary=["fake"], catch_signals=False)
+    lk._sleep = slept.append
+    assert lk.open() is lk and slept == [3.0, 6.0]
+    lk.close()
+
+    replies = iter([json.dumps({"ok": False, "error": "InvalidPassword"}).encode() + b"\n"])
+    slept2 = []
+    lk2 = L.Link(Run("lan_perm", root=tmp_path), ip="192.0.2.10", binary=["fake"], catch_signals=False)
+    lk2._sleep = slept2.append
+    with pytest.raises(L.LinkError, match="InvalidPassword"):
+        lk2.open()
+    assert slept2 == []
+
+
+def test_power_thermal_status_parses_sdk_properties():
+    from camkit import link as L
+
+    class StubLink:
+        power_thermal_status = L.Link.power_thermal_status
+
+        def __init__(self, props):
+            self._props = props
+
+        def get(self, name):
+            if name not in self._props:
+                raise L.LinkError(f"unknown {name}")
+            v = self._props[name]
+            if isinstance(v, Exception):
+                raise v
+            return {"ok": True, "current": v}
+
+    batt = StubLink({"BatteryLevel": 4, "BatteryRemain": 62, "AutoPowerOffTemperature": 1,
+                     "DeviceOverheatingState": 0, "USBPowerSupply": 1}).power_thermal_status()
+    assert batt["external_power"] is False and batt["charging"] is False and batt["battery_pct"] == 62
+    assert batt["auto_power_off_temp"] == "Standard" and batt["overheating"] == "NotOverheating"
+    assert batt["usb_power_supply"] is False
+
+    usb = StubLink({"TotalBatteryLevel": 0x00010002, "TotalBatteryRemain": 85, "AutoPowerOffTemperature": 2,
+                    "DeviceOverheatingState": 1, "USBPowerSupply": 2}).power_thermal_status()
+    assert usb["external_power"] is True and usb["charging"] is True and usb["battery_pct"] == 85
+    assert usb["auto_power_off_temp"] == "High" and usb["overheating"] == "PreOverheating"
+    assert usb["usb_power_supply"] is True
+
+    dc = StubLink({"BatteryLevel": 0xFFFFFFFD}).power_thermal_status()
+    assert dc["external_power"] is True and dc["charging"] is False
+
+    with pytest.raises(L.Disconnected):
+        StubLink({"BatteryLevel": L.Disconnected("dropped")}).power_thermal_status()

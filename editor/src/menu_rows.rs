@@ -790,8 +790,8 @@ mod tests {
         assert_eq!(drawn_row(&plain), "Drive Mode > Self-timer");
     }
 
-    /// The owner's case (2026-11-06): Drive Mode first, the continuous speed under it as the choice for Continuous
-    /// Shooting, the submenus as headings with their rows under them, and what the definition does not place last.
+    /// Drive Mode first, the continuous speed under it as the choice for Continuous
+    /// Shooting, submenus as headings with their rows under them, and unplaced settings last.
     #[test]
     fn a_group_as_on_the_camera() {
         let r = rows(vec![
@@ -897,10 +897,9 @@ mod tests {
         assert_eq!(camera_tab(&own), "Shooting");
     }
 
-    /// The owner's case (2026-11-07): an option's sub-choices (two under B, one under A) are no rows as on the camera,
-    /// only their row's own setting is; the detail panel lists them beside their option, an option's several in their
-    /// order in the definition, then by name. The flat list keeps every row. A choice the option tree nests already,
-    /// or one of an option the owner does not list, stays a row.
+    /// Sub-choices under an option (two under B, one under A) are not shown as standalone rows;
+    /// the detail panel lists them beside their option, ordered by definition order then name.
+    /// Flat list keeps every row; nested option trees or stray unlisted options also remain rows.
     #[test]
     fn sub_choices_beside_their_option_not_rows() {
         let mut b2 = s("b2", "B second", &["Look"], &[5], Some("B"), &[]);
@@ -934,12 +933,9 @@ mod tests {
         assert_eq!(order(&lay_out(&nested, &[], true)), vec![2, 0, 3, 4, 5], "B's settings stay rows; A's is beside its option");
     }
 
-    /// The owner's case (2026-11-07): Right on an option of Picture Profile opens a whole page of rows. A setting on
-    /// it (`row` going on past its option) is no choice beside the option: its page is laid out as a page, its rows'
-    /// headings over their rows (two levels deep), the stills and movie copies of one parameter side by side, and the
-    /// option links to it (`pages`). A group that is the page alone leaves the owner's row and the option out; a group
-    /// that holds the owner's row too - the camera's group the page is reached from, as on the camera (2026-11-24) -
-    /// nests the page under that row, the option as the heading over its rows, and the row folds as a heading does.
+    /// Nested page under an option (such as Picture Profile > PP1): settings past the option are laid out as
+    /// a sub-page with headings and Still/Movie copies side by side (`pages`). A standalone sub-page group omits
+    /// the parent row and option; when grouped with the parent row, the sub-page nests directly underneath it.
     #[test]
     fn a_page_under_an_option() {
         let on = |key: &str, name: &str, row: &[&str], at: &[i64]| {

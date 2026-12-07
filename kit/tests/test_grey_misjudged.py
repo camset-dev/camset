@@ -310,3 +310,30 @@ def test_without_the_marker_a_made_up_frame_reads_white():
 def test_with_the_marker_the_reading_is_the_kits_own():
     """The same frame with no picture, the marker on: the kit's own reading, which cannot tell it."""
     assert greyed.choice_drawing(dialog_cam(picture=False))[0] is None
+
+
+def test_disp_screen_display_uses_ok_right_and_skips_wrench_sub_buttons(monkeypatch):
+    """DISP (Screen Display) uses OK_RIGHT and read_boxes skips non-checkbox wrench sub-settings steps."""
+    from proving import checklists as C
+    assert "DISP (Screen Display) > Monitor".startswith(C.OK_RIGHT)
+    assert "DISP (Screen Display) > Finder".startswith(C.OK_RIGHT)
+
+    states = [
+        screen.Screen(kind="checklist", focus="rows", row=0, bar=(10, 50), slots=["ticked"]),
+        screen.Screen(kind="checklist", focus=None, row=None, bar=None, slots=["ticked"]),
+    ]
+    labels = ["Custom 1", "Custom 1 (settings)"]
+    cam = SimpleNamespace(at=-1, labels=labels, frame=SimpleNamespace(path=Path("0.png")))
+    cam.press = lambda key: setattr(cam, "at", cam.at + 1 if key in ("right", "down") else cam.at)
+    cam.read = lambda: states[cam.at]
+    monkeypatch.setattr(C, "check_box_label", lambda c: c.labels[c.at])
+    monkeypatch.setattr(C, "check_state", lambda c: True)
+    monkeypatch.setattr(C, "on_radio", lambda c: False)
+
+    assert C.read_boxes(cam, "DISP (Screen Display) > Finder", labels) == (set(), {0}, {1})
+
+    states_plain = [screen.Screen(kind="checklist", focus="rows", row=0, bar=(10, 50), slots=["ticked"])]
+    cam2 = SimpleNamespace(at=-1, labels=["Display All Info."], frame=SimpleNamespace(path=Path("0.png")))
+    cam2.press = lambda key: setattr(cam2, "at", cam2.at + 1 if key in ("right", "down") else cam2.at)
+    cam2.read = lambda: states_plain[cam2.at]
+    assert C.read_boxes(cam2, "DISP (Screen Display) > Monitor", ["Display All Info."]) == (set(), {0})

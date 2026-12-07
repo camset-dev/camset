@@ -510,3 +510,132 @@ def test_the_playback_view_the_look_lap_met_is_told_apart_on_the_cameras_word():
     cam = live.LiveCamera.__new__(live.LiveCamera)
     cam.link = Body(said=True)
     assert cam.reading(f).kind == "playback"
+
+
+def _synthetic_placeholder() -> np.ndarray:
+    """Build a synthetic 640x480 RGB image matching the empty-card HDMI Playback filmstrip placeholder."""
+    arr = np.zeros((480, 640, 3), np.uint8)
+    for y in range(0, 480, 48):
+        arr[y:y + 32, 35:95] = 45
+        arr[y:y + 32, 545:605] = 45
+    arr[200:240, 305:335] = 220
+    return arr
+
+
+def test_empty_card_playback_placeholder_is_told_apart_and_left_on_cameras_word(monkeypatch, tmp_path):
+    """HDMI empty-card Playback placeholder reads 'unknown' in camkit.screen, yet kind_seen, LiveCamera.reading,
+    wait_for, live.close and leave_playback recognize it as 'playback' ONLY when the camera says Playback."""
+    from camkit.runs import Run
+    from proving import nav
+
+    img = _synthetic_placeholder()
+    assert screen.is_playback_placeholder(img) is True
+    assert screen.is_playback_placeholder(np.zeros((480, 640, 3), np.uint8)) is False
+    assert screen.is_playback_placeholder(np.full((480, 640, 3), 120, np.uint8)) is False
+
+    f = SimpleNamespace(image=img, path=None)
+    assert screen.read(f).kind == "unknown"
+    assert session.kind_seen(Body(said=True), f) == "playback"
+    assert session.kind_seen(Body(said=False), f) == "unknown"
+    assert session.kind_seen(Body(said=None), f) == "unknown"
+
+    cam = live.LiveCamera.__new__(live.LiveCamera)
+    cam.link = Body(said=True)
+    assert cam.reading(f).kind == "playback"
+    cam.link = Body(said=False)
+    assert cam.reading(f).kind == "unknown"
+
+    monkeypatch.setattr(nav, "time", Clock())
+    shooting_f = SimpleNamespace(image=BRIGHT, path=None)
+    orig_read = screen.read
+    monkeypatch.setattr(screen, "read", lambda fr: screen.Screen(kind="shooting") if fr is shooting_f else orig_read(fr))
+    body = Body(kind="unknown", said=True)
+    body.grab = lambda tag="grab", save=True: f if body.said else shooting_f
+    assert session.wait_for(body, ("shooting", "playback"), "placeholder test", grace=0, link=body, limit=1) == "playback"
+    assert nav.leave_playback(body, body) is True
+    assert body.sent == ["playback"] and body.said is False
+
+    # live.close stops cleanly on 'playback' without pressing extra MENU
+    cam2 = live.LiveCamera.__new__(live.LiveCamera)
+    view = SimpleNamespace(kind="playback")
+    link2 = Body(kind="unknown", said=True)
+    cam2.link, cam2.run, cam2.screen = link2, Run("close_ph", root=tmp_path), view
+    live.close(SimpleNamespace(cancel_to_menu=lambda: True, read=lambda: view, refresh=lambda tag: view), link2)
+    assert link2.sent == []
+
+
+def test_clean_hdmi_playback_photo_uses_osd_on_cameras_word(tmp_path, monkeypatch):
+    """A clean HDMI Playback photo (non-black, non-empty-placeholder) reads 'unknown' in camkit.screen, yet
+    kind_seen and leave_playback recognize it as 'playback' when the camera says Playback and the SDK OSD image
+    reads as 'shooting' or is completely blank (all zeros) — remaining fail-closed on non-blank notice/unknown OSD,
+    outside Playback, and on non-blank OSD source frames."""
+    from PIL import Image
+    from proving import nav
+
+    monkeypatch.setattr(nav, "time", Clock())
+    osd_img = np.full((480, 640, 3), 80, np.uint8)
+    blank_osd = np.zeros((480, 640, 3), np.uint8)
+    shooting_img = np.full((480, 640, 3), 90, np.uint8)
+    hdmi_f = SimpleNamespace(image=BRIGHT, path=None, source="hdmi")
+    osd_f = SimpleNamespace(image=BRIGHT, path=None, source="osd")
+    osd_blank_f = SimpleNamespace(image=blank_osd, path=None, source="osd")
+    osd_state = {"kind": "shooting", "img": osd_img, "calls": 0}
+
+    class CleanHdmiBody(Body):
+        def osd(self, path):
+            osd_state["calls"] += 1
+            Image.fromarray(osd_state["img"]).save(path)
+            return path
+
+        def grab(self, tag="grab", save=True):
+            if self.said:
+                return hdmi_f
+            return SimpleNamespace(image=shooting_img, path=None, source="hdmi")
+
+    orig_read = screen.read
+    monkeypatch.setattr(
+        screen,
+        "read",
+        lambda f: (
+            screen.Screen(kind=osd_state["kind"])
+            if np.array_equal(getattr(f, "image", None), osd_img)
+            else screen.Screen(kind="shooting")
+            if np.array_equal(getattr(f, "image", None), shooting_img)
+            else orig_read(f)
+        ),
+    )
+
+    body = CleanHdmiBody(kind="unknown", said=True)
+    assert session.kind_seen(body, hdmi_f) == "playback"
+    assert nav.leave_playback(body, body) is True
+    assert body.sent == ["playback"] and body.said is False
+
+    for other_kind in ("notice", "unknown"):
+        osd_state["kind"] = other_kind
+        b2 = CleanHdmiBody(kind="unknown", said=True)
+        assert session.kind_seen(b2, hdmi_f) == "unknown"
+        assert nav.leave_playback(b2, b2) is False and b2.sent == []
+
+    # Blank (0,0,0) OSD buffer during Playback while HDMI holds clean photo -> recognized as playback
+    osd_state["img"] = blank_osd
+    osd_state["kind"] = "unknown"
+    b_blank = CleanHdmiBody(kind="unknown", said=True)
+    assert session.kind_seen(b_blank, hdmi_f) == "playback"
+    assert nav.leave_playback(b_blank, b_blank) is True
+    assert b_blank.sent == ["playback"] and b_blank.said is False
+
+    # Direct OSD source with blank buffer during Playback -> 'playback'
+    osd_state["img"] = blank_osd
+    assert session.kind_seen(CleanHdmiBody(kind="unknown", said=True), osd_blank_f) == "playback"
+    assert session.kind_seen(CleanHdmiBody(kind="unknown", said=False), osd_blank_f) == "unknown"
+
+    osd_state["img"] = osd_img
+    osd_state["calls"] = 0
+    osd_state["kind"] = "shooting"
+    b3 = CleanHdmiBody(kind="unknown", said=False)
+    assert session.kind_seen(b3, hdmi_f) == "unknown"
+    assert osd_state["calls"] == 0
+
+    b4 = CleanHdmiBody(kind="unknown", said=True)
+    assert session.kind_seen(b4, osd_f) == "unknown"
+    assert osd_state["calls"] == 0

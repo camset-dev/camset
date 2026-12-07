@@ -187,7 +187,7 @@ from writer.hand_facts import by_lines_of  # noqa: E402
 # --write refuses): its own pass (main) applies them, under these names (HAND and HAND_TABLES), which the tests read and
 # patch. Read when first asked for (_hand: main's ILCE-1M2 pass and the helpers that read one; or a name read from
 # outside, __getattr__), never when this file is imported: the proof viewer imports it for its help helpers, whatever
-# the camera (review B7, 2026-11-18). main changes none of them, so a second run in one process starts from them as read
+# the camera. main changes none of them, so a second run in one process starts from them as read
 HAND_TABLES = ("CAROUSEL", "CONTEXT_WORDS", "COPIES", "COPY_MODES", "COPY_MODES_UNKNOWN", "KEEPS_APART", "LIMIT_PAIRS",
                "FRAME_TRAVEL", "EV_DOWN_FROM_20", "FRAME_PROOFS", "GROUP_NAMES", "HAND_EVIDENCE", "HOLD_BRACKET_COPIES", "HOLD_TABLES",
                "ISO_TABLE", "KEEP_LABELS", "LABEL_FIXES", "LATE_COPY", "MY_MENU_EMPTY", "MY_MENU_ROW", "NEW_CHECK_NAMES",
@@ -290,7 +290,7 @@ def dial_download() -> Path:
     """The newest download of the kit2_dial run, which lays out the records the hand tables add (NEW_RECORDS) and
     says which first-kit records this body's file holds: the last the camera's downloads manifest lists of that run,
     else (a run older than the manifest) the one whose number is highest, as a number: never the names sorted as text,
-    "93438_x.DAT" after "239606_x.DAT" (the fix of 2026-11-11, writer/hand_facts.run_start; review B8). Stops in plain
+    "93438_x.DAT" after "239606_x.DAT" (the fix, writer/hand_facts.run_start; review B8). Stops in plain
     words when the run holds none on this computer."""
     from camkit import provenance
     folder = RUN_ROOT / "kit2_dial" / "dat"
@@ -401,7 +401,7 @@ def picker_groups() -> dict:
     the proofs: the record most of the slot's proofs changed first. A sampled slot shares the full slot's code table:
     its three proofs agreed with it. One proof's first change is no slot's record: the playback AEL key's Rating option
     writes Rating's copies (0x16bd...) first, and taking its proof alone tied the playback keys' group to Rating's copy,
-    so the keys took no lending (2026-11-08). A proof made while its table's row read otherwise than the plan names it
+    so the keys took no lending. A proof made while its table's row read otherwise than the plan names it
     (an icon read as a letter in front: "mFront dial / *i") is the plan's cell all the same (plan_keys)."""
     import prove_run as P
     jobs = [j for j in P.sample_pickers(P.table_jobs(None)) if j.get("opens") == "picker"]
@@ -483,7 +483,7 @@ HELP = RUN_ROOT / "kit2_help"
 def menu_place(m: str) -> tuple:
     """A proof's menu row ("ISO > ISO AUTO Maximum [Movie mode]") as (mode, path keys)."""
     from page_model import key_text
-    # S&Q's menu is Movie mode's, with its help (runs/kit2_page_scan_sq, 2026-10-30); the mode as the kit reads a
+    # S&Q's menu is Movie mode's, with its help; the mode as the kit reads a
     # proof's context everywhere (camkit.placement.mode_of)
     ctx = "Movie mode" if placement.mode_of(m, ["Movie", "S&Q"]) else "Stills mode"
     path = re.sub(r" \[[^\]]*\]", "", m).split(" / ")[0].split(" @")[0]
@@ -530,7 +530,7 @@ def help_rows(s: dict, went: dict) -> list:
 
 
 def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_mode_records=None) -> tuple:
-    """The camera's own help (In-Camera Guide, 2026-11-01) for a setting's menu row (kit/help_run.py:
+    """The camera's own help (In-Camera Guide) for a setting's menu row (kit/help_run.py:
     every page's rows; prove_run --help-text: list and dialog rows in submenus too) and for each option
     it proved, by stored value. Read in the mode the setting was proved in when the walk has it there;
     the words a second reader confirmed (kit/help_reads.py). `frame_proofs`: main's copy of FRAME_PROOFS, the values
@@ -539,8 +539,8 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
     never into the published schema. Settings with nothing read keep what they had, and so does a setting whose help
     is still, word for word, the guide of a row one of its counted proofs went through (proofs: the report's, the
     unfinished left out; pass2_report.row_name). Its "proved" menu lists only the rows of each option's latest proof,
-    and those change as proofs are made again: S&Q Shoot Mode's proofs of 2026-10-29 wrote global:0x13e2, its later
-    ones (in Time-lapse) global:0x13e3, so on 2026-11-11 its S&Q help gave way to the next row's, Shoot Mode's
+    and those change as proofs are made again: S&Q Shoot Mode's proofs wrote global:0x13e2, its later
+    ones (in Time-lapse) global:0x13e3, so its S&Q help gave way to the next row's, Shoot Mode's
     general guide, in the private help file."""
     if frame_proofs is None or shoot_mode_records is None:
         _hand()
@@ -558,7 +558,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
             if not r.get("text"):
                 continue
             r["text"] = reads.get((r.get("frames") or [None])[0], r["text"])
-            # a greyed row's guide ends with the camera's state, not the setting's help (2026-11-01)
+            # a greyed row's guide ends with the camera's state, not the setting's help
             r["text"] = DISABLED_RE.sub("", r["text"])
             ctx = r.get("context") or "Stills mode"
             # the row as the camera draws it (camkit.row_names), as the definition's proof rows name it
@@ -583,7 +583,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
             if text:
                 s["help"] = text
                 break
-    # a number field's own guide, after the row's (ISO Range Limit's Minimum and Maximum, 2026-11-02;
+    # a number field's own guide, after the row's (ISO Range Limit's Minimum and Maximum;
     # runs/kit2_help/field_help.jsonl, kit/tools/help_extras.py --fields)
     fields = {}
     if (hdir / "field_help.jsonl").exists():
@@ -599,12 +599,12 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
             if s and s.get("help") and r["verdict"] not in ("new", "readout") and text not in s["help"]:
                 s["help"] += " " + text
     # built afresh from the readings each time: a reading corrected later (a second reader, a reread)
-    # replaces the text the schema had (2026-11-01: kept texts hid the corrections)
+    # replaces the text the schema had (kept texts hid the corrections)
     fresh = collections.defaultdict(dict)
 
     def option_text(ctx, path, lab):
         """An option's guide by its label as the proof read it. Cyrillic look-alikes the OCR put in read
-        as Latin ("120р", 2026-11-02). A label read with its icon's text ("XAVCS XAVC S HD HD") takes the
+        as Latin ("120р"). A label read with its icon's text ("XAVCS XAVC S HD HD") takes the
         option label inside it when the rest only repeats that label's letters, as the icon does: "Tracking:
         Wide" is not Wide, nor "C.Temp./Filter: 6000 K" the C.Temp./Filter option."""
         key = key_text(lab.translate(LOOKALIKES)).lower()
@@ -627,7 +627,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
                 text = option_text(ctx, path, lab)
                 if text and isinstance(v, int):
                     texts[(k, v)].add(text)
-    # settings proved outside the report (FRAME_PROOFS: the Screen Reader's, 2026-11-02), by their menu row and
+    # settings proved outside the report (FRAME_PROOFS: the Screen Reader's), by their menu row and
     # their own value labels
     for k, fp in (FRAME_PROOFS if frame_proofs is None else frame_proofs).items():
         if k not in by_key or not fp.get("menu") or not fp.get("values"):
@@ -644,7 +644,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
         if len(have) == 1:
             fresh[k][v] = next(iter(have))
     # the Shoot Mode carousel shows each mode's description on its own screen, no guide (carousel_help.jsonl,
-    # kit/tools/help_extras.py --carousel, 2026-11-02): a family's own mode record, matched by the record's value labels
+    # kit/tools/help_extras.py --carousel): a family's own mode record, matched by the record's value labels
     if (hdir / "carousel_help.jsonl").exists():
         for r in jsonl.read(hdir / "carousel_help.jsonl"):
             text = reads.get(r["frames"][0], r["text"])
@@ -676,7 +676,7 @@ def proof_shapes(proofs: list) -> tuple:
 
 def _parse_args():
     ap = argparse.ArgumentParser()
-    # writing is asked for, never the default: a run meant as a look wrote the schema (2026-10-29)
+    # writing is asked for, never the default: a run meant as a look wrote the schema
     ap.add_argument("--write", action="store_true",
                     help="write editor/definitions/<model>_fw<fw>.json, the definition of the camera the kit works on "
                          "(otherwise only show)")
@@ -1013,7 +1013,7 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
                         labels[v] = read
             s["values"] = [[v, lab] for v, lab in sorted(labels.items())]
     # Reg. Custom Shoot Set: the three holds are one record's slots with one encoding, so a value a
-    # hold's list proved names the same value in the other holds (2026-10-30), unless the proofs of the two holds
+    # hold's list proved names the same value in the other holds, unless the proofs of the two holds
     # disagree (hold_agrees); a hold proved in full lends its whole table, with the evidence (hold_table_lines)
     for k in sorted(by_key):
         m = re.fullmatch(r"(global:0x[0-9a-f]+)\[([012])\]", k)
@@ -1164,7 +1164,7 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
             changed.append((k, s["name"], "new", None, s["values"]))
     # White Balance fine-tune: the grid's readout at both ends decides which side is negative; when
     # the camera stores A7 (or G7) as +7000 the schema's whole scale is the wrong way round
-    # (2026-10-29: "A-B: A7" on screen stored +7000). Each proved record is relabelled from end to end.
+    # ("A-B: A7" on screen stored +7000). Each proved record is relabelled from end to end.
     for e in report:
         for k, r in e["records"].items():
             s = by_key.get(k)
@@ -1312,7 +1312,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
                 changed.append((s["key"], s["name"], v, None, lab))
                 s["values"] = sorted(s["values"] + [[v, lab]])
     latest = camset_read(dial_download())
-    # a guessed record this body's file does not hold (2026-10-30: "WB fine-tune A-B (Custom 1-3)",
+    # a guessed record this body's file does not hold ("WB fine-tune A-B (Custom 1-3)",
     # 0x0c65 / 0x0c67 / 0x0c69; the Custom grids write G-M only) is dropped: nothing could set it
     for s in list(doc["settings"]):
         m = re.fullmatch(r"(global|set):0x([0-9a-f]+)(?:[\[@].*)?", s["key"])
@@ -1378,9 +1378,9 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
             apply_fix(s, fix)
     hand_facts.grey_out(by_key, RECORD_FIXES, changed)      # grey_in, inactive_if: the tables' alone
     with_drawn(report, by_key, sampled, changed)    # a box's numbers drawn "±5" or "100+", named so over its range
-    # PP7-PP9 (elements 6-8 of each profile array) are not on this body's menu (2026-10-30): the list
+    # PP7-PP9 (elements 6-8 of each profile array) are not on this body's menu: the list
     # offers PP1-PP6, PP10, PP11 in Stills and Movie mode alike, and Log Shooting on greys it out.
-    # Why (2026-10-31): they are the first a1's log presets, kept in the file but dropped from this
+    # Why: they are the first a1's log presets, kept in the file but dropped from this
     # body, whose log shooting has its own menu; PP7's gamma and colour mode are values it refuses
     off_menu = ("PP%d is not on the ILCE-1M2's menu (fw 4.00): the Picture Profile list offers PP1-PP6, PP10 "
                 "and PP11 in Stills and Movie mode, and greys out with Log Shooting on (2026-10-30). The "
@@ -1398,7 +1398,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
                 put_note(r, (kept + " " + line).strip())
     # Each Picture Profile parameter is kept three times: the one in use, the stills copy and the movie
     # copy, as Different Set for Still/Mv keeps ISO and White Balance. Stills edits write the first two;
-    # in Movie mode (the switch, 2026-11-01) PP1's Black Level wrote the first and third (runs/kit2_pass2,
+    # in Movie mode (the switch) PP1's Black Level wrote the first and third (runs/kit2_pass2,
     # context "Movie mode"). The third was once taken for the factory default a profile's Reset uses:
     # Reset gives Sony's values whatever it holds (runs/kit2_ppreset)
     # whether an edit in one mode writes the other mode's copy too is Different Set for Still/Mv's Picture Profile box,
@@ -1470,12 +1470,12 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
     for k, fp in frame_proofs.items():
         if k.startswith(looks):
             fp["values"] = base_labels
-    # why a record stays unproved, when no proof can be made (2026-11-03, the owner: "the picture profiles are
+    # why a record stays unproved, when no proof can be made (the owner: "the picture profiles are
     # proven that they are not on this camera ... can we also mark them"): a third state beside proved and not
     # proved, as test tools keep "not applicable" and "skipped" apart from a failure; the records the hand table names
     # (UNPROVED: a working value of the camera's, a value only its own saves write, equipment, a network block, every
     # candidate row tried, or the raw stop values memory sets 4-12 never write), each until a proof reaches it
-    # (2026-11-09). A reason whose day the hand evidence does not give is written without one, as the plain pass writes
+    # . A reason whose day the hand evidence does not give is written without one, as the plain pass writes
     # it (hand_facts.unproved): one an earlier write gave a day loses it on purpose, said, and the write is told so
     # (taken_out), never a day of null. A value the camera keeps or computes for itself (kind "state": how the camera is
     # held) keeps no proof: the one a view-only readout kept from an older run goes first, and one FRAME_PROOFS proves
@@ -1501,7 +1501,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
         elif not why and "unproved_reason" in r:
             del r["unproved_reason"]
     # the same fact on a memory set's own block (0x0180), for the sets where the live copy of that set's block
-    # says no proof can reach the field: one schema key covers all twelve sets, so it says which (2026-11-03)
+    # says no proof can reach the field: one schema key covers all twelve sets, so it says which
     for k, r in by_key.items():
         m = re.fullmatch(rf"set:0x{mirror['set_record']:04x}@(\d+)", k) if mirror else None
         if not m:
@@ -1570,7 +1570,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
         if s.get("proved") != proof:
             s["proved"] = proof
         proved.setdefault(k, set(fp.get("proved", [])) | set((s.get("proved") or {}).get("values") or ()))
-    # My Menu's six pages (2026-10-31): 42 known codes loaded by a file, one per slot, and read back on
+    # My Menu's six pages: 42 known codes loaded by a file, one per slot, and read back on
     # the pages by a page scan (runs/kit2_mymenu_scan/mymenu_readback.json, every page in order): the
     # slot records are proved in place, each with the code it showed
     readback = RUN_ROOT / "kit2_mymenu_scan" / "mymenu_readback.json"
@@ -1756,7 +1756,7 @@ def _finalize_and_write(a, target: Path, doc: dict, by_key: dict, report: list,
         for b in by_key[k].get("menu_blocked", []):
             print(f"  blocked {k} {b['label']!r} (value {b['value']}): {b['reason'][:90]!r}")
     # the camera's help text is Sony's: it is read into the private help file, and the published schema carries
-    # the project's own words (docs/decisions/0018). The schema held Sony's until 2026-11-03, so a first run
+    # the project's own words (docs/decisions/0018). The schema held Sony's, so a first run
     # without the private file starts from what the schema has.
     private = help_files.PRIVATE / help_files.name(doc)
     had = help_files.taken(doc)

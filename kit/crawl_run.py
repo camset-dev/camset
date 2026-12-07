@@ -113,8 +113,8 @@ from camkit.runs import Run  # noqa: E402
 from camkit.session import wait_for  # noqa: E402
 from proving.base import LOCK_S, wait_lock  # noqa: E402
 from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, EXIT_RESTORE_BY_HAND, EXIT_UNRESTORED, LOOK_LAP,  # noqa: E402
-                    add_network_argument, add_scan_argument, cards_statement_refused, close_for_restore,
-                    close_menu_and_wait, end_session, known_groups,
+                    add_audio_argument, add_network_argument, add_scan_argument, cards_statement_refused,
+                    close_for_restore, close_menu_and_wait, end_session, known_groups,
                     known_labels, label_readings, load_scan, network_decided_or_exit, network_readings, network_values,
                     restart_watched, restore_checked, row_readings, row_values, session_start, values_withheld,
                     wait_shooting)
@@ -188,7 +188,7 @@ def group_closed(cam, name: str, known=()) -> str | None:
     """Why the group column never steps into the group named `name` (safety.group_refused: never-open, or one letter
     from a never-open group's or action's name), or None; a name the run may open (the camera's may_open: drive.py
     --allow) lifts it where its words are in the name, compared as the guards fold them (live.open_refused), as before
-    2026-11-13."""
+    ."""
     refused = safety.group_refused(name, known)
     seen = safety.clean_label(safety.fold(name))
     if refused and any(safety.clean_label(safety.fold(m)) and safety.clean_label(safety.fold(m)) in seen
@@ -203,7 +203,7 @@ def target_of(cycle, model, label, place=None) -> tuple:
     for it: go_to then reads the lit bar after travel), and, where there is none, why (position None). place: go_to's.
     Of the rows same_text finds, one whose page model label is `label` itself (safety.plain) is taken first ("Tv
     Auto/Manual Switch" is never its Av twin, which same_text also takes for it); where none is and they bear two labels,
-    none is gone to (review 2026-11-18, B5)."""
+    none is gone to (review B5)."""
     from page_model import same_text
     tabs = ("Shooting", "Exposure/Color", "Focus", "Network", "Setup")
 
@@ -253,8 +253,8 @@ def go_to(cam, cycle, model, j, label, place=None):
     reads it there, is the row (safety.bar_on_row), or, where it is not, where the vision reader, asked once about that
     very frame what the lit row's label is (camkit.live.reader_label: the "second" reader through camkit.vlm.ask_role,
     so a --network or --owner run asks a local reader only and a run with no reader asks none), reads it as `label`
-    exactly once plain (safety.plain: nothing before it, nothing after it; the owner, 2026-11-06: the reader is right
-    where OCR garbles short text or an icon, the a1 II's S&Q Settings in S&Q mode, 2026-11-16). That question is logged
+    exactly once plain (safety.plain: nothing before it, nothing after it; the owner: the reader is right
+    where OCR garbles short text or an icon, the a1 II's S&Q Settings in S&Q mode). That question is logged
     in the run's events.jsonl ("bar_by_reader": the frame, the row, the reader's label, withheld where said withholds,
     whether it took the row, and why the reader gave none); any other answer, none or a failure refuses as before, what
     the reader read said after the refusal, and on a --network or --owner run nothing read off the screen is printed."""
@@ -295,7 +295,7 @@ def bar_reads_row(text, label: str, entry: dict, labels) -> bool:
     """Whether `text`, a lit bar as OCR read it or the reader's label of it, is on the row `label` once the icon read in
     front of it as a stray mark or a letter or two is left out, by the kit's rule for such an icon (camkit.match.ICON,
     which function_name leaves out too): "MR Memory/Recall Media Slot 1" and the reader's "MR Memory/Recall Media" are
-    Memory/Recall Media, "S 5 after still img crt Maintain" is after still img crt (the a1 II's page scans, 2026-11-19).
+    Memory/Recall Media, "S 5 after still img crt Maintain" is after still img crt (the a1 II's page scans).
     What is left must start with the label, its value maybe after (safety.bar_on_row); and neither the text as read nor
     what is left may start with another row the kit knows (`labels`, runner.label_readings; `entry`'s readings of the
     row itself aside), what is left not with a longer one: a bar that names another row stays refused."""
@@ -325,9 +325,9 @@ def travel(cam, cycle, model, j, target, label, walk_closed: bool = True):
     if min(ahead, n - ahead) > JUMP_MIN and here and there and here != there and cycle[j]["kind"] == "menu":
         # a group whose name is on the never-open list (the Network tab's "FTP Transfer" reads as the sending
         # action, Accessibility as the Screen Reader's) is never entered from the group column: the rows are
-        # walked to instead, the long way, which passes no Right or Enter on it (2026-11-07). The name as the page model
+        # walked to instead, the long way, which passes no Right or Enter on it. The name as the page model
         # read it is judged with its slips: one letter from a never-open group's or action's name ("FTP Transter",
-        # 2026-11-13) refuses too (safety.group_refused), before any press
+        # ) refuses too (safety.group_refused), before any press
         group_name = (group_names(cycle, groups, model, there[0]) + [""] * (there[1] + 1))[there[1]]
         refused = group_closed(cam, group_name, known_groups(model))
         if refused and not walk_closed:
@@ -409,7 +409,7 @@ def row_named(row: dict, label: str, group: str) -> bool:
 
 # The menu's tab column, top to bottom, below Main (never passed through: it is a tile page). From a
 # page's rows Left moves to its group column and Left again to the tabs; in the tabs Up/Down moves a
-# whole tab, and Right, Down by groups, Right lands in a group's rows (2026-11-02, the owner: "hitting
+# whole tab, and Right, Down by groups, Right lands in a group's rows (the owner: "hitting
 # left to get in to root sections quicker")
 TABS = ["Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "My Menu"]
 JUMP_MIN = 8            # a walk this short is quicker than the columns
@@ -492,10 +492,10 @@ def from_main(cam, cycle, model):
 
 def find_position(cam, cycle, model):
     """The scan position the open menu shows. The menu opens on the page last used, and a value changed
-    there since the scan (Bluetooth Function, 2026-11-02) matches no position: then by the columns to
+    there since the scan (Bluetooth Function) matches no position: then by the columns to
     the Shooting tab's first group, which does. A menu that opens with the cursor in the group column (where a refused
-    jump left it, 2026-11-13) is stepped into the rows of a group that may be entered first (from_groups), never by a
-    Right on a group refused. A menu that opens on the Main tab's page (on_main, 2026-11-21) is taken off it by the
+    jump left it) is stepped into the rows of a group that may be entered first (from_groups), never by a
+    Right on a group refused. A menu that opens on the Main tab's page (on_main) is taken off it by the
     columns first (from_main)."""
     j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
     if j is not None or cam.read().kind != "menu":
@@ -528,7 +528,7 @@ TEXT_WITHHELD = "(the text read withheld)"
 def said(cam, text: str) -> str:
     """What a print shows of a text read off the screen now: the text, but on a --network or --owner run (the camera
     given a network decision's rows or an owner decision's row: LiveCamera.network, LiveCamera.owner) nothing of it,
-    not even its length, which can tell a row's values apart (2026-11-14), since it may hold a device's name, an address
+    not even its length, which can tell a row's values apart, since it may hold a device's name, an address
     or a value (drive.py's say() withholds alike)."""
     if getattr(cam, "network", None) or getattr(cam, "owner", None) or getattr(cam, "look", False):
         return TEXT_WITHHELD
@@ -540,7 +540,7 @@ def group_near(text: str, names: list) -> int | None:
     or with a glued icon glyph left off (unglued), the very group's name, or, for one of at least safety.GROUP_MIN, one
     letter from it (safety.one_apart: the scan read "FTP Transter" where the camera draws "FTP Transfer"). A text read
     with a number before or after it, set apart by a space (safety.group_number: the badge the column draws, read into
-    the bar on the camera's own picture, "10 Shooting Display", 2026-11-15), names the group of that number (the
+    the bar on the camera's own picture, "10 Shooting Display"), names the group of that number (the
     column's i-th group, numbered i + 1) where the rest names it so and is not another group's very name ("2 Drive Mode"
     names no "Drive Made" beside a "Drive Mode"); a group of another number only where the whole text, number and all,
     is its very name: a number is never taken for a letter put in. None when no group, or more than one, is so named: a
@@ -566,7 +566,7 @@ def group_near(text: str, names: list) -> int | None:
 
 def from_groups(cam, cycle, model):
     """From the group column into a group's rows, for a menu that opened with the cursor there (a jump refused before
-    its Right left it so, and MENU reopens where the cursor was, 2026-11-13): the tab read off the breadcrumb, the lit
+    its Right left it so, and MENU reopens where the cursor was): the tab read off the breadcrumb, the lit
     group off its bar (group_near, judged whole), then Up or Down to the nearest group of that tab whose name may be
     entered (the lit one first, if it may; safety.group_refused on the page model's name and on the lit bar as read
     there, each judged with its slips) and one Right into its rows, only on a screen still read as the menu with the
@@ -628,7 +628,7 @@ def group_names(cycle, groups, model, tab) -> list:
 
 def unglued(name: str) -> str:
     """A group's name without the icon glyph OCR glues to its front ("DCnct./Remote Sht.", "ICnct./Remote Sht.": one
-    reading per reader, 2026-11-07): a lone capital before a capitalised word."""
+    reading per reader): a lone capital before a capitalised word."""
     return re.sub(r"^[A-Z](?=[A-Z][a-z])", "", name or "")
 
 
@@ -700,7 +700,7 @@ def jump(cam, cycle, groups, target, model):
     landed on, as the scan recorded it, or None. The lit group is read as from_groups reads it (lit_group, group_near:
     the name judged whole by its letters and digits, equal or, for one of at least safety.GROUP_MIN, one letter apart,
     exactly one group of the tab; a bar read with another icon glyph than the scan's, "(Cnct./Remote Sht." for the
-    scan's "[Cnct./Remote Sht.", is the same group, 2026-11-14). The last Right goes out only where the lit group, as
+    scan's "[Cnct./Remote Sht.", is the same group). The last Right goes out only where the lit group, as
     read there, is the target's and no group the column never enters (safety.group_refused, its slips judged), and the
     screen still reads as the menu with the focus in the group column: else nothing more is pressed, and the caller's
     MENU closes the menu with the cursor in the column, where find_position steps back into the rows from. On a
@@ -720,14 +720,14 @@ def jump(cam, cycle, groups, target, model):
         return None
     cam.press("right")
     # the group column opens on the group last used in that tab, not its first (three Downs from Operation
-    # Customize reached Accessibility, 2026-11-07): the breadcrumb names the lit group, so the move is relative
+    # Customize reached Accessibility): the breadcrumb names the lit group, so the move is relative
     names = group_names(cycle, groups, model, tab)
     lit = lambda: lit_text(cam.frame.image, cam.frame.path)       # the breadcrumb says only the tab here
     # the lit bar judged as from_groups judges it (group_near, by default): whole, by its letters and digits, so an icon
     # glyph read otherwise than the scan read it ("0Cnct./Remote Sht.", "(Cnct./Remote Sht.") names the same group
     at = lit_group(cam, names, lit)
     if at is None:
-        # never a guess before a Down or a Right (2026-11-14: "taking it as the first" moved from a group nobody read)
+        # never a guess before a Down or a Right ("taking it as the first" moved from a group nobody read)
         print(f"the lit group could not be read in {said(cam, lit())}, nor on a second look or the camera's own picture: "
               "nothing more is pressed, and the row is not reached", flush=True)
         return None
@@ -859,6 +859,7 @@ def main():
                          "row (the default), or once per menu page: a difference then stops the lap and every row of "
                          "that page is opened alone next time")
     add_network_argument(ap)
+    add_audio_argument(ap)
     add_info_ok_argument(ap)
     ap.add_argument("--allow", action="append", default=[], metavar="ROW",
                     help="a row whose own question before it opens this lap answers with OK, the owner's word for the "
@@ -883,7 +884,7 @@ def main():
         sys.exit("--allow answers no question on a --network run: its rows are looked at only")
     questions = row_questions_or_exit(a.allow, only=True)
     if a.panels and a.network:
-        # a panel's Right commits its carousel's option, and a look lap commits nothing (2026-11-15, the maintainer)
+        # a panel's Right commits its carousel's option, and a look lap commits nothing (the maintainer)
         sys.exit("--panels opens no panel on a --network run, a look lap, which commits nothing: nothing was sent to the "
                  "camera")
     cycle, model = load_scan(a.scan)      # signatures from the current reader, not the one at scan time
@@ -959,7 +960,8 @@ def main():
             # shown beside it (safety.row_judged); a look lap's camera knows the labels this body was seen to open
             cam = LiveCamera(link, hdmi, run, network=network,
                              values={**row_values(model), **network_values(network, model)},
-                             readings=network_readings(network, model), labels=label_readings(model), look=look)
+                             readings=network_readings(network, model), labels=label_readings(model), look=look,
+                             **({"allow_audio": True} if a.allow_audio else {}))
             ending = None
             try:
                 complete = crawl_from_menu(cam, link, cycle, model, a.limit, results, a.start_label, a.panels,
@@ -982,6 +984,9 @@ def main():
                 # not done, whatever the restore says (EXIT_REFUSED below)
                 refused = isinstance(e, safety.Refused)
                 ending = close_for_restore(cam, link, before)   # cleanup presses; when they fail too, the restore all the same
+            finally:
+                if hasattr(cam, "release_secret"):
+                    cam.release_secret()
             # every run ends restoring its start file (decision 15), not only a --panels run, and even when the
             # shooting screen does not come back
             # a --network run says the records that differ by their keys alone (runner.values_withheld)

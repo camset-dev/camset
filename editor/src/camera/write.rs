@@ -912,7 +912,7 @@ pub(crate) mod safety_tests {
         // a value the block names nothing for: its number, and what is odd about it
         let why = refused(&with_video_system(7).to_bytes(), &ntsc);
         assert!(why.contains("the camera is set to video system 7, which the camera definition has no name for, and this file was saved by a camera set to NTSC"), "{why}");
-        // a block that does not say where the video system is (the reading before 2026-11-06): nothing of it is checked
+        // Older blocks without `video_system` skip the NTSC/PAL video-system check
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions").join("ILCE-1M2_fw4.00.json");
         let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
         v["camera"]["file"].as_object_mut().unwrap().remove("video_system");
@@ -1352,12 +1352,12 @@ pub(crate) mod safety_tests {
         assert!(damaged(st["file"]["view_only"].as_str().unwrap_or_default()), "{}", st["file"]);
         app.save_to(dir.join("CAMSET08.DAT"));
         assert!(app.status.starts_with("Not saved") && damaged(&app.status), "{}", app.status);
-        // a firmware not checked: its own cause, and Edit anyway (the page: in the desktop app)
+        // a firmware not checked: its own cause, and Edit anyway
         let mut app = opened(&dir, "OLD.DAT", &other_firmware().to_bytes());
         let blocked = app.send_blocked().unwrap();
         assert!(blocked.contains("firmware has not been checked") && blocked.contains("\"Edit anyway…\" next to the file name"), "{blocked}");
         let st: serde_json::Value = serde_json::from_slice(&answer(&mut app, "state", serde_json::json!({})).body).unwrap();
-        assert!(st["file"]["view_only"].as_str().is_some_and(|w| w.contains("firmware has not been checked") && w.contains("in the desktop app")), "{}", st["file"]);
+        assert!(st["file"]["view_only"].as_str().is_some_and(|w| w.contains("firmware has not been checked") && w.contains("\"Edit anyway…\" next to the file name")), "{}", st["file"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

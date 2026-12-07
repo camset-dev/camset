@@ -1,12 +1,12 @@
 # The camera link
 
-Camset Editor reads and writes a connected camera through a small local helper (`camset_probe`), built on your own machine from Sony's Camera Remote SDK.
+**In plain English:** Connect a Sony camera directly over USB or Wi-Fi/LAN using the local `camset_probe` helper so you can read, write, and check camera settings without moving memory cards.
 
 ## Setting up the camera helper
 
 1. Download the Camera Remote SDK from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
 2. Drop the downloaded zip into `kit/sdk/` and run `python3 kit/setup.py` ([Quick start](../QUICKSTART.md)).
-3. An editor launched from the repository clone finds `camset_probe` automatically; standalone installs ask for it once via **Choose the program…** inside **Connect to the camera**.
+3. An editor launched from the repository finds `camset_probe` automatically; standalone installs ask for it once via **Choose the program…** inside **Connect to the camera**.
 
 ## Connecting over USB or network
 

@@ -291,10 +291,8 @@ mod tests {
         assert_eq!(String::from_utf8(r.body).unwrap(), app.csv_text(None, 0, "", &BarKey::All, false).0);
     }
 
-    /// Review finding 9, moved to the design of 2026-11-24 ("option a"): in a camera menu, Compare's CSV names each
-    /// row by the definition's full name of the record it shows - the copy of the mode the file was saved in ("ISO
-    /// (stills)" in every menu's ISO row, the sample having been saved in Stills) - so the file says which record a
-    /// row is, outside Expert mode too.
+    /// In a camera menu, Compare's CSV names each row by the full definition name of the bound record
+    /// ("ISO (stills)" in every menu when saved in Stills) so the exported CSV stays unambiguous outside Expert mode.
     #[test]
     fn the_compare_csv_names_each_record_in_full_in_a_menu() {
         let (app, dir, user) = crate::test_support::sample_app("csv_menus", Some(crate::test_support::stub_menus));

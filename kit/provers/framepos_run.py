@@ -1,5 +1,5 @@
 """Find where each movable Focus Area keeps its frame's place: the area chosen, Stills slot 1 registered, the frame
-moved with the multi-selector on the shooting screen, slot 1 registered again, the two downloads diffed (2026-11-09).
+moved with the multi-selector on the shooting screen, slot 1 registered again, the two downloads diffed.
 
     .venv/bin/python -u kit/provers/framepos_run.py --list
     .venv/bin/python -u kit/provers/framepos_run.py --allow "Camera Set. Memory" [--areas "Zone,Spot: S"] [--limit N]
@@ -24,7 +24,7 @@ other areas (Expand Spot, Custom 1-3, the Tracking areas) keep their place in is
 Tracking forms) have no frame to move and are never planned. --list prints the plan and touches no camera. --summary
 prints what the run's lines found, the changed keys with their deltas only.
 
---moves (2026-11-09): the presses that move a point or box area's frame in place of Left 3 and Up 2, comma-separated
+--moves: the presses that move a point or box area's frame in place of Left 3 and Up 2, comma-separated
 in the order they are taken, each a direction (Left, Right, Up or Down, any case) and its presses, one to nine:
 "Right 1", "Left 1,Up 1". A direction is given once and never with its opposite: the put-back is the moves reversed,
 so Left with Right, or Up with Down, would only cancel. It is for a frame that stands near the limit of its travel,
@@ -69,7 +69,7 @@ is printed (decision 16): each changed key with its delta, and the count of reco
 --frame-move-amt run its own --run, and read a step's size only from an area whose put-back matched. A record family
 the deltas show that the definition has no setting for gets no name from a run: map it with proofs first.
 
---zone-grid (2026-11-09): with Switch V/H AF Area = Off one Zone move writes the zone's grid index into every copy at
+--zone-grid: with Switch V/H AF Area = Off one Zone move writes the zone's grid index into every copy at
 once (set1:0x019a, the level memories, the six vertical copies), so a sweep of the nine places proves the vertical
 copies' nine values without turning the camera. The places' codes and names are the ZONE table of the hand tables of
 the camera the kit works on (ZONE below), never another camera's: a camera whose tables name none stops before
@@ -85,7 +85,7 @@ a (record, code) in proofs.jsonl for the current record and the six vertical cop
 memreg_run.py), written only once the place reads as routed (a place that reads otherwise writes its zone_grid.jsonl
 line and no proof line), applied when the record changed to the code from the download before (one that holds the
 code unchanged may hold the camera's own place), its base that download (the place before, or zone-start for the
-first; the run of 2026-11-09 named zone-start for every place, which kit/tools/replay_proofs.py allows: it checks what
+first; the run named zone-start for every place, which kit/tools/replay_proofs.py allows: it checks what
 the record holds after); the run is marked as one of the camera's proof runs (camkit.runs.PROOF_RUN), so
 kit/pass2_report.py's mirrored_values hands the places to kit/schema_update.py, which names them proved. Alone the
 flag runs the sweep only; with --areas the sweep first, then those areas. Codes, names and keys are all it prints: the
@@ -97,7 +97,7 @@ mirrors of the level keys that explain every move seen (zone_fits), and the zone
 zone-back off its start is brought there straight once under the one mapping the walk showed (the level one where every
 place read as routed, after a press lost on the way back) and checked again, never under a guess.
 
---zone-grid --grip down|up (2026-11-17): the same sweep held vertically, with the grip runs' setup (Switch V/H AF Area
+--zone-grid --grip down|up: the same sweep held vertically, with the grip runs' setup (Switch V/H AF Area
 = AF Point + AF Area, and Circ. of Focus Point = Does Not Circulate so a zone stops at an edge), Zone chosen and the
 screens read as the grip runs read them (Vertical Display from the start download), the lines carrying their context
 ("..., camera grip down, Vertical Display On"), "grip" and "upright". Each place's line names what its registration
@@ -109,7 +109,7 @@ no context, and schema_update credits a value under the table's own label only, 
 proved and can contradict nothing; a copy that took a code of its own is credited nothing and shows in "other". The
 keys are not assumed to move the zone as level: the route check says what a place read as.
 
---grip down|up (2026-11-15): the owner holds the camera vertically for the whole run, as afreg_run.py's --grip
+--grip down|up: the owner holds the camera vertically for the whole run, as afreg_run.py's --grip
 (orient_run.py's plumbing): the setup puts Switch V/H AF Area on AF Point + AF Area, so a registration writes that
 orientation's copies, and the run shows which. Held vertically the camera draws the shooting screen and the dialogs
 opened from the menu in their portrait arrangement, which HDMI shows turned a quarter and the SDK's picture unturned
@@ -129,20 +129,20 @@ changed record by its definition key and the definition's name with its delta, t
 with --grip level it is refused, the level sweep being made with Switch V/H AF Area Off; a plan that would open Drive
 Mode's chooser held vertically (a Tracking area) is refused without --drive-mode leave, that chooser being drawn in the
 portrait arrangement, which the kit cannot read. Vertical Display, read from the start download
-(afreg_run.screens_held, 2026-11-16), decides what turns: Off keeps every screen level, so each is read as a level run
+(afreg_run.screens_held), decides what turns: Off keeps every screen level, so each is read as a level run
 reads it and the lines carry no "upright"; On, or not read, is the above, the portrait shooting screen the SDK's
 picture shows read as it is (camkit.screen.portrait_battery). The context ends "camera grip down, Vertical Display Off"
 or "..., Vertical Display On" as the start download holds it, nothing added where it was not read.
 
---grip level (2026-11-15): the same setup with the camera standing level, so a registration writes the level copies
+--grip level: the same setup with the camera standing level, so a registration writes the level copies
 alone, proved directly rather than by elimination from the two vertical holds; every screen is read, and the frame
 moved and put back, as a level run does, and failed areas end the run as a level run's do (three in a row). Its lines
 carry the context "Switch V/H AF Area = AF Point + AF Area, camera level" and "grip": "level" (no "upright"), and each
 area's summary ends "level writes: <names>". No record of the a1 II says how the camera is held (0x04e2, once taken
-for one, held the same level and vertical, 2026-11-16): what a registration wrote, which the summary names, is how a
+for one, held the same level and vertical): what a registration wrote, which the summary names, is how a
 run shows the camera was held as the grip says.
 
---edges (2026-11-16): how far each movable frame can travel, for an editor that offers the places a frame can take.
+--edges: how far each movable frame can travel, for an editor that offers the places a frame can take.
 Every movable area but the zones (their places are the nine --zone-grid proves; named in --areas they are refused), or
 the areas --areas names. The setup adds Circ. of Focus Point = Does Not Circulate (a frame that wraps round at an edge
 has none to find) and AF Frame Move Amt = Standard unless --frame-move-amt says otherwise, both checked in the download
@@ -152,7 +152,7 @@ Left and Up to the low corner (low); Right 1 (snap-h: the records Right moves ar
 edge); Down pushed (high, the far corner). Which key moves which record is measured, never taken from a name, so a view
 that turns the keys is no guess. The single presses are read once they settle (press_moves); the pushes are sent
 quickly, each judged at the link on a fresh frame read as the shooting screen (push). What the registrations of
-2026-11-16 show (axis_way): a press moves a whole step, the first off an edge too, under Standard and Large alike, and
+ show (axis_way): a press moves a whole step, the first off an edge too, under Standard and Large alike, and
 stops at an edge; under Standard a press that would cross the centre between a record's edges stops on it (each way back
 from the far corner to a start at the centre landed on it, where whole steps would have passed it by up to a step;
 kit2_framepos_amt's Custom 1 too: Left 3 from the centre met the edge, Right 3 came back to the centre); under Large none
@@ -179,7 +179,7 @@ not proofs.jsonl, which holds the values a record was proved to take; and they a
 range and step are a record's, which areas of several sizes share (the Spot sizes). A Custom box's edges are those of
 the size its owner set (a setting of theirs), never a camera fact as they stand.
 
---put-back RUN (2026-11-16): each frame an --edges run left out of place (left_behind: its last line says it moved and
+--put-back RUN: each frame an --edges run left out of place (left_behind: its last line says it moved and
 is not back) brought back to that run's start registration, held as that run held the camera (its lines' grip;
 Vertical Display read from this run's start download), the setup putting Switch V/H AF Area as the grip has it, Circ. of
 Focus Point and AF Frame Move Amt Standard. Per area (put_back_area): chosen; slot 1 registered where the frame is now;
@@ -189,13 +189,13 @@ measured records alone (the start's file holds the edges run's AF Frame Move Amt
 with the difference and the run stops; a failure leaves the frame where it is, and a run again starts from wherever that
 is. Lines in put_back.jsonl; the same consent as --edges. An area a STOP ended once its frame moved has its line
 written all the same (stopped_line: "stopped", no "back", its registrations so far); one a run stopped in before
-2026-11-17, which wrote none, is found from the run's files (files_lines: its edge-base download no line names, its
+which wrote none, is found from the run's files (files_lines: its edge-base download no line names, its
 state the line before it or setup.jsonl). Such an area is planned from its registrations alone (files_m: the records
 that changed, X or Y by name, Right and Down raising them level, Standard's step, the grid's centre). The place grid is
 stretched over the recorded picture, so a start off the centre (320, 240) is put back only where the camera's start
 download reads the Aspect Ratio its own start download did (ratio_refusal), else refused, nothing pressed.
 
-Movie and S&Q (2026-11-17): a run works in the mode its --scan was made in (scan_for; Stills for the default, the
+Movie and S&Q: a run works in the mode its --scan was made in (scan_for; Stills for the default, the
 latest Stills scan), so a Stills run stops on a camera kit/provers/mode_switch.py --keep left in Movie, and a run on a
 Movie page scan goes on there. Such a run plans Focus Area from that mode's crawl (mode_map: kit2_crawl_movie; --map
 names another), leaving out and saying the areas the mode does not offer (Movie and S&Q: no Tracking area); it registers
@@ -229,7 +229,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 import afreg_run  # noqa: E402
 from afreg_run import bare, setting_code, slug  # noqa: E402,F401 (setting_code: this module's name for it too)
-from camkit import definitions, jsonl, paths, safety  # noqa: E402
+from camkit import definitions, jsonl, match, paths, safety  # noqa: E402
 from runner import (LATEST_SCAN, add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
                     notes_named_or_exit, read_json)
 from writer import hand_tables  # noqa: E402
@@ -271,7 +271,17 @@ PLACES = {"centre": (0, 0), "center": (0, 0), "up": (0, -1), "right": (1, 0), "l
 # --zone-grid: the nine places of the Zone's 3 x 3 grid, visited row by row from the upper left (Right, Right, Down,
 # Left, Left, Down, Right, Right), slot 1 registered and a download at each
 SWEEP_STEPS = (None, "ms_right", "ms_right", "ms_down", "ms_left", "ms_left", "ms_down", "ms_right", "ms_right")
-ZONE_CURRENT = "set1:0x019a"                    # the Zone place in the current set: names the place in each download
+ZONE_CURRENT = "set1:0x019a"                    # the a1 II's Zone place in the current set, fallback when unmapped
+ZONE_CURRENT_NAME = "Zone position (current; grid index)"
+
+
+def zone_current_key(index: dict | None = None) -> str:
+    """The current-set Zone position record (`set1:0x...`): from `index` ("Zone position (current; grid index)"), else
+    the a1 II's ZONE_CURRENT."""
+    for k, s in (index or {}).items():
+        if k.startswith("set:") and s.get("name") == ZONE_CURRENT_NAME:
+            return f"set1:{k.split(':', 1)[1]}"
+    return ZONE_CURRENT
 PROOF_KIND = "registration mirror"              # the kind memreg_run.py gives a registration's proof lines
 MAP_WORDS = "pass 1's map"                      # the Stills map a plan routes by (kit2_pass1/map_all.json)
 # a zone record's orientation, as its name says: written in every orientation (no orientation in its name: the current
@@ -286,7 +296,7 @@ VH_OPTION = {None: afreg_run.VH[None], "level": afreg_run.VH["down"], "down": af
 CIRC_ROW, CIRC_OFF = "Circ. of Focus Point", "Does Not Circulate"
 # the 640 x 480 grid's centre, X and Y by the records' names: every frame's edges lie either side of it alike, at every
 # Aspect Ratio (the grid is stretched over the recorded picture, so a place off it has other numbers at another ratio:
-# Custom 3's Y 194-286 at 16:9, 201-279 at 3:2, 2026-11-17)
+# Custom 3's Y 194-286 at 16:9, 201-279 at 3:2)
 GRID_CENTRE = {"X": 320, "Y": 240}
 RATIO_ROW = "Aspect Ratio"
 EDGE_PRESSES = 40           # a push's presses: past the widest travel the smallest step crosses (Spot XS: 32 across 640)
@@ -295,7 +305,7 @@ PUSH_GAP = 0.35             # s between a push's presses, none waited on to sett
 # an edge measure's registrations, in order: the start; the low corner (Left and Up pushed); Right 1 off it; Right 1 and
 # Down 1 more; Down 1 more and Right pushed (the far edge); Down pushed (the far corner)
 EDGE_TAGS = ("base", "low", "snap-h", "step-h", "step-v", "high")
-# how long an area takes: a registration with its download and the menu lock (kit2_a1fin_framepos_level, 2026-11-16:
+# how long an area takes: a registration with its download and the menu lock (kit2_a1fin_framepos_level:
 # 17.5 s), choosing an area, a press read once it settles (6.5 s: the shooting screen's blinking keeps the settle from
 # ending early) and a pushed press (PUSH_GAP and a frame read)
 REG_S, CHOOSE_S, SETTLED_S, PUSHED_S = 18, 45, 6.5, 0.6
@@ -564,15 +574,21 @@ def slot_records(n: int = 1, model: str | None = None) -> tuple:
 
 
 def setup_steps(focus: bool, drive: bool, amt: str | None = None, grip: str | None = None, circ: bool = False,
-                vh: bool = True) -> list:
+                vh: bool = True, dials=None) -> list:
     """[(kind, text)] the setup in order, as afreg_run.setup_steps names them: "dial" (a Mode Dial Control Set cell put
     on Set with Menu), "drive" (Drive Mode = Single Shooting), "row" (a list row: "path = option"); Switch V/H AF Area
     Off, or AF Point + AF Area with any grip, level too (VH_OPTION), unless `vh` is False (Movie and S&Q, whose menus
     offer no such row); Circ. of Focus Point = Does Not Circulate with circ (--edges); AF Frame Move Amt last, when amt
-    names its option."""
-    steps = [("dial", afreg_run.DRIVE_DIAL), ("drive", f"{afreg_run.DRIVE_ROW} = {afreg_run.SINGLE}")] if drive else []
+    names its option. A dial absent from `dials` (afreg_run.available_dials) is omitted."""
+    steps = []
+    if drive:
+        if dials is None or match.key(afreg_run.DRIVE_DIAL) in dials:
+            steps.append(("dial", afreg_run.DRIVE_DIAL))
+        steps.append(("drive", f"{afreg_run.DRIVE_ROW} = {afreg_run.SINGLE}"))
     if focus:
-        steps += [("dial", afreg_run.FOCUS_DIAL), ("row", f"{afreg_run.FOCUS_ROW} = {afreg_run.CONTINUOUS}")]
+        if dials is None or match.key(afreg_run.FOCUS_DIAL) in dials:
+            steps.append(("dial", afreg_run.FOCUS_DIAL))
+        steps.append(("row", f"{afreg_run.FOCUS_ROW} = {afreg_run.CONTINUOUS}"))
     return (steps + ([("row", f"{VH_ROW} = {VH_OPTION[grip]}")] if vh else [])
             + ([("row", f"{CIRC_ROW} = {CIRC_OFF}")] if circ else []) + ([("row", f"{AMT_ROW} = {amt}")] if amt else []))
 
@@ -623,7 +639,7 @@ def held_words(grip: str) -> str:
     return "level" if grip == "level" else f"grip {grip}"
 
 
-def sweep_words() -> str:
+def sweep_words(index: dict | None = None) -> str:
     """The sweep in words for --list: Zone chosen, the start registered and downloaded, the frame led to the upper left
     corner by exact presses (from the place the start download reads), the nine places row by row, put back."""
     steps = ", ".join(WORDS[k] for k in SWEEP_STEPS if k)
@@ -631,7 +647,7 @@ def sweep_words() -> str:
     return (f"Zone chosen; slot 1 registered and downloaded at the start (zone-start), its place read from the download; "
             f"the frame led to the upper left by exact presses (Left and Up as many as its column and row call for); then "
             f"{steps}, slot 1 registered and a download (zone-<place>) at each: {names}; each place read from "
-            f"{ZONE_CURRENT} and checked against the route; put back where it started, registered and downloaded once "
+            f"{zone_current_key(index)} and checked against the route; put back where it started, registered and downloaded once "
             f"more (zone-back); zone_grid.jsonl and proofs.jsonl written")
 
 
@@ -840,8 +856,13 @@ def summary_lines(lines: list) -> list:
 
 def slot_filled(cs, n: int = 1) -> bool:
     """Slot 1 registered already in a settings file (its filled mark, FILLED, in memory set `n`: Stills' 1, Movie's 4 on
-    the a1 II): registering an empty one would mark it filled for good, since no settings file empties it."""
+    the a1 II; camkit.not_by_file.FILLED_MARK for models named there): registering an empty one would mark it filled
+    for good, since no settings file empties it."""
+    from camkit import not_by_file
     from prove_run import held_value
+    model = getattr(cs, "model", None)
+    if model in not_by_file.FILLED_MARK:
+        return not_by_file.is_filled(cs, n, model=model)
     key, code = FILLED
     return held_value(cs, f"set{n}:{key.split(':', 1)[1]}") == code
 
@@ -1071,7 +1092,7 @@ def edge_groups(regs: dict) -> dict:
 
 def centre_of(low, high) -> int | None:
     """The middle of a record's two edges, where a Standard press that would cross it stops (every frame's edges lie
-    either side of it alike: kit2_a1fin_framepos_edges_level, 2026-11-16); None where it falls between two values."""
+    either side of it alike: kit2_a1fin_framepos_edges_level); None where it falls between two values."""
     return None if low is None or high is None or (low + high) % 2 else (low + high) // 2
 
 
@@ -1108,7 +1129,7 @@ def axis_way(cur: int, base: int, s: int, centre: int | None = None, low: int | 
              high: int | None = None) -> list | None:
     """[[direction, presses]] that bring one record from `cur` to `base` under AF Frame Move Amt Standard, the direction
     +1 where the presses raise it; None where no press reaches `base`. `s`: Standard's step (no sign). What the
-    registrations show of Standard (kit2_a1fin_framepos_edges_level and the grip runs, 2026-11-16): a press moves a whole
+    registrations show of Standard (kit2_a1fin_framepos_edges_level and the grip runs): a press moves a whole
     step, the first off an edge too, and stops at an edge; a press that would cross the centre between the edges stops on
     it (every way back from the far corner landed on a start at the centre where whole steps would have passed it by up
     to a step). So: whole steps where the way does not cross the centre; to the centre itself, or to an edge, as many
@@ -1327,7 +1348,7 @@ def register_slot(cam, cycle, model, allow) -> dict:
         raise Failed(f"{MEMORY_ROW}: the lit tab measures as {slot or 'none'}, not slot 1 ({cam.frame.path.name})")
     t, lit = text_of(cam), drive.highlighted(cam.frame.image, cam.frame.path)
     # the slot screen reads as no known kind: the run's --allow is the consent to answer it, the shape check lifted and
-    # the confirmation words still judged, here and by the camera (answer_once, 2026-11-14)
+    # the confirmation words still judged, here and by the camera (answer_once)
     consent = f"--allow {MEMORY_ROW!r}"
     why, _ = drive.press_decision(f"enter!:{SLOT_SCREEN.pattern}", "enter", lit, t, cam.read().kind, False, allow,
                                   consent=consent)
@@ -1439,7 +1460,7 @@ def prepare(cam, link, hdmi, run, cycle, model, focus: bool, drive: bool, start:
                      "camera took it")
     rows = setup_rows(amt, grip, circ)
     steps = []
-    for kind, what in setup_steps(focus, drive, amt, grip, circ, vh):
+    for kind, what in setup_steps(focus, drive, amt, grip, circ, vh, dials=afreg_run.available_dials()):
         open_menu(cam)
         if kind == "dial":
             afreg_run.focus_dial_by_menu(cam, cycle, model, what)
@@ -1543,17 +1564,18 @@ def zone_sweep(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tup
     from runner import changes_of
     grip = getattr(a, "grip", None)
     turned = turned_of(grip, getattr(a, "vertical", None))
+    zone_cur = zone_current_key(index)
     got = afreg_run.choose_area(cam, run, cycle, model, labels, axes, r, turned)
     to_shooting(link, hdmi, "the shooting screen with Zone chosen")
     register_slot(cam, cycle, model, a.allow)
     start, at = download(cam, link, hdmi, "zone-start")
     afreg_run.ready_to_hold(cam, at, run, turned)
     cs0 = camset.read(start)
-    code0 = held_value(cs0, ZONE_CURRENT)
+    code0 = held_value(cs0, zone_cur)
     place0 = code_place(code0)
     if place0 is None:
         from prove_run import Failed
-        raise Failed(f"the start download holds no zone place the table names ({ZONE_CURRENT}, {start.name})")
+        raise Failed(f"the start download holds no zone place the table names ({zone_cur}, {start.name})")
     # the start place is the owner's: read from the download and kept there, never printed (decision 16)
     print(f"  zone sweep: the start place was read from the download ({start.name})", flush=True)
     done, sent, rows, finding = [], [], [], None
@@ -1578,7 +1600,7 @@ def zone_sweep(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tup
             go([[step, 1]])
         want = place_name(expected)
         dat, cs = registered(f"zone-{slug(want)}")
-        code = held_value(cs, ZONE_CURRENT)
+        code = held_value(cs, zone_cur)
         changes = changes_of(camset.diff(prev_cs, cs))
         line = sweep_line(k, expected, code, changes, dat.name, index)
         presses = [[step, 1]] if step else corner
@@ -1614,7 +1636,7 @@ def zone_sweep(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tup
     go(back)
     again, cs_back = registered("zone-back")
     off = changes_of(camset.diff(cs0, cs_back))
-    now = code_place(held_value(cs_back, ZONE_CURRENT))
+    now = code_place(held_value(cs_back, zone_cur))
     fixed = []
     mapping = KEY_MAPS[0] if finding is None else maps[0] if len(maps) == 1 else None
     if off and now is not None and now != place0 and mapping is not None:
@@ -2022,7 +2044,7 @@ def edge_file(name: str, slugs: dict) -> tuple | None:
 
 
 def files_lines(run_dir: Path, lines: list, doc: dict) -> tuple:
-    """([line], [said]) for the areas an --edges run stopped in before it wrote their line (a STOP before 2026-11-17
+    """([line], [said]) for the areas an --edges run stopped in before it wrote their line (a STOP
     wrote none): each edge-base download in its dat/ that no line's files name. Its registrations are that area's
     downloads after it, up to the next area's start; "values" each one's place records (those that changed between
     them, the start among them, as Walk.values reads them); its state the run's last line before it (context, grip),
@@ -2259,7 +2281,10 @@ def prove(a, doc: dict, todo: list, focus: bool, drive: bool, context: str, allo
     # run without --moves gives, so they match a default run's
     zone_tag = dict(tag, context=context_of(a.context, amt, None, a.grip, mode=mode))
     lines = []
-    may_open = set(a.allow) | (set(MAY_OPEN) if focus or drive else set())
+    has_dial = any(k == "dial" for k, _ in setup_steps(
+        focus, drive, amt, a.grip, getattr(a, "edges", False) or (a.zone_grid and a.grip in TURNED),
+        getattr(a, "vh", True), dials=afreg_run.available_dials()))
+    may_open = set(a.allow) | (set(MAY_OPEN) if has_dial else set())
     # the registration records of the set registered, which no settings file sets back (slot 1's EXPECTED_LEFT in
     # Stills, Movie Memory 1's in Movie); S&Q's once the start download names its family (areas: run_set)
     n = getattr(a, "memory_set", 1)
@@ -2574,7 +2599,8 @@ def put_back_main(a) -> int:
     focus = a.focus_mode == "menu" or (a.focus_mode == "auto" and tracking)
     drive = a.drive_mode == "menu" or (a.drive_mode == "auto" and tracking)
     refuse_absent(a, [CIRC_ROW, AMT_ROW] + ([afreg_run.FOCUS_ROW] if focus else []) + ([afreg_run.DRIVE_ROW] if drive else []))
-    sets = [afreg_run.step_name(k, w) for k, w in setup_steps(focus, drive, "Standard", a.grip, True, a.vh)]
+    sets = [afreg_run.step_name(k, w) for k, w in setup_steps(
+        focus, drive, "Standard", a.grip, True, a.vh, dials=afreg_run.available_dials())]
     print(f"set through the menu first: {'; '.join(sets)}; the start file put back at the end puts them back (a "
           "frame's place is in no settings file: the restore leaves it where it is put)", flush=True)
     for said in mode_said(a):
@@ -2745,7 +2771,7 @@ def main(argv=None) -> int:
         print(f"  left out: {', '.join(t['label'] for t in left)}: {a.mode} mode does not offer them "
               f"({paths.shown(Path(a.map))})", flush=True)
     if a.zone_grid:
-        print("  zone grid sweep: " + sweep_words(), flush=True)
+        print("  zone grid sweep: " + sweep_words(index), flush=True)
         if a.grip in TURNED:
             print(f"  held {held_words(a.grip)}, {VH_ROW} = {VH_OPTION[a.grip]}: each registration writes the records "
                   f"every orientation writes and {held_words(a.grip)}'s copies, which the proof lines cover; a place that "
@@ -2757,8 +2783,9 @@ def main(argv=None) -> int:
             else f"no route in {paths.shown(Path(a.map)) if a.map else MAP_WORDS} and the axis walk"
         print(f"  {t['label']} (code {t['code']}): {way}; " + ("its edges" if a.edges else
               f"moved {say_moves(t['moves'])}, put back {say_moves(back_of(t['moves']))}"), flush=True)
-    sets = [afreg_run.step_name(k, w) for k, w in setup_steps(focus, drive, amt, a.grip,
-                                                               a.edges or (a.zone_grid and a.grip in TURNED), a.vh)]
+    sets = [afreg_run.step_name(k, w) for k, w in setup_steps(
+        focus, drive, amt, a.grip, a.edges or (a.zone_grid and a.grip in TURNED), a.vh,
+        dials=afreg_run.available_dials())]
     print(f"set through the menu first: {'; '.join(sets)}; the start file put back at the end puts them back",
           flush=True)
     for said in mode_said(a):

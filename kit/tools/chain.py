@@ -1,4 +1,4 @@
-"""Run a chain of camera steps from a TOML file, unattended (2026-10-31).
+"""Run a chain of camera steps from a TOML file, unattended.
 
     .venv/bin/python -u kit/tools/chain.py my_chain.toml --end kit2_pass2/dat/<owner>.DAT
     .venv/bin/python -u kit/tools/chain.py my_chain.toml --dry       # list the steps only
@@ -46,7 +46,7 @@ calls to shell word splitting. Here:
 The chain runs on one camera, the one the kit works on when it starts (camkit.paths; --camera names another), and
 every step is told which (CAMSET_CAMERA). A relative path in a chain file (upload, log, stop, end) is in that
 camera's runs/<model>_fw<fw>/; one written from the clone's root (runs/...) is refused, since the runs moved under
-their camera's folder on 2026-11-05. On the command line, --end and --stop are paths as given, else in the camera's
+their camera's folder. On the command line, --end and --stop are paths as given, else in the camera's
 runs.
 
 A chain file:
@@ -80,7 +80,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # camkit before tomllib (Python 3.11): an older Python is told so in plain words (camkit/start.py), not a traceback
-from camkit import ROOT, paths  # noqa: E402
+from camkit import ROOT, paths, provenance, runs  # noqa: E402
 import tomllib  # noqa: E402
 # a step's exit status when the camera may not be back on its start file, the runners' own: from kit/exit_status.py,
 # which imports nothing (kit/runner.py would bring the camera's screen and frames along)
@@ -299,8 +299,23 @@ def main() -> int:
         return 0
     if stop_chain.exists():
         sys.exit(f"{rel(stop_chain)} exists: remove it to run the chain")
+    pending = runs.restore_pending_any(RUN_ROOT)
+    if pending is not None:
+        where, info = pending
+        print(f"{rel(where / runs.RESTORE_BY_HAND)} exists ({info.get('run')}): restore by hand with "
+              f"kit/tools/upload_check.py {info.get('start')} before running a chain", flush=True)
+        sys.exit(EXIT_RESTORE_BY_HAND)
+    for i, s in enumerate(steps, 1):
+        stop_p = s.get("stop")
+        if stop_p and at(stop_p).exists():
+            sys.exit(f"step {i} ({s.get('title', '')}) has stale stop file {rel(at(stop_p))}: remove it to run")
     if end and not Path(end).is_file():          # found missing now, not after hours of steps
         sys.exit(f"the end file {end} is not there: the camera could not be left as its owner had it")
+    if end and provenance.manifest_path(RUN_ROOT).is_file():
+        try:
+            provenance.check(Path(end), RUN_ROOT)
+        except provenance.NotADownload as e:
+            sys.exit(str(e))
     say(f"chain {chain.get('name', Path(a.chain).stem)}: {len(steps)} steps"
         + (f", ending on {Path(end).name}" if end else ", no end file"))
     before_switches = set(RUN_ROOT.glob("*/mode_switch.json")) if RUN_ROOT and RUN_ROOT.is_dir() else set()

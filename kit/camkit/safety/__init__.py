@@ -33,7 +33,7 @@ The guards:
                              labels, field names, a list's known option names, a notice as notice_kept keeps it, the
                              count withheld; the shooting screen as its kind alone (kept_said, as the console says it).
   enter_refused(kind, text, lit)  whether Enter may go on a screen, judged by its shape and never by its words (since
-                             2026-11-14): no Enter on a notice, a screen of no known kind, one whose text cannot be read
+                             ): no Enter on a notice, a screen of no known kind, one whose text cannot be read
                              or reads nothing, one that shows a question mark above its footer, or a carousel that asks;
                              a notice only by a named way past and with its OK plainly its only button (lone_ok).
   confirmation(text)         dialog text asking to execute something; never press Enter on it. confirmation_refused,
@@ -79,7 +79,7 @@ them (readings): folding can also turn a character into letters that hide a slip
 and a fold only adds refusals. OCR also runs words together ("WakeOn LAN", "ResetNetwork Set.", "Pre-AFOn") and
 splits one ("Forma t"): every pattern with a space in it has a copy without (_glued), and the folded text with every
 space taken out, and with its CamelCase set apart, are more readings (_sources, _camel), so neither slip makes a
-never-open row an ordinary one (2026-11-14, a review: one space dropped made ordinary rows of 54 of the a1 II
+never-open row an ordinary one (a review: one space dropped made ordinary rows of 54 of the a1 II
 definition's 95 never-open labels). The actions are matched whole, so "File Format" run together is still no
 "Format". That run-together view only adds refusals where a
 guard refuses; where a check permits (a class a decision lifts, a lit row a decision or an owner row opens, an armed
@@ -87,7 +87,7 @@ confirmation, a field name kept, an armed reset's family) the plain view, each r
 written, must say so too (plain_view, _agreed), and a decision that names a row with its words run together or split, so
 that the two views judge it otherwise, is refused (_read_otherwise). What is not refusal-only, measured over every string
 of the a1 II's data and definition, every test literal and every label with a space dropped, all dropped or one put in
-(2026-11-14): a name given with --allow lifts its own words on a screen in each reading (screen_refused), so a longer
+: a name given with --allow lifts its own words on a screen in each reading (screen_refused), so a longer
 name is no longer cut by a shorter one inside it ("Voice Memo" and "Voice Memo Play Vol." both allowed: the screen
 "Voice Memo Play Vol." is lifted, where the shorter name, lifted first, left "Play Vol." refused); and an approval may
 name "Pre-AFOn", motion in both views now (_MOTION), where before it was no never-open row and opened unapproved.
@@ -278,8 +278,11 @@ from .rows import (
     _NEVER_CHOOSE,
     _NETWORK_SETTINGS,
     _ADDRESS_SCREENS,
+    AUDIO_PATTERNS,
+    _SCREEN_READER_PATTERNS,
     _ANYWHERE,
     _CREDENTIALS,
+    _SECRET_READ_SCREENS,
     _MOTION,
     _glued,
     _PLAIN,
@@ -294,6 +297,9 @@ from .rows import (
     _ANYWHERE_RE,
     _IDENTITY_RE,
     _CREDENTIALS_RE,
+    _AUDIO_RE,
+    _SCREEN_READER_ROW_RE,
+    _SECRET_READ_RE,
     _MOTION_RE,
     _NETWORK_SETTINGS_RE,
     _ADDRESS_RE,
@@ -317,6 +323,7 @@ from .rows import (
     _pairs,
     never_open,
     _label_form,
+    _REAL_TWO_LETTER_PREFIXES,
     _KNOWN_PREFIX_RE,
     _two_letter_prefix,
     _value_form,
@@ -356,8 +363,18 @@ from .rows import (
     named,
     allowance,
     USB_STREAMING_RE,
+    _USB_CONFLICT_RE,
+    _LAN_CONFLICT_RE,
+    _LAN_ONLY_LIFT_RE,
+    _USB_ONLY_LIFT_RE,
+    _HARD_IDENTITY_LOCK_RE,
+    _conn_mode,
+    audio_row,
+    secret_screen_row,
     usb_streaming_row,
+    link_refused,
     usb_link_refused,
+    transport_lifted,
     path_refused,
     _valid_day,
     PROFILE_RESET,
@@ -450,8 +467,11 @@ __all__ = [
     '_NEVER_CHOOSE',
     '_NETWORK_SETTINGS',
     '_ADDRESS_SCREENS',
+    'AUDIO_PATTERNS',
+    '_SCREEN_READER_PATTERNS',
     '_ANYWHERE',
     '_CREDENTIALS',
+    '_SECRET_READ_SCREENS',
     '_MOTION',
     '_glued',
     '_PLAIN',
@@ -466,6 +486,9 @@ __all__ = [
     '_ANYWHERE_RE',
     '_IDENTITY_RE',
     '_CREDENTIALS_RE',
+    '_AUDIO_RE',
+    '_SCREEN_READER_ROW_RE',
+    '_SECRET_READ_RE',
     '_MOTION_RE',
     '_NETWORK_SETTINGS_RE',
     '_ADDRESS_RE',
@@ -489,6 +512,7 @@ __all__ = [
     '_pairs',
     'never_open',
     '_label_form',
+    '_REAL_TWO_LETTER_PREFIXES',
     '_KNOWN_PREFIX_RE',
     '_two_letter_prefix',
     '_value_form',
@@ -525,8 +549,18 @@ __all__ = [
     'named',
     'allowance',
     'USB_STREAMING_RE',
+    '_USB_CONFLICT_RE',
+    '_LAN_CONFLICT_RE',
+    '_LAN_ONLY_LIFT_RE',
+    '_USB_ONLY_LIFT_RE',
+    '_HARD_IDENTITY_LOCK_RE',
+    '_conn_mode',
+    'audio_row',
+    'secret_screen_row',
     'usb_streaming_row',
+    'link_refused',
     'usb_link_refused',
+    'transport_lifted',
     'path_refused',
     '_valid_day',
     'PROFILE_RESET',

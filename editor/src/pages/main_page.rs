@@ -74,6 +74,43 @@ impl App {
             if sample { self.open_sample(); }
             ui.add_space(20.0);
             ui.label(RichText::new(NOT_SONY).small().color(tone::weak(ui.visuals())));
+            let samples = self.defs.samples();
+            if samples.len() > 1 {
+                let mut verified = Vec::new();
+                let mut draft = Vec::new();
+                for (i, _) in samples {
+                    let s = &self.defs.list[i];
+                    let item = (s.model.clone(), s.firmware().to_string(), format!("{} (fw {})", s.model_words(), s.firmware()));
+                    if s.is_unverified_draft() { draft.push(item); } else { verified.push(item); }
+                }
+                let mut pick_sample: Option<(String, String)> = None;
+                ui.add_space(18.0);
+                ui.label(RichText::new("Explore a sample camera").strong());
+                ui.add_space(4.0);
+                if !verified.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Verified:").small().color(tone::weak(ui.visuals())));
+                        for (m, fw, label) in verified {
+                            if ui.small_button(label).clicked() {
+                                pick_sample = Some((m, fw));
+                            }
+                        }
+                    });
+                }
+                if !draft.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Draft (view-only):").small().color(tone::weak(ui.visuals())));
+                        for (m, fw, label) in draft {
+                            if ui.small_button(label).on_hover_text("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing.").clicked() {
+                                pick_sample = Some((m, fw));
+                            }
+                        }
+                    });
+                }
+                if let Some((m, fw)) = pick_sample {
+                    self.open_sample_camera(&m, &fw);
+                }
+            }
             // which editor this is: the status bar's version, at its right end (a click opens Settings > About), alone
             if self.defs.shipped_dir.is_none() {
                 let looked: Vec<String> = self.defs.looked_in.iter().map(|d| shown_path(d)).collect();

@@ -995,7 +995,19 @@ impl App {
                 if self.defs.samples().is_empty() {
                     return WebReply::error(409, "There is no sample to explore: no camera definition found names one.");
                 }
-                self.open_sample_now();
+                match (body["model"].as_str(), body["firmware"].as_str()) {
+                    (Some(model), Some(fw)) => {
+                        let has = self.defs.samples().into_iter().any(|(i, _)| {
+                            let s = &self.defs.list[i];
+                            s.model == model && s.firmware() == fw
+                        });
+                        if !has {
+                            return WebReply::error(404, "No sample found for that camera.");
+                        }
+                        self.open_sample_by_camera_now(model, fw);
+                    }
+                    _ => self.open_sample_now(),
+                }
                 ok()
             }
             "open_recent" => match index("index").and_then(|i| self.prefs.recent.get(i)).cloned() {
@@ -1028,6 +1040,47 @@ impl App {
                 self.reload_definitions();
                 self.status = format!("{} {from}", self.definitions_loaded());
                 WebReply::json(json!({ "ok": true, "n": self.defs.list.len() }))
+            }
+            "edit_anyway" => {
+                let src = match Self::web_write_src(body) { Ok(s) => s, Err(e) => return e };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file is open." });
+                }
+                let res = self.with_active_src(src, |app| {
+                    let Some(d) = &app.doc else { return Err("No file is open.".to_string()) };
+                    if !app.offers_edit_anyway(d) {
+                        return Err("\"Edit anyway…\" is not offered for this file.".to_string());
+                    }
+                    let fw = d.edited.firmware();
+                    if let Some(d) = &mut app.doc { d.unchecked_ok = true; }
+                    app.status = format!("Editing a firmware {fw} file: settings it holds in another shape stay view-only {from}");
+                    Ok(())
+                });
+                match res {
+                    Ok(()) => ok(),
+                    Err(why) => WebReply::error(409, &why),
+                }
+            }
+            "edit_draft" => {
+                let src = match Self::web_write_src(body) { Ok(s) => s, Err(e) => return e };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file is open." });
+                }
+                let res = self.with_active_src(src, |app| {
+                    let Some(d) = &app.doc else { return Err("No file is open.".to_string()) };
+                    if !app.offers_edit_draft(d) {
+                        return Err("Draft editing is not offered for this file.".to_string());
+                    }
+                    let model = app.schema.model.clone();
+                    let fw = app.schema.firmwares();
+                    if let Some(d) = &mut app.doc { d.draft_ok = true; }
+                    app.status = format!("Draft editing on for {model} firmware {fw}: edits are flagged as not checked before saving or writing {from}");
+                    Ok(())
+                });
+                match res {
+                    Ok(()) => ok(),
+                    Err(why) => WebReply::error(409, &why),
+                }
             }
             _ => WebReply::error(404, "The editor has no such request."),
         }

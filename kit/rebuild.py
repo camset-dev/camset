@@ -1,5 +1,5 @@
 """One rebuild of a camera's definition and of what is built from it, its steps in the order they must go (review
-2026-11-18: six commands and a bless, in an order kept in people's heads).
+six commands and a bless, in an order kept in people's heads).
 
     .venv/bin/python kit/rebuild.py --camera ILCE-1M2_fw4.00            # a look: the report and the gate line
     .venv/bin/python kit/rebuild.py --camera ILCE-1M2_fw4.00 --write    # every step, everything written

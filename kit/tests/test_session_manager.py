@@ -565,7 +565,7 @@ def test_mode_switchs_session(world, monkeypatch):
     monkeypatch.setattr(mode_switch, "in_mode", lambda scan, mode: scan)
     monkeypatch.setattr(mode_switch, "open_menu", lambda cam: world.say("open menu"))
     monkeypatch.setattr(mode_switch, "dial_by_menu", lambda cam, cycle, model, say: world.say("dial by menu"))
-    monkeypatch.setattr(mode_switch, "shoot_mode", lambda cam, cycle, model, f, m, say: world.say("shoot mode") or "P")
+    monkeypatch.setattr(mode_switch, "shoot_mode", lambda cam, cycle, model, f, m, say, opened=False: world.say("shoot mode") or "P")
     monkeypatch.setattr(mode_switch, "close_screen", lambda cam, link: world.say("close screen"))
     monkeypatch.setattr(mode_switch.camset, "diff", lambda a, b: [CHANGE])
     run_main(monkeypatch, mode_switch, "--to", "Movie", "--run", "kit2_switch_pin")

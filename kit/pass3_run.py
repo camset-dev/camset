@@ -21,7 +21,7 @@ Stops at the first blocker whose restore does not check out.
 
 Blockers switched by a file ("set": record values written into the start file and uploaded) are retired and
 refused: that is a file edited by a script, which docs/decisions/0006 forbids since a hand-edited file
-boot-looped the a1 II on 2026-11-01, and Link.upload refuses it (its bytes are no download's). For such a
+boot-looped the a1 II, and Link.upload refuses it (its bytes are no download's). For such a
 state, change the setting on the camera (the menu, or the owner by hand), watch it take, download it, and
 prove from that download with prove_run.py --start.
 
@@ -64,13 +64,13 @@ BLOCKERS = [
     {"row": ["Anti-flicker Set.", "Var. Shutter"], "to": "On", "walk": "Anti-flicker Set."},
     {"row": ["SteadyShot Adjust."], "to": "Manual", "walk": "Focal Length"},
     {"row": ["Gamma Display Assist"], "to": "Off", "walk": "Display LUT"},
-    # not a greyed row: a setting that splits others by orientation (user, 2026-10-29). With it on,
+    # not a greyed row: a setting that splits others by orientation (user). With it on,
     # Focus Area proved with the camera level should change only the horizontal records.
     {"row": ["Switch V/H AF Area"], "to": "AF Point + AF Area", "prove": ["Focus Area"],
      "context": "Switch V/H AF Area = AF Point + AF Area, camera level", "on_request": True},
-    # switched by a file (2026-10-30): "set" records go into the start file, which is uploaded and
+    # switched by a file: "set" records go into the start file, which is uploaded and
     # checked; "walk" may name several top-level rows
-    # Zoom opens the zoom itself (nothing to prove) and Zoom Range was proved before (2026-10-30);
+    # Zoom opens the zoom itself (nothing to prove) and Zoom Range was proved before;
     # HLG Still Image also wants JPEG/HEIF Switch on HEIF (its notice once File Format was HEIF)
     {"row": ["File Format"], "to": "HEIF (both slots, JPEG/HEIF Switch HEIF 4:2:0)",
      "set": {0x01d8: 1, 0x01e6: 2, 0x01f2: 2}, "walk": ["HLG Still Image"]},
@@ -102,7 +102,7 @@ BLOCKERS = [
        "context": f"Movie mode, File Format {name}", "rows": ["Movie Settings > Rec Frame Rate"],
        "prove_eyes": "osd-all"}
       for code, name in ((6, "XAVC HS 4K"), (8, "XAVC S HD"), (9, "XAVC S-I 4K"), (10, "XAVC S-I HD"))],
-    # S&Q's Record Setting per movie file format (2026-10-31): 0x0256 was proved with XAVC S 4K, and
+    # S&Q's Record Setting per movie file format: 0x0256 was proved with XAVC S 4K, and
     # 0x0254 (unproved) shares XAVC S 4K's codes; Movie mode loaded first, as above
     *[{"row": ["S&Q formats", f"Movie File Format {name}"], "to": name,
        "set": {0x0200: code, 0x16ae: 1 if "HD" in name else 8}, "walk": ["S&Q Settings"],
@@ -110,7 +110,7 @@ BLOCKERS = [
        "context": f"Movie mode, File Format {name}", "rows": ["S&Q Settings > Record Setting"]}
       for code, name in ((6, "XAVC HS 4K"), (8, "XAVC S HD"))],
     # S&Q keeps a Record Setting record per File Format and S&Q Rec Frame Rate (XAVC S 4K: 60p 0x0256,
-    # 24p 0x0258; 2026-10-31): the rest of the grid, each switched by a file
+    # 24p 0x0258): the rest of the grid, each switched by a file
     *[{"name": f"S&Q grid {fname} {rname}", "row": ["S&Q grid", f"{fname} at {rname}"], "to": rname,
        "set": {0x0200: code, 0x16ae: 1 if "HD" in fname else 8, 0x0240: rc}, "walk": ["S&Q Settings"],
        "scan": "kit2_page_scan_movie_dm", "run": f"kit2_pass3_sq{code}_{rc}",
@@ -120,7 +120,7 @@ BLOCKERS = [
       for rc, rname in ((0, "60p"), (2, "30p"), (4, "24p"), (5, "120p"))
       if (code, rc) != (7, 4)],
     # Movie mode's Record Setting the same way: per File Format and its Rec Frame Rate (XAVC S 4K at
-    # 30p offers 60M, which 0x0218, its 60p record, does not; 2026-10-31). 0x190c, the rate in use,
+    # 30p offers 60M, which 0x0218, its 60p record, does not). 0x190c, the rate in use,
     # is set with it (60p 1, 30p 3, 24p 5, 120p 7)
     # A file that changes only the frame rate is refused (its Record Setting may not exist at the new
     # rate), so the chain loads the File Format by a file and the rate is chosen in the menu, where
@@ -150,7 +150,7 @@ BLOCKERS = [
      "walk": ["Movie Settings"], "scan": "kit2_page_scan_movie_dm_osd", "run": "kit2_pass3_osd_mv5",
      "context": "Movie mode, File Format XAVC HS 8K", "prove_eyes": "osd-all",
      "rows": ["Movie Settings > Record Setting", "Movie Settings > Rec Frame Rate"]},
-    # PAL (2026-11-06): the owner set NTSC/PAL Selector to PAL by hand (docs/decisions/0008) and moved the switch to
+    # PAL: the owner set NTSC/PAL Selector to PAL by hand (docs/decisions/0008) and moved the switch to
     # Movie. Under PAL every frame-rate list holds the PAL rates (50p, 25p, 100p), which the NTSC proofs never
     # chose, so their values had no names. Each File Format is chosen in the menu, Movie Settings walked again in
     # that state (its lists differ from the NTSC map's) and its Rec Frame Rate proved; then S&Q's and Time-lapse's
@@ -181,37 +181,37 @@ BLOCKERS = [
       for code, fname, rate in ((7, "XAVC S 4K", "25p"), (6, "XAVC HS 4K", "100p"), (8, "XAVC S HD", "25p"),
                                 (9, "XAVC S-I 4K", "25p"), (10, "XAVC S-I HD", "25p"))],
     # Log Shooting On opens the rows it greys (Select LUT, Display LUT, the rest of Log Shooting
-    # Setting; 2026-10-31)
+    # Setting)
     {"name": "Movie Log", "row": ["Log Shooting Setting", "Log Shooting"], "to": "On (Flexible ISO)",
      "map": "kit2_crawl_movie/map.json", "set": {0x101f: 1},
      "walk": ["Log Shooting Setting", "Select LUT", "Display LUT"], "scan": "kit2_page_scan_movie_dm",
      "run": "kit2_pass3_log", "context": "Movie mode, Log Shooting On"},
-    # Auto/Manual Swt. Set.'s rows answer "not available: Exposure Ctrl Type P/A/S/M Mode" (2026-10-31)
+    # Auto/Manual Swt. Set.'s rows answer "not available: Exposure Ctrl Type P/A/S/M Mode"
     {"name": "Movie Flexible", "row": ["Exposure Ctrl Type"], "to": "Flexible Exp. Mode",
      "map": "kit2_crawl_movie/map.json", "set": {0x02b0: 1},
      "walk": ["Auto/Manual Swt. Set."], "scan": "kit2_page_scan_movie_dm",
      "run": "kit2_pass3_flex", "context": "Movie mode, Exposure Ctrl Type Flexible Exp. Mode"},
     # the finder rows stay greyed with VF(Manual) while HDMI shows the info display (frame 25181): with
     # HDMI Info. Display Off the camera's own screen is in use, VF(Manual) puts it in the finder, and
-    # the SDK's OSD grab is the eyes (run with CAMSET_EYES=osd; user's idea, 2026-10-31)
+    # the SDK's OSD grab is the eyes (run with CAMSET_EYES=osd; user's idea)
     {"name": "Finder", "row": ["Select Finder/Monitor"], "to": "VF(Manual)", "set": {0x049c: 1, 0x047a: 6},
      "walk": ["Viewfinder Bright.", "Finder Color Temp.", "Finder Frame Rate"], "scan": "kit2_page_scan_osd",
      "run": "kit2_pass3_finder", "prove_eyes": "osd-all",
      "context": "HDMI Info. Display Off, Select Finder/Monitor VF(Manual)"},
     # Auto Framing Settings > Framing Oper. Mode answers a notice with Auto Framing Off, and with it On
-    # "not available as follows: Recognition Target Auto" (2026-10-31), so Human (1) is set too.
+    # "not available as follows: Recognition Target Auto", so Human (1) is set too.
     # Auto Framing On blanks HDMI, so it runs over the OSD (CAMSET_EYES=osd, the OSD movie scan)
     {"name": "Movie Auto Framing", "row": ["Auto Framing Settings", "Auto Framing"], "to": "On",
      "map": "kit2_crawl_movie/map.json", "set": {0x116e: 0, 0x03a7: 1},
      "walk": ["Auto Framing Settings"], "scan": "kit2_page_scan_movie_dm_osd", "prove_eyes": "osd-all",
      "run": "kit2_pass3_autoframe2", "context": "Movie mode, Auto Framing On, Recognition Target Human",
      "rows": ["Auto Framing Settings > Framing Oper. Mode"]},
-    # Proxy Rec. Settings is greyed with Proxy Recording Off (2026-10-31)
+    # Proxy Rec. Settings is greyed with Proxy Recording Off
     {"name": "Movie Proxy", "row": ["Proxy Settings", "Proxy Recording"], "to": "On",
      "map": "kit2_crawl_movie/map.json", "set": {0x0280: 0, 0x0282: 0},
      "walk": ["Proxy Settings"], "scan": "kit2_page_scan_movie_dm",
      "run": "kit2_pass3_proxy", "context": "Movie mode, Proxy Recording On, Proxy File Format XAVC HS HD"},
-    # S&Q's Record Setting at another Rec Frame Rate: does 0x0254 move? (2026-10-31)
+    # S&Q's Record Setting at another Rec Frame Rate: does 0x0254 move?
     {"name": "S&Q 24p", "row": ["S&Q Settings", "Frame Rate Settings", "Rec Frame Rate"], "to": "24p",
      "map": "kit2_crawl_movie/map.json", "set": {0x0240: 4},
      "walk": ["S&Q Settings"], "scan": "kit2_page_scan_movie_dm", "run": "kit2_pass3_sq24",
@@ -279,8 +279,8 @@ def after_ok(cam, b) -> None:
     notice, after the MENU that closes it as a proof closes one; a question fails it, nothing answered (the caller
     cancels it with MENU); an information notice is said and closed with MENU, an information screen left by
     info_notice_ok's rules, and the download after the switch shows what applied; the menu closed or a menu page is a
-    switch made; any other screen (the list still open) fails it. Before 2026-11-18 any notice was closed and the run
-    went on, and the proofs were tagged with a state the camera was not in; before 2026-11-19 any screen but a notice
+    switch made; any other screen (the list still open) fails it. Before any notice was closed and the run
+    went on, and the proofs were tagged with a state the camera was not in; any screen but a notice
     was taken for a switch made and cancelled with a cleanup MENU."""
     row = " > ".join(b["row"])
     try:
@@ -376,7 +376,7 @@ def enter_state(link, hdmi, run, cycle, model, b) -> list:
 def with_run_scan(b: dict, scan) -> dict:
     """The blocker as its walk and proofs take it: its own "scan" where it names one (a Movie scan, an OSD scan), else
     the run's (--scan, `scan`), so kit/crawl_run.py and kit/prove_run.py navigate by the scan the run was given and never
-    by their default (before 2026-11-19 they did: kit2_page_scan, of another state of the camera and other eyes, and the
+    by their default (they did: kit2_page_scan, of another state of the camera and other eyes, and the
     walk stopped on the first page); `b` itself where there is nothing to add. Their eyes are the run's: they inherit its
     environment (CAMSET_EYES) and config."""
     return b if b.get("scan") or not scan else {**b, "scan": str(scan)}
@@ -392,7 +392,7 @@ def walk_and_prove(b, log) -> int:
     "walk"; the labels, kit/pass1_labels.py; the third reader, kit/tiebreak.py, for the options the first two read
     differently, whose failure stops nothing: the map lists what stays unresolved; the run's own map, kit/pass1_map.py
     --own, so pass 1's map_all.json is not touched; kit/prove_run.py over that map). A blocker may walk with another
-    scan into a run folder of its own (Movie mode's file formats, 2026-10-30) and name the rows to prove: --rows
+    scan into a run folder of its own (Movie mode's file formats) and name the rows to prove: --rows
     proves every option again. The exit of the first walk, labels or map step that failed (no proof then), else 0."""
     folder = RUN_ROOT / b.get("run", P3.name)
     scan_args = scan_of(b)

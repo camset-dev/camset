@@ -66,7 +66,13 @@ impl App {
             Match::None => format!("Opened {shown} ({model}): no camera definition describes this model, so its settings cannot be named and nothing can be changed. \"Describe for support…\" saves how the file is laid out, without its values."),
             _ if !c.checksums_ok() => format!("Opened {shown} ({model}): its {} does not match, so it may be damaged, or its definition may not describe it. It is shown, but never edited.", Self::header_checksum_name(c)),
             Match::Near { file_fw } => format!("Opened {shown} with the {} firmware {} definition: this file says firmware {file_fw}, so editing is off. {read_only}", s.model, s.firmware()),
-            Match::Exact if s.layout(signature).is_some() && s.camera.knows(c) => format!("Opened {shown} ({model} firmware {}{video}, saved {})", c.firmware(), self.stamp_words(&c.timestamp())),
+            Match::Exact if s.layout(signature).is_some() && s.camera.knows(c) => {
+                if s.is_unverified_draft() {
+                    format!("Opened {shown} ({model} firmware {}{video}, saved {}) — unverified draft — view-only until unlocked.", c.firmware(), self.stamp_words(&c.timestamp()))
+                } else {
+                    format!("Opened {shown} ({model} firmware {}{video}, saved {})", c.firmware(), self.stamp_words(&c.timestamp()))
+                }
+            }
             Match::Exact => format!("Opened {shown} ({model} firmware {}{video}): this firmware stores its settings in places Camset hasn't checked, so editing is off. {read_only}", c.firmware()),
         }
     }
@@ -328,12 +334,16 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("Edit this file").clicked() { go = true; }
-                    if ui.button("Cancel").clicked() { cancel = true; }
+                    if ui.button("Keep view-only").clicked() { cancel = true; }
                 });
             });
             if go {
                 if let Some(d) = &mut app.doc { d.unchecked_ok = true; }
                 app.status = format!("Editing a firmware {fw} file: settings it holds in another shape stay view-only");
+                if app.doc.as_ref().is_some_and(|d| app.offers_edit_draft(d)) {
+                    app.draft_unlock_src = target;
+                    app.show_draft_unlock = true;
+                }
             }
             !(go || cancel)
         });
@@ -371,7 +381,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("Edit draft settings").clicked() { go = true; }
-                    if ui.button("Cancel").clicked() { cancel = true; }
+                    if ui.button("Keep view-only").clicked() { cancel = true; }
                 });
             });
             if go {
@@ -696,6 +706,7 @@ pub(crate) mod container_tests {
         assert_eq!(d.edited.firmware(), "3.01");
         assert!(app.status.contains("with the ILCE-1M2 firmware 4.00 definition: this file says firmware 3.01"), "{}", app.status);
         assert!(!app.editable() && app.offers_edit_anyway(app.doc.as_ref().unwrap()));
+        assert!(app.show_unchecked && app.unchecked_src == Src::A && !app.show_draft_unlock, "near firmware opens unchecked confirmation automatically");
         // a definition of firmware 3.01 of the user's: picked exactly
         std::fs::write(user.join("ILCE-1M2_fw3.01.json"), a1_with(|v| v["layouts"][0]["firmware"] = "3.01".into())).unwrap();
         app.reload_definitions();

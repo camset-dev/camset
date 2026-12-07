@@ -49,7 +49,7 @@ OSD_ONLY: set = set()
 OSD_GROUP = "could take the menus off HDMI or blank a screen"
 
 # --help-text: no proofs; the camera's own help for each list / dialog row and every option (C4, the
-# trash button, owner-allowed for this alone, 2026-11-01): nothing is chosen
+# trash button, owner-allowed for this alone): nothing is chosen
 HELP_TEXT = False
 
 # rows a dated owner decision in the reviewed scope names (jobs() reads them): their last labels are the never-open
@@ -58,6 +58,9 @@ APPROVED: set = set()
 # never-open labels the operator named with --allow (the owner's word, per row): jobs() keeps the rows whose path
 # holds one even where the reviewed scope excludes it, and the camera may open those labels only
 ALLOWED: set = set()
+# --allow-audio / --headphones: permit audio-output rows (never Screen Reader); CONNECTION: active link transport
+ALLOW_AUDIO: bool = False
+CONNECTION: str | None = None
 # the Wi-Fi and Bluetooth settings a dated owner decision in the reviewed scope opens for a --network run ({row: date},
 # prove_run's network_rows_or_exit; decision 8): jobs() lets a row whose path holds one through the never-open check
 # (safety.path_refused's network, never an address screen), and the camera may open them. Unlike ALLOWED it adds no row
@@ -98,6 +101,33 @@ def osd_group(scope: dict) -> set:
     return OSD_ONLY
 
 
+def _row_location(r: dict) -> tuple:
+    """Stable location key `(tab, group, page, slot)` used to distinguish duplicate-named rows across menu locations."""
+    return (r.get("tab"), r.get("group"), r.get("page"), r.get("slot"))
+
+
+def _store_job(out: dict, seen_by_loc: dict, base_name: str, r: dict, job: dict) -> dict:
+    """Insert `job` into `out`, disambiguating duplicate-named rows at distinct menu locations (`name#1`, `name#2`, ...)."""
+    loc = _row_location(r)
+    if (base_name, loc) in seen_by_loc:
+        key = seen_by_loc[(base_name, loc)]
+    elif base_name not in out:
+        key = base_name
+        seen_by_loc[(base_name, loc)] = key
+    else:
+        n = 1
+        while f"{base_name}#{n}" in out:
+            n += 1
+        key = f"{base_name}#{n}"
+        seen_by_loc[(base_name, loc)] = key
+    meta = {k: r[k] for k in ("tab", "group", "page", "slot") if r.get(k) is not None}
+    stored = {**job, **meta}
+    if key != base_name:
+        stored["job_key"] = key
+    out[key] = stored
+    return stored
+
+
 def jobs(scope_names=None):
     """List rows of the map in the reviewed scope: {"path": [...], "labels": [option labels in order]}."""
     scope = scope_file()
@@ -105,41 +135,57 @@ def jobs(scope_names=None):
     APPROVED.update(approved)
     if ALLOWED:
         allowed |= {" > ".join(r["path"]) for r in read_json(base.MAP)["rows"] if ALLOWED & set(r["path"])}
-    out = {}
+    out, seen_by_loc = {}, {}
     if OSD_ROWS:                                    # seen through the OSD, HDMI can come and go
         allowed |= osd_group(scope)
     if HELP_TEXT:
         # help chooses nothing (C4, OK, MENU): the rows kept from proofs for what choosing them would do
-        # (HDMI, monitor, sound, the remote session) are read too, the owner's go-ahead (2026-11-01);
+        # (HDMI, monitor, sound, the remote session) are read too, the owner's go-ahead;
         # the never-open list still applies
         allowed |= excluded
     if base.MAP != base.PASS1 / "map_all.json":
         # pass 3: a run's own map of rows a switched blocker opened; every row in it is in scope
         # unless the reviewed scope excluded it (the never-open list still applies)
         allowed |= {" > ".join(r["path"]) for r in read_json(base.MAP)["rows"]} - (set() if HELP_TEXT else excluded)
-    usb_link = os.environ.get("CAMSET_USB") == "1"
+    usb_link = (CONNECTION == "usb" or os.environ.get("CAMSET_USB") == "1")
     for r in read_json(base.MAP)["rows"]:
         name = " > ".join(r["path"])
-        if r["kind"] not in KINDS or (r["kind"] != "sidelist" and name not in allowed) or \
-                (r["kind"] != "sidelist" and scope_names and name not in scope_names):
+        loc = _row_location(r)
+        if r["kind"] not in KINDS or (r["kind"] != "sidelist" and name not in allowed):
             continue
-        if safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link):
+        if safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link,
+                               connection=CONNECTION, allow_audio=ALLOW_AUDIO):
+            continue
+        # Precompute candidate key for scope_names matching (supports base name or disambiguated name#n)
+        if (name, loc) in seen_by_loc:
+            cand_key = seen_by_loc[(name, loc)]
+        elif name not in out:
+            cand_key = name
+        else:
+            n = 1
+            while f"{name}#{n}" in out:
+                n += 1
+            cand_key = f"{name}#{n}"
+        if r["kind"] != "sidelist" and scope_names and name not in scope_names and cand_key not in scope_names:
             continue
         if r["kind"] == "fields":
-            out[name] = iso_range_job(r) if name in COUPLED else fields_job(r)
+            job = iso_range_job(r) if name in COUPLED else fields_job(r)
+            _store_job(out, seen_by_loc, name, r, job)
             continue
         if r["kind"] == "checklist":
-            later = name.startswith(CHECK_LATER) and not (scope_names and name in scope_names)
-            if name in allowed and not later and (not scope_names or name in scope_names) and \
-                    not safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link):
-                out[name] = check_job(r)
+            later = name.startswith(CHECK_LATER) and not (scope_names and (name in scope_names or cand_key in scope_names))
+            if name in allowed and not later and (not scope_names or name in scope_names or cand_key in scope_names) and \
+                    not safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link,
+                                           connection=CONNECTION, allow_audio=ALLOW_AUDIO):
+                _store_job(out, seen_by_loc, name, r, check_job(r))
             continue
         if r["kind"] == "sidelist":
             if r["path"][:2] == ["Picture Profile", "option 1"]:
                 for pp in PPS:                   # every profile has the same panel: pass 1 walked PP1's
                     path = ["Picture Profile", pp] + r["path"][2:]
                     as_pp1 = " > ".join(["Picture Profile", PP] + r["path"][2:])
-                    if as_pp1 in allowed and (not scope_names or " > ".join(path) in scope_names):
+                    if (as_pp1 in allowed or (name in allowed and as_pp1 not in excluded)) and \
+                            (not scope_names or " > ".join(path) in scope_names):
                         out[" > ".join(path)] = side_job(r, path)
             continue
         by_index = {}
@@ -154,8 +200,9 @@ def jobs(scope_names=None):
             if len(labels) != len(by_o):
                 print(f"skipping {name}: pass 1 saw {len(by_o)} options, expected {len(labels)}")
                 continue
-            out[name] = {"path": r["path"], "labels": labels, "kind": r["kind"],
-                         "icon_frames": [by_o[i] for i in sorted(by_o)]}
+            _store_job(out, seen_by_loc, name, r,
+                       {"path": r["path"], "labels": labels, "kind": r["kind"],
+                        "icon_frames": [by_o[i] for i in sorted(by_o)]})
             continue
         if name in LABELS:
             if len(LABELS[name]) == len(labels):
@@ -164,7 +211,7 @@ def jobs(scope_names=None):
                 print(f"skipping {name}: pass 1 saw {len(labels)} options, the known sequence has {len(LABELS[name])}")
                 continue
             # another mode's own map (Movie: ISO 100-32000, Picture Profile with User LUT slots,
-            # 2026-10-30): its own reading stands, every label must be one of the known ones or new
+            # ): its own reading stands, every label must be one of the known ones or new
             else:
                 print(f"{name}: this map's {len(labels)} options, not the known {len(LABELS[name])}", flush=True)
         if any("★" in l for l in labels) and r["kind"] != "list":
@@ -172,8 +219,15 @@ def jobs(scope_names=None):
         if len({option_key(l) for l in labels}) != len(labels):
             print(f"skipping {name}: two options read the same ({labels})", flush=True)
             continue
-        out[name] = {"path": r["path"], "labels": labels, "kind": r["kind"],
-                     **({"eyes": "osd"} if name in OSD_ONLY else {})}
+        extra = {}
+        if name == "Creative Look" and r["kind"] == "dialog" and any(l.startswith("Custom Look ") for l in labels):
+            by_o = {}
+            for o in r["options"]:
+                by_o.setdefault(o["index"], o["frame"])
+            extra["icon_frames"] = [by_o[i] for i in sorted(by_o)]
+        _store_job(out, seen_by_loc, name, r,
+                   {"path": r["path"], "labels": labels, "kind": r["kind"],
+                    **({"eyes": "osd"} if name in OSD_ONLY else {}), **extra})
     return list(out.values())
 
 
@@ -182,6 +236,8 @@ def sample_steps(seq: list, parse=None) -> list:
     every value is a number (the rest are inferred if the record turns out linear in the value);
     every step when any value is text or there are only a few. One value pass 1 could not read
     (Shooting Start Time's "51") does not stop the sampling."""
+    if parse is None and len(seq) == 256 and seq == [f"{i:02X}" for i in range(256)]:
+        return [0, 5, 9, 10, 255]
     nums = [(parse or number)(v) for v in seq]
     known = {n for n in nums if n is not None}
     if any(n is None and v.strip() for n, v in zip(nums, seq, strict=True)) or nums.count(None) > 1 or len(known) <= 3:
@@ -198,7 +254,7 @@ def every_value(todo: list) -> list:
     """--every: side lists and number fields proved at every value instead of the lowest, middle and highest, where
     the scale has EVERY_MAX values or fewer. The three samples and the straight line through them stand for the
     values between (pass2_report's "linear"); proving a few scales in full checks that the line holds at every step
-    of its family of encodings, with the sampling kept for the rest (2026-11-06)."""
+    of its family of encodings, with the sampling kept for the rest."""
     for j in todo:
         if j["kind"] == "sidelist" and len(j["values"]) <= EVERY_MAX:
             j["plan"] = list(range(len(j["values"])))
@@ -226,10 +282,18 @@ def fields_job(r) -> dict:
 
 
 def iso_range_job(r) -> dict:
-    """ISO Range Limit: Minimum and Maximum, each the 34 ISO steps 50 ... 102400. Down raises the ISO,
-    Up lowers it, and the fields stop at the ends (pass 1 walked them as one lap, backwards). A field
-    pushed past the other moves it too: the final check of each field shows that as a change."""
-    values = LABELS["ISO"][1:]
+    """ISO Range Limit: Minimum and Maximum, each the camera's numeric ISO steps (e.g. 50 ... 102400 on
+    ILCE-1M2, 50 ... 204800 on ILCE-7M5). Down raises the ISO, Up lowers it, and the fields stop at the
+    ends (pass 1 walked them as one lap, backwards). A field pushed past the other moves it too: the
+    final check of each field shows that as a change."""
+    values = LABELS["ISO"][1:] if "ISO" in LABELS else []
+    if not values:
+        walked = fields_job(r)["fields"]
+        seq = walked[0]["values"] if walked else []
+        nums = [number(v) for v in seq if number(v) is not None]
+        if len(nums) >= 2 and nums[0] > nums[-1]:
+            seq = list(reversed(seq))
+        values = seq
     return {"path": r["path"], "kind": "fields", "wrap": False, "inc": "down",
             "fields": [{"labels": values, "values": values, "plan": sample_steps(values)} for _ in range(2)]}
 
@@ -294,7 +358,7 @@ def axis_jobs(scope_names=None) -> list:
     (Bracket Type, the drive mode dial on BRK) is never a job of a run made without it. A row inside a submenu is keyed
     by its whole path ("Bracket Settings > Bracket Type"). A row of the reviewed scope's OSD group is read through the
     camera's own picture as its list job is (osd_group: Framing Stabilizer's preview blanks HDMI whenever its On option
-    is lit, and its axis job read its title off the black frame, 2026-11-19), and on a run that does not read that group
+    is lit, and its axis job read its title off the black frame), and on a run that does not read that group
     so its axis jobs are left out, said, as jobs() leaves out its list job."""
     if not base.AXES.exists():
         return []
@@ -318,7 +382,8 @@ def axis_jobs(scope_names=None) -> list:
 
 
 def job_key(j) -> str:
-    return " > ".join(j["path"]) + (f" / {j['option']}" if j["kind"] in ("axis", "look", "lookbase", "wbgrid", "table") else "")
+    base_name = j.get("job_key") or " > ".join(j["path"])
+    return base_name + (f" / {j['option']}" if j["kind"] in ("axis", "look", "lookbase", "wbgrid", "table") else "")
 
 
 def proof_key(r) -> str:
@@ -334,14 +399,14 @@ def look_jobs(scope_names=None) -> list:
 
 
 def look_base_jobs() -> list:
-    """The six custom slots' base look (their panel's first cell; 2026-10-30): one job per slot."""
+    """The six custom slots' base look (their panel's first cell): one job per slot."""
     return [{**j, "kind": "lookbase", "option": f"base {j['look']}"}
             for j in look_jobs({"Creative Look panels"}) if j["look"] >= 12]
 
 
 def wb_jobs(scope_names=None) -> list:
     """White Balance's fine-tune grid, one job per preset (C.Temp./Filter's grid is behind its colour
-    temperature, 2026-10-30)."""
+    temperature)."""
     base = next((j for j in jobs({"White Balance"}) if j["path"] == ["White Balance"]), None)
     if base is None:
         return []

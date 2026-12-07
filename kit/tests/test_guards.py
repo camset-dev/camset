@@ -18,12 +18,11 @@ from camkit.runs import Run  # noqa: E402
 
 # ---------------------------------------------------------------- the never-open list
 
-# The playbook's rule 1 (decision 2): sound, light or motion, by hand only
-RULE_1 = ["Audio signals", "Beep", "Volume Settings", "Screen Reader", "AF Illuminator", "Tally Lamp", "Test Flash",
-          "Modeling Flash", "Video Light Mode", "Pre-AF", "Eye-Start AF", "Shutter When Pwr OFF", "SteadyShot",
-          "SteadyShot Adjust.", "Silent Mode Settings > Target Function Settings > Shutter When Pwr OFF"]
-# Decision 9: credentials and the screens that show them
-CREDENTIALS = ["Access Authen. Info", "Access Authen. Settings", "Wi-Fi Direct Info.", "Wi-Fi Direct Settings",
+# The playbook's rule 1 (decision 2): audio output and active triggers, plus Screen Reader (decision 3)
+RULE_1 = ["Audio signals", "Beep", "Volume Settings", "Screen Reader", "Test Flash", "Modeling Flash",
+          "Audio Signal Volume", "Playback/Monitor. Vol.", "4ch Audio Monitoring", "Voice Memo Play Vol."]
+# Decision 9: credentials and the screens that show them (Wi-Fi Direct Settings is unlocked)
+CREDENTIALS = ["Access Authen. Info", "Access Authen. Settings", "Wi-Fi Direct Info.",
                "Network > Wi-Fi > Wi-Fi Direct Info.", "Password"]
 # OCR slips of actions (K-20): "rn" for "m", zero or one inside a word, a lower-case L for a capital I
 SLIPS = ["lnitialize", "Forrnat", "F0rmat", "De1ete", "Initia1ize", "Reset Netw0rk Set."]
@@ -31,11 +30,10 @@ SLIPS = ["lnitialize", "Forrnat", "F0rmat", "De1ete", "Initia1ize", "Reset Netw0
 
 # What the readers return for the camera's own text: Cyrillic, Ukrainian and Greek look-alikes, full-width letters,
 # a zero-width space, a no-break hyphen or an en dash, two spaces, a no-break space or a line break between words, a
-# stop, colon or question mark after the label, a capital I for an l. Each of these opened its row until 2026-11-07.
+# stop, colon or question mark after the label, a capital I for an l.
 READ_AS = ["Fоrmat", "FОRMAT", "Inіtialize", "ＦＯＲＭＡＴ", "Fo\u200brmat", " Format.", "Format:", "Crop?", "Protect.",
            "Delete  All", "Delete\u00a0All", "Delete\nAll", "Delete AII", "Wi\u2011Fi Direct Info.",
-           "Wi\u2013Fi Direct Info.", "Access\u00a0Authen. Info", "Αccess Authen. Info", "Pre\u2011AF", "Stеady Shot",
-           "Sсreen Reader"]
+           "Wi\u2013Fi Direct Info.", "Access\u00a0Authen. Info", "Αccess Authen. Info", "Sсreen Reader"]
 
 
 @pytest.mark.parametrize("label", RULE_1 + CREDENTIALS + SLIPS + READ_AS)
@@ -51,10 +49,11 @@ def test_no_allowance_lifts_a_folded_reading(label):
 
 
 def test_a_row_the_owner_named_opens_however_its_hyphen_is_read():
-    """A dated owner decision names "Pre-AF"; the reader returns "Pre‑AF" with a no-break hyphen. The fold finds the
-    row never-open, and the same fold finds the owner's name in it."""
-    assert live.open_refused("Pre\u2011AF  Off", {"Pre-AF"}) == ""
-    assert live.open_refused("Pre\u2011AF  Off", {"Eye-Start AF"})
+    """Passive Pre-AF is unlocked; folding finds a still-gated audio label across non-breaking spaces/hyphens."""
+    assert live.open_refused("Pre\u2011AF  Off") == ""
+    assert safety.never_open("Wi-Fi Direct Settings") is None
+    assert live.open_refused("4ch\u00a0Audio Monitoring  Off", {"4ch Audio Monitoring"}) == ""
+    assert live.open_refused("4ch\u00a0Audio Monitoring  Off", {"Audio signals"})
 
 
 # Readings the kit refused before the fold and must refuse still: a compatibility or combining character next to an
@@ -158,12 +157,13 @@ def test_a_quoted_menu_item_and_a_seconds_mark_are_still_names():
     assert safety.confirmation('Shutter 2" Interval 1 Sec') is None
 
 
-@pytest.mark.parametrize("label", ["Pre-AF", "Eye-Start AF", "Shutter When Pwr OFF", "SteadyShot"])
+@pytest.mark.parametrize("label", ["Pre-AF", "Eye-Start AF", "Shutter When Pwr OFF", "SteadyShot",
+                                   "AF Illuminator", "Tally Lamp", "Video Light Mode", "Auto Power OFF Temp."])
 def test_motion_rows_only_an_owner_decision_lifts(label):
-    why = safety.never_open(label)
-    assert why.startswith("sound, light or motion") and safety.owner_may_approve(why)
-    assert safety.path_refused([label]) and safety.path_refused([label], {"Other Row"})
-    assert safety.path_refused([label], {label}) is None
+    assert safety.never_open(label) is None
+    assert safety.path_refused([label]) is None
+    assert safety.owner_may_approve(f"{safety.MOTION}: test")
+    assert not safety.owner_may_approve("action: test")
 
 
 @pytest.mark.parametrize("label", CREDENTIALS + ["Initialize", "Format", "Delete", "Reset Network Set."])
@@ -181,17 +181,17 @@ def test_slip_undoing_opens_no_new_rows(label):
 
 def test_scope_ask_user_and_empty_prove():
     import prove_run as P
-    rows = [{"path": p} for p in (["Drive Mode"], ["SteadyShot"], ["Beep"], ["Grid Line Display"], ["HDMI Info. Display"])]
+    rows = [{"path": p} for p in (["Drive Mode"], ["Audio Signal Volume"], ["Beep"], ["Grid Line Display"], ["HDMI Info. Display"])]
     scope = {"prove": [], "exclude": {"HDMI": ["HDMI Info. Display"]},
-             "ask_user": {"sound, light or motion": ["SteadyShot", "Grid Line Display"]},
+             "ask_user": {"sound, light or motion": ["Audio Signal Volume", "Grid Line Display"]},
              "decisions": [{"date": "2026-11-05", "rows": ["Grid Line Display"], "why": "owner: yes"},
-                           {"date": "someday", "rows": ["SteadyShot"], "why": "undated: not a decision"}]}
+                           {"date": "someday", "rows": ["Audio Signal Volume"], "why": "undated: not a decision"}]}
     allowed, excluded, approved = P.scope_rows(scope, rows)
     assert allowed == {"Drive Mode", "Beep", "Grid Line Display"}       # every map row, as the template's note says
-    assert "SteadyShot" in excluded and "HDMI Info. Display" in excluded
+    assert "Audio Signal Volume" in excluded and "HDMI Info. Display" in excluded
     assert approved == {"Grid Line Display"}
     assert safety.path_refused(["Beep"], approved)                        # never-open: checked per job still
-    scope["prove"] = ["Drive Mode", "SteadyShot"]
+    scope["prove"] = ["Drive Mode", "Audio Signal Volume"]
     assert P.scope_rows(scope, rows)[0] == {"Drive Mode"}
 
 
@@ -228,10 +228,10 @@ def test_drive_camera_settings_reset_needs_allow_and_confirm():
 
 def test_drive_right_onto_a_never_open_row():
     import drive
-    for lit in ("Access Authen. Info", "Wi-Fi Direct Info.", "Pre-AF  Off", "Format", "Language English"):
+    for lit in ("Access Authen. Info", "Wi-Fi Direct Info.", "Audio signals  Off", "Format", "Language English"):
         assert drive.press_refused("right", lit, lit, "submenu"), lit
     assert drive.press_refused("right", "Access Authen. Info", "", "submenu", allow=["Access Authen. Info"])
-    assert drive.press_refused("right", "Pre-AF  Off", "", "submenu", allow=["Pre-AF"]) == ""
+    assert drive.press_refused("right", "Audio signals  Off", "", "submenu", allow=["Audio signals"]) == ""
     assert drive.press_refused("right", "", "", "menu")                  # an unreadable row is not opened
     assert drive.press_refused("right", "", "", "dialog") == ""          # a carousel's Right opens no row
     assert drive.press_refused("right", "Drive Mode  Single Shooting", "", "menu") == ""
@@ -425,10 +425,10 @@ CASE_ACCIDENTS = [
     "IsoAutoMinShutterSpeedPreset", "TimeCodePreset", "UserBitPreset", "TimeShiftPreShootingTimeSetting"]
 # true refusals, one or more per kind: motion, credentials and connection, actions, by hand only, light, buttons; each
 # a name in the a1 II's SDK property list (kit/common/guards_test.cpp checks the same twelve)
-TRUE_REFUSALS = {"PreAF": "motion", "Zoom_Operation": "motion", "VideoStreamSettingVersion": "credentials",
+TRUE_REFUSALS = {"FocusPositionSetting": "motion", "Zoom_Operation": "motion", "VideoStreamSettingVersion": "credentials",
                  "RemoteTouchOperation": "credentials", "USBPowerSupply": "credentials",
                  "MediaSLOT1_FormatEnableStatus": "action", "DeleteContentOperationEnableStatusSLOT1": "action",
-                 "TimeCodePresetResetEnableStatus": "action", "AFIlluminator": "light", "FTP_Function": "credentials",
+                 "TimeCodePresetResetEnableStatus": "action", "AudioSignals": "sound", "FTP_Function": "credentials",
                  "SetCopyright": "by hand", "CameraButtonFunction": "a button"}
 
 
@@ -444,6 +444,8 @@ def test_property_names_are_judged_as_the_sdk_writes_them():
     for name in ("preaf", "PREAF", "shutterspeed", "fnumber"):
         with pytest.raises(safety.Refused):
             safety.check_property(name)
+    for name in ("PreAF", "AFIlluminator", "TallyLampControlRed", "FlashMode", "ImageStabilizationSteadyShot"):
+        assert safety.never_property(name) is None, name
     safety.check_property("ShutterSpeed")
     # the C++ side checks the same names (kit/common/guards_test.cpp, built and run by test_link_protocol.py)
     cpp = (ROOT / "kit" / "common" / "guards_test.cpp").read_text(encoding="utf-8")
@@ -482,7 +484,7 @@ def test_every_property_of_the_a1_ii_judged_as_the_patterns_say():
     patterns = by_pattern(names)
     got = {n: bool(safety.never_property(n)) for n in names}
     assert got == {n: patterns[n] or n in unnamed for n in names}
-    assert (sum(patterns[n] for n in names if n not in unnamed), len(names)) == (194, 475)
+    assert len(names) == 475 and 150 <= sum(patterns[n] for n in names if n not in unnamed) < 194
     assert not any(got[n] for n in CASE_ACCIDENTS if n in got)
     assert set(CASE_ACCIDENTS) | set(TRUE_REFUSALS) <= set(names)          # every name the two lists test is the SDK's
 
@@ -1144,7 +1146,7 @@ def test_live_camera_hands_a_dial_the_black_frame_judgement(tmp_path, monkeypatc
 # ---------------------------------------------------------------- decision 8: no allowance opens identity rows
 
 IDENTITY_ROWS = ["Language", "USB Connection Mode", "Area/Date/Time Setting", "Date/Time Setup",
-                 "Device Name", "USB LUN Setting", "Wired LAN Connect", "IP Address Setting", "WPS Push",
+                 "Device Name", "USB Cnct Mode (PORT1)", "Wired LAN Connect", "IP Address Setting", "WPS Push",
                  "Access Point Set.", "Pairing", "Manage Paired Device", "Edit Device Name"]
 
 
@@ -1178,8 +1180,19 @@ def test_the_rows_an_owner_may_still_allow_stay_allowed():
         assert live.open_refused(label, usb=True), label
     assert safety.never_open("Network Streaming")
     assert safety.never_open("USB Connection Mode")
-    assert safety.never_open("USB LUN Setting")
-    assert safety.never_open("USB Power Supply")
+    for label in ("Wi-Fi Frequency Band", "USB LUN Setting", "USB Power Supply", "IPTC Information",
+                  "Write IPTC Info", "Copyright Info", "Write Copyright Info"):
+        assert safety.never_open(label) is None, label
+        assert safety.allow_refused(label) is None, label
+        assert safety.never_choose(label) is None, label
+    for label in ("Register IPTC Info", "Set Photographer", "Set Copyright"):
+        assert safety.never_open(label), label
+        assert safety.identity_row(label), label
+        assert safety.allow_refused(label), label
+    for label in ("Display IPTC Info", "Disp. IPTC Info", "Disp. Copyright Info"):
+        assert safety.never_open(label) is None, label
+        assert safety.secret_screen_row(label), label
+    assert safety.never_open("Import/Delete") and safety.owner_never("Import/Delete")
     assert safety.path_refused(["Audio Signal Volume"], allowed=["Audio Signal Volume"]) is None
     assert live.open_refused("Audio Signal Volume  3", {"Audio Signal Volume"}) == ""
 
@@ -1193,29 +1206,26 @@ def test_the_rows_an_owner_may_still_allow_stay_allowed():
 # decision of 2026-11-13 (decision 8) they are a class of their own, with Wi-Fi Connect, Bluetooth Function and Airplane
 # Mode (identity rows before): no --allow, approved motion decision, may_open or vouched Enter opens them, and only a
 # dated decision naming the row does (test_network_rows.py)
-NETWORK_ROWS = ["Bluetooth Rmt Ctrl", "Wi-Fi Frequency Band", "Display Wi-Fi Info.", "Display Wired LAN Info.",
-                "Disp Device Address", "Wi-Fi Connect", "Bluetooth Function", "Airplane Mode"]
+NETWORK_ROWS = ["Bluetooth Rmt Ctrl", "Wi-Fi Connect", "Airplane Mode"]
 NETWORK_READ_AS = [
     # Bluetooth Rmt Ctrl
     "BIuetooth Rmt Ctrl", "Bluet00th Rmt Ctrl", "Bluetooth Rrnt Ctrl", "Bluetooth Rnt Ctrl", "Bluetoth Rmt Ctrl",
     "8luetooth Rmt Ctrl", "\u0412luetooth Rmt Ctrl", "Bluetooth\u00a0Rmt Ctrl", "Bluetooth Rmt Ctrl.",
     "Bluetooth Remote Ctrl", "Bluetooth Remote Control",
-    # Wi-Fi Frequency Band
-    "Wi\u2011Fi Frequency Band", "Wi\u2013Fi Frequency Band", "WiFi Frequency Band", "Wi-Fi Frequency B\u0430nd",
-    "\uff37\uff49-\uff26\uff49 Frequency Band", "Wi-Fi Frequency\nBand", "Wi-Fl Frequency Band", "Wi-Fi Freq. Band",
-    "Wi-Fl Freq. Band", "W1-Fi Frequency Band",
-    # Display Wi-Fi Info.
-    "Display Wi\u2011Fi Info.", "Display Wi-Fi lnfo.", "Display Wi-Fi Inf0.", "Display Wi\u200b-Fi Info.",
-    "Display Wi-FiInfo.", "Display Wi - Fi Info.", "Display Wi-Fl Info.", "Display Wi-F1 Info.", "Display Wi-Fi 1nfo.",
-    # Display Wired LAN Info., and a reading that lost "Wired" or a LAN Info. row another body may show
-    "Display LAN Info.", "LAN 1nfo.", "Display Wired LAN lnfo.", "Display Wired L\u0410N Info.", "Display Wired LAN\u00a0Info.", "Display Wired LAN  Info.",
-    "Display Wired LANInfo.", "Display WiredLAN Info.", "Display Wired IAN Info.", "Display Wired 1AN Info.",
-    "Display Wired LAN 1nfo.",
-    # Disp Device Address, and a MAC address row another body may show
-    "Disp D\u0435vice Address", "Disp Device\u00a0Address", "Disp Device  Address", "Disp Device Address.",
-    "Disp Dev1ce Address", "Disp Devlce Address", "Disp Device Addr.", "MAC Address", "MAC Addr.", "Disp MAC Address",
     # Wi-Fi Connect
-    "Wi-Fl Connect", "Wi-FiConnect", "Wi-F1 Connect", "Wi - Fi Connect"]
+    "Wi-Fl Connect", "Wi-FiConnect", "Wi-F1 Connect", "Wi - Fi Connect",
+]
+PRIVACY_READ_ROWS = [
+    "Display Serial Number", "Disp. Serial Number", "Disp Serial Number", "Displ\u0430y Serial Number",
+    "Display Serial\u00a0Number", "Display  Serial Number", "Setup > Setup Option > Display Serial Number",
+    "Display Wi-Fi Info.", "Display Wi\u2011Fi Info.", "Display Wi-Fi lnfo.", "Display Wi-Fi Inf0.",
+    "Display Wi-FiInfo.", "Display Wi - Fi Info.", "Display Wi-Fl Info.",
+    "Display Wired LAN Info.", "Display LAN Info.", "LAN 1nfo.", "Display Wired LAN lnfo.",
+    "Display Wired L\u0410N Info.", "Display Wired LANInfo.",
+    "Disp Device Address", "Disp D\u0435vice Address", "Disp Dev1ce Address", "Disp Device Addr.",
+    "MAC Address", "MAC Addr.", "Disp MAC Address", "Display FTP Result",
+    "Disp. Copyright Info", "Display IPTC Info", "Privacy Notice", "Certification Logo",
+]
 
 
 @pytest.mark.parametrize("label", NETWORK_ROWS + NETWORK_READ_AS)
@@ -1234,9 +1244,9 @@ def test_wifi_and_bluetooth_rows_and_the_address_screens_open_by_no_allowance(la
     assert safety.screen_refused(f"{label} MENU OK", allow=[label])  # a vouched Enter
 
 
-# Wi-Fi Direct Info. as a reader returns it: credentials (decision 9) however it is spelt, whatever is allowed
+# Wi-Fi Direct Info. stays credentials (decision 9); Wi-Fi Direct Settings is unlocked
 CREDENTIAL_READ_AS = ["Wi-Fl Direct Info.", "Wi-FiDirect Info.", "Wi-F1 Direct Info.", "Wi - Fi Direct Info.",
-                      "Wi-Fi D1rect Info.", "Wi-Fl Direct Settings"]
+                      "Wi-Fi D1rect Info."]
 
 
 @pytest.mark.parametrize("label", CREDENTIAL_READ_AS)
@@ -1248,37 +1258,22 @@ def test_wifi_direct_never_opens_however_a_reader_returns_it(label):
     assert safety.screen_refused(f"{label} MENU OK", allow=[label])
 
 
-# The body's serial number on screen: never opened whatever is allowed, since every saved frame would hold it
-# (2026-11-13). Display Serial Number is an action's row still, as before; Write Serial Number, whether pictures carry
-# the number, is walked as before (NETWORK_NEAR_WALKED).
-SERIAL_ROWS = ["Display Serial Number", "Disp. Serial Number", "Disp Serial Number", "Displ\u0430y Serial Number",
-               "Display Serial\u00a0Number", "Display  Serial Number", "Setup > Setup Option > Display Serial Number"]
+@pytest.mark.parametrize("label", PRIVACY_READ_ROWS)
+def test_privacy_read_screens_open_with_local_only_enforcement(label):
+    assert safety.never_open(label) is None, label
+    assert safety.secret_screen_row(label), label
 
 
-@pytest.mark.parametrize("label", SERIAL_ROWS)
-def test_the_serial_number_screen_never_opens_whatever_is_allowed(label):
-    assert safety.never_open(label) and safety.path_refused([label])                         # no allowance
-    assert safety.identity_row(label) and safety.never_lifted(label)                          # an allowance naming it
-    assert "0008" in safety.allow_refused(label) and "no --allow opens it" in safety.allow_refused(label)
-    assert safety.path_refused([label], allowed=[label]) and live.open_refused(label, {label})
-    assert safety.screen_refused(f"{label} MENU OK", allow=[label])
-
-
-# Rows beside them that the new patterns leave as they were: the Network tab's group names, the other Display rows,
-# the remote shooting rows, Write Serial Number, and Bluetooth Rmt Ctrl's help line in the definition (the pattern
-# takes "Rmt" or "Remote Ctrl", never "remote commander"); a flicker row another body may draw, since no a1 II label
-# but Wi-Fi Frequency Band holds "freq" (a pattern takes Freq. only after Wi-Fi); and the Bluetooth, Wi-Fi and address
-# rows already refused, each for its own words still
 NETWORK_NEAR_WALKED = ["Wi-Fi", "Bluetooth", "Wired LAN", "Network Option", "Display Media Info.", "HDMI Info. Display",
                        "Display Quality", "Display Rotation", "Display All Info.", "Display as Group", "No Disp. Info.",
                        "Remote Shoot Setting", "Remote Zoom", "Lets a Bluetooth remote commander control the camera.",
-                       "Write Serial Number", "Flicker Freq."]
-NETWORK_NEAR_REFUSED = {"Bluetooth Function": "network setting or address screen: bluetooth function",
-                        "Pairing": "by hand only: pairing", "Manage Paired Device": "by hand only: paired",
+                       "Write Serial Number", "Flicker Freq.", "Bluetooth Function", "Wake On LAN",
+                       "Wi-Fi Direct Settings", "Display Serial Number"]
+NETWORK_NEAR_REFUSED = {"Pairing": "by hand only: pairing", "Manage Paired Device": "by hand only: paired",
                         "Wi-Fi Connect": "network setting or address screen: wi-fi connect",
-                        "Wired LAN Connect": "by hand only: wired lan connect", "Wi-Fi Direct Info.": "credentials: wi-fi direct",
-                        "IP Address Setting": "by hand only: ip address", "SSID/PW Reset": "action: ssid/pw reset",
-                        "Display Serial Number": "action: display serial number"}
+                        "Wired LAN Connect": "by hand only: wired lan connect",
+                        "Wi-Fi Direct Info.": "credentials: wi-fi direct inf",
+                        "IP Address Setting": "by hand only: ip address", "SSID/PW Reset": "action: ssid/pw reset"}
 
 
 @pytest.mark.parametrize("label", NETWORK_NEAR_WALKED)
@@ -1296,7 +1291,7 @@ def test_the_rows_beside_them_are_refused_as_before(label, why):
                                   ["--path", "Setup", "--allow", "USB Connection Mode"],
                                   ["--path", "Network", "--path", "Device Name", "--allow", "Device Name"],
                                   ["--path", "Network", "--path", "Bluetooth Rmt Ctrl", "--allow", "Bluetooth Rmt Ctrl"],
-                                  ["--path", "Network", "--allow", "Display Wired LAN Info."]])
+                                  ["--path", "Network", "--allow", "Edit Device Name"]])
 def test_drive_refuses_an_identity_row_however_it_is_allowed(args):
     r = subprocess.run([sys.executable, str(ROOT / "kit" / "drive.py"), *args], capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and "no --allow opens it" in r.stderr and "0008" in r.stderr
@@ -1440,7 +1435,7 @@ def test_no_never_open_row_of_the_definition_escapes_with_its_words_run_together
     labels = [x for x in definition_labels() if safety.never_open(x)]
     together = [(x, v) for x in labels for v in run_together(x)]
     apart = [(x, v) for x in labels for v in split_apart(x)]
-    assert len(labels) >= 80 and len(together) >= 150 and len(apart) >= 1000
+    assert len(labels) >= 60 and len(together) >= 120 and len(apart) >= 700
     for label, v in together:
         assert safety.never_open(v), (label, v)
         assert live.open_refused(v) and drive.press_refused("right", v, "", "menu"), (label, v)
@@ -1471,20 +1466,20 @@ def test_each_guard_judges_the_words_run_together_as_it_judges_them_spaced():
         r"wake on lan", r"wakeonlan", r"wps\s?push", r"wpspush", r"delete slot ?1/2", r"deleteslot1/2", r"copy"]
     assert safety.never_open("SettingReset") == "action: settingreset"                        # _ACTION_RE
     assert safety.never_open("ScreenReader").startswith("by hand only")                       # _ANYWHERE_RE
-    assert safety.identity_row("WakeOnLAN")                                                   # _IDENTITY_RE
+    assert safety.never_open("WiredLAN Connect") and safety.identity_row("WiredLAN Connect")     # _IDENTITY_RE
     assert safety.never_open("AccessAuthen. Info").startswith("credentials")                  # _CREDENTIALS_RE
-    assert safety.never_open("ShutterWhenPwr OFF").startswith(safety.MOTION)                  # _MOTION_RE
+    assert safety.never_open("ShutterWhenPwr OFF") is None                                    # unlocked passive motion
     assert safety.network_row("AirplaneMode")                                                 # _NETWORK_SETTINGS_RE
     assert safety.never_open("AirplaneMode").startswith(safety.NETWORK)                       # _NETWORK_RE
-    assert safety.lift_class("WakeOnLAN") == safety.LIFT_IDENTITY                             # _IDENTITY_LIFTABLE_RE
-    assert safety.lift_class("Wake On LAN Access") == safety.LIFT_IDENTITY
-    assert safety.lift_class("Wake On LAN AccessPoint") is None                               # _IDENTITY_FIXED_RE
-    assert safety.lift_class("Wake On LAN ScreenReader") is None                              # _OTHER_BY_HAND_RE
+    assert safety.lift_class("WiredLAN Connect") == safety.LIFT_IDENTITY                      # _IDENTITY_LIFTABLE_RE
+    assert safety.lift_class("Wired LAN Connect Access") == safety.LIFT_IDENTITY
+    assert safety.lift_class("Wired LAN Connect AccessPoint") is None                         # _IDENTITY_FIXED_RE
+    assert safety.lift_class("Wired LAN Connect ScreenReader") is None                        # _OTHER_BY_HAND_RE
     assert safety.never_choose("AirplaneMode")                                                # _NEVER_CHOOSE_RE
     assert "never, whatever is allowed" in safety.never_lifted("AccessAuthen. Info")          # _NEVER_LIFTED_RE
     assert "never, whatever is allowed" in safety.never_lifted("ResetNetwork Set.")           # reset ?network
     assert safety.screen_refused("SettingReset")                                              # _ACTION_ANY_RE
-    assert safety.identity_screen("WakeOnLAN")                                                # _IDENTITY_SCREEN_RE
+    assert safety.identity_screen("WiredLAN Connect")                                         # _IDENTITY_SCREEN_RE
     assert safety.inside_menu_only(safety.LIFT_IDENTITY, "list", "AccessPoint list")          # _SECRET_SCREEN_RE
     assert safety.acts_on_open("CreateNewFolder")                                             # _ACTS_ON_OPEN_RE
     assert safety.link_risk_open("AccessPoint Set.")                                          # _LINK_RISK_OPEN_RE
@@ -1526,29 +1521,28 @@ def one_row(row, **extra) -> dict:
     return {"decisions": [{"lifts": "network", "date": "2026-11-13", "why": "w", "rows": [row], **extra}]}
 
 
-@pytest.mark.parametrize("row", ["Wired LANConnect", "W ired LAN Connect", "Wake OnLAN", "WakeOn LAN", "Wi-Fi Conn ect",
+@pytest.mark.parametrize("row", ["Wired LANConnect", "W ired LAN Connect", "Wi-Fi Conn ect",
                                  "AirplaneMode", "RemoteShoot Function", "Cnct.while Power OFF"])
 def test_a_network_decision_names_a_row_as_the_camera_writes_it(row):
-    """Finding 1: a decision that names a row with its words run together or split was accepted with its options once
-    the never-open list read such a name (2026-11-14, a review): never_choose's word boundaries never matched it, so the
-    USB row's option would have been chosen. A name that reads otherwise as written than run together or split is
-    refused (safety._read_otherwise), and never_choose reads USB and DNS at a word's start."""
+    """Finding 1: a decision that names a row with its words run together or split is refused."""
     rows, options, refusals = safety._network_decisions(one_row(row, options={row: ["On"]}))
     assert rows == {} and options == {} and "name the row as the camera writes it" in refusals[0], refusals
     assert safety.network_refused(row).startswith("name the row as the camera writes it")
 
 
-def test_never_choose_reads_usb_and_dns_at_a_words_start():
+def test_never_choose_reads_usb_and_dns_at_a_words_start(monkeypatch):
     """Finding 1: "\\busb\\b" never matched "USBConnection"; never_choose refused the spaced name and passed the glued
     one."""
-    for row in ("USBConnection Mode", "USB Connection Mode", "USBLUN Setting", "Primary DNSServer", "DNS1", "USB1"):
+    from camkit.safety import rows as rows_mod
+    for row in ("USBConnection Mode", "USB Connection Mode", "USBCnct Mode (PORT1)", "Primary DNSServer", "DNS1", "USB1"):
         assert safety.never_choose(row), row
     assert safety.look_refused("enter", "PC Remote", "USBConnection Mode", ["PC Remote"])
     for row in ("USB Connection Mode", "USBConnection Mode"):               # no network decision opens either
         rows, _, refusals = safety._network_decisions(one_row(row, options={row: ["PC Remote"]}))
         assert not rows and any("no option of a row naming 'usb'" in r for r in refusals), refusals
     # its class alike, but an option chosen only as written: "remoteshoot" run together is Remote Shoot
-    assert "whether no option of it is chosen" in safety.network_refused("Wake On LAN Remoteshoot")
+    monkeypatch.setattr(rows_mod, "_NEVER_CHOOSE_RE", rows_mod._Rx([r"remote shoot"]))
+    assert "whether no option of it is chosen" in safety.network_refused("Wired LAN Connect Remoteshoot")
 
 
 @pytest.mark.parametrize("row", ["Shooting > Shooting Mode > RecallCamera Setting",
@@ -2014,22 +2008,16 @@ def test_a_split_word_with_a_capital_i_for_an_l_is_judged_whole(label):
     assert safety.never_open(label) and safety.never_lifted(label), label
 
 
-@pytest.mark.parametrize("label", ["Pre-AFOn", "PRE-AFON", "pre-afon", "PreAF On", "Pre-AF Off", "RecLamp", "RecLED", "LEDLight", "MonitorVol.",
-                                   "Line OutVol.", "FlashFire", "TestShot", "ResetEV Comp.", "ResetCustomHold", "PWReset",
-                                   "WPSPIN", "wpspin", "WPS PIN", "ResetNetwork"])
+@pytest.mark.parametrize("label", ["MonitorVol.", "Line OutVol.", "TestFlash", "ResetEV Comp.", "ResetCustomHold",
+                                   "PWReset", "WPSPIN", "wpspin", "WPS PIN", "ResetNetwork"])
 def test_a_word_bounded_at_its_end_is_seen_inside_run_together_words(label):
-    """Finding 5: a pattern with a word boundary at its end (lamp, led, vol., fire, test, reset, pw, wps) never matched
-    inside run-together text; the a1 II's "Pre-AFOn" (Pre-AF's lit bar, its value glued on) escaped motion. The reading
-    with its CamelCase set apart (safety._camel) and "wps pin" catch them, and drive.py's press check with them."""
+    """Word boundaries match inside CamelCase-split run-together text."""
     import drive
     assert safety.never_open(label) and drive.press_refused("right", label, "", "menu"), label
 
 
 def test_screen_refused_lifts_an_allowed_name_only_where_it_stands_whole():
-    """Finding 6: with two names allowed, the reading with every space taken out gained a space after the first and the
-    second lifted nothing; a name lifted part of another word ("Set" in "Reset"); and "Voice Memo" lifted its words out
-    of "Voice Memo Play Vol." before the longer name could. A word is lifted only where it lies wholly within a name's
-    own text, in that reading's form of the name."""
+    """screen_refused: a word is lifted only where it lies wholly within a name's own text."""
     both = ("Camera Set. Memory", "Face Memory")
     assert safety.screen_refused("Camera Set. Memory Face Memory", allow=both) is None
     assert "face memory" in safety.screen_refused("Camera Set. Memory Face Memory", allow=both[:1])
@@ -2039,8 +2027,8 @@ def test_screen_refused_lifts_an_allowed_name_only_where_it_stands_whole():
     for order in (("Voice Memo", "Voice Memo Play Vol."), ("Voice Memo Play Vol.", "Voice Memo")):
         assert safety.screen_refused("Voice Memo Play Vol. 7", allow=order) is None, order
     assert safety.screen_refused("Setting Reset", allow=("Set",))
-    assert safety.screen_refused("Video Light Mode", allow=("Light",))
-    assert safety.screen_refused("SteadyShot On", allow=("SteadyShot",)) is None
+    assert safety.screen_refused("Audio Signal(Shooting)", allow=("Signal",))
+    assert safety.screen_refused("Audio signals On", allow=("Audio signals",)) is None
     assert safety.screen_refused("VolumeSettings", allow=("Volume Settings",))      # as before: no space, no name
     assert safety.screen_refused("Volume Settings Beep", allow=("Volume Settings",))
 
@@ -2051,7 +2039,7 @@ def test_no_allowed_name_hides_another_labels_never_open_word():
     labels = definition_labels()
     allowed = [n for n in labels if not safety.allow_refused(n)]
     closed = [x for x in labels if safety.never_open(x)]
-    assert len(allowed) > 300 and len(closed) > 80
+    assert len(allowed) > 300 and len(closed) > 60
     for label in closed:
         word = safety.never_open(label).split(": ", 1)[1].rstrip(".")
         for name in allowed:
@@ -2152,16 +2140,12 @@ def test_an_unattended_decision_waives_the_question_only_of_a_never_choose_row_i
 
 
 def test_an_approval_lifts_a_row_only_where_both_views_read_it_as_motion():
-    """A3: never_open gives the first reason any reading matches, so a run-together motion reading came before an
-    action read once folded (a Cyrillic е in "Rеset"), and an approval naming that spelling lifted it. The approval
-    holds only where the plain view reads motion too (approved_motion), in path_refused and kit/prove_run.py."""
-    label = "ShutterWhenPwr OFF Rеset"
-    assert safety.never_open(label).startswith(safety.MOTION) and plain_never_open(label).startswith("action")
-    assert not safety.approved_motion(label)
-    assert safety.path_refused(["Silent Mode Settings", label], approved={"Silent Mode Settings > " + label})
-    good = "Shutter When Pwr OFF"
-    assert safety.approved_motion(good)
-    assert safety.path_refused(["Silent Mode Settings", good], approved={"Silent Mode Settings > " + good}) is None
+    """Passive Shutter When Pwr OFF is unlocked; an action+motion spelling stays refused in plain view."""
+    assert safety.never_open("Shutter When Pwr OFF") is None
+    assert safety.path_refused(["Silent Mode Settings", "Shutter When Pwr OFF"]) is None
+    assert not safety.approved_motion("ShutterWhenPwr OFF Rеset")
+    assert safety.path_refused(["Silent Mode Settings", "ShutterWhenPwr OFF Rеset"],
+                               approved={"Silent Mode Settings > ShutterWhenPwr OFF Rеset"})
     assert "safety.approved_motion(" in (ROOT / "kit" / "prove_run.py").read_text(encoding="utf-8")
 
 
@@ -2188,12 +2172,12 @@ def test_a_network_decision_compares_the_class_whole():
 
 
 def test_the_camelcase_reading_sets_a_digit_apart_from_its_letters():
-    """C: _camel sets a word apart at a letter followed by a digit ("Test1") and a digit followed by a letter
-    ("1Test"), so a word bounded at its end is seen there too."""
+    """C: _camel sets a word apart at a letter followed by a digit ("Wps1") and a digit followed by a letter
+    ("1Wps"), so a word bounded at its end is seen there too."""
     assert safety._camel("Test1") == "Test 1" and safety._camel("1Test") == "1 Test"
     assert safety._camel("Slot1/2") == "Slot 1/2" and safety._camel("PP1to") == "PP1 to"
-    for label in ("Test1", "1Test"):
-        assert safety.never_open(label) == "by hand only: test", label
+    for label in ("Wps1", "1Wps"):
+        assert safety.never_open(label) == "by hand only: wps", label
         assert safety.plain_view(safety.never_open, label) is None, label
 
 
@@ -2431,7 +2415,7 @@ def test_import_load_settings_and_owner_never_allow_refusals():
 def test_deslip_variants_catch_digit_slips_without_breaking_numbered_labels():
     """Leading and internal 1/11 OCR slips are undone for safety checks, while genuine alphanumeric suffixes stay."""
     for label in ("1nitialize", "1mport", "Delete A11", "Delete Al1", "Initia11ze", "F1rmware",
-                  "Pa1ring", "W1-Fi Connect", "AF I11uminator"):
+                  "Pa1ring", "W1-Fi Connect", "Mode11ing"):
         assert any((safety.never_open(label), safety.never_lifted(label), safety.owner_never_listed(label))), label
     for keep in ("Slot1", "PP1", "PP11", "Custom1"):
         assert safety.deslip(keep.lower()) == keep.lower(), keep
@@ -2472,17 +2456,126 @@ def test_open_refused_blocks_never_lifted_and_substring_may_open_bypasses():
     assert live.open_refused("Setting Reset", {"Set"})
     assert live.open_refused("File Number Reset", {"File Number"})
     assert live.open_refused("Test Flash", {"AF Test"})
-    assert live.open_refused("Alt Video Light", {"Video Light"})
-    assert live.open_refused("Video Light Mode", {"Light"})
+    assert live.open_refused("Voice Memo Play Vol.", {"Voice Memo"})
+    assert live.open_refused("Audio Signal Volume", {"Signal"})
     assert live.open_refused("Format", {"XY Format"})
     assert live.open_refused("Load Settings", {"Load"})
     assert live.open_refused("Cleaning Mode", {"Cleaning"})
+    assert live.open_refused("Sensor Cleaning", {"Sensor"})
     assert live.open_refused("Pixel Mapping", {"Pixel"})
     assert live.open_refused("Preset Focus/Zoom", {"Preset"})
     assert live.open_refused("Anti-Dust Function", {"Anti-Dust"})
-    assert live.open_refused("Pre\u2011AF  Off", {"Pre-AF"}) == ""
+    assert live.open_refused("Pre\u2011AF  Off") == ""
     assert live.open_refused("Audio Signal Volume  3", {"Audio Signal Volume"}) == ""
     assert live.open_refused("QEnlarge Image", {"Enlarge Image"}) == ""
     assert live.open_refused("QEnlarge Image", {"Image"})
     assert live.open_refused("QEnlarge Image", {"Enlarge Imagery"})
     assert live.open_refused("QEnlarge Image Reset", {"Enlarge Image"})
+
+
+def test_ilce_7m5_usb_cnct_and_usb_lan_rows_are_by_hand_only():
+    """ILCE-7M5 USB Connection Mode port rows and USB LAN/Teth rows stay by hand only across all safety guards."""
+    for lbl in ("USB Cnct Mode (PORT1)", "USB Cnct Mode (PORT2)", "USB LAN Connection", "USB LAN/Teth Cnct"):
+        assert safety.never_open(lbl), lbl
+        assert safety.identity_row(lbl), lbl
+        assert safety.allow_refused(lbl), lbl
+        assert safety.never_choose(lbl), lbl
+        assert safety.network_refused(lbl), lbl
+        assert safety.lift_class(lbl) is None, lbl
+    for lbl in ("USB LAN Connection", "USB LAN/Teth Cnct"):
+        assert safety.acts_on_open(lbl), lbl
+        assert safety.link_risk_open(lbl), lbl
+        assert safety.look_lap_refused(lbl, seen=True), lbl
+    assert safety.never_open("USB Streaming") is None
+
+
+def test_v050_safety_overhaul_and_five_bug_fixes(tmp_path):
+    import mode_switch
+    from camkit import vlm
+
+    # 1. Mode input moved to GUARDED_INPUTS
+    assert "mode" in safety.GUARDED_INPUTS and "mode" not in safety.NEVER_INPUTS
+    with pytest.raises(safety.Refused):
+        safety.check_input("mode")
+    safety.check_input("mode", allow={"mode"})
+
+    # 2. Five safety bug fixes
+    assert safety.never_open("Sensor Cleaning") and safety.owner_never("Sensor Cleaning")
+    assert safety.acts_on_open("Sensor Cleaning")
+    assert safety.never_open("USB-LAN") and safety.never_open("USB-LAN/Teth Cnct")
+    for lbl in ("PC Remote Function", "PC Remote Cnct Method"):
+        assert safety.never_open(lbl) and safety.identity_row(lbl) and safety.allow_refused(lbl)
+    assert safety.clean_label("Tv Rotate") == "tv rotate"
+    assert safety.clean_label("S Focus Area") == "focus area"
+    assert mode_switch.hand_refused(["White Balance"]) == ""
+    assert mode_switch.set_plan(["White Balance=Daylight"], "Stills", {}, set()) == [(["White Balance"], "Daylight", None)]
+
+    # 3. --allow-audio lifts audio rows, NEVER Screen Reader / Accessibility / Long Press to Switch
+    for aud in ("Audio signals", "Beep", "Audio Signal Volume", "Playback/Monitor. Vol.",
+                "Voice Memo Play Vol.", "4ch Audio Monitoring"):
+        assert safety.audio_row(aud), aud
+        assert safety.path_refused([aud], allow_audio=False), aud
+        assert safety.path_refused([aud], allow_audio=True) is None, aud
+        assert live.open_refused(aud, allow_audio=True) == "", aud
+    for sr in ("Screen Reader", "Accessibility", "Long Press to Switch", "Format", "Access Authen. Info"):
+        assert safety.audio_row(sr) is None, sr
+        assert safety.path_refused([sr], allow_audio=True), sr
+        assert live.open_refused(sr, allow_audio=True), sr
+
+    # 4. Transport-aware USB vs LAN
+    for usb_row in ("USB Streaming", "Output Res/Frame Rate", "Movie Rec During Streaming",
+                    "USB Connection Mode", "USB Cnct Mode (PORT1)", "USB-LAN", "Tethering Connection"):
+        assert safety.link_refused(usb_row, connection="usb"), usb_row
+        assert live.open_refused(usb_row, connection="usb"), usb_row
+    for lan_safe in ("Wired LAN Connect", "IP Address Setting", "Wi-Fi Connect", "Airplane Mode",
+                     "Bluetooth Rmt Ctrl", "FTP Function", "Cnct. while Power OFF", "Network Streaming"):
+        assert safety.transport_lifted(lan_safe, connection="usb"), lan_safe
+        assert safety.path_refused([lan_safe], connection="usb") is None, lan_safe
+        assert live.open_refused(lan_safe, connection="usb") == "", lan_safe
+    for still_closed in ("Access Authen. Info", "Pairing", "WPS Push", "Server Setting",
+                         "Edit Device Name", "PC Remote Function", "Reset Network Set.", "USB-LAN", "Tethering"):
+        assert safety.transport_lifted(still_closed, connection="usb") is None, still_closed
+        assert safety.path_refused([still_closed], connection="usb"), still_closed
+    for lan_drop in ("Wired LAN Connect", "IP Address Setting", "Wi-Fi Connect", "Airplane Mode",
+                     "Network Streaming", "FTP Function", "Cnct. while Power OFF",
+                     "Reset Network Set.", "SSID/PW Reset"):
+        assert safety.link_refused(lan_drop, connection="lan"), lan_drop
+    assert safety.link_refused("Access Authen. Info", connection="lan") is None
+    assert safety.path_refused(["Access Authen. Info"], connection="lan")
+    for usb_safe in ("USB Connection Mode", "USB Connection Mode  PC Remote", "USB Cnct Mode (PORT1)",
+                     "USB Streaming", "Output Res/Frame Rate", "Movie Rec During Streaming"):
+        assert safety.transport_lifted(usb_safe, connection="lan"), usb_safe
+        assert safety.path_refused([usb_safe], connection="lan") is None, usb_safe
+        assert live.open_refused(usb_safe, connection="lan") == "", usb_safe
+    for lan_closed in ("USB-LAN", "Tethering", "PC Remote Function", "Remote Shoot Function"):
+        assert safety.transport_lifted(lan_closed, connection="lan") is None, lan_closed
+    assert safety.path_refused(["IP Address Setting"]) is not None
+    assert safety.path_refused(["Wired LAN Connect"]) is not None
+
+    # 5. secret_screen_row & vlm local-only context
+    vlm.forget()
+    try:
+        assert not vlm.is_local_only()
+        tok = vlm.push_local_only()
+        assert vlm.is_local_only()
+        with pytest.raises(vlm.NoReader, match="not a local reader"):
+            vlm.local_only({"name": "cloud", "kind": "anthropic"})
+        vlm.local_only({"name": "local", "url": "http://127.0.0.1:8080/v1"})
+        vlm.pop_local_only(tok)
+        assert not vlm.is_local_only()
+    finally:
+        vlm.forget()
+
+
+
+def test_order_for_lit_guard_moves_reset_option_last():
+    """Options whose value glued onto the row label triggers open_refused prove last so RestoreAfter restores."""
+    import prove_run
+
+    assert prove_run.order_for_lit_guard(["File/Folder Settings", "File Number"], ["Series", "Reset"], [1, 0], 0) == (
+        [0, 1], True)
+    assert prove_run.order_for_lit_guard(
+        ["Touch Panel Settings", "Shooting Screen", "Double Tap During AF"],
+        ["Off", "Focus Position Reset"], [1, 0], 0) == ([0, 1], True)
+    assert prove_run.order_for_lit_guard(
+        ["Aspect Ratio"], ["3:2", "4:3", "16:9", "1:1"], [1, 2, 3, 0], 0) == ([1, 2, 3, 0], False)

@@ -1,6 +1,6 @@
 """A run's start, timed: how long each piece of the work a runner does before its link opens took (the page scan's
 screens, the rows seen opened, the readers' check, the eyes, the coverage ledger, the link's own open), so that a slow
-start is measured, not guessed (the speed review of 2026-11-18 could only estimate the 17.4 s a one-press look spent
+start is measured, not guessed (the speed review could only estimate the 17.4 s a one-press look spent
 before its link opened). Each phase is timed where the kit's shared start work is done (runner.load_scan,
 camkit.first_open.seen_record, camkit.vlm.check_readers, camkit.frames.eyes_from_config, camkit.coverage.ledger_for),
 so every runner's start is timed alike; camkit.link writes what has been timed into the run's events.jsonl as each

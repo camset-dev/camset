@@ -3,7 +3,7 @@ Expert mode only), a note compared with its evidence apart so a rerun does not w
 a part of evidence alone added once (add_evidence: the owner's allowance a proof carries)."""
 import re
 
-# what proves a note: a run's folder (runs/kit2_quality) or the day it was seen (2026-11-03)
+# what proves a note: a run's folder (runs/kit2_quality) or the day it was seen
 EVIDENCE = re.compile(r"\bruns/[\w.-]+|\b20\d\d-\d\d-\d\d\b")
 # a parenthesis with nothing inside it, and the space before it
 PAREN = re.compile(r"( ?)\(([^()]*)\)")
@@ -102,7 +102,7 @@ def apply_fix(item: dict, fix: dict) -> None:
 
 def add_line(item: dict, line: str) -> bool:
     """The line after the setting's note, once: not again when the note says it already, whole or with its evidence
-    apart (a rerun found the line missing because its evidence had been taken out, and added it again, 2026-11-06),
+    apart (a rerun found the line missing because its evidence had been taken out, and added it again),
     and with one space between, none in front. A note split before takes the line split too, its evidence after the
     note's own. Whether it was added."""
     note, (plain, evidence) = (item.get("note") or "").strip(), split_evidence(line)
@@ -119,7 +119,7 @@ def add_line(item: dict, line: str) -> bool:
 
 def add_evidence(item: dict, words: str) -> bool:
     """`words`, a part of evidence (it names a run or a day: "the owner allowed Monitor Brightness remotely,
-    2026-11-09"), in the setting's note_evidence once, after the evidence it holds, right after "note" as
+    "), in the setting's note_evidence once, after the evidence it holds, right after "note" as
     with_evidence_apart places it. A note a table has just written whole is taken apart first, as from_data would take
     it (with_evidence_apart), so the words are not lost to that and added again on the next run. What the note says
     stays as it was; the words never go into it (a row's name may hold parentheses). Not again when the evidence holds

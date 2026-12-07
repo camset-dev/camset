@@ -68,9 +68,9 @@ def test_prereq_parse_sets_validation():
         with pytest.raises(SystemExit):
             prereq.parse_sets([id_row], allowed=["USB Connection Mode", "Area/Date/Time Setting", "Language", "Wi-Fi Connect"])
 
-    # SET_BY_HAND rows (flash/sound/motion) are always refused for --set
+    # SET_BY_HAND rows stay refused for --set even with --allow
     with pytest.raises(SystemExit):
-        prereq.parse_sets(["External Flash Set.=Fill-flash"], allowed=["External Flash Set."])
+        prereq.parse_sets(["Time Zone=UTC"], allowed=["Time Zone"])
 
     # Non-identity never-open rows require --allow
     with pytest.raises(SystemExit):
@@ -345,7 +345,148 @@ def test_hand_diff_format_and_cli(tmp_path, capsys):
 
 
 def test_cross_body_safety_patterns():
-    assert safety.never_open("Cooling Fan Setting")
-    assert safety.never_open("Auto ND Filter")
-    assert safety.never_open("ND Filter")
+    assert safety.never_open("Sensor Cleaning")
+    assert safety.never_open("Pixel Mapping")
+    assert safety.never_open("Auto Pixel Mapping")
+    assert safety.never_open("Anti-dust Function")
+    assert safety.never_open("Preset Focus/Zoom")
     assert not safety.never_open("Background and Filter")
+    assert not safety.never_open("Cooling Fan Setting")
+
+
+def test_fields_hex_bytes_and_sample_steps():
+    from proving import fields as proving_fields
+    from proving import jobs as proving_jobs
+
+    assert proving_fields.same_value("00", "0A") is False
+    assert proving_fields.same_value("05", "0A") is False
+    assert proving_fields.same_value("0A", "0a") is True
+    assert proving_fields.same_value("0A", "OA") is True
+    assert proving_fields.same_value("00", "OA") is False
+    assert proving_fields.same_value("00", "00") is True
+    assert proving_fields.same_value("11 sec", "11") is True
+    assert proving_jobs.sample_steps([f"{i:02X}" for i in range(256)]) == [0, 5, 9, 10, 255]
+
+
+def test_side_text_preserves_auto_and_pro(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from proving import sidelists
+
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"")
+    cam = SimpleNamespace(
+        read=lambda: SimpleNamespace(kind="sidelist", bar=(10, 40)),
+        frame=SimpleNamespace(path=shot),
+    )
+    for raw, expected in [
+        ("• Auto", "Auto"),
+        ("o Auto", "Auto"),
+        ("Auto o", "Auto"),
+        ("o Pro", "Pro"),
+        ("Pro o", "Pro"),
+    ]:
+        monkeypatch.setattr(sidelists.ocr, "read", lambda _paths, shot=shot: {shot: []})
+        monkeypatch.setattr(sidelists.ocr, "text_in", lambda _lines, _box, raw=raw: raw)
+        assert sidelists.side_text(cam) == expected
+
+
+def test_table_walk_cell_matches_within_tolerance(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    assert table_walk._near_pos((460, 176), {(464, 176)}) == (464, 176)
+    assert table_walk._near_pos((470, 176), {(464, 176)}) == (464, 176)
+    assert table_walk._near_pos((471, 176), {(464, 176)}) is None
+
+    state = {"kind": "menu", "pos": ("cell", 460, 120)}
+    opened = []
+
+    class FakeCam:
+        def __init__(self):
+            self.frame = SimpleNamespace(path=tmp_path / "f.png")
+
+        def read(self):
+            if state["kind"] == "table":
+                return SimpleNamespace(kind="table", focus=state["pos"][0], marker=[state["pos"][1], state["pos"][2]])
+            return SimpleNamespace(kind="menu", tab=1, group=1, row=0)
+
+        def press(self, key, **kw):
+            if key == "menu":
+                state["kind"] = "menu"
+
+    def fake_explore(_cam, grid, _row_place, name=""):
+        for pos in (("cell", 460, 120), ("cell", 460, 176), ("cell", 460, 228)):
+            grid.seen.add(pos)
+        return ("cell", 460, 176)
+
+    def fake_open(_cam, info, _limit):
+        opened.append(tuple(info["pos"]))
+        info.update(opens="list", options=[{"label": "RAW Compressed"}])
+
+    monkeypatch.setattr(table_walk, "place", lambda c: ("menu", 1, 1, 0) if state["kind"] == "menu" else None)
+    monkeypatch.setattr(table_walk, "same_place", lambda a, b: a == b)
+    monkeypatch.setattr(table_walk, "right_on_row", lambda c, n: state.update(kind="table", pos=("cell", 460, 120)))
+    monkeypatch.setattr(table_walk, "explore", fake_explore)
+    monkeypatch.setattr(table_walk.Grid, "travel", lambda self, c, here, p: (state.update(pos=p) or p))
+    monkeypatch.setattr(table_walk, "cell_labels", lambda c, fn_rows=None: {"row_label": "RAW File Type", "col_label": "SLOT 1", "value": "RAW Compressed"})
+    monkeypatch.setattr(table_walk, "open_and_walk", fake_open)
+
+    had = {
+        "cells": [
+            {"pos": [464, 120], "row_label": "o File Format", "col_label": "SLOT 1", "opens": "list", "options": [{"label": "o JPEG"}]},
+            {"pos": [464, 176], "row_label": "RAW File Type", "col_label": "SLOT 1", "opens": "notice"},
+            {"pos": [464, 228], "row_label": "JPEG Quality", "col_label": "SLOT 1", "opens": "list", "options": [{"label": "Fine"}]},
+        ]
+    }
+    res = table_walk.walk_table(FakeCam(), "Image Quality Settings", 50, only={(464, 176)}, had=had)
+    assert opened == [(460, 176)]
+    assert [c["pos"] for c in res["cells"]] == [[464, 120], [460, 176], [464, 228]]
+    assert res["cells"][1]["opens"] == "list"
+
+
+def test_prove_run_marks_non_main_proof_run(tmp_path, monkeypatch):
+    import prove_run
+    from camkit import models, runs
+
+    run_root = tmp_path / "runs"
+    (run_root / "kit2_side").mkdir(parents=True)
+    (run_root / "kit2_pass2").mkdir(parents=True)
+    monkeypatch.setattr(prove_run, "Run", lambda name: type("R", (), {"dir": run_root / name, "root": run_root})())
+    monkeypatch.setattr(prove_run.models, "current", lambda r: models.A1II)
+    monkeypatch.setattr(prove_run, "load_scan", lambda scan, **k: ([], {}))
+    monkeypatch.setattr(prove_run, "definition", lambda: {})
+    monkeypatch.setattr(prove_run, "allowed_or_exit", lambda *_a, **_kw: "")
+    monkeypatch.setattr(prove_run, "row_questions_or_exit", lambda *_a, **_kw: {})
+    monkeypatch.setattr(prove_run, "first_eyes_or_exit", lambda *_a, **_kw: None)
+    monkeypatch.setattr(prove_run, "axis_jobs", lambda scope=None: [])
+    monkeypatch.setattr(prove_run.coverage, "prove_filter", lambda todo, *_a, **_kw: todo)
+    row = {"kind": "list", "path": ["Drive Mode"], "labels": ["Single Shooting", "Continuous Shooting"]}
+    monkeypatch.setattr(prove_run, "jobs", lambda scope=None: [row])
+
+    class StopBeforeSession(RuntimeError):
+        pass
+
+    monkeypatch.setattr(prove_run, "check_readers", lambda: None)
+    monkeypatch.setattr(prove_run.greyed, "say_marks", lambda: (_ for _ in ()).throw(StopBeforeSession()))
+
+    # --list never writes proof_run.json
+    monkeypatch.setattr(sys, "argv", ["prove_run.py", "--run", "kit2_side", "--list"])
+    prove_run.main()
+    assert not (run_root / "kit2_side" / runs.PROOF_RUN).exists()
+
+    # --help-text never writes proof_run.json
+    monkeypatch.setattr(sys, "argv", ["prove_run.py", "--run", "kit2_side", "--help-text", "--context", "c"])
+    with pytest.raises(StopBeforeSession):
+        prove_run.main()
+    assert not (run_root / "kit2_side" / runs.PROOF_RUN).exists()
+
+    # kit2_pass2 main run is never marked with proof_run.json
+    monkeypatch.setattr(sys, "argv", ["prove_run.py", "--run", "kit2_pass2"])
+    with pytest.raises(StopBeforeSession):
+        prove_run.main()
+    assert not (run_root / "kit2_pass2" / runs.PROOF_RUN).exists()
+
+    # Side proof run with non-empty todo marks proof_run.json
+    monkeypatch.setattr(sys, "argv", ["prove_run.py", "--run", "kit2_side"])
+    with pytest.raises(StopBeforeSession):
+        prove_run.main()
+    assert (run_root / "kit2_side" / runs.PROOF_RUN).exists()

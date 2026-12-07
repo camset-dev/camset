@@ -1840,3 +1840,109 @@ def test_only_boxes_run_gives_the_two_box_consent():
         if "tests" not in f.parts and re.search(r"\bTwoBoxes\(", f.read_text(encoding="utf-8")):
             assert f.relative_to(kit).as_posix() in ("camkit/live.py", "provers/boxes_run.py"), f
 
+
+def test_two_boxes_consent_uses_read_crop_fallback_without_weakening_refusals(tmp_path, monkeypatch):
+    """If full-frame OCR drops a box's value ('' as on Interval Time '9 s'), two_boxes_refused checks ocr.read_crop;
+    a real value passes, while '', '-', a question mark, or a confirmation word in the crop is still refused."""
+    dropped = [r for r in TL_LINES if r[0] != "1 s"]
+    names = ("Rec Frame Rate", "Interval Time")
+    monkeypatch.setattr(ocr, "read_crop", lambda image, box: "9 s")
+    cam = boxes_camera(tmp_path, monkeypatch, dropped, names=names)
+    with pytest.raises(Sent):
+        cam.press("enter")
+    for bad, why in (("", "reads no value"), ("-", "reads no value"),
+                     ("Format?", "question mark"), ("Delete", "reads as a confirmation")):
+        monkeypatch.setattr(ocr, "read_crop", lambda image, box, v=bad: v)
+        cam = boxes_camera(tmp_path, monkeypatch, dropped, names=names)
+        with pytest.raises(safety.Refused, match=why):
+            cam.press("enter")
+
+
+def test_body_of_excludes_dialog_icon_strip_garbage_but_keeps_real_questions(tmp_path, monkeypatch):
+    """On a carousel ('dialog'), OCR lines wholly inside the graphical icon strip (x + w <= DIALOG_STRIP_RIGHT, y >= 55)
+    are omitted by live.body_of so a mangled icon glyph (e.g. '¿ Lỡ') never fakes a question mark, while any question
+    mark right of or crossing out of the strip, or on non-dialog screens ('notice'), is still kept."""
+    p = tmp_path / "dialog.png"
+    base_lines = [
+        ocr.Line("4K angle of view Priority", 0.99, 127, 11, 356, 42),
+        ocr.Line("On", 0.99, 125, 69, 46, 34),
+        ocr.Line("¿ Lỡ", 0.90, 35, 217, 42, 90),
+    ]
+    mock_lines = list(base_lines)
+    monkeypatch.setattr(ocr, "read", lambda paths, eng=None: {q: mock_lines for q in paths})
+    cam = SimpleNamespace(screen=SimpleNamespace(kind="dialog"), frame=SimpleNamespace(path=p))
+
+    body = live.body_of(cam)
+    assert body == "4K angle of view Priority On"
+    assert not safety.question_mark(body)
+
+    # Question mark right of the icon strip -> kept
+    mock_lines = [*base_lines, ocr.Line("Restart?", 0.99, 125, 140, 120, 30)]
+    assert safety.question_mark(live.body_of(cam))
+
+    # Question mark starting inside strip but crossing past DIALOG_STRIP_RIGHT -> kept
+    mock_lines = [*base_lines, ocr.Line("Format?", 0.99, 50, 140, 100, 30)]
+    assert safety.question_mark(live.body_of(cam))
+
+    # Non-dialog screen ("notice") keeps the line as well
+    mock_lines = list(base_lines)
+    cam_notice = SimpleNamespace(screen=SimpleNamespace(kind="notice"), frame=SimpleNamespace(path=p))
+    assert safety.question_mark(live.body_of(cam_notice))
+
+
+def test_on_panel_return_accepts_parent_panel_unknown_and_rejects_mismatches_or_confirmations(tmp_path, monkeypatch):
+    """prove_run._on_panel_return recognizes returning to a parent panel (e.g. Monitor Brightness > Brightness Setup
+    = Manual) whose slider/swatches read as kind='unknown', while rejecting top-level rows, other kinds, mismatched
+    titles/bodies, or confirmation text."""
+    import prove_run
+
+    p = tmp_path / "panel.png"
+    mock_lines = [
+        ocr.Line("Monitor Brightness", 0.99, 16, 3, 280, 53),
+        ocr.Line("Brightness Setup", 0.99, 23, 81, 216, 43),
+        ocr.Line("Manual", 0.99, 529, 85, 85, 28),
+    ]
+    monkeypatch.setattr(prove_run.ocr, "read", lambda paths, eng=None: {q: mock_lines for q in paths})
+    cam_unknown = SimpleNamespace(read=lambda: SimpleNamespace(kind="unknown"), frame=SimpleNamespace(path=p))
+    cam_notice = SimpleNamespace(read=lambda: SimpleNamespace(kind="notice"), frame=SimpleNamespace(path=p))
+
+    assert prove_run._on_panel_return(cam_unknown, ["Monitor Brightness", "Brightness Setup"]) is True
+    assert prove_run._on_panel_return(cam_unknown, ["Brightness Setup"]) is False
+    assert prove_run._on_panel_return(cam_notice, ["Monitor Brightness", "Brightness Setup"]) is False
+    assert prove_run._on_panel_return(cam_unknown, ["Viewfinder Bright.", "Brightness Setup"]) is False
+    assert prove_run._on_panel_return(cam_unknown, ["Monitor Brightness", "Other Row"]) is False
+
+    mock_lines = [*mock_lines, ocr.Line("Reset all settings?", 0.99, 50, 200, 300, 30)]
+    assert prove_run._on_panel_return(cam_unknown, ["Monitor Brightness", "Brightness Setup"]) is False
+
+
+def test_panel_slider_refused_accepts_trailing_menu_glyph_and_refuses_other_words(monkeypatch):
+    """live.panel_slider_refused accepts one trailing glyph letter on MENU (OCR reading '[MENU ↩]' as 'MENUI')
+    alongside OK, while still refusing trailing junk on OK (e.g. 'okx') or unrelated footer words (e.g. 'reset')."""
+    consent = live.PanelSlider("Monitor Brightness OK", "Monitor Brightness", (100, 140, 540, 265), (520, 80, 620, 125))
+    monkeypatch.setattr(live, "slider_lit", lambda image, slider, setup_row: True)
+    monkeypatch.setattr(
+        live.screen,
+        "footer_keys",
+        lambda image: {"ok_key": (300, 430, 360, 470), "help_only": (20, 420, 90, 470)},
+    )
+    monkeypatch.setattr(live, "menu_back_key", lambda image: (180, 430, 290, 470))
+    monkeypatch.setattr(live.screen, "footer_ink_outside", lambda image, keep: None)
+
+    base = [
+        ocr.Line("Monitor Brightness", 0.99, 16, 3, 280, 53),
+        ocr.Line("Brightness Setup", 0.99, 23, 81, 216, 43),
+    ]
+    img = object()
+
+    assert live.panel_slider_refused(
+        consent, [*base, ocr.Line("MENUI", 0.99, 180, 435, 90, 30), ocr.Line("OK", 0.99, 310, 435, 50, 30)], img
+    ) == ""
+    assert "reset" in live.panel_slider_refused(
+        consent, [*base, ocr.Line("reset", 0.99, 180, 435, 90, 30), ocr.Line("OK", 0.99, 310, 435, 50, 30)], img
+    )
+    assert "okx" in live.panel_slider_refused(
+        consent, [*base, ocr.Line("MENU", 0.99, 180, 435, 90, 30), ocr.Line("okx", 0.99, 310, 435, 50, 30)], img
+    )
+
+

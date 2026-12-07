@@ -16,7 +16,7 @@ not used), on a STOP file (<run>/STOP in the camera's runs/<model>_fw<fw>/), or 
 
 Nothing is pressed while the menu is still sliding in or across (a frame caught mid-slide reads as a menu with no
 focus; the scan looks again until it stops): a Right sent to a moving menu landed on the Drive Mode row and opened
-it, 2026-11-06. The settings are downloaded before the first press and, if anything differs at the end, the start
+it. The settings are downloaded before the first press and, if anything differs at the end, the start
 file goes back on and the restore is checked.
 Writes runs/<model>_fw<fw>/<run>/scan.jsonl and, after a full lap, scan_rekeyed.json (the cycle later steps use), one line per settled screen: the frame, kind, page key (a
 hash of the breadcrumb bar), cursor row, row states (normal / greyed / cursor) and timing.
@@ -51,7 +51,7 @@ from runner import (LATEST_SCAN, SCAN_ID, SCAN_MODES, current_eyes, mark_lap_who
 def page_key(f) -> str:
     """The breadcrumb bar as a coarse picture plus the n/N counter at a finer one: one key per page.
     (At the coarse size alone "5/65" and "6/65" were the same picture: two pages share the breadcrumb
-    "Shooting > Image Quality/Rec", 2026-10-28.) On the Main tile page the breadcrumb names the tile."""
+    "Shooting > Image Quality/Rec".) On the Main tile page the breadcrumb names the tile."""
     g = screen._grey(f.image)
     return screen._hash(screen._binarize_small(g, (0, 0, 520, 40), (65, 6)),
                         screen._binarize_small(g, (520, 0, 640, 40), (60, 20)))
@@ -118,7 +118,7 @@ class Scan:
 
     def at_rest(self, f, s, tag):
         """A menu page caught while it slides (opening, or a page change) reads as a menu with no focus: look
-        again, longer, until it stops. Nothing is pressed from a moving menu (2026-11-06: a mid-slide frame read
+        again, longer, until it stops. Nothing is pressed from a moving menu (a mid-slide frame read
         as the group column, and the Right meant to step into the rows opened the Drive Mode row instead)."""
         for _ in range(3):
             if not (s.kind == "menu" and s.focus is None):
@@ -175,7 +175,7 @@ class Scan:
                     # a page change that changes the screen's kind (menu to the Main tiles) can redraw more slowly: look
                     # again with a longer quiet window, as on every page change over OSD. Over HDMI it found a later
                     # change once in about 800 page changes, menu to tiles (kit2_page_scan_movie_1108 record 228,
-                    # already read as tiles); on a page change that keeps the kind, never (2026-11-18)
+                    # already read as tiles); on a page change that keeps the kind, never
                     f2, later = self.hdmi.settle(f, "down-late", expect_change=False, quiet=0.3, timeout=2.0)
                     if later:
                         f, s, page = f2, screen.read(f2), page_key(f2)
@@ -211,7 +211,7 @@ class Scan:
 
 def after_download(hdmi, done_at: float, mode: str | None = None):
     """The camera shows "Saving to the connected device..." for a moment after a download returns, and MENU within
-    the lock is ignored (a MENU into the notice, 2026-11-06): wait for the shooting screen and the lock
+    the lock is ignored (a MENU into the notice): wait for the shooting screen and the lock
     (camkit.session.lock_over: LOCK_HDMI_S with HDMI eyes in the scan's mode where measured, else LOCK_S)."""
     seen = session.LockSeen()
     while True:
@@ -258,7 +258,7 @@ def write_cycle(d: Path) -> bool:
 
 def refuse_folder(d: Path, mode: str) -> None:
     """Stops before anything is sent when the run folder holds a lap or a page model of a scan that records no mode
-    or another one: the scan would label that one as `mode` (2026-11-11). A folder whose scan records `mode` may be
+    or another one: the scan would label that one as `mode`. A folder whose scan records `mode` may be
     scanned again; a folder named LATEST_SCAN could never be named with --scan."""
     from camkit import paths
     if d.name == LATEST_SCAN:
@@ -299,7 +299,7 @@ def main():
     # the session every runner runs (runner.prover_session), with no reader and no LiveCamera (the scan presses through
     # the link itself) and its own watch of the lock after the download (after_download): the scan presses only Down
     # and one Right, but a press sent while the menu slides lands where the cursor really is (Drive Mode opened and
-    # moved, 2026-11-06), so the settings are downloaded first and go back on at the end if anything moved. Never
+    # moved), so the settings are downloaded first and go back on at the end if anything moved. Never
     # disconnect with anything open: the end's MENU cancels whatever the scan stopped on (never Enter), and a dropped
     # session could otherwise apply an open dialog. A camera not known to be as the start file exits EXIT_UNRESTORED
     with prover_session(run, hdmi, readers=False, camera=False, say_start=False,

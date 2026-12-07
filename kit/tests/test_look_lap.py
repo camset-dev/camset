@@ -291,7 +291,7 @@ def test_a_look_laps_first_opens_ask_under_the_name_it_keeps_too():
     assert first.due({"page": "P"}, {"page": "P"})
 
 
-@pytest.mark.parametrize("label", ["Language", "Wi-Fi Frequency Band"])
+@pytest.mark.parametrize("label", ["Language", "Bluetooth Rmt Ctrl"])
 def test_a_row_whose_first_open_changed_a_record_is_not_opened_again_by_the_next_lap(tmp_path, monkeypatch, scope,  # noqa: F811 (the fixture)
                                                                                     label):
     """A crawl skips a row whose first open failed (camkit.first_open), whether the lap kept its name or withheld it:
@@ -462,7 +462,7 @@ def test_k1_the_runs_names_for_a_rows_own_name_take_the_definitions_rows_and_not
     assert "Focus Magnifier" not in runner.known_labels({})              # a screen's text: withheld as ever
     for glued in ("Edit Device Name ILCE-made-up-owner-name", "Wi-Fi ConnectOn", "Wi-Fi Connect On", "Focus MagnifierOn"):
         assert crawl_run.kept_label(glued, names) == crawl_run.WITHHELD_LABEL, glued
-    assert {safety.plain(x) for x in crawl_run.row_names({}, {"Bluetooth Function": DAY})} >= names | {"bluetooth function"}
+    assert {safety.plain(x) for x in crawl_run.row_names({}, {"Airplane Mode": DAY})} >= names | {"airplane mode"}
     row = {"page": "P", "slot": 0, "label": "Custom Key Setting", "outcome": "submenu crawled", "kind": "submenu",
            "presses": 4, "note": "", "submenu": [
                {"page": "P", "slot": 0, "label": "Focus Magnifier", "outcome": "walked", "kind": "list", "options": 2,
@@ -587,7 +587,7 @@ def test_k2_a_notices_blocker_that_is_a_known_value_is_withheld_though_the_defin
     defined(monkeypatch)
     head = "This operation or setting not available as follows"
     monkeypatch.setattr(crawl_run, "text_of", lambda cam: f"{head} {tail} OK")
-    target = srow("Wi-Fi Frequency Band", "", kind="notice", lines=(head, tail), options=("OK",))
+    target = srow("Bluetooth Rmt Ctrl", "", kind="notice", lines=(head, tail), options=("OK",))
     lap = lap_with(tmp_path, monkeypatch, target, seen_target=True)
     assert_lap_went_on(lap)
     assert lap.sim.opened(1), lap.keys

@@ -408,7 +408,7 @@ def hidden_changes(looks: list) -> list:
     """[(line, look)] of the looks that saw records change and that latest_looks leaves out, a later look of the same
     row, did and option standing in their place: what a look saw change stays seen when a later one changed nothing or
     other records (the a1 II's Bracket Type looks, all with no option, of which the last, changing 0x13f9, hid the two
-    that changed 0x13f3 and 0x13f5, 2026-11-19). A retraction withdraws its key's looks before it; a lap is no row's."""
+    that changed 0x13f3 and 0x13f5). A retraction withdraws its key's looks before it; a lap is no row's."""
     last, _laps = _last_looks(looks)
     kept = {line for line, _lk in last.values()}
     since = {}                      # the latest retraction of each (row, mode, did, option); mode None: every mode

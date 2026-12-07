@@ -1,5 +1,5 @@
 """Prove a two-box screen: two values side by side, Left/Right between the boxes, Up/Down through a
-box's values, OK leaves (S&Q and Time-lapse Frame Rate Settings, Movie mode, 2026-10-30).
+box's values, OK leaves (S&Q and Time-lapse Frame Rate Settings, Movie mode).
 
     .venv/bin/python -u kit/provers/boxes_run.py --scan kit2_page_scan_movie --context "Movie mode" \\
         --row "S&Q Settings > Frame Rate Settings" --boxes "Rec Frame Rate,Frame Rate"
@@ -25,9 +25,9 @@ and a Maximum chosen rewrites a factory Minimum) says so on its line ("moved_oth
 through the menu and checked before the next value; one that cannot be put back ends the box's proofs (prove).
 
 On the Frame Rate Settings screens the value a box shows is already the setting: stepped to 24p and left with MENU,
-no OK, the row read "Recording Frame Rate: 24p" (kit2_pass2 240079 -> 240080, XAVC HS 4K, 2026-11-17) and the download
+no OK, the row read "Recording Frame Rate: 24p" (kit2_pass2 240079 -> 240080, XAVC HS 4K) and the download
 after held it (240083). So each proof is what the record holds once the box was stepped to its value, and the OK only
-leaves. The screen reads as no known kind, whose Enter the camera's shape check refuses (2026-11-14; the proofs before
+leaves. The screen reads as no known kind, whose Enter the camera's shape check refuses (the proofs before
 it pressed it unguarded), so that OK goes by the screen's own consent (camkit.live.TwoBoxes: screen_consent), judged
 on its shape; a screen it cannot judge so gets no OK and stops the run. The screen after OK is read by
 proving.commit.after_ok: a value whose OK the camera refuses is written "applied": false with its notice.
@@ -49,6 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, live, match, ocr, safety, screen, vlm  # noqa: E402
+from PIL import Image  # noqa: E402  (after camkit: test_start)
 import numpy as np  # noqa: E402  (after camkit, which installs the plain words: test_start)
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import StopRequested  # noqa: E402
@@ -65,7 +66,7 @@ from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, add_allow_argument, add_scan_
                     scan_dir, scan_position)
 
 # each screen's two boxes, measured off the frames: S&Q / Time-lapse Frame Rate Settings, and ISO AUTO's
-# Minimum / Maximum (ISO > ISO AUTO > Right, Movie mode, 2026-11-01)
+# Minimum / Maximum (ISO > ISO AUTO > Right, Movie mode)
 LAYOUTS = {"framerate": [(100, 178, 339, 233), (356, 178, 595, 233)],
            "iso": [(130, 350, 373, 405), (381, 350, 625, 405)]}
 BOXES = LAYOUTS["framerate"]
@@ -95,8 +96,19 @@ def value(cam, b: int) -> str:
     return re.sub(r"\s+", "", ocr.text_in(lines(cam), BOXES[b]).translate(LOOKALIKE))
 
 
+def crop_value(cam, b: int) -> str:
+    """Fallback OCR on a 2x crop of BOXES[b] when full-frame OCR drops isolated box text (e.g. '9 s' on orange)."""
+    f = getattr(cam, "frame", None)
+    path = getattr(f, "path", None)
+    if not (path and Path(path).exists()):
+        return ""
+    img = getattr(f, "image", None)
+    arr = img if img is not None else np.asarray(Image.open(path).convert("RGB"))
+    return re.sub(r"\s+", "", ocr.read_crop(arr, BOXES[b]).translate(LOOKALIKE))
+
+
 # the arrows a lit box draws above and below its value (its Up and Down), as OCR reads them glued to the value at an end
-# over HDMI: "^ISO500", "^ISO200" (kit2_pass2 248934, 248975, 248980: Movie, ISO AUTO Minimum, 2026-11-18, on some frames
+# over HDMI: "^ISO500", "^ISO200" (kit2_pass2 248934, 248975, 248980: Movie, ISO AUTO Minimum, on some frames
 # only, never on the dark box); the signs they read as, and the letters they look like
 ARROW_SIGNS = "^˄˅∧∨⌃⌄↑↓▲▼△▽"   # ^ ˄ ˅ ∧ ∨ ⌃ ⌄ ↑ ↓ ▲ ▼ △ ▽
 ARROW_LETTERS = "vVAΛ"                                                              # and a Greek capital lambda
@@ -128,14 +140,20 @@ def read_box(cam, b: int, vals=None, row: str = "") -> str:
     off (never a letter) and taken only where the second reader agrees (by_both); in the proving pass, Failed, naming
     the reading. No value is guessed."""
     for k in range(FRESH + 1):
-        raw = value(cam, b)
+        raw = value(cam, b) or crop_value(cam, b)
         got = box_value(raw, vals) if vals else raw
-        if not arrow_signed(got):
+        if got and not arrow_signed(got):
+            if vals is None and (got[0] in ARROW_LETTERS or got[-1] in ARROW_LETTERS):
+                cropped = crop_value(cam, b)
+                if cropped and cropped in (got[1:], got[:-1], got[1:-1]):
+                    return cropped
             return got
         if k < FRESH and hasattr(cam, "refresh"):
             cam.refresh("reread")
         else:
             break
+    if not raw:
+        return ""
     if vals:
         raise Failed(f"{row} box {b}: read {raw!r} on {k + 1} frames, an arrow's sign at its end: not one value")
     return by_both(cam, b, raw, row, k + 1)
@@ -145,7 +163,7 @@ def box_reading(cam, b: int) -> str:
     """The second reader's reading of the value in lit box b on the frame on show: the question kit/provers/
     optboxes_run.py asks of the same widget (PROMPTS["box"]), with the box's place handed over (camkit.vlm.box_at: the
     left or the right of the two), never the "option" question, which named the dialog's option ("ISO AUTO") for ISO
-    AUTO Minimum's "ISO500" (2026-11-19, on the camera). "" where the reader fails, says no box is orange, or answers
+    AUTO Minimum's "ISO500" (on the camera). "" where the reader fails, says no box is orange, or answers
     anything but one non-empty "value"."""
     try:
         v = ask_second(cam.frame.path.read_bytes(), vlm.box_at("left" if b == 0 else "right"), timeout=25)
@@ -157,7 +175,7 @@ def box_reading(cam, b: int) -> str:
 
 def by_both(cam, b: int, raw: str, row: str, frames: int) -> str:
     """A look's reading that keeps an arrow's sign at an end on every fresh frame (kit2_pass2 249674-249677: "^ISO500"
-    each time, 2026-11-18): the signs left off (ARROW_SIGNS alone, never a letter), and the second reader asked in line
+    each time): the signs left off (ARROW_SIGNS alone, never a letter), and the second reader asked in line
     what the lit box shows on that frame (box_reading, as each proof's second reading is); the cleaned value taken only
     where the two agree as a proof's two readings are judged (camkit.match.same), both readings logged in the run's
     events ("box_read_by_both"). Two that disagree, or no answer: Failed, naming both, as before."""
@@ -213,7 +231,7 @@ def open_row(cam, cycle, model, path):
     """From the shooting screen: MENU, the row by the scan, Right (RIGHTS times); the boxes opened where the breadcrumb
     holds the row's label, a box is lit and the footer draws its OK key (camkit.screen.footer_keys, by pixels, as the
     screen's consent judges it: OCR read "● OK" on one frame and missed it on the next, kit2_pass2 240268 and 240575,
-    2026-11-18, the footer the same pixel for pixel); else Failed, nothing but Right pressed. Each row on the way is
+    the footer the same pixel for pixel); else Failed, nothing but Right pressed. Each row on the way is
     judged grey before the Right that would open it (row_refused: the top row before the walk into it, the two-box row
     before its own), as set_row judges a list row: mode_switch --set takes this path on the S&Q menu too, whose rows
     in Time-lapse no look has drawn yet."""
@@ -341,14 +359,14 @@ def drawn_names(cam, names) -> list:
     return got
 
 
-def set_value(cam, link, cycle, model, path, names, box: str, value: str) -> dict:
+def set_value(cam, link, cycle, model, path, names, box: str, value: str, *, allow_held: bool = False) -> dict:
     """One box of the row's two-box screen put on `value` and left there (kit/provers/mode_switch.py --set "ROW > BOX=
     VALUE"): the row opened (open_row: its breadcrumb, a lit box, the OK key drawn), its boxes' names read where they
     are drawn (drawn_names, `names` in any order), the box looked at as a proof's look is (look_open: NotOffered where
     it draws a dash), then opened again, stepped to the value and left with OK under the screen's consent (step_ok).
-    Failed where the value is not one of the box's values as the camera walks them, or the box holds it already
-    (nothing to set, no OK). Returns {"values": the box's values in Down order, "held": the one it held, "box": its
-    index, "names": the names left first, "chosen_frame", ...}."""
+    Failed where the value is not one of the box's values as the camera walks them, or when `allow_held` is False and
+    the box holds it already (nothing to set, no OK). Returns {"values": the box's values in Down order, "held": the one
+    it held, "box": its index, "names": the names left first, "chosen_frame", ...}."""
     open_row(cam, cycle, model, path)
     names = drawn_names(cam, names)
     b = names.index(box)
@@ -357,6 +375,8 @@ def set_value(cam, link, cycle, model, path, names, box: str, value: str) -> dic
     if len(want) != 1:
         raise Failed(f"{path[-1]} > {box}: {value!r} is not one of its values ({', '.join(vals)}): nothing chosen")
     if vals[want[0]] == held:
+        if allow_held:
+            return {"held": held, "values": vals, "box": b, "names": names, "outcome": None, "already_held": True}
         raise Failed(f"{path[-1]} > {box} already holds {held!r}: nothing to set, no OK")
     got = step_ok(cam, cycle, model, path, b, vals, want[0], names, quiet=True)
     if not got["outcome"].applied:          # the notice's words can name another setting's value: its frame alone
@@ -425,13 +445,18 @@ def box_history(out, path, names) -> list:
     return got
 
 
-def put_back(cam, link, hdmi, cycle, model, path, names, b, value, j, theirs, base, limits, start) -> Path:
+def put_back(cam, link, hdmi, cycle, model, path, names, b, value, j, theirs, base, limits, start,
+             known_vals: dict | None = None) -> Path:
     """Box j, which the choice of `value` in box b moved, back on the value it showed as the row opened (start), chosen
     through the menu as a proof chooses (look, choose); Failed in plain words where its list does not offer that value,
     or where a record of it (`theirs`, with its own as limits knows them) still differs from the base after it. Returns
     the download after it."""
     moved = f"choosing {value!r} in {names[b]} also moved {names[j]}"
-    vals, _ = look(cam, link, cycle, model, path, j)
+    vals = known_vals.get(j) if known_vals is not None else None
+    if vals is None:
+        vals, _ = look(cam, link, cycle, model, path, j)
+        if known_vals is not None:
+            known_vals[j] = vals
     want = [i for i, v in enumerate(vals) if start.get(j) and option_key(v) == option_key(start[j])]
     if len(want) != 1:
         raise Failed(f"{path[-1]}: {moved}, and the value {names[j]} showed as the row opened ({start.get(j)!r}) is not "
@@ -466,6 +491,9 @@ def prove(cam, link, hdmi, cycle, model, path, names, only, first, start, out, f
     value the menu cannot bring back ends this box's proofs there, said in plain words, before another line is written."""
     from proving.fields import Limits, copies, readouts
     base = start
+    known_vals: dict[int, list] = {}
+    first_seed = []
+    opened: dict[int, str] = {}
     if first:
         fb = names.index(first[0])
         try:
@@ -473,18 +501,24 @@ def prove(cam, link, hdmi, cycle, model, path, names, only, first, start, out, f
         except NotOffered as e:
             not_offered(fails, path, names[fb], e.frame)
             return base
+        known_vals[fb] = vals
         want = [i for i, v in enumerate(vals) if option_key(v) == option_key(first[1])]
         if len(want) != 1:
             raise Failed(f"--first: {first[1]!r} is not one value of {names[fb]}: {vals}")
         base = choose(cam, link, hdmi, cycle, model, path, fb, vals, want[0], names)["dat"]
+        opened[fb] = vals[want[0]]
+        first_ch = camset.diff(camset.read(start), camset.read(base))
+        if first_ch:
+            first_seed.append((fb, changes_of(first_ch)))
         print(f"first {names[fb]} = {vals[want[0]]} (it held {held!r}): proofs start from {base.name}", flush=True)
-    limits, opened = Limits(2, box_history(out, path, names), readouts(), copies()), {}
+    limits = Limits(2, [*box_history(out, path, names), *first_seed], readouts(), copies())
     for b in [b for b in range(2) if only in (None, names[b])]:
         try:
             vals, held = look(cam, link, cycle, model, path, b, opened)
         except NotOffered as e:
             not_offered(fails, path, names[b], e.frame)
             continue
+        known_vals[b] = vals
         print(f"{names[b]}: {vals}, held {held!r}", flush=True)
         h = vals.index(held)
         for i in [i for i in range(len(vals)) if i != h] + [h]:
@@ -514,7 +548,8 @@ def prove(cam, link, hdmi, cycle, model, path, names, only, first, start, out, f
             if done.applied:                    # what a box writes is learnt from applied lines alone (box_history)
                 limits.learn(b, [c for c in r["changes"] if c["key"] not in theirs_all])
             if other:
-                put_back(cam, link, hdmi, cycle, model, path, names, b, vals[i], j, theirs, base, limits, opened)
+                put_back(cam, link, hdmi, cycle, model, path, names, b, vals[i], j, theirs, base, limits, opened,
+                         known_vals=known_vals)
     return base
 
 

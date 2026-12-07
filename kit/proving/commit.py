@@ -1,5 +1,5 @@
 """The one step after OK: what the camera did with a choice, read off the screen the OK left (after_ok), lifted out of
-kit/prove_run.py's prove_row on 2026-11-19 (the engineering review of 2026-11-18, finding 10: five provers wrote
+kit/prove_run.py's prove_row (the engineering review, finding 10: five provers wrote
 "applied": true whatever the camera answered, two took any notice for a refusal, and "applied" was decided five ways).
 
     got = after_ok(cam, "Drive Mode > Cont. Bracket", label="1.0 EV 5 Img.")
@@ -34,7 +34,7 @@ from .base import Failed
 
 APPLIED, REFUSED, NOTICE_CLOSED, MENU_CLOSED, BACK_ON_PAGE, INFO_OK = (
     "applied", "refused", "notice-closed", "menu-closed", "back-on-page", "info-ok")
-# a notice after OK that refuses the choice, as prove_row has told one since 2026-10-29 (a caller may give its own words)
+# a notice after OK that refuses the choice, as prove_row has told one (a caller may give its own words)
 REFUSED_WORDS = re.compile(r"not available|invalid", re.I)
 MENU_CLOSED_TEXT = "the menu closed after OK"
 BACK_ON_PAGE_TEXT = "the camera went back to the menu page after OK"
@@ -112,11 +112,11 @@ def after_ok(cam, name: str, *, back=None, page=None, info: bool = True, label=N
         return Outcome(BACK_ON_PAGE, {"text": BACK_ON_PAGE_TEXT, "frame": cam.frame.path.name})
     if s.kind == "unknown" and info and not back():
         # an information screen without a notice's frame lines, "Don't show this again." over its OK (Framing
-        # Stabilizer = On: Center, Movie mode, 2026-10-30), never ticking the box
+        # Stabilizer = On: Center, Movie mode), never ticking the box
         return Outcome(INFO_OK, screens.info_notice_ok(cam, name))
     if s.kind == "table" and info and not back():
         # an information screen with buttons (Exposure Ctrl Type = Flexible Exp. Mode: "Changes keys assigned to suit
-        # this mode", 2026-11-07): its OK applies the choice
+        # this mode"): its OK applies the choice
         notice = screens.info_notice_ok(cam, name, kinds=("table",))
         if not back():
             raise Failed(f"{name}: after the information's OK the screen is {cam.read().kind} "

@@ -132,6 +132,15 @@ impl App {
                 ui.label(RichText::new("⚠ file looks damaged: view only").color(tone::bad(ui.visuals())).strong())
                     .on_hover_text(format!("{} · saved {}\nThe file's {which} does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model(), self.stamp_words(&c.timestamp())));
             }
+            Some(l) if self.schema.is_unverified_draft() => {
+                let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
+                let info = format!(
+                    "{} · saved {}{video_tip}\nThis firmware is covered by an unverified draft definition{layout}: settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}",
+                    c.model(), self.stamp_words(&c.timestamp()), l.note_shown(self.expert_tech_details())
+                ).trim_end().to_string();
+                ui.label(RichText::new(format!("⚠ draft firmware {}{video}", l.firmware)).color(tone::caution(ui.visuals())).strong())
+                    .on_hover_text(info);
+            }
             Some(l) => {
                 let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
                 // the layout's note is the mapping team's words: Expert mode only (`note_shown`)

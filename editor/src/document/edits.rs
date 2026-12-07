@@ -306,18 +306,17 @@ impl App {
 
     /// Why file A cannot be edited (`editable` false), in plain words, the cause and then what the person can do: what
     /// the window and the page say wherever editing is off, and what refuses an edit. A file whose header checksum fails
-    /// is never edited and never offered "Edit anyway…"; a firmware not checked is, where `offers_edit_anyway` says so,
-    /// in the desktop app (`page`: the words for the page, which has no such button).
-    pub(crate) fn view_only_why(&self, page: bool) -> String {
+    /// is never edited and never offered "Edit anyway…"; a firmware not checked is, where `offers_edit_anyway` says so.
+    pub(crate) fn view_only_why(&self, _page: bool) -> String {
         match self.foreign_a() {
             Some(model) => self.foreign_words(&model),
-            None => format!("View only: {}", self.view_only_cause(page)),
+            None => format!("View only: {}", self.view_only_cause(false)),
         }
     }
 
     /// The cause in `view_only_why`, to follow "View only: " or "this file is view only, as ": what is wrong, then
     /// what the person can do.
-    pub(crate) fn view_only_cause(&self, page: bool) -> String {
+    pub(crate) fn view_only_cause(&self, _page: bool) -> String {
         let Some(d) = &self.doc else { return "no file is open. Read the camera or open a settings file first.".into() };
         if let Some(model) = self.foreign_model(&d.edited) {
             return format!("no camera definition describes its camera ({model}), so its settings cannot be named and nothing can be changed. \"Describe for support…\" saves how its file is laid out, without its values.");
@@ -328,11 +327,7 @@ impl App {
         if !self.schema.model.is_empty() && d.edited.model() != self.schema.model {
             return format!("this file is from a {}, and the camera definition in use is for the {}, so editing is off. Open it with a definition for the {}.", d.edited.model(), self.schema.model, d.edited.model());
         }
-        let anyway = match (self.offers_edit_anyway(d), page) {
-            (false, _) => "",
-            (true, false) => " \"Edit anyway…\" next to the file name turns it on.",
-            (true, true) => " \"Edit anyway…\" next to the file name in the desktop app turns it on.",
-        };
+        let anyway = if self.offers_edit_anyway(d) { " \"Edit anyway…\" next to the file name turns it on." } else { "" };
         format!("this camera's firmware has not been checked yet, so editing is off.{anyway}")
     }
 
@@ -2805,6 +2800,8 @@ mod linked_tests {
                 tmp.clear();
                 assert!(local.schema.is_unverified_draft(), "{}", jp.display());
                 assert!(local.offers_edit_draft(local.doc.as_ref().unwrap()), "{}", jp.display());
+                assert!(local.show_draft_unlock && local.draft_unlock_src == Src::A, "draft disk file auto-opens unlock modal: {}", jp.display());
+                assert!(local.status.contains("unverified draft"), "{}", local.status);
                 let sys = local.system_in(0);
                 let cand = local.schema.settings.iter().find(|s| {
                     s.area == "global"

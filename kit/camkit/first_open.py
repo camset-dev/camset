@@ -1,5 +1,5 @@
 """A menu row's first open on a body: a row the kit has not yet seen opened on this camera may drop the link or act as
-it opens (IP Address Setting dropped the a1 II's wired LAN link when opened and left with MENU, 2026-11-14), so its first
+it opens (IP Address Setting dropped the a1 II's wired LAN link when opened and left with MENU), so its first
 open goes under the link-loss procedure (docs/decisions/0015): RESTORE_BY_HAND written before the press (camkit.runs: no
 link opens while it is there), a look saying the open is not yet checked (PENDING) written before it too, the row looked
 at and left with MENU, then the settings downloaded and compared with the run's start file. Only when the link answered
@@ -16,12 +16,12 @@ any tab and mode. The row's latest open look overrides them: "changed" or "acted
 a first open not yet checked, or one a page's check could not clear (not_reached with PENDING or PAGE), leave it unseen.
 A clean check writes its clean look before the crawl's look of the row where that one does not say the opening was seen
 but shows the Right left the row's page for a screen of its own (own_screen), whatever the kit made of it: on
-2026-11-15 the a1 II's Cont. Play for Interval showed its playback view, an unknown screen, and came under the
+ the a1 II's Cont. Play for Interval showed its playback view, an unknown screen, and came under the
 procedure on every lap. The crawl's look stays the ledger's latest (kit cannot read), and seen_record reads the clean
 one. A notice, a Right that did nothing or a look that did not reach the row leaves it unseen.
 A look's did is "open" only where nothing but up, down and MENU followed the opening press (kit/drive.py's look:
 camkit.coverage.drive_look); a run that pressed anything else inside the row chose, and a record a choice changed leaves
-the row seen (2026-11-15: a slider moved and cancelled on a row seen opened many times made it unseen).
+the row seen (a slider moved and cancelled on a row seen opened many times made it unseen).
 A crawl skips a row whose first open failed (only kit/drive.py --press right opens it again) and opens a row a page's
 check could not clear alone, asking under its label and the name a look lap keeps of it; a failure under a placeholder
 (placeholder()), a name rows share, stands until retracted, whatever look follows it. A row the records hold greyed

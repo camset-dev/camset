@@ -4,10 +4,20 @@ import sys
 import time
 from pathlib import Path
 
-from camkit import camset, definitions, match, safety
+from camkit import camset, definitions, match, safety, slow_states
 from runner import close_screen, read_json
 
 PROVERS_DIR = str(Path(__file__).resolve().parents[1] / "provers")
+
+
+def _active_definition_or_none() -> dict:
+    try:
+        active_path = definitions.active()
+        if active_path and Path(active_path).is_file():
+            return definitions.with_evidence(read_json(active_path), active_path)
+    except Exception:
+        pass
+    return {}
 
 
 @contextlib.contextmanager
@@ -36,7 +46,7 @@ def add_set_argument(ap) -> None:
     )
 
 
-def parse_sets(items, allowed=()) -> list[tuple[list[str], str]]:
+def parse_sets(items, allowed=(), *, allow_audio: bool = False) -> list[tuple[list[str], str]]:
     """Parse and safety-validate repeatable --set items before opening any camera link.
 
     Refuses:
@@ -63,7 +73,7 @@ def parse_sets(items, allowed=()) -> list[tuple[list[str], str]]:
             said = next((words for words, rx in mode_switch.SET_BY_HAND if rx.search(part)), None)
             if said:
                 sys.exit(f"--set {item!r}: by hand only ({said})")
-        why = safety.path_refused(path, allowed=allowed)
+        why = safety.path_refused(path, allowed=allowed, allow_audio=allow_audio)
         if why:
             sys.exit(f"--set {item!r}: never-open ({why}); --allow with its label is the owner's word for it")
         parsed.append((path, option))
@@ -74,6 +84,109 @@ def format_context(sets, given: str | None = None) -> str | None:
     """Format --set pairs plus any caller-supplied --context string."""
     state = ", ".join(f"{' > '.join(path)} = {option}" for path, option in sets or ())
     return ", ".join(x for x in (state, (given or "").strip()) if x) or None
+
+
+def apply_blocker_option(
+    cam,
+    link,
+    hdmi,
+    cycle,
+    model,
+    path: list[str],
+    option: str,
+    *,
+    mode: str = "Stills",
+    allowed=(),
+    panels=frozenset(),
+    allow_held: bool = True,
+    close_fn=None,
+) -> dict | None:
+    """Apply one prerequisite or sweep blocker option (list/dialog, panel, table cell, or proved two-box)."""
+    do_close = close_fn or close_screen
+    with _provers_on_path():
+        import boxes_run
+        from afreg_run import set_setup_row
+        from mode_switch import (
+            box_proof_keys,
+            box_proofs,
+            definition,
+            hand_refused,
+            open_menu,
+            set_refused,
+            two_box,
+        )
+        from prove_run import Failed, to_shooting
+        from proving.screens import option_key
+
+        run = getattr(cam, "run", None)
+        doc = definition(run) if run is not None else _active_definition_or_none()
+        why_slow = slow_states.sets_state(doc, list(path), option)
+        if why_slow:
+            raise Failed(why_slow)
+
+        proved = box_proofs(run) if run is not None else set()
+        proof_keys = box_proof_keys(run) if run is not None else {}
+        shown = (lambda: {
+            r["label"]
+            for p in (model or {}).values()
+            for r in (p.get("rows") or ())
+            if isinstance(r, dict) and r.get("label")
+        }) if isinstance(model, dict) else None
+        box = two_box(list(path), mode, doc, proved, shown, proof_keys=proof_keys)
+        if box is not None:
+            why_hand = hand_refused(list(path), allowed=allowed)
+            if why_hand:
+                raise Failed(why_hand)
+            if box["box"] not in box["names"]:
+                raise Failed(
+                    f"{' > '.join(path)}: {box['box']!r} is not one of its two boxes ({' and '.join(box['names'])})"
+                )
+            why_set = set_refused(doc, [(list(path), option, box)])
+            if why_set:
+                raise Failed(why_set)
+            cam_read = getattr(cam, "read", None)
+            cur_kind = getattr(cam_read(), "kind", None) if callable(cam_read) else None
+            if cur_kind not in ("shooting", None):
+                to_shooting(link, hdmi, f"before two-box {' > '.join(path)}")
+            got = boxes_run.set_value(
+                cam,
+                link,
+                cycle,
+                model,
+                box["row"],
+                box["names"],
+                box["box"],
+                option,
+                allow_held=allow_held,
+            )
+            do_close(cam, link)
+            return got
+
+        open_menu(cam)
+        set_setup_row(
+            cam,
+            cycle,
+            model,
+            path,
+            option,
+            mode=mode,
+            **({"allowed": allowed} if allowed else {}),
+        )
+        if " > ".join(path[:-1]) in panels:
+            import scale_run
+            if option_key(path[0]) in option_key(scale_run.text(cam, scale_run.TITLE)) and \
+                    match.key(scale_run.text(cam, scale_run.PANEL_SETUP)) != match.key(option):
+                frame = cam.frame.path.name
+                do_close(cam, link)
+                raise Failed(f"{' > '.join(path)}: after OK the panel's setup row does not read {option} ({frame})")
+        do_close(cam, link)
+        cam_read = getattr(cam, "read", None)
+        cur_kind = getattr(cam_read(), "kind", None) if callable(cam_read) else None
+        if cur_kind == "playback":
+            from proving.nav import leave_playback
+            if leave_playback(link, hdmi) and hasattr(cam, "refresh"):
+                cam.refresh("after-playback")
+        return None
 
 
 def apply_sets(
@@ -87,6 +200,7 @@ def apply_sets(
     panels=frozenset(),
     mode: str = "Stills",
     tag: str = "after-set",
+    allowed=(),
 ) -> Path:
     """Apply prerequisite menu rows in order from the shooting screen and download the base file.
 
@@ -95,24 +209,24 @@ def apply_sets(
     if not sets:
         return start
     with _provers_on_path():
-        from afreg_run import set_setup_row
         from framepos_run import setting_code
-        from mode_switch import open_menu
         from prove_run import Failed, held_value, to_shooting
         from proving.base import wait_lock
-        from proving.screens import option_key
 
         for path, option in sets:
-            open_menu(cam)
-            set_setup_row(cam, cycle, model, path, option, mode=mode)
-            if " > ".join(path[:-1]) in panels:
-                import scale_run
-                if option_key(path[0]) in option_key(scale_run.text(cam, scale_run.TITLE)) and \
-                        match.key(scale_run.text(cam, scale_run.PANEL_SETUP)) != match.key(option):
-                    frame = cam.frame.path.name
-                    close_screen(cam, link)
-                    raise Failed(f"{' > '.join(path)}: after OK the panel's setup row does not read {option} ({frame})")
-            close_screen(cam, link)
+            apply_blocker_option(
+                cam,
+                link,
+                hdmi,
+                cycle,
+                model,
+                path,
+                option,
+                mode=mode,
+                allowed=allowed,
+                panels=panels,
+                allow_held=True,
+            )
             time.sleep(1.0)
         to_shooting(link, hdmi, "the download after the settings")
         base = link.download(tag)

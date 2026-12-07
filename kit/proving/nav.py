@@ -5,14 +5,13 @@ Playback button pressed once (leave_playback, docs/decisions/0021).
 
 QUIET_SHOOTING, CYCLE and MODEL are the run's: a checklist prover sets nav.QUIET_SHOOTING while a DISP Set row is
 proved, and main() fills CYCLE and MODEL from the page scan."""
-import contextlib
 import re
 import time
 
 from camkit import live, ocr, reading, safety, screen, vlm
-from camkit.link import CameraRefused, LinkError, StopRequested
+from camkit.link import CameraRefused, Disconnected, LinkError, StopRequested
 from camkit.screen import same_position, same_state
-from camkit.session import kind_seen, osd_shooting, playback_kind
+from camkit.session import kind_seen, osd_shooting
 from crawl_run import go_to
 from camkit.live import menu_from_shooting
 
@@ -22,7 +21,7 @@ from .screens import (SEEN, at_label, bar_text, carousel_text, closest_row, glue
                       same_place, title_settled)
 
 # While a DISP Set row is proved the shooting screen can be in another display mode ("No Disp. Info.":
-# no battery icon, so it reads "unknown", 2026-10-30); then a screen that stays "unknown" after the
+# no battery icon, so it reads "unknown"); then a screen that stays "unknown" after the
 # menu lock is taken for the shooting screen
 QUIET_SHOOTING = False
 
@@ -41,11 +40,11 @@ def find_row(cam, label, at=None) -> bool:
     place as this run saw it (to_row's row_place): Down until the cursor is at that place (place: the page's
     picture and the cursor's row, no OCR), the label read there once; a place that does not read as the label
     (a submenu that scrolls keeps its page and cursor row), or never comes, is walked by label from where the
-    cursor is. A reading a row cost 0.22 s (the speed review of 2026-11-18). Every Down is read and judged as
+    cursor is. A reading a row cost 0.22 s. Every Down is read and judged as
     ever, and the Right after it checks the live bar against the never-open list. Every reading of a row is given the
     frame before the Down that reached it (at_label's prev: a lit letter OCR drops is labelled only so, lit_letter),
     at the known place too, and the row the walk began on is read again with its frame before when the lap comes back
-    to it (pp_colordepth_sqc, 2026-11-21: the proof's visit came by M's place, read it with no frame before, and the
+    to it (pp_colordepth_sqc: the proof's visit came by M's place, read it with no frame before, and the
     walk that followed began on M and stopped on coming back, never reading it so: kit2_pass2 304672, 304678)."""
     if at is not None and cam.read().kind == "submenu":
         first, before = cam.read(), None
@@ -115,7 +114,7 @@ def after_download(cam, done_at: float):
     """The camera shows "Saving to the connected device..." just after a download returns and
     closes the menu; wait for that to clear and for the menu lock to pass, then MENU if closed. The looks
     every 0.4 s are not saved (LiveCamera.glance); the one that decides is, and becomes the camera's frame
-    (refresh(frame=)): 70,638 frames of these looks sat in kit2_pass2 (the speed review of 2026-11-18). The lock is
+    (refresh(frame=)): 70,638 frames of these looks sat in kit2_pass2. The lock is
     over by camkit.session.lock_over on what the looks have seen: with HDMI eyes in a mode measured, at the shooting
     screen (or a menu page) after the notice, the looks every 0.1 s from the download's reply; else once LOCK_S has
     passed on the shooting screen or a menu page, the looks from 1 s every 0.4 s, as always."""
@@ -144,11 +143,11 @@ def after_download(cam, done_at: float):
 def to_row(cam, path, top=None, row_place=None):
     """Back to the row after MENU reopened the menu: by position (the row's own place, or its
     top-level row's), else by label. Labels alone fail: the icon cleanup reads "WB " in "WB Capt.
-    Frame Size" as an icon (2026-10-29)."""
-    # MENU can go unanswered after a heavier change (Picture Profile = PP4 left the shooting screen up, 2026-10-29):
+    Frame Size" as an icon."""
+    # MENU can go unanswered after a heavier change (Picture Profile = PP4 left the shooting screen up):
     # the one helper looks again at a fresh frame (a menu page at once over HDMI), and only then presses it once more. A
     # slow menu must not get a second MENU: that closed it again and the next Right, on the shooting screen, opened ISO
-    # (the wheel's Right; PP3, 2026-10-29). after_download has sent the first MENU
+    # (the wheel's Right; PP3). after_download has sent the first MENU
     menu_from_shooting(cam, pressed=True, shooting=shooting_like, clock=time)
     if cam.read().kind not in ("menu", "submenu", "tiles"):
         raise Failed(f"MENU did not bring the menu back ({cam.read().kind}, {cam.frame.path.name})")
@@ -161,7 +160,7 @@ def to_row(cam, path, top=None, row_place=None):
     i = where_in(cam, path)
     if i is None:
         # MENU can reopen elsewhere: from the shooting screen the camera does not come back to the
-        # Playback tab (Image Order reopened on Network 41/65, 2026-10-29). Find where it is in the
+        # Playback tab (Image Order reopened on Network 41/65). Find where it is in the
         # page scan and go to the row from there.
         j = next((k for k, p in enumerate(CYCLE) if same_position(cam.read(), p["screen"])), None) if CYCLE else None
         if j is None or go_to(cam, CYCLE, MODEL, j, path[0]) is None:
@@ -192,7 +191,7 @@ def enter_pp(cam, path, at=None):
     path[1], Right into its panel (this commits that profile as the Picture Profile), then into submenus and down to
     the row (by its place `at` where this run knows it: find_row). The option is the profile where its reading is the
     name (option_key) or the same short code, a digit's look-alike read as that digit (camkit.reading.code_same: "PРЗ",
-    a Cyrillic Er and a Cyrillic Ze, is PP3; 2026-11-18, Movie over HDMI). The carousel is walked until the first option
+    a Cyrillic Er and a Cyrillic Ze, is PP3, Movie over HDMI). The carousel is walked until the first option
     read comes round again (PP_LAP at most), so its length is the camera's: a profile it does not hold fails after one
     lap, and a reading of nothing ends no lap. No reading's text is said (the option it opens on is the one in use)."""
     if cam.read().kind != "menu" or not at_label(cam, "menu", path[0]):
@@ -255,6 +254,8 @@ def leave_playback(link, eyes, wait: float = LEAVE_S) -> bool:
         return False
     try:
         link.press_playback(screen=kind)
+    except Disconnected:
+        raise
     except (safety.Refused, LinkError, StopRequested) as e:
         print(f"   the Playback button did not go out to leave the playback view: {type(e).__name__}", flush=True)
         return False
@@ -279,7 +280,7 @@ def to_shooting(link, hdmi, why: str, tries: int = 6):
     nothing by its shape and shows OK as its only button, and names no identity or credentials, never on a --network
     run), looking after each press.
     After a row failed on a screen the reader misread, the cancel can stop short (a PP carousel left
-    open, 2026-10-29); this run holds the only remote connection, so it must close what is open
+    open); this run holds the only remote connection, so it must close what is open
     itself rather than wait for a hand on the camera. Falls back to waiting if MENU does not do it.
     Where a MENU it sent leaves the camera on its playback view (camkit.session.kind_seen: read as the shooting screen
     while the camera says it is in Playback), leave_playback presses the Playback button once instead of another MENU;
@@ -289,7 +290,7 @@ def to_shooting(link, hdmi, why: str, tries: int = 6):
     for _ in range(tries):
         f = hdmi.grab(save=False)
         seen = screen.read(f)
-        kind = playback_kind(link, "shooting" if seen.kind == "unknown" and osd_shooting(link, f) else seen.kind)
+        kind = kind_seen(link, f, seen)
         if kind == "shooting":
             return
         if kind == "playback" and pressed:
@@ -300,9 +301,11 @@ def to_shooting(link, hdmi, why: str, tries: int = 6):
         try:
             link.press("menu", cleanup=True)
             pressed = True                  # a MENU the camera took: the playback view after it is MENU's doing
+        except Disconnected:
+            raise
         except LinkError as e:
             # an information notice can take only OK ("not available as follows Picture Profile On":
-            # MENU was refused and the run crashed before its restore, 2026-10-29). OK it only where the camera itself
+            # MENU was refused and the run crashed before its restore). OK it only where the camera itself
             # refused MENU ("button not accepted": CameraRefused; never a MENU left held, nor one never answered, which
             # may have gone), on the screen looked at again after that refusal and found the same (live.look_again),
             # judged there as camkit.live.LiveCamera judges a notice that has just refused MENU (live.menu_refused_enter:
@@ -349,7 +352,11 @@ def to_shooting(link, hdmi, why: str, tries: int = 6):
             return
         if time.monotonic() - last_menu > 20:          # a slow camera may need one more MENU
             last_menu = time.monotonic()
-            with contextlib.suppress(LinkError):
+            try:
                 link.press("menu", cleanup=True)
+            except Disconnected:
+                raise
+            except LinkError:
+                pass
         time.sleep(1.0)
     raise Failed(f"no shooting screen for {why} after MENU and 5 minutes")

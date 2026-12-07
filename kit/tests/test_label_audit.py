@@ -117,7 +117,7 @@ def camera(top: Path, tmp_path: Path) -> tuple:
         setting("global:0x0008", [[0, "Zqx Wide"]], {"0": "vision model"}),
         setting("global:0x0009", [[0, "Zqx Unproved"]], {"0": one, "1": one}),     # no line; code 1 no name at all
         # a second record Zqx On's line wrote, named for a row no hosted reader is sent: its frame goes to none
-        setting("global:0x000a", [[1, "Zqx Wi-Fi Direct"]], {"1": "two readers"}),
+        setting("global:0x000a", [[1, "Zqx Wi-Fi Direct Info."]], {"1": "two readers"}),
         setting("global:0x000b", [[0, "S"], [1, "L"]], {"0": one, "1": one}),      # the axis's values alone
     ]}
     definition = tmp_path / "definition" / f"{CAMERA}.json"

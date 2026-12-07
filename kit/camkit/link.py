@@ -12,7 +12,7 @@ the shooting screen while the camera says it is in Playback: in_playback, camkit
 named or not, and the Playback button once, only to leave it (press_playback, judged at the press by
 playback_refused: proving.nav.leave_playback's alone); an Enter, the multi-selector's centre or a trash
 button only with the link's count of moving commands when the camera layer's check of what the screen asks looked at
-the screen (judged: camkit.live, safety.enter_refused, 2026-11-14), and only while nothing has moved since, so no Enter
+the screen (judged: camkit.live, safety.enter_refused), and only while nothing has moved since, so no Enter
 is sent past that check or on a screen it did not judge; a property set only when it is live exposure,
 and never one that
 makes sound, light or motion, holds credentials or identity, or acts (safety.check_property; no text property is
@@ -80,7 +80,7 @@ class NetworkError(LinkError):
 # The SDK's warnings on the remote link, as camlink writes them on stderr ({"event": "warning", "code", "text"}): one
 # screen (Zebra Level > Custom 1 with its Standard box lit at 30, while OSD Image Mode was on) stalled the session, the
 # error came 10-36 s after it appeared, and, the session kept, the recovery 55.3 s after each error (55.39, 55.29,
-# 55.40 and 55.37 s, measured four times on 2026-11-18, kit2_zebra_split). A key sent at the instant of the recovery was
+# 55.40 and 55.37 s, measured four times, kit2_zebra_split). A key sent at the instant of the recovery was
 # refused (button_held, the camera did not act); one sent 2.0 s after it was taken and the link stayed up
 NET_ERROR = (131079, "NetworkErrorOccurred")
 NET_RECOVERED = (131080, "NetworkErrorRecovered")
@@ -260,12 +260,12 @@ MODE_PROPERTY = "CameraOperatingMode"
 # Commands that can change the screen without a LiveCamera seeing it: the link counts them (moves), and LiveCamera reads
 # the screen afresh before judging a press when the count has moved since its last read (camkit.live)
 MOVES = frozenset({"press", "dial", "download", "downloadftp", "upload", "uploadftp", "release", "importlut"})
-# Link.open's refusal of a camlink whose ready line does not say "upload_sha256" (one built before 2026-11-08)
+# Link.open's refusal of a camlink whose ready line does not say "upload_sha256" (one built)
 OLD_CAMLINK = ("camlink is older than the kit: it does not take the SHA-256 the kit now sends with every upload, so a "
                "run could not put the camera back. Nothing was sent to the camera. Rebuild it with python3 kit/setup.py, "
                "then start again.")
 # Link.open's words when camlink printed its usage line and exited before its ready line: it was started with an option
-# it does not know (--picture, before 2026-11-15), so it was built before the kit asked for it
+# it does not know (--picture), so it was built before the kit asked for it
 OLD_HELPER = ("the camera helper ({helper}) is older than the kit and does not know an option this tool needs: rebuild it "
               "with  python3 kit/setup.py  and run this again. Nothing was sent to the camera.")
 USAGE = "usage: camlink"            # how camlink's usage line starts (kit/link/camlink.cpp main, on stderr)
@@ -448,7 +448,7 @@ class Link:
         self.pending_restore = bool(pending_restore)
         self.picture, self.released = bool(picture), False
         # CAMSET_USB=1: USB remote shooting instead of the LAN (after the camera's Initialize wiped its
-        # network setup, 2026-10-30); every script then connects over USB unchanged
+        # network setup); every script then connects over USB unchanged
         usb = usb or os.environ.get("CAMSET_USB") == "1"
         cmd = [str(x) for x in binary] if isinstance(binary, (list, tuple)) else [str(binary)]
         self.helper = Path(cmd[-1])         # camlink, or the script a command line starts (OLD_HELPER names it)
@@ -486,7 +486,7 @@ class Link:
         # with reconnecting off, kit/common/sdk_session.h), "" again once a request sent after it is answered
         self.disconnected = ""
         # the last request id sent when the drop was learnt: a reply to that request or an earlier one, its "ok" made
-        # before the drop, clears nothing (2026-11-15, a review: the event can land while such a reply is on its way)
+        # before the drop, clears nothing (a review: the event can land while such a reply is on its way)
         self._dropped_after = -1
         # MENU presses sent, a cleanup's among them: a network row's lock (camkit.live.LiveCamera.network_left) ends only
         # after one, however it was sent
@@ -518,32 +518,52 @@ class Link:
         # a process group of its own: a terminal's Ctrl-C reaches this process only, which stops the run cleanly
         own_group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
                      else {"start_new_session": True})
-        if self.catch_signals:
-            _catch_signals(self.run)
-        # bytes both ways (see the module docstring); buffered, and every command is flushed
-        opening = time.monotonic()
+        attempts = 3
+        permanent = ("InvalidPassword", "Auth", "UserName", "Password", "AccessDenied",
+                     "Fingerprint", "Trust", "SSH", OLD_CAMLINK, OLD_HELPER, "usage:", "bad arguments")
+        transient = ("Connect_SessionAlreadyOpened", "Connect_TimeOut", "Connect_FailBusy")
         try:
-            self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, **own_group)
-            with self._cond_lock():
-                self.output_ended = False
-                self.disconnected, self._dropped_after = "", -1      # a new session: nothing of the last one's drop
-                self._net_reset()                                    # nor of its network error
-            threading.Thread(target=self._pump, args=(self.proc.stdout, self._stdout_line), daemon=True).start()
-            self._stderr_pump = threading.Thread(target=self._pump, args=(self.proc.stderr, self._event), daemon=True)
-            self._stderr_pump.start()
-            try:
-                first = self._reply(timeout)
-            except LinkError as e:
-                msg = self._not_ready(str(e))
-                raise LinkError(msg, opened=False) from None
-            self.run.log("link_open", args=self.args[1:], reply=first, process_started=round(STARTED, 3))
-            # what the start took before this link opened, and its own open, timed (camkit.budget): one line
-            budget.add("link open", time.monotonic() - opening)
-            budget.report(self.run)
-            if not first.get("ok"):
+            for attempt in range(attempts):
+                if self.catch_signals:
+                    _catch_signals(self.run)
+                # bytes both ways (see the module docstring); buffered, and every command is flushed
+                opening = time.monotonic()
+                with self._cond_lock():
+                    self.events.clear()
+                    self.output_ended = False
+                    self.disconnected, self._dropped_after = "", -1      # a new session: nothing of the last one's drop
+                    self._net_reset()                                    # nor of its network error
+                self._out = queue.Queue()
+                self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                             stderr=subprocess.PIPE, **own_group)
+                threading.Thread(target=self._pump, args=(self.proc.stdout, self._stdout_line), daemon=True).start()
+                self._stderr_pump = threading.Thread(target=self._pump, args=(self.proc.stderr, self._event), daemon=True)
+                self._stderr_pump.start()
+                try:
+                    first = self._reply(timeout)
+                except LinkError as e:
+                    msg = self._not_ready(str(e))
+                    low = msg.lower()
+                    is_perm = any(p.lower() in low for p in permanent)
+                    if attempt + 1 < attempts and not is_perm and ("timed out" in low or "no reply" in low):
+                        self.close()
+                        self._sleep(3.0 * (attempt + 1))
+                        continue
+                    raise LinkError(msg, opened=False) from None
+                self.run.log("link_open", args=self.args[1:], reply=first, process_started=round(STARTED, 3))
+                # what the start took before this link opened, and its own open, timed (camkit.budget): one line
+                budget.add("link open", time.monotonic() - opening)
+                budget.report(self.run)
+                if first.get("ok"):
+                    break
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self.proc.wait(5)
+                err = str(first.get("error") or "")
+                is_perm = any(p.lower() in err.lower() for p in permanent)
+                if attempt + 1 < attempts and not is_perm and err in transient:
+                    self.close()
+                    self._sleep(3.0 * (attempt + 1))
+                    continue
                 raise LinkError(f"camera link did not connect: {first.get('error')}", opened=False)
             if first.get("upload_sha256") is not True:
                 # an older camlink refuses every upload line the kit now sends, so a run would change the camera and fail
@@ -622,6 +642,7 @@ class Link:
                     self.proc.wait(5)
         with contextlib.suppress(OSError):
             self.proc.stdin.close()     # its stdout and stderr close as the pumps reach their end
+        self.proc = None
         self.run.log("link_close")
         self.proc = None
 
@@ -860,7 +881,7 @@ class Link:
         """call's hold while the SDK reports a network error on the remote link (network_error), every command alike,
         a read among them: nothing is sent until the error is over (wait_recovered: the recovery, then RECOVER_SETTLE;
         one screen of the a1 II stalls the session so while OSD Image Mode is on, and a MENU sent at once was refused
-        and the link closed over it, the camera left unrestored: kit2_zebra_split, 2026-11-18), the wait said in plain
+        and the link closed over it, the camera left unrestored: kit2_zebra_split), the wait said in plain
         words. A command a STOP refuses (CHANGES, a cleanup press aside) raises StopRequested as soon as a stop is asked
         for meanwhile, so the run's stop path cancels, its cleanup MENU waiting in turn; a drop raises Disconnected; no
         recovery within RECOVER_TIMEOUT raises NetworkError saying so (NET_LOST_SAID), nothing sent, and so does every
@@ -980,7 +1001,7 @@ class Link:
     def _upload_checked(self, args: list, kind: str = "setup"):
         """An upload only of a file the camera wrote: its bytes a download's in the manifest (camkit.provenance), and the
         line carrying those bytes' SHA-256, which camlink checks the bytes it reads against (kit/common/settings_file.h),
-        so the bytes sent are the bytes checked here. 2026-11-01 a file edited by hand boot-looped the camera in Movie
+        so the bytes sent are the bytes checked here. a file edited by hand boot-looped the camera in Movie
         mode (docs/decisions/0006). Raises LinkError, logged as upload_refused, when it may not go."""
         path = Path(args[0]) if args else Path("")
         try:
@@ -1032,7 +1053,7 @@ class Link:
         """The command's reply when camlink answers ok; LinkError otherwise. A press, dial or release (ACTS) whose reply
         came back saying the camera (or camlink's own guard) did not take it ("button not accepted": nothing done) is
         CameraRefused; a failed read (a screen picture: "no OSD image", a download, a property) is a plain LinkError,
-        which says nothing of a key (2026-11-18, the review's finding 1: a picture that failed after a key went was
+        which says nothing of a key (the review's finding 1: a picture that failed after a key went was
         taken for that key refused, and the key sent again); a "disconnected" reply, whatever the command, is
         Disconnected; a button whose release was refused ("button_held": it went down, and may have acted) and camlink's
         last word after a signal are plain LinkError, as no reply at all is. One the camera did not take while the SDK
@@ -1068,7 +1089,7 @@ class Link:
         button but MENU (safety.shooting_refused, decision 21: none on the shooting screen unless on_shooting names it
         for this press, and none with no screen given, named or not). judged: an Enter, the multi-selector's centre or a
         trash button goes only with the link's count of moving commands at the moment the camera layer's check of what
-        the screen asks looked at the screen (camkit.live, 2026-11-14), and only while it is still the link's count: a
+        the screen asks looked at the screen (camkit.live), and only while it is still the link's count: a
         press sent past that check, or judged on a screen that has moved since, is refused here. The button's name must
         be written as the guards read it ("down", never " Down" or '"down"'): name_refused."""
         self._name_checked("press", button)
@@ -1082,7 +1103,7 @@ class Link:
         link), the camera must give that mode, and not Playback, where C4 deletes the picture shown. When it is listed,
         any get that gives no integer mode refuses C4, whatever its words: camlink answers "unknown property" for a
         failed read as for a property not listed. When props itself fails or cannot be read, C4 is refused: a link in
-        trouble is no ground for the trash button (2026-11-10). When the body does not list it, the screen alone
+        trouble is no ground for the trash button. When the body does not list it, the screen alone
         decides, as decision 7 says."""
         why = safety.c4_refused(getattr(screen, "kind", screen))
         if why or not self.proc:
@@ -1227,6 +1248,48 @@ class Link:
     def get(self, name: str) -> dict:
         return self._must(f"get {name}")
 
+    def power_thermal_status(self) -> dict:
+        """Query battery, external power, USB power supply, auto power-off temp, and overheating status."""
+        raw: dict[str, int] = {}
+        for prop in ("BatteryLevel", "TotalBatteryLevel", "BatteryRemain", "TotalBatteryRemain",
+                     "AutoPowerOffTemperature", "DeviceOverheatingState", "USBPowerSupply"):
+            try:
+                reply = self.get(prop)
+            except Disconnected:
+                raise
+            except LinkError:
+                continue
+            if isinstance(reply.get("current"), int):
+                raw[prop] = int(reply["current"])
+        external_power: bool | None = None
+        charging: bool | None = None
+        level = raw.get("TotalBatteryLevel", raw.get("BatteryLevel"))
+        if level is not None:
+            u32 = level & 0xFFFFFFFF
+            if 0x00010000 <= u32 <= 0x00010005:
+                external_power, charging = True, True
+            elif u32 in (0xFFFFFFFD, 0xFFFFFFFE):
+                external_power, charging = True, False
+            elif 0x00000001 <= u32 <= 0x00000008:
+                external_power, charging = False, False
+        usb_power_supply: bool | None = None
+        if "USBPowerSupply" in raw:
+            ups = raw["USBPowerSupply"]
+            usb_power_supply = False if ups == 1 else (True if ups in (2, 3, 4, 5) else None)
+        pct_val = raw.get("TotalBatteryRemain", raw.get("BatteryRemain"))
+        battery_pct = int(pct_val) if pct_val is not None and 0 <= pct_val <= 100 else None
+        temp_map = {1: "Standard", 2: "High"}
+        heat_map = {0: "NotOverheating", 1: "PreOverheating", 2: "Overheating"}
+        return {
+            "external_power": external_power,
+            "charging": charging,
+            "battery_pct": battery_pct,
+            "auto_power_off_temp": temp_map.get(raw.get("AutoPowerOffTemperature")),
+            "overheating": heat_map.get(raw.get("DeviceOverheatingState")),
+            "usb_power_supply": usb_power_supply,
+            "raw": raw,
+        }
+
     def set(self, name: str, value: int) -> dict:
         """A live exposure value (safety.SET_PROPERTIES), which camlink reads back."""
         return self._must(f"set {name} {int(value)}")
@@ -1286,7 +1349,7 @@ class Link:
     def upload(self, path: Path) -> dict:
         """Replace every camera setting with this file. The camera restarts and the link drops.
         Only a file the camera wrote is sent: its bytes must be a download's in the manifest
-        (camkit.provenance), wherever it sits. 2026-11-01 a file edited by hand boot-looped the camera
+        (camkit.provenance), wherever it sits. a file edited by hand boot-looped the camera
         in Movie mode, and the owner's rule since is to change settings on the camera and watch, never
         to write values into a file (docs/decisions/0006). The check is the choke point's (_guard), which
         takes the file's SHA-256 sent with it to be the hash it checked; camlink reads the file once and

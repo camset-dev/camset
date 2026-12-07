@@ -29,8 +29,8 @@ BOXES = ["Aperture", "Shutter Speed", "ISO", "Exposure Comp.", "Metering Mode", 
 OK_BAR = (200, 340, 240, 55)                  # the notice's orange OK bar (proving.screens.notice_focus)
 # the row labels the kit knows in these tests (the definition's menu or the page model's, runner.info_ok_or_exit)
 KNOWN = {ROW, "DISP (Screen Disp) Set", "ISO", "Top", "Av Auto/Manual Switch", "Format", "Something", "Initialize",
-         "Bluetooth Function", "Language", "Access Authen. Info", "Audio Signals", "Network", "Wi-Fi Direct Info.",
-         "DeleteAll", "SettingReset", "ScreenReader", "AudioSignals", "Steady.Shot", "WPS Push"}
+         "Airplane Mode", "Language", "Access Authen. Info", "Audio Signals", "Network", "Wi-Fi Direct Info.",
+         "DeleteAll", "SettingReset", "ScreenReader", "AudioSignals", "TestFlash", "Test.Flash", "WPS Push"}
 PHRASE = ("you can set different settings for still image mode and movie mode in the next screen the setting set for "
           "is independent")
 
@@ -166,9 +166,9 @@ def test_the_callback_is_never_called_on_a_row_a_network_decision_opened():
     from camkit import safety
     called = []
     cam = NoticeCamera()
-    row = {"label": "Bluetooth Function", "never_open": safety.never_open("Bluetooth Function")}
-    r = crawl.visit_row(cam, cam.read(), {"page": "Network > Bluetooth"}, 0, row,
-                        network={"Bluetooth Function": "2026-11-13"}, info_ok=lambda *a: called.append(a))
+    row = {"label": "Airplane Mode", "never_open": safety.never_open("Airplane Mode")}
+    r = crawl.visit_row(cam, cam.read(), {"page": "Network > Network Option"}, 0, row,
+                        network={"Airplane Mode": "2026-11-13"}, info_ok=lambda *a: called.append(a))
     assert called == [] and cam.keys == ["right", "menu"] and r.outcome.startswith("network row: a notice screen")
 
 
@@ -558,7 +558,7 @@ def test_the_parse_takes_one_row_and_the_notices_whole_text(capsys):
     (f"Nowhere Row={WORDS}", None, "no row label the kit knows"),     # a row the definition and page model lack
     (f"Format={WORDS}", None, "never opened"),                         # an action
     (f"Initialize={WORDS}", None, "never opened"),
-    (f"Bluetooth Function={WORDS}", None, "never opened"),             # a network setting (a decision opens it to look)
+    (f"Airplane Mode={WORDS}", None, "never opened"),                  # a network setting (a decision opens it to look)
     (f"Language={WORDS}", None, "never opened"),                       # identity
     (f"Access Authen. Info={WORDS}", None, "never opened"),            # credentials
     (f"Audio Signals={WORDS}", None, "never opened"),                  # sound
@@ -569,7 +569,7 @@ def test_the_parse_takes_one_row_and_the_notices_whole_text(capsys):
     (f"SettingReset={WORDS}", None, "never opened"),
     (f"ScreenReader={WORDS}", None, "never opened"),
     (f"AudioSignals={WORDS}", None, "never opened"),
-    (f"Steady.Shot={WORDS}", None, "never opened"),
+    (f"TestFlash={WORDS}", None, "never opened"),
     (f"{ROW}=.*", None, "as written"),                                 # a pattern's own signs: never a pattern
     (f"{ROW}=(?:.*e){{12}}", None, "as written"),
     (f"{ROW}=(?:[a-z ]+)+zyou can set different", None, "as written"),
@@ -608,8 +608,8 @@ def test_the_parse_judges_each_refusal_on_its_own():
     for name in ("Formatthe", "AutoCreateStillImage", "Settingresetx"):
         assert runner.run_together_refused(name) and not safety.path_refused([name]), name
     # never-open once its sign is left out, by the guards' own patterns, not by a name written out plainly
-    assert runner.run_together_refused("Steady.Shot") and not safety.path_refused(["Steady.Shot"])
-    assert all(re.sub(r"[^a-z0-9]", "", n) not in "steadyshot" for n in runner._never_open_words())
+    assert runner.run_together_refused("Mode.lling") and not safety.path_refused(["Mode.lling"])
+    assert all(re.sub(r"[^a-z0-9]", "", n) not in "modelling" for n in runner._never_open_words())
     assert runner.run_together_refused(ROW) is None
     for phrase, confirms, refused in (("you can restore the settings later", True, False),
                                       ("you can protect the settings later", False, True)):
@@ -808,8 +808,8 @@ def test_the_crawl_says_the_info_ok_a_notice_needs_and_logs_it(tmp_path, monkeyp
     logged = [json.loads(x) for x in (cam.run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [e["row"] for e in logged if e["kind"] == "notice_not_passed"] == [ROW]
     cam = NoticeCamera(tmp_path / "b")
-    cam.run, cam.network = Run("kit2_crawl", root=tmp_path / "b"), {"Bluetooth Function": "2026-11-13"}
-    assert visit(cam, network=frozenset({"Bluetooth Function"})).outcome == "notice"
+    cam.run, cam.network = Run("kit2_crawl", root=tmp_path / "b"), {"Airplane Mode": "2026-11-13"}
+    assert visit(cam, network=frozenset({"Airplane Mode"})).outcome == "notice"
     out = capsys.readouterr().out
     assert "events.jsonl" in out and "You can set" not in out, out
     logged = [json.loads(x) for x in (cam.run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]

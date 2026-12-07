@@ -20,20 +20,14 @@ _ACTIONS = [
     r"reset transfer status", r"ssid/pw reset", r"save/load settings", r"camera set\. memory",
     r"recall camera setting", r"reg\. custom shoot set", r"del\. regist\. af area", r"focus magnifier",
     r"enlarge image", r"enlarge screen", r"slide show", r"image index", r"add item", r"sort item",
-    r"face memory", r"preset focus/zoom", r"lock operation parts", r"cleaning mode", r"pixel mapping",
-    r"auto pixel mapping", r"anti-dust function", r"version", r"certification logo", r"privacy notice",
-    r"display serial number", r"select rec folder", r"update", r"firmware update",
-    # found 2026-10-28 in the old runs' labels: the first opens with OK preselected and creates a folder
+    r"face memory", r"preset focus/zoom", r"lock operation parts", r"cleaning mode", r"sensor cleaning",
+    r"pixel mapping", r"auto pixel mapping", r"anti-dust function", r"version",
+    r"select rec folder", r"update", r"firmware update",
     r"forced file number reset", r"send",
-    # Playback rows that act on images rather than set something (2026-10-29)
     r"clip flag", r"disp specified time img\.?",
-    # FTP Transfer Func. (opened for mapping 2026-10-29, user: "we could do it without a server"):
-    # the rows that send images or load/save the FTP file
     r"ftp transfer", r"save/load ftp settings",
-    # Playback > Viewing: opens the continuous play of the card's pictures at once (kit2_fin_look_contplay 00019,
-    # 2026-11-19); its opening acts (_ACTS_ON_OPEN)
     r"cont\. play for interval",
-    r"import", r"load settings",
+    r"import", r"import\s*/\s*delete", r"load settings",
 ]
 # Rows containing any of these: by hand only. The first part, the camera's identity, its connections and its region
 # (USB, language, area and date, network identity: decision 8, and what a person types about themselves),
@@ -42,12 +36,12 @@ _ACTIONS = [
 # too); the rest a dated owner's word may open
 # "Wi-Fi" as a reader returns it, in lower case as the guards judge it: spaced round its hyphen, without one, run into
 # the next word ("Wi-FiConnect"), its last i read as l, 1, | or ! ("Wi-Fl", "Wi-F1"); the word after it follows
-# (2026-11-13, a review)
+# (a review)
 _WIFI = r"wi\s?-?\s?f[il1|!]\s?"
 # A cloud service's row wherever "cloud" stands in it, run together or split too ("Cloud Connection", "CloudConnect",
 # "Clo ud Connection", "Creators' Cloud", another body's "Cloud Upload" or "C3 Portal/cloud"), but never White
 # Balance's "Cloudy": the lit row "White Balance Cloudy", its value beside its name, was refused as a cloud row on the
-# a1 II (2026-11-14). "Cloudy" is let through only where it ends its word in a reading, run together too
+# a1 II. "Cloudy" is let through only where it ends its word in a reading, run together too
 # ("WhiteBalanceCloudy"), or comes before "Weather" with the space taken out ("cloudyweather"; with the space, "cloudy"
 # ends its word). With every space taken out a "y" and a letter after "cloud" may be a cloud row split by OCR and the
 # next word ("Creators' Clo ud Yes" is "creators'cloudyes"), so Cloudy with a word that starts with a letter after it
@@ -62,92 +56,78 @@ _CLOUD = r"cloud(?!y(?![a-z])|yweather)"
 _CLOUD_SPLIT = r"(?!cloud)c\s?[l1|]\s?[o0]\s?u\s?d\s?y"
 _IDENTITY = [
     # identity, connection, region
-    r"date/time", r"^area/", r"language", r"usb connection", r"usb lun", r"usb power",
+    r"date/time", r"^area/", r"language", r"usb connection", r"usb cnct", r"usb[\s-]?lan",
     r"wired lan connect", r"ip address", r"ssid", r"\bwps\b", r"wps push", r"wps pin",
     r"access point", r"access authen", r"pairing", r"paired",
     _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether", r"device name", r"root certif",
-    # FTP: the server and its login stay by hand, FTP Function starts a connection to that server
-    # (asked separately), and the Display rows are reports, not settings
-    r"ftp function", r"server setting", r"save/load ftp", r"display ftp",
-    r"remote shoot function", r"cnct\. while", r"wake on lan", r"copyright", r"iptc",
-    # the screen that shows the body's serial number, which every saved frame, the OCR output and a hosted reader's
-    # request would then hold: Display Serial Number on the a1 II (2026-11-13, a review); Write Serial Number, whether
-    # pictures carry the number, is walked
-    r"disp(?:lay|\.)?\s?serial",
+    # FTP server/login/transfer stay closed; FTP Function is gated by active transport
+    r"ftp function", r"server setting", r"save/load ftp",
+    r"remote shoot function", r"pc\s?remote\s?(?:function|cnct)", r"cnct\. while",
+    r"set\s?photog(?:rapher)?", r"set\s?copyright",
+    r"reg(?:ister|\.)?\s?[il1|]ptc",
 ]
 # Of those, the identity and connection rows a dated owner decision naming the row may open to look at (decision 8, the
-# a1 II's owner's of 2026-11-13: "you have my full permission to open any menu and map items"), still never by --allow
+# a1 II's owner's: "you have my full permission to open any menu and map items"), still never by --allow
 # and never without --network: identity_liftable. Only rows SEEN to open and close over the link without harm, each
 # entry naming when (kit/tests/test_network_rows.py pins the list to that record): IP Address Setting, listed here
-# unseen, dropped the wired LAN link the run was on when opened and left with MENU (2026-11-14). What stays never opened
+# unseen, dropped the wired LAN link the run was on when opened and left with MENU. What stays never opened
 # whatever is decided (_IDENTITY_FIXED), with credentials and every action (never_open's other classes): IP Address
-# Setting, and USB Connection Mode, USB LUN Setting, USB Power Supply, Language and Area/Date/Time, which
+# Setting, and USB Connection Mode, Language and Area/Date/Time, which
 # nobody has seen opened over the link (_NOT_LIFTED_WHY); the SSID, WPS, access point,
-# access authentication and pairing rows, Import Root Certificate, Save/Load FTP Settings, the copyright and IPTC rows,
+# access authentication and pairing rows, Import Root Certificate, Save/Load FTP Settings, Set Photographer / Set Copyright / Disp. Copyright Info / Register & Display IPTC Info,
 # Select on Cam & Send and Display Serial Number; and the rows whose opening may itself start or end a connection or act,
-# which nobody has yet seen Right do on the camera (2026-11-13, a review: look-only governs the presses after the
+# which nobody has yet seen Right do on the camera (a review: look-only governs the presses after the
 # opening, never the opening): Smartphone Connection, Cloud Connection and Cloud Information, Network Streaming,
 # Tethering Connection and Tethering Disconnection, FTP Function; and Server Setting, behind which the FTP
 # login sits (credentials, decision 9), and Edit Device Name, whose opening shows a keyboard and the device's name, and
-# which no settings file holds (USB Streaming is allowed on network links, refused only when connected over USB)
+# which no settings file holds (USB Streaming is allowed on network links, refused only when connected over USB;
+# Wi-Fi Frequency Band, USB LUN Setting, USB Power Supply, Write IPTC Info and Write Copyright Info are allowed remotely)
 _IDENTITY_LIFTABLE = [
-    r"wired lan connect",       # seen 2026-11-13/14: Wired LAN Connect, a list of two; the link held
-    r"wake on lan",             # seen 2026-11-13/14: Wake On LAN, a list of two
-    r"remote shoot function",   # seen 2026-11-13/14: Remote Shoot Function, a submenu
-    r"cnct\. while",            # seen 2026-11-13/14: Cnct. while Power OFF, a notice while greyed
-    r"paired",                  # seen 2026-11-13: Manage Paired Device, a screen; MENU returned to the page
-    r"display ftp",             # seen 2026-11-13/14: Display FTP Result, an information screen
+    r"wired lan connect",
+    r"remote shoot function",
+    r"cnct\. while",
+    r"paired",
 ]
 _IDENTITY_FIXED = [p for p in _IDENTITY if p not in _IDENTITY_LIFTABLE]
-# Why network_refused refuses the identity rows _IDENTITY_LIFTABLE left out on 2026-11-13 (a review), in the words a
-# run stops with: matched in every reading of the row a decision names
 _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
-    (_CLOUD + "|" + _CLOUD_SPLIT + r"|network ?streaming|tether|ftp ?function",
+    (_CLOUD + "|" + _CLOUD_SPLIT + r"|network ?streaming|tether|usb[\s-]?lan|ftp ?function",
      "its opening may itself start or end a connection or act, and nobody has yet seen on the camera what Right does "
      "there"),
     (r"server ?setting", "the FTP server's login sits behind it (credentials, docs/decisions/0009)"),
     (r"device ?name", "its opening shows a keyboard and the device's name, which no settings file holds"),
-    # taken out of _IDENTITY_LIFTABLE on 2026-11-14: a row is lifted only once it has been seen to open over the link
-    (r"ip ?address", "opening or leaving it over the network link dropped the link on the a1 II (2026-11-14); by the "
-                     "owner's hand only"),
-    (r"date/time|^area/|language|usb ?connection|usb ?lun|usb ?power", "not yet seen opened; by the owner's hand"),
+    (r"ip ?address", "opening or leaving it over the network link dropped the link; by the owner's hand unless "
+                     "connected over USB"),
+    (r"date/time|^area/|language|usb ?connection|usb ?cnct|pc\s?remote\s?(?:function|cnct)",
+     "not yet seen opened; by the owner's hand"),
 )]
 # Rows of the classes a network decision opens in which no option is ever chosen, whatever a decision names: the choice
-# drops the link a run needs (Wired LAN Connect, USB Connection Mode/LUN/Power, the IP address settings; Airplane Mode,
+# drops the link a run needs (Wired LAN Connect, USB Connection Mode, the IP address settings; Airplane Mode,
 # which drops the Wi-Fi and Bluetooth links), starts a connection or a pairing (Remote Shoot Function and all under it,
 # Smartphone Connection, Cnct. while Power OFF, Wi-Fi Connect's On, which joins the access point, Bluetooth Rmt Ctrl's On,
 # which opens the Pairing screen (the a1 II's notes), Cloud, Network Streaming, tethering, FTP), or changes what no settings
 # file puts back or what every other setting means (Language, Area/Date/Time, the device's name, a paired device). Matched in
 # the row's name as a decision names it (never_choose)
 _NEVER_CHOOSE = [
-    r"wired lan connect", r"remote shoot", r"connection method", r"pairing", r"paired", r"ip address", r"subnet",
-    # a word's start, never its end: "USBConnection Mode" run together is USB (2026-11-14, a review); USB Streaming is allowed over LAN
+    r"wired lan connect", r"remote shoot", r"pc\s?remote\s?(?:function|cnct)", r"connection method", r"pairing",
+    r"paired", r"ip address", r"subnet",
     r"gateway", r"(?<![a-z])dns", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether",
-    r"(?<![a-z])usb(?!\s*streaming)", r"language",
+    r"(?<![a-z])usb(?!\s*(?:streaming|lun|power))", r"language",
     r"^area/", r"date/time", r"device name", r"ftp", r"server",
     _WIFI + r"connect", r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
     r"airplane mode",
-    # access authentication On/Off and Wi-Fi Direct: the choice changes how the link itself logs in, or opens a network
-    # of the camera's own (2026-11-13, a review: an owner decision's option there needs "link_loss")
-    r"access authen", _WIFI + r"d[il1|]rect",
-    # Wi-Fi Frequency Band: a change of band can drop a link that runs over Wi-Fi (2026-11-14, a review), as the
-    # network settings name it (_NETWORK_SETTINGS)
-    _WIFI + r"freq", r"frequency\s?band",
+    r"access authen", _WIFI + r"d[il1|]rect\s?[il1|]nf",
 ]
 # The Wi-Fi and Bluetooth settings and the screens that show the camera's network addresses (decision 8, as it stands
-# since 2026-11-13): by hand only, like _IDENTITY, and no --allow opens them; but unlike _IDENTITY, a dated owner
+# ; updated to lift Wi-Fi Frequency Band): by hand only, like _IDENTITY, and no --allow opens them; but unlike _IDENTITY, a dated owner
 # decision that names the row ({"lifts": "network", "date", "rows", "why"} in the reviewed scope, network_decided) opens
 # it for a run given --network (network_lifted). never_open names them last (NETWORK), only when no other class of the
 # list matches any reading, so a misread that also looks like credentials, an action or an identity row keeps that
-# reason. The patterns were found on 2026-11-13 (a review): Wi-Fi Connect, Bluetooth Function and Airplane Mode were
-# identity rows before, and Bluetooth Rmt Ctrl and Wi-Fi Frequency Band were on no list though decision 8's Rule line
-# (AGENTS.md's list) names them. Each pattern takes the slips a reader makes in its row's own words (a space dropped or
+# reason. Each pattern takes the slips a reader makes in its row's own words (a space dropped or
 # put in; 1, l or | for i or l; 0 for o; rn or n for m; 8 for B; a letter dropped; Addr. for Address) and names those
 # words only, so the group names (Wi-Fi, Bluetooth, Wired LAN) and the other Display rows are walked as before.
 _NETWORK_SETTINGS = [
-    _WIFI + r"connect", r"bluetooth function", r"airplane mode",
-    r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)", _WIFI + r"freq",
-    r"frequency\s?band",
+    _WIFI + r"connect", r"airplane mode",
+    r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
 ]
 # The screens that show the camera's addresses (its MAC and IP addresses, its Bluetooth device address), which every
 # saved frame, the OCR output and a hosted reader's request would then hold: Display Wi-Fi Info., Display Wired LAN
@@ -157,31 +137,40 @@ _NETWORK_SETTINGS = [
 _ADDRESS_SCREENS = [
     _WIFI + r"[il1|]nf", r"(?:wired\s?|(?<![a-z]))[il1|]an\s?[il1|]nf", r"(?:dev[il1|!]ce|mac)\s?addr",
 ]
-_ANYWHERE = _IDENTITY + [
-    r"auto power off temp",
-    # sound and light (a run woke people on 2026-10-25), and the screen reader
-    r"screen reader", r"accessib", r"long press", r"illuminator", r"tally", r"\blamp\b", r"beep",
-    r"sound", r"speaker", r"headphone", r"volume", r"play vol", r"\bvol\.", r"voice memo", r"audio signal",
-    r"video light", r"cooling fan",
-    # the flash on the shoe (attached 2026-10-28): anything that fires it or lights it
-    r"test flash", r"\btest\b", r"modell?ing", r"\bfire\b", r"\bled\b",
+AUDIO_PATTERNS = [
+    r"beep", r"sound", r"speaker", r"headphone", r"volume", r"play vol", r"\bvol\.",
+    r"voice memo", r"audio signal", r"4ch audio monitoring",
 ]
-# Credentials and the screens that show them: never opened, and no allowance lifts it (decision 9). Wi-Fi Direct
-# Info. shows the camera's Wi-Fi Direct SSID and password on screen, which every saved frame, the OCR output and a
-# hosted reader's request would then hold (2026-11-05, the kit review). "Wi-Fi Direct" as a reader returns it too
-# (_WIFI; "Wi-FiDirect", "Wi-Fl Direct", 2026-11-13).
-_CREDENTIALS = [r"access authen", _WIFI + r"d[il1|]rect", r"password", r"\bpw\b"]
-# Motion (decision 2; the playbook's rule 1): lens motors (Pre-AF, Eye-Start AF), the shutter curtain (Shutter When
-# Pwr OFF) and SteadyShot. By hand only, unless a dated owner decision names the row (the a1 II's owner allowed
-# Shutter When Pwr OFF and SteadyShot from the menu on 2026-10-29). Added 2026-11-05. "Pre-AF" with its hyphen whatever
-# follows it, "Pre-AFOn" with the lit bar's value glued on (2026-11-14, a review)
-_MOTION = [r"pre-\s?af", r"pre\s?af\b", r"eye-?\s?start", r"shutter when pwr", r"steady\s?shot", r"\bnd\s?filter"]
+_SCREEN_READER_PATTERNS = [r"screen reader", r"accessib", r"long press"]
+_ANYWHERE = _IDENTITY + [
+    # Screen Reader and Accessibility (docs/decisions/0003)
+    *_SCREEN_READER_PATTERNS,
+    # Audio output (gated unless --allow-audio / --headphones: docs/decisions/0002)
+    *AUDIO_PATTERNS,
+    # Active flash triggers (docs/decisions/0002)
+    r"test flash", r"modell?ing",
+]
+# Credentials (never typed or logged remotely: docs/decisions/0009); Wi-Fi Direct Settings stays unlocked
+_CREDENTIALS = [r"access authen", _WIFI + r"d[il1|]rect\s?[il1|]nf", r"password", r"\bpw\b"]
+# Privacy-only read screens and credentials forced local-only on VLM calls
+_SECRET_READ_SCREENS = [
+    *_ADDRESS_SCREENS,
+    *_CREDENTIALS,
+    r"disp(?:lay|\.)?\s?serial",
+    r"display\s?ftp",
+    r"d[il1|]sp(?:lay)?\.?\s?copyright",
+    r"d[il1|]sp(?:lay|\.)?\s?[il1|]ptc",
+    r"privacy\s?notice",
+    r"certification\s?logo",
+]
+# Harmless menu-only motion/stabilization toggles are unlocked (docs/decisions/0002); active motion stays in OWNER_NEVER
+_MOTION = []
 
 
 def _glued(patterns) -> list:
     """Each pattern, and after it a copy with its spaces taken out (r"\\s?", " ?" and " "): OCR runs words together
     ("WakeOn LAN", "ResetNetwork Set.", "AccessAuthen. Info"), which a pattern with a space in it never matched, so the
-    row was judged an ordinary one (2026-11-14, a review: one space dropped made ordinary rows of 54 of the a1 II
+    row was judged an ordinary one (a review: one space dropped made ordinary rows of 54 of the a1 II
     definition's 95 never-open labels). The copy matches the words run together, and the readings with every space
     taken out (_sources) too; a pattern with no space is kept
     once. The copies, like those readings, are the run-together view (_Rx): a guard that refuses refuses on either view,
@@ -195,7 +184,7 @@ def _glued(patterns) -> list:
     return list(dict.fromkeys(out))
 
 
-# Whether the guards judge in the plain view (plain_view): each reading as the kit read it before 2026-11-14 (as read,
+# Whether the guards judge in the plain view (plain_view): each reading as the kit read it (as read,
 # folded, with OCR's capital I as an l, each with its slips undone) and each pattern as written; otherwise also the
 # run-together view (the readings with every space taken out or CamelCase set apart, each pattern's space-free copy)
 _PLAIN = contextvars.ContextVar("camkit_safety_plain_view", default=False)
@@ -208,6 +197,12 @@ class _Rx:
 
     def __init__(self, patterns, head: str = "", tail: str = ""):
         self.head, self.tail, self._patterns = head, tail, list(patterns)
+        if not self._patterns:
+            never = re.compile(r"(?!)")
+            self.glued = never
+            self.plain = never
+            self._parts = []
+            return
         self.glued = re.compile(head + "(?:" + "|".join(_glued(patterns)) + ")" + tail)
         self.plain = re.compile(head + "(?:" + "|".join(patterns) + ")" + tail)
         self._parts = None
@@ -273,15 +268,18 @@ def _named_otherwise(row: str, what: str, written: str) -> str:
 _ACTION_RE = _Rx(_ACTIONS, r"^(", r")[\s.:;,!?…]*$")
 # Words that make a row an action wherever they appear: every row named with "reset" is one
 # (Setting Reset, SSID/PW Reset, Forced File Number Reset...), and Picture Profile's settings have a
-# bare "Reset" row (2026-10-28)
+# bare "Reset" row
 _ACTION_WORD_RE = _Rx([r"\breset\b", r"initiali[sz]e"])
 _ANYWHERE_RE = _Rx(_ANYWHERE)
 _IDENTITY_RE = _Rx(_IDENTITY)
 _CREDENTIALS_RE = _Rx(_CREDENTIALS)
+_AUDIO_RE = _Rx(AUDIO_PATTERNS)
+_SCREEN_READER_ROW_RE = _Rx(_SCREEN_READER_PATTERNS)
+_SECRET_READ_RE = _Rx(_SECRET_READ_SCREENS)
 _MOTION_RE = _Rx(_MOTION)
 _NETWORK_SETTINGS_RE = _Rx(_NETWORK_SETTINGS)
 _ADDRESS_RE = _Rx(_ADDRESS_SCREENS)
-_NETWORK_RE = _Rx(_NETWORK_SETTINGS + _ADDRESS_SCREENS)
+_NETWORK_RE = _Rx(_NETWORK_SETTINGS)
 _IDENTITY_LIFTABLE_RE = _Rx(_IDENTITY_LIFTABLE)
 _IDENTITY_FIXED_RE = _Rx(_IDENTITY_FIXED)
 _OTHER_BY_HAND_RE = _Rx(_ANYWHERE[len(_IDENTITY):])    # sound, light, flash, Auto Power OFF Temp.
@@ -318,10 +316,17 @@ def _deslip_variants(t: str) -> list:
     return out
 
 
+_REAL_TWO_LETTER_PREFIXES = frozenset({
+    "4k", "ae", "af", "av", "cf", "ev", "fn", "hi", "ip", "ir", "lo", "mf",
+    "my", "nd", "nr", "pc", "pp", "pw", "sd", "tc", "tv", "ub", "wb",
+})
+
+
 def clean_label(text: str) -> str:
     """Strip the icon glyphs OCR puts in front of labels ("S Focus Area" -> "focus area")."""
     t = re.sub(r"^[^A-Za-z0-9(]+", "", (text or "").strip())
-    t = re.sub(r"^(?:[A-Za-z0-9]{1,2}\s+)(?=[A-Z(])|^[a-z](?=[A-Z])", "", t)
+    m = re.match(r"^([A-Za-z0-9]{1,2})\s+(?=[A-Z(])", t)
+    t = t[m.end():] if m and m.group(1).lower() not in _REAL_TWO_LETTER_PREFIXES else re.sub(r"^[a-z](?=[A-Z])", "", t)
     return t.strip().lower()
 
 
@@ -428,11 +433,11 @@ def _label_form(text) -> str:
     return clean_label(fold(text))
 
 
-_KNOWN_PREFIX_RE = re.compile(r"^(ip|af|pw|ir)\b")
+_KNOWN_PREFIX_RE = re.compile(r"^(" + "|".join(sorted(_REAL_TWO_LETTER_PREFIXES)) + r")\b")
 
 
 def _two_letter_prefix(text: str) -> str:
-    """Known real 2-letter word prefix (ip/af/pw/ir) at the start of a cleaned plain label, or ''."""
+    """Known real 2-letter word prefix at the start of a cleaned plain label, or ''."""
     m = _KNOWN_PREFIX_RE.match(_plain_label(text))
     return m.group(1) if m else ""
 
@@ -482,7 +487,7 @@ def _squash(text: str) -> str:
 
 # a value that is itself an action's word never splits off a lit bar (row_judged): Sony names action rows "<row> Reset"
 # (Series Counter Reset, Forced File Number Reset, Camera Settings Reset), and a page model that missed one would open
-# it (2026-11-15, the maintainer: "File Number" + "Reset" and the Proxy value whose text holds "reset" stay refused)
+# it (the maintainer: "File Number" + "Reset" and the Proxy value whose text holds "reset" stay refused)
 _ACTION_VALUE = re.compile(r"(?<![a-z])(?:reset|format|delete|initiali[sz]e)")
 
 
@@ -526,7 +531,7 @@ def one_apart(a: str, b: str) -> bool:
 def group_number(text) -> tuple:
     """(the number, the rest) of a group's text read with a number before or after it, set apart by a space: the number
     the group column draws in a badge beside each group's name, which a lit bar read on the camera's own picture takes
-    in, OCR reading it as a line of its own ("10 Shooting Display", 2026-11-15; its reading order may put it after the
+    in, OCR reading it as a line of its own ("10 Shooting Display"; its reading order may put it after the
     name); (None, the text) where no number stands so. Digits glued on are no such number ("0Cnct./Remote Sht.": an icon
     glyph read as a digit)."""
     t = str(text or "")
@@ -546,7 +551,7 @@ def group_refused(name, known=()) -> str | None:
     """Why the menu's group column must not step into the group named `name` (Right on it in the column: kit/crawl_run.py
     go_to's jump, and find_position's way back from the column), or None: never_open on it, every reading judged with
     its slips undone; or, in any reading (readings), one letter apart (a letter read for another, dropped or put in:
-    "FTP Transter", 2026-11-13) from a name never_open refuses, of `known` (the group names the camera's definition and
+    "FTP Transter") from a name never_open refuses, of `known` (the group names the camera's definition and
     page model hold: runner.known_groups) or of the actions the list names whole (_ACTION_NAMES, "FTP Transfer" among
     them), both at least GROUP_MIN letters and digits long. The name is judged as read and, read with a number before or
     after it (group_number: the column's badge, "10 FTP Transter", "FTP Transfer 3"; _NUMBER_APART: with punctuation
@@ -591,8 +596,8 @@ def address_screen(label: str) -> str | None:
 
 
 def network_words(label: str) -> str | None:
-    """network_row or address_screen: the words that keep `label` from every allowance but a network decision."""
-    return network_row(label) or address_screen(label)
+    """network_row: the words that keep `label` from every allowance but a network decision."""
+    return network_row(label)
 
 
 def identity_liftable(label: str) -> str | None:
@@ -644,7 +649,7 @@ def never_choose(row) -> str | None:
 # Never entered whatever a run is allowed (drive.py --allow, an owner decision): anything on the cards, settings
 # included (decision 4), Initialize and Reset Network Set. (decision 5), and credentials (decision 9); never_lifted adds
 # the camera's identity, its connections and its region (decision 8: identity_row). Format and Delete at a word's start,
-# whatever follows ("DeleteAll", "DeleteSlot1/2", "De lete All" with its spaces taken out: 2026-11-14, a review)
+# whatever follows ("DeleteAll", "DeleteSlot1/2", "De lete All" with its spaces taken out: a review)
 _CARDS = r"(?<![a-z])(?:format|delete)"
 _NEVER_LIFTED_RE = _Rx([_CARDS, r"initiali[sz]e", r"reset ?network", *_CREDENTIALS])
 
@@ -696,8 +701,8 @@ def screen_refused(text: str, allow=()) -> str | None:
     Memo Play Vol."; each name is judged on its own, so a longer one is lifted whole whatever their order). In a reading
     spaced as read (plain_view) a name lifts its own text as given, as it always did; in a reading with every space
     taken out or its CamelCase set apart, each of its own readings (readings): so "VolumeSettings" on the screen is
-    refused for "Volume Settings" as before 2026-11-14, and "Volume Settings" on the screen is lifted in every reading
-    of it (2026-11-14, a review)."""
+    refused for "Volume Settings" as, and "Volume Settings" on the screen is lifted in every reading
+    of it (a review)."""
     for r in readings(text):
         m = _NEVER_LIFTED_RE.search(r)
         if m:
@@ -744,7 +749,7 @@ def approved_motion(label) -> bool:
     """Whether a dated owner decision naming the row `label` may lift its never_open reason (owner_may_approve), in both
     views: never_open gives the first reason any reading matches, so a reading run together can name motion before an
     action matched only once folded ("ShutterWhenPwr OFF Rеset", a Cyrillic е: an action as written, motion run
-    together; 2026-11-14, a review). path_refused and kit/prove_run.py's approved rows lift a row so only."""
+    together, a review). path_refused and kit/prove_run.py's approved rows lift a row so only."""
     return owner_may_approve(never_open(label)) and owner_may_approve(plain_view(never_open, label))
 
 
@@ -802,6 +807,63 @@ def allowance(labels, today: str | None = None) -> str:
 
 
 USB_STREAMING_RE = _Rx([r"usb\s?streaming", r"output\s?res\s?/\s?frame\s?rate", r"movie\s?rec\s?during\s?streaming"])
+_USB_CONFLICT_RE = _Rx([
+    r"usb\s?streaming", r"output\s?res\s?/\s?frame\s?rate", r"movie\s?rec\s?during\s?streaming",
+    r"usb\s?connection", r"usb\s?cnct", r"usb[\s-]?lan", r"tether",
+])
+_LAN_CONFLICT_RE = _Rx([
+    r"wired lan connect", r"ip address", _WIFI + r"connect", r"airplane mode",
+    r"network\s?streaming", r"ftp function", r"cnct\. while",
+    r"reset ?network", r"ssid/pw reset",
+])
+_LAN_ONLY_LIFT_RE = _Rx([
+    r"wired lan connect", r"ip address", _WIFI + r"connect", r"airplane mode",
+    r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
+    r"ftp function", r"cnct\. while", r"network\s?streaming",
+])
+_USB_ONLY_LIFT_RE = _Rx([
+    r"usb\s?connection", r"usb\s?cnct", r"usb\s?streaming",
+    r"output\s?res\s?/\s?frame\s?rate", r"movie\s?rec\s?during\s?streaming",
+])
+_HARD_IDENTITY_LOCK_RE = _Rx([
+    r"pairing", r"paired", r"\bwps\b", r"access point", r"device name", r"root certif",
+    r"server setting", r"save/load ftp", r"remote shoot function", r"pc\s?remote\s?(?:function|cnct)", r"language",
+    r"date/time", r"^area/", _CLOUD, _CLOUD_SPLIT, r"set\s?photog(?:rapher)?",
+    r"set\s?copyright", r"reg(?:ister|\.)?\s?[il1|]ptc", r"usb[\s-]?lan", r"tether",
+])
+
+
+def _conn_mode(*, usb: bool = False, connection: str | None = None) -> str | None:
+    c = (connection or "").strip().lower()
+    if c == "usb":
+        return "usb"
+    if c in ("lan", "wifi", "wireless", "network"):
+        return "lan"
+    if usb:
+        return "usb"
+    return None
+
+
+def audio_row(label: str) -> str | None:
+    """Return the matched audio output pattern if `label` is liftable by `--allow-audio` / `--headphones`, else None.
+    Never matches Screen Reader / Accessibility / Long Press to Switch (docs/decisions/0003)."""
+    if any(_SCREEN_READER_ROW_RE.search(r) for r in readings(label)):
+        return None
+    for text, raw in _pairs(label):
+        m = _AUDIO_RE.search(text) or _AUDIO_RE.search(raw)
+        if m:
+            return m.group(0)
+    return None
+
+
+def secret_screen_row(label: str) -> str | None:
+    """Return the matched pattern if `label` opens a privacy-only read screen or credentials screen that must force
+    local-only VLM reads and never reach cloud VLMs (docs/decisions/0009), else None."""
+    for text, raw in _pairs(label):
+        m = _SECRET_READ_RE.search(text) or _SECRET_READ_RE.search(raw)
+        if m:
+            return m.group(0)
+    return None
 
 
 def usb_streaming_row(label: str) -> str | None:
@@ -813,31 +875,71 @@ def usb_streaming_row(label: str) -> str | None:
     return None
 
 
-def usb_link_refused(label: str, *, usb: bool = False) -> str | None:
-    """Refuse USB Streaming rows when connected over USB (`usb=True`), since USB remote and USB streaming conflict."""
-    if usb and usb_streaming_row(label):
-        return "USB Streaming cannot be opened while connected over USB (docs/decisions/0008)"
+def link_refused(label: str, *, usb: bool = False, connection: str | None = None) -> str | None:
+    """Refuse rows that conflict with the active transport (`usb` or `lan`), else None (docs/decisions/0008)."""
+    mode = _conn_mode(usb=usb, connection=connection)
+    if mode == "usb":
+        if usb_streaming_row(label):
+            return "USB Streaming cannot be opened while connected over USB (docs/decisions/0008)"
+        for text, raw in _pairs(label):
+            m = _USB_CONFLICT_RE.search(text) or _USB_CONFLICT_RE.search(raw)
+            if m:
+                return f"USB row {m.group(0)!r} cannot be opened while connected over USB (docs/decisions/0008)"
+    elif mode == "lan":
+        for text, raw in _pairs(label):
+            m = _LAN_CONFLICT_RE.search(text) or _LAN_CONFLICT_RE.search(raw)
+            if m:
+                return f"network row {m.group(0)!r} cannot be opened while connected over LAN/Wi-Fi (docs/decisions/0008)"
     return None
 
 
+def usb_link_refused(label: str, *, usb: bool = False) -> str | None:
+    """Refuse USB Streaming rows when connected over USB (`usb=True`), since USB remote and USB streaming conflict."""
+    return link_refused(label, usb=usb)
+
+
+def transport_lifted(label: str, *, usb: bool = False, connection: str | None = None) -> str | None:
+    """Return the matched text if the active transport safely lifts `label` (LAN/Wi-Fi rows over USB; USB rows over LAN),
+    else None. Never lifts actions, credentials, Screen Reader, audio/flash, or hard-locked identity rows."""
+    mode = _conn_mode(usb=usb, connection=connection)
+    if mode is None:
+        return None
+    conflict_rx = _USB_CONFLICT_RE if mode == "usb" else _LAN_CONFLICT_RE
+    lift_rx = _LAN_ONLY_LIFT_RE if mode == "usb" else _USB_ONLY_LIFT_RE
+    matched = None
+    for text, raw in _pairs(label):
+        last = clean_label(text.rsplit(">", 1)[-1])
+        if _ACTION_RE.search(text) or _ACTION_RE.search(last) or _ACTION_WORD_RE.search(text):
+            return None
+        for blocker in (_CREDENTIALS_RE, _NEVER_LIFTED_RE, _OTHER_BY_HAND_RE, conflict_rx, _HARD_IDENTITY_LOCK_RE):
+            if blocker.search(text) or blocker.search(raw):
+                return None
+        if matched is None:
+            m = lift_rx.search(text) or lift_rx.search(raw)
+            if m:
+                matched = m.group(0)
+    return matched
+
+
 def path_refused(path: list, approved: set = frozenset(), allowed=(), network=frozenset(),
-                 usb: bool = False) -> str | None:
+                 usb: bool = False, connection: str | None = None, allow_audio: bool = False) -> str | None:
     """Why a row (its path of labels) is not opened, or None: never_open on any label of the path, except a
-    sound/light/motion reason for a row a dated owner decision names ("Silent Mode Settings > ... > Shutter When
-    Pwr OFF"), a label the run was given with --allow (never what allow_refused refuses), or a Wi-Fi or Bluetooth
-    setting a network decision names (`network`, network_decided's rows, for a run given --network: network_lifted,
-    never an address screen). When `usb=True`, USB Streaming rows are refused (docs/decisions/0008). A label with a
-    network setting's or an address screen's words in it is lifted by the last alone, whatever other reason it reads as.
-    The approval holds only for a label motion in both views (approved_motion)."""
+    sound/light/motion reason for a row a dated owner decision names, a label the run was given with --allow, a
+    network decision naming the row, an opposite-link row lifted by active transport, or an audio-output row lifted
+    by allow_audio (never Screen Reader)."""
     name = " > ".join(path)
     for label in path:
-        usb_why = usb_link_refused(label, usb=usb)
-        if usb_why:
-            return usb_why
+        link_why = link_refused(label, usb=usb, connection=connection)
+        if link_why:
+            return link_why
         why = never_open(label)
         if not why:
             continue
         if network and _pkg().network_lifted(label, network):
+            continue
+        if transport_lifted(label, usb=usb, connection=connection):
+            continue
+        if allow_audio and audio_row(label) and not never_lifted(label) and not network_words(label):
             continue
         if label in allowed and not allow_refused(label):
             continue
@@ -847,7 +949,7 @@ def path_refused(path: list, approved: set = frozenset(), allowed=(), network=fr
 
 
 def _valid_day(text) -> bool:
-    """A calendar day written YYYY-MM-DD, today or before ("2026-11-13"; never "2026-13-45", "someday" or a day still to
+    """A calendar day written YYYY-MM-DD, today or before (""; never "2026-13-45", "someday" or a day still to
     come: a decision is one the owner has made)."""
     import datetime
     if not isinstance(text, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
@@ -861,7 +963,7 @@ def _valid_day(text) -> bool:
 
 
 
-# The one reset an owner's word lets a run open (decision 5; the a1 II's owner, 2026-11-11, for the public sample): a
+# The one reset an owner's word lets a run open (decision 5; the a1 II's owner, for the public sample): a
 # Picture Profile's own Reset, the last row of the profile's settings panel, whose title is the profile's name ("PP1",
 # runs/ILCE-1M2_fw4.00/kit2_panels 02353_down.png) and which asks "Reset PPn to the default setting?". Only
 # kit/provers/pp_reset_run.py opens it, only with --allow PROFILE_RESET, and only where profile_reset_row says the lit
@@ -935,7 +1037,7 @@ def profile_title(title: str, profile: str) -> bool:
 
 # Letters and signs OCR reads for digits, judged only in a profile's number (after "PP" or "User"). fold already turns
 # the Cyrillic and Greek letters drawn as Latin ones into those ("PР3" is PP3), but no letter read for a digit: the
-# a1 II's PP3 read as "PРЗ", a Cyrillic Р and a Cyrillic З, on the carousel and the panel's title (2026-11-11). Taken
+# a1 II's PP3 read as "PРЗ", a Cyrillic Р and a Cyrillic З, on the carousel and the panel's title. Taken
 # only where a second reading must agree (profile_title_agreed) or where no press follows (the carousel's list, the
 # check after a panel is left): never alone for a guard.
 _PROFILE_DIGITS = {"0": "OoОоΟο", "1": "lI|!іІ", "2": "Zz", "3": "ЗзƷʒ", "5": "SsЅѕ", "6": "бb", "8": "BВ"}
@@ -1040,7 +1142,7 @@ def profile_reset_dialog(text: str, profile: str) -> str:
 # draws it, measured on its own frames. Exposure Std. Adjust on the a1 II asks it before it opens (kit2_drive 01213 to
 # 01355, Stills; kit2_crawl_sq_1120 00601 and the look laps kit2_a1fin_look_sq and _sq2, S&Q; kit2_a1fin_look_movie and
 # _movie2, Movie: 49 frames, every one read word for word alike), with OK above Cancel and Cancel lit. The maintainer's
-# allowance (2026-11-21), the owner's words: "Exposure adjust is ok, just put it back to where it was at the end."
+# allowance, the owner's words: "Exposure adjust is ok, just put it back to where it was at the end."
 ROW_QUESTIONS = {"Exposure Std. Adjust": "This function adjusts the standard of optimum exposure. Generally, "
                                          "adjustment is not necessary. Adjust?"}
 ROW_QUESTION_BUTTONS = ("cancel", "ok")
@@ -1075,7 +1177,7 @@ def row_question(text: str, row: str) -> str:
 
 
 # The notice a profile's Reset ends with on the a1 II, after OK on its question: "Complete." over one lit button, OK
-# (runs/ILCE-1M2_fw4.00/kit2_pp_reset_trial 00043_enter.png, 2026-11-11). The whole text, OK aside, is that word alone,
+# (runs/ILCE-1M2_fw4.00/kit2_pp_reset_trial 00043_enter.png). The whole text, OK aside, is that word alone,
 # a stop after it and spacing aside: no question, no Cancel, no other word.
 _PROFILE_COMPLETE = re.compile(r"\s*complete\s*\.?\s*ok\s*\.?\s*")
 _PROFILE_COMPLETE_SECOND = re.compile(r"\s*complete\s*\.?\s*(?:ok\s*\.?\s*)?")
@@ -1135,13 +1237,13 @@ def _names_left_out(t: str, gap: str = " ") -> str:
 def confirmation(text: str) -> str | None:
     """Reason a screen looks like a confirmation of an action, or None. A blocker notice ("This
     operation or setting not available as follows" + the blocking setting and its value) is judged
-    by its own sentence only: the setting it names can hold an action word ("File Format", 2026-10-29).
+    by its own sentence only: the setting it names can hold an action word ("File Format").
     A menu item named in quotation marks is a name too ('... through MENU button - "Select on Cam &
-    Send".', 2026-10-29), but only a name's length (_names_left_out): two seconds marks, or a reading the reader put
+    Send".'), but only a name's length (_names_left_out): two seconds marks, or a reading the reader put
     in quotation marks whole, hide no sentence. The text is also judged with every pair of marks left out, as the kit
-    did before 2026-11-07, so a dialog that reading caught is still caught. "File Format" is a setting's name, on its
-    own list too (the 8K drive was refused on it, 2026-10-31). Delete pressing twice On answers with a warning about
-    the setting and only OK (frame 37079, 2026-10-31): that whole sentence, word for word, is no confirmation. The
+    did, so a dialog that reading caught is still caught. "File Format" is a setting's name, on its
+    own list too (the 8K drive was refused on it). Delete pressing twice On answers with a warning about
+    the setting and only OK (frame 37079): that whole sentence, word for word, is no confirmation. The
     text is judged as read and folded (fold)."""
     for t in dict.fromkeys((text or "", fold(text))):
         why = _confirms(t)
@@ -1196,7 +1298,7 @@ def confirmation_refused(text) -> str | None:
     permission. confirmation, and confirmation of the text with its CamelCase set apart ("ResetPP1 to the default
     setting?": _camel) and of the text with every space taken out (_confirms_glued: "Formatthe memory card? Enter
     Cancel", "Formatthememorycard?EnterCancel"), as read and folded: OCR runs words together, which confirmation's word
-    boundaries never matched (2026-11-14, a review). Used where a confirmation refuses: kit/drive.py's Enter guard,
+    boundaries never matched (a review). Used where a confirmation refuses: kit/drive.py's Enter guard,
     camkit.live.LiveCamera's own, notice_kept, profile_reset_complete and owner_enter's seen step. Never where it
     permits: an armed confirmation (action_confirmation), a profile's own reset question (profile_reset_dialog), Camera
     Settings Reset and the link-wiping families (armed_wiping) are judged on confirmation, the text as read."""
@@ -1223,7 +1325,7 @@ def asks(text, lit) -> str | None:
     word taken off its end, still reads as a confirmation ("Delete this image Delete": a "?" and Cancel OCR missed). A
     carousel asks nothing: its title and its lit option ("Custom Key Setting Delete", "File Number Reset": the title
     alone reads as no confirmation). What enter_refused judges a dialog by, each sign refusing Enter on its own since
-    2026-11-14 (until then they only let confirmation_refused's words judge it). The Cancel, the pair and the button
+     (until then they only let confirmation_refused's words judge it). The Cancel, the pair and the button
     words are English words: on a camera in another language a carousel's buttons are caught by none of them, only by
     the question mark and the lit text."""
     t = str(text or "")
@@ -1249,11 +1351,11 @@ def asks(text, lit) -> str | None:
     return None
 
 
-# ------------------------------------------------------------------ Enter by the screen's shape (2026-11-14)
+# ------------------------------------------------------------------ Enter by the screen's shape
 #
 # "Is this a question?" judged by what the screen is, never by what it is called: a notice, a screen of no known kind or
 # one whose text cannot be read gets no Enter, nor does any screen that shows a question mark, nor a carousel that asks
-# (asks). Until 2026-11-14 the camera's own check only gated confirmation_refused's list of English words, so "Clear
+# (asks). Until the camera's own check only gated confirmation_refused's list of English words, so "Clear
 # registered faces? OK Cancel", or any question on a camera not set to English, passed every Enter check (the guards
 # inventory, step C1). The word list stays beside it, a second and stricter check that is never the only one.
 
@@ -1287,7 +1389,7 @@ def button_line(t) -> bool:
     line: "... Yes", "... Execute No", "... Not now"); or any reading, words run together included, holds Cancel as OCR
     may give it (CANCEL_SEEN: "Back to the menu Cance1", "Use this setting now Can cel", "Cancelar y volver atras"). A
     sentence is no button by the other letters it holds: "In the next setting screen, you can check" ("...youcancheck")
-    passes (2026-11-15: the a1 II's Custom Key/Dial Set. first-time screen was refused on "canc", its only way past),
+    passes (the a1 II's Custom Key/Dial Set. first-time screen was refused on "canc", its only way past),
     and prose that holds a Cancel ("you can celebrate") fails closed."""
     words = str(t or "").split()
     for part in (t, " ".join(words[-1:]), " ".join(words[-2:])):
@@ -1302,7 +1404,7 @@ DONT_SHOW = re.compile(r"\bdon.?t\s+show\s+this\s+again\b", re.I)
 
 def first_time_screen(kind, text) -> bool:
     """A screen the camera explains once before a row opens, read as no known kind (it draws no notice's frame lines)
-    and holding a "Don't show this again." box (Custom Key/Dial Set.'s on the a1 II, 2026-11-07): judged as a notice is
+    and holding a "Don't show this again." box (Custom Key/Dial Set.'s on the a1 II): judged as a notice is
     (enter_refused's notice rules, its OK only by a way past), never as a screen whose Enter is unknown and goes."""
     return kind == "unknown" and bool(DONT_SHOW.search(fold(text or "")))
 
@@ -1324,7 +1426,7 @@ def lone_ok(lit, lines, box) -> str:
     other letters. What neither catches: a second button drawn above the lit one whose word is none of those (a camera
     in another language): the layout rule is calibrated on the a1 II's notices, whose buttons sit at the bottom. And a
     notice whose OK is drawn only as the footer's key hint ("(dot) OK", the a1 II's "not available as follows"), no lit
-    button at all, is never lone here: it stays refused, fail closed (2026-11-15, decided on the camera's frame)."""
+    button at all, is never lone here: it stays refused, fail closed (decided on the camera's frame)."""
     if box is None:
         return "no lit button can be found on it"
     if not str(lit or "").strip():

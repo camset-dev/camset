@@ -1,5 +1,5 @@
 """The camera states in which the camera has been seen to act on one button press twice, where the kit presses
-nothing (2026-11-21): an Enter counted twice could choose what the kit never meant to.
+nothing: an Enter counted twice could choose what the kit never meant to.
 
 Each known state is named the way the kit names a camera's settings, never by bare record numbers: the shooting mode
 by the camera file's `live_mode` (its modes' names), the setting by its name in the camera's definition and the value

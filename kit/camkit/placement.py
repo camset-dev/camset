@@ -152,7 +152,7 @@ def mode_of(path: str, modes) -> str | None:
 class Place:
     """Where a record sits in the camera's own menu (the schema's "menu": tab, group, row label, order): by the
     top-level row its proof went through, else by its group's name (kit/schema_update.py gives settings the
-    camera's own group names since 2026-11-03; the cut breadcrumbs of older schemas, "Image Qua...", are still
+    camera's own group names; the cut breadcrumbs of older schemas, "Image Qua...", are still
     mended here). Records the menu does not
     list (Movie-only rows, SDK-only records, the memory mirrors) keep their schema group, after the camera's."""
 
@@ -349,7 +349,7 @@ class Tree:
         name in its camera group (`near`; not without `by_name`), else by a path that starts at a row named as its
         group; (None, its group) when its group is the camera's but no row is found; (None, None) when the tab or the
         group is not the camera's. A path is tried without the group's name first, as it was read before rows named
-        as their group were placed (2026-11-06), so a record placed then stays where it was. Without `anywhere` a
+        as their group were placed, so a record placed then stays where it was. Without `anywhere` a
         path must lead from a top row (locate), as one into another tab must."""
         t = self.by_tab.get(tab)
         if not t:
@@ -846,7 +846,7 @@ def settings(doc, tree, boxes=None, paths_of=None, guide=None) -> dict:
     option's page has one shape (page_shape), so a page the walk opened once places the rows of all. Where the option
     draws a row of boxes of its own and a probe read their order (`boxes`, box_orders), the page's rows the tree does
     not know come in that order (Zebra Level > Custom 1's Type first), not in the order the definition lists the
-    settings (review 2026-11-18); with no probe here, in the order the definition's places already give them
+    settings; with no probe here, in the order the definition's places already give them
     (page_orders), so a page placed from a probe once stays so. A setting the
     tree's own rows place past the row already (a child row named as an option, with rows of its own: Recognition
     Target > Animal > Recognition Part) keeps that place.

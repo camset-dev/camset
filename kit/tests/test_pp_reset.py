@@ -336,6 +336,55 @@ def test_the_lift_the_tool_hands_the_camera_judges_the_row_and_the_title_on_the_
     assert exact(frame, "Reset") is False
 
 
+def test_the_lift_accepts_a_refreshed_hdmi_frame_when_judged_from_the_same_row_frame(panel):
+    """When look_before_right grabs a fresh HDMI frame (00064_right-judged.png), open_reset's exact predicate still
+    accepts it when cam.judged_from is row_frame and frame is cam.frame, while still refusing mismatches."""
+    cam = panel()
+    # Keep PanelCam behavior during open_reset, while allowing explicit cam.frame override afterwards.
+    orig_cls = type(cam)
+
+    class RefreshedCam(orig_cls):
+        _override_frame = None
+
+        @property
+        def frame(self):
+            return super().frame if self._override_frame is None else self._override_frame
+
+        @frame.setter
+        def frame(self, value):
+            self._override_frame = value
+
+    cam.__class__ = RefreshedCam
+    lifts = []
+    real = cam.press
+
+    def press(key, **kw):
+        if cam.may_open_exact is not None:
+            lifts.append((cam.frame, cam.may_open_exact))
+        real(key, **kw)
+    cam.press = press
+    M.open_reset(cam, "PP1")
+    (row_frame, exact), = lifts
+
+    cam.state, cam.n = "panel", 0
+    fresh = SimpleNamespace(image=None, path=Path("00064_right-judged.png"))
+    cam.frame = fresh
+    cam.judged_from = row_frame
+    assert exact(fresh, "Reset") is True
+    assert exact(fresh, "Setting Reset") is False
+
+    cam.titles = ["PP10"]
+    assert exact(fresh, "Reset") is False
+    cam.titles = ["PP1"]
+
+    cam.judged_from = None
+    assert exact(fresh, "Reset") is False
+    cam.judged_from = SimpleNamespace(image=None, path=Path("99999_other.png"))
+    assert exact(fresh, "Reset") is False
+    cam.judged_from = row_frame
+    assert exact(SimpleNamespace(image=None, path=Path("00064_right-judged.png")), "Reset") is False
+
+
 Q3 = "Reset PP3 to the default setting? OK Cancel"
 LOOKALIKE = "PРЗ"              # what OCR read for the PP3 title on the second trial's 00110-00112 frames
 

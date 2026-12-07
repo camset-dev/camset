@@ -26,7 +26,7 @@ def mirror_key(mirror: dict, section: int, off: int) -> str:
 
 def mirror_names(doc) -> int:
     """The live copy's fields under the memories' own names ("Movie Memory 1: Aperture (F-number)"); the first
-    kit called sets 4-12 "Set 4" ... "Set 12" (2026-11-03)."""
+    kit called sets 4-12 "Set 4"... "Set 12"."""
     names, n = (doc["camera"].get("memory_sets") or {}).get("names") or {}, 0
     mirror = mirror_of(doc)
     for st in doc["settings"]:

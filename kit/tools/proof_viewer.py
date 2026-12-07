@@ -10,7 +10,7 @@ hidden until asked for.
     .venv/bin/python kit/tools/proof_viewer.py --public --out site/viewer                    # the definition viewer
     .venv/bin/python kit/tools/proof_viewer.py --public --single --out site/camset-viewer.html    # the same, one file
 
---public (2026-11-12, the owner: "will a user be able to just open the html and then select the dat file?", and "we
+--public (the owner: "will a user be able to just open the html and then select the dat file?", and "we
 want the viewer to open more than a1 ii"): the definition viewer, the same page for anyone, from public files only:
 every definition in editor/definitions/ read alone (definitions.load_public, never its evidence) and the sample each
 names beside it (a file the camera wrote after Initialize, personal text removed: make_sample.py), and nothing else:
@@ -39,7 +39,7 @@ reference). It is built in that camera's folder, runs/<model>_fw<fw>/_viewer/ind
 camera. It reads only the runs of the camera the kit works on, and only when that camera is the definition's: another
 camera's frames never hang on this definition's records.
 
-No page without the camera's own runs (2026-11-06, the owner: "Proof view shouldn't be available if the kit has never
+No page without the camera's own runs (the owner: "Proof view shouldn't be available if the kit has never
 been run on a camera. The kit runs will be owned by the end users and they'll only submit the schema"): with no camera
 named, another one, or no kit2_* run in the camera's folder, nothing is written and it says why and what would make
 the page available, on stderr, with exit status 3 (NO_RUNS; kit/setup.py and build_docs.py report it as not built),
@@ -61,7 +61,7 @@ rows themselves are shared between the menus that list them, never copied, so th
 ties to a row are tied to it once. Values are a camera download's (by default the newest session start file in the
 camera's runs), as the editor shows a file's.
 
-Evidence comes from three logs (2026-11-03, the owner: "visual verification from the schema to actual
+Evidence comes from three logs (the owner: "visual verification from the schema to actual
 pictures used"):
   <run>/proofs.jsonl   prove_run: the screen after OK, then the option lit before OK (the order a person reads
                        them: before OK the round dot still marks the value before); values from the
@@ -75,7 +75,7 @@ picture of that value (the option lit before OK, the other runs' proofs, the scr
 changes whose value no screen was read from) stays behind a disclosure that says what it holds and is closed
 (docs/decisions/0028). The two captions stay the steps' own words ("1 of 2 · after OK", "2 of 2 · before OK").
 
-Help text (2026-11-06, the owner: "when an item is selected or hovered, can we get the help text"): each setting's
+Help text (the owner: "when an item is selected or hovered, can we get the help text"): each setting's
 and each option's, on hover and in the chosen row (an option's under it once chosen), and in the file layout's
 inspector for the setting chosen or at the cursor. Text by text (a setting's help, each option's), it is the camera's
 In-Camera Guide text where the private help file has it (private/help/), else the project's own words
@@ -176,7 +176,7 @@ def frame(run: Path, name, here: Path):
     """A frame's link: relative to the page in the camera's _viewer/, else its absolute path; with forward slashes on
     every OS, as a page's links are. None when the file is not there, and for every frame of a run that opened a row an
     owner decision names (its folder marked NO_READER_MARKER: credentials, the serial number or values the owner chose
-    to log may be on them; 2026-11-14, a review): the page never links one; nor the eyes' polling target, _live.png at
+    to log may be on them, a review): the page never links one; nor the eyes' polling target, _live.png at
     the top of a run's folder (camkit.runs.POLL_LEFT), a frame of whatever was polled last, never evidence."""
     if not name or held(run) or Path(str(name)).name in POLL_LEFT:
         return None
@@ -246,11 +246,11 @@ def from_proofs(run: Path, keys: Keys, here: Path, ev):
         if not r.get("path") or r.get("applied") is False:
             continue
         row = row_name(r)
-        # in the order a person reads them (2026-11-06, the owner: a picture "with JPEG selected"): after OK first,
+        # in the order a person reads them (the owner: a picture "with JPEG selected"): after OK first,
         # the value set, then the option lit before OK, where the round dot still marks the value before
         shots = [[p, cap] for p, cap in ((frame(run, r.get("row_frame"), here), "after OK"),
                                          (frame(run, r.get("chosen_frame"), here), "option lit")) if p]
-        # a table cell's list as it showed (options_seen, 2026-11-08: it can hold options the walk never saw), which
+        # a table cell's list as it showed (options_seen: it can hold options the walk never saw), which
         # the page writes under the proof's pictures ("seen"); the captions stay the two steps' own words
         seen = [str(o) for o in r.get("options_seen") or []] if isinstance(r.get("options_seen"), list) else []
         hits = {}
@@ -1036,7 +1036,7 @@ def attach_help(recs: list, doc: dict, guides: list) -> collections.Counter:
     guides the camera's words were read from), "oh" ([value, text, its guides, whose] per option). Text by text, the
     camera's own where the private help file has it (private/help/: the page stays local), else the project's own
     (data/<model>_fw<firmware>/help_*.json, else the definition's, merged in by schema_update, the same words); only
-    the camera's words were read off a guide, so only they get its frames (2026-11-06, the owner: "when an item is
+    the camera's words were read off a guide, so only they get its frames (the owner: "when an item is
     selected or hovered, can we get the help text"). How many texts are whose."""
     from schema_update import counted_proofs, proved_rows
     sony = help_files.read(help_files.PRIVATE / help_files.name(doc), doc)          # each only if it is this camera's
@@ -1424,7 +1424,7 @@ def main():
     doc = definitions.load(Path(SCHEMA or pick_definition(a.definition)))      # whole: the evidence put back
     DAMAGED.clear()
     folder, RUN_ROOT, why = place(doc)
-    if not the_runs():          # no page without the camera's own runs (2026-11-06, the owner): nothing is written
+    if not the_runs():          # no page without the camera's own runs (the owner): nothing is written
         print(why, file=sys.stderr)
         sys.exit(NO_RUNS)
     out = Path(a.out).resolve() if a.out else (folder / "_viewer" / "index.html").resolve()

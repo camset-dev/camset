@@ -407,6 +407,14 @@ def test_two_boxes_beside_a_drawing_read_as_buttons_with_the_lit_one(lit):
     assert s.rows == [(215, 269), (285, 339)] and s.bar == s.rows[lit] and s.boxes == [(376, 615)] * 2
 
 
+def test_low_media_card_slot2_stays_buttons_above_table_rule():
+    """Play Set of Multi. Media with Slot 2 lit (y 341..395 >= 330) matches low_button in _classify, yet
+    option_boxes keeps it 'buttons' instead of misclassifying it as 'table'."""
+    s = kind_of(media_card(1, top=271))
+    assert s.kind == "buttons" and (s.count, s.row) == (2, 1)
+    assert s.rows == [(271, 325), (341, 395)] and s.boxes == [(376, 615)] * 2
+
+
 @pytest.mark.parametrize("case, a", [
     ("the help button in the footer", lambda: media_card(footer="help_only")),
     ("the help button beside the MENU key", lambda: media_card(footer="menu_back") | media_card(footer="help_only")),
@@ -664,19 +672,49 @@ def test_values_logged_unblank_a_credentials_screen_never_the_serial_number(cls,
 
 
 def test_the_owner_route_saves_the_serial_number_screen_black_whatever_its_decision_says(tmp_path, monkeypatch):
-    """A decision naming Display Serial Number with "values": "logged": its frames saved black from its opening all the
-    same, and the run's words about the row say its values are withheld."""
+    """Display Serial Number opens only with local-only VLM; closed identity owner route saves frames black."""
     from PIL import Image
-    from test_owner_decisions import SERIAL, camera, info_of
-    info = info_of("Display Serial Number", {"rows": ["Display Serial Number"], "values": "logged"})
-    assert info["class"] == safety.LIFT_SERIAL and info["logged"]
+    from camkit import vlm
+    from test_owner_decisions import SECRET, SERIAL, camera, info_of
+    assert safety.never_open("Display Serial Number") is None and safety.secret_screen_row("Display Serial Number")
+    info = {
+        "row": "Display Serial Number",
+        "class": safety.LIFT_SERIAL,
+        "logged": True,
+        "blank": True,
+        "confirm": False,
+        "link_loss": False,
+        "unattended": False,
+        "date": "2026-11-13",
+        "why": "test",
+    }
+    assert safety.blanked(safety.LIFT_SERIAL, True) is True
     assert "values withheld" in safety.owner_said(info) and "values logged" not in safety.owner_said(info)
     states = {"page": ("submenu", "Setup > Setup Option Display Serial Number", "Display Serial Number"),
               "serial": ("notice", f"Serial Number {SERIAL}", "")}
-    cam = camera(tmp_path, monkeypatch, info, states, {("page", "right"): "serial"}, label="Display Serial Number")
-    cam.press("right")
-    assert cam.blank and cam.hdmi.withheld and np.asarray(Image.open(cam.frame.path)).max() == 0
-    assert cam.network_open["blank"] is True
+    (tmp_path / "serial").mkdir()
+    cam = camera(tmp_path / "serial", monkeypatch, info, states, {("page", "right"): "serial"},
+                 label="Display Serial Number")
+    try:
+        cam.press("right")
+        assert cam.secret_open and cam.secret_open["row"] == "Display Serial Number"
+        assert vlm.is_local_only()
+    finally:
+        if getattr(cam, "secret_open", None):
+            vlm.pop_local_only(cam.secret_open["token"])
+        vlm.forget()
+    edit_info = info_of("Edit Device Name", {"rows": ["Edit Device Name"]})
+    edit_states = {"page": ("submenu", "Network > Network Option Edit Device Name", "Edit Device Name"),
+                   "name": ("unknown", f"Device Name {SECRET}", "")}
+    (tmp_path / "edit").mkdir()
+    cam2 = camera(tmp_path / "edit", monkeypatch, edit_info, edit_states, {("page", "right"): "name"},
+                  label="Edit Device Name")
+    try:
+        cam2.press("right")
+        assert cam2.blank and cam2.hdmi.withheld and np.asarray(Image.open(cam2.frame.path)).max() == 0
+        assert cam2.network_open["blank"] is True
+    finally:
+        vlm.forget()
 
 
 # ---------------------------------------------------------------- 6. what a plain crawl keeps of a notice
@@ -979,7 +1017,7 @@ def test_main_proves_a_slider_over_a_picture_by_its_marker_with_its_checks(monke
     cam = picture_slider_cam(held)
     monkeypatch.setattr(S, "masked_lines", scale_ocr(value_lines=lambda b: [str(cam.truth[cam.frame.path])]
                                                      if cam.truth[cam.frame.path] >= 10 else []))
-    got = scale_main(held, set(), lambda place, i: str(place), cam=cam)
+    got = scale_main(held, set(), lambda place, i: str(place), cam=cam, args=("--full",))
     assert "stopped" not in got.out, got.out
     assert f"Made-up Scale: {[str(v) for v in range(16)]}, held '{held}'" in got.out
     want = [i for i in range(16) if i != held] + [held]
@@ -1001,7 +1039,7 @@ def test_main_proves_a_slider_over_a_picture_where_the_reader_outvotes_ocr_and_s
     cam = picture_slider_cam(12)
     monkeypatch.setattr(S, "masked_lines", scale_ocr(value_lines=lambda b: ["92"] if cam.truth[cam.frame.path] == 9
                                                      else []))
-    got = scale_main(12, set(), lambda place, i: str(place), cam=cam)
+    got = scale_main(12, set(), lambda place, i: str(place), cam=cam, args=("--full",))
     assert "stopped" not in got.out, got.out
     want = [i for i in range(16) if i != 12] + [12]
     assert got.cam.oks == want and got.shown == want and len(got.attempts) == 1 and got.counted == got.lines

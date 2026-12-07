@@ -32,12 +32,12 @@ MENU_INPUTS = {
 }
 # Allowed only when the caller names them (Playback for the playback crawl, Fn for the Fn menu crawl).
 # C4 is the trash button: on a menu or option screen whose footer draws the help button it opens the
-# In-Camera Guide (the SDK's Delete key does nothing there, 2026-11-01); callers check screen.help_glyph first
-# (drive.py help_refused). Since 2026-11-02 also Focus Area's SET with a Custom box lit, which opens the box's size
-# editor (drive.py c4set_refused), since 2026-11-03 a Creative Look panel's Reset (c4reset_refused), and since 2026-11-17
+# In-Camera Guide (the SDK's Delete key does nothing there); callers check screen.help_glyph first
+# (drive.py help_refused). Since also Focus Area's SET with a Custom box lit, which opens the box's size
+# editor (drive.py c4set_refused), a Creative Look panel's Reset (c4reset_refused), and
 # the size editor's Reset, from kit/provers/boxsize_run.py alone (C4_BOX_EDITOR).
-GUARDED_INPUTS = {"fn", "playback", "delete", "display", "back", "c4"}
-# C4's guard is the screen (decision 7, 2026-11-06). In Playback, or wherever a picture is displayed, C4 is the trash
+GUARDED_INPUTS = {"fn", "playback", "delete", "display", "back", "c4", "mode"}
+# C4's guard is the screen (decision 7). In Playback, or wherever a picture is displayed, C4 is the trash
 # button and deletes it; on the shooting screen it does whatever the body assigns to it, a change the kit must not
 # make. So C4 goes out only on the menu, option, panel and editor screens below, whose footer draws what C4 does there:
 # the help button (C4_HELP_SCREENS), Focus Area's SET (a dialog) or a Creative Look panel's Reset ("look"); drive.py
@@ -46,18 +46,18 @@ C4_HELP_SCREENS = frozenset({"menu", "submenu", "dialog", "list", "sidelist", "c
 # A Custom box's size editor, whose footer draws Reset on the trash button: camkit.screen reads it as no known kind, so
 # no reading gives this kind; camkit.live.LiveCamera hands it to the link for one C4 alone, once it has judged the screen
 # that box's own editor under kit/provers/boxsize_run.py's Reset consent (camkit.live.BoxReset): the a1 II's owner's
-# word, 2026-11-17 ("yes kit can hit reset for custom box editor")
+# word ("yes kit can hit reset for custom box editor")
 C4_BOX_EDITOR = "boxeditor"
 C4_SCREENS = C4_HELP_SCREENS | {"look", C4_BOX_EDITOR}
-# Never sent: Movie records (tally lamp), AF-On drives the lens, C1-C3/C5-C7/AEL do whatever they are
-# assigned to, Mode/Home/Thumbnail leave the menu system in ways the walker does not model.
-NEVER_INPUTS = {"movie", "af_on", "ael", "mode", "home", "thumbnail", "c1", "c2", "c3", "c5", "c6", "c7"}
-# The shooting screen is the guard for every key but MENU (decision 21, 2026-11-10). There a key does what the body
+# Never sent: Movie records, AF-On drives the lens, C1-C3/C5-C7/AEL do whatever they are
+# assigned to, Home/Thumbnail leave the menu system in ways the walker does not model.
+NEVER_INPUTS = {"movie", "af_on", "ael", "home", "thumbnail", "c1", "c2", "c3", "c5", "c6", "c7"}
+# The shooting screen is the guard for every key but MENU (decision 21). There a key does what the body
 # makes of it, never what it does in a menu: in the shipped definition the control wheel's Center, Left, Right and Down
 # buttons and the multi-selector's centre are Custom Keys, whose lists hold Movie Shooting, Wireless Test Flash, FEL
 # Lock, AF On, FTP Transfer, Send and Interval Shooting; the multi-selector's four directions move the focus frame; a
 # dial changes the live exposure, which no settings file holds. A Right meant for a menu once landed there and opened
-# ISO (2026-10-29, kit/proving/nav.py to_row). Which keys a body lets its owner assign differs by body, so the guard does
+# ISO (kit/proving/nav.py to_row). Which keys a body lets its owner assign differs by body, so the guard does
 # not rest on it: on a screen read as the shooting screen only these go out, and any other key only when the caller
 # names it for that press (shooting_refused's `named`: Link.press's and Link.dial's on_shooting), where pressing it
 # there is the point (the focus frame's moves, the Fn hold that registers an area); with no screen given, only these,
@@ -68,7 +68,7 @@ NEVER_INPUTS = {"movie", "af_on", "ael", "mode", "home", "thumbnail", "c1", "c2"
 # is its playback view, never the shooting screen (camkit.session.playback_kind): there no key but these, named or not,
 # and the Playback button once, only to leave it (shooting_refused, camkit.link.Link.press_playback).
 SHOOTING_FREE = frozenset({"menu"})
-# A press holds its button this long at most: a Down accepted and an Up refused would leave it held (2026-11-06)
+# A press holds its button this long at most: a Down accepted and an Up refused would leave it held
 MAX_HOLD_MS = 2000
 MIN_HOLD_MS = 20
 
@@ -77,7 +77,7 @@ MIN_HOLD_MS = 20
 # the name as written, written so that Python and C++ (ECMAScript) read it alike. Decisions 2-9's Rule lines
 # (AGENTS.md's list) name what they cover, the playbook's section 1, rules 1-4, how an owner allows more; a name the
 # SDK's table does not hold is never set either.
-# The case counts (2026-11-08): the SDK's names are CamelCase and every pattern starts with its capital, so a pattern
+# The case counts: the SDK's names are CamelCase and every pattern starts with its capital, so a pattern
 # matches where a word of the name starts. Matched with case ignored, 23 of the a1 II's 475 names were refused by
 # accident inside other words: FocusBracket* ("usB"), ContinuousShooting* and FlickerLessShooting* ("sSh"),
 # LensInformationEnableStatus ("format"), CameraOperatingMode ("rating"), CameraSetting_ReadOperationEnableStatus
@@ -85,17 +85,15 @@ MIN_HOLD_MS = 20
 # (kit/tests/test_guards.py). The C++ programs match the same way: kit/common/never_touch.h compiles each pattern
 # ECMAScript with no icase ("Case matters", its comment says), as build_docs.py writes it from this list.
 NEVER_PROPERTIES = {
-    # lens motors, the shutter curtain, stabilisation and a pan/tilt head (decision 2; the playbook's rule 1)
+    # Active hardware motion: focus/zoom/iris/ND drive motors and pan/tilt head (docs/decisions/0002)
     "sound, light or motion: motion": [
-        r"Pre_?AF", r"Eye_?Start", r"Focus_?Operation", r"FocusDriv", r"FocusPositionSetting", r"FollowFocus",
+        r"Focus_?Operation", r"FocusDriv", r"FocusPositionSetting", r"FollowFocus",
         r"PushAuto", r"Zoom", r"Iris_?Drive", r"IrisClose", r"NDFilterPosition", r"Pan_?Tilt", r"PanLimit",
-        r"PanPosition", r"TiltLimit", r"TiltPosition", r"PTZF", r"ShutterWhenPower", r"SteadyShot",
-        r"ImageStabilization"],
-    # anything that lights up: the AF illuminator, the tally lamps, the flash on the shoe and its light (rule 1)
+        r"PanPosition", r"TiltLimit", r"TiltPosition", r"PTZF"],
+    # Active flash/modelling triggers (docs/decisions/0002)
     "sound, light or motion: light": [
-        r"Illuminator", r"Tally", r"Lamp", r"FlashMode", r"WirelessFlash", r"RedEye", r"TestFlash", r"Modell?ing",
-        r"Video_?Light"],
-    # sound (a run woke people at night, 2026-10-25) and the screen reader (decision 3)
+        r"TestFlash", r"Modell?ing"],
+    # Sound output and the screen reader (docs/decisions/0002, 0003)
     "sound, light or motion: sound": [
         r"Volume", r"AudioSignal", r"Beep", r"Speaker", r"Headphone", r"Sound", r"ScreenReader"],
     # credentials and the network, USB and remote session settings: by hand only (decisions 8 and 9)

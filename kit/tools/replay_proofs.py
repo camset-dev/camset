@@ -21,7 +21,7 @@ take a live setting, kit/provers/memreg_run.py, or a frame's place, framepos_run
 "key": what that record holds in the download after the registration must be its stored after, or the code the line
 names when it stored no change (its before is the
 download before that registration, which the prover may not have named as the base: framepos_run.py's zone sweep
-diffed each place against the place before and, until 2026-11-09, named the sweep's first download as every place's
+diffed each place against the place before and,, named the sweep's first download as every place's
 base). A proof whose files are gone is listed as missing; a proof that names no files (a held value, a
 display proof, an option drawn grey never tried) is counted apart, and so is a line the camera did not apply ("applied":
 false, a number field's aside), which stores no diff of its own. The main run (kit2_pass2) is replayed with the camera's other proof runs, the ones its
@@ -55,8 +55,8 @@ def as_map(changes) -> dict:
 def where(run: Path, name: str, own: str | None = None) -> Path:
     """A proof's file: in the proof's own run (`own`, its "run": kit/drive.py's kit2_drive, the SDK's kit2_sdk_ev,
     beside RUN in the camera's runs) when it names one, else in RUN; in that run's dat/, else at its top (start files
-    saved by hand, 2026-10-30). The 89 proofs recorded into kit2_pass2 by hand and through the SDK were counted missing
-    until 2026-11-08, their files being in their own runs. Where the file is in none, the first place looked."""
+    saved by hand). The 89 proofs recorded into kit2_pass2 by hand and through the SDK were counted missing
+    , their files being in their own runs. Where the file is in none, the first place looked."""
     runs = ([run.parent / own] if own and own != run.name else []) + [run]
     places = [p for r in runs for p in (r / "dat" / name, r / name)]
     return next((p for p in places if p.exists()), places[0])

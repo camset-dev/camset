@@ -294,13 +294,19 @@ impl Definitions {
     }
 
     /// The samples the definitions name (`camera.sample`, a file beside the definition) that are there: each
-    /// definition's place in `list` and the file. The shipped ones first.
+    /// definition's place in `list` and the file. The shipped ones first, Verified before Draft, then by model and
+    /// firmware.
     pub fn samples(&self) -> Vec<(usize, PathBuf)> {
-        self.list.iter().enumerate().filter_map(|(i, s)| {
+        let mut out: Vec<(usize, PathBuf)> = self.list.iter().enumerate().filter_map(|(i, s)| {
             let name = s.camera.sample.as_deref().filter(|n| Path::new(n).file_name().is_some_and(|f| f == *n))?;
             let p = s.origin.path()?.parent()?.join(name);
             p.is_file().then_some((i, p))
-        }).collect()
+        }).collect();
+        out.sort_by_key(|(i, _)| {
+            let s = &self.list[*i];
+            (!s.origin.is_shipped(), s.is_unverified_draft(), s.model.clone(), s.firmware().to_string())
+        });
+        out
     }
 
     /// "ILCE-1M2 (firmware 4.00)" for each definition in use: what the editor works with. One from the user's folder

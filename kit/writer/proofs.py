@@ -296,14 +296,14 @@ def walked_whole(report: list, by_row: dict, sampled: dict, by_key: dict, proved
     written_by_row), whatever a later sampled run of the row did; and the one value the row credits that none of its
     counted lines wrote, where a counted line of the row chose that very value with nothing to show (`still`,
     still_values: the line's label credited with it, its base holding it, nothing changed): the option the camera held
-    when the walk began, which a walk chooses as it chooses the others (Playback's Aspect Marker Level, 2026-11-19:
+    when the walk began, which a walk chooses as it chooses the others (Playback's Aspect Marker Level:
     fifteen levels written from the sixteenth, which the camera held, chosen last). Two or more such values in a row
     (two sessions, two starts) stay unchosen. Such a record
     is no sample: it is proved, each value listed (`proved`), and taken out of `sampled`; none of its values is left
     that no line chose, so the list says nothing of the camera's own setting (docs/decisions/0016). A record with a
-    value no line chose stays a sample (review 2026-11-18: ISO Range Limit, walked whole in one run and sampled again in
+    value no line chose stays a sample (review ISO Range Limit, walked whole in one run and sampled again in
     later ones). So does a scale the line rule closed ("linear": true: Exposure Std. Adjust's sixths, walked whole in
-    Movie and S&Q, 2026-11-21), however much of it was walked: the definition's form never depends on how much of a
+    Movie and S&Q), however much of it was walked: the definition's form never depends on how much of a
     scale its mapper walked (decision 16); a listed scale's whole walks add their options to its count. With `readers` (note_readers'), each such record's names take its rows' readings where a reader read
     them (read_by_a_reader), as a list's do: never a number field's own number, a box's or a grid's ("number", "box",
     "grid readout": ISO Range Limit's values keep the ISO table's names, "derived"), nor a row sampled from the option
@@ -707,7 +707,7 @@ def with_in_sets_proved(doc: dict, mirrors: dict) -> int:
 def without_set_twins(doc: dict) -> list:
     """A live setting kept in the memory sets (in_sets) whose record a memory set's own setting describes (area "set",
     the same id) is kept out of them (in_sets false): in a set that record is the set's own setting's, never shown
-    twice. The a1 II's 0x0b8d (review 2026-11-18): each registration wrote the mode in use into the set and into the
+    twice. The a1 II's 0x0b8d: each registration wrote the mode in use into the set and into the
     live record alike, whatever the live record held before, so a set never took the live record's value. One a
     registration was seen to copy (in_sets_proved, with_in_sets_proved first) is left as it is and printed: its record
     is described twice. Returns the keys taken out, each printed."""

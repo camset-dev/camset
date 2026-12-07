@@ -13,10 +13,9 @@
 // the stricter reading; text with a LUT_3D_SIZE or LUT_1D_SIZE line (a .cube LUT's size line), so another file renamed
 // .cube is not sent; user place 16 alone. Of the camera, where the reference leaves open what an import does: it must
 // not be recording (RecordingState), and DeleteUserBaseLook's values (read, never set) must hold nothing but Invalid,
-// All and the user places 1-16; a property that cannot be read refuses too. That list names every place there is, not
-// the places that hold a LUT (the ILCE-1M2, firmware 4.00, listed 1-16 and All on 2026-11-19 with all sixteen empty),
-// and no property Sony documents tells an empty place from a held one, so camlink cannot tell whether place 16 is
-// empty: kit/tools/lut_import.py's look at the camera's own Import/Edit table is that check (decision 26).
+// All and the user places 1-16; a property that cannot be read refuses too. The SDK lists all 16 slots regardless
+// of which are occupied, so camlink cannot tell whether place 16 is empty: kit/tools/lut_import.py checks the
+// camera's Import/Edit table directly before importing (decision 26).
 //
 // The SDK imports from a path, which it opens itself once asked. It is never given the file checked: the bytes checked
 // are written into a fresh folder only this user can open (0700), under the same file name (Sony's rules are about the
@@ -216,10 +215,9 @@ inline std::string recordingProblem(bool read, long long value) {
     return "";
 }
 
-// Why DeleteUserBaseLook's values (`listed`) stop the import, "" when they do not. The list names every user place
-// there is (1-16), All and Invalid, held or empty alike (the a1 II on 2026-11-19, all sixteen empty), so it says
-// nothing of place 16's emptiness, which the tool's look at the camera's own table establishes: only a list that cannot
-// be read, or one holding a value no reading of it explains (none of Invalid, All, 1-16), refuses.
+// Why DeleteUserBaseLook's values (`listed`) stop the import, "" when they do not. The list names all user places
+// (1-16), All, and Invalid regardless of occupancy, so it does not show whether slot 16 is empty (checked in Python):
+// only an unreadable list or an unexplained value refuses.
 inline std::string listProblem(bool read, const std::vector<long long>& listed) {
     if (!read) return "DeleteUserBaseLook could not be read, so the camera's user places are not known";
     for (const long long v : listed)

@@ -44,8 +44,8 @@ from pathlib import Path
 
 from . import ROOT, paths
 
-DIR = ROOT / "editor" / "definitions"
-SHIPPED = DIR                   # the clone's own folder, whose definitions' evidence is kept in EVIDENCE_DIR
+DIR = ROOT / Path(os.environ.get("CAMSET_DEFINITIONS_DIR") or Path("editor") / "definitions")
+SHIPPED = ROOT / "editor" / "definitions"   # the clone's own folder, whose definitions' evidence is kept in EVIDENCE_DIR
 DATA = ROOT / "data"            # each camera's data/<model>_fw<fw>/ folder, the camera file among them
 # the layout of a definition file the kit writes; the editor refuses a newer one than it reads (DEFINITION_FORMAT in
 # editor/src/schema.rs: a test ties the two). 2: the lean definition, its evidence in the private overlay
@@ -519,7 +519,7 @@ def lost_evidence(doc: dict, have: dict) -> list:
     not-offered mark's evidence where `doc` has the mark without it. Exact: a run that proves again writes a whole proof,
     and one that changes a public field changes what the evidence is checked against. A proof read lean still counts
     as lean when a pass has since put the sources of its names on it (proved.names, which writer/proofs.with_names adds
-    to every proof): it holds none of the run, day and rows the evidence file keeps (until 2026-11-13 the names hid it,
+    to every proof): it holds none of the run, day and rows the evidence file keeps (the names hid it,
     and such a write dropped them). The fields that are evidence
     whole (EVIDENCE_FIELDS: source, note_evidence, in_sets_proved, menu_blocked) and a layout's note_evidence have no
     public part to tell a dropped one from one a run took out, so they are not checked here (only a definition with no

@@ -1,4 +1,4 @@
-"""Reset each Picture Profile with its own Reset on the camera, a download after each (2026-11-11).
+"""Reset each Picture Profile with its own Reset on the camera, a download after each.
 
     .venv/bin/python -u kit/provers/pp_reset_run.py --dry-run --allow "Picture Profile Reset" [--in Stills]
     .venv/bin/python -u kit/provers/pp_reset_run.py --peek --allow "Picture Profile Reset" [--in Stills]
@@ -8,7 +8,7 @@
 
 Why: a definition's public sample (kit/tools/make_sample.py) is made from a download taken right after Initialize, and
 Initialize on the a1 II leaves the Picture Profile parameters as they were, so the sample may hold the owner's own
-profile edits (decision 16). The owner's word (2026-11-11): the kit resets each profile with the profile's own Reset on
+profile edits (decision 16). The owner's word: the kit resets each profile with the profile's own Reset on
 the camera, downloads, the reset values go into the sample (make_sample.py --take ... --from <this run's result>), and
 the owner's file is put back. A reset for a proof is allowed only the narrowest, with the owner's word, the owner's file
 put back after (decision 5): the Reset row of one profile's own settings resets that profile and nothing else.
@@ -18,7 +18,7 @@ private/evidence): Picture Profile is a carousel (Off, the profiles); Right on a
 which the reader takes for a submenu, titled with the profile's name ("PP1") and holding eleven rows, Black Level,
 Gamma, Black Gamma, Knee, Color Mode, Saturation, Color Phase, Color Depth, Detail, Copy and Reset, Reset the last, Down
 from it wrapping to Black Level (kit2_panels 02353_down.png, then 02354). The walk skipped Reset (never-open since
-2026-10-28) and Copy: no run has opened either, so no frame of the question it asks exists, nor of which button it
+) and Copy: no run has opened either, so no frame of the question it asks exists, nor of which button it
 lights first. --peek is that first look.
 
 One session, bracketed as every prover's is (decision 15; runner.prover_session): the start file downloaded first
@@ -28,7 +28,7 @@ with nothing pressed), the menu as the page scan of the mode the camera is in ha
      round (Down until the first comes back), MENU out with no choice: the profiles the camera's own list offers, PP and
      a number (a Movie mode's User1-User4, profiles that apply an imported LUT, are left alone). Every carousel label,
      panel title, question and notice this run judges is read by OCR and by the vision model, asked of every frame
-     judged (the owner, 2026-11-11: so OCR's bad letters and Cyrillic look-alikes are caught), once per frame; the lit
+     judged (the owner: so OCR's bad letters and Cyrillic look-alikes are caught), once per frame; the lit
      row it opens or moves (Reset, the control's Black Level) is read by OCR and must read as that row's name. A label is taken when both read the same name
      (label_kind: safety.fold and the digits' look-alikes, "PРЗ" is PP3); the vision model unreachable or reading
      nothing, OCR's reading as before; OCR's reading nothing, the vision model's; the two reading two names, looked at
@@ -407,7 +407,7 @@ def ask_reader(path, prompt: str) -> dict | None:
 def second_answer(cam, prompt: str = "option") -> dict | None:
     """The vision model's answer about the frame on screen, asked once per frame and prompt (kept on the camera
     object, so a frame judged twice costs one call) and logged (pp_reset_second): None when it is not reachable. The
-    owner (2026-11-11): every label, title, question and notice this run judges is read by the vision model as a
+    owner: every label, title, question and notice this run judges is read by the vision model as a
     matter of course, not only when OCR fails, so OCR's bad letters and Cyrillic look-alikes are caught by a second
     reading."""
     cache = getattr(cam, "_pp_second", None)
@@ -587,7 +587,7 @@ def to_profile(cam, profile: str):
     """From the Picture Profile row: Right into the carousel, Down until the option under the cursor is `profile`
     (option_read: OCR and the vision model, look-alikes read as their letters and digits; two readers reading two names
     stop the run), Right into its settings. As
-    proving.nav.enter_pp, which takes OCR's reading alone (the digits' look-alikes read as digits since 2026-11-18:
+    proving.nav.enter_pp, which takes OCR's reading alone (the digits' look-alikes read as digits:
     camkit.reading.code_same), since no reset follows its press. The panel's guards (safety.profile_reset_row, on its
     title) are the same either way."""
     from prove_run import Failed, at_label
@@ -789,7 +789,7 @@ def row_judged(cam, profile: str, fresh: int = ROW_FRESH, wait: float = 0.5, nee
     judged: OCR's title as read, or OCR's with the digits' look-alikes and the vision model's agreeing; a vision
     reading of another profile refuses). Judged on the frame on screen, then, while it refuses, on up to `fresh` fresh
     frames `wait` seconds apart, no press in between; the frame that passes is the one on screen when this returns
-    (the frame the press is judged on); each look is logged (pp_reset_row_judged). The second trial (2026-11-11,
+    (the frame the press is judged on); each look is logged (pp_reset_row_judged). The second trial (
     kit2_pp_reset_stills) read the same PP3 title as "PP3" on 00098 and 00108 and as "PРЗ" on the frames between: one
     frame decides nothing either way. With `need_both`, a frame on which the vision model's reading of the title does
     not name the profile (title_readers: not reachable, nothing parseable) refuses too."""
@@ -831,7 +831,11 @@ def open_reset(cam, profile: str, key: str = "right", need_both: bool = False) -
     readers = title_readers(second_title(cam), profile)
 
     def exact(frame, lit) -> bool:
-        return (Path(frame.path) == Path(row_frame)
+        judged_from = getattr(cam, "judged_from", None)
+        same_frame = (Path(frame.path) == Path(row_frame)
+                      or (frame is cam.frame and judged_from is not None
+                          and Path(judged_from.path) == Path(row_frame)))
+        return (same_frame
                 and safety.profile_reset_row(lit, title(cam), profile, second_title(cam)) == ""
                 and (not need_both or title_readers(second_title(cam), profile) == "both"))
     with reset_lifted(cam, exact):
@@ -841,7 +845,7 @@ def open_reset(cam, profile: str, key: str = "right", need_both: bool = False) -
 
 
 def to_ok(cam, d: dict, profile: str, need_both: bool = False) -> dict:
-    """The question with OK lit. OK is lit when the a1 II's question opens (the peeks, 2026-11-11). If it is not: only
+    """The question with OK lit. OK is lit when the a1 II's question opens (the peeks). If it is not: only
     Up and Down (MOVES; never Left or Right, which can select), at most two moves, the question read on a fresh frame
     before and after each and judged whole again each time (dialog: the text guard and the vision model); OK still not
     lit, a lit item that is neither OK nor Cancel, or a question that no longer passes: MENU and the run stops."""

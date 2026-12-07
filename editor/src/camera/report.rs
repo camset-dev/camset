@@ -522,6 +522,7 @@ impl App {
         };
         self.link_state = LinkState::Up { at: now.clone() };
         if let Some(d) = self.doc_for(target) { self.last_camera = Some((now.clone(), d.original.clone())); }
+        self.prompt_unlock_if_needed(target);
         self.set_camera_report(CameraReport { title: if ok { if target == Src::B { "✔ Read into file B from the camera".into() } else { "✔ Read from the camera".into() } } else { "⚠ Read from the camera, with doubts".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: false });
     }
 

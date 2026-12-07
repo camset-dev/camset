@@ -922,7 +922,7 @@ def test_a_copy_that_differed_after_the_restore_and_was_put_back_ends_0_where_it
 @pytest.mark.parametrize("item, allow, why", [
     ("Made-up step", ["Reg. Custom Shoot Set"], "ROW=OPTION"),
     ("Made-up step=", ["Reg. Custom Shoot Set"], "ROW=OPTION"),
-    ("Auto Power OFF Temp.=High", ["Reg. Custom Shoot Set"], "never-open"),
+    ("Audio Signal Volume=High", ["Reg. Custom Shoot Set"], "never-open"),
     ("USB Connection Mode=Option A", ["Reg. Custom Shoot Set", "USB Connection Mode"], "whatever is allowed"),
 ])
 def test_set_refuses_bad_identity_and_unallowed_rows_before_connecting(monkeypatch, item, allow, why):
@@ -991,3 +991,153 @@ def test_items_with_set_runs_setup_before_hold_and_records_context(tmp_path, mon
     monkeypatch.setattr(V, "setup", lambda *a, **k: (_ for _ in ()).throw(V.Failed("step missing")))
     assert exits(V.main) == EXIT_INCOMPLETE
     assert "open hold 1" not in log["events"] and "to Register" not in log["events"] and "restore" in log["events"]
+
+
+def test_select_items_updates_customshoot_run_and_values_items_in_place():
+    import customshoot_run as R
+
+    try:
+        assert R.select_items(model="ILCE-7M5") is R.ITEMS
+        assert R.ITEMS is V.ITEMS
+        assert len(V.ITEMS) == 14
+        assert V.ITEMS[5] == "Shutter Type" and V.ITEMS[6] == "Exposure Comp."
+
+        assert R.select_items(model="ILCE-1M2") is R.ITEMS
+        assert len(V.ITEMS) == 13
+        assert V.ITEMS[5] == "Exposure Comp." and "Shutter Type" not in V.ITEMS
+    finally:
+        R.select_items(model="ILCE-1M2")
+
+
+def test_option_now_falls_back_to_vlm_on_short_letter_dot_misread(monkeypatch):
+    """customshoot_values.option_now falls back to VLM when OCR misreads a decimal option like '-0.3' as '- U.S',
+    without triggering VLM on clean '-0.3' OCR."""
+    from camkit import ocr
+
+    vlm_calls = []
+    cam = SimpleNamespace(
+        frame=SimpleNamespace(path=Path("frame.png")),
+        read=lambda: SimpleNamespace(kind="list", row=1),
+    )
+    monkeypatch.setattr(V, "vlm_option", lambda c: vlm_calls.append(c) or "-0.3")
+
+    monkeypatch.setattr(V, "lines", lambda c: [ocr.Line("- U.S", 0.9, 100, 155, 80, 30)])
+    assert V.option_now(cam) == "-0.3"
+    assert len(vlm_calls) == 1
+
+    monkeypatch.setattr(V, "lines", lambda c: [ocr.Line("-0.3", 0.99, 100, 155, 80, 30)])
+    assert V.option_now(cam) == "-0.3"
+    assert len(vlm_calls) == 1
+
+
+def test_follow_plan_live_key_disambiguates_and_validates(tmp_path, monkeypatch):
+    p = definition(tmp_path, settings=[
+        {"key": "global:0x02b1", "name": "Drive Mode", "row": ["Drive Mode"],
+         "values": [[0, "Single Shooting"], [1, "Continuous Shooting: Lo"]]},
+        {"key": "global:0x04b6", "name": "Drive Mode / Continuous Shooting", "row": ["Drive Mode"],
+         "values": [[0, "Continuous Shooting: Hi+"], [1, "Continuous Shooting: Hi"]]},
+    ])
+    with pytest.raises(SystemExit, match="--live-key"):
+        V.follow_plan("Drive Mode=Continuous Shooting: Hi+,Continuous Shooting: Hi", "global:0x0bee", 1, where=p)
+
+    plan = V.follow_plan("Drive Mode=Continuous Shooting: Hi+,Continuous Shooting: Hi",
+                         "global:0x0bee", 1, where=p, live_key="global:0x04b6")
+    assert plan["live"] == "global:0x04b6"
+    assert plan["options"] == [("Continuous Shooting: Hi+", 0), ("Continuous Shooting: Hi", 1)]
+
+    with pytest.raises(SystemExit, match="global:0x9999"):
+        V.follow_plan("Drive Mode=Continuous Shooting: Hi+", "global:0x0bee", 1, where=p, live_key="global:0x9999")
+
+    monkeypatch.setattr(sys, "argv", ["customshoot_values", "--hold", "1", "--items", "Shoot Mode",
+                                      "--live-key", "global:0x04b6"])
+    with pytest.raises(SystemExit, match="--live-key names the live setting"):
+        V.main()
+
+
+def test_mode_switch_find_dialog_family():
+    import mode_switch as M
+    drive_labels = ["Single Shooting", "Continuous Shooting: Lo", "Self-timer(Single): 10 sec"]
+    assert M.find_dialog_family(drive_labels, "Single Shooting") == (0, False)
+    assert M.find_dialog_family(drive_labels, "Continuous Shooting: Lo") == (1, True)
+    assert M.find_dialog_family(drive_labels, "Continuous Shooting: Hi+") == (1, True)
+    assert M.find_dialog_family(drive_labels, "Nonexistent Option") == (None, False)
+    assert M.find_dialog_family(["Multi", "Center", "Spot: Standard"], "Spot: Standard") == (2, True)
+    assert M.find_dialog_family(["Multi", "Center", "Spot: Standard"], "Spot: Large") == (2, True)
+    assert "Metering Mode" in M.DIALOG_ROWS
+
+
+def test_follow_line_offset_and_cli_flags(tmp_path, monkeypatch):
+    plan = plan_for(tmp_path)
+    start = made(tmp_path / "00001_before.DAT", live=4, held=[4, 4, 4, 4])
+    half = made(tmp_path / "00002_set.DAT", live=8, held=[4, 4, 4, 4])
+    reg = made(tmp_path / "00003_reg.DAT", live=8, held=[7, 4, 4, 7])
+    line = V.follow_line(1, plan, "ISO200", 8, start, half, reg, "f.png", "Registered.", offset=-1)
+    assert line["applied"] is True and line["index"] == 7
+
+    monkeypatch.setattr(definitions, "DIR", tmp_path)
+    definition(tmp_path)
+    for bad_flag in (["--hold-item", "Drive Mode=Cont. Shooting"], ["--code-offset", "-1"]):
+        monkeypatch.setattr(sys, "argv", ["customshoot_values", "--hold", "1", "--items", "Shoot Mode", *bad_flag])
+        with pytest.raises(SystemExit, match="goes with --follow alone"):
+            V.main()
+
+
+def test_iso_auto_box_text_strips_chevron_artifacts(monkeypatch):
+    from camkit import ocr
+    cam = SimpleNamespace(
+        frame=SimpleNamespace(path=Path("f.png")),
+        read=lambda: SimpleNamespace(kind="dialog", bar=(349, 404), boxes=[(130, 373), (381, 622)]),
+    )
+    monkeypatch.setattr(V, "lines", lambda c: [ocr.Line("^ ISO 400 V", 0.9, 200, 360, 100, 30)])
+    got = V._iso_auto_box_text(cam, 0)
+    assert got == "ISO 400" and V.same(got, "ISO400")
+
+
+def test_customshoot_values_defaults_to_sample_8_and_preserves_put_back_and_follow(tmp_path, monkeypatch):
+    import contextlib
+    seen = []
+    start = tmp_path / "start.DAT"
+    start.write_bytes(b"x")
+    monkeypatch.setattr(V, "spread", lambda n, k: seen.append((n, k)) or list(range(n)))
+    monkeypatch.setattr(V, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(V, "check_readers", lambda: None)
+    monkeypatch.setattr(V, "eyes_from_config", lambda r: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(V, "put_back", lambda *a, **k: (start, True))
+    monkeypatch.setattr(V, "prover_session", lambda *a, **k: contextlib.nullcontext(
+        SimpleNamespace(cam=object(), link=SimpleNamespace(download=lambda t: start), start=start)
+    ))
+    monkeypatch.setattr(V, "open_hold", lambda *a, **k: None)
+    monkeypatch.setattr(V, "register", lambda *a, **k: (None, start, None))
+    monkeypatch.setattr(V, "look", lambda *a, **k: ([f"O{i}" for i in range(12)], 0, False))
+    monkeypatch.setattr(V, "to_shooting", lambda *a, **k: None)
+    monkeypatch.setattr(V, "wait_lock", lambda *a, **k: None)
+    monkeypatch.setattr(V, "camset", SimpleNamespace(read=lambda p: p, diff=lambda a, b: []))
+    monkeypatch.setattr(V, "prove_item", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("stop_here")))
+
+    for argv in (
+        ["customshoot_values", "--allow", "Reg. Custom Shoot Set", "--hold", "1", "--items", "ISO", "--scan", "fake"],
+        ["customshoot_values", "--allow", "Reg. Custom Shoot Set", "--hold", "1", "--items", "ISO", "--scan", "fake", "--full"],
+    ):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(RuntimeError, match="stop_here"):
+            V.main()
+
+    assert seen == [(12, 8), (12, 0)]
+
+    # Bare --put-back and --follow must NOT trip the --sample mutual-exclusion guards when sample defaults to None
+    pb_called = []
+    monkeypatch.setattr(V, "put_back_alone", lambda a: pb_called.append(True))
+    monkeypatch.setattr(sys, "argv", ["customshoot_values", "--allow", "Reg. Custom Shoot Set", "--put-back"])
+    V.main()
+    assert pb_called == [True]
+
+    monkeypatch.setattr(definitions, "DIR", tmp_path)
+    definition(tmp_path)
+    monkeypatch.setattr(V, "follow", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("stop_follow")))
+    monkeypatch.setattr(sys, "argv", ["customshoot_values", "--allow", "Reg. Custom Shoot Set", "--hold", "1",
+                                      "--follow", FOLLOW, "--record", KEY])
+    with pytest.raises(RuntimeError, match="stop_follow"):
+        V.main()
+
+
+

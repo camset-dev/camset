@@ -1,5 +1,5 @@
 """A menu row the camera draws grey: why, asked of the camera itself, Help first, then one Right for its notice (the
-a1 II's owner, 2026-11-20, asked "Grey menu rows: let the kit press Right once for the camera's notice when Help gives
+a1 II's owner, asked "Grey menu rows: let the kit press Right once for the camera's notice when Help gives
 no reason?", answered "Yes to the 4", it being one of four; until then the kit asked only the camera's Help, which on
 the a1 II says of a grey row "This function is currently disabled.": Framing Stabilizer's took three guessed camera
 runs to learn that Touch Operation shuts it).
@@ -55,7 +55,7 @@ ROW_KINDS = ("menu", "submenu")
 # The camera's sentences that say a function is shut and not why: a grey row's guide ends with one, after the row's own
 # description, as a paragraph of its own (kit2_help: 63 of the 1,993 guides read, every one "This function is currently
 # disabled.", which OCR read whole on all 63). Compared as the guide's last sentence, folded, case and spacing aside, a
-# reader's slip in it forgiven (reads_as: "This tunction is currently disabled." on five rows, 2026-11-20); a text whose
+# reader's slip in it forgiven (reads_as: "This tunction is currently disabled." on five rows); a text whose
 # last sentence is not one of these counts as a reason, and no Right goes
 REASONLESS = ("This function is currently disabled.",)
 # the popup's OK button read along at a guide's end ("... disabled. OK", "•ОК" with Cyrillic letters)

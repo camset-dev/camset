@@ -1062,3 +1062,13 @@ def test_sample_pickers_k_stratified_and_diff_unique_options():
     assert j_diff[2]["donor_option"] == "Tile 1"
     assert {41, 42}.issubset(j_diff[2]["plan"])
     assert len(j_diff[2]["plan"]) == 7
+
+
+def test_icon_strips_glued_symbol_prefixes_on_short_picker_names():
+    """Glued non-word OCR icon glyphs ('&ISO', '*Send', '••SteadyShot') strip before comparing function names, so
+    short sibling labels match without lowering the nearness threshold."""
+    for label, want in (("&ISO", "iso"), ("• &ISO", "iso"), ("*Send", "send"), ("*JSend", "jsend"),
+                        ("•1Send", "isend"), ("BISO", "iso"), ("RISO", "iso"), ("SISO", "iso"), ("• 8IS0", "iso"),
+                        ("ISO AUTO Min. SS", "isoautominss"), ("• 8Var. Shutter", "8varshutter")):
+        assert match.function_name(label) == want
+    assert match.same_functions(["RISO", "*JSend"], ["• &ISO", "• ISend"])

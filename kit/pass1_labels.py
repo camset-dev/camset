@@ -4,7 +4,7 @@
 
 For each row in <run>/rows.jsonl with option frames (lists, carousels, checklists, grids, number
 fields), reads the text under the cursor with OCR (the configured engine, camkit.ocr), cropped where the pixel reader
-puts the cursor (primary: the vision reader took the saved radio item for the highlighted one, 2026-10-28), and asks
+puts the cursor (primary: the vision reader took the saved radio item for the highlighted one), and asks
 the second reader (the "second" role, camkit.vlm.role; its "parallel" questions at once, 8 by default; cached by image)
 the same question as a second opinion ("agreed"). Writes <run>/options.jsonl: one line per option with its row path,
 index, frame and both readings (the second reader's under "vlm").

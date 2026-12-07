@@ -1,6 +1,6 @@
 # Memories
 
-The **Memories** view shows your camera's registered memory slots beside the live settings so you can compare, adjust, or transfer values cleanly.
+**In plain English:** Inspect your camera's `1` / `2` / `3`, Movie, S&Q, and Time-lapse memory banks side by side with Live settings, and transfer single options or entire memory sets.
 
 ## Shooting-mode memory banks
 

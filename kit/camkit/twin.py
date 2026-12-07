@@ -55,7 +55,7 @@ class TwinCamera:
     """The parts of the camera a walker uses (press, frame, read), answered from a twin.
 
     infer_wrap: lists, carousels and side lists wrap (every recorded Down at a last option went to
-    the first one: 97 of 97, 2026-10-28), so where the old explorer never pressed Down at the end,
+    the first one: 97 of 97), so where the old explorer never pressed Down at the end,
     the move is filled in to the item's first option (and Up at the first to the last). Counted in
     .inferred."""
 
@@ -126,7 +126,7 @@ class TwinCamera:
 class MenuTwin:
     """The whole menu, offline: the page scan's Down cycle (camera frames from today) joined to the
     old explorer's item twins. Right on a row enters that row's item twin, matched by label; MENU
-    inside an item returns to the row (MENU cancels: tested on the camera 2026-10-28). Moves inside
+    inside an item returns to the row (MENU cancels: tested on the camera). Moves inside
     an item are TwinCamera's (with its inferred wraps)."""
 
     def __init__(self, cycle: list, shots_dir: Path, labels: dict, twins: list):

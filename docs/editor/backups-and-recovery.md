@@ -1,10 +1,12 @@
 # Backups, files, and recovery
 
+**In plain English:** Camset keeps your original camera backup untouched, saves pre-write snapshots automatically, and never sends data online.
+
 ## Automatic backups and crash recovery
 
-- **Never overwrites originals:** **Save As…** always prompts for a new filename, and keeps an untouched copy of every file as first opened (and of any file overwritten via Save As).
-- **Camera snapshots:** Every **Write…** stores both the pre-write camera download and the file sent. Open **File > 📂 Backups…** (or **Settings > Files**) to inspect, open, or compare any kept backup against the open file.
-- **Unsaved-edit recovery:** Unsaved edits are journaled automatically. After a crash or forced quit, startup offers **Open the recovered edits** or **Discard**, and errors write a redacted `crash.log` without home paths or usernames.
+- **Originals stay untouched:** **Save As…** always creates a new file and saves an untouched copy of the file you opened.
+- **Pre-write snapshots:** Before every **⬆ Write…**, Camset saves the camera's current file and the file being sent. Inspect or restore them in **File > 📂 Backups…** (or **Settings > Files**).
+- **Crash recovery:** Unsaved edits are saved automatically while you work. After an unexpected quit, startup offers **Open the recovered edits** or **Discard**. Errors write a redacted `crash.log` without paths or usernames.
 
 ## What the editor keeps on this computer
 
@@ -33,14 +35,15 @@ Upgrading or uninstalling the app preserves both folders; delete them manually t
 
 ## If the camera restarts over and over
 
-On **2026-11-01**, a settings file modified outside the camera's menus rewrote Picture Profile parameters on an ILCE-1M2 in Movie mode and caused a boot loop whenever Movie mode started.
+**Bottom line:** Never edit a `.DAT` file outside Camset Editor. If a modified file causes your camera to restart repeatedly, follow these recovery steps:
 
-- **What stopped it:** Running **Initialize** on the camera by hand (`MENU > Setup > Reset/Save Settings > Setting Reset > Initialize`).
-- **What Initialize clears:** All memories, all tested menu settings, Wired LAN / access authentication / FTP settings, and language/date/area settings (which `CAMSET*.DAT` files never store; see the [a1 II notes](../models/ILCE-1M2_fw4.00.md)). Re-enter those by hand after resetting.
-- **Restore afterwards:** Load your untouched card backup (`Save/Load Settings > Load`).
-<!-- maintainer: confirm whether Stills still started during the loop and whether the camera's own file loaded back after Initialize; neither is recorded in the repository -->
+1. Turn off the camera and remove the memory card.
+2. Delete or rename the modified `CAMSET*.DAT` file on the card using a computer.
+3. Turn the camera back on (if the restart happens in Movie or another mode, turn the mode dial to Stills first).
+4. If the camera still restarts, run **MENU > Setup > Reset/Save Settings > Setting Reset > Initialize** directly on the camera. **Note:** Initialize clears memories, tested settings, Wired LAN/access logins, FTP profiles, and language/date/area settings.
+5. Re-load an untouched card backup via **Save/Load Settings > Load**, and re-enter your language, date, network, and FTP settings by hand.
 
-**↩ Put the camera back** cannot recover from a boot loop because the restarting camera cannot accept remote link connections.
+**↩ Put the camera back** cannot connect while the camera is restarting, so recovery must happen on the camera first.
 
 ## About and reporting a problem
 

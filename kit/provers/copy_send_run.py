@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -12,12 +13,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 
-from camkit import camset, live, ocr, safety, screen  # noqa: E402
+from camkit import camset, live, ocr, safety, screen, session  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import MAIN_RUN, Run, mark_proof_run  # noqa: E402
 import filter_run  # noqa: E402
+import mode_switch  # noqa: E402
 from mode_switch import find, open_menu  # noqa: E402
-from prove_run import Failed, after_download, bar_text, to_shooting, vlm_option  # noqa: E402
+from prove_run import Failed, after_download, bar_text, option_key, to_shooting, vlm_option  # noqa: E402
 from proving import prereq  # noqa: E402
 from proving.base import wait_lock  # noqa: E402
 from proving.greyed import choice_refused  # noqa: E402
@@ -527,6 +529,163 @@ def prove_send_prefs(cam, link, run, cycle, model, menu_path: list[str], base_pa
     return total
 
 
+def _open_buttons(cam, cycle, model, menu_path: list[str], name: str):
+    if cam.read().kind != "menu":
+        open_menu(cam)
+    find(cam, cycle, model, menu_path[-1])
+    cam.press("right")
+    s = cam.read()
+    if s.kind != "buttons" or (getattr(s, "count", 0) or 0) < 2:
+        raise Failed(f"{name}: Right on {menu_path[-1]!r} opened {s.kind} "
+                     f"(count={getattr(s, 'count', None)}, {cam.frame.path.name}), expected buttons")
+    return s
+
+
+def _discover_button_options(cam, count: int, name: str) -> list[tuple[int, str]]:
+    limit = count + 2
+    for _ in range(limit):
+        prev = cam.read()
+        if prev.kind != "buttons":
+            raise Failed(f"{name}: left buttons moving to top ({prev.kind}, {cam.frame.path.name})")
+        if prev.row == 0:
+            break
+        cam.press("up")
+        cur = cam.read()
+        if screen.same_state(prev, cur):
+            break
+    found: list[tuple[int, str]] = []
+    seen_rows: set[int] = set()
+    for _ in range(limit):
+        s = cam.read()
+        if s.kind != "buttons" or s.row is None:
+            raise Failed(f"{name}: left buttons during option scan ({s.kind}, row={s.row}, {cam.frame.path.name})")
+        if s.row in seen_rows:
+            break
+        seen_rows.add(s.row)
+        found.append((s.row, mode_switch._button_text(cam)))
+        prev = s
+        cam.press("down")
+        cur = cam.read()
+        if cur.kind != "buttons" or screen.same_state(prev, cur) or cur.row in seen_rows:
+            break
+    cam.press("menu")
+    if cam.read().kind != "menu":
+        raise Failed(f"{name}: MENU off buttons left {cam.read().kind} ({cam.frame.path.name})")
+    return found
+
+
+def prove_buttons(cam, link, run, cycle, model, menu_path: list[str], base_path: Path, out, say,
+                  only_fields: list[str] | None = None, context: str | None = None) -> int:
+    """Safely prove an allowlisted multi-button row (such as Disp Set of Multi Media or Play Set of Multi. Media)."""
+    root_name = " > ".join(menu_path)
+    if option_key(menu_path[-1]) not in {option_key(r) for r in mode_switch.BUTTON_ROWS}:
+        raise Failed(f"{root_name}: not an allowlisted --target buttons row")
+    s = _open_buttons(cam, cycle, model, menu_path, root_name)
+    discovered = _discover_button_options(cam, getattr(s, "count", 0) or 0, root_name)
+    options = [(idx, lbl) for idx, lbl in discovered if lbl]
+    if len(options) < 2:
+        raise Failed(f"{root_name}: discovered fewer than 2 non-empty buttons in {discovered!r}")
+    say(f"{root_name}: discovered {len(options)} button options {[lbl for _, lbl in options]}")
+
+    cur_base_path = base_path
+    cur_base = camset.read(cur_base_path)
+    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    written: set[str] = set()
+    unchanged: list[tuple[int, str]] = []
+    total = 0
+
+    def run_option(idx: int, label: str, tag: str) -> tuple[bool, bool]:
+        nonlocal cur_base, cur_base_path, total
+        _open_buttons(cam, cycle, model, menu_path, root_name)
+        answer = mode_switch.choose_in_buttons(cam, menu_path, label)
+        chosen, seen = cam.frame.path.name, later(vlm_option, cam)
+        live.press(cam, "enter", answer=answer)
+        back = cam.frame.path.name
+        cur_kind = cam.read().kind
+        if cur_kind == "unknown" and session.in_playback_now(link):
+            time.sleep(0.8)
+            cur_kind = cam.refresh("playback-settle").kind
+            if cur_kind == "unknown" and session.in_playback_now(link):
+                osd_fn = getattr(link, "osd", None)
+                if callable(osd_fn):
+                    with contextlib.suppress(Exception):
+                        osd_fn(run.shot_path("playback-osd"))
+                raise Failed(f"{root_name}: entered Playback but neither HDMI nor OSD classified as playback view "
+                             f"({cam.frame.path.name})")
+        if cur_kind == "notice":
+            notice_txt = live.text_of(cam)
+            live.leave_notice(cam)
+            if cam.read().kind not in ("menu", "shooting", "tiles"):
+                cam.press("menu")
+            entry = {
+                "path": list(menu_path),
+                "kind": "list",
+                "index": idx,
+                "label": label,
+                "shown": label,
+                "chosen_frame": chosen,
+                "vlm": settled(seen),
+                "row_frame": back,
+                "dat": cur_base_path.name,
+                "base": cur_base_path.name,
+                "applied": False,
+                "notice": notice_txt,
+                "attempt": attempt,
+                "changes": [],
+            }
+            if context:
+                entry["context"] = context
+            out.write(json.dumps(entry) + "\n")
+            out.flush()
+            total += 1
+            say(f"   {label!r:24s} refused: {notice_txt[:80]!r}")
+            return False, True
+        if cur_kind == "playback":
+            leave_playback(link, cam.hdmi)
+        to_shooting(link, cam.hdmi, f"shooting screen before {tag} download")
+        dat = filter_run.download(link, tag, say)
+        done = time.monotonic()
+        dat_cs = camset.read(dat)
+        ch = camset.diff(cur_base, dat_cs)
+        entry = {
+            "path": list(menu_path),
+            "kind": "list",
+            "index": idx,
+            "label": label,
+            "shown": label,
+            "chosen_frame": chosen,
+            "vlm": settled(seen),
+            "row_frame": back,
+            "dat": dat.name,
+            "base": cur_base_path.name,
+            "applied": bool(ch),
+            "attempt": attempt,
+            "changes": changes_of(ch),
+        }
+        if context:
+            entry["context"] = context
+        out.write(json.dumps(entry) + "\n")
+        out.flush()
+        brief = ", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in ch[:6]) or "no change"
+        say(f"   {label!r:24s} {brief}")
+        if ch:
+            cur_base, cur_base_path = dat_cs, dat
+            written.update(c.key for c in ch)
+        total += 1
+        after_download(cam, done)
+        return bool(ch), False
+
+    for idx, label in options:
+        changed, refused = run_option(idx, label, f"btn-{idx}")
+        if not changed and not refused:
+            unchanged.append((idx, label))
+    if unchanged and written:
+        for idx, label in unchanged:
+            run_option(idx, label, f"btn-{idx}-revisit")
+    filter_run.finish_attempt(run, attempt, root_name, {"kept": [], "not_offered": sorted(written)})
+    return total
+
+
 def _apply_playback_filter(cam, link, hdmi, cycle, model, start: Path, say) -> Path:
     """Turn on a safe Playback Filter Condition ('Still Images/Movies') and execute the filter."""
     item_idx = filter_run.ITEMS.index("Still Images/Movies")
@@ -591,22 +750,34 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--with-filter", action="store_true",
                     help="activate a safe Playback Filter Condition before proving the form")
     ap.add_argument("--run", default=RUN)
-    ap.add_argument("--target", choices=("copy", "send-prefs"), default="copy")
+    ap.add_argument("--target", choices=("copy", "send-prefs", "buttons"), default="copy")
+    ap.add_argument("--row", default=None, help="menu row label for --target buttons")
     ap.add_argument("--fields", nargs="*", default=None, help="optional subset of form/submenu field labels to prove")
     a = ap.parse_args(argv)
+    if a.target == "buttons":
+        allowed_btn = {option_key(r) for r in mode_switch.BUTTON_ROWS}
+        if not a.row or option_key(a.row) not in allowed_btn:
+            ap.error(f"--target buttons requires --row in {{{', '.join(sorted(mode_switch.BUTTON_ROWS))}}}")
     sets = prereq.parse_sets(a.set)
     ctx_extra = a.context or ("Playback Filter Condition active" if a.with_filter else None)
     context = prereq.format_context(sets, given=ctx_extra)
     run = Run(a.run)
-    if mark_proof_run(run.dir, f"kit/provers/copy_send_run.py --run {run.dir.name} --target {a.target}"):
+    by = f"kit/provers/copy_send_run.py --run {run.dir.name} --target {a.target}"
+    if a.row:
+        by += f" --row {a.row}"
+    if mark_proof_run(run.dir, by):
         print(f"{run.dir.name} marked as a proof run alongside {MAIN_RUN}", flush=True)
     say = lambda m: print(m, flush=True)
     cycle, model = load_scan(in_mode(a.scan, a.in_mode))
     hdmi = eyes_from_config(run)
-    menu_path = ["Copy"] if a.target == "copy" else ["Select on Cam & Send"]
-    runner = prove_form if a.target == "copy" else prove_send_prefs
+    if a.target == "buttons":
+        menu_path, runner = [a.row], prove_buttons
+    elif a.target == "copy":
+        menu_path, runner = ["Copy"], prove_form
+    else:
+        menu_path, runner = ["Select on Cam & Send"], prove_send_prefs
     with proofs_file(run, None) as out, prover_session(run, hdmi) as s:
-        base_path = prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode="Stills") if sets else s.start
+        base_path = prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=a.in_mode) if sets else s.start
         if a.with_filter:
             base_path = _apply_playback_filter(s.cam, s.link, hdmi, cycle, model, base_path, say)
         count = runner(s.cam, s.link, run, cycle, model, menu_path, base_path, out, say,

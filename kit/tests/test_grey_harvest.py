@@ -167,3 +167,104 @@ def test_grey_harvest_filters_volatile_and_isolates_blocker(tmp_path):
     assert top["key"] == blocker_key
     assert top["in_all_pairs"] is True
     assert top["pair_hits"] == top["pair_total"] == 4
+
+
+def test_harvest_sweep_plan_osd_cross_mode_and_safety_filters(tmp_path, monkeypatch):
+    if not SAMPLE_DAT.exists():
+        pytest.skip("sample ILCE-1M2_fw4.00.DAT not present")
+    base_cs = camset.read(SAMPLE_DAT)
+    runs_root = tmp_path / "runs" / "TEST-CAM_fw1.00"
+    r1 = runs_root / "kit2_pass2"
+    (r1 / "dat").mkdir(parents=True)
+
+    d_grey = r1 / "dat" / "00001_g.DAT"
+    d_white = r1 / "dat" / "00002_w.DAT"
+    d_mv = r1 / "dat" / "00003_mv.DAT"
+    d_rec_g = r1 / "dat" / "00004_rec_g.DAT"
+    d_rec_w = r1 / "dat" / "00005_rec_w.DAT"
+    # Mode record 0x13BF: 0 = Stills, 1 = Movie in synthetic def
+    d_grey.write_bytes(_make_dat(base_cs, {(0, 0x13BF): b"\x00", (0, 0x0200): b"\x00"}))
+    d_white.write_bytes(_make_dat(base_cs, {(0, 0x13BF): b"\x00", (0, 0x0200): b"\x01"}))
+    d_mv.write_bytes(_make_dat(base_cs, {(0, 0x13BF): b"\x01"}))
+    d_rec_g.write_bytes(_make_dat(base_cs, {(0, 0x13BF): b"\x00", (0, 0x0210): b"\x00"}))
+    d_rec_w.write_bytes(_make_dat(base_cs, {(0, 0x13BF): b"\x00", (0, 0x0210): b"\x01"}))
+
+    # Contrast pair with notice naming HDMI Info. Display (requires_osd=True), plus unsafe blockers
+    grey_obs.record(
+        r1,
+        source="prove",
+        path=["Aspect Marker Level"],
+        drawn="grey",
+        dat_path=d_grey,
+        mode="Stills",
+        notice="This operation or setting not available as follows HDMI Info. Display Off",
+    )
+    grey_obs.record(r1, source="prove", path=["Aspect Marker Level"], drawn="white", dat_path=d_white, mode="Stills")
+
+    # Grey-only unsafe blockers that must appear in skipped_unsafe, never in sweep_plan
+    for target, notice in (
+        (["Focal Length"], "This operation or setting not available as follows Test Flash On"),
+        (["Flash Sync Spd. Prty."], "This operation or setting not available as follows Audio signals Off"),
+        (["Remote Shoot Setting", "RAW+J Save Image"], "This operation or setting not available as follows Save Image Size Original"),
+        (["USB Streaming"], "This operation or setting not available as follows USB Connection Mode MSC"),
+        (["FTP Transfer Func."], "This operation or setting not available as follows Wi-Fi Connect Off"),
+        (["ISO AUTO Min. SS"], "This operation or setting not available as follows Shoot Mode Intelligent Auto"),
+    ):
+        grey_obs.record(r1, source="crawl", path=target, drawn="grey", dat_path=d_grey, mode="Stills", notice=notice)
+
+    # Cross-mode row (grey in Movie, white in Stills)
+    grey_obs.record(r1, source="crawl", path=["Long Exposure NR"], drawn="white", dat_path=d_grey, mode="Stills")
+    grey_obs.record(r1, source="crawl", path=["Long Exposure NR"], drawn="grey", dat_path=d_mv, mode="Movie", notice="Disabled")
+
+    # Requires-OSD diff candidate
+    grey_obs.record(r1, source="prove", path=["HDMI Output Settings", "4K Output Set."], drawn="grey", dat_path=d_rec_g, mode="Stills")
+    grey_obs.record(r1, source="prove", path=["HDMI Output Settings", "4K Output Set."], drawn="white", dat_path=d_rec_w, mode="Stills")
+
+    synth_def = {
+        "camera": {"live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills", "1": "Movie"}}},
+        "settings": [
+            {"key": "global:0x0200", "id": 0x0200, "name": "HDMI Info. Display", "row": ["HDMI Info. Display"], "values": [[0, "Off"], [1, "On"]]},
+            {"key": "global:0x0210", "id": 0x0210, "name": "Rec. Media dur HDMI Output", "row": ["HDMI Output Settings", "Rec. Media dur HDMI Output"], "values": [[0, "On"], [1, "Off"]]},
+            {"key": "global:0x0220", "id": 0x0220, "name": "Aspect Marker Level", "row": ["Aspect Marker Level"], "values": [[0, "Off"], [1, "On"]]},
+            {"key": "global:0x0230", "id": 0x0230, "name": "4K Output Set.", "row": ["HDMI Output Settings", "4K Output Set."], "values": [[0, "1"], [1, "2"]]},
+            {"key": "global:0x0240", "id": 0x0240, "name": "Test Flash", "row": ["Test Flash"], "values": [[0, "Off"], [1, "On"]]},
+            {"key": "global:0x0250", "id": 0x0250, "name": "Audio signals", "row": ["Audio signals"], "values": [[0, "Off"], [1, "On"]]},
+            {"key": "global:0x0260", "id": 0x0260, "name": "Save Image Size", "row": ["Remote Shoot Setting", "Save Image Size"], "values": [[0, "Original"], [1, "2M"]]},
+            {"key": "global:0x0270", "id": 0x0270, "name": "USB Connection Mode", "row": ["USB Connection Mode"], "values": [[0, "MSC"], [1, "MTP"]]},
+            {"key": "global:0x0280", "id": 0x0280, "name": "Wi-Fi Connect", "row": ["Wi-Fi Connect"], "values": [[0, "Off"], [1, "On"]]},
+            {"key": "global:0x0290", "id": 0x0290, "name": "Shoot Mode", "row": ["Shoot Mode"], "values": [[0, "P"], [1, "Auto"]]},
+        ],
+    }
+
+    report = gh.harvest(runs_root, definition=synth_def)
+    assert gh.requires_osd_blocker(["HDMI Info. Display"]) is True
+    assert gh.requires_osd_blocker(["Auto Framing Settings", "Auto Framing"]) is True
+    assert gh.requires_osd_blocker(["Framing Stabilizer"]) is True
+    assert gh.requires_osd_blocker(["Exposure Ctrl Type"]) is False
+
+    plan_by_blocker = {tuple(x["blocker"]): x for x in report["sweep_plan"]}
+    assert ("HDMI Info. Display",) in plan_by_blocker
+    assert plan_by_blocker[("HDMI Info. Display",)]["requires_osd"] is True
+    assert ("HDMI Output Settings", "Rec. Media dur HDMI Output") in plan_by_blocker
+    assert plan_by_blocker[("HDMI Output Settings", "Rec. Media dur HDMI Output")]["requires_osd"] is True
+
+    skipped_blockers = {tuple(x["blocker"]) for x in report["skipped_unsafe"]}
+    assert ("Test Flash",) in skipped_blockers
+    assert ("Audio signals",) in skipped_blockers
+    assert ("Remote Shoot Setting", "Save Image Size") in skipped_blockers
+    assert ("USB Connection Mode",) in skipped_blockers
+    assert ("Wi-Fi Connect",) in skipped_blockers
+    assert ("Shoot Mode",) in skipped_blockers
+    assert not ({tuple(x["blocker"]) for x in report["sweep_plan"]} & skipped_blockers)
+
+    cm = {tuple(x["path"]): x for x in report["cross_mode_leads"]}
+    assert ("Long Exposure NR",) in cm
+    assert cm[("Long Exposure NR",)]["grey_modes"] == ["Movie"]
+    assert cm[("Long Exposure NR",)]["white_modes"] == ["Stills"]
+
+    def_path = tmp_path / "synth_def.json"
+    def_path.write_text(json.dumps(synth_def), encoding="utf-8")
+    rc = gh.main(["--runs-dir", str(runs_root), "--definition", str(def_path), "--write"])
+    assert rc == 0
+    written = json.loads((runs_root / "grey_harvest.json").read_text(encoding="utf-8"))
+    assert len(written["sweep_plan"]) == len(report["sweep_plan"])

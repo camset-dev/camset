@@ -3,7 +3,7 @@ run it.
 
 kit/setup.py makes the kit's own Python, .venv (.venv/bin/python; on Windows .venv\\Scripts\\python), with the packages
 of kit/requirements.txt. A kit program started with another one, as python3 kit/tools/proof_viewer.py with the system's
-Python (2026-11-12: Python 3.15 with no packages), died with a traceback ending "No module named 'numpy'", which tells
+Python (Python 3.15 with no packages), died with a traceback ending "No module named 'numpy'", which tells
 a lay person nothing. Every kit program imports camkit before any other package (kit/tests/test_start.py checks it),
 and camkit calls watch() first: the program now stops with what happened and the command to run instead, built from the
 one that was run (the kit's Python, the program's path from the camset folder, the same arguments).
@@ -37,7 +37,7 @@ def watch(root: Path) -> None:
     """Stops at once on a Python older than OLDEST, and has a missing package of kit/requirements.txt end the program
     with words() rather than a traceback (any other error keeps its traceback). The command line and the program are
     taken now: camkit.paths takes --camera out of the command line next, and Python 3.15 takes __file__ off a program
-    run from its file before the hook runs (seen 2026-11-12). python -m imports camkit before it makes the module the
+    run from its file before the hook runs (seen). python -m imports camkit before it makes the module the
     program, so there it is asked for when it fails (started())."""
     argv, early = list(sys.argv), started()
     if tuple(sys.version_info[:2]) < OLDEST:

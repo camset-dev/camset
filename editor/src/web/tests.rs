@@ -1258,6 +1258,16 @@ fn backups_history_sample_recent() {
     ask(&mut app, "set", json!({ "target": 0, "key": st.key, "value": other }));
     assert_eq!(ask(&mut app, "state", json!({}))["history"], 1);
     let h = ask(&mut app, "history", json!({}));
+    let samples = ask(&mut app, "state", json!({}))["samples"].as_array().unwrap().clone();
+    assert!(samples.len() > 1 && samples.iter().any(|x| x["draft"] == false) && samples.iter().any(|x| x["draft"] == true), "{samples:?}");
+    let mut draft_app = App::new(vec![], Prefs::default());
+    assert_eq!(answer(&mut draft_app, "sample", json!({ "model": "ILCE-0X0", "firmware": "1.00" })).status, 404);
+    ask(&mut draft_app, "sample", json!({ "model": "ILCE-7M4", "firmware": "6.02" }));
+    let draft_state = ask(&mut draft_app, "state", json!({}));
+    assert_eq!(draft_state["file"]["source"], "sample");
+    assert_eq!(draft_state["file"]["model"], "ILCE-7M4");
+    assert_eq!(draft_state["file"]["edit_draft"], true);
+    assert_eq!(draft_state["file"]["unlock"]["kind"], "draft");
     let steps = h["steps"].as_array().unwrap();
     assert!(!steps.is_empty() && steps.iter().all(|x| x["step"] == 0 && x["before"] != x["after"]));
     let mine = steps.iter().find(|x| x["id"] == st.id && x["section"] == 0).expect("the edit's setting");
@@ -1407,17 +1417,15 @@ fn csv_and_layout_downloads() {
     let j: Value = serde_json::from_slice(&l.body).unwrap();
     assert_eq!(j["signature"], app.doc.as_ref().unwrap().signature.as_str());
     assert_eq!(answer(&mut app, "layout", json!({ "src": "b" })).status, 409);
-    // Edit anyway is turned on in the desktop app only: the page has no request for it, and says where it is for a
-    // file that needs it
-    assert_eq!(answer(&mut app, "edit_anyway", json!({})).status, 404);
+    // Edit anyway / Edit draft unlock directly from the web UI (or desktop) with modal summary payload.
+    assert_eq!(answer(&mut app, "edit_anyway", json!({})).status, 409, "not offered when layout is already checked");
     app.doc.as_mut().unwrap().signature = "unchecked".into();
     let f = ask(&mut app, "state", json!({}))["file"].clone();
-    assert_eq!((&f["editable"], &f["edit_anyway_in_desktop"]), (&json!(false), &json!(true)));
-    assert!(f.get("can_edit_anyway").is_none() && f.get("unchecked").is_none(), "nothing the page has no window for");
+    assert_eq!((&f["editable"], &f["edit_anyway"], &f["unlock"]["kind"]), (&json!(false), &json!(true), &json!("unchecked")));
     assert!(!app.doc.as_ref().unwrap().unchecked_ok && !app.editable(), "still view only");
-    app.doc.as_mut().unwrap().unchecked_ok = true;   // Edit anyway, in the desktop app
+    assert_eq!(answer(&mut app, "edit_anyway", json!({})).status, 200);
     let f = ask(&mut app, "state", json!({}))["file"].clone();
-    assert_eq!((&f["editable"], &f["edit_anyway_in_desktop"]), (&json!(true), &json!(false)));
+    assert_eq!((&f["editable"], &f["edit_anyway"], &f["unlock"]), (&json!(true), &json!(false), &Value::Null));
 }
 
 /// One record put back from the page's record map: a record of the file, as it was opened. A number past the
@@ -2300,7 +2308,7 @@ fn links_as_the_windows_jumps(app: &mut App, v: &Value, m: &str) -> usize {
     links.len()
 }
 
-/// The page in each of the camera's menus (the design of 2026-11-20) is what the window shows with the same set and
+/// The page in each of the camera's menus matches the desktop window for the same set and menu:
 /// menu: the state names the menus in the definition's order with their hovers, the one shown (without one named,
 /// the one the set edited opens on) and the selector's words; the Menu column's entries, counts and edits are the
 /// window's side bar's (`side_bar` calls `edit_entries` with the window's set, menu, search and Only edited) and it
@@ -4306,18 +4314,23 @@ fn web_draft_definition_status_and_rev() {
 
     let rev_locked = app.web_rev();
     let f0 = ask(&mut app, "state", json!({}))["file"].clone();
-    assert_eq!((&f0["edit_draft_in_desktop"], &f0["draft_editing"]), (&json!(true), &json!(false)));
+    assert_eq!((&f0["edit_draft"], &f0["draft_editing"], &f0["unlock"]["kind"], &f0["badge"]["kind"]), (&json!(true), &json!(false), &json!("draft"), &json!("warn")));
+    assert!(f0["badge"]["text"].as_str().is_some_and(|t| t.contains("draft firmware")), "{}", f0["badge"]);
 
-    app.doc.as_mut().unwrap().draft_ok = true;
+    assert_eq!(answer(&mut app, "edit_draft", json!({})).status, 200);
     assert_ne!(app.web_rev(), rev_locked, "toggling draft_ok must bump web_rev");
     let f1 = ask(&mut app, "state", json!({}))["file"].clone();
-    assert_eq!((&f1["edit_draft_in_desktop"], &f1["draft_editing"]), (&json!(false), &json!(true)));
+    assert_eq!((&f1["edit_draft"], &f1["draft_editing"], &f1["unlock"]), (&json!(false), &json!(true), &Value::Null));
 
-    // Compare Web JSON exposes locked state per side (A unlocked, B locked).
+    // Compare Web JSON exposes locked state per side (A unlocked, B locked), and `edit_draft` can unlock B.
     let b = app.doc.as_ref().unwrap().original.clone();
     app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
     let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "only_diff": false }));
     let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("row");
     assert_ne!(row["cells"][0]["locked"], json!(true), "A cell unlocked when draft_ok = true: {row}");
     assert_eq!(row["cells"][1]["locked"], json!(true), "B cell stays locked when B.draft_ok = false: {row}");
+    assert_eq!(answer(&mut app, "edit_draft", json!({ "src": "b" })).status, 200);
+    let j2 = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "only_diff": false }));
+    let row2 = j2["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("row");
+    assert_ne!(row2["cells"][1]["locked"], json!(true), "B cell unlocked after Web edit_draft for b: {row2}");
 }

@@ -209,7 +209,7 @@ def test_prereq_parse_sets_and_context_in_record_form_choice(monkeypatch, tmp_pa
     with pytest.raises(SystemExit):
         csr.prereq.parse_sets(["Language=English"])
     with pytest.raises(SystemExit):
-        csr.prereq.parse_sets(["SteadyShot=Off"])
+        csr.prereq.parse_sets(["Audio Signal Volume=Off"])
 
     class FakeLink:
         pass
@@ -281,3 +281,247 @@ def test_apply_playback_filter_refuses_cancel_when_right_stays_unsafe(monkeypatc
 
     with pytest.raises(csr.Failed, match="refusing button"):
         csr._apply_playback_filter(FakeCam(), None, None, None, None, tmp_path / "start.DAT", lambda _m: None)
+
+
+def _buttons_fake_cam(tmp_path, title: str, options: list[str], *, after_enter: str | list[str] = "playback",
+                      initial_row: int = 0):
+    """Build a fake LiveCamera simulating menu + a 'buttons' screen with explicit row/press tracking."""
+    img = tfs.draw_form(focus="rows", idx=0)
+
+    class State:
+        def __init__(self, kind, row=None):
+            self.kind = kind
+            self.row = row
+            self.count = len(options)
+            self.rows = [(176, 231), (250, 305)] if self.count == 2 else [(176 + 70 * i, 231 + 70 * i) for i in range(self.count)]
+            self.boxes = [(96, 543)] * self.count
+            self.bar = (100, 140)
+            self.page = 0
+            self.tab = 0
+
+        def __eq__(self, other):
+            return isinstance(other, State) and (self.kind, self.row) == (other.kind, other.row)
+
+    outcomes = [after_enter] if isinstance(after_enter, str) else list(after_enter)
+
+    class FakeRun:
+        def __init__(self):
+            self.dir = tmp_path / "run"
+            self.dir.mkdir(exist_ok=True)
+            self.logged = []
+
+        def log(self, kind, **kw):
+            self.logged.append((kind, kw))
+
+    class FakeCam:
+        def __init__(self):
+            self.kind = "menu"
+            self.row = initial_row
+            self.frame = Frame(path=tmp_path / "f.png", t=0.0, image=img)
+            self.hdmi = None
+            self.run = FakeRun()
+            self.answer_once = None
+            self.screen = State("menu", 0)
+            self.presses = []
+            self.enter_answers = []
+
+        def read(self):
+            self.screen = State(self.kind, self.row if self.kind == "buttons" else None)
+            return self.screen
+
+        def refresh(self, _tag):
+            return self.read()
+
+        def press(self, key):
+            ans = self.answer_once
+            self.answer_once = None
+            self.presses.append(key)
+            if key == "right" and self.kind == "menu":
+                self.kind = "buttons"
+            elif key == "menu" and self.kind in ("buttons", "notice"):
+                self.kind = "menu"
+            elif key == "down" and self.kind == "buttons":
+                self.row = min(len(options) - 1, self.row + 1)
+            elif key == "up" and self.kind == "buttons":
+                self.row = max(0, self.row - 1)
+            elif key == "enter" and self.kind == "buttons":
+                self.enter_answers.append((options[self.row], ans))
+                nxt = outcomes.pop(0) if outcomes else "playback"
+                self.kind = nxt
+
+    return FakeCam()
+
+
+def _patch_buttons_readers(monkeypatch, cam, title: str, options: list[str], *, body: str | None = None,
+                           full: str | None = None):
+    import mode_switch
+
+    def fake_lit(_img, _path):
+        return options[cam.row] if cam.kind == "buttons" else title
+
+    fake_lines = object()
+    monkeypatch.setattr(mode_switch, "lit_text", fake_lit)
+    monkeypatch.setattr(mode_switch.ocr, "read", lambda paths: {paths[0]: fake_lines})
+    monkeypatch.setattr(mode_switch.ocr, "text_in",
+                        lambda _lines, box: title if box[3] <= 60 else (body if body is not None else " ".join(options)))
+    monkeypatch.setattr(mode_switch, "text",
+                        lambda _cam: full if full is not None else f"{title} {' '.join(options)}")
+    monkeypatch.setattr(mode_switch.screen, "same_state", lambda a, b: (a.kind, a.row) == (b.kind, b.row))
+    return mode_switch
+
+
+def test_set_row_handles_allowlisted_buttons_row_and_refuses_others(monkeypatch, tmp_path):
+    import pytest
+
+    options = ["All Slots", "Follow PB Settings"]
+    cam = _buttons_fake_cam(tmp_path, "Disp Set of Multi Media", options, after_enter="playback")
+    ms = _patch_buttons_readers(monkeypatch, cam, "Disp Set of Multi Media", options,
+                                full="Disp Set of Multi Media All Slots Follow PB Settings ? MENU")
+    monkeypatch.setattr(ms, "find", lambda c, cy, m, lbl: None)
+    monkeypatch.setattr(ms, "row_refused", lambda c, p: None)
+
+    ms.set_row(cam, None, None, ["Disp Set of Multi Media"], "Follow PB Settings", lambda _m: None)
+    assert cam.kind == "playback"
+    assert cam.enter_answers == [("Follow PB Settings", "Disp Set of Multi Media = Follow PB Settings")]
+
+    # Non-allowlisted row opening 'buttons' must be refused.
+    other = _buttons_fake_cam(tmp_path, "Custom Grid", ["9 Tiles", "30 Tiles"])
+    _patch_buttons_readers(monkeypatch, other, "Custom Grid", ["9 Tiles", "30 Tiles"])
+    with pytest.raises(ms.Failed, match="not a list or a dialog"):
+        ms.set_row(other, None, None, ["Custom Grid"], "30 Tiles", lambda _m: None)
+
+    # '?' above footer refuses Enter on choose_in_buttons.
+    q_cam = _buttons_fake_cam(tmp_path, "Disp Set of Multi Media", options)
+    _patch_buttons_readers(monkeypatch, q_cam, "Disp Set of Multi Media", options,
+                           body="Change setting? All Slots Follow PB Settings")
+    q_cam.kind = "buttons"
+    with pytest.raises(ms.Failed, match="shows '\\?' above footer"):
+        ms.choose_in_buttons(q_cam, ["Disp Set of Multi Media"], "All Slots")
+
+    # Confirmation word refuses Enter on choose_in_buttons.
+    c_cam = _buttons_fake_cam(tmp_path, "Disp Set of Multi Media", options)
+    _patch_buttons_readers(monkeypatch, c_cam, "Disp Set of Multi Media", options,
+                           body="Reset setting All Slots", full="Initialize settings All Slots")
+    c_cam.kind = "buttons"
+    with pytest.raises(ms.Failed, match="reads as confirmation"):
+        ms.choose_in_buttons(c_cam, ["Disp Set of Multi Media"], "All Slots")
+
+
+def test_prove_buttons_proves_both_options_and_revisits_starting_option(monkeypatch, tmp_path):
+    import io
+    import json
+
+    options = ["All Slots", "Follow PB Settings"]
+    cam = _buttons_fake_cam(tmp_path, "Disp Set of Multi Media", options, after_enter="playback")
+    ms = _patch_buttons_readers(monkeypatch, cam, "Disp Set of Multi Media", options)
+    monkeypatch.setattr(csr, "open_menu", lambda c: setattr(c, "kind", "menu"))
+    monkeypatch.setattr(csr, "find", lambda c, cy, m, lbl: None)
+    monkeypatch.setattr(csr, "later", lambda *_a: "later")
+    monkeypatch.setattr(csr, "settled", lambda v: v)
+    left_playback = []
+    monkeypatch.setattr(csr, "leave_playback", lambda lk, hdmi: left_playback.append(True))
+    monkeypatch.setattr(csr, "to_shooting", lambda lk, hdmi, why: setattr(cam, "kind", "shooting"))
+    monkeypatch.setattr(csr, "after_download", lambda c, done: None)
+    monkeypatch.setattr(csr.filter_run, "finish_attempt", lambda *_a, **_k: None)
+    monkeypatch.setattr(ms.screen, "same_state", lambda a, b: (a.kind, a.row) == (b.kind, b.row))
+
+    state = {"active": 0, "seq": 0}
+    orig_press = cam.press
+
+    def tracked_press(key):
+        orig_press(key)
+        if key == "enter":
+            state["active"] = cam.row
+        elif key == "right":
+            cam.row = state["active"]
+
+    cam.press = tracked_press
+
+    def fake_download(_lk, tag, _say):
+        state["seq"] += 1
+        p = tmp_path / f"{state['seq']:05d}_{tag}_{state['active']}.DAT"
+        p.write_bytes(b"x")
+        return p
+
+    monkeypatch.setattr(csr.filter_run, "download", fake_download)
+    monkeypatch.setattr(csr.camset, "read", lambda p: {"val": int(Path(p).stem.split("_")[-1])})
+    monkeypatch.setattr(csr.camset, "diff", lambda a, b: [] if a["val"] == b["val"]
+                        else [type("C", (), {"key": "global:0x1710", "before": a["val"], "after": b["val"]})()])
+
+    start = tmp_path / "00001_before_0.DAT"
+    start.write_bytes(b"x")
+    out = io.StringIO()
+    n = csr.prove_buttons(cam, None, cam.run, None, None, ["Disp Set of Multi Media"], start, out, lambda _m: None)
+    rows = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert n == 3
+    assert len(left_playback) == 3
+    assert [(r["label"], r["index"], r["kind"], r["applied"]) for r in rows] == [
+        ("All Slots", 0, "list", False),
+        ("Follow PB Settings", 1, "list", True),
+        ("All Slots", 0, "list", True),
+    ]
+    assert rows[1]["changes"] == [{"key": "global:0x1710", "before": 0, "after": 1}]
+    assert rows[2]["changes"] == [{"key": "global:0x1710", "before": 1, "after": 0}]
+
+
+def test_prove_buttons_records_notice_refusal_cleanly(monkeypatch, tmp_path):
+    import io
+    import json
+
+    options = ["Slot 1", "Slot 2"]
+    cam = _buttons_fake_cam(tmp_path, "Play Set of Multi. Media", options, after_enter=["playback", "notice"])
+    ms = _patch_buttons_readers(monkeypatch, cam, "Play Set of Multi. Media", options)
+    monkeypatch.setattr(csr, "open_menu", lambda c: setattr(c, "kind", "menu"))
+    monkeypatch.setattr(csr, "find", lambda c, cy, m, lbl: None)
+    monkeypatch.setattr(csr, "later", lambda *_a: "later")
+    monkeypatch.setattr(csr, "settled", lambda v: v)
+    monkeypatch.setattr(csr, "leave_playback", lambda lk, hdmi: None)
+    monkeypatch.setattr(csr, "to_shooting", lambda lk, hdmi, why: setattr(cam, "kind", "shooting"))
+    monkeypatch.setattr(csr, "after_download", lambda c, done: None)
+    monkeypatch.setattr(csr.filter_run, "finish_attempt", lambda *_a, **_k: None)
+    monkeypatch.setattr(ms.screen, "same_state", lambda a, b: (a.kind, a.row) == (b.kind, b.row))
+
+    notices = []
+    monkeypatch.setattr(csr.live, "text_of", lambda _c: "Insert a memory card in Slot 2.")
+    monkeypatch.setattr(csr.live, "leave_notice", lambda c: (notices.append(True), setattr(c, "kind", "buttons")))
+
+    p = tmp_path / "00002_btn-0.DAT"
+    p.write_bytes(b"x")
+    monkeypatch.setattr(csr.filter_run, "download", lambda _lk, tag, _say: p)
+    monkeypatch.setattr(csr.camset, "read", lambda _p: {"val": 0})
+    monkeypatch.setattr(csr.camset, "diff", lambda a, b: [])
+
+    start = tmp_path / "00001_before.DAT"
+    start.write_bytes(b"x")
+    out = io.StringIO()
+    n = csr.prove_buttons(cam, None, cam.run, None, None, ["Play Set of Multi. Media"], start, out, lambda _m: None)
+    rows = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert n == 2
+    assert len(notices) == 1
+    assert rows[0]["applied"] is False
+    assert rows[1]["applied"] is False
+    assert rows[1]["notice"] == "Insert a memory card in Slot 2."
+
+
+def test_copy_send_main_passes_in_mode_to_prereq(tmp_path, monkeypatch):
+    import contextlib
+    from types import SimpleNamespace
+
+    seen = {}
+    start = tmp_path / "start.DAT"
+    start.write_bytes(b"x")
+    monkeypatch.setattr(csr.prereq, "parse_sets", lambda s: [(["G"], "V")])
+
+    def fake_apply(cam, link, hdmi, cycle, model, s_path, sets, mode=None):
+        seen["mode"] = mode
+        return s_path
+
+    monkeypatch.setattr(csr.prereq, "apply_sets", fake_apply)
+    monkeypatch.setattr(csr, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(csr, "eyes_from_config", lambda r: SimpleNamespace())
+    monkeypatch.setattr(csr, "prover_session", lambda r, h: contextlib.nullcontext(
+        SimpleNamespace(cam=object(), link=object(), start=start)
+    ))
+    monkeypatch.setattr(csr, "prove_form", lambda *a, **kw: 0)
+    assert csr.main(["--in", "Movie", "--scan", "fake", "--target", "copy", "--set", "G=V"]) == 0
+    assert seen["mode"] == "Movie"

@@ -77,6 +77,8 @@ pub(crate) enum Replace {
     OpenB(PathBuf),
     /// Open the built-in sample as file A.
     Sample,
+    /// Open a specific sample definition `(model, firmware)` as file A.
+    SampleAt(String, String),
     /// Read the camera; the download then opens as file A.
     Read,
     /// Read the camera; the download then opens as file B in Compare.
@@ -249,6 +251,7 @@ impl App {
                 self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
                 self.close_unlike_compare();
                 self.remember_session();
+                self.prompt_unlock_if_needed(Src::A);
                 Ok(())
             }
             Err(e) => {
@@ -260,35 +263,93 @@ impl App {
         }
     }
 
-    /// Open the sample a definition names, after asking when that would throw away unsaved edits.
+    /// Open the first sample a definition names, after asking when that would throw away unsaved edits.
     pub(crate) fn open_sample(&mut self) {
         self.guard(Replace::Sample);
     }
 
-    /// Open the sample a definition names (`camera.sample`, a file beside it; the shipped ones first): a place to
-    /// look around without a camera or a file. A shipped one is read with the shipped definitions only, so it
-    /// behaves the same whatever the user's folder holds. Without one, the welcome page offers none.
+    /// Open a specific sample by model and firmware, after asking when that would throw away unsaved edits.
+    pub(crate) fn open_sample_camera(&mut self, model: &str, fw: &str) {
+        self.guard(Replace::SampleAt(model.to_string(), fw.to_string()));
+    }
+
+    /// Open the first sample a definition names (`camera.sample`, a file beside it; shipped Verified ones first).
     pub(crate) fn open_sample_now(&mut self) {
         let Some((i, path)) = self.defs.samples().into_iter().next() else {
             self.status = format!("There is no sample to explore: no camera definition found names one.{}", self.no_definitions_note());
             return;
         };
+        self.open_sample_entry(i, path);
+    }
+
+    /// Open the sample matching `model` and `fw` immediately without an unsaved-edits prompt.
+    pub(crate) fn open_sample_by_camera_now(&mut self, model: &str, fw: &str) {
+        let Some((i, path)) = self.defs.samples().into_iter().find(|(idx, _)| {
+            let s = &self.defs.list[*idx];
+            s.model == model && s.firmware() == fw
+        }) else {
+            self.status = format!("There is no sample found for {model} firmware {fw}.{}", self.no_definitions_note());
+            return;
+        };
+        self.open_sample_entry(i, path);
+    }
+
+    /// Load and adopt the sample file `path` owned by definition index `i`.
+    fn open_sample_entry(&mut self, i: usize, path: PathBuf) {
         let shipped = self.defs.list[i].origin.is_shipped();
         let read = std::fs::read(&path).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, shipped).map_err(LoadError::Parse));
         match read {
             Ok(o) => {
                 let c = o.set;
                 let signature = c.layout_signature();
+                let label = format!("Sample: {} (fw {})", self.defs.list[i].model_words(), self.defs.list[i].firmware());
                 self.adopt(o.def);
                 self.drop_history_for(Src::A);
-                self.status = "Sample camera opened: explore and edit freely; it is not your camera, so it cannot be written to one.".into();
+                self.status = if self.schema.is_unverified_draft() {
+                    "Draft sample opened (view-only by default): use \"Edit draft anyway…\" to try editing; it is not your camera, so it cannot be written to one.".into()
+                } else {
+                    "Sample camera opened: explore and edit freely; it is not your camera, so it cannot be written to one.".into()
+                };
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path: PathBuf::from("Sample camera (built in)"), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
+                self.doc = Some(Doc { path: PathBuf::from(label), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
                 self.close_unlike_compare();
                 self.remember_session();
+                self.prompt_unlock_if_needed(Src::A);
             }
             Err(e) => self.status = format!("The sample could not be read: {}", self.load_words(&path, &e)),
+        }
+    }
+
+    /// Open the Near-firmware or unverified Draft confirmation dialog when loading a file that requires explicit
+    /// user unlock before editing.
+    pub(crate) fn prompt_unlock_if_needed(&mut self, src: Src) {
+        if self.show_unchecked && self.unchecked_src == src {
+            self.show_unchecked = false;
+        }
+        if self.show_draft_unlock && self.draft_unlock_src == src {
+            self.show_draft_unlock = false;
+        }
+        let choice = self.with_active_src(src, |app| {
+            let Some(d) = &app.doc else { return None };
+            if app.offers_edit_anyway(d) {
+                Some(false)
+            } else if app.offers_edit_draft(d) {
+                Some(true)
+            } else {
+                None
+            }
+        });
+        match choice {
+            Some(false) => {
+                self.unchecked_src = src;
+                self.show_unchecked = true;
+            }
+            Some(true) => {
+                self.draft_unlock_src = src;
+                self.show_draft_unlock = true;
+            }
+            None => {}
         }
     }
 
@@ -373,6 +434,7 @@ impl App {
             Replace::Open(p) => { let _ = self.open_now(p); }
             Replace::OpenB(p) => { let _ = self.open_compare_now(p); }
             Replace::Sample => self.open_sample_now(),
+            Replace::SampleAt(model, fw) => self.open_sample_by_camera_now(&model, &fw),
             Replace::Read => {
                 // the edits stay until the read is done; it replaces them only if they are still these
                 let agreed = self.edits_hash();
@@ -424,7 +486,7 @@ impl App {
             }
             Replace::Quit => self.status = "The editor stays open.".into(),
             Replace::Close => self.status = "The files stay open with your edits.".into(),
-            Replace::CloseA | Replace::Open(_) | Replace::Sample | Replace::Read | Replace::Recover(_) => self.status = "Nothing was opened: your edits to file A stay open.".into(),
+            Replace::CloseA | Replace::Open(_) | Replace::Sample | Replace::SampleAt(_, _) | Replace::Read | Replace::Recover(_) => self.status = "Nothing was opened: your edits to file A stay open.".into(),
             Replace::CloseB | Replace::OpenB(_) | Replace::ReadB => self.status = "File B stays open with your edits.".into(),
         }
     }
@@ -449,7 +511,7 @@ impl App {
         let what = match then {
             Replace::Open(p) => format!("Opening {} as file A replaces them.", p.file_name().unwrap_or_default().to_string_lossy()),
             Replace::OpenB(p) => format!("Opening {} as file B replaces them.", p.file_name().unwrap_or_default().to_string_lossy()),
-            Replace::Sample => "Opening the sample replaces them.".into(),
+            Replace::Sample | Replace::SampleAt(_, _) => "Opening the sample replaces them.".into(),
             Replace::Read => "Reading the camera replaces them with the camera's settings.".into(),
             Replace::ReadB => "Reading the camera into file B replaces them with the camera's settings.".into(),
             Replace::ReadDone { .. } | Replace::ReadDoneB { .. } => "The camera's settings have been read: opening them replaces your edits.".into(),

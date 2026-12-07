@@ -1,4 +1,4 @@
-"""Help text that is not on a row's or an option's guide, from kit/drive.py runs (2026-11-02).
+"""Help text that is not on a row's or an option's guide, from kit/drive.py runs.
 
     .venv/bin/python kit/tools/help_extras.py --fields kit2_help_fields --carousel kit2_dialmenu2 --guides kit2_help_sr kit2_lens50
 

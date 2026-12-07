@@ -241,7 +241,7 @@ def warm(camera: str = None) -> None:
     """The camera's ledger (ledger_for) built now on a thread of its own, named "ledger", while a run's start goes on
     (its eyes, its readers' check, its link opening): the run's gate, asking ledger_for later, waits there for this
     build (_BUILDING) instead of making its own. A one-press look spent 17.4 s before its link opened, the ledger 5.3 s
-    of it measured offline (2026-11-19). Python runs one thread at a time, so it gains while the start waits (the link's
+    of it measured offline. Python runs one thread at a time, so it gains while the start waits (the link's
     open, about 6 s, the readers' answers), not against the page scan's reading. Nothing it raises reaches the run: the
     gate builds again and says why. Timed as "ledger (background)" (camkit.budget)."""
     camera = camera or (paths.camera() or (None,))[0]
@@ -372,7 +372,7 @@ def _mode_of(scan) -> str | None:
 class DriveGate:
     """kit/drive.py's: made before anything connects, its ledger then built on a thread of its own (warm); once the
     link is open, what the ledger says of the --path is printed in one line (say), and the run goes on whatever it says
-    (drive.py never skips, so nothing waits on the line: it came before the link opened until 2026-11-19, the build's
+    (drive.py never skips, so nothing waits on the line: it came before the link opened, the build's
     5 s with it). After the run, one look line from what the run's drive.jsonl gained. None of them ever breaks the run
     nor changes its exit status."""
 
@@ -484,7 +484,7 @@ def drive_look(line: dict, camera: str, mode: str | None, run: str) -> dict:
     opened the row is a looking key, safety.LOOK_KEYS: up, down and MENU, what a look lap sends inside a row, each key
     judged as drive.py sends it, look-alike letters folded; or where none follows it, or nothing opened the row; the
     Enter that opens it, "enter:<row>", is the opening press. Any other press after it, left, right, a dial, Enter, a
-    named key or C4, makes it "choose": on 2026-11-15 a slider moved and cancelled with MENU that changed a record was
+    named key or C4, makes it "choose": a slider moved and cancelled with MENU that changed a record was
     written as an open, which camkit.first_open took for a first open that failed; and so does a line drive.py wrote
     "stepped": true, where --stepped and its own reading saw a press inside the row step its value, an Up on a live
     adjust screen among them, kit2_fin_vs_up1), the screen the opening showed, its

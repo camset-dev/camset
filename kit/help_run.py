@@ -1,4 +1,4 @@
-"""The camera's own help (In-Camera Guide) for every menu row, read off the screen (2026-11-01).
+"""The camera's own help (In-Camera Guide) for every menu row, read off the screen.
 
     .venv/bin/python -u kit/help_run.py --scan kit2_page_scan_movie --context "Movie mode"
 
@@ -40,12 +40,22 @@ NEVER_HELP = re.compile(r"access authen", re.I)           # the owner: that scre
 
 def on_label(lit: str, label: str) -> bool:
     """The lit bar (icon, label, value) shows the label, allowing an OCR slip ("Initill Focus Mag.",
-    2026-11-01): the scan's position check after every Down already says which row it is."""
-    want, got = key_text(label).lower()[:12], key_text(lit).lower()
+    ) or a horizontally scrolled long label on OSD ("Face Priority in Mul..." ->
+    "e Priority in Multi Metering Off"): the scan's position check after every Down already says which row it is."""
+    full = key_text(label).lower()
+    want, got = full[:12], key_text(lit).lower()
     if want in got:
         return True
-    return max((difflib.SequenceMatcher(None, want, got[i:i + len(want)]).ratio()
-                for i in range(max(1, len(got) - len(want) + 1))), default=0) >= 0.75
+    if max((difflib.SequenceMatcher(None, want, got[i:i + len(want)]).ratio()
+            for i in range(max(1, len(got) - len(want) + 1))), default=0) >= 0.75:
+        return True
+    if (len(full) >= 15 or "..." in label) and len(got) >= len(full):
+        min_tail = max(10, (len(full) + 1) // 2)
+        for k in range(1, len(full) - min_tail + 1):
+            tail = full[k:]
+            if got.startswith(tail) or difflib.SequenceMatcher(None, tail, got[:len(tail)]).ratio() >= 0.85:
+                return True
+    return False
 
 
 def read_guide(frame) -> tuple[str, str]:
@@ -53,10 +63,18 @@ def read_guide(frame) -> tuple[str, str]:
     return ocr.text_in(words, TITLE).strip(), ocr.text_in(words, BODY).strip()
 
 
-def guide(cam, label: str) -> dict:
+def guide(cam, label: str, recheck=None) -> dict:
     """C4 on the lit row, through the popup to the guide, read it, OK. The cursor ends on the row."""
-    glyph = screen.help_glyph(cam.frame.image)
-    cam.press("c4", allow={"c4"})
+    for attempt in range(3):
+        glyph = screen.help_glyph(cam.frame.image)
+        try:
+            cam.press("c4", allow={"c4"})
+            break
+        except safety.ScreenChanged:
+            if attempt == 2 or help_refused(cam.read().kind, cam.frame.image):
+                raise
+            if recheck is not None and not recheck():
+                raise
     popup = cam.read().kind == "helppop"
     if popup:
         lit = highlighted(cam.frame.image, cam.frame.path)
@@ -85,7 +103,12 @@ def guide(cam, label: str) -> dict:
         texts.append(more)
     if cam.read().kind != "guide":
         raise Failed(f"{label}: not on the guide before OK")
-    cam.press("enter")                          # OK: only closes the guide
+    try:
+        cam.press("enter")                      # OK: only closes the guide
+    except safety.Refused:
+        if cam.read().kind != "guide":
+            raise
+        cam.press("menu")                       # MENU closes the guide when OCR reads '?'/'¿' in help prose
     return {"title": title, "text": " ".join(texts), "frames": frames, "popup": popup,
             "my_menu": glyph == "help_key", "disabled": "currently disabled" in " ".join(texts).lower()}
 

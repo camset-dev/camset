@@ -513,7 +513,7 @@ def _closing_proofs(src: Sources) -> set:
     no attempt: the prover chooses each field's own start value last (camkit's proving.fields), so the last line of
     each run of lines on one row and field is that field's closing proof. Either last line is one only when it changes
     nothing (no record but the camera's volatile ones): a block cut short by a failure ends on an ordinary line, which
-    is no closing proof (review B9, 2026-11-18)."""
+    is no closing proof."""
     volatile = _pkg()._volatile(src)
 
     def unchanged(p):

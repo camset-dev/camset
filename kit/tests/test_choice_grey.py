@@ -77,6 +77,22 @@ def test_a_screen_no_reading_measures_is_refused_saying_so():
     assert "no pixel reading for an entry of a 'checkgrid' screen" in why and "cannot be told" in why
 
 
+def test_checkgrid_subtitle_text_reads_white_cell_on_real_and_synthetic_frames():
+    from proving import greyed
+    img = np.zeros((480, 640, 3), np.uint8)
+    img[75:95, 280:360] = (230, 230, 230)
+    cam = SimpleNamespace(frame=SimpleNamespace(image=img, path=Path("00003_grid.png")),
+                          read=lambda: SimpleNamespace(kind="checkgrid", bar=(128, 229)))
+    assert greyed.choice_drawing(cam)[0] is False
+    assert greyed.choice_refused(cam, "Focus Area Limit", "Wide") == ""
+    real_frame = ROOT / "runs" / "ILCE-7M5_fw2.00" / "kit2_pass2" / "shots" / "21713_right.png"
+    if real_frame.exists():
+        f = load(real_frame)
+        rcam = SimpleNamespace(frame=f, read=lambda: screen.read(f))
+        assert greyed.choice_drawing(rcam)[0] is False
+        assert greyed.choice_refused(rcam, "Focus Area Limit", "Wide") == ""
+
+
 def test_the_grey_list_entry_on_the_camera_is_refused_in_plain_words():
     from proving import greyed
     why = greyed.choice_refused(cam_of("kit2_pass2/shots/14373_down.png"), "Flash Sync Spd. Prty.", "On")

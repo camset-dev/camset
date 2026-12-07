@@ -109,11 +109,11 @@ def same(a: Frame | None, b: Frame | None, tol=0.0) -> bool:
 # ------------------------------------------------------------------ the settle's windows
 
 # Each settle window once, by key, and by the screen a step went out on where that was measured: a value changes here
-# only once kit/tools/settle_probe.py has measured it on the camera (the speed review of 2026-11-18, its items 8 and 11
-# and its measurements 5.4 and 5.5; the owner's question of 2026-11-19 for OSD eyes). STEPS are a cursor's steps; Enter
+# only once kit/tools/settle_probe.py has measured it on the camera (the speed review, its items 8 and 11
+# and its measurements 5.4 and 5.5; the owner's question for OSD eyes). STEPS are a cursor's steps; Enter
 # and MENU, and any other tag a settle is given, take the eyes' own (HdmiSource.QUIET and NOTHING, OsdSource.QUIET and
 # LATE): over OSD an Enter's picture changed later than 0.5 s 302 times in 3,048 (99th centile 2.41 s) and MENU's first
-# change came later than 1 s 9 times in 2,180 (kit2_pass2, 2026-11-19), so theirs stay long whatever the steps' become.
+# change came later than 1 s 9 times in 2,180, so theirs stay long whatever the steps' become.
 # A window outlasts the longest pause seen inside one redraw, with room; where a redraw was never seen in stages it need
 # only confirm the first changed frame.
 STEPS = ("up", "down", "left", "right")
@@ -135,7 +135,7 @@ HDMI_NOTHING = {k: 1.0 for k in STEPS}
 OSD_QUIET = {
     **{k: 0.75 for k in STEPS},
     # Up and Down on a page's rows: kit2_probe_osd_presses and _submenu (300 on Shoot Mode's page) and _sub2 (50 inside
-    # Bracket Settings), first change 0.41 s at most, never a second; kit2_pass2 (16,500 OSD presses, 2026-11-19) saw a
+    # Bracket Settings), first change 0.41 s at most, never a second; kit2_pass2 (16,500 OSD presses) saw a
     # second change on such a press only from the lit row's long label scrolling (before the press, the press's own
     # change at most 0.17 s after; after it, from 0.48 s), which the screen's reading leaves out (camkit.screen) and
     # LiveCamera.look_late looks past
@@ -145,7 +145,7 @@ OSD_QUIET = {
     ("left", MENU): 0.45, ("right", MENU): 0.45,
 }
 # A step that shows nothing on the OSD picture is watched 6.0 s, though kit2_pass2's 11,300 OSD steps all showed their
-# first change within 0.69 s (2.0 s was asked, 2026-11-19): the picture froze 3.25 s and 6.6 s on 2026-11-06 while the
+# first change within 0.69 s (2.0 s was asked): the picture froze 3.25 s and 6.6 s while the
 # camera went on (OsdSource), and a step whose change comes after the deadline (and LiveCamera.look_late's one look
 # 0.5 s later) is taken for one that did nothing, which no later check notices: a walk's first step then makes a list
 # or carousel of one option, whole (camkit.walk.walk_cycle), a number field's walk or an axis's end comes out short
@@ -176,14 +176,14 @@ def window(table: dict, key, default: float, on=None) -> float:
 class OsdSource:
     """The SDK keeps the camera's latest OSD image and refreshes it by itself: after the first grab
     of a session (~0.8 s) a grab costs 1-2 ms, so polling every 40 ms works like a slow live feed.
-    Measured 2026-10-27: after MENU the first changed frame (0.36 s) still had its rows half drawn;
+    Measured after MENU the first changed frame (0.36 s) still had its rows half drawn;
     the shooting screen flickers ~0.5% (exposure readout), hence TOL.
-    Measured 2026-11-06 (LAN): the image renews every 0.25-0.37 s, and a press shows 0.33-0.65 s after it
+    Measured (LAN): the image renews every 0.25-0.37 s, and a press shows 0.33-0.65 s after it
     was sent. Between renewals every poll returns the same picture, so "unchanged for 0.2 s" is one picture
     seen five times, not a screen at rest: a menu sliding in passed for settled, the group column read as
     focused, and the Right meant for it opened the row the cursor was really on. QUIET is the floor: two
     renewals with the same picture. LATE is how long a press that shows nothing is given before it counts
-    as ignored: the image froze for 3.25 s and for 6.6 s on 2026-11-06 while the camera went on answering
+    as ignored: the image froze for 3.25 s and for 6.6 s while the camera went on answering
     presses (an OK, then an Up and two MENUs, all shown only when the picture caught up), so a press is given
     6 s, which costs that long only when a press really did nothing."""
     name = "osd"
@@ -222,7 +222,7 @@ class OsdSource:
 
     def forget_live(self) -> None:
         """The polling target at the top of the run's folder (live, and camlink's .part beside it) taken away: it is a
-        real frame of whatever was polled last, never evidence (2026-11-14: an owner run's, values logged, sat beside
+        real frame of whatever was polled last, never evidence (an owner run's, values logged, sat beside
         shots/), so no run leaves it behind."""
         live = getattr(self, "live", None)
         if live is None:
@@ -337,10 +337,13 @@ def eyes_from_config(run):
 
 
 def avfoundation_devices() -> list[str]:
+    """macOS: AVFoundation video device names from ffmpeg's listing, without the [uid:...] / [serial:...]
+    suffixes FFmpeg 9.1 appends (which ffmpeg's own -i NAME:none input does not take)."""
     out = subprocess.run(["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
                          capture_output=True, text=True).stderr
     video = out.split("video devices:")[1].split("audio devices:")[0] if "video devices:" in out else ""
-    return re.findall(r"\[\d+\] (.+)", video)
+    return [re.sub(r"(?:\s+\[(?:uid|serial):[^\]]*\])+$", "", n).strip()
+            for n in re.findall(r"\[\d+\] (.+)", video)]
 
 
 def dshow_devices() -> list[str]:
@@ -435,7 +438,7 @@ def hdmi_command(device: str, size, fps, crop, capture=None) -> tuple:
         x, y, w, h = scaled_crop(crop, size, cap_size) if tuple(cap_size) != tuple(size) else tuple(crop)
         vf = ["-vf", f"crop={w}:{h}:{x}:{y},scale={W}:{H}:flags=lanczos"]
     # passthrough + no buffering: by default ffmpeg pads rawvideo output to a constant rate with
-    # duplicate frames (2026-10-28: ~400 frames/s arrived and the picture lagged the camera)
+    # duplicate frames (~400 frames/s arrived and the picture lagged the camera)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
            "-probesize", "32", "-analyzeduration", "0",
            *capture_input(device, cap_size, cap_fps), *vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt",
@@ -479,11 +482,11 @@ class HdmiSource:
     With a calibrated crop, ffmpeg crops and scales to the canonical layout itself, so only 640x480
     frames reach Python (a tenth of the data at 59.94 fps). A dongle that offers another size than the crop was
     measured on is asked for its own ("capture", hdmi_settings) and the crop scaled onto it in that one step
-    (hdmi_command): the owner's Cam Link 4K offered 3840x2160 at 29.97 fps alone after a camera reset (2026-11-18)."""
+    (hdmi_command): the owner's Cam Link 4K offered 3840x2160 at 29.97 fps alone after a camera reset."""
     name = "hdmi"
     withheld = False        # as OsdSource's: while set, every frame saved is black (Frame.save)
     # share of 8x8 blocks: ~5 blocks. Once self-changing blocks are masked the uncompressed feed has a
-    # zero noise floor (2026-10-28), and one digit stepping in a number field moves ~6-12 blocks.
+    # zero noise floor, and one digit stepping in a number field moves ~6-12 blocks.
     TOL = 0.001
     QUIET = 0.15         # s a moved screen stays still before it counts as settled (STEPS: HDMI_QUIET)
     NOTHING = 1.0        # s a press that shows nothing is watched before it counts as one that did nothing (HDMI_NOTHING)
@@ -571,10 +574,10 @@ class HdmiSource:
     def noisy(self, until: float, level=6.0) -> np.ndarray:
         """Blocks that blinked in the NOISY_WINDOW s before `until`: changed by themselves at least
         twice, between frames where little else changed. While a remote session is open the exposure
-        readouts ("±0.0", "ISO AUTO") toggle every ~0.63 s, ~1% of the blocks (2026-10-28; not with
+        readouts ("±0.0", "ISO AUTO") toggle every ~0.63 s, ~1% of the blocks (not with
         the link closed). Frame pairs where over 5% of the screen changed (a dialog opening or
         closing) are left out: counting menu -> dialog -> menu as back-and-forth masked ~4,400 of
-        4,800 blocks and hid the next press (first live crawl, 2026-10-28)."""
+        4,800 blocks and hid the next press (first live crawl)."""
         with self._lock:
             smalls = [sm for t, sm in self._hist if until - self.NOISY_WINDOW <= t < until]
         if len(smalls) < 3:
@@ -585,28 +588,44 @@ class HdmiSource:
 
     STALE = 2.0          # s without a new frame: the feed has stopped
 
+    def _restart(self) -> Frame | None:
+        """Stop a silent or stale ffmpeg feed once and wait briefly for a fresh frame."""
+        if not hasattr(self, "proc") or not hasattr(self, "_lock"):
+            return None
+        restarted = getattr(self, "_restarted", 0.0)
+        if restarted > 0 and time.monotonic() - restarted <= 30:
+            return None
+        self._restarted = time.monotonic() or 1e-9
+        self._running = False
+        self._stop(self.proc)
+        prev_errors = list(getattr(self, "errors", ()) or ())
+        if hasattr(self, "errors") and hasattr(self.errors, "clear"):
+            self.errors.clear()
+        with self._lock:
+            self._latest = None
+        self._start()
+        end = time.monotonic() + 6
+        while time.monotonic() < end:
+            with self._lock:
+                f = self._latest
+            if f is not None:
+                return f
+            time.sleep(0.05)
+        if prev_errors and hasattr(self, "errors") and not self.errors:
+            self.errors.extend(prev_errors)
+        return None
+
     def latest(self) -> Frame | None:
         """The newest frame. The feed runs at the input's rate even on a still picture, so a frame older
-        than STALE means it stopped (Movie mode can change the HDMI frame rate under ffmpeg, 2026-10-30):
+        than STALE means it stopped (Movie mode can change the HDMI frame rate under ffmpeg):
         that is never an old picture to act on. ffmpeg is restarted once (the signal may be back to the
         calibrated format by now); if no fresh frame comes, it is an error."""
         with self._lock:
             f = self._latest
         if f is not None and time.monotonic() - f.t > self.STALE:
-            if time.monotonic() - self._restarted > 30:
-                self._restarted = time.monotonic()
-                self._running = False
-                self._stop(self.proc)
-                with self._lock:
-                    self._latest = None
-                self._start()
-                end = time.monotonic() + 6
-                while time.monotonic() < end:
-                    with self._lock:
-                        f = self._latest
-                    if f is not None:
-                        return f
-                    time.sleep(0.05)
+            fresh = self._restart()
+            if fresh is not None:
+                return fresh
             raise RuntimeError(self.no_frames("the capture dongle stopped sending frames"))
         return f
 
@@ -614,6 +633,9 @@ class HdmiSource:
         end = time.monotonic() + 5
         while (f := self.latest()) is None:
             if time.monotonic() > end:
+                f = self._restart()
+                if f is not None:
+                    break
                 raise RuntimeError(self.no_frames("no frames from the capture dongle"))
             time.sleep(0.01)
         f = Frame(f.image, f.t, None, "hdmi", f.small)
@@ -626,7 +648,7 @@ class HdmiSource:
         """Wait for the screen to stop changing; (frame, changed since `before`).
 
         Same rule as OsdSource.settle: when a change is expected but nothing has moved yet, keep
-        waiting (MENU takes ~0.4 s to start drawing; 2026-10-28 a 0.35 s window gave up too early).
+        waiting (MENU takes ~0.4 s to start drawing a 0.35 s window gave up too early).
         Blocks that were already changing before `start` (blinking readouts) are ignored, so a blink
         is neither taken for the press's effect nor allowed to keep the screen from settling.
         self.timing holds when the screen first moved and when it went quiet, from `start`. The quiet window
@@ -706,7 +728,7 @@ class HdmiSource:
 def canonical(img: np.ndarray, crop: tuple | None = None) -> np.ndarray:
     """Crop to the camera's UI area and scale to 640x480.
 
-    Default crop for a 16:9 frame is the centred 4:3 region. Measured 2026-10-28 on the a1 II at 1080p:
+    Default crop for a 16:9 frame is the centred 4:3 region. Measured on the a1 II at 1080p:
     the UI is a 3:2 area at x 150-1770 that scales exactly onto the OSD layout (private/config.json "hdmi"). A frame
     of another size takes the crop scaled onto it (scaled_crop), as HdmiSource's capture does.
     """

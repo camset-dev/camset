@@ -58,7 +58,7 @@ def network_refused(row) -> str | None:
     that names a group ("Wi-Fi") are refused. So is a name that reads otherwise once its words are run together or
     split than as written, in its class or in whether no option of it is chosen ("USBConnection Mode", "Wake OnLAN",
     "Wi-Fi Conn ect": _read_otherwise): a decision names the row as the camera writes it, as the definition and the page
-    model write it (2026-11-14, a review: such a name got past never_choose's word boundaries)."""
+    model write it (a review: such a name got past never_choose's word boundaries)."""
     if not isinstance(row, str) or not row.strip():
         return "a row is named by its label, as the camera writes it"
     if ">" in row:
@@ -131,7 +131,7 @@ def _network_decisions(scope) -> tuple:
             refusals.append(f"{where} ({day}): it says no why, so it lifts nothing")
             continue
         # what only an owner decision may say: a network decision opens its rows to look and to choose named options,
-        # never to confirm, to lose the link or to keep values (2026-11-13, a review)
+        # never to confirm, to lose the link or to keep values (a review)
         owned = [k for k in _pkg().OWNER_ONLY_KEYS if k in d]
         if owned:
             refusals.append(f"{where} ({day}): it says {', '.join(map(repr, owned))}, which only an owner decision "
@@ -182,7 +182,7 @@ def network_decided(scope) -> tuple[dict, list]:
     open Wi-Fi and Bluetooth rows: {"lifts": "network", "date": "YYYY-MM-DD", "rows": [labels], "why": "...", and,
     to let the kit choose some options, "options": {"<row>": ["<option>", ...]}} under "decisions" (decision 8). A
     decision without "lifts": "network" counts for nothing here (a motion decision, or one that names a row to keep it
-    by hand, as the a1 II's owner's of 2026-10-30 named Bluetooth Rmt Ctrl); one with it but no valid date (a day today
+    by hand, as the a1 II's owner's named Bluetooth Rmt Ctrl); one with it but no valid date (a day today
     or before), no why or no rows is refused whole; each row it names that network_refused refuses (credentials,
     identity, an action, the serial number, a vague name) is refused alone, and so is an "options" that is no object, or
     names a row the decision does not name, an address screen, no list of options or an option option_refused refuses
@@ -207,7 +207,7 @@ def row_read_as(row: str, texts) -> bool:
     the Wired LAN page's icon glued to "IP Address Setting", with the vision reader's "IP Address Setting"), and no
     reading of the row widens the class the row is judged by. Each class is judged in both views and holds only where
     they agree (_agreed): a reading of the class only once its spaces are taken out ("IPAddress Setting") vouches for
-    nothing, as before 2026-11-14."""
+    nothing, as."""
     cls, want = _agreed(lift_class, row), _pkg().plain(row)
     texts = [t for t in texts or () if isinstance(t, str) and t.strip()]
     if cls is None or not want or want not in {_pkg().plain(t) for t in texts}:
@@ -216,7 +216,7 @@ def row_read_as(row: str, texts) -> bool:
 
 
 # What OCR reads a row's icon as, glued to the front of its label: the a1 II's Wired LAN page draws a LAN icon, read as
-# "LAN" in "LANIP Address Setting" (2026-11-13). At most this many letters or digits, with no space after them
+# "LAN" in "LANIP Address Setting". At most this many letters or digits, with no space after them
 ICON_MAX = 4
 
 
@@ -269,7 +269,7 @@ def lifted_readings(row: str, readings=None) -> set:
 # What a lit bar reads such an icon as, live: on the a1 II's Wired LAN page the page model's readings of IP Address
 # Setting (read off the page with another row lit) show its icon as letters, glued on in one reading and set apart in
 # another, and the lit bar, read on the camera with the row lit, shows the same icon with a letter misread or dropped,
-# set apart by a space or glued on (2026-11-14, the third look at the network rows). An icon of at least this many
+# set apart by a space or glued on (the third look at the network rows). An icon of at least this many
 # letters may be read so on the bar (icon_slip)
 ICON_SLIP_MIN = 3
 
@@ -388,7 +388,7 @@ def other_label(seen, labels, own=(), row: str = "") -> str | None:
     ("Wi-Fi Connect Sett" starts "Wi-Fi Connect Settings"), or begins with where that label is longer than the decided
     row's (`row`) and what follows it is no letter or digit of a longer word ("Wi-Fi Connect Settings On" begins with
     Wi-Fi Connect Settings, a value after it), compared plain; None when it is none: a tail the kit knows no value for is
-    then no other row's label, nor another row's label and its value (unknown_tail, 2026-11-14, a review)."""
+    then no other row's label, nor another row's label and its value (unknown_tail, a review)."""
     seen, want = _pkg().plain(seen), _pkg().plain(row)
     own = {_pkg().plain(x) for x in own or ()}
     for x in labels or ():
@@ -410,7 +410,7 @@ TAIL_WORDS = 2              # the most words a lit bar may carry after a decided
 def unknown_tail(rest) -> bool:
     """Whether `rest`, what a lit bar carries after a decided row's label when the kit knows no value for that row at all
     (neither the definition nor the page model gives one: IP Address Setting on the a1 II, its shown value filed under
-    the page model's other reading, 2026-11-14), may be taken for the row's value: at most TAIL_WORDS words, naming
+    the page model's other reading), may be taken for the row's value: at most TAIL_WORDS words, naming
     nothing the never-open list holds (never_open: an action, credentials, identity, another network row) and nothing
     of identity or credentials (identity_screen), with no address shape (two numbers joined by a stop or a colon, two
     hex pairs by a colon or a hyphen). Anything else refuses, as a row whose values are known refuses what is none of
@@ -448,11 +448,11 @@ LOOK_OWNER_RUN = ("its first open on this body is the owner's own run (kit/drive
 LOOK_ACTS = ("every opening of it acts (it sends, connects, pairs or writes), so it is opened only by the owner's own run "
              "(kit/drive.py --owner with a dated owner decision naming it), each time (docs/decisions/0024)")
 # the Screen Reader keeps decision 3's own route (headphones in, its volume at the lowest, the owner's word each time): a
-# look lap never opens its row (2026-11-15, the maintainer)
-_SCREEN_READER_RE = _Rx([r"screen\s?reader", r"accessib"])
+# look lap never opens its row (the maintainer)
+_SCREEN_READER_RE = _Rx([r"screen reader", r"accessib", r"long press"])
 # OCR reads an i or an l as a 1 ("In1tialize", "C1ean1ng Mode"): the look lap's predicate reads each 1 of a label on
 # its own as 1, i or l, every combination, for a label with at most this many 1s, and refuses one with more as not read
-# (2026-11-15, the maintainer); never_open and deslip are as they were for every other run
+# (the maintainer); never_open and deslip are as they were for every other run
 LOOK_ONES = 5
 
 
@@ -606,7 +606,7 @@ SHOWN_KINDS = frozenset({"list", "dialog", "sidelist", "checklist", "notice", "m
 # the kinds of screen a row's first open on a body (kit/drive.py, the opening Right alone, then its own MENU and the
 # settings check) reads as one it can judge after the Right: SHOWN_KINDS, and the other option screens camkit.screen
 # names that MENU leaves (a slider, number fields, a check grid, a picker, a table, a keyset, the Fn menu, the white
-# balance grid, a look panel, boxed options alone: "buttons", 2026-11-16, which takes no Enter by its kind, ENTER_KINDS).
+# balance grid, a look panel, boxed options alone: "buttons", which takes no Enter by its kind, ENTER_KINDS).
 # Only there: the owner route's armed presses keep SHOWN_KINDS, and a screen of no known kind, a guide or a help popup
 # stays one no first open reads
 FIRST_OPEN_KINDS = SHOWN_KINDS | frozenset({"slider", "fields", "checkgrid", "picker", "table", "keyset", "fnmenu",
@@ -662,7 +662,7 @@ def blocker_known(tail, labels=(), values=None) -> str | None:
     the kit knows (`labels`: runner.known_labels), alone or followed by one of the values it knows for that row
     (`values`, {label: [values]}: runner.row_values), all compared as plain ("Airplane Mode On" is Airplane Mode); None
     for an address, a device's name, an SSID or anything else the kit does not know as a label. The value is never
-    returned: it is the blocking row's current state (2026-11-14, a review)."""
+    returned: it is the blocking row's current state (a review)."""
     seen = _pkg().plain(tail)
     known = {_pkg().plain(x): x for x in labels or () if isinstance(x, str) and _pkg().plain(x)}
     told = {_pkg().plain(k): {_pkg().plain(v) for v in vs if isinstance(v, str) and _pkg().plain(v)}
@@ -685,7 +685,7 @@ def notice_kept(text, labels=(), values=None) -> str:
     the text holds a question, reads as a confirmation anywhere (confirmation_refused, its words run together too, on
     the whole text and on what follows "as follows"), names identity or credentials (identity_screen: an SSID, a
     device's name, a pairing, an address, a connection) or anything no allowance opens (never_lifted), or is of no shape
-    the kit knows: then the frame is the evidence, as before 2026-11-13."""
+    the kit knows: then the frame is the evidence, as."""
     t = _NOTICE_OK.sub("", " ".join(fold(text).split())).strip()
     m = _NOTICE_FOLLOWS.fullmatch(t)
     tail = t[m.start(2):].strip() if m else ""
@@ -718,7 +718,7 @@ def inside_menu_only(cls: str, kind, text, row: str = "") -> str | None:
     setting, a screen naming identity or credentials at all (identity_screen); and inside any of them a screen that
     reads as no known kind ("unknown": an information screen such as Display FTP Result's, a keyboard, a pairing list,
     or the row's own screen read as the shooting screen right after it opened, camkit.live and kit/drive.py), which no
-    rule of the reader can say is the row's own list; boxed options alone ("buttons", 2026-11-16: until then read as no
+    rule of the reader can say is the row's own list; boxed options alone ("buttons": until then read as no
     known kind) too. Then no reader is asked either, and nothing of the text is kept but its field names and whole row
     labels. Inside a row a look lap opened of another class (look_class: an action,
     credentials, the serial number, a closed identity row; `row` its label), what the owner route's check takes alone
@@ -766,7 +766,7 @@ ADDRESS_FIELDS = {
     "Device Name": r"dev[il1|!]ce\s?name",
     "User Name": r"user\s?name",
     "Server": r"server",
-    # the field names a credentials screen shows (Access Authen. Info, 2026-11-14: its screen kept "fields []"): the
+    # the field names a credentials screen shows (Access Authen. Info: its screen kept "fields []"): the
     # name, never what follows it on its line (decision 9)
     "Password": r"pass\s?word",
     "Fingerprint": r"finger\s?print",
@@ -782,7 +782,7 @@ def address_fields(lines, values=()) -> tuple[list, int]:
     with anything after it on its line, and a line that is wholly one of `values` (the values the definition and the
     page model know for the menu's rows: runner.known_values), counts as withheld. Never a value: what a run shows of
     such a screen. A field name is told in a line's readings spaced as read alone (_spaced_sources): a line that names
-    one only once its spaces are taken out ("Ser ver") is withheld, as before 2026-11-14."""
+    one only once its spaces are taken out ("Ser ver") is withheld, as."""
     told = {_pkg().plain(v) for v in values or () if isinstance(v, str) and _pkg().plain(v)}
     names, withheld = [], 0
     for ln in lines or ():
@@ -818,7 +818,7 @@ def _spaced_sources(text) -> list:
 
 # A line this short (once plain) is as often an icon or a value read as letters as a row's label: the definition has
 # rows labelled one letter (Picture Profile > Color Depth's "B"), and a withheld screen kept a "B" as a field name on a
-# page that has no such row (2026-11-14). screen_fields keeps one only where it is a row label of the very page shown
+# page that has no such row. screen_fields keeps one only where it is a row label of the very page shown
 SHORT_LINE = 2
 
 

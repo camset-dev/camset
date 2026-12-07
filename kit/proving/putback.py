@@ -5,7 +5,7 @@ the first save on. The session's upload puts them back; kit/pass2_report.py read
 
 def put_back_leftovers(changes: list, history: list) -> dict | None:
     """Why records still differ from the row's start after the saved option is chosen back, when that is the camera's
-    doing and no failure (2026-11-07), else None (the put-back went wrong: the row fails as before). `history` holds
+    doing and no failure, else None (the put-back went wrong: the row fails as before). `history` holds
     the row's downloads so far as {key: value} of the records differing from the start, the put-back's last.
       "kept"         the record took its value at an earlier option of this row and has held it since: the camera
                      keeps it (S&Q Shoot Mode's exposure-mode record once S&Q Motion was chosen, Rating Set's
@@ -31,7 +31,7 @@ def put_back_leftovers(changes: list, history: list) -> dict | None:
 def mirrored_boxes(changes: list, history: list, flips: list, labels: list) -> dict | None:
     """Leftover records of a checklist that mirror one box's tick on every save (1 when it is ticked and 0 when not,
     or the reverse) while the start file holds the other value: copies the camera writes from the first save of the
-    screen on (Rating Set(Custom Key)'s second copies, 0 until then, 2026-11-07). `flips` holds, for each download of
+    screen on (Rating Set(Custom Key)'s second copies, 0 until then). `flips` holds, for each download of
     `history`, {box: ticked after} for the boxes that visit flipped; a box untouched by a visit is at its start state,
     so the record reads one constant on those. {"kept": [], "not_offered": [], "mirrors": {key: box label}} when
     every leftover is one ({"box": its label, "ticked": the value when the box is ticked}), else None."""

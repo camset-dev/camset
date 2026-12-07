@@ -1,0 +1,1186 @@
+{
+  "$schema": "../../schemas/camera.schema.json",
+  "_comment": "Camera-specific facts for ILCE-1 firmware 4.00 (draft definition).",
+  "model": "ILCE-1",
+  "display_name": "α1",
+  "section_counts": [
+    1363,
+    1038,
+    1038,
+    1038
+  ],
+  "file": {
+    "firmware": {
+      "at": "0x36",
+      "decode": "major_minor",
+      "to": "0x38"
+    },
+    "header_checksum": {
+      "at": "0x39",
+      "kind": "shift_sum",
+      "over": [
+        "0x00",
+        "0x39"
+      ]
+    },
+    "magic": {
+      "at": "0x00",
+      "bytes": "SONY1"
+    },
+    "model": {
+      "at": "0x05",
+      "text": "ascii_nul",
+      "to": "0x15"
+    },
+    "records": {
+      "count": "u32",
+      "endian": "le",
+      "framing": "id_marker_size_count",
+      "marker": "0x02cf"
+    },
+    "saved": {
+      "at": "0x15",
+      "text": "ascii_nul",
+      "to": "0x35"
+    },
+    "sections_start": "0x3c",
+    "signature": "fnv1a64",
+    "trailer_checksum": {
+      "at": "end-4",
+      "kind": "byte_sum",
+      "over": [
+        "0x3c",
+        "end-4"
+      ]
+    },
+    "video_system": {
+      "at": "0x38",
+      "names": {
+        "0": "NTSC",
+        "1": "PAL"
+      }
+    }
+  },
+  "main_tiles": [
+    {
+      "name": "Stills",
+      "tiles": [
+        {
+          "caption": "Shutter Speed",
+          "kind": "fraction",
+          "numerator_key": "set:0x0182@290",
+          "denominator_key": "set:0x0182@292",
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Aperture",
+          "kind": "live_or_memory",
+          "keys": [],
+          "memory_keys": [
+            "set:0x0182@288"
+          ],
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Exposure Comp.",
+          "kind": "keys",
+          "keys": [
+            "global:0x0e18"
+          ]
+        },
+        {
+          "caption": "ISO",
+          "kind": "keys",
+          "keys": [
+            "global:0x0df4"
+          ]
+        },
+        {
+          "caption": "Slot 1",
+          "kind": "keys",
+          "keys": [
+            "global:0x01e8",
+            "global:0x01ea"
+          ]
+        },
+        {
+          "caption": "Slot 2",
+          "kind": "keys",
+          "keys": [
+            "global:0x01f4",
+            "global:0x01f8",
+            "global:0x01fc"
+          ]
+        },
+        {
+          "caption": "Aspect Ratio",
+          "kind": "keys",
+          "keys": [
+            "global:0x0200"
+          ]
+        },
+        {
+          "caption": "Recording Media",
+          "kind": "keys",
+          "keys": [
+            "global:0x029a"
+          ]
+        },
+        {
+          "caption": "Shoot Mode",
+          "kind": "live_or_memory",
+          "keys": [
+            "global:0x10b7"
+          ],
+          "memory_keys": [
+            "set:0x11b1"
+          ]
+        },
+        {
+          "caption": "Focus Area",
+          "kind": "keys",
+          "keys": [
+            "global:0x0f48"
+          ]
+        },
+        {
+          "caption": "Flash Mode",
+          "kind": "keys",
+          "keys": [
+            "global:0x0359"
+          ]
+        },
+        {
+          "caption": "Flash Comp.",
+          "kind": "keys",
+          "keys": [
+            "global:0x035b"
+          ]
+        },
+        {
+          "caption": "Wireless Flash",
+          "kind": "keys",
+          "keys": [
+            "global:0x035f"
+          ]
+        },
+        {
+          "caption": "White Balance",
+          "kind": "keys",
+          "keys": [
+            "global:0x0e10"
+          ]
+        },
+        {
+          "caption": "Focus Mode",
+          "kind": "keys",
+          "keys": [
+            "global:0x037d"
+          ]
+        },
+        {
+          "caption": "Drive Mode",
+          "kind": "keys",
+          "keys": [
+            "global:0x1485"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Movie",
+      "tiles": [
+        {
+          "caption": "Rec Frame Rate",
+          "kind": "keys",
+          "keys": [
+            "global:0x0208"
+          ]
+        },
+        {
+          "caption": "Shutter Speed",
+          "kind": "fraction",
+          "numerator_key": "set:0x0182@290",
+          "denominator_key": "set:0x0182@292",
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Aperture",
+          "kind": "live_or_memory",
+          "keys": [],
+          "memory_keys": [
+            "set:0x0182@288"
+          ],
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "ISO",
+          "kind": "keys",
+          "keys": [
+            "global:0x0df6"
+          ]
+        },
+        {
+          "caption": "White Balance",
+          "kind": "keys",
+          "keys": [
+            "global:0x0e12"
+          ]
+        },
+        {
+          "caption": "Picture Profile",
+          "kind": "keys",
+          "keys": [
+            "global:0x0e16"
+          ]
+        },
+        {
+          "caption": "File Format",
+          "kind": "keys",
+          "keys": [
+            "global:0x0202"
+          ]
+        },
+        {
+          "caption": "Record Setting",
+          "kind": "keys",
+          "keys": [
+            "global:0x021a"
+          ]
+        },
+        {
+          "caption": "Gamma Disp. Assist",
+          "kind": "keys",
+          "keys": [
+            "global:0x0484"
+          ]
+        },
+        {
+          "caption": "Proxy Recording",
+          "kind": "keys",
+          "keys": [
+            "global:0x0282"
+          ]
+        },
+        {
+          "caption": "Audio Rec Level",
+          "kind": "keys",
+          "keys": [
+            "global:0x0018"
+          ]
+        },
+        {
+          "caption": "SteadyShot",
+          "kind": "keys",
+          "keys": [
+            "global:0x02fb"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "S&Q",
+      "tiles": [
+        {
+          "caption": "S&Q Frame Rate",
+          "kind": "keys",
+          "keys": [
+            "global:0x024a"
+          ]
+        },
+        {
+          "caption": "Rec Frame Rate (S&Q)",
+          "kind": "keys",
+          "keys": [
+            "global:0x0242"
+          ]
+        },
+        {
+          "caption": "Shutter Speed",
+          "kind": "fraction",
+          "numerator_key": "set:0x0182@290",
+          "denominator_key": "set:0x0182@292",
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Aperture",
+          "kind": "live_or_memory",
+          "keys": [],
+          "memory_keys": [
+            "set:0x0182@288"
+          ],
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "ISO",
+          "kind": "keys",
+          "keys": [
+            "global:0x0df6"
+          ]
+        },
+        {
+          "caption": "White Balance",
+          "kind": "keys",
+          "keys": [
+            "global:0x0e12"
+          ]
+        },
+        {
+          "caption": "Picture Profile",
+          "kind": "keys",
+          "keys": [
+            "global:0x0e16"
+          ]
+        },
+        {
+          "caption": "File Format",
+          "kind": "keys",
+          "keys": [
+            "global:0x0202"
+          ]
+        },
+        {
+          "caption": "Record Setting (S&Q)",
+          "kind": "keys",
+          "keys": [
+            "global:0x0256"
+          ]
+        },
+        {
+          "caption": "Gamma Disp. Assist",
+          "kind": "keys",
+          "keys": [
+            "global:0x0484"
+          ]
+        },
+        {
+          "caption": "Proxy Recording",
+          "kind": "keys",
+          "keys": [
+            "global:0x0282"
+          ]
+        },
+        {
+          "caption": "Audio Rec Level",
+          "kind": "keys",
+          "keys": [
+            "global:0x0018"
+          ]
+        },
+        {
+          "caption": "SteadyShot",
+          "kind": "keys",
+          "keys": [
+            "global:0x02fb"
+          ]
+        }
+      ]
+    }
+  ],
+  "my_menu": {
+    "records": [
+      3212,
+      3219,
+      3226,
+      3233,
+      3240,
+      3247
+    ],
+    "empty": 2,
+    "max_items": 42,
+    "packed": true
+  },
+  "memory_sets": {
+    "dial": [
+      1,
+      2,
+      3
+    ],
+    "modes": {
+      "Stills": [
+        1,
+        2,
+        3
+      ]
+    },
+    "names": {
+      "1": "Memory 1",
+      "2": "Memory 2",
+      "3": "Memory 3"
+    },
+    "other_prefix": "Memory set",
+    "short_names": {
+      "1": "M1",
+      "2": "M2",
+      "3": "M3"
+    },
+    "default_columns": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "live_mode": {
+    "key": "global:0x02a8",
+    "modes": {
+      "0": "Stills",
+      "1": "Stills",
+      "2": "Stills",
+      "3": "Stills",
+      "4": "Stills",
+      "5": "Stills",
+      "6": "Stills",
+      "8": "Movie",
+      "9": "Movie",
+      "10": "Movie",
+      "11": "Movie",
+      "12": "Movie",
+      "13": "Movie",
+      "14": "S&Q",
+      "15": "S&Q",
+      "16": "S&Q",
+      "17": "Stills",
+      "18": "Stills",
+      "19": "Stills",
+      "20": "Stills",
+      "21": "Stills",
+      "22": "Stills",
+      "23": "Stills",
+      "24": "Stills"
+    }
+  },
+  "link_records": [
+    {
+      "record": 4659,
+      "name": "Wired LAN Connect",
+      "link": "network",
+      "ok_values": [
+        0
+      ],
+      "group": "lan",
+      "message": "⚠ This file turns both Wired LAN Connect and Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch one of them on at the camera."
+    },
+    {
+      "record": 4658,
+      "name": "Wi-Fi Connect",
+      "link": "network",
+      "ok_values": [
+        0
+      ],
+      "message": "⚠ This file turns both Wired LAN Connect and Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch one of them on at the camera.",
+      "group": "lan"
+    },
+    {
+      "record": 1010,
+      "name": "Remote Shooting",
+      "link": "network",
+      "ok_values": [
+        0
+      ],
+      "message": "⚠ This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
+    },
+    {
+      "record": 1168,
+      "name": "USB Connection Mode",
+      "link": "usb",
+      "ok_values": [
+        0,
+        5
+      ],
+      "message": "⚠ This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
+    }
+  ],
+  "link_timing": {
+    "read_s": 5,
+    "restart_s": 30,
+    "poll_s": 8,
+    "timeout_s": 180
+  },
+  "picture_profile_in_use": {
+    "live": "0x0053",
+    "stills": "0x0e14",
+    "movie": "0x0e16"
+  },
+  "volatile_records": [
+    3144
+  ],
+  "tab_colors": {
+    "Shooting": [
+      214,
+      69,
+      80
+    ],
+    "Exposure/Color": [
+      155,
+      89,
+      182
+    ],
+    "Focus": [
+      46,
+      160,
+      67
+    ],
+    "Playback": [
+      52,
+      120,
+      220
+    ],
+    "Network": [
+      26,
+      160,
+      160
+    ],
+    "Setup": [
+      220,
+      160,
+      40
+    ]
+  },
+  "families": [
+    {
+      "prefix": "Picture Profile PP",
+      "kind": "table",
+      "title": "Picture Profiles (PP1–PP11)",
+      "column_label": "group_suffix",
+      "note": "Each column is one profile."
+    },
+    {
+      "prefix": "Creative Look ",
+      "kind": "table",
+      "title": "Creative Looks",
+      "column_label": "group_suffix",
+      "note": "Each column is one profile."
+    }
+  ],
+  "text": {
+    "mymenu_excluded_tab": "Playback",
+    "mymenu_excluded_reason": "The camera does not allow Playback items in My Menu",
+    "memory_register_menu": "Camera Set. Memory",
+    "memory_dial_hint": "turning the dial to {m}",
+    "memories_title": "Memories {list}",
+    "memories_intro": "The camera's mode-dial memories. Each holds a copy of the shooting settings registered into it.",
+    "save_load_path": "MENU > Setup > Reset/Save Settings > Save/Load Settings > Save",
+    "max_settings_files_on_card": 10,
+    "connect_network_steps": [
+      "Unplug any USB cable between the camera and a computer: while one is in, the camera does not answer on the network.",
+      "Wired: MENU > Network > Wired LAN > Wired LAN Connect: On. Wi-Fi: MENU > Network > Wi-Fi > Wi-Fi Connect: On, joined to the same network as this computer.",
+      "MENU > Network > Cnct./Remote Sht. > Remote Shoot Function: On.",
+      "MENU > Network > Network Option > Access Authen. Settings: On, with a user name and password. Enter the same pair once in the desktop app's Connect to the camera; it is kept in a private file on that computer, never in the settings file.",
+      "Leave the camera on the shooting screen: it refuses while in playback, in a menu dialog, or with the mode dial on 1, 2 or 3."
+    ],
+    "connect_network_note": "Careful: loading a settings file in which Wired LAN Connect or Wi-Fi Connect is Off drops the camera off the network. The editor warns before sending such a file.",
+    "connect_usb_steps": [
+      "MENU > Setup > USB > USB Connection Mode: PC Remote (with Sel. When Connect, choose PC Remote on the camera's screen when the cable goes in). Mass Storage and MTP do not work.",
+      "A memory card must be in the camera.",
+      "Connect the cable; the camera shows the remote-shooting screen. Quit Image Capture, Photos, Lightroom or anything else that may hold the camera.",
+      "Leave the camera on the shooting screen: it refuses while in playback or with the mode dial on 1, 2 or 3."
+    ],
+    "address_hint": "MENU > Network > Wired LAN > Display Wired LAN Info., or Wi-Fi > Display Wi-Fi Info.",
+    "read_failed_usb": "Check the camera is on, joined by a cable that carries data, with USB Connection Mode on PC Remote (MENU > Setup > USB), and on the shooting screen, not with the mode dial on 1, 2 or 3. The steps are in Connect to the camera.",
+    "read_failed_network": "Check the camera is on and on the same network as this computer, with Wired LAN Connect or Wi-Fi Connect on, Remote Shoot Function on and Access Authen. Settings set, on the shooting screen (not with the mode dial on 1, 2 or 3), and with no USB cable to a computer: while one is in, the camera does not answer on the network. The steps are in Connect to the camera.",
+    "volatile_note": "Only the {n} load toggle flag(s) differ, which flip on every load: the camera holds what was written.",
+    "modes_source": "Firmware static menu hierarchy",
+    "main_title": "Main",
+    "my_menu_name": "My Menu"
+  },
+  "exposure": {
+    "title": "Exposure (stills)",
+    "mode_key": "global:0x10b7",
+    "memory_mode_key": "global:0x0b8f",
+    "mode_note": "The live mode is the mode dial's position, which the camera writes on load.",
+    "control": {
+      "Auto": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "P": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "A": {
+        "aperture": "you",
+        "shutter": "camera"
+      },
+      "S": {
+        "aperture": "camera",
+        "shutter": "you"
+      },
+      "M": {
+        "aperture": "you",
+        "shutter": "you"
+      },
+      "MR1": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "MR2": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "MR3": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "SCN": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode Auto": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode P": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode A": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode S": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode M": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Portrait": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Sports Action": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Macro": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Landscape": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Sunset": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Night Scene": {
+        "aperture": "camera",
+        "shutter": "camera"
+      },
+      "Mode SCN Night Portrait": {
+        "aperture": "camera",
+        "shutter": "camera"
+      }
+    },
+    "aperture": {
+      "memory_key": "set:0x0182@288",
+      "scale_key": "set:0x0182@288",
+      "live_note": "on the camera's dials, not in the file"
+    },
+    "shutter": {
+      "memory_numerator_key": "set:0x0182@290",
+      "memory_denominator_key": "set:0x0182@292",
+      "scale_key": "global:0x0be7[0]",
+      "limits": [
+        {
+          "name": "ISO AUTO Min. SS",
+          "key": "global:0x0338",
+          "applies": "camera_iso_auto",
+          "bound": "slowest"
+        }
+      ],
+      "live_note": "on the camera's dials, not in the file"
+    },
+    "iso": {
+      "key": "global:0x0336",
+      "scale_key": "global:0x0336",
+      "auto_value": 0,
+      "limits": [
+        {
+          "name": "ISO AUTO range",
+          "min_key": "global:0x0dfc",
+          "max_key": "global:0x0e02",
+          "applies": "camera"
+        },
+        {
+          "name": "ISO Range Limit",
+          "min_key": "global:0x0b67",
+          "max_key": "global:0x0b65",
+          "applies": "always"
+        }
+      ]
+    },
+    "sections": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "comp_key": "global:0x0342",
+    "step_key": "global:0x0346"
+  },
+  "sample": "ILCE-1_fw4.00.DAT",
+  "save_name": {
+    "stem_chars": 6,
+    "suffix": "E1.DAT"
+  },
+  "personal_records": {
+    "zeroed": [
+      {
+        "what": "Preset Focus/Zoom's registered lens list: each slot's lens name and serial number, and the lens data registered with it",
+        "records": [
+          "0x1679",
+          "0x169e",
+          "0x167f",
+          "0x1685",
+          "0x168b",
+          "0x1691",
+          "0x1721",
+          "0x1727",
+          "0x16e9",
+          "0x0b77"
+        ]
+      }
+    ],
+    "defaults": [
+      {
+        "what": "File Name (prefix): three letters an owner chooses, often initials",
+        "record": "0x0b5d",
+        "bytes": "44534300"
+      }
+    ],
+    "not_text": [
+      {
+        "what": "The memory exposure blocks, the live copy and each memory set's: numbers, never text",
+        "records": [
+          "0x018e",
+          "0x0182"
+        ]
+      }
+    ],
+    "keep_text": [
+      "DSC"
+    ]
+  },
+  "ftp_records": {
+    "0x019a": {
+      "name": "FTP settings data size",
+      "kind": "uint",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x019b": {
+      "name": "FTP settings data block",
+      "kind": "bytes",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x03e4": {
+      "name": "FTP Function",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x03e5": {
+      "name": "FTP Connect Method",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Wired LAN",
+        "1": "WireLAN(USB-LAN)",
+        "2": "USB Tethering",
+        "3": "Wi-Fi"
+      }
+    },
+    "0x03e6": {
+      "name": "Server Setting",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Server 1",
+        "1": "Server 2",
+        "2": "Server 3",
+        "3": "Server 4",
+        "4": "Server 5",
+        "5": "Server 6",
+        "6": "Server 7",
+        "7": "Server 8",
+        "8": "Server 9"
+      }
+    },
+    "0x03e7": {
+      "name": "Target Group",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "This Date",
+        "1": "This Folder",
+        "2": "This Media",
+        "3": "All Media",
+        "4": "All Filtered"
+      }
+    },
+    "0x03e8": {
+      "name": "Still Images/Movies",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Still Images",
+        "2": "Only Movies"
+      }
+    },
+    "0x03e9": {
+      "name": "Target Movie",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Shot Mark Mov."
+      }
+    },
+    "0x03ea": {
+      "name": "Target Img (Protect)",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Protected Img."
+      }
+    },
+    "0x03eb": {
+      "name": "Transfer Status",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Non-transfer",
+        "2": "Only Failed Transfer"
+      }
+    },
+    "0x03ec": {
+      "name": "Auto FTP Transfer",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x03ed": {
+      "name": "RAW+J/H Transfer Target",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "JPEG & HEIF",
+        "1": "RAW",
+        "2": "RAW+J & RAW+H"
+      }
+    },
+    "0x03ee": {
+      "name": "Transfer JPEG Size",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Large Size",
+        "1": "Small Size"
+      }
+    },
+    "0x03ef": {
+      "name": "Transfer HEIF Size",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Large Size",
+        "1": "Small Size"
+      }
+    },
+    "0x03f0": {
+      "name": "Transfer Target",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Proxy Only",
+        "1": "Original Only",
+        "2": "Proxy & Original"
+      }
+    },
+    "0x03f1": {
+      "name": "FTP Power Save",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x04a6": {
+      "name": "Secure Protocol",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On: FTPES",
+        "2": "On: SFTP"
+      }
+    },
+    "0x04a7": {
+      "name": "Root Certificate Error",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Connect",
+        "1": "Does Not Connect"
+      }
+    },
+    "0x04a8": {
+      "name": "Directory Hierarchy",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Standard",
+        "1": "Same as in Camera"
+      }
+    },
+    "0x04a9": {
+      "name": "Same File Name",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Overwrite",
+        "1": "Does Not Overwrite"
+      }
+    },
+    "0x04e6": {
+      "name": "Auto FTP Transfer: Movies",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Only Shot Mark",
+        "2": "Protect Only"
+      }
+    },
+    "0x0b9a": {
+      "name": "Display Name",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0ba3": {
+      "name": "Host Name",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0bac": {
+      "name": "Port No",
+      "kind": "uint",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0bb5": {
+      "name": "Specify Directory",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x0bbe": {
+      "name": "User Name",
+      "kind": "text",
+      "sensitive": true,
+      "values": {}
+    },
+    "0x0bc7": {
+      "name": "Password",
+      "kind": "text",
+      "sensitive": true,
+      "values": {}
+    },
+    "0x0e29": {
+      "name": "Auto FTP Transfer: Still Images",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2a": {
+      "name": "Auto FTP Transfer: Movies",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2d": {
+      "name": "Transfer Target: Rating 1",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2e": {
+      "name": "Transfer Target: Rating 2",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e2f": {
+      "name": "Transfer Target: Rating 3",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e30": {
+      "name": "Transfer Target: Rating 4",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e31": {
+      "name": "Transfer Target: Rating 5",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e32": {
+      "name": "Transfer Target: Rating Off",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "0x0e3a": {
+      "name": "Secure Protocol",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On: FTPES",
+        "2": "On: SFTP"
+      }
+    },
+    "0x0e43": {
+      "name": "Root Certification Error",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Connect",
+        "1": "Does Not Connect"
+      }
+    },
+    "0x0e4c": {
+      "name": "Directory Hierarchy",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Standard",
+        "1": "Same as in Camera"
+      }
+    },
+    "0x0e55": {
+      "name": "File With Same Name",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Overwrite",
+        "1": "Does Not Overwrite"
+      }
+    },
+    "0x119e": {
+      "name": "Passive Mode",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off (Active Mode)"
+      }
+    },
+    "0x126e": {
+      "name": "Passive Mode",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x165b": {
+      "name": "Root Certificate",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Load",
+        "1": "Clear",
+        "2": "None"
+      }
+    },
+    "0x1664": {
+      "name": "Root Certificate Status",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "No Certificate",
+        "1": "Loaded"
+      }
+    },
+    "0x16b1": {
+      "name": "Protect Image in FTP transfer",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "On",
+        "1": "Off"
+      }
+    },
+    "0x16b2": {
+      "name": "Auto FTP Transfer: Still Images",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "All",
+        "1": "Protect Only"
+      }
+    },
+    "0x16ef": {
+      "name": "Fingerprint",
+      "kind": "text",
+      "sensitive": false,
+      "values": {}
+    },
+    "0x16f8": {
+      "name": "SSH Fingerprint Accepted",
+      "kind": "flag",
+      "sensitive": false,
+      "values": {
+        "0": "Off",
+        "1": "On"
+      }
+    }
+  }
+}

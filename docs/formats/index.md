@@ -21,15 +21,14 @@ never comes to mean another record: a record keeps its name while its setting's 
 another already bears takes its record id after it, and a name a record bore before it was renamed stays its own under
 the file's `-retired-ids`, which Kaitai's tools ignore (`kit/tools/camset_ksy.py`).
 
-The container (the header, the sections of records and the two checksums) is taken to be shared by Sony bodies,
-and so far it is verified on one, the ILCE-1M2: by the camera runs on firmware 4.00, and on two files from other
-bodies saved, by their header bytes, by firmware 2.00 and 3.00, which it reads with every shared record in the
-same order ([its page](../models/ILCE-1M2_fw4.00.md), "Other firmware", 2026-10-31). The header's firmware is two
-bytes, the major and the minor version; the byte after them is the video system the camera was set to (0 NTSC, 1 PAL),
-proved on the ILCE-1M2 at firmware 4.00 on 2026-11-06. Until then the three were read as one firmware, which made a
-file saved on PAL another firmware (x.01). A body whose container
-differs in where its parts sit needs a block of its own, not a new program; `sony_camset_ids_ILCE-1M2_fw4.00.ksy` holds
-the ILCE-1M2's record names only.
+The container (the header, the sections of records and the two checksums) is shared by Sony bodies, and is now
+verified on two: the ILCE-1M2 (by camera runs on firmware 4.00, plus files saved by firmware 2.00 and 3.00:
+[its page](../models/ILCE-1M2_fw4.00.md), "Other firmware") and the ILCE-7M5 (by camera runs on firmware 2.00:
+[its page](../models/ILCE-7M5_fw2.00.md)). The header's firmware is two bytes, the major and the minor version; the byte
+after them is the video system the camera was set to (0 NTSC, 1 PAL), proved on the ILCE-1M2 at firmware 4.00 and
+confirmed on the ILCE-7M5 at firmware 2.00. Until then the three were read as one firmware, which made a file saved on
+PAL another firmware (x.01). A body whose container differs in where its parts sit needs a block of its own, not a new
+program; each generated `sony_camset_ids_<model>_fw<fw>.ksy` file holds only that camera's record names.
 
 The editor's reader (`editor/src/camset.rs`) and the kit's (`kit/camkit/camset.py`) hold the same vocabulary the
 block's words name; both compute the same layout signature, which their tests check on the sample.

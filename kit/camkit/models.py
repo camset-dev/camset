@@ -5,15 +5,15 @@ ILCE-1M2's: the model at 0x05, the firmware at 0x36-0x37, "4.00"). The proof pip
 and kit/schema_update.py refuse a run whose downloads are another camera's than the definition they compare with or
 write (a body's proofs land only in its own definition, editor/definitions/<model>_fw<fw>.json), and a run holding
 two bodies' files is refused. The video system the camera was set to (the ILCE-1M2's byte 0x38: NTSC or PAL) is not
-part of that identity: the same camera wrote 04 00 00 on NTSC and 04 00 01 on PAL with nothing else changed
-(2026-11-06), so a run's NTSC and PAL downloads of one firmware are one camera and firmware here; video_system() names
+part of that identity: the same camera wrote 04 00 00 on NTSC and 04 00 01 on PAL with nothing else changed,
+so a run's NTSC and PAL downloads of one firmware are one camera and firmware here; `video_system()` names
 it where a file's identity is printed.
 
 A few lookup tables in the pipeline are the ILCE-1M2's own (firmware 4.00): record ids and label sequences proved on
 that body (prove_run's LABELS, ICON_ROWS and DISP_MODES, pass2_report's DISP_MODES and WRITTEN_BY, pass3_run's
 BLOCKERS, the fixes in schema_update's own pass). They apply to that body's files only; each carries a TODO to move
 into data/<model>_fw<fw>/ (docs/decisions/0020), as upload_check's Picture Profile records moved into the camera
-file's picture_profile_in_use (2026-11-08) and schema_update's hand tables into the camera's hand tables file,
+file's picture_profile_in_use and schema_update's hand tables into the camera's hand tables file,
 data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json (kit/writer/hand_tables.py).
 """
 from pathlib import Path

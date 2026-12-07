@@ -28,12 +28,26 @@ def field_values(cam) -> list:
     boxes = [(x0 + 2, s.bar[0] + 2, x1 - 2, s.bar[1] - 2) for x0, x1 in s.boxes]
     out = [ocr.text_in(lines, box).strip() for box in boxes]
     if not all(out):
-        # the vision reader decides where OCR left a box unread (the owner, 2026-11-06: Apple Vision is the one that
+        # the vision reader decides where OCR left a box unread (the owner: Apple Vision is the one that
         # misses, the reader has been right every time); the second engine and an enlarged crop when no reader answers
         again = fields_by_reader(f)
         if len(again) == len(out):
             out = [a or b for a, b in zip(out, again, strict=True)]
     return [a or field_again(f, box) for a, box in zip(out, boxes, strict=True)]
+
+
+HEX_BYTE = re.compile(r"^[0-9A-F]{2}$")
+
+
+def _norm_hex(s: str) -> str:
+    """Two-digit hex byte normalized for OCR zero/O confusion ('OA' -> '0A')."""
+    return str(s or "").strip().upper().replace("O", "0")
+
+
+def _is_hex_letters(s: str) -> bool:
+    """Two-digit hex bytes with A-F letters (User Bit Preset): keep distinct from decimal digits in `same_value`."""
+    h = _norm_hex(s)
+    return bool(HEX_BYTE.fullmatch(h) and any(c in "ABCDEF" for c in h))
 
 
 def fields_by_reader(f) -> list:
@@ -48,14 +62,18 @@ def fields_by_reader(f) -> list:
         return []
     out = []
     for x in vals:
+        sx = str(x).strip()
+        if _is_hex_letters(sx):
+            out.append(_norm_hex(sx))
+            continue
         m = re.search(r"[+-]?\d+(?:\.\d+)?", str(x))
-        out.append(m.group(0) if m else str(x).strip())
+        out.append(m.group(0) if m else sx)
     return out
 
 
 def field_again(f, box) -> str:
     """A field's number neither the first engine nor the reader gave (Apple Vision skipped "11 sec" and "0 min" on a
-    frame it read "10" on, 2026-11-06, and a lone "0" often): the second engine on the same frame, else the first
+    frame it read "10" on, and a lone "0" often): the second engine on the same frame, else the first
     engine on the field alone at three times its size. "" when neither reads it (field_at then tries the pass-1
     pictures)."""
     eng = ocr.second()
@@ -77,6 +95,9 @@ def field_again(f, box) -> str:
 
 
 def same_value(a: str, b: str) -> bool:
+    sa, sb = str(a or "").strip(), str(b or "").strip()
+    if _is_hex_letters(sa) or _is_hex_letters(sb):
+        return _norm_hex(sa) == _norm_hex(sb)
     na, nb = number(a), number(b)
     return na == nb if na is not None and nb is not None else option_key(a) == option_key(b)
 
@@ -107,7 +128,7 @@ def templates(fld: dict, k: int) -> list:
 
 def match_box(cam, fld: dict, k: int, margin: int = 5) -> int | None:
     """The step whose pass-1 picture of field k is closest to the box on screen, when it is clearly
-    closer than any step showing another value (OCR returns nothing for a lone "0", 2026-10-29)."""
+    closer than any step showing another value (OCR returns nothing for a lone "0")."""
     s = cam.read()
     if s.kind != "fields" or len(s.boxes) <= k or not s.bar:
         return None
@@ -142,10 +163,10 @@ def field_at(cam, k: int, fld: dict) -> int | None:
 class Limits:
     """What each of a row's fields (or boxes) writes, where a choice in one can move another: ISO Range Limit's lower and
     upper limit, ISO AUTO's Minimum and Maximum (the camera keeps them in order: an upper limit chosen below the lower
-    pulls the lower down to it, a lower chosen above the upper pushes the upper up, and the moved one stays; 2026-11-18).
+    pulls the lower down to it, a lower chosen above the upper pushes the upper up, and the moved one stays).
     A field's own records are those three of every four lines of it that changed anything changed, each to as many
     values as half the lines that changed it, two at least (a value the other field left behind keeps one value or
-    two: kit2_pass2's ISO AUTO Maximum lines all carried the Minimum's, 2026-11-18), and that are not another field's
+    two: kit2_pass2's ISO AUTO Maximum lines all carried the Minimum's), and that are not another field's
     own so (`history`, (field, changes) of the lines already in the proofs file, then this run's lines: learn). The
     live readouts the definition marks "view only" (`ignore`: ISO in use) are no field's."""
 
@@ -245,7 +266,7 @@ def prove_fields_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
     alone (prove_run --field), the others left as they are.
 
     A proof is written once the next opening shows what the camera kept: OK on a value past the
-    limit keeps the old one (BULB Exposure Time "9 | 6 | 0" kept 560 s, 2026-10-29). Such a proof
+    limit keeps the old one (BULB Exposure Time "9 | 6 | 0" kept 560 s). Such a proof
     says "applied": false with the value kept, and the field carries on from there.
 
     A choice that moved another field (ISO Range Limit: a limit chosen past the other moves it, and the moved one stays;
@@ -254,7 +275,7 @@ def prove_fields_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
     opened, chosen through the menu (put_back), and checked: no record of it may differ from the start after that, so no
     later line carries the leftover. A value the menu cannot bring back (a factory value no option of the list writes)
     ends the row there, said in plain words, before another line is written; the start file goes back on as after any
-    failed row. Before 2026-11-18 the other limit's change was carried on every later line and the closing proof failed."""
+    failed row. Before the other limit's change was carried on every later line and the closing proof failed."""
     path, name = job["path"], " > ".join(job["path"])
     base = camset.read(base_path)
     row_place = place(cam)
@@ -294,7 +315,7 @@ def prove_fields_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
         dec = "down" if inc == "up" else "up"
         for _ in range(3):
             # the way there, then where the field really is: a press the OSD image showed late (it froze for
-            # 3 to 7 s twice on 2026-11-06, the camera working on) leaves the field one step short or, once
+            # 3 to 7 s twice, the camera working on) leaves the field one step short or, once
             # the picture catches up, one past; the next lap corrects it rather than failing the row
             if job.get("wrap", True):
                 d = (t - at) % n
@@ -397,8 +418,12 @@ def prove_fields_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
                     rec, held = held, None
                     keys = {ch["key"] for ch in rec["changes"]}
                     other = limits.other(k, keys) if cur == prev else {}
-                    seen_moved = moved_on_screen(k, now) if cur == prev and not other else []
-                    if seen_moved and not any(limits.own(j) for j in seen_moved):
+                    seen_moved = moved_on_screen(k, now) if cur == prev else []
+                    if other and not seen_moved and not (keys - limits.ignore - set().union(*other.values())):
+                        # every changed record belongs to an earlier field and no other field moved on screen: the fields
+                        # pack into one shared record (Shooting Start Time, Number of Shots, BULB Exposure Time)
+                        other = {}
+                    if not other and seen_moved and not any(limits.own(j) for j in seen_moved):
                         # the screen shows another field moved, whose records no line has told apart yet: those not
                         # this field's own, once its own are known
                         rest = limits.unknown(k, keys)

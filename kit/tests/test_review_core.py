@@ -544,7 +544,7 @@ def test_the_lock_rule_follows_the_mode_a_switch_leaves_the_camera_in(own_runs, 
                         ("eyes_from_config", lambda run: SimpleNamespace(attach=lambda link: None, close=lambda: None)),
                         ("Link", FakeLink), ("LiveCamera", lambda *a, **k: SimpleNamespace()),
                         ("open_menu", lambda cam: None), ("dial_by_menu", lambda *a: None),
-                        ("close_screen", lambda cam, link: None), ("shoot_mode", lambda *a: "S&Q Motion"),
+                        ("close_screen", lambda cam, link: None), ("shoot_mode", lambda *a, **k: "S&Q Motion"),
                         ("to_shooting", lambda *a: None), ("time", SimpleNamespace(sleep=lambda s: None,
                                                                                   strftime=lambda f: "now")),
                         ("verify_restore", lambda run, start: 0)):

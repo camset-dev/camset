@@ -2077,7 +2077,7 @@ def test_the_window_opened_last_stacks_first(tmp_path):
     from Settings > Backups & start-up: Backups first. The page itself opens with its sections in that order."""
     page = PAGE.read_text(encoding="utf-8")
     sections = re.findall(r'<section id="([^"]+)"', re.search(r'<div id="windows">(.*?)\n</div>', page, re.S).group(1))
-    assert sections[:3] == ["ask", "send", "report"], sections
+    assert sections[:4] == ["ask", "send", "unlock", "report"], sections
     got = run(tmp_path, """
 (async () => {
   api = async (name) => (name === "backups" ? { list: [] } : { blocks: [] });
@@ -2116,14 +2116,14 @@ def test_the_window_opened_last_stacks_first(tmp_path):
   console.log(JSON.stringify(seen));
 })();
 """)
-    fixed = ["ask", "send", "report"]
+    fixed = ["ask", "send", "unlock", "report"]
     assert got["start"] == sections
-    assert got["a"][:5] == fixed + ["settings", "backups"], got["a"]
-    assert got["changes"][:6] == fixed + ["changelog", "settings", "backups"], got["changes"]
-    assert got["b"] == {"order": got["b"]["order"], "tab": 5, "focus": True} and got["b"]["order"][:6] == fixed + ["settings", "changelog", "backups"], got["b"]
+    assert got["a"][:6] == fixed + ["settings", "backups"], got["a"]
+    assert got["changes"][:7] == fixed + ["changelog", "settings", "backups"], got["changes"]
+    assert got["b"] == {"order": got["b"]["order"], "tab": 5, "focus": True} and got["b"]["order"][:7] == fixed + ["settings", "changelog", "backups"], got["b"]
     assert got["esc"] == {"settings": False, "changes": True, "backups": True}, "Escape closes the window on top, Settings"
     assert got["esc2"] == {"changes": False}
-    assert got["fromSettings"][:5] == fixed + ["backups", "settings"], got["fromSettings"]
+    assert got["fromSettings"][:6] == fixed + ["backups", "settings"], got["fromSettings"]
     assert sorted(got["fromSettings"]) == sorted(sections), "every window kept, none added"
 
 

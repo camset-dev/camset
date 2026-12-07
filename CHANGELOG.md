@@ -5,6 +5,31 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.5.0 (2026-12-07)
+
+Sony a7 V (ILCE-7M5, firmware 2.00) camera-verified definition, 14 bundled Draft camera definitions with scrubbed
+sample files, automatic Draft and near-firmware popups with unlock on Desktop and Web UI, multi-camera sample picker,
+unattended preflight and default reduced statistical proving, link-loss resilience, updated safety decisions, and
+simplified photographer documentation.
+
+### The editor
+
+- Sony a7 V (ILCE-7M5, firmware 2.00) definition with 1,762 settings proved on camera: Full camera-verified mapping over USB and HDMI covering NTSC/PAL video systems, per-mode Shooting Settings copies, Picture Profiles, Creative Look arrays, ISO AUTO limit pairs, Focus Area grids, My Menu slots, Finder/Monitor brightness and color temperature, SteadyShot, Playback filters, DISP screens, memory exposure mirrors, AF Area Registration/Recall hold, Custom WB grids, flash settings, USB settings, and grey-out blockers.
+- 14 bundled Draft camera definitions and scrubbed sample files: Ships preliminary Draft definitions and scrubbed sample files (file name prefix normalized to DSC) for ILCE-1 (4.00), ILCE-6700 (2.00), ILCE-7CM2 (2.01), ILCE-7CR (2.01), ILCE-7M4 (6.02), ILCE-7RM5 (4.00), ILCE-7SM3 (5.01), ILCE-9M3 (4.00), ILME-FX2 (1.01), ILME-FX3 (7.02), ILME-FX3A (2.02), ILME-FX30 (6.01), ZV-E1 (2.02), and ZV-E10M2 (1.02).
+- Automatic Draft and near-firmware warning popups with Desktop and Web unlock: Opening a Draft or different-firmware file automatically shows a safety notice popup in both Desktop and Web UI so photographers can inspect view-only or explicitly unlock edits via Edit draft anyway or Edit anyway.
+- Multi-camera sample picker across Desktop and Web UI: Welcome screen lists all 16 bundled sample cameras grouped into Verified (ILCE-1M2, ILCE-7M5) and Draft (view-only) choices alongside the quick Explore a sample button.
+
+### The mapping kit
+
+- Unattended preflight and optimal stage progression: Adds preflight checks (external/charging power verification, Auto Power OFF Temp. High/Standard confirmation, overheating guard, and headphone confirmation for audio tests) as the first stage of the unattended pipeline, orders unlock_prove before grey_harvest, adds fresh-camera mode discovery and link-aware routing, and fixes six prover cleanup and restoration bugs.
+- Statistical reduced proving by default: Makes statistical sampling the default path across table picker proving, linear boundary-value scale proving, bracket sweeps, flash registration, and Custom Shoot holds while keeping full sweeps available via an explicit full flag.
+- Link-loss resilience: Retries transient session-open errors across LAN and USB with immediate fast-fail on permanent disconnect or link loss, refuses unsafe uploads while the camera is in Playback mode, and checks pending hand restores before queuing unattended chains.
+- Safety decision and guard updates: Allows harmless menu-only rows (brightness, lights, cooling fan, Pre-AF, SteadyShot, Auto Power OFF Temp.) and local-only privacy read screens during unattended runs while keeping audio headphone-gated and link-conflicting, card, or destructive actions protected.
+
+### The project
+
+- Simplified plain-English documentation and cleaner codebase: Rewrites user-facing guides and data contracts for clarity using plain language and recovery steps, removes dated diary notes from comments, adds Draft metadata and Kaitai record-name specs for every definition, passes all Rust, C++, Python, JS, JSON Schema, and strict Zensical checks, and updates GitHub Actions, Python, and Rust dependency pins.
+
 ## 0.4.0 (2026-12-01)
 
 Live camera FTP server reading and writing, camera-exact menu drill-down with resizable tables and Operation Customize

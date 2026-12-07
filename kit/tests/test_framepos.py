@@ -3178,3 +3178,156 @@ def test_native_portrait_osd_frame_avoids_double_stretch_in_orient_and_drive(mon
     drive.screen_text(SimpleNamespace(frame=hdmi_f, blank=False), "down")
     saved_hdmi = np.asarray(Image.open(tmp_path / "00012_hdmi_upright.png").convert("RGB"))
     assert np.array_equal(saved_hdmi, portrait_rgba[..., :3])
+
+
+def test_setup_steps_skip_absent_dials_and_slot_filled_uses_not_by_file(monkeypatch, tmp_path):
+    """afreg_run.available_dials/setup_steps and F.setup_steps skip Focus/Drive dials absent from Mode Dial Control
+    Set, while keeping None-default compatibility; F.slot_filled uses not_by_file.FILLED_MARK when model is known."""
+    import json
+    import afreg_run
+    from camkit import not_by_file
+    from proving import base
+
+    tables = tmp_path / "tables.json"
+    tables.write_text(json.dumps({
+        afreg_run.DIAL_ROW: {"cells": [{"row_label": "Shooting Mode Dial"}]},
+    }), encoding="utf-8")
+    monkeypatch.setattr(base, "TABLES", tables)
+    dials = afreg_run.available_dials()
+    assert dials == {afreg_run.match.key("Shooting Mode Dial")}
+
+    af_steps = afreg_run.setup_steps(None, True, True, dials=dials)
+    assert [k for k, _ in af_steps] == ["drive", "row", "row", "row"]
+    assert ("drive", "Drive Mode = Single Shooting") in af_steps
+    assert ("row", "Focus Mode = Continuous AF") in af_steps
+    assert any(k == "dial" for k, _ in afreg_run.setup_steps(None, True, True))
+
+    fp_steps = F.setup_steps(True, True, "Large", dials=dials)
+    assert fp_steps == [
+        ("drive", "Drive Mode = Single Shooting"),
+        ("row", "Focus Mode = Continuous AF"),
+        ("row", "Switch V/H AF Area = Off"),
+        ("row", "AF Frame Move Amt = Large"),
+    ]
+    assert any(k == "dial" for k, _ in F.setup_steps(True, True))
+
+    monkeypatch.setitem(not_by_file.FILLED_MARK, "ILCE-TEST", (0x023c, (3, 4)))
+
+    class FakeCs(Download):
+        def __init__(self, model, values):
+            super().__init__(values)
+            self.model = model
+
+    assert F.slot_filled(FakeCs("ILCE-TEST", {"set1:0x023c": 3}), 1) is True
+    assert F.slot_filled(FakeCs("ILCE-TEST", {"set1:0x023c": 2}), 1) is False
+    assert F.slot_filled(Download({"set1:0x023c": 4}), 1) is True
+    assert F.slot_filled(Download({"set1:0x023c": 3}), 1) is False
+
+
+def test_choose_area_retries_transient_screen_changed_on_enter(monkeypatch, tmp_path):
+    """choose_area retries a transient safety.ScreenChanged on dialog Enter up to 3 attempts when the dialog stays
+    on the same option without confirmation text, and still raises if the screen left dialog or shows confirmation."""
+    import afreg_run
+    from camkit import ocr, safety
+    from proving import screens
+
+    f1 = tmp_path / "00001_opt.png"
+    f2 = tmp_path / "00002_enter-judged.png"
+    f1.write_bytes(b"")
+    f2.write_bytes(b"")
+
+    class Cam:
+        def __init__(self):
+            self.frame = SimpleNamespace(path=f1)
+            self.kind = "dialog"
+            self.presses = []
+            self.fails_left = 1
+            self.ocr_text = "Focus Area Tracking: Zone"
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind)
+
+        def press(self, key):
+            self.presses.append(key)
+            if key == "enter" and self.fails_left > 0:
+                self.fails_left -= 1
+                self.frame = SimpleNamespace(path=f2)
+                raise safety.ScreenChanged("enter: transient noise")
+            self.kind = "shooting"
+
+    cam = Cam()
+    active = [cam]
+    monkeypatch.setattr(afreg_run, "choose_level", lambda *a: {})
+    monkeypatch.setattr(screens, "carousel_text", lambda c: "Tracking: Zone")
+    monkeypatch.setattr(screens, "later", lambda fn, c: "vlm-token")
+    monkeypatch.setattr(screens, "vlm_option", lambda c: "Tracking: Zone")
+    monkeypatch.setattr(ocr, "read", lambda paths: {p: [] for p in paths})
+    monkeypatch.setattr(ocr, "text_in", lambda words, box: active[0].ocr_text)
+
+    got = afreg_run.choose_area(cam, SimpleNamespace(dir=tmp_path), [], "M", ["Zone", "Tracking: Zone"], {},
+                                (1, None, None), None)
+    assert cam.presses == ["enter", "enter"]
+    assert got["chosen_frame"] == "00002_enter-judged.png"
+
+    # Left dialog -> re-raises ScreenChanged rather than pressing Enter blindly
+    bad_cam = Cam()
+    active[0] = bad_cam
+    bad_cam.fails_left = 1
+
+    def leave_dialog(key):
+        bad_cam.presses.append(key)
+        bad_cam.kind = "menu"
+        raise safety.ScreenChanged("enter: left dialog")
+
+    bad_cam.press = leave_dialog
+    with pytest.raises(safety.ScreenChanged):
+        afreg_run.choose_area(bad_cam, SimpleNamespace(dir=tmp_path), [], "M", ["Zone", "Tracking: Zone"], {},
+                              (1, None, None), None)
+    assert bad_cam.presses == ["enter"]
+
+    # Confirmation words on fresh frame -> refuses via Failed
+    conf_cam = Cam()
+    active[0] = conf_cam
+    conf_cam.fails_left = 1
+
+    def hit_confirm(key):
+        conf_cam.presses.append(key)
+        conf_cam.ocr_text = "Execute Reset Cancel"
+        raise safety.ScreenChanged("enter: confirm")
+
+    conf_cam.press = hit_confirm
+    with pytest.raises(F.afreg_run.sys.modules["prove_run"].Failed, match="confirmation"):
+        afreg_run.choose_area(conf_cam, SimpleNamespace(dir=tmp_path), [], "M", ["Zone", "Tracking: Zone"], {},
+                              (1, None, None), None)
+    assert conf_cam.presses == ["enter"]
+
+
+def test_zone_current_key_resolves_from_definition_index(turned, monkeypatch):
+    """zone_current_key reads the active definition's "Zone position (current; grid index)" record (the ILCE-7M5's
+    set:0x0196 as set1:0x0196) and falls back to ZONE_CURRENT (set1:0x019a); sweep_words and zone_sweep use it."""
+    import afreg_run
+    assert F.zone_current_key({"set:0x0196": {"name": F.ZONE_CURRENT_NAME}}) == "set1:0x0196"
+    assert F.zone_current_key({}) == F.ZONE_CURRENT == "set1:0x019a"
+    assert F.zone_current_key(None) == F.ZONE_CURRENT
+    assert "set1:0x0196" in F.sweep_words({"set:0x0196": {"name": F.ZONE_CURRENT_NAME}})
+
+    class AltZoneCam(ZoneCam):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.slot["set1:0x0196"] = self.slot["set1:0x019a"]
+            self.slot["set1:0x019a"] = 99
+
+        def press(self, key, **kw):
+            super().press(key, **kw)
+            self.slot["set1:0x0196"] = self.slot["set1:0x019a"]
+            self.slot["set1:0x019a"] = 99
+
+    monkeypatch.setattr(afreg_run, "choose_level", choose_level)
+    run, session = turned
+    cam, s = session(cls=AltZoneCam, extra={VD_KEY: 1}, held=None, start=(0, 0))
+    alt_idx = {("set:0x0196" if k == "set:0x019a" else k): ({**v, "key": "set:0x0196"} if k == "set:0x019a" else v)
+               for k, v in zone_vertical_index().items()}
+    line = F.zone_sweep(s.cam, s.link, None, run, [], None, CAROUSEL, CAROUSEL_AXES,
+                        F.plan(made_up_doc(), "Zone")[0], afreg_run.route("Zone", CAROUSEL, CAROUSEL_AXES),
+                        SimpleNamespace(grip=None, vertical="On", allow=["Camera Set. Memory"]), alt_idx, [], {})
+    assert line["confirmed"] == 9 and line["back_same"] and cam.zone == (0, 0)

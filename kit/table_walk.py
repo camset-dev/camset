@@ -36,9 +36,10 @@ from camkit.runs import Run  # noqa: E402
 from camkit.screen import same_position, same_state  # noqa: E402
 from crawl_run import go_to  # noqa: E402
 from prove_run import Failed, at_label, bar_text, place, same_place  # noqa: E402
-from runner import (add_info_ok_argument, add_scan_argument, info_ok_or_exit, load_scan,  # noqa: E402
-                    menu_from_shooting, prover_session, read_json, write_json)
-from proving import screens  # noqa: E402
+from proving import prereq, screens  # noqa: E402
+from runner import (add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
+                    info_ok_or_exit, load_scan, menu_from_shooting, prover_session, read_json, recorded_mode,
+                    scan_dir, write_json)
 
 TABLES = {
     "Image Quality Settings": {"path": ["Image Quality Settings"], "screen": "table"},
@@ -112,7 +113,7 @@ def cell_labels(cam, fn_rows=FN_ROWS) -> dict:
 class Grid:
     """What the walk knows of one table: each (place, arrow) -> place, and the travel between them.
     A place whose move once ended somewhere else is "unsure": My Dial's OK button keeps a column it
-    does not show (Left/Right on it move that column; Up goes back up into it, 2026-10-29), so
+    does not show (Left/Right on it move that column; Up goes back up into it), so
     travel re-plans after every press from where the cursor really is, and routes round unsure places
     when it can."""
 
@@ -161,10 +162,12 @@ class Grid:
         raise Failed(f"travelling to {there} the cursor did not get there in 40 presses ({cam.frame.path.name})")
 
 
-def explore(cam, grid: Grid, row_place=None):
+def explore(cam, grid: Grid, row_place=None, name: str = ""):
     """Press every arrow once at every place the cursor can reach (fails closed off the table). An
-    arrow that leaves for the table's own menu row (Left on Mode Dial Control Set, 2026-10-29) is
-    noted as an exit, never used again, and Right goes back in."""
+    arrow that leaves for the table's own menu row (Left on Mode Dial Control Set) is
+    noted as an exit, never used again, and Right goes back in. On a single-column table (Image
+    Quality Settings with one slot) Right on a cell opens its chooser: cancel with MENU, re-entering
+    via row_place if leaving a notice closed the table too."""
     here = grid.start
     for _ in range(1000):
         untried = [(p, k) for p in sorted(grid.seen) for k in ARROWS if (p, k) not in grid.moves]
@@ -188,6 +191,34 @@ def explore(cam, grid: Grid, row_place=None):
             grid.seen.add(to)
             here = to
             continue
+        if to is None and best[1] == "right" and best[0][0] == "cell" and cam.read().kind in ("list", "picker", "notice"):
+            opened = cam.read().kind
+            if opened == "notice":
+                text = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
+                if safety.confirmation(text):
+                    raise Failed(f"right at {best[0]} opened a confirmation notice ({cam.frame.path.name})")
+                if re.search(r"not available|invalid", text, re.I):
+                    leave_notice(cam)
+                else:
+                    cam.press("menu")
+            else:
+                cam.press("menu")
+            grid.moves[best] = ("opens",)
+            print(f"   right at {best[0][1:]} opens its {opened}: cancelled with MENU", flush=True)
+            if pos_of(cam.read()) == best[0]:
+                here = best[0]
+                continue
+            if row_place is not None and same_place(place(cam), row_place):
+                right_on_row(cam, name)
+                to = pos_of(cam.read())
+                if to is None:
+                    raise Failed(f"Right from the menu row did not go back into the table ({cam.read().kind}, "
+                                 f"{cam.frame.path.name})")
+                grid.seen.add(to)
+                here = to
+                continue
+            raise Failed(f"MENU after right at {best[0]} did not return to the cell ({cam.read().kind}, "
+                         f"{cam.frame.path.name})")
         if to is None:
             raise Failed(f"{best[1]} at {best[0]} left the screen ({cam.read().kind}, {cam.frame.path.name})")
         grid.record(*best, to)
@@ -251,6 +282,20 @@ def right_on_row(cam, name: str) -> None:
         raise Failed(f"Right on {name!r} opened a notice before its screen, not passed: {got['refused']}")
 
 
+def _near_pos(pos, candidates, tol: int = 6):
+    """Return the closest (x, y) in `candidates` within `tol` px on both axes, else None."""
+    best = None
+    best_dist = None
+    for cx, cy in candidates:
+        dx, dy = abs(pos[0] - cx), abs(pos[1] - cy)
+        if dx <= tol and dy <= tol:
+            dist = dx + dy
+            if best_dist is None or dist < best_dist:
+                best = (cx, cy)
+                best_dist = dist
+    return best
+
+
 def walk_table(cam, name: str, limit: int, only=None, had=None) -> dict:
     """only: the cells (their pos, as recorded) to open this time; the others keep what `had` holds."""
     row_place = place(cam)
@@ -259,15 +304,16 @@ def walk_table(cam, name: str, limit: int, only=None, had=None) -> dict:
     if start is None or cam.read().kind != TABLES[name]["screen"]:
         raise Failed(f"Right on {name!r} opened {cam.read().kind}, not a {TABLES[name]['screen']} ({cam.frame.path.name})")
     grid = Grid(start)
-    here = explore(cam, grid, row_place)
+    here = explore(cam, grid, row_place, name=name)
     print(f"{name}: {sum(p[0] == 'cell' for p in grid.seen)} cells, "
           f"{sum(p[0] == 'button' for p in grid.seen)} buttons, {len(grid.moves)} moves", flush=True)
     cells, buttons = [], []
     kept = {tuple(c["pos"]): c for c in (had or {}).get("cells", [])} if only else {}
     for p in sorted(grid.seen, key=lambda q: (q[0], q[2], q[1])):
-        if only and p[0] == "cell" and tuple(p[1:]) not in only:
-            if tuple(p[1:]) in kept:
-                cells.append(kept[tuple(p[1:])])
+        if only and p[0] == "cell" and _near_pos(tuple(p[1:]), only) is None:
+            prev = _near_pos(tuple(p[1:]), kept)
+            if prev is not None:
+                cells.append(kept[prev])
             continue
         here = grid.travel(cam, here, p)
         info = {"pos": list(p[1:]), **cell_labels(cam, TABLES[name].get("fn_rows", FN_ROWS))}
@@ -277,15 +323,24 @@ def walk_table(cam, name: str, limit: int, only=None, had=None) -> dict:
             continue
         if TABLES[name]["screen"] == "table" and re.search(r"set\s*all|rec\.?\s*media|^\s*ok\s*$", info["value"], re.I):
             # reads like a button (they act at once): never Enter, whatever the shape said. Not on
-            # the Fn Menu, whose tiles show functions ("Rec. Media Settings" is one, 2026-10-29)
+            # the Fn Menu, whose tiles show functions ("Rec. Media Settings" is one)
             info["reads_as_button"] = True
             buttons.append(info)
             print(f"   cell {p[1:]} reads like a button ({info['value']!r}): not entered", flush=True)
             continue
         open_and_walk(cam, info, limit)
         if pos_of(cam.read()) != p:
-            raise Failed(f"{name}: after the {info['opens']} the cursor is not back on its cell "
-                         f"({cam.read().kind}, {cam.frame.path.name})")
+            if same_place(place(cam), row_place):
+                right_on_row(cam, name)
+                here = pos_of(cam.read())
+                if here is None:
+                    raise Failed(f"{name}: Right from the menu row did not go back into the table "
+                                 f"({cam.read().kind}, {cam.frame.path.name})")
+            else:
+                raise Failed(f"{name}: after the {info['opens']} the cursor is not back on its cell "
+                             f"({cam.read().kind}, {cam.frame.path.name})")
+        else:
+            here = p
         n = len(info.get("options", []))
         print(f"   {info['row_label']!r} / {info['col_label']!r} = {info['value']!r}: {info['opens']}"
               + (f", {n} options{'' if info.get('wrapped', True) else ' (did not come round)'}" if n else ""), flush=True)
@@ -400,6 +455,7 @@ def walk_keyset(cam, name: str, limit: int) -> dict:
             # a snake through the grid: along the row, then Down and back. Left is never pressed in
             # the first column, where it could take the focus out to the tabs
             seen, direction, left_x = [], "right", cam.read().marker[0]
+            one_col = bool(s.boxes) and (s.boxes[0][1] - s.boxes[0][0]) >= 200
             while True:
                 here = cam.read().marker
                 seen.append(here)
@@ -414,7 +470,7 @@ def walk_keyset(cam, name: str, limit: int) -> dict:
                 def new_cell(x, seen=seen):
                     return x.kind == "keyset" and x.focus == "cell" and x.marker not in seen
                 moved = False
-                if direction == "right" or here[0] > left_x + 6:
+                if not one_col and (direction == "right" or here[0] > left_x + 6):
                     cam.press(direction)
                     step = step + [direction]
                     s = cam.read()
@@ -427,7 +483,8 @@ def walk_keyset(cam, name: str, limit: int) -> dict:
                     s = cam.read()
                     if not new_cell(s) or s.marker[1] <= here[1]:
                         break                              # the bottom row: the grid is done
-                    direction = "left" if direction == "right" else "right"
+                    if not one_col:
+                        direction = "left" if direction == "right" else "right"
         page["items"] = items
         pages.append(page)
         cam.press("menu")                                  # out of the keys: the camera goes back to the row
@@ -534,8 +591,12 @@ def main():
                     help="with --diff-pickers: path to tables.json (default: runs/<camera>/kit2_tables/tables.json)")
     ap.add_argument("--baseline", default=None,
                     help="with --diff-pickers: slot name substring to use as baseline instead of largest cluster")
+    ap.add_argument("--run", default="kit2_tables",
+                    help="run folder in runs/<camera>/ (default kit2_tables)")
     add_scan_argument(ap)
     add_info_ok_argument(ap)
+    prereq.add_set_argument(ap)
+    add_allow_argument(ap)
     a = ap.parse_args()
     if a.diff_pickers:
         src = Path(a.tables_file) if a.tables_file else (Run("kit2_tables").dir / "tables.json")
@@ -551,22 +612,39 @@ def main():
                 print(f"  {sname}: +{len(sd['only_here'])} only_here={sd['only_here'][:5]}, "
                       f"-{len(sd['missing_from_baseline'])} missing={sd['missing_from_baseline'][:5]}", flush=True)
         return 0
+    if a.allow:
+        allowed_or_exit(a.allow)
+    sets = prereq.parse_sets(a.set, a.allow)
     todo = [t for t in TABLES if not a.rows or t in a.rows]
     # --info-ok names a table's first-time screen by its row ("Custom Key/Dial Set.") and the screen's whole text
     screens.INFO_OK.update(info_ok_or_exit(a.info_ok, [" > ".join(TABLES[t]["path"]) for t in todo],
                                            labels={x for t in todo for x in TABLES[t]["path"]}))
     cycle, model = load_scan(a.scan)
-    run = Run("kit2_tables")
+    run = Run(a.run)
     out_path = run.dir / "tables.json"
     found = read_json(out_path) if out_path.exists() else {}
     hdmi = eyes_from_config(run)
+    set_mode = recorded_mode(scan_dir(a.scan)) or "Stills" if sets else "Stills"
     # a read-only walk in the session every runner runs (runner.prover_session): closed with cleanup presses after it
     # whatever stopped it; if anything changed, the start goes back, and a camera not known to be as the start file
     # exits EXIT_UNRESTORED
     with prover_session(run, hdmi, start_why="the settings download", say_start=False,
-                        end_why="the settings download after the walk", watch_restart=False) as s:
+                        end_why="the settings download after the walk", watch_restart=bool(sets),
+                        **({"may_open": set(a.allow)} if a.allow else {})) as s:
         cam = s.cam
         try:
+            if sets:
+                prereq.apply_sets(
+                    cam,
+                    s.link,
+                    hdmi,
+                    cycle,
+                    model,
+                    s.start,
+                    sets,
+                    mode=set_mode,
+                    allowed=tuple(a.allow),
+                )
             menu_from_shooting(cam)
             j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
             if j is None:

@@ -67,7 +67,7 @@ from camkit import link as camlink
 from camkit import budget, live, safety, screen, session
 from camkit.start import kit_command, quoted
 from camkit.frames import eyes_default, load
-from camkit.link import Link, StopRequested
+from camkit.link import Disconnected, Link, StopRequested
 from camkit.live import LiveCamera, body_of, close, lit_text, lone_of, text_of, withheld_on
 from camkit.runs import RESTORE_BY_HAND, clear_restore_by_hand, mark_restore_by_hand
 from camkit.vlm import check_readers
@@ -97,7 +97,7 @@ _UMASK = _read_umask()
 LATEST_SCAN = "latest"          # --scan's default where a runner names no scan of its own: latest_scan()
 # The menus differ per shooting mode (Movie and S&Q have menus of their own, and the pages differ), so a page scan
 # records the mode it was made in, in SCAN_MODE_FILE beside its model.json: {"mode": one of SCAN_MODES}, written by
-# kit/page_scan.py --mode, or for a scan made before 2026-11-11 by kit/page_model.py --mode (record_mode). A runner
+# kit/page_scan.py --mode, or for a scan made by kit/page_model.py --mode (record_mode). A runner
 # takes by default only the latest scan of the mode it works in (latest_scan), and a scan that records no mode never
 # (no mode is guessed from a folder's name): driving a camera by another mode's menu map presses keys on rows that
 # are not where the map says. SCAN_MODES are the Still/Movie/S&Q switch's positions, as the proofs' contexts and kit/
@@ -109,7 +109,7 @@ SWITCH_KEPT = "mode_switch.json"   # in a run folder: kit/provers/mode_switch.py
 # A scan is taken by default only once it is whole (scan_unready): kit/page_scan.py records its mode with "lap":
 # LAP_SCANNING before its first press and LAP_WHOLE once it has written a full lap (mark_lap_whole), and its page model
 # (model.json, kit/page_model.py) must be newer than that lap. A record without "lap" was written by kit/page_model.py
-# --mode for a scan made before 2026-11-11, which it takes only for a folder holding a whole lap.
+# --mode for a scan made, which it takes only for a folder holding a whole lap.
 LAP_SCANNING, LAP_WHOLE = "scanning", "whole"
 # Intelligent Auto's menu is not known to be P/A/S/M's: no scan of it has been made on any body yet, Flash Mode
 # offers options there no other mode offers, and a page whose row count differs is a page no other scan knows (the
@@ -136,7 +136,7 @@ scan_mode.__name__ = "shooting mode"          # argparse's word for a refused va
 # A page scan matches only frames from the eyes it was made with (page keys and signatures differ between the capture
 # dongle's picture and the camera's own), so a scan records its eyes too (kit/page_scan.py: "eyes" in SCAN_MODE_FILE),
 # a runner takes by default only the latest scan of the eyes it sees with (latest_scan), and a named scan of other eyes
-# stops before the link opens (scan_dir). A scan made before 2026-11-19 records none: taken as before, said once
+# stops before the link opens (scan_dir). A scan made records none: taken as before, said once
 EYES = ("hdmi", "osd")
 EYES_SAID = {"hdmi": "HDMI eyes (the capture dongle)", "osd": "OSD eyes (the camera's own picture through the link)"}
 
@@ -149,14 +149,14 @@ def current_eyes() -> str:
 
 def recorded_eyes(scan) -> str | None:
     """The eyes a page scan was made with, as it recorded them (SCAN_MODE_FILE's "eyes"); None for a scan that records
-    none (every scan made before 2026-11-19) or names no eyes of EYES."""
+    none (every scan made) or names no eyes of EYES."""
     eyes = scan_record(scan).get("eyes")
     return eyes if eyes in EYES else None
 
 
 def recorded_mode(scan) -> str | None:
     """The shooting mode a page scan was made in, as it recorded it (SCAN_MODE_FILE); None when it records none (every
-    scan made before 2026-11-11) or its file names no mode of SCAN_MODES."""
+    scan made) or its file names no mode of SCAN_MODES."""
     try:
         return scan_mode(read_json(Path(scan) / SCAN_MODE_FILE).get("mode"))
     except (OSError, ValueError, AttributeError):
@@ -222,7 +222,7 @@ def mark_lap_whole(scan, scan_id: str | None = None) -> None:
 
 def record_model(scan, lap: list) -> None:
     """Which lap the page model kit/page_model.py just built is of ("model_of": the scan id its records carry), in the
-    scan's record, when the scan has a record and the lap carries an id (a scan made since 2026-11-11); else nothing."""
+    scan's record, when the scan has a record and the lap carries an id (a scan made); else nothing."""
     got = scan_record(scan)
     lap_id = next((r.get("scan") for r in lap if isinstance(r, dict) and r.get("scan")), None)
     if got and lap_id:
@@ -324,7 +324,7 @@ def _switches(root: Path | None = None) -> list:
 
 
 def switch_left(kept: dict) -> str | None:
-    """The shooting mode a kept switch record left the camera in: its "scan_mode" (a record made since 2026-11-11),
+    """The shooting mode a kept switch record left the camera in: its "scan_mode" (a record made),
     else its "to" (a family's name, or P/A/S/M/Auto: Stills); None for a record that names no mode."""
     to = kept.get("scan_mode") or kept.get("to") if isinstance(kept, dict) else None
     try:
@@ -412,7 +412,7 @@ def shown_parts(shows: str) -> tuple:
 
 
 def switch_from(kept: dict) -> str:
-    """The shooting mode a kept switch started from: its record's "from" (since 2026-11-11), else Stills, the mode an
+    """The shooting mode a kept switch started from: its record's "from", else Stills, the mode an
     older switch navigated by default (mode_switch.py --in)."""
     try:
         return scan_mode(kept.get("from") or "Stills")
@@ -904,7 +904,7 @@ def scan_screens(scan: Path, cycle: list) -> list:
     """The screens of the page scan's positions (camkit.screen.read of each one's saved frame), read by the kit as it is
     now: from the camera's cache (scan_cache_path) where it holds them for these very frames read by this very kit (a
     hash of the frames' bytes and kit_digest), else read afresh and kept there. A scan's 273 frames took 3.2 s to load
-    and read at every run's start (0.9 s to load, 2.4 s to read, 2026-11-19), the same frames each time. A frame
+    and read at every run's start (0.9 s to load, 2.4 s to read), the same frames each time. A frame
     changed, a kit file changed, or a cache that cannot be read is read afresh; a cache that cannot be written changes
     nothing. Noted "cached" or "read" (camkit.budget).
     The cache is a pickle, and unpickling runs whatever the file says, while a runs folder can be packed and handed to
@@ -968,8 +968,8 @@ def menu_check(cam, tag: str = "menu-check", clock=None, poll: float = 0.05):
 def menu_from_shooting(cam, **kw) -> None:
     """MENU from the shooting screen by the one helper (camkit.live.menu_from_shooting: never a second MENU without a
     fresh look just before it; its keywords as given), on this module's clock. MENU can go unanswered just after a
-    download (two in a row, 2026-10-30); a second MENU on a menu that is only slow closes it again (2026-10-29,
-    2026-11-18)."""
+    download (two in a row); a second MENU on a menu that is only slow closes it again (
+    )."""
     live.menu_from_shooting(cam, clock=time, **kw)
 
 
@@ -1065,7 +1065,7 @@ def restoring(what: str = "the restore", withhold: bool = False):
     withhold (a --network or --owner run): the error's quoted texts withheld, as the run's first error line has them.
     One case is a run that did not start, not an unrestored camera: the eyes could not be opened (eyes_failed) and this
     run has sent no command to the camera at all (camkit.link.SENT); it says so, the eyes' own words kept, and exits as
-    a run refused before anything is sent does (status 1). 2026-11-18: the capture dongle refused the mode asked (the
+    a run refused before anything is sent does (status 1). the capture dongle refused the mode asked (the
     camera's HDMI output on Auto) and a prove_run whose camera was exactly on its start file exited 4."""
     said = safety.quoted_withheld if withhold else str
     try:
@@ -1109,9 +1109,9 @@ def end_session(link, eyes, start: Path, why: str = "the settings download after
     any other, or one that cannot be looked at, nothing is downloaded or uploaded (an upload restarts the camera, and a
     session dropped with a question open can apply it): hold_for_owner writes RESTORE_BY_HAND, keeps the link open,
     asks the owner to clear the screen and closes once the shooting screen is back, exit EXIT_RESTORE_BY_HAND
-    (2026-11-14, a review).
+    (a review).
     A STOP asked for while that wait goes on (camkit.session.wait_for's StopRequested) ends the wait as the other
-    failures do, and the restore goes on all the same (2026-11-08: it used to leave the camera unrestored and exit
+    failures do, and the restore goes on all the same (it used to leave the camera unrestored and exit
     EXIT_UNRESTORED): the STOP still refuses every further press (camkit.link: no press, dial or set after a STOP but
     a cleanup press), never the download and the upload a restore is made of. A restore that raises (the upload
     refused or unanswered) exits EXIT_UNRESTORED (restoring). show=0 counts the records that differ from the start file
@@ -1131,11 +1131,14 @@ def end_session(link, eyes, start: Path, why: str = "the settings download after
             reached = True
         except StopRequested:                   # the STOP holds for every press; only the restore goes on
             print("STOP file: the wait for the shooting screen ends here; restoring all the same", flush=True)
+        except Disconnected as e:
+            print(f"   {why}: {said(f'{type(e).__name__}: {e}')}", flush=True)
+            raise
         except Exception as e:                  # Failed (no shooting screen), RuntimeError (the feed), LinkError
             print(f"   {why}: {said(f'{type(e).__name__}: {e}')}; restoring all the same", flush=True)
         if not reached:
             # the shooting screen did not come: the restore (a download, an upload that restarts the camera) goes only
-            # over a screen that asks nothing, judged on a fresh frame; else the owner clears it first (2026-11-14)
+            # over a screen that asks nothing, judged on a fresh frame; else the owner clears it first
             kind, why_not = restorable_now(link, eyes)
             if kind is None:
                 with restore_options(show=show, expected=expected, tag=tag):
@@ -1212,7 +1215,7 @@ def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: 
     first (camkit.runs: no link opens until kit/tools/upload_check.py has put the start file back), the link is kept
     open and nothing is pressed, the owner is asked to clear the screen by hand (MENU, or Cancel on the camera), and the
     run waits, looking every `poll` s, until the screen reads as the shooting screen; then, the link still healthy,
-    the kit restores the start file itself (session.finish, the owner's word 2026-11-24): a newly written marker is
+    the kit restores the start file itself (session.finish, the owner's word): a newly written marker is
     cleared only after the restore checks out (here when nothing differed, else in restore_checked), while any
     pre-existing marker (first_open/link_loss) stays untouched for its caller; a refused download or failed restore
     keeps the marker and exits EXIT_RESTORE_BY_HAND with the command that puts the start file back. With keys (a
@@ -1223,7 +1226,7 @@ def hold_for_owner(link, eyes, start: Path, why: str, keys: bool = False, poll: 
     (its file, or a first Ctrl-C) ends nothing here: it is said once that the link stays open until the screen is
     cleared, since closing it could apply the screen, and that a second Ctrl-C closes it anyway, the marker kept. No
     time limit closes it: closing on a timer could apply the screen, so an unattended run keeps waiting and says the
-    request again every `say_every` s (2026-11-14, a review)."""
+    request again every `say_every` s (a review)."""
     opts = _RESTORE_OPTS.get() or {}
     if show is None:
         show = opts.get("show")
@@ -1378,7 +1381,7 @@ def close_screen(cam, link) -> None:
         raise CloseGaveUp(str(e.code)) from e
 
 
-# The screens camkit.live.close may give up on with the restore still tried over them (2026-11-08, the owner): kinds
+# The screens camkit.live.close may give up on with the restore still tried over them (the owner): kinds
 # the reader knows, none of which executes anything on OK. A restore over an open option list was proved on the camera
 # (runs/ILCE-1M2_fw4.00/kit2_dialog_restore, frame 00034_left-open.png: Grid Line Display one option along, its list
 # left open; the download closed the list, the start file went up, 0 records differed after)
@@ -1388,7 +1391,7 @@ RESTORABLE_KINDS = frozenset({"menu", "submenu", "tiles", "list", "fields", "sid
 
 def restorable_after_close(cam) -> tuple:
     """(the last screen's kind, "") when the restore may be tried over it after camkit.live.close gave up: a kind
-    RESTORABLE_KINDS names that asks nothing by its shape (safety.enter_refused, 2026-11-14: no question mark above its
+    RESTORABLE_KINDS names that asks nothing by its shape (safety.enter_refused: no question mark above its
     footer, and a notice, which has refused every MENU close sent, only with its OK plainly its only button,
     safety.lone_ok) and whose text safety.confirmation_refused does not take for a confirmation (its words run together
     too: a refusal only). (None, why not) when the kind is another (unknown, a dialog, a picker), the screen asks or may
@@ -1443,14 +1446,14 @@ def close_for_restore(cam, link, start: Path, show: int | None = None, expected=
     STOP too. When that fails as well (the eyes' feed gone: a RuntimeError), it is said and the session goes on to
     end_session, whose reach closes what is still open and whose restore is tried all the same: an unguarded close
     once skipped the restore. When camkit.live.close gives up (its SystemExit after 8 tries, or CloseGaveUp), the last
-    screen decides (restorable_after_close, 2026-11-08): on a menu, submenu, the Main tiles, a list, number fields, a
+    screen decides (restorable_after_close): on a menu, submenu, the Main tiles, a list, number fields, a
     side list, a table, a checklist, a look panel, the white balance grid or a notice, none of them reading as a
     confirmation, it is said ("closing gave up on a <kind> screen; restoring all the same") and the session goes on to
     end_session as after the other failures, the download closing what is open. On any other screen (unknown, a
     dialog), one that reads as a confirmation, or none that can be read, no restore is tried over it and the link is not
     closed over it either, since a session dropped with a question open can apply it: hold_for_owner writes
     RESTORE_BY_HAND for `start`, the run's start file, keeps the link open while the owner clears the screen, and exits
-    EXIT_RESTORE_BY_HAND (2026-11-14, a review: it closed the link over the screen, exit EXIT_UNRESTORED). On a
+    EXIT_RESTORE_BY_HAND (a review: it closed the link over the screen, exit EXIT_UNRESTORED). On a
     --network or --owner run every line it prints has an error's quoted texts withheld (camkit.live.withheld_on), as the
     run's first error line has."""
     opts = _RESTORE_OPTS.get() or {}
@@ -1476,6 +1479,9 @@ def close_for_restore(cam, link, start: Path, show: int | None = None, expected=
                 with restore_options(show=show, expected=expected, tag=tag):
                     return hold_for_owner(link, getattr(cam, "hdmi", None), start, why_not, keys=use_keys)
             print(f"closing gave up on a {kind} screen; restoring all the same", flush=True)
+        except Disconnected as e:
+            print(f"closing: {withheld_on(cam, f'{type(e).__name__}: {e}')}", flush=True)
+            raise
         except Exception as e:
             print(f"closing: {withheld_on(cam, f'{type(e).__name__}: {e}')}; restoring all the same", flush=True)
 
@@ -1494,7 +1500,7 @@ def close_menu_and_wait(link, eyes, why: str, read=None, wait=None) -> None:
 
 # The Main tab's page (the a1 II's "Main 2/63", "Main 2/59" in Movie and S&Q): a status panel of tiles beside its group
 # headings, no rows, and no page scan holds it. The camera reopens its menu where it was last closed, so a run that
-# closed it there (tco_1fps_look's tab-column jump at S&Q 1fps, kit2_greyrow 04498, 2026-11-21) leaves it to the next
+# closed it there (tco_1fps_look's tab-column jump at S&Q 1fps, kit2_greyrow 04498) leaves it to the next
 # (kit2_pp_cd_sq 00004): its breadcrumb, then its page count, lead the screen's text
 MAIN_PAGE = re.compile(r"\s*main\s+\d+\s*/\s*\d+", re.I)
 
@@ -1517,7 +1523,7 @@ def shows_main(cam) -> bool:
 def slow_or_exit(start, doing: str = "", mode: str | None = None) -> None:
     """Exit EXIT_REFUSED, nothing pressed, where the settings file `start` (a session's start download) holds a state in
     which this camera has been seen to act on one button press twice (camkit.slow_states, named by the definition: the
-    a1 II's S&Q family with S&Q Frame Rate at 1fps, 2026-11-21), saying in plain words what the kit saw, why it will not
+    a1 II's S&Q family with S&Q Frame Rate at 1fps), saying in plain words what the kit saw, why it will not
     press and what to do; nothing where it holds none, the definition names none, or the file cannot be read. `mode`:
     the shooting mode a switch would land in (kit/provers/mode_switch.py --to)."""
     from camkit import slow_states
@@ -1593,7 +1599,8 @@ def prover_session(run, eyes, start_tag: str = "before", may_open=(), settle: fl
                    note: str = "THE START FILE DID NOT TAKE: check the camera", close_eyes: bool = True,
                    exit_unrestored: bool = True, show: int | None = None, expected=frozenset(), *,
                    readers: bool = True, reach=None, start_why: str = "the start download", lock=None,
-                   camera: bool = True, end_reach=None, keys: bool = False, on_end=None, watch_restart: bool = True):
+                   camera: bool = True, end_reach=None, keys: bool = False, on_end=None, watch_restart: bool = True,
+                   allow_audio: bool = False):
     """Every runner's session with the camera (decision 15): the readers checked (check_readers), the link opened and
     the eyes attached, the start (session_start: the shooting screen, the start download, the menu's lock waited out),
     a LiveCamera (may_open: the never-open rows the owner allowed this run), then the body. An exception in the body (a
@@ -1626,7 +1633,8 @@ def prover_session(run, eyes, start_tag: str = "before", may_open=(), settle: fl
             eyes.attach(link)
             start = session_start(link, eyes, start_why, start_tag, reach=reach, say=say_start, settle=settle,
                                   lock=lock)
-            cam = LiveCamera(link, eyes, run, may_open=may_open) if camera else None
+            cam = LiveCamera(link, eyes, run, may_open=may_open,
+                             **({"allow_audio": True} if allow_audio else {})) if camera else None
             ps = ProverSession(link, cam, start, show=show, expected=expected, keys=keys, end_tag=end_tag)
             try:
                 yield ps
@@ -1634,6 +1642,9 @@ def prover_session(run, eyes, start_tag: str = "before", may_open=(), settle: fl
                 print(f"stopped: {type(e).__name__}: {e}", flush=True)
                 if cam is not None:
                     ps.close()
+            finally:
+                if cam is not None and hasattr(cam, "release_secret"):
+                    cam.release_secret()
             ending = ps.ending if ps.ending is not None else end_session(
                 link, eyes, start, end_why, tag=end_tag, reach=end_reach, show=show, expected=expected, keys=keys)
             ps.ending = ending
@@ -1660,6 +1671,12 @@ def proofs_file(run, context: str | None = None, extra: dict | None = None):
 def add_allow_argument(ap):
     """--allow LABEL, repeatable, as drive.py has it: a never-open row this run may enter (the owner's word, per row)."""
     ap.add_argument("--allow", action="append", default=[], help="a never-open label this run may enter")
+
+
+def add_audio_argument(ap):
+    """Register --allow-audio / --headphones to permit audio-output settings when headphones are attached."""
+    ap.add_argument("--allow-audio", "--headphones", dest="allow_audio", action="store_true",
+                    help="allow audio-output settings (beeps, volumes, audio signals, 4ch monitoring; never Screen Reader)")
 
 
 def allowed_or_exit(labels) -> str:
@@ -1694,6 +1711,42 @@ def add_info_ok_argument(ap) -> None:
                          f"{INFO_OK_SLACK} of the notice's letters may go unaccounted for), only where the notice asks "
                          "nothing and shows OK alone; one row each, repeatable; without it a notice is recorded, never "
                          "passed")
+
+
+def add_chose_info_ok_argument(ap) -> None:
+    """--chose-info-ok "PHRASE", repeatable: after choosing a table/picker option, take the OK of an information notice
+    whose whole text is PHRASE (notice_words), only where the notice asks nothing and shows OK alone."""
+    ap.add_argument("--chose-info-ok", action="append", default=[], metavar="PHRASE",
+                    help="after choosing a table/picker option, take the OK of an information notice whose whole text is "
+                         "PHRASE as written (repeatable; never passes a confirmation, question, or multi-button notice)")
+
+
+def chose_info_ok_or_exit(values) -> list[str]:
+    """--chose-info-ok phrases normalized via notice_words; exits before connecting if any phrase is empty, has regex
+    signs or '?', is shorter than INFO_OK_WORDS/INFO_OK_MIN, or reads as a confirmation or never-open screen."""
+    out = []
+    for given in values or ():
+        s = str(given)
+        phrase = notice_words(s)
+        if not s.strip() or not phrase:
+            sys.exit(f"--chose-info-ok {given!r}: give the notice's whole text as written")
+        if INFO_OK_SIGNS & set(s):
+            sys.exit(f"--chose-info-ok {given!r}: give the notice's whole text as written, with no sign such as "
+                     f"{' '.join(sorted(INFO_OK_SIGNS & set(s)))} (compared word for word, never as a pattern)")
+        if "?" in safety.fold(s):
+            sys.exit(f"--chose-info-ok {given!r}: the phrase asks a question, and a notice that asks is never passed")
+        if len(phrase.split()) < INFO_OK_WORDS or sum(c.isalnum() for c in phrase) < INFO_OK_MIN:
+            sys.exit(f"--chose-info-ok {given!r}: give at least {INFO_OK_WORDS} words and {INFO_OK_MIN} letters: the "
+                     "notice's whole text as written")
+        why = safety.confirmation(s) or safety.plain_view(safety.screen_refused, s)
+        if why:
+            sys.exit(f"--chose-info-ok {given!r}: the phrase reads as what no notice passed may say ({why})")
+        if phrase not in out:
+            out.append(phrase)
+    for phrase in out:
+        print(f"--chose-info-ok: after choosing an option, the OK of an information notice reading {phrase!r} is taken",
+              flush=True)
+    return out
 
 
 def notice_words(text) -> str:
@@ -1750,7 +1803,7 @@ def run_together_refused(row: str) -> str | None:
     safety.readings) that had signs in it is never-open with them left out (safety.never_open, which judges that one
     word alone: "steady.shot"), or a word holds one of the never-open list's names run together (joined,
     _never_open_words). A name read across two words, or a word that is a name alone ("File Format", "Zoom Ring Rotate",
-    "Time Code Preset"), is safety.path_refused's to judge, which info_ok_or_exit asks first: since 2026-11-14 it reads a
+    "Time Code Preset"), is safety.path_refused's to judge, which info_ok_or_exit asks first: it reads a
     name with its spaces taken out or its CamelCase set apart too ("DeleteAll", "ScreenReader"), as the walker judges the
     lit row before it opens it (camkit.live), and this check adds the words run together that no space or capital
     marks."""
@@ -1837,7 +1890,7 @@ def confirm_phrase_or_exit(value, flag: str = "--confirm") -> str:
     """A run's --confirm "SCREEN TEXT" without --owner (kit/drive.py, kit/tools/card_actions.py) as the phrase's words
     (notice_words): the whole text of the one screen the run will answer, compared as --info-ok compares a notice's
     (proving.screens.notice_cover: its words in order, at most INFO_OK_SLACK letters left over). It lifts the shape check
-    (safety.enter_refused) for one Enter on that screen alone, never the confirmation words (2026-11-14, a review: a
+    (safety.enter_refused) for one Enter on that screen alone, never the confirmation words (a review: a
     flag an agent types lifted every Enter of the run): a screen that asks to format, delete or reset goes only by the
     owner route, drive.py --owner --confirm, whose row name the person at the terminal types. Exits before anything
     connects on a bare flag, a phrase with a pattern's sign, one of fewer than INFO_OK_WORDS words or INFO_OK_MIN letters,
@@ -1881,7 +1934,7 @@ def notes_named_or_exit(values, rows) -> dict:
     """--info-ok for a prover that passes a note Right on one of `rows` opens before the row's own screen (Mode Dial
     Control Set's, kit/provers/mode_switch.py, afreg_run.py and framepos_run.py: proving.screens.pass_note): each value
     judged as info_ok_or_exit judges it, its row one of `rows`, and put into proving.screens.INFO_OK, the dict the notes
-    are passed by. Since 2026-11-14 such a note's OK goes only as --info-ok names it, or where the camera refuses MENU on
+    are passed by. Since such a note's OK goes only as --info-ok names it, or where the camera refuses MENU on
     it and OK is its only button (camkit.live.leave_notice). Exits before anything connects on a value refused."""
     from proving import screens
     named = info_ok_or_exit(values, rows) if values else {}
@@ -1951,7 +2004,7 @@ def network_decided_or_exit(run=None, look: bool = False) -> tuple:
     f = reviewed_scope()
     if not f.is_file():
         # a --network run reads the owner's decisions and statements from the reviewed scope, and without one it does
-        # not start (2026-11-15, the maintainer)
+        # not start (the maintainer)
         sys.exit(f"--network reads the owner's decisions and statements from the camera's reviewed scope, and there is "
                  f"no reviewed scope ({paths.shown(f)}): nothing was sent to the camera. The owner starts one at their "
                  "own terminal with kit/tools/owner_statement.py cards (the blank-cards statement a look lap's first "
@@ -1985,7 +2038,7 @@ def network_decided_or_exit(run=None, look: bool = False) -> tuple:
 
 def _no_duplicate_keys(pairs):
     """json's object_pairs_hook: an object whose keys repeat is refused, never read as its last copy (a second "rows" or
-    "link_loss" would otherwise stand in for the first unseen: 2026-11-13, a review)."""
+    "link_loss" would otherwise stand in for the first unseen: a review)."""
     keys = [k for k, _ in pairs]
     twice = sorted({k for k in keys if keys.count(k) > 1})
     if twice:
@@ -2224,7 +2277,7 @@ def row_values(model=None) -> dict:
     camera's definition whose row path ends in that label, and every value each page of the page model (model: {page
     key: page}) shows beside a row, filed under every reading the page model keeps of that row's label (row_readings:
     the value shown beside OCR's "LANIP Address Setting" counts for the vision reader's "IP Address Setting" too,
-    2026-11-14), every reader's reading of the value included. safety.blocker_known and label_alone judge a row's label
+    ), every reader's reading of the value included. safety.blocker_known and label_alone judge a row's label
     and a value together by it."""
     out = {}
     for s in _settings(definition()):
@@ -2300,7 +2353,7 @@ def blocker_labels(model=None) -> set:
     labels the kit knows (known_labels, the page model's among them). None is withheld for being some row's value too
     ("Shoot Mode" and "Touch Operation" are Fn functions as well): blocker_of keeps the label alone, never what follows
     it, and the longest label the notice starts with, so a missing longer one ("Focus Mode Dial") gave the shorter
-    ("Focus Mode") and a withheld one gave none (the first grey-row run on the a1 II, 2026-11-20). known_labels' own
+    ("Focus Mode") and a withheld one gave none (the first grey-row run on the a1 II). known_labels' own
     withholding is for a screen's text a --network run keeps (safety.screen_fields)."""
     from camkit import coverage
     return coverage.known_labels(definition()) | known_labels(model)
@@ -2319,7 +2372,7 @@ def known_groups(model=None) -> set:
 # what OCR reads a row's icon as, glued to its label or set before it: a letter or two ("G" in "GAirplane Mode On")
 _ICON_BEFORE = re.compile(r"[0-9a-z]{1,2} ?")
 # a page model's label this short (once plain) is an icon read as letters, never kept as a label alone unless the
-# definition has it (2026-11-14: a "B" kept as a field name on a menu page); and a withheld screen keeps a line this
+# definition has it (a "B" kept as a field name on a menu page); and a withheld screen keeps a line this
 # short only where it is a row label of the page shown (safety.screen_fields' page, safety.SHORT_LINE)
 SHORT_LABEL = safety.SHORT_LINE
 

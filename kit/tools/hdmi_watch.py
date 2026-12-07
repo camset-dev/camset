@@ -6,14 +6,14 @@ Nothing is pressed. Every time the screen changes and settles, the frame is save
 printed: the screen type and the position fields the reader found (plus the title by OCR with --ocr).
 --link keeps a remote session open (as during a walk: the exposure readouts blink); --download also
 saves the settings file before and after and prints any difference, which should be none.
---each (2026-11-02, the owner changing by hand what the kit may not): every time an option screen
+--each (the owner changing by hand what the kit may not): every time an option screen
 closes back to a menu page (or the shooting screen), the settings are downloaded and diffed against
 the download before, written with the frames seen on the way to runs/<model>_fw<fw>/kit2_hdmi_watch/hand.jsonl. The
 download closes the menu: the camera drops back to the shooting screen by itself. MENU within ~3 s of
 a download is locked, so wait a few seconds before the next change.
 --eyes osd watches the camera's own screen through the SDK instead: for rows greyed while HDMI is
 connected (Touch Func. in Shooting, Finder Frame Rate), with the HDMI cable out.
---closed (with --each; 2026-11-02, rows the camera refuses while a remote session is open: Power Save
+--closed (with --each, rows the camera refuses while a remote session is open: Power Save
 Start Time, the USB settings): no session while the owner changes things. Each return to the shooting
 screen opens one, downloads, diffs and closes it again; wait for "READY" (the remote icon gone) before
 the next change.
@@ -84,7 +84,7 @@ BUSY = ("pairing", "awaiting", "paired device")
 
 
 def busy_overlay(f) -> bool:
-    """A pairing or app-wait message on the shooting screen: a session opened then cuts it short (2026-11-02)."""
+    """A pairing or app-wait message on the shooting screen: a session opened then cuts it short."""
     return any(w in ocr.text_in(ocr.read([f.path])[f.path], (0, 0, 640, 120)).lower() for w in BUSY)
 
 
@@ -99,13 +99,13 @@ def wait_for_shooting(hdmi, why):
 
 def download_when_allowed(link, name: str, tries: int = 6):
     """The camera refuses a settings download while it is busy (CameraSettings_Save_Result_NG: a Bluetooth
-    remote's Pairing screen, a menu closing; Api_InvalidCalled: a lens being changed, 2026-11-02): wait and try
+    remote's Pairing screen, a menu closing; Api_InvalidCalled: a lens being changed): wait and try
     again; None if it never allows it."""
     for _ in range(tries):
         try:
             return link.download(name)
         except LinkError as e:
-            # NG: a Pairing screen or a menu closing; Api_InvalidCalled: a lens being changed (2026-11-02)
+            # NG: a Pairing screen or a menu closing; Api_InvalidCalled: a lens being changed
             if not any(w in str(e) for w in ("NG", "not allow", "InvalidCalled")):
                 raise
             print(f"   the camera refused the download ({e}); trying again in 5 s", flush=True)
@@ -139,7 +139,7 @@ def main():
             with Link(run) as session:
                 time.sleep(2)
                 got = download_when_allowed(session, name)
-        except LinkError as e:                 # Airplane Mode may take the network down (2026-11-02)
+        except LinkError as e:                 # Airplane Mode may take the network down
             print(f"   could not connect: {e}", flush=True)
             return None
         time.sleep(5)                          # the camera takes a moment to see the session gone
@@ -176,7 +176,7 @@ def main():
                         seen.append({"frame": f2.path.name, "kind": s.kind})
                     # an option screen closed back to a page (a change made there, or not), or back to the
                     # shooting screen: changes made one after another in one menu visit each get their own
-                    # download (the owner stayed in the menu, 2026-11-02)
+                    # download (the owner stayed in the menu)
                     # closed: only on the shooting screen (a session opened in a menu would cut the owner off)
                     if a.each and seen and (s.kind == "shooting" or (not a.closed and
                             s.kind in ("menu", "submenu") and came_from not in (None, "menu", "submenu"))):

@@ -83,7 +83,7 @@ impl App {
     pub(crate) fn open_recovered(&mut self, base: &str) -> Result<(), String> {
         let [dat, orig, json] = recovery::paths(&self.journal.dir, base);
         let meta: recovery::Meta = std::fs::read_to_string(&json).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let shipped = meta.kind == "sample" && self.defs.samples().into_iter().next().is_some_and(|(i, _)| self.defs.list[i].origin.is_shipped());
+        let shipped = meta.kind == "sample" && self.defs.samples().into_iter().any(|(i, _)| self.defs.list[i].origin.is_shipped());
         let read = std::fs::read(&dat).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, shipped).map_err(LoadError::Parse));
         let o = match read {
             Ok(o) => o,

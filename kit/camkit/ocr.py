@@ -8,7 +8,7 @@ Two engines, chosen by CAMSET_OCR or private/config.json "ocr":
   a1 II's menu pages in docs/PORTING.md.
 Both give lines in reading order with pixel boxes from the top left. Results are cached by file
 content and engine, the CACHE_MAX used last (a night's run reads tens of thousands of frames, and
-before 2026-11-18 the cache kept every one).
+ the cache kept every one).
 """
 import collections
 import hashlib
@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -185,3 +186,25 @@ def _apple_lines(out: str, todo: list) -> tuple:
 def text_in(lines: list[Line], box) -> str:
     """Text whose centre lies in box (x0, y0, x1, y1), reading order, joined by spaces."""
     return " ".join(ln.text for ln in lines if ln.inside(box)).strip()
+
+
+def read_crop(image, box, scale: int = 2) -> str:
+    """Fallback OCR on a scaled crop of `box` (x0, y0, x1, y1) when full-frame OCR drops isolated text."""
+    if image is None or engine() not in available():
+        return ""
+    x0, y0, x1, y1 = box
+    sub = image[y0:y1, x0:x1]
+    if sub.size == 0:
+        return ""
+    inner = sub[5:-5, 5:-5]
+    if inner.size == 0:
+        return ""
+    ax = (0, 1) if inner.ndim >= 3 else None
+    if int((inner.max(axis=ax).astype(int) - inner.min(axis=ax).astype(int)).max()) < 40:
+        return ""
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as d:
+        crop_path = Path(d) / "crop.png"
+        Image.fromarray(sub).resize((sub.shape[1] * scale, sub.shape[0] * scale)).save(crop_path)
+        lines = read([crop_path])[crop_path]
+    return " ".join(ln.text for ln in lines).strip()

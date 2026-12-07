@@ -15,7 +15,7 @@ centre) always needs a regex. A key is judged and sent as camkit.safety names it
 connects. The guards fail closed
 (press_refused): Enter is refused when the lit text cannot be read, when it reads Initialize or Reset Network
 Set., when the screen reads either and the lit text is not Camera Settings Reset, on a screen that asks or may ask by
-its shape (safety.enter_refused, since 2026-11-14: a notice, a screen of no known kind, one whose text reads nothing, a
+its shape (safety.enter_refused,: a notice, a screen of no known kind, one whose text reads nothing, a
 question mark above its footer, a carousel that asks), and on a screen that reads like a confirmation
 (safety.confirmation_refused: confirmation, its words run together too). The ways past are named and narrow: the owner
 route (--owner --confirm, the row's name typed at the terminal) lifts both for its step or armed press, never the rest;
@@ -27,9 +27,9 @@ check itself on every Enter (camkit.live.LiveCamera.confirm_refused), on the scr
 press, lifted only for a press drive.py allowed as an owner row's (live.press's confirm, LiveCamera.permit), and given
 the consent or the notice named. Right or Enter onto a lit row on the never-open list is refused unless --allow names
 it, and Right on a menu page whose lit row cannot be read is refused.
-"enter!:regex" is Enter vouched by the operator (2026-11-09), for a screen that lights nothing the kit can read (the a1
+"enter!:regex" is Enter vouched by the operator, for a screen that lights nothing the kit can read (the a1
 II's MR Memory slots) although the operator looking at the frame can see what the cursor is on. The a1 II's owner
-allowed it on their own camera (2026-11-09, with any button but the delete key while a picture is shown); on another
+allowed it on their own camera (with any button but the delete key while a picture is shown); on another
 camera, only with its owner's word: the public rules stand (AGENTS.md; docs/decisions/0007, C4 only as guarded Help and
 C1-C3, C5-C7 never; 0002, sound, light and motion by hand). The screen must match the regex; then, when nothing lit can
 be read, the press goes ahead only on a screen that is no menu, submenu, Main tiles or shooting screen (Enter there opens
@@ -39,18 +39,18 @@ action, credentials, a by-hand row, sound, light or motion; a name --allow gives
 Initialize, Reset Network Set., credentials or the camera's identity, a connection or its region). The log line and
 drive.jsonl say "vouched". Only the unreadable lit text
 is lifted: the never-open list, Initialize, Reset Network Set., the confirmation check and the shape check (since
-2026-11-14 the MR Memory slots, read as no known kind, take a vouched Enter only with --confirm naming their screen)
+ the MR Memory slots, read as no known kind, take a vouched Enter only with --confirm naming their screen)
 and C4 stay as they are (press_decision).
 "help" presses C4 (the trash button) for the In-Camera Guide, only on a menu or option screen whose
 footer draws the help button; Enter on its popup only on "In-Camera Guide", never Add to My Menu.
---grip up|down (the camera held vertically, 2026-11-02): dialogs opened from the menu turn on screen while
+--grip up|down (the camera held vertically): dialogs opened from the menu turn on screen while
 the menu pages stay level, so each screen is read both as it is and turned upright (as kit/provers/orient_run.py
 does), and a press's regex may match either.
 "c4set" presses C4 on Focus Area's screen with Custom 1-3 lit, where the button reads SET and opens the
 custom box's size editor. Nowhere else, never on the shooting screen or in Playback, where C4 deletes; in the editor
 itself, a screen of no known kind, the link refuses it (its Reset goes from kit/provers/boxsize_run.py alone, decision 7).
 "c4reset" presses C4 on a Creative Look's panel whose footer reads Reset.
-Both are go-aheads an owner gives for their own body (the a1 II's owner gave them on 2026-11-02 and 2026-11-03), never a
+Both are go-aheads an owner gives for their own body (the a1 II's owner gave them and), never a
 default: a run sends one only when --c4-press names it (--c4-press c4set, --c4-press c4reset), the owner's word for this
 run, and a --press using one without it is refused before anything connects; the word is said in the console, the
 run's events.jsonl and drive.jsonl, as --on-shooting's is. "help" (guarded Help) needs no word: AGENTS.md allows it.
@@ -164,7 +164,7 @@ before a value ("Exposure Comp. +0.0"), is that row where the page model keeps t
 is one the kit knows for it (icon_reading). A camera other than the one the kit works on stops the run before anything
 is pressed.
 --stepped is the operator's word that a press inside the --path's row stepped its value where the keys alone say a look
-(Up on Var. Shutter Set.'s live screen, 2026-11-19): the run's look is a choice only where drive.py saw such a press
+(Up on Var. Shutter Set.'s live screen): the run's look is a choice only where drive.py saw such a press
 (stepped_press: after the press lit_refused judged the --path's own row's opening and before its screen was left, a key
 that is no opener, MENU or key@y, sent on a screen whose Up and Down move no cursor, the screen's text reading otherwise
 after it), drive.jsonl's result line then saying "stepped": true; it lets no press through and keeps no value.
@@ -205,7 +205,7 @@ from camkit.session import wait_for, wait_lock  # noqa: E402
 from crawl_run import find_position, go_to, group_shown, tab_shown  # noqa: E402
 from prove_run import enter_any  # noqa: E402
 from runner import (EXIT_INCOMPLETE, EXIT_NOT_CONFIRMED, EXIT_RESTORE_BY_HAND, EXIT_UNRESTORED, LOOK_LAP,  # noqa: E402
-                    add_info_ok_argument, add_network_argument, add_owner_argument, add_scan_argument,
+                    add_audio_argument, add_info_ok_argument, add_network_argument, add_owner_argument, add_scan_argument,
                     cards_statement_refused, changes_kept, close_for_restore, close_menu_and_wait,
                     confirm_phrase_or_exit, cut_names, defined_values, definition, end_session, info_ok_or_exit,
                     row_labels,
@@ -224,7 +224,7 @@ LOCK_CLOCK = SimpleNamespace(monotonic=monotonic, sleep=lambda s: time.sleep(s))
 class NotReached(RuntimeError):
     """The --path's first label was not reached by the scan (find_position, go_to): the run cancels, restores and exits
     EXIT_INCOMPLETE. Its message names the label as the run was given it (`label`, the run's own argument, never a text
-    read off the screen), shown on every run, a --network or --owner one too (2026-11-14: "could not reach
+    read off the screen), shown on every run, a --network or --owner one too ("could not reach
     '(withheld)'" withheld the very row the decision names)."""
 
     def __init__(self, label: str):
@@ -238,7 +238,7 @@ def bar_at(cam, y: int) -> bool:
 
 def lit_at(image, y: int) -> bool:
     """The orange cursor covers screen row y: a menu row's bar (0.6-0.7 of the width) or a dialog's
-    button (Enter / Cancel, a third of it: 0.33); orange value text stays under 0.05 (2026-11-01)."""
+    button (Enter / Cancel, a third of it: 0.33); orange value text stays under 0.05."""
     return float(screen._orange(image)[y, 20:600].mean()) > 0.25
 
 
@@ -248,15 +248,15 @@ def highlighted(image, path) -> str:
 
 
 # never pressed by any run, whatever --allow or --confirm say: Initialize wipes the network
-# identity and the remote link, and the user keeps it by hand (2026-11-01)
-# and SSID/PW Reset, which wipes the camera's own network (2026-11-13): safety.LINK_WIPING_ENTER, which camkit.live's own
+# identity and the remote link, and the user keeps it by hand
+# and SSID/PW Reset, which wipes the camera's own network: safety.LINK_WIPING_ENTER, which camkit.live's own
 # check reads too
 NEVER_ENTER = safety.LINK_WIPING_ENTER
 # the one reset decision 5 allows, which shares its screen with Initialize (Setting Reset's two rows)
 CAMERA_SETTINGS_RESET = safety.CAMERA_SETTINGS_RESET
 ENTERS, RIGHTS = ("enter", "ms_enter"), ("right", "ms_right")
 # screens where Right opens the lit row: there the row must be read before it is opened; boxed options alone
-# ("buttons", read as no known kind until 2026-11-16) as an unknown screen
+# ("buttons", read as no known kind) as an unknown screen
 ROW_KINDS = ("menu", "submenu", "tiles", "shooting", "unknown", "buttons")
 # screens where no Enter is vouched for (enter!:regex): Enter opens their lit row, which must be read. An unknown screen
 # is not among them, for the MR Memory slots read as one (kit2_small_1109); there the regex and the whole screen's text
@@ -389,7 +389,7 @@ def press_refused(key: str, lit: str, text: str, kind: str, confirm: bool = Fals
     `confirm`, the owner route's (--owner --confirm, for a press its gates judged a step or the armed press), allows
     Enter on a confirmation, never on Initialize or Reset Network Set. The key is judged as canonical_key folds it
     (" enter" is Enter), and one that is no key is refused.
-    Enter is refused, since 2026-11-14, on a screen that asks or may ask by its shape (safety.enter_refused, as the
+    Enter is refused,, on a screen that asks or may ask by its shape (safety.enter_refused, as the
     camera's own check judges it: a notice, a screen of no known kind, one whose text reads nothing, a question mark
     above its footer, `body` when given, else in the whole text, a carousel that asks), unless `confirm`; or `consent`,
     named for this one screen (a prover's --allow for its own row, kit/provers/memreg_run.py's slot screen; --confirm
@@ -489,7 +489,7 @@ def press_decision(p: str, key: str, lit: str, text: str, kind: str, confirm: bo
 
 def enter_ways(cam, key: str, phrase, named: dict, words: bool = True) -> tuple:
     """(consent, notice row, lone verdict) for the press `key` about to be judged, the ways past the shape check a run
-    without --owner names (2026-11-14): `phrase`, --confirm's words (runner.confirm_phrase_or_exit), gives the consent
+    without --owner names: `phrase`, --confirm's words (runner.confirm_phrase_or_exit), gives the consent
     "--confirm '...'" where the screen on show is the one it names (runner.screen_named: every OCR line, its buttons too),
     for press_refused's consent and the camera's answer_once, which keep the confirmation words; `named`, --info-ok's
     {row: phrase}, gives the row whose notice the screen is (proving.screens.notice_refused) and that notice's lone OK
@@ -583,7 +583,7 @@ def owner_press_decision(key: str, inside: dict, info: dict, lit: str, text: str
 def place_refused(text: str, tab: str, group: str) -> str:
     """Why the menu page shown, its whole text as read (`text`: its breadcrumb leads it), is not the owner row's own
     tab and group, or "": the tab it names first (crawl_run.tab_shown) is `tab`, and its breadcrumb names `group`
-    (crawl_run.group_shown). A breadcrumb that cannot be read refuses as one that differs (2026-11-13, a review: go_to
+    (crawl_run.group_shown). A breadcrumb that cannot be read refuses as one that differs (a review: go_to
     goes to the first row of that label, wherever it is)."""
     if not (text or "").strip():
         return "the page's breadcrumb cannot be read, so its tab and group are not known"
@@ -605,7 +605,7 @@ def reads_row(lit: str, label: str) -> bool:
 def spaced_end(lit: str, label: str) -> int | None:
     """Where the row `label` ends in the lit bar's text `lit` (as safety.plain writes it) when the bar reads the label
     but for its spacing, else None: OCR put a space before a bracket ("Function Ring (Lens)" for the page scan's and the
-    definition's Function Ring(Lens), kit2_fin_look_fring2, 2026-11-19), and the kit compares labels with their spacing
+    definition's Function Ring(Lens), kit2_fin_look_fring2), and the kit compares labels with their spacing
     left out (page_model.key_text, which the page scan and crawl_run.go_to find a row by; camkit.match.key; safety's
     run-together reading, _sources). Only the spacing: the bar's text up to that place, every space taken out, is the
     label's so taken out, case folded as plain folds it, every other letter, sign and stop compared as it is; and the
@@ -631,7 +631,7 @@ def title_refused(kind: str, text: str, parent: str, lead=()) -> str:
     (`lead`: the row's tab, its group and the parents above, whole or their first parts, "Tab > Group > Parent" or
     "Tab > Group Parent"). The breadcrumb and the title run together with a space only right after the tab or the
     group; after a parent, only " > " (a fifth review: "Tab > Group > Parent Child ..." is the parent's own page with
-    its row Child in it, never Child's page). A text that cannot be read refuses (2026-11-14, a fourth review: the place
+    its row Child in it, never Child's page). A text that cannot be read refuses (a fourth review: the place
     of a row deeper than its top-level row was not checked)."""
     if kind != "submenu":
         return f"the screen reads as {kind!r}, not the submenu {parent!r} opens"
@@ -653,7 +653,7 @@ def owner_walk(cam, path: list, grip, place=(), tries: int = 40) -> str:
     decision's tab and group (`place`) and the parents above (title_refused), and Down alone
     then lights the next label (at most `tries` presses, never past the first lit row seen again). A page after a Right
     in the same position as the page before it (same_position) refuses: the Right was ignored or drawn late, and the
-    page shown is still the parent's own (a fifth review). Whatever cannot be read refuses (2026-11-14, a fourth
+    page shown is still the parent's own (a fifth review). Whatever cannot be read refuses (a fourth
     review)."""
     for i, parent in enumerate(path[:-1]):
         lit = highlighted(cam.frame.image, cam.frame.path)
@@ -698,7 +698,7 @@ def typed_word(label: str, place: list, what: str, camera: str, read=None, tty=N
     """Why the person at the terminal did not let the run make its armed press in the owner row `label`, or "": the run
     prints the row's whole place, what the press does and the camera, and the person types the row's last label; the
     prompt asks for the row's name and never prints it as the answer to type. Only a real terminal answers (`tty`,
-    sys.stdin.isatty() unless given); no flag or environment variable does (2026-11-14, a fourth review), and an
+    `sys.stdin.isatty()` unless given); no flag or environment variable does, and an
     agent-started shell (statements.agent_shell) is refused before anything is prompted. `read`: input, unless given.
     The terminal is read as the owner's statements are (camkit.statements.typed)."""
     from camkit.statements import agent_shell, typed
@@ -844,7 +844,7 @@ def lit_refused(lit: str, depth, path: list, seen, known=(), decided=None, value
         elif glued_icon(lit, path[-1], gone_to[0], {*known, *gone_to[1]}, values,
                         (names or {}).get(safety.plain(path[-1]))):
             # the same row where the live OCR glued the icon's letters on ("SRegist. Face Priority On") or the screen
-            # cut the label with an ellipsis ("In Face Priority in Multi Mr On"): mg_3's two refused steps, 2026-11-20
+            # cut the label with an ellipsis ("In Face Priority in Multi Mr On"): mg_3's two refused steps
             row, why = own, ""
     bar = next((k for k in known if isinstance(k, SubmenuBar)), None)
     if not decided and bar is not None and len(path) > 1 and list(depth) == list(path[:-1]) \
@@ -854,7 +854,7 @@ def lit_refused(lit: str, depth, path: list, seen, known=(), decided=None, value
             and submenu_tied(lit, path[-1], bar):
         # a submenu has no page model: the --path's own row on its own page, its bar tied to it by the page as read
         # live on the bar's own frame (submenu_tied: kit2_fin_look_varsh's "fVar. Shutter Set.", kit2_fin_look_brtype1's
-        # "Bracket Type Cont. Bracket", 2026-11-19)
+        # "Bracket Type Cont. Bracket")
         row, why = own, ""
     if why:
         return why, None
@@ -873,7 +873,7 @@ def other_in_lead(text: str, lead: str, label: str, row, others=(), own=()) -> b
     """Whether a name the kit knows another row by (`others`) begins inside the letters taken for the icon in front of
     the row's label (`lead`, the start of the lit text `text`), compared with spacing left out: that name longer than
     the row's label `label` and holding it, so "sAF Face Priority" and "S AF Face Priority On" are never the row "Face
-    Priority" where "AF Face Priority" is known (the reviewer's made-up pair, 2026-11-20). A reading the page model keeps
+    Priority" where "AF Face Priority" is known (the reviewer's made-up pair). A reading the page model keeps
     of the row itself (`row`) and the row's own names (`own`: the definition's name of a cut row) are not another's."""
     def flat(t):
         return re.sub(r"\s+", "", safety.plain(t))
@@ -980,7 +980,7 @@ def behind(lit) -> str:
 def in_icon(lit, row) -> bool:
     """Whether the row lit_refused's longest-label rule read the bar as (`row`, a path) is no more than the icon read in
     front of the label (behind's): "R Peaking Color White" read as the row "R", a row the kit knows on another page
-    (Picture Profile's Color Depth R; kit2_chk_drive_1119, 2026-11-19)."""
+    (Picture Profile's Color Depth R; kit2_chk_drive_1119)."""
     text, cut = str(lit or "").strip(), behind(lit)
     if row is None or not cut or cut == text:
         return False
@@ -1156,7 +1156,7 @@ def first_open_tied(lit: str, depth, path: list, labels, opening_row) -> bool:
     the --path's last row by lit_refused's submenu rule and its evidence, no wider: lit_refused named the --path's row
     (`opening_row`), the run is on that row's own submenu page (`depth`, the labels above it, path[:-1]; a path of two
     labels at least), and the page's labels read live for that judgment (`labels`, shown_labels') hold the bar read on
-    its own frame, which submenu_tied ties to the row ("fVar. Shutter Set.", its icon read as a letter, 2026-11-19).
+    its own frame, which submenu_tied ties to the row ("fVar. Shutter Set.", its icon read as a letter).
     The first open then goes under the link-loss procedure as any other."""
     bar = next((k for k in labels or () if isinstance(k, SubmenuBar)), None)
     return (bar is not None and len(path) > 1 and depth is not None and list(depth) == list(path[:-1])
@@ -1470,7 +1470,7 @@ def page_labels(now, cycle, model) -> list:
 def network_shown(kind: str, text: str, inside, address: bool, network: bool) -> bool:
     """Whether a screen is shown and kept as safety.kept_screen keeps it (shown_screen's hide), never its text: every
     screen of an address run, a --network run or an --owner run, from the run's start to its end, whatever its kind, its
-    text or the row open (2026-11-14: a look at the Wi-Fi and Bluetooth rows printed a greyed row's notice with its
+    text or the row open (a look at the Wi-Fi and Bluetooth rows printed a greyed row's notice with its
     blocker's state, a list's current value and, after MENU, the shooting screen's status line). A run without
     --network or --owner shows every screen as ever."""
     return bool(address or network)
@@ -1496,7 +1496,7 @@ def menu_only(inside: dict, kind: str, text: str) -> str | None:
 
 
 # "help" presses C4, the trash button, which opens the In-Camera Guide on these screens when their
-# footer draws the help button (the SDK's Delete key does nothing there, 2026-11-01). Never on the shooting screen or
+# footer draws the help button (the SDK's Delete key does nothing there). Never on the shooting screen or
 # the Main tiles, where C4 does whatever the body assigns to it, nor in Playback or with a picture displayed, where it
 # deletes (decision 7; Link.press refuses C4 on any screen outside safety.C4_SCREENS as well). Number fields too: ISO
 # Range Limit's draws it (the timers' do not)
@@ -1507,7 +1507,7 @@ CUSTOM_BOX = re.compile(r"focus area[\s\S]*custom\s*[123]|custom\s*[123][\s\S]*f
 
 
 # "c4reset": C4 on a Creative Look's panel, whose footer reads "Reset" on the trash button: it puts the look's
-# parameters back (the owner's go-ahead, 2026-11-03). Nowhere else
+# parameters back (the owner's go-ahead). Nowhere else
 LOOK_PANEL = re.compile(r"creative look[\s\S]*reset[\s\S]*cancel[\s\S]*ok", re.I)
 
 
@@ -1574,7 +1574,7 @@ def unfinished_line(a, ok: bool, before: Path, network=None, address=None, owner
     """drive.jsonl's result line for a run whose restore ended early (runner.restoring's EXIT_UNRESTORED, or an armed
     press's restore by hand): what the run was asked (its path, presses and note, the decision's rows), whether its
     presses went (`ok`), the start file, and that it did not finish and was not restored (UNFINISHED). No screen's text,
-    no screen at all, and no record's value: the run's record, where the file was left empty (2026-11-14)."""
+    no screen at all, and no record's value: the run's record, where the file was left empty."""
     return {"path": a.path, "presses": a.press, "note": a.note, "completed": ok,
             **({"network": dict(network)} if network else {}),
             **({"address_screen": address} if address else {}),
@@ -1612,6 +1612,7 @@ def _parse_args():
                          "screen): the run's look is a choice only where drive.py saw such a press (stepped_press); it "
                          "lets no press through")
     add_network_argument(ap)
+    add_audio_argument(ap)
     add_owner_argument(ap)
     a = ap.parse_args()
     return a
@@ -1632,7 +1633,7 @@ def _validate_run_plan(a) -> SimpleNamespace:
         sys.exit("--info-ok passes no notice on a --network or --owner run: their rows are looked at, or armed, only")
     named_notes = info_ok_or_exit(a.info_ok, rows=a.path, labels=a.path) if a.info_ok else {}
     for label in a.allow:
-        # nothing on the cards (2026-11-01, the owner: "Please don't delete the cards"), Initialize, Reset Network Set.,
+        # nothing on the cards (the owner: "Please don't delete the cards"), Initialize, Reset Network Set.,
         # credentials, nor the camera's identity, a connection or its region (decisions 4, 5, 8 and 9), nor a Wi-Fi or
         # Bluetooth setting or an address screen, which only a dated decision opens (--network)
         why = safety.allow_refused(label)
@@ -1668,7 +1669,7 @@ def _validate_run_plan(a) -> SimpleNamespace:
         if len(owner_place) < 3:
             sys.exit(f"--owner: the decision gives {owner_entry!r} no tab and group: nothing was sent to the camera")
         owner_cam = {owner_label: owner_info}           # all the camera is given: one row
-        # a row whose opening may drop the link the run is on (IP Address Setting dropped it, 2026-11-14) opens only as
+        # a row whose opening may drop the link the run is on (IP Address Setting dropped it) opens only as
         # the armed last press: a run without --confirm, or a decision not naming it under "confirm", could only walk
         # there and be refused, so it stops before anything connects
         if owner_info.get("acts_on_open") and safety.link_risk_open(owner_label) and not (
@@ -1682,9 +1683,13 @@ def _validate_run_plan(a) -> SimpleNamespace:
             sys.exit(f"--owner: {why}: nothing was sent to the camera")
     usb_link = os.environ.get("CAMSET_USB") == "1"
     for i, label in enumerate(a.path):
-        usb_why = safety.usb_link_refused(label, usb=usb_link)
+        usb_why = safety.link_refused(label, usb=usb_link)
         if usb_why:
             sys.exit(f"{label!r}: {usb_why}")
+        if usb_link and safety.transport_lifted(label, usb=True):
+            continue
+        if a.allow_audio and safety.audio_row(label) and not safety.never_lifted(label) and not safety.network_words(label):
+            continue
         if label in lifted:
             continue                # a dated owner decision names it, or a look lap opens it (--network): no --allow
         if owner_info and i == len(a.path) - 1:
@@ -2011,7 +2016,7 @@ def _execute_press_sequence(cam, before: Path, a, plan: SimpleNamespace, ctx: Si
                 owner_opens = owner_label if not why else None
             elif owner_info and key in ENTERS + RIGHTS:
                 # in an --owner run no Right or Enter goes that is not judged as the owner row's opening or a
-                # press inside it: a lit row misread ("Formal") is no ordinary row to open (2026-11-14, a review)
+                # press inside it: a lit row misread ("Formal") is no ordinary row to open (a review)
                 why = ("in an --owner run no Right or Enter goes out but the opening of the owner row and the "
                        f"presses inside it, and the lit row does not read as {owner_label!r} (docs/decisions/0008)")
             elif not inside and key in OPENERS and cam.read().kind in ROW_PAGES_OPENED and seen is not None:
@@ -2203,7 +2208,7 @@ def _execute_press_sequence(cam, before: Path, a, plan: SimpleNamespace, ctx: Si
                     confirm_left = 0            # --confirm lifts one Enter only
                     run.log("confirm_used", key=key, frame=cam.frame.path.name)
                 # on the help popup a Down can go unanswered: the cursor stayed on Add to My
-                # Menu in 4 of 8 drives (S&Q, 2026-11-02), 0.3 s or 1.3 s after C4 alike.
+                # Menu in 4 of 8 drives (S&Q), 0.3 s or 1.3 s after C4 alike.
                 # Down again while the lit entry still reads Add to My Menu, at most twice
                 for _ in range(2):
                     if key != "down" or cam.read().kind != "helppop" or \
@@ -2276,7 +2281,7 @@ def _execute_press_sequence(cam, before: Path, a, plan: SimpleNamespace, ctx: Si
                 # the row still open and its screen read as the shooting screen: right after a MENU or a
                 # closing Enter, network_left would have ended the row on it, so no closing key has gone out
                 # since the row opened, and this is its own screen misread (Manage Paired Device's list,
-                # 2026-11-13). No key but MENU from here (kind_now)
+                # ). No key but MENU from here (kind_now)
                 inside["suspect"] = cam.read()
                 run.log("shooting_inside", key=key, frame=cam.frame.path.name, row=inside["row"])
             if inside and not inside["identity"] and menu_only(inside, kind_now(), t):
@@ -2352,7 +2357,7 @@ def _finish_drive_session(link, hdmi, before: Path, cam, a, plan: SimpleNamespac
         # whatever ends the restore early (close giving up, a STOP while waiting, an upload refused) exits
         # EXIT_UNRESTORED (runner.restoring); after an armed press that may drop the link, the marker stays and
         # the run exits EXIT_RESTORE_BY_HAND instead. Either way drive.jsonl gets a result line saying so
-        # (unfinished_line), where it was left empty (2026-11-14)
+        # (unfinished_line), where it was left empty
         result_written = False
         try:
             with restoring("drive.py's restore", withhold=private):
@@ -2486,9 +2491,14 @@ def main():
                 lock=lambda eyes, since: wait_lock(since, eyes, clock=LOCK_CLOCK), clock=LOCK_CLOCK)
             cam = LiveCamera(link, hdmi, run, may_open=a.allow, network=plan.cam_network, screens=bool(plan.address),
                              options=plan.options, values=ctx.values, readings=ctx.readings, labels=ctx.known,
-                             look=plan.look, **({"owner": plan.owner_cam} if plan.owner_cam else {}))
-            state = _execute_press_sequence(cam, before, a, plan, ctx)
-            ending, unfinished = _finish_drive_session(link, hdmi, before, cam, a, plan, ctx, state)
+                             look=plan.look, **({"allow_audio": True} if getattr(a, "allow_audio", False) else {}),
+                             **({"owner": plan.owner_cam} if plan.owner_cam else {}))
+            try:
+                state = _execute_press_sequence(cam, before, a, plan, ctx)
+                ending, unfinished = _finish_drive_session(link, hdmi, before, cam, a, plan, ctx, state)
+            finally:
+                if hasattr(cam, "release_secret"):
+                    cam.release_secret()
         restored = _check_restore(ctx, state, before, ending, unfinished)
     finally:
         hdmi.close()

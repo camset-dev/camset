@@ -17,11 +17,11 @@ a row's label, OCR reads the row again with the icon painted over and the label 
 
 Writes <run>/model.json and prints a summary with the disagreements. A runner takes a scan by default only while its
 model.json is built from its lap (runner.scan_unready: the lap's scan id, recorded in <run>/scan_mode.json as
-"model_of", for a scan made since 2026-11-11; else the model newer than the lap): after a lap is written again, run
+"model_of", for a scan made; else the model newer than the lap): after a lap is written again, run
 this again.
 
 --mode MODE records the shooting mode the scan was made in (<run>/scan_mode.json, that one field, runner.record_mode)
-and does nothing else: for a scan made before kit/page_scan.py recorded it itself (2026-11-11), which no runner takes
+and does nothing else: for a scan made before kit/page_scan.py recorded it itself, which no runner takes
 by default until it does (runner.latest_scan). Say only a mode the scan's own run log or frames show; a scan that
 records a mode keeps it.
 """
@@ -119,7 +119,7 @@ def cached_vlm(image: bytes, kind: str) -> dict:
 # Focus Area", "MR Camera Set. Memory", "ni Shoe Audio Set."), or one small letter glued before a capital ("vDisplay").
 # A word with a digit ("1 Sec", "10 Sec. 3 Img.") or of a capital and a small letter ("Tv", "Av", "Lo", "Hi") is the
 # label's own. A letter outside A-Z in front is a mark, as before (OCR's Cyrillic С of "С.Temp./Filter"). These
-# rules are this module's: until 2026-11-18 it borrowed the guards' safety.clean_label, which drops any sign and any word
+# rules are this module's: it borrowed the guards' safety.clean_label, which drops any sign and any word
 # of one or two characters on purpose, and merged +0.3 EV with -0.3 EV, "1 Sec" with "2 Sec" and Av with Tv (review,
 # finding 13). An icon read as a digit or as a capital and a small letter ("8 Exposure Comp.", "Px Proxy Settings")
 # cannot be told from a word of the label's own: such a reading is a doubt, which each caller asks the reader about
@@ -167,7 +167,7 @@ def same_text(a, b) -> bool:
 def same_option(a, b) -> bool:
     """same_text for two options of one list, or two readings of one option: an icon read as a lone word of a capital
     and a small letter in front of one of them is never left out ("Tv Auto/Manual Switch" and "Av Auto/Manual Switch" are
-    two options of one Fn Menu list, the second named "Auto/Manual Switch" until 2026-11-20), so no two options of one
+    two options of one Fn Menu list, the second named "Auto/Manual Switch"), so no two options of one
     setting of the a1 II's definition are one
     (kit/tests/test_review_pipeline.py); a reading with such an icon ("Px Proxy Settings") is a doubt, which the caller
     asks the third reader or the reader about. Rows keep same_text, where that icon is common ("Sc Power Save by
@@ -201,9 +201,9 @@ def _short_words(text, other: str, words: bool = True) -> bool:
         if n == 1 and not words and re.fullmatch(r"[A-Z][a-z]", lead[0]):
             return False
         digits = [w for w in lead if re.search(r"\d", w)]
-        # two numbers are a number of the label's own ("1 / 2 This Image")
-        return not digits or (len(digits) == 1 and len(rest.split()) >= 2 and rest[:1].isupper()
-                              and not re.search(r"\d", rest))
+        # two numbers, or a slash with a digit ("1 / 2 This Image", OCR'd "II / 2 This Image"), are the label's own
+        return not digits or (len(digits) == 1 and not any("/" in w for w in lead) and len(rest.split()) >= 2
+                              and rest[:1].isupper() and not re.search(r"\d", rest))
     return False
 
 
@@ -278,7 +278,7 @@ def vote(readings: dict, *, compare=same_text, families: dict | None = None) -> 
 # other reading read in front of the label: the icon, left out (icon_lead). A page's label is then voted on as before
 # (icon_vote, page_labels), a crawl's submenu label cut so (icon_label); both keep the label as read wherever they cannot
 # tell, and say in the row's "icon" what they read, left out or kept, and why. The readings the row keeps are the raw
-# ones (2026-11-19: the reader read the S&Q box as "S&Q" on one crawl of S&Q Settings and not on another, and the row's
+# ones (the reader read the S&Q box as "S&Q" on one crawl of S&Q Settings and not on another, and the row's
 # proof was refused under the name the map gave it).
 OCR_SOURCES = ("ocr", "ocr2")
 ICON_LEAD = row_names.ICON_LEAD          # characters (spaces aside) one icon is read as at most: "S&Q", "LAN", "MR"

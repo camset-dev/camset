@@ -9,10 +9,13 @@ sys.path.insert(1, str(Path(__file__).resolve().parent))
 from camkit import camset  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import Run  # noqa: E402
+from camkit.live import lit_text  # noqa: E402
 from proving import checklists, prereq  # noqa: E402
 from proving.base import Failed, wait_lock  # noqa: E402
-from runner import (add_allow_argument, add_in_argument, allowed_or_exit, close_screen, in_mode,  # noqa: E402
-                    LATEST_SCAN, load_scan, prover_session, scan_arg, write_json)
+from proving.screens import INFO_OK, option_key, pass_named_notice  # noqa: E402
+from runner import (add_allow_argument, add_in_argument, add_info_ok_argument, allowed_or_exit,  # noqa: E402
+                    close_screen, in_mode, info_ok_for, LATEST_SCAN, load_scan, menu_from_shooting,
+                    notes_named_or_exit, prover_session, scan_arg, scan_position, write_json)
 
 RUN = "kit2_separate"
 
@@ -48,23 +51,41 @@ def judge_keeps_apart(switch_off_diff: list, switch_on_diff: list, copy_keys: li
 
 def _set_checklist_box(cam, link, cycle, model, switch_path: list[str], box_name: str, want_ticked: bool) -> None:
     from proving.nav import enter_any
-    from prove_run import menu_from_shooting, scan_position
     from crawl_run import go_to
+    row_name = " > ".join(switch_path)
     menu_from_shooting(cam)
     j = scan_position(cam, cycle)
     if j is None or go_to(cam, cycle, model, j, switch_path[0]) is None:
         raise Failed(f"could not reach {switch_path[0]!r} by the scan")
     enter_any(cam, switch_path, 0)
+    phrase = info_ok_for(INFO_OK, row_name)
+    lit = lit_text(cam.frame.image, cam.frame.path) if phrase is not None else ""
     cam.press("right")
+    if phrase is not None and cam.read().kind == "notice":
+        got = pass_named_notice(cam, row_name, phrase, lit)
+        if "refused" in got:
+            raise Failed(f"{row_name}: Right opened a notice, not passed: {got['refused']}")
+    if cam.read().kind != "checklist" or getattr(cam.read(), "focus", "rows") != "rows":
+        raise Failed(f"{row_name}: Right opened {cam.read().kind}, not the checklist's rows")
     labels = [box_name]
     for _ in range(30):
         if checklists.is_box(checklists.check_box_label(cam), labels, 0):
             break
         cam.press("down")
     else:
-        raise Failed(f"checklist box {box_name!r} not found under {' > '.join(switch_path)}")
+        raise Failed(f"checklist box {box_name!r} not found under {row_name}")
     state = checklists.check_state(cam)
     if state != want_ticked:
+        cam.press("enter")
+        if checklists.check_state(cam) != want_ticked:
+            raise Failed(f"Enter did not toggle {box_name!r} under {row_name} to {want_ticked}")
+        for _ in range(30):
+            if getattr(cam.read(), "focus", None) == "button":
+                break
+            cam.press("down")
+        if getattr(cam.read(), "focus", None) != "button" or \
+                option_key(checklists.focused_button(cam)) not in (option_key("OK"), option_key("Enter")):
+            raise Failed(f"{row_name}: cursor is not on OK ({checklists.focused_button(cam)!r})")
         cam.press("enter")
     close_screen(cam, link)
 
@@ -85,6 +106,7 @@ def main(argv=None) -> int:
     add_in_argument(ap)
     prereq.add_set_argument(ap)
     add_allow_argument(ap)
+    add_info_ok_argument(ap)
     a = ap.parse_args(argv)
     sets = prereq.parse_sets(
         [*a.set, f"{a.switch}={a.off_option}", f"{a.switch}={a.on_option}", f"{a.target}={a.option}"],
@@ -93,6 +115,7 @@ def main(argv=None) -> int:
     prereq_sets = sets[:len(a.set)]
     switch_path = sets[len(a.set)][0]
     target_path = sets[-1][0]
+    notes_named_or_exit(a.info_ok, [switch_path[-1]])
     if a.allow:
         allowed_or_exit(a.allow)
     context = prereq.format_context(prereq_sets, a.context)

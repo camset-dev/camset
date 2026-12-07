@@ -1,0 +1,38 @@
+{
+  "$schema": "../../schemas/hand-tables.schema.json",
+  "camera": "ILCE-7RM5_fw4.00",
+  "MENUS": [
+    {
+      "name": "Still",
+      "modes": [
+        "Stills"
+      ],
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Still: still image shooting.",
+      "main_tiles": "Stills"
+    },
+    {
+      "name": "Movie",
+      "modes": [
+        "Movie"
+      ],
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Movie: movie shooting.",
+      "main_tiles": "Movie"
+    },
+    {
+      "name": "S&Q",
+      "modes": [
+        "S&Q",
+        "Time-lapse"
+      ],
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on S&Q: slow & quick motion, and time-lapse.",
+      "label": "S&Q / Time-lapse",
+      "main_tiles": "S&Q"
+    }
+  ],
+  "ROW_ICONS": {
+    "Setup > Operation Customize > Custom Key/Dial Set.": "Still",
+    "Setup > Operation Customize > Custom Key/Dial Set.#1": "Movie",
+    "Shooting > Media > Rec. Media Settings > Recording Media": "Still",
+    "Shooting > Media > Rec. Media Settings > Recording Media#1": "Movie"
+  }
+}

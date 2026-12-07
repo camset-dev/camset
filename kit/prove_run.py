@@ -19,7 +19,7 @@ value its row's records hold in the download the proof starts from (a proof line
 
 An option the list, side list or carousel draws grey (by its pixels; a side list's or carousel's also by the second
 reader's flag: proving.greyed) is
-never entered to choose it (2026-11-19): the row's first one gets the
+never entered to choose it: the row's first one gets the
 camera's own Help through the kit's guarded Help (C4 where the footer draws the help button, its In-Camera Guide, OK),
 and where that names no reason, one Enter to read the camera's notice, said as such (--never-enter-grey: none); the
 others get no key and are written greyed as drawn, not applied, no download, no diff, with that reason. A refused
@@ -104,17 +104,17 @@ from camkit.frames import OsdSource, eyes_from_config  # noqa: E402
 from camkit.link import Link, StopRequested  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
-from camkit.runs import Run  # noqa: E402
+from camkit.runs import Run, mark_proof_run  # noqa: E402
 from camkit.screen import same_position  # noqa: E402
 from camkit.session import check_restore, verify_restore  # noqa: E402
 from crawl_run import from_main, go_to  # noqa: E402
 from page_model import same_text  # noqa: E402
-from runner import (EXIT_UNRESTORED, add_allow_argument, add_network_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
-                    changes_of, end_session, known_groups, known_labels, known_values, label_readings, load_scan,
-                    log_network_decided, menu_from_shooting, network_decided_or_exit, network_readings, network_values,
-                    read_json, recorded_mode, restoring, row_values, scan_dir, values_withheld)
-from runner import (add_info_ok_argument, definition, info_ok_or_exit, row_labels, row_questions_or_exit,  # noqa: E402
-                    session_start, shows_main)
+from runner import (EXIT_UNRESTORED, add_allow_argument, add_audio_argument, add_network_argument, add_scan_argument,  # noqa: E402
+                    allowed_or_exit, changes_of, end_session, known_groups, known_labels, known_values, label_readings,
+                    load_scan, log_network_decided, menu_from_shooting, network_decided_or_exit, network_readings,
+                    network_values, read_json, recorded_mode, restoring, row_values, scan_dir, values_withheld)
+from runner import (add_chose_info_ok_argument, add_info_ok_argument, chose_info_ok_or_exit, definition,  # noqa: E402
+                    info_ok_or_exit, row_labels, row_questions_or_exit, session_start, shows_main)
 # the run's settings live with their readers, and main() sets them there (proving.base.MAP, proving.jobs.HELP_TEXT,
 # proving.sidelists.SPREAD); the tests point proving.base's and proving.tables' places at their own files
 import proving.base  # noqa: E402
@@ -129,9 +129,9 @@ import proving.tables  # noqa: E402,F401
 from proving.base import (AXES, LOCK_S, PASS1, Blocked, Failed, finish_attempt, frame_file, number,  # noqa: E402,F401
                           RestoreAfter, Tagged, wait_lock)
 from proving.screens import (BAR_X, SEEN, _matches, ask_second, at_label, bar_text, carousel_text,  # noqa: E402,F401
-                             closest_row, first_time_notice, glued, info_notice_ok, keeps_lead, later, main_name,
-                             notice_focus, option_key, place, refuse_or_fail, run_tmp_png, same_place, settled,
-                             strip_value, title_settled, vlm_option)
+                             carousel_text_orange, closest_row, first_time_notice, frame_lines, glued, info_notice_ok,
+                             keeps_lead, later, main_name, notice_focus, option_key, place, refuse_or_fail,
+                             run_tmp_png, same_place, settled, strip_value, title_settled, vlm_option)
 from proving.nav import (CYCLE, MODEL, after_download, cancel, enter_any, enter_path, enter_pp,  # noqa: E402,F401
                          find_row, move_to, shooting_like, to_row, to_shooting, where_in)
 from proving.options import (by_place, by_position, closest_function, function_name, icon_bits,  # noqa: E402,F401
@@ -196,6 +196,34 @@ def enter_chosen(cam, evidence: tuple, again) -> tuple:
     return evidence
 
 
+def order_for_lit_guard(path: list, labels: list, order: list, c: int, cam=None) -> tuple[list, bool]:
+    """Move non-saved options whose value glued onto the row's label triggers open_refused (such as
+    "File Number" + "Reset" -> "File Number Reset", or "Double Tap During AF" + "Focus Position Reset")
+    to the end of `order` (after `c`), so they never leave an un-reopenable lit bar before the remaining
+    options are proved; when applied last, RestoreAfter uploads the start file without weakening any guard."""
+    may_open = getattr(cam, "may_open", frozenset()) or frozenset()
+    values = getattr(cam, "values", None)
+    lbls = getattr(cam, "labels", None)
+    blocked = [k for k in order
+               if k != c and open_refused(f"{path[-1]} {labels[k]}", may_open, values=values, labels=lbls)]
+    if not blocked:
+        return order, False
+    return [k for k in order if k not in blocked] + blocked, True
+
+
+def _on_panel_return(cam, path: list) -> bool:
+    """Whether OK on a submenu/panel row (e.g. Monitor Brightness > Brightness Setup = Manual) returned to its parent
+    panel rendered as kind='unknown' (title naming `path[0]`, body naming `path[-1]`, and no confirmation text)."""
+    if len(path) <= 1 or cam.read().kind != "unknown":
+        return False
+    lines = frame_lines(cam)
+    title = ocr.text_in(lines, (0, 0, 640, 52))
+    body = ocr.text_in(lines, (0, 52, 640, 480))
+    if safety.confirmation(f"{title} {body}"):
+        return False
+    return option_key(path[0]) in option_key(title) and option_key(path[-1]) in option_key(body)
+
+
 def prove_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
     """Every option of one list row; returns the last download (equal to base_path's settings). Each proof carries
     the attempt's id; the attempt is recorded as finished (finish_attempt) only when the row ended as it began. Where
@@ -234,6 +262,9 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
     identity_row = job.get("network_class") == safety.LIFT_IDENTITY
     if choose is not None:
         order = [k for k in order if k in choose]
+    lit_guarded = False
+    if not network_row:
+        order, lit_guarded = order_for_lit_guard(path, labels, order, c, cam)
     if network_row:
         # nothing said tells which option the row was saved on: the named options are proved in their own order (never
         # the saved one last), the loop says "proof i of N" alone, and the session's upload of the start file always
@@ -314,14 +345,15 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
         if network_row:
             print(f"   proof {step + 1} of {len(order)}", flush=True)
         # the screen after OK (proving.commit.after_ok): a refusal ("not available as follows <blocker>": Flash Mode =
-        # Flash Off in Manual Exposure, 2026-10-29) or an information notice closed with MENU, never OK; the menu
-        # closed; back on the top-level row (XAVC HS 8K's Rec Frame Rate rebuilds Movie Settings on OK, 2026-10-31; over
+        # Flash Off in Manual Exposure) or an information notice closed with MENU, never OK; the menu
+        # closed; back on the top-level row (XAVC HS 8K's Rec Frame Rate rebuilds Movie Settings on OK; over
         # the OSD there is no recorded place for that row, so its label decides); an information screen taken by
         # info_notice_ok's rules, never inside a network row, where no OK goes out on a screen nobody reads; back on
         # the row. Inside a network row no notice's text is kept or said: what safety.kept_screen keeps (its row labels
         # and field names; inside a Wi-Fi or Bluetooth setting the notice as safety.notice_kept keeps it, never inside an
         # identity row; the count withheld), in proofs.jsonl alone (tell)
-        got = after_ok(cam, name, label=labels[k], back=lambda: same_place(place(cam), row_place),
+        got = after_ok(cam, name, label=labels[k],
+                       back=lambda: same_place(place(cam), row_place) or _on_panel_return(cam, path),
                        page=lambda: (same_place(place(cam), top) if top is not None
                                      else at_label(cam, "menu", path[0])),
                        info=not network_row, say=tell,
@@ -394,6 +426,9 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
     if choose is not None and c not in choose:
         # the saved option is not one the decision lets the kit choose: the session's upload puts it back
         raise RestoreAfter(f"{name}: its saved option is not one the decision names; the session's upload puts it back")
+    if lit_guarded and prev != c:
+        raise RestoreAfter(f"{name}: ended on {labels[prev]!r}, whose lit bar is never reopened; "
+                           "the session's upload puts the start file back")
     to_row(cam, path, top, row_place)
     return last
 
@@ -493,7 +528,7 @@ def axis_title(cam) -> str:
 
 def axis_at(cam, vals, listed=()) -> int | None:
     """The axis value on the title: exactly, else the longest value inside the reading ("Custom 3 7":
-    an icon read as a character after the name, 2026-10-29); else the vision model's, else the strip's lit cell
+    an icon read as a character after the name); else the vision model's, else the strip's lit cell
     (axis_reading, which says how too). None when none names one. listed: axis_reading's."""
     return axis_reading(cam, vals, listed)[0]
 
@@ -517,32 +552,48 @@ def names_another(t: str, vals, listed) -> bool:
     return i is not None and not any(reading.agree(listed[i], v, "label") for v in vals)
 
 
-def axis_reading(cam, vals, listed=()) -> tuple:
-    """(the axis value's index or None, how it was read): the title, exactly, else the longest value inside the reading
-    ("Custom 3 7": an icon read as a character after the name, 2026-10-29), else the vision model's reading, how {} for
-    each; else the strip's lit cell, its short text ("C3") or its neighbours' (proving.screens.strip_value: only while
-    the title still reads as the option's; "Customß 7", the Custom 3 box's corner over the title, 2026-11-08 and
-    2026-11-09), how then {"read_by": "axis cell", "cell_readings": [...]}, which a proof carries. listed: the
-    carousel's own options (carousel_labels), where a title OCR plainly reads as one of the others (names_another) is
-    none of the axis's values, the vision model not asked: the seek for the axis's option asked it on every Down before
-    2026-11-18 (review, B8)."""
-    t = axis_title(cam)
+def _axis_match(t: str, vals) -> int | None:
+    """Exact or longest-substring `vals` index for an axis title reading `t`, else None."""
     hits = [i for i, v in enumerate(vals) if option_key(v) == option_key(t)]
     if len(hits) == 1:
-        return hits[0], {}
+        return hits[0]
     inside = [i for i, v in enumerate(vals) if option_key(v) and option_key(v) in option_key(t)]
     if inside:
         best = max(len(option_key(vals[i])) for i in inside)
         top = [i for i in inside if len(option_key(vals[i])) == best]
         if len(top) == 1:
-            return top[0], {}
+            return top[0]
+    return None
+
+
+def axis_reading(cam, vals, listed=()) -> tuple:
+    """(the axis value's index or None, how it was read): the title, exactly, else the longest value inside the reading
+    ("Custom 3 7": an icon read as a character after the name), else the orange-isolated title (removing
+    overlapping white focus-frame corners), else the vision model's reading, how {} for each; else the strip's lit cell,
+    its short text ("C3") or its neighbours' (proving.screens.strip_value: only while the title still reads as the
+    option's; "Customß 7", the Custom 3 box's corner over the title and), how then
+    {"read_by": "axis cell", "cell_readings": [...]}, which a proof carries. listed: the carousel's own options
+    (carousel_labels), where a title OCR plainly reads as one of the others (names_another) is none of the axis's
+    values, the vision model not asked: the seek for the axis's option asked it on every Down
+    (review, B8)."""
+    t = axis_title(cam)
+    if (hit := _axis_match(t, vals)) is not None:
+        return hit, {}
     if names_another(t, vals, listed):
         return None, {}
     v = vlm_option(cam)                          # OCR could not tell: the vision model's reading
     vh = [i for i, x in enumerate(vals) if option_key(x) == option_key(v)] if v else []
     if len(vh) == 1:
         return vh[0], {}
-    return strip_value(cam, vals, t, v)          # neither: the strip's lit cell, while the title is the option's
+    got, how = strip_value(cam, vals, t, v)      # neither: the strip's lit cell, while the title is the option's
+    if got is not None:
+        return got, how
+    t_orange = carousel_text_orange(cam)         # white focus-frame corner over the title's leading letter
+    if t_orange and not names_another(t_orange, vals, listed):
+        if (hit := _axis_match(t_orange, vals)) is not None:
+            return hit, {}
+        return strip_value(cam, vals, t_orange, v)
+    return None, {}
 
 
 def only_field_or_exit(todo: list, k: int, rows) -> list:
@@ -676,7 +727,7 @@ def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
         # the screen after OK, by the list job's step (proving.commit.after_ok): a refusal or a notice closed with MENU,
         # the menu closed, an information screen not the row left by info_notice_ok's rules as prove_row leaves one (the
         # cursor taken off its "Don't show this again." box by Down, never Enter on the box; MENU, its OK only where the
-        # camera refuses MENU: Framing Stabilizer = On: Manual, Movie mode, 2026-11-19, which info=False failed), or
+        # camera refuses MENU: Framing Stabilizer = On: Manual, Movie mode, which info=False failed), or
         # back on the row by its place (no menu page judged as the row's page)
         got = after_ok(cam, name, label=vals[k], back=lambda: same_place(place(cam), row_place))
         notice, refused = got.notice, got.refused
@@ -726,7 +777,7 @@ def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
 
 class OsdEyes(OsdSource):
     """The SDK's OSD image as the eyes, for rows that can take the menus off HDMI (HDMI Info.
-    Display, HDMI Resolution ...; user, 2026-10-28: "items we can't get over hdmi we can pull over
+    Display, HDMI Resolution...; user: "items we can't get over hdmi we can pull over
     screen grabs"). Same calls as HdmiSource."""
     timing: dict = {}
 
@@ -780,9 +831,9 @@ def end_rows(link, eyes, start: Path, reach, withheld: bool | None = None):
 
 
 def put_start_back(run, hdmi, ref: Path, withheld: bool = False) -> bool:
-    """A run before this one can stop short of its restore (a crash, 2026-10-29), and a context run
+    """A run before this one can stop short of its restore (a crash), and a context run
     starts from a file of its own: if the camera differs from `ref`, upload it, wait for the camera
-    to restart, reconnect and check (an upload ends the session, 2026-10-30). True when it matches. withheld: a
+    to restart, reconnect and check (an upload ends the session). True when it matches. withheld: a
     --network run, whose check says the records that differ by their keys alone (runner.values_withheld)."""
     with Link(run) as link:
         hdmi.attach(link)
@@ -836,33 +887,55 @@ def _donor_codes_for(proofs_path: Path, job: dict) -> dict[str, int] | None:
 def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(), set_mode: str = "Stills") -> str:
     """One connection: prove rows from `pending` (removing them) until done, a row fails, or STOP.
     Always ends on the shooting screen. Returns "done", "failed", "stop" or "error"."""
+    conn = getattr(link, "connection", None)
+    proving.jobs.CONNECTION = conn
     cam = LiveCamera(link, hdmi, run, may_open={r.split(" > ")[-1] for r in APPROVED
                                                 if safety.approved_motion(r.split(" > ")[-1])}
                      | proving.jobs.ALLOWED, network=proving.jobs.NETWORK, options=proving.jobs.NETWORK_OPTIONS,
                      values=network_values(proving.jobs.NETWORK, MODEL) if proving.jobs.NETWORK else None,
                      readings=network_readings(proving.jobs.NETWORK, MODEL) if proving.jobs.NETWORK else None,
-                     labels=label_readings(MODEL) if proving.jobs.NETWORK else None)
+                     labels=label_readings(MODEL) if proving.jobs.NETWORK else None,
+                     **({"allow_audio": True} if proving.jobs.ALLOW_AUDIO else {}))
     status = "done"
     try:
-        base = proving.prereq.apply_sets(cam, link, hdmi, cycle, model, start, sets, mode=set_mode) if sets else start
+        base = (
+            proving.prereq.apply_sets(
+                cam,
+                link,
+                hdmi,
+                cycle,
+                model,
+                start,
+                sets,
+                mode=set_mode,
+                **({"allowed": proving.jobs.ALLOWED} if proving.jobs.ALLOWED else {}),
+            )
+            if sets
+            else start
+        )
         # MENU within a few seconds of a download can go untaken (section 8 of the playbook): once more only after a
         # fresh look shows the shooting screen still (menu_from_shooting); a MENU sent blind after a wait closed a menu
-        # that had opened late, and the next Left reached the shooting screen (kit2_pass2 250525-250527, 2026-11-18)
+        # that had opened late, and the next Left reached the shooting screen (kit2_pass2 250525-250527)
         menu_from_shooting(cam)
         # on the Main tab's page (runner.shows_main) a Right goes onto its headings or tiles: from_main below leaves it
         if cam.read().kind == "menu" and cam.read().focus == "groups" and not shows_main(cam):
             # the menu reopens where a hand left it, the focus in the group column: Right moves it onto the
             # page's rows, which is where every scan position is (it chooses nothing). Only with the menu at
-            # rest (cam.press waits out the slide): on a row, Right opens it (2026-11-06). A never-open group
+            # rest (cam.press waits out the slide): on a row, Right opens it. A never-open group
             # left lit in the column (Accessibility, the Screen Reader's; failed attempts left the cursor on
-            # it, 2026-11-07) is stepped off first, since Right is refused on it; so is one whose name reads one letter
-            # off a never-open group's or action's name ("FTP Transter", safety.group_refused, 2026-11-13), and no
+            # it) is stepped off first, since Right is refused on it; so is one whose name reads one letter
+            # off a never-open group's or action's name ("FTP Transter", safety.group_refused), and no
             # Right goes out while the lit group is one of those or the screen no longer reads as the group column
             known = known_groups(model)
 
             def refused() -> str:
                 lit = lit_text(cam.frame.image, cam.frame.path)
-                return open_refused(lit, cam.may_open) or safety.group_refused(lit, known) or ""
+                extra = {
+                    **({"usb": True} if conn == "usb" else {}),
+                    **({"connection": conn} if conn else {}),
+                    **({"allow_audio": True} if proving.jobs.ALLOW_AUDIO else {}),
+                }
+                return open_refused(lit, cam.may_open, **extra) or safety.group_refused(lit, known) or ""
             for key in ("up", "down", "down"):
                 if not refused():
                     break
@@ -931,12 +1004,12 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
                     cam.press("left")
                 if cam.read().kind == "submenu":
                     # Left does nothing on some pages: Monitor Brightness, with its test chart, took
-                    # ~39,000 Lefts overnight (2026-11-01). The row's results are written: cancel out
+                    # ~39,000 Lefts overnight. The row's results are written: cancel out
                     raise Failed(f"Left does not leave the {job['path'][0]!r} page")
                 if cam.read().kind == "dialog":             # out of the PP panel: the carousel; MENU cancels it
                     cam.press("menu")
                     # after a heavy profile change the camera can ignore MENU for a while (PP6 Gamma,
-                    # 2026-10-29): look at fresh frames, and press again only while the carousel stays
+                    # ): look at fresh frames, and press again only while the carousel stays
                     for _ in range(8):
                         if cam.read().kind != "dialog":
                             break
@@ -984,6 +1057,8 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
         cancel(cam, link)
     if cam.read().kind in ("menu", "tiles", "submenu"):
         link.press("menu", cleanup=True)
+    if hasattr(cam, "release_secret"):
+        cam.release_secret()
     return status
 
 
@@ -1062,8 +1137,10 @@ def main():
                     help="prove only these rows (path with ' > '); a row's older name and the camera's are one "
                          "(camkit.row_names)")
     add_allow_argument(ap)
+    add_audio_argument(ap)
     add_network_argument(ap)
     add_info_ok_argument(ap)
+    add_chose_info_ok_argument(ap)
     ap.add_argument("--limit", type=int, default=None, help="stop after this many rows")
     ap.add_argument("--list", action="store_true", help="print the rows and options the run would prove, then stop (no camera)")
     ap.add_argument("--retry-failed", action="store_true", help="include rows that failed in earlier runs")
@@ -1101,7 +1178,11 @@ def main():
     ap.add_argument("--wb", action="store_true", help="prove White Balance's fine-tune grids (14 presets x 2 axes)")
     ap.add_argument("--picker-sample", action="store_true",
                     help="with --tables: prove each shared function list in full on its first slot only, and three "
-                         "functions on the other slots")
+                         "functions on the other slots (enabled by default; pass --full to prove all)")
+    ap.add_argument("--no-picker-sample", action="store_true",
+                    help="with --tables: disable picker sampling and prove every slot in full")
+    ap.add_argument("--full", action="store_true",
+                    help="prove every option in full instead of statistical sampling")
     ap.add_argument("--picker-sample-k", type=int, default=None, metavar="K",
                     help="with --picker-sample / --picker-sample-diff: stratified sample size K per secondary slot")
     ap.add_argument("--picker-sample-diff", action="store_true",
@@ -1110,6 +1191,9 @@ def main():
     ap.add_argument("--tables", action="store_true",
                     help="prove the cells kit/table_walk.py walked (Image Quality Settings, My Dial Settings, "
                          "Fn Menu Settings)")
+    ap.add_argument("--tables-file", default=None, type=paths.run_arg,
+                    help="tables.json to prove from (a run folder in runs/<camera>/ or a file; "
+                         "default: kit2_tables/tables.json)")
     ap.add_argument("--wb-corners", action="store_true", help="every preset's grid at its four corners (both axes at their ends)")
     ap.add_argument("--help-text", action="store_true",
                     help="read the camera's help (In-Camera Guide) for each list / dialog row and option instead of "
@@ -1145,8 +1229,15 @@ def main():
         sys.exit("--info-ok passes no notice on a --network run: its rows are looked at, or chosen in, only")
     if a.info_ok and a.help_text:
         sys.exit("--info-ok passes no notice with --help-text, which reads the help and passes none")
+    if a.chose_info_ok and a.network:
+        sys.exit("--chose-info-ok passes no notice on a --network run")
+    if a.chose_info_ok and a.help_text:
+        sys.exit("--chose-info-ok passes no notice with --help-text")
+    if a.chose_info_ok and not a.tables:
+        sys.exit("--chose-info-ok is only used with --tables")
     allowance = allowed_or_exit(a.allow)
     proving.jobs.ALLOWED.update(a.allow)
+    proving.jobs.ALLOW_AUDIO = bool(a.allow_audio)
     if a.allow and a.network and row_questions_or_exit(a.allow):
         sys.exit("--allow answers no question on a --network run: its rows are looked at, or chosen in, only")
     proving.screens.ROW_QUESTION.update(row_questions_or_exit(a.allow))     # a row's own question, on its path alone
@@ -1167,9 +1258,15 @@ def main():
         PPS[:] = a.pp.split(",")
     if a.map:
         proving.base.MAP = Path(a.map)
-    if a.info_ok:              # a row named by a label the definition or the map knows, before anything connects
+    if a.tables_file:
+        tf = Path(a.tables_file)
+        proving.base.TABLES = (tf / "tables.json") if tf.is_dir() else tf
+    if a.info_ok:              # a row named by a label the definition, the map or the table walk knows, before anything connects
         mapped = read_json(proving.base.MAP).get("rows") if Path(proving.base.MAP).exists() else []
-        known = row_labels(definition()) | {x for r in mapped or [] for x in r.get("path") or [] if isinstance(x, str)}
+        walked = read_json(proving.base.TABLES).values() if Path(proving.base.TABLES).exists() else []
+        known = (row_labels(definition())
+                 | {x for r in mapped or [] for x in r.get("path") or [] if isinstance(x, str)}
+                 | {x for t in walked for x in t.get("path") or [] if isinstance(x, str)})
         proving.checklists.INFO_OK.update(info_ok_or_exit(a.info_ok, a.rows, labels=known))
     body = models.current(Run(a.run).root)
     if body is None:
@@ -1177,9 +1274,22 @@ def main():
     if body != models.A1II:
         # the label sequences and record ids below were proved on the ILCE-1M2: another body's rows use its own map
         print(f"camera {body}: the ILCE-1M2's own label tables are left out", flush=True)
+        saved_tables = (LABELS.copy(), ICON_ROWS.copy(), DISP_MODES.copy())
         LABELS.clear()
         ICON_ROWS.clear()
         DISP_MODES.clear()
+    else:
+        saved_tables = None
+    try:
+        return _run_main(a, network, allowance, sets, body)
+    finally:
+        if saved_tables is not None:
+            for tbl, orig in zip((LABELS, ICON_ROWS, DISP_MODES), saved_tables, strict=True):
+                tbl.clear()
+                tbl.update(orig)
+
+
+def _run_main(a, network, allowance, sets, body):
     if a.rows and Path(proving.base.MAP).exists():
         # a row asked by an older name, or by the camera's where the map holds the older one, is the map's own name
         # (camkit.row_names: ROW_NAMES in the camera's hand tables)
@@ -1202,8 +1312,9 @@ def main():
     if a.wb:
         todo = wb_jobs()
     if a.tables:
+        proving.tables.CHOSE_INFO_OK[:] = chose_info_ok_or_exit(a.chose_info_ok)
         todo = table_jobs(set(a.rows) if a.rows else None)
-        if a.picker_sample or a.picker_sample_diff or a.picker_sample_k is not None:
+        if not a.full and not a.no_picker_sample:
             todo = sample_pickers(todo, k=a.picker_sample_k, include_unique=a.picker_sample_diff)
     if a.wb_corners:                                 # every preset's four corners (the axes alone: --wb)
         todo = [{**j, "corners": True, "only_corners": True, "option": f"grid {j['preset']} corners"} for j in wb_jobs()]
@@ -1211,7 +1322,9 @@ def main():
     if a.rows and (a.wb or a.wb_corners or a.looks or a.look_base):
         todo = [j for j in todo if job_key(j) in a.rows] or todo
     if a.rows:
-        missing = set(a.rows) - {" > ".join(j["path"]) for j in todo} - {job_key(j) for j in todo}
+        table_names = {j["table_row"] for j in todo if j.get("table_row")} | {
+            f"{j['table_row']} / {j['option']}" for j in todo if j.get("table_row")}
+        missing = set(a.rows) - {" > ".join(j["path"]) for j in todo} - {job_key(j) for j in todo} - table_names
         if missing:
             sys.exit(f"not provable rows in the scope: {sorted(missing)}")
     first_eyes_or_exit(todo, a.eyes)
@@ -1245,7 +1358,7 @@ def main():
         todo = [j for j in todo if j["kind"] in ("list", "dialog")]
     # the attempts prove_run finished: a cut-short attempt's proofs are left out of the report (pass2_report's
     # unfinished), so its options are made again rather than skipped (the Still Fn tile's two cut passes and a dial
-    # cell stopped by the STOP file, 2026-11-07)
+    # cell stopped by the STOP file)
     complete = {x["attempt"] for x in jsonl.read(run.dir / "attempts.jsonl") if x.get("complete")}
     for r in jsonl.read(run.dir / proofs):     # resume: rows whose every option is proved (or read)
         if help_text and r.get("context") != a.context:
@@ -1284,6 +1397,8 @@ def main():
     # start file (--start) goes back all the same, as a put-back must never need a reader
     if todo:
         check_readers()
+        if not help_text:
+            mark_proof_run(run.dir, f"kit/prove_run.py --run {run.dir.name}")
         greyed.say_marks()      # the grey readings this run will not enter on alone (proving.greyed's memory)
     hdmi = eyes_from_config(run)
     out = Tagged(open(run.dir / proofs, "a", encoding="utf-8", newline="\n"), a.context,  # noqa: SIM115 (closed in the finally below)
@@ -1335,7 +1450,7 @@ def main():
                             to_shooting(lk, ey, why)
                         except RuntimeError as e:
                             # the HDMI feed did not come back after a row changed the signal: the OSD can still
-                            # see the shooting screen, and the restore needs no eyes (2026-10-30)
+                            # see the shooting screen, and the restore needs no eyes
                             print(f"   HDMI: {e}; looking through the OSD for the restore", flush=True)
                             to_shooting(lk, OsdEyes(lk, run), why)
                     except Exception:

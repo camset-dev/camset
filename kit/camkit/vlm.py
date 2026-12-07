@@ -30,6 +30,7 @@ for that alone: proving.greyed).
 """
 import base64
 import contextlib
+import contextvars
 import hashlib
 import http.client
 import io
@@ -146,7 +147,7 @@ PROMPTS = {
         '"text": all other visible text (list)}'),
 }
 
-# The questions asked one kind of screen at a time (2026-11-13: the owner's "keep OCR as main and VLM as back up,
+# The questions asked one kind of screen at a time (the owner's "keep OCR as main and VLM as back up,
 # maybe we can feed a better prompt to the VLM"; camkit.reading.QUESTIONS says which kind asks which). Each asks for
 # exactly the thing the kit reads there, in a pinned form; the three that read a lit item that may be missing (lit.v2,
 # cell.v2, stars.v2) say to answer "none" then. The keys above
@@ -256,7 +257,7 @@ PROMPTS.update({
 })
 
 # Each question about a setting's options where the camera can draw the item read greyed out, as it draws one it will
-# not take (the owner, 2026-11-19: "the VLM text needs to include which text is grey, does it respond with that?"), in
+# not take (the owner: "the VLM text needs to include which text is grey, does it respond with that?"), in
 # a version that asks that too, in a field of its own, "greyed" (the menu question's name for it): the question's own
 # text word for word, with one sentence and the field added before its JSON. Named the question's key with ".grey"
 # after it, so the question it was made from is its name without ".grey": that one keeps its text, the answers cached
@@ -264,7 +265,7 @@ PROMPTS.update({
 # variant "grey"); the numbers .v2 and .v3 already mean a question per kind of screen and a third measured better. On a
 # list the item's letters are drawn grey instead of white (kit2_pass2 260193: ~120 against ~225); on a carousel the
 # orange line stays orange, and the option's lit icon in the column at the left is drawn dim, dark red, instead of
-# bright (kit2_pass2 119947 against 119966). Measured by the census on 2026-11-19 (Qwen3.8-27B on vLLM, GLM-4.6V-Flash):
+# bright (kit2_pass2 119947 against 119966). Measured by the census (Qwen3.8-27B on vLLM, GLM-4.6V-Flash):
 # each read the text as well as its original, but asked about the lit item alone neither reader saw grey on a side
 # list (none of 60 options the camera drew grey called grey, by lit.v2.grey or option.grey; all 60 white right), and on
 # a carousel only Qwen did, carousel.v2.grey right on 8 of 13 grey with 6 of 60 white called grey. Kept, pinned, as
@@ -348,7 +349,7 @@ def box_at(side: str) -> str:
     """PROMPTS["box"], the question about the lit box of a row of boxes (kit/provers/optboxes_run.py's), with the box's
     place handed over where a screen holds two boxes side by side (kit/provers/boxes_run.py: `side` "left" or "right",
     the box its look lit), said just before its "Reply with JSON" line as with_options hands options: the "option"
-    question named the dialog's option there ("ISO AUTO") instead of the box's value (2026-11-19)."""
+    question named the dialog's option there ("ISO AUTO") instead of the box's value."""
     prompt = PROMPTS["box"]
     hint = f"On this screen that row is two boxes side by side, and the orange box is the {side} one. "
     at = prompt.find("Reply with JSON")
@@ -375,7 +376,7 @@ NO_READER = ("private/config.json lists no reader: copy the ones you choose from
 
 class NoReader(LookupError):
     """No reader to ask: private/config.json lists none (kit/config.example.json lists none, so a copy of it asks no
-    server anything until its owner has chosen one, 2026-11-13), or none for a role. An ordinary exception, never a
+    server anything until its owner has chosen one), or none for a role. An ordinary exception, never a
     SystemExit: inside a camera run every caller of a reader takes it as a reader that could not answer, as it took the
     IndexError and KeyError this was before, so the run's own cleanup and restore go on as ever. A camera run that
     asks a reader finds a missing list before it opens the link (check_readers), and the batch tools with no camera
@@ -456,7 +457,7 @@ def check_readers() -> list:
     each of its questions taken as no answer at once (ask_role). A healthy config's readers play their roles as ever.
     Asked once per process: a run that calls it again (a prover with a second session) is not asked again. A run
     that asks no reader (page_scan, selftest, identify) and a restore (mode_switch --restore, pass 3's, prove_run's
-    start file put back with nothing to prove) never check. Until 2026-11-13 a run went on with OCR alone when no
+    start file put back with nothing to prove) never check. Until a run went on with OCR alone when no
     reader was listed, and until the start check asked a question, when the readers listed did not answer."""
     from . import reading
     try:
@@ -516,7 +517,7 @@ def paid(cfg: dict) -> bool:
 def may_stand_in(cfg: dict) -> bool:
     """A reader the kit may bring in by itself for one that does not answer (stand_in, start_check): a local one, never
     a paid one (paid), which would make every question of the run cost money though the config never gave it the
-    role (the owner's decision, 2026-11-13)."""
+    role (the owner's decision)."""
     return not paid(cfg)
 
 
@@ -889,7 +890,7 @@ def plan(listed: list, players: dict, ask_paid: str = "needed") -> tuple:
     first, later, skipped = [], [], []
     for r in listed:
         roles = players.get(r["name"], ())
-        if LOCAL_ONLY and not local_reader(r):
+        if is_local_only() and not local_reader(r):
             skipped.append(_unasked(r, roles, NOT_LOCAL))
         elif ask_paid == "all" or not paid(r):
             first.append(r)
@@ -951,7 +952,7 @@ def verdict(checks: list) -> tuple:
         own_url = _reader_url(own_cfg)
         sub = next((r for r in good if str(r["name"]) != own.name and may_stand_in(r)
                     and (not own_url or _reader_url(r) != own_url)
-                    and (local_reader(r) or not LOCAL_ONLY)), None)
+                    and (local_reader(r) or not is_local_only())), None)
         if sub is not None:
             stand_ins[name] = sub
         elif name == "second" and not_local:
@@ -1030,7 +1031,7 @@ def _passed(checks: list) -> None:
         if own.name not in skipped and own.not_asked != NOT_LOCAL:
             continue
         left = [str(c["name"]) for k, c in players if k != "second" and str(c["name"]) not in skipped
-                and not (LOCAL_ONLY and not local_reader(c))]
+                and not (is_local_only() and not local_reader(c))]
         rest = (f"{', '.join(repr(n) for n in left)} vote{'s' if len(left) == 1 else ''} as the third reader"
                 f"{'s' if len(left) > 1 else ''} where OCR and the second reader differ" if left else
                 "no third reader is left to vote where OCR and the second reader differ")
@@ -1064,7 +1065,7 @@ def one_family(skipped=None) -> str:
     name = str(second.get("name"))
     family = reading.model_id(second.get("model") or second.get("name"))
     voting = [v for v in voting if str(v.get("name")) not in {name, *skipped}
-              and not (LOCAL_ONLY and not local_reader(v))]       # a --network run asks local readers only
+              and not (is_local_only() and not local_reader(v))]
     if name in skipped or not voting or any(reading.model_id(v.get("model") or v.get("name")) != family for v in voting):
         return ""
     names = ", ".join(repr(str(v.get("name"))) for v in voting)
@@ -1090,10 +1091,36 @@ _RUN = None                    # the run whose events.jsonl that is logged in (l
 # local (plan, verdict); stand_in brings in no other; ask_role raises NoReader for any other before a request is sent,
 # cache or not, and the caller takes it as no answer
 LOCAL_ONLY = False
+_LOCAL_ONLY_CTX: contextvars.ContextVar[int] = contextvars.ContextVar("_camkit_vlm_local_only", default=0)
 # Set while a screen that names the camera's identity, a connection or credentials, or its addresses, is open inside a
 # network row (camkit.live.LiveCamera; safety.identity_screen): the reason, or None. ask_role asks no reader at all
 # meanwhile, local or not
 HELD = None
+
+
+def is_local_only() -> bool:
+    """True when process-wide LOCAL_ONLY is set or a privacy-only local context is active."""
+    return bool(LOCAL_ONLY or _LOCAL_ONLY_CTX.get() > 0)
+
+
+def push_local_only():
+    """Enter a nested local-only reader guard; returns the reset token."""
+    return _LOCAL_ONLY_CTX.set(_LOCAL_ONLY_CTX.get() + 1)
+
+
+def pop_local_only(token) -> None:
+    """Exit a nested local-only reader guard using the token returned by `push_local_only()`."""
+    _LOCAL_ONLY_CTX.reset(token)
+
+
+@contextlib.contextmanager
+def local_only_context():
+    """Force local-only VLM readers within the block without mutating global `LOCAL_ONLY`."""
+    tok = push_local_only()
+    try:
+        yield
+    finally:
+        pop_local_only(tok)
 
 
 def log_to(run) -> None:
@@ -1129,6 +1156,7 @@ def forget() -> None:
     global _CHECKED, _RUN, LOCAL_ONLY, HELD
     with _STATE_LOCK:
         _CHECKED, _RUN, LOCAL_ONLY, HELD = None, None, False, None
+        _LOCAL_ONLY_CTX.set(0)
         _SKIPPED.clear()
         _FAILING.clear()
         _STANDING_IN.clear()
@@ -1310,7 +1338,7 @@ def playing(name: str) -> dict:
 def reader_for(name: str, **override):
     """The reader playing a role (`role`), or, once that one has failed to connect, the next configured reader that
     answers, remembered for the process: a server on another machine switched off must not cost every proof its
-    reading (2026-11-06). A paid reader (paid) is never chosen as a stand-in: it costs money, so it plays only the
+    reading. A paid reader (paid) is never chosen as a stand-in: it costs money, so it plays only the
     roles the config gives it."""
     return make_reader(playing(name), **override)
 
@@ -1327,7 +1355,7 @@ def stand_in(name: str, failed: dict) -> dict | None:
             continue
         if failed_url and _reader_url(r) == failed_url:
             continue
-        if LOCAL_ONLY and not local_reader(r):          # not even the tiny request goes to it
+        if is_local_only() and not local_reader(r):          # not even the tiny request goes to it
             continue
         try:
             make_reader(r, timeout=20).ping()
@@ -1381,10 +1409,10 @@ def local_only(cfg: dict, name: str | None = None) -> None:
     what = f"the {said(name)} reader's question goes unanswered" if name else "it is not asked"
     if HELD:
         raise NoReader(f"no reader is asked while {HELD} (docs/decisions/0008), so {what}")
-    if LOCAL_ONLY and not local_reader(cfg):
+    if is_local_only() and not local_reader(cfg):
         raise NoReader(f"reader {cfg.get('name')!r} is not a local reader (a paid service, or an address that is not "
-                       f"this computer's or a private network's), and frames of a --network run go only to local "
-                       f"readers (docs/decisions/0008), so {what}")
+                       f"this computer's or a private network's), and private or network frames go only to local "
+                       f"readers (docs/decisions/0008, 0009), so {what}")
 
 
 # The file a --network run writes in its run folder (runner.log_network_decided): its frames may show what a network or
@@ -1473,14 +1501,14 @@ def local_only_runs(*places) -> list:
 def ask_role(name: str, image: bytes, prompt: str, timeout: float) -> dict:
     """The answer of the reader playing a role ("second", "third", or a later third reader: "third.2", voter_key);
     when it will not connect, the next configured reader that answers takes the role for the rest of the run
-    (stand_in): the remote server was off, 2026-11-06. One of several third readers gets none (several_voters).
+    (stand_in): the remote server was off. One of several third readers gets none (several_voters).
     Every question a run asks about a frame comes here (proving.screens.ask_second, camkit.live's reader_label and
     submenu_labels, camkit.reading.ask); the batch tools the module docstring names are the exception. A reader that
     fails is said once in the run (failing); the failure goes on to the caller as before. A role whose reader did not
     answer the run's start check, with no reader standing in, raises NoReader at once, asking nothing: every caller
     takes it as no answer, as from a reader that failed, without the timeout each question would cost. While LOCAL_ONLY
     is set, a reader that is not local (local_reader) is never asked, and while HELD none is: NoReader at once, nothing
-    sent (local_only). Two rules every question meets here, before anything is sent (until 2026-11-18 only
+    sent (local_only). Two rules every question meets here, before anything is sent (only
     camkit.reading.ask had them, which no prover calls): a black frame is never asked about (BlackFrame, no failure
     counted), and a role whose reader failed DOWN_AFTER times in a row, stand-in included, is not asked for DOWN_FOR
     seconds (ReaderDown, the latch: reader_down), a timeout counting as a failure like any other."""
@@ -1568,7 +1596,7 @@ def _ask_role(name: str, image: bytes, prompt: str, timeout: float) -> dict:
 def asked(role_name: str, cfg: dict, since: float, answered: bool) -> None:
     """One question a reader was sent, in the run's events.jsonl ("reader_asked": the role, the reader's configured
     name, the seconds from the question to its answer or failure, whether it answered), nothing of the frame or the
-    answer: what the reader's time costs a run, which no log said before (the speed review of 2026-11-18)."""
+    answer: what the reader's time costs a run, which no log said before."""
     with contextlib.suppress(Exception):
         if _RUN is not None and hasattr(_RUN, "log"):
             _RUN.log("reader_asked", role=role_name, reader=str(cfg.get("name")),
@@ -1620,7 +1648,7 @@ class Reader:
     def headers(self) -> dict:
         """A hosted service's entry names, in "api_key_env", the environment variable holding its key. The
         key is read from it here, when a request is sent, and goes only into that request's Authorization
-        header: never into the config, the cache or a run (2026-11-04). A local server needs no key."""
+        header: never into the config, the cache or a run. A local server needs no key."""
         headers = {"Content-Type": "application/json"}
         if self.api_key_env:
             key = os.environ.get(self.api_key_env)
@@ -1667,7 +1695,7 @@ class Reader:
                         reply = json.load(r)
                     break
                 except urllib.error.HTTPError as e:
-                    # 502/503/504: the gateway is busy or swapping models (2026-10-28); retry, then give up
+                    # 502/503/504: the gateway is busy or swapping models; retry, then give up
                     if e.code not in (502, 503, 504) or wait is None:
                         raise
                     if deadline is not None:
@@ -1686,7 +1714,7 @@ def answered_model(model, served) -> str:
     """The model an answer is kept and voted under: the configured `model`, or the one the server says answered
     (`served`) where that is another model family (camkit.reading.model_id: a fallback, Claude's server-side one or a
     server's own), so no answer of another model is ever kept or counted under the configured one's name. Before
-    2026-11-18 the served model was recorded and never used (review, B9)."""
+     the served model was recorded and never used (review, B9)."""
     from . import reading
     return str(served) if served and reading.model_id(served) != reading.model_id(model) else str(model)
 

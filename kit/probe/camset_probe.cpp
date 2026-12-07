@@ -319,8 +319,8 @@ static bool getProp(uint32_t code, SCRSDK::CrDeviceProperty* out) { return sdk_s
 
 // A camera object's id as text: its printable bytes when every byte is printable ASCII or NUL and one at least is
 // printable (a USB camera's id is the body's serial number), whatever GetIdType() says; empty otherwise (the network
-// id is a binary record). The id type is not checked: on a Linux PC the USB serial number stopped showing once the
-// helper kept the id only for the USB id type (docs/PORTING.md, 2026-11-05).
+// id is a binary record). The id type is not checked: Linux USB serial numbers disappear if filtered by USB id type
+// (docs/PORTING.md).
 static std::string idText(const SCRSDK::ICrCameraObjectInfo* o) {
     std::string id;
     if (!o || !o->GetId()) return id;
@@ -690,7 +690,7 @@ static bool press(const std::string& name, std::chrono::milliseconds hold, std::
     return r.down && r.up;
 }
 
-// a press that waits for the redraw (calibrated 2026-10-26: always redrawn within 0.2 s)
+// Press with settle time matching the camera's ~0.2 s UI redraw window
 static bool pressButton(const std::string& name) { return press(name, 100ms, 220ms); }
 
 // A dial turned `steps`, then 350 ms for the screen. The dials as never_touch.h names them (rear_l, rear_r), or as
@@ -1454,8 +1454,8 @@ static bool holdsSweep(const fs::path& out) {
 
 // The sweep's regular expressions, compiled before any connection: what to include, and what never to sweep. The
 // exclusions are kDefaultExclude, "Flash" (the flash's settings, its compensation among them, which never_touch.h
-// lets the kit set as live exposure but a sweep has no business changing) and --exclude, which adds to them, never
-// replaces them (2026-11-05). What never_touch.h names (sound, light, motion, credentials, identity, actions, the
+// lets the kit set as live exposure but a sweep must leave untouched) and --exclude appends to them rather than
+// replacing them. What never_touch.h names (sound, light, motion, credentials, identity, actions, the
 // buttons and dials; docs/decisions/0002) is left out by name as well, and refused by setAndConfirm whatever.
 struct SweepRules {
     std::regex include, exclude;

@@ -157,7 +157,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 continue                               # owned by apply_staging_slots, never placed on a hold row
             created = False
             is_check = (kinds.get(row) == "checklist") or row.startswith("Reg. Custom Shoot Set") or (
-                not lines and any(lab.endswith((": ticked", ": unticked")) for lab in r["proved"]))
+                any(lab.endswith((": ticked", ": unticked")) for lab in r["proved"]))
             grid = "wbgrid" in e.get("kinds", ())
             # a number field, a list of numbers, a box's numbers (box_numbers: "±5", "100+"), a White Balance grid (its
             # ends and 0 named, grid_labels), or a listed

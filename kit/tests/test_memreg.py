@@ -1065,3 +1065,155 @@ def test_the_put_back_waits_too_and_a_put_back_that_fails_stops_the_queue(M, mon
     assert M.status_of(back=True, applied=2, lines=2, stopped=False, beyond=False, not_set=0) == 0
     assert M.status_of(back=True, applied=2, lines=2, stopped=False, beyond=False, not_set=3) == 1
     assert M.status_of(back=True, applied=0, lines=0, stopped=False, beyond=True, not_set=3) == 0
+
+
+def test_run_discover_not_by_file_reads_post_restore_dat_after_session(M, monkeypatch, tmp_path):
+    """run_discover_not_by_file diffs against the post-restore *_restored.DAT written by prover_session's restore
+    check, never s.ending.after (pre-restore *_after.DAT), and fails cleanly if no *_restored.DAT appeared."""
+    import contextlib
+    import json
+    import os
+    from types import SimpleNamespace
+    import camkit.frames
+    import camkit.runs
+    import runner
+
+    run_dir = tmp_path / "disc"
+    dat_dir = run_dir / "dat"
+    dat_dir.mkdir(parents=True)
+    start_p = dat_dir / "00001_before.DAT"
+    reg_p = dat_dir / "00002_after-reg.DAT"
+    pre_after_p = dat_dir / "00003_after.DAT"
+    restored_p = dat_dir / "00004_restored.DAT"
+    for p in (start_p, reg_p, pre_after_p):
+        p.write_bytes(b"")
+    os.utime(reg_p, (1000, 1000))
+
+    cs_map = {
+        start_p: made_file({0x0100: 1}, [{0x023c: 2, 0x11ad: 1, 0x0100: 1}]),
+        reg_p: made_file({0x0100: 1}, [{0x023c: 4, 0x11ad: 2, 0x0100: 9}]),
+        pre_after_p: made_file({0x0100: 1}, [{0x023c: 4, 0x11ad: 2, 0x0100: 9}]),
+        restored_p: made_file({0x0100: 1}, [{0x023c: 4, 0x11ad: 2, 0x0100: 1}]),
+    }
+
+    class FakeRun:
+        dir = run_dir
+        dat = dat_dir
+
+    create_restored = [True]
+
+    @contextlib.contextmanager
+    def fake_session(run, eyes, **kw):
+        ps = SimpleNamespace(cam=None, link=None, start=start_p, ending=SimpleNamespace(after=pre_after_p))
+        yield ps
+        if create_restored[0]:
+            restored_p.write_bytes(b"ok")
+            os.utime(restored_p, (1010, 1010))
+
+    monkeypatch.setattr(camkit.runs, "Run", lambda name: FakeRun())
+    monkeypatch.setattr(camkit.frames, "eyes_from_config", lambda run: None)
+    monkeypatch.setattr(runner, "load_scan", lambda scan: ([], {}))
+    monkeypatch.setattr(runner, "prover_session", fake_session)
+    monkeypatch.setattr(M, "register_slot", lambda *a, **k: {})
+    monkeypatch.setattr(M, "download", lambda *a, **k: reg_p)
+    monkeypatch.setattr(M.camset, "read", lambda p: cs_map[Path(p)])
+
+    a = SimpleNamespace(slot="1", scan="kit2_page_scan", in_mode=None, run="disc", allow=["Camera Set. Memory"])
+    assert M.run_discover_not_by_file(a) == 0
+    out = json.loads((run_dir / "not_by_file_discovered.json").read_text(encoding="utf-8"))
+    assert out["after_restore"] == "00004_restored.DAT"
+    assert out["slot_records"] == ["0x023c", "0x11ad"]
+    assert out["other_records"] == []
+    assert [d["key"] for d in out["slot_diffs"]] == ["set1:0x023c", "set1:0x11ad"]
+
+    restored_p.unlink()
+    (run_dir / "not_by_file_discovered.json").unlink()
+    create_restored[0] = False
+    assert M.run_discover_not_by_file(a) == 1
+    assert not (run_dir / "not_by_file_discovered.json").exists()
+
+
+def test_decode_shutter_and_pick_targets_and_mirror_detection(M):
+    assert M.decode_shutter((2 << 16) | 1) == '2"'
+    assert M.decode_shutter((13 << 16) | 10) == '1.3"'
+    assert M.decode_shutter((1 << 16) | 500) == "1/500"
+    assert M.decode_shutter((3 << 16) | 8) == "3/8"
+
+    offered = [(2 << 16) | 1, (1 << 16) | 125, (1 << 16) | 500, (1 << 16) | 2000, (1 << 16) | 4000]
+    orig = (1 << 16) | 125
+    targets = M.pick_shutter_targets(offered, orig)
+    assert orig not in targets
+    assert (2 << 16) | 1 in targets
+    assert (1 << 16) | 500 in targets
+    assert (1 << 16) | 2000 in targets
+
+    a7v_doc = {"camera": {"mirrors": [{"live_record": 392, "set_record": 380, "element_bytes": 320}]}}
+    assert M.detect_exposure_mirror(a7v_doc) == (0x0188, 0x017c, 320)
+    assert M.detect_exposure_mirror({"mirrors": [{"live_record": 392, "set_record": 380, "element_bytes": 320}]}) == (0x0188, 0x017c, 320)
+    assert M.detect_exposure_mirror({}) == (0x018c, 0x0180, 320)
+
+
+def test_put_back_shutter_and_shutter_cli_guards(M, monkeypatch, capsys, tmp_path):
+    class ShutterLink:
+        def __init__(self, current, fail=False):
+            self.current = current
+            self.fail = fail
+
+        def get(self, name):
+            assert name == "ShutterSpeed"
+            return {"writable": True, "values": [1, 2], "current": self.current, "enable": 1}
+
+        def set(self, name, val):
+            assert name == "ShutterSpeed"
+            if self.fail:
+                self.current = val + 1
+            else:
+                self.current = val
+
+    said = []
+    ok = ShutterLink((1 << 16) | 500)
+    assert M.put_back_shutter(ok, (1 << 16) | 125, said.append) is True
+    assert ok.current == (1 << 16) | 125
+
+    bad = ShutterLink((1 << 16) | 500, fail=True)
+    assert M.put_back_shutter(bad, (1 << 16) | 125, said.append) is False
+    assert any("sdk_set.py ShutterSpeed=" in msg for msg in said)
+
+    # --shutter cannot be combined with --aperture or --fill-empty-slot
+    with pytest.raises(SystemExit, match="electronic-only"):
+        M.main(["--shutter", "--aperture"])
+    with pytest.raises(SystemExit, match="electronic-only"):
+        M.main(["--shutter", "--fill-empty-slot"])
+
+    # --shutter --list works offline cleanly with active doc
+    doc_file = tmp_path / "ILCE-7M5_fw2.00.json"
+    doc_file.write_text(
+        '{"model": "ILCE-7M5", "camera": {"mirrors": [{"live_record": 392, "set_record": 380, "element_bytes": 320}]}}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(M.definitions, "active", lambda: doc_file)
+    monkeypatch.setattr(M.definitions, "with_evidence", lambda d, p: d)
+    assert M.main(["--shutter", "--list"]) == 0
+    assert "0x0188" in capsys.readouterr().out
+
+
+def test_family_loaded_from_camera_json_and_doc_for_any_model(M, tmp_path):
+    assert M.FAMILY["ILCE-1M2"][0] == 0x13BF
+    assert M.FAMILY["ILCE-7M5"][0] == 0x1167
+
+    cam_json = tmp_path / "camera_ILCE-9M3_fw4.00.json"
+    cam_json.write_text(
+        '{"model": "ILCE-9M3", "live_mode": {"key": "global:0x1400", "modes": {"0": "Stills", "1": "Movie"}}}',
+        encoding="utf-8",
+    )
+    cs_stills = made_file({0x1400: 0}, [])
+    cs_movie = made_file({0x1400: 1}, [])
+    assert M.family_of(cs_stills, "ILCE-9M3", camera_files=[cam_json]) == "Stills"
+    assert M.family_of(cs_movie, "ILCE-9M3", camera_files=[cam_json]) == "Movie"
+    assert M.family_refused(cs_movie, "ILCE-9M3", "Movie 1", camera_files=[cam_json]) == ""
+    assert "in Movie" in M.family_refused(cs_movie, "ILCE-9M3", "1", camera_files=[cam_json])
+
+    synth_doc = {"camera": {"live_mode": {"key": "global:0x1401", "modes": {"2": "S&Q"}}}}
+    cs_sq = made_file({0x1401: 2}, [])
+    assert M.family_of(cs_sq, "UNKNOWN-BODY", doc=synth_doc) == "S&Q"
+    assert M.family_refused(cs_sq, "UNKNOWN-BODY", "S&Q 1", doc=synth_doc) == ""

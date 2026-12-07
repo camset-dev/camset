@@ -63,7 +63,7 @@ sample of the same size from the frames the first does not take, to check a chan
 on; --truth judges every answer also against a truth checked by eye, a file of {kind: {label as recorded: label as
 drawn}} kept outside the repository and the runs (refused inside them, private/ apart), for labels a run recorded as
 OCR read an icon or a garbled letter; a fix that would make two of a reading's options one is not made there, and
-counted. "cursor" (since 2026-11-20) asks the lit item's candidates the label audit's frames checked by eye called for
+counted. "cursor" asks the lit item's candidates the label audit's frames checked by eye called for
 (CURSOR: the option with the radio dot and the left column's category never the lit item; the stars, or the icon
 before the name, besides); --frames cuts the sample to a list of frames kept where --truth is (the audit's frames where
 its readers went wrong, and as many where they went right), every item on them taken, an option drawn like another
@@ -86,7 +86,7 @@ they part is counted (pairs). --dry-run asks nothing and says what a run would a
 it; --parallel asks a local server several questions at once (at most its config's "parallel" and 8); --fail-run sets
 the failures in a row after which a reader is asked nothing more.
 
-"grey" (since 2026-11-19) measures the ".grey" questions (camkit.vlm), which also ask whether the item read is drawn
+"grey" measures the ".grey" questions (camkit.vlm), which also ask whether the item read is drawn
 grey: of each kind whose question has one (camkit.reading.QUESTIONS' grey_prompt: a list, a side list, a table's
 picker, a checklist, a carousel, its axis and its cells), up to --per-kind frames whose truth is grey and as many whose
 truth is white, each asked the kind's question and its ".grey" version (the same name with ".grey" after it), the option
@@ -98,7 +98,7 @@ Each grey answer is judged right, wrong or no answer, the frames drawn grey and 
 question's text against the option proved on the same frames, so that a wording that costs the reading shows beside
 the question it was made from. It measures the pixels of every list and side list proof frame once (about a minute on
 the first camera's runs) and takes the same sample with --held-out.
-"entries" (since 2026-11-19) measures the whole-list question (camkit.vlm's entries.v2: every option a list draws,
+"entries" measures the whole-list question (camkit.vlm's entries.v2: every option a list draws,
 each with its "greyed", and which one is highlighted) on up to --per-kind list and side list frames whose row's lines
 hold an option drawn grey and as many whose lines hold white ones alone, a question a frame. Each entry is judged
 against its own option's proof lines of the same row and start file and the pixels of the band it is drawn on
@@ -793,7 +793,7 @@ def _routed(item: Item) -> str:
 
 
 # Candidates for a third question, each one change to a kind's second aimed at a class of misses the census found on the
-# first camera's frames (2026-11-13): measured on the census's sample and on a second, held-out one (--held-out), and
+# first camera's frames: measured on the census's sample and on a second, held-out one (--held-out), and
 # none kept, because none measured better on the one and not worse on the other with no more wrong options (the kept
 # one, title.v3, is camkit.vlm's). They stay here so the measurement can be made again on another camera's runs.
 _LIT = vlm.PROMPTS["lit.v2"].split(" If no item is highlighted")[0]      # lit.v2 up to its "none" sentence
@@ -835,7 +835,7 @@ CANDIDATES = {
         "out the buttons, such as OK, Enter or Cancel. " + _JSON + '{"boxes": [{"label": "<the label>", "ticked": '
         'true or false, "radios": [{"label": "<the label>", "selected": true or false}]}]}'),
 }
-# Candidates for the whole-list question on lists (2026-11-20), where entries.v2 called 8 in 100 unlit white entries
+# Candidates for the whole-list question on lists, where entries.v2 called 8 in 100 unlit white entries
 # grey: on a list each option has a radio button before it, grey but for the chosen option's orange dot, and the white
 # entries it called grey all had the grey one (none was the chosen option); it also wrote rating stars as hollow ones,
 # so their entries named no option, and on side lists it listed the title as an option. Each keeps entries.v2's JSON
@@ -863,7 +863,7 @@ CANDIDATES.update({
         "before them (a grey or an orange radio button, an icon). Judge the highlighted option's letters the same way. "
         + _ENTRY_TAIL),
 })
-# Candidates for the lit item on a list, a side list and a table's picker (2026-11-20), from the label audit's frames
+# Candidates for the lit item on a list, a side list and a table's picker, from the label audit's frames
 # checked by eye: of 249 readings that named no published name on a frame showing it, 46 named the option with the
 # orange radio dot (the value the camera held) instead of the one on the orange bar, 37 the lit category in the left
 # column of a two-column picker, 40 miscounted rating stars and 24 copied the icon text before the name ("50M", "X.FINE",
@@ -886,7 +886,7 @@ CANDIDATES.update({
         "mark (X.FINE, STD) or RAW, is no part of the name: leave it out, but keep every word of the name itself, "
         "such as AF or ISO at its start." + _NONE),
 })
-# A question for the icon drawn on the lit item (2026-11-20), asked of the local readers on the frames behind names a
+# A question for the icon drawn on the lit item, asked of the local readers on the frames behind names a
 # hosted model may not settle: two options a list draws alike but for an icon (the movie Custom Keys' two "AEL hold",
 # the Playback Fn Menu's two "FTP Trans. (This Img.)"). Each icon is written [icon] where it stands and said in words,
 # never copied as letters, so the readers' texts can be laid side by side, the icon's letters apart. Asked by the
@@ -919,7 +919,7 @@ HYPOTHESES = {
     "look scale": [("v3: crop", "lookscale.v2", _ends, "scale crop")],
     "title": [("v3: v2", "title.v2", _field("title"), None)],
 }
-# the lit item's candidates of 2026-11-20 (variant "cursor"), per kind: the radio dot and the category column, then the
+# the lit item's (variant "cursor"), per kind: the radio dot and the category column, then the
 # stars or the icon besides
 CURSOR_V3 = [("cursor", "lit.cursor.v3", _selected, None), ("cursor: stars", "lit.cursor.stars.v3", _selected, None),
              ("cursor: icons", "lit.cursor.icons.v3", _selected, None)]
@@ -934,7 +934,7 @@ BEST = {"list": ("v3: route",)}
 
 # "grey": the ".grey" questions (camkit.vlm) judged on whether the item they read is drawn grey, against a truth that
 # needs no person, and beside the questions they were made from on the item's text, on the same frames (the owner,
-# 2026-11-19: "the VLM text needs to include which text is grey, does it respond with that?"). The truth, by source:
+# "the VLM text needs to include which text is grey, does it respond with that?"). The truth, by source:
 #   drawn    grey: a line proving.greyed wrote greyed as drawn by its pixels (never one the reader alone told)
 #   refused  grey: the camera's notice after the option's Enter said "not available" (it refused the option)
 #   pixels   grey or white: proving.screens.drawn_grey's measure GREY_SURE or more from its GREY_LINE (a list and a side
@@ -1250,7 +1250,7 @@ def questions_of(item: Item, frame_items: list, variants) -> list:
     by: the old questions, the kind's new one (camkit.reading.QUESTIONS), the new one with the options expected there
     handed to the reader ("options") or with every option but the one the file proved ("decoy": a reader that picks
     from the list rather than read the screen names another option there), the candidates for a third ("v3",
-    HYPOTHESES) and the lit item's candidates of 2026-11-20 ("cursor", CURSOR). A number-entry screen's options are said
+    HYPOTHESES) and the lit item's ("cursor", CURSOR). A number-entry screen's options are said
     box by box (frame_items: the frame's items, a box each)."""
     out = []
     if "old" in variants:
@@ -2030,13 +2030,15 @@ def hosted_refused(item: Item, text: str, kind: str | None) -> str | None:
     if NETWORK_RUN.search(run):
         return "a network run"
     for part in [*item.extra.get("path", ()), item.truth if isinstance(item.truth, str) else ""]:
-        if part and (safety.never_lifted(str(part)) or safety.network_words(str(part))):
+        if part and (safety.never_lifted(str(part)) or safety.network_words(str(part))
+                     or safety.secret_screen_row(str(part))):
             return "its menu path"
     if kind not in MENU_SCREENS:
         return "no menu screen"
     if not (text or "").strip():
         return "no text read"
-    if safety.never_lifted(text) or safety.identity_row(text) or safety.network_words(text):
+    if (safety.never_lifted(text) or safety.identity_row(text) or safety.network_words(text)
+            or safety.secret_screen_row(text)):
         return "its screen's words"
     if vlm.scrub(text) != text:
         return "an address on screen"

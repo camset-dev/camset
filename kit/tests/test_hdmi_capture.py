@@ -138,3 +138,94 @@ def test_the_stored_calibration_frame_upscaled_reads_as_the_same_menu():
     sa, sb = (screen.read(frames.Frame(x, 0)) for x in (a, b))
     assert (sa.kind, sa.focus, sa.row) == (sb.kind, sb.focus, sb.row) == ("menu", "rows", 2)
     assert changed_fraction(a, b) <= 0.01
+
+
+def test_avfoundation_devices_strips_ffmpeg_9_1_uid_and_serial_tags(monkeypatch):
+    """FFmpeg 9.1 appends [uid:...] and [serial:...] suffixes to avfoundation -list_devices names, which ffmpeg's own
+    -i NAME:none input does not take; avfoundation_devices() strips those suffixes while leaving FFmpeg <= 9.0 plain
+    listings intact and excluding audio devices."""
+    from types import SimpleNamespace
+
+    plain = "\n".join([
+        "[AVFoundation indev @ 0x1] AVFoundation video devices:",
+        "[AVFoundation indev @ 0x1] [0] Elgato Virtual Camera",
+        "[AVFoundation indev @ 0x1] [1] Cam Link 4K",
+        "[AVFoundation indev @ 0x1] [2] Capture screen 0",
+        "[AVFoundation indev @ 0x1] AVFoundation audio devices:",
+        "[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone",
+        "[AVFoundation indev @ 0x1] [1] Cam Link 4K",
+    ])
+    tagged = "\n".join([
+        "[AVFoundation indev @ 0x1] AVFoundation video devices:",
+        "[AVFoundation indev @ 0x1] [0] Elgato Virtual Camera  [uid:TEST-UID-0]",
+        "[AVFoundation indev @ 0x1] [1] Cam Link 4K  [uid:0x1111] [serial:TESTSERIAL]",
+        "[AVFoundation indev @ 0x1] [2] Capture screen 0",
+        "[AVFoundation indev @ 0x1] AVFoundation audio devices:",
+        "[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone  [uid:BuiltInTest]",
+        "[AVFoundation indev @ 0x1] [1] Cam Link 4K  [uid:TEST-AUDIO] [serial:TESTSERIAL]",
+    ])
+    expected = ["Elgato Virtual Camera", "Cam Link 4K", "Capture screen 0"]
+    for stderr in (plain, tagged):
+        monkeypatch.setattr(frames.subprocess, "run", lambda *a, _s=stderr, **k: SimpleNamespace(stderr=_s))
+        assert frames.avfoundation_devices() == expected
+
+
+def _silent_dongle(tmp_path, errors, monkeypatch, on_start=None):
+    """Build an HdmiSource stub whose initial proc produced no frames yet, on a stepping fake clock."""
+    import collections
+    import itertools
+    import threading
+
+    clock = itertools.count(1.0, 1.0)
+    monkeypatch.setattr(frames.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(frames.time, "sleep", lambda s: None)
+    initial_proc = object()
+    stopped, started = [], []
+    src = frames.HdmiSource.__new__(frames.HdmiSource)
+    src.run = Run("hdmi", root=tmp_path)
+    src.capture_size, src.fps = (1920, 1080), 59.94
+    src._lock = threading.Lock()
+    src._latest = None
+    src._restarted = 0.0
+    src._running = True
+    src.errors = collections.deque(errors)
+    src.proc = initial_proc
+    src._stop = lambda proc: stopped.append(proc)
+
+    def start():
+        started.append(True)
+        if on_start is not None:
+            on_start(src)
+
+    src._start = start
+    return src, initial_proc, stopped, started
+
+
+def test_grab_restarts_once_when_no_initial_frame_arrives(tmp_path, monkeypatch):
+    """HdmiSource.grab restarts ffmpeg once after the initial 5 s wait if no first frame ever arrived."""
+    def deliver_frame(s):
+        s._latest = frames.Frame(np.zeros((480, 640, 3), np.uint8), 10.0, None, "hdmi")
+
+    src, initial_proc, stopped, started = _silent_dongle(tmp_path, ["initial warning"], monkeypatch, deliver_frame)
+    got = src.grab(save=False)
+    assert got.image.shape == (480, 640, 3)
+    assert stopped == [initial_proc]
+    assert len(started) == 1
+
+
+def test_grab_keeps_earlier_errors_and_does_not_restart_twice_within_30s(tmp_path, monkeypatch):
+    """If restarting ffmpeg yields neither frames nor new errors, earlier stderr lines are preserved for no_frames()
+    and a second grab within 30 s raises immediately without restarting ffmpeg again."""
+    import json
+
+    src, initial_proc, stopped, started = _silent_dongle(tmp_path, REFUSED, monkeypatch)
+    with pytest.raises(RuntimeError, match="does not offer 1920x1080 at 59.94 fps"):
+        src.grab(save=False)
+    assert stopped == [initial_proc]
+    assert len(started) == 1
+    logged = [json.loads(x) for x in (src.run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [e["ffmpeg"] for e in logged if e["kind"] == "hdmi_feed_error"] == [REFUSED]
+
+    with pytest.raises(RuntimeError, match="does not offer 1920x1080 at 59.94 fps"):
+        src.grab(save=False)
+    assert len(started) == 1

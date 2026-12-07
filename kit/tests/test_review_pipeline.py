@@ -344,6 +344,127 @@ def test_a_factory_value_the_menu_cannot_choose_again_ends_the_field_in_plain_wo
     assert [(tuple(r["index"]), (r.get("moved_other") or {}).get("field")) for r in out] == [((1, 0), 0)]
 
 
+class PackedFieldsCam:
+    """Multi-field setting whose fields pack into a single record (Shooting Start Time: 60*m + s in 0x0c3e; Number of
+    Shots: 4 decimal digits in 0x0c3c). Total 0 is rejected (camera keeps the previous value)."""
+
+    def __init__(self, settings: Settings, record_id: int, start: list[int], weights: list[int], maxes: list[int]):
+        self.settings, self.record_id, self.weights, self.maxes = settings, record_id, weights, maxes
+        self.at, self.kind, self.field, self.pending, self.n = list(start), "menu", 0, None, 0
+        self.frame = types.SimpleNamespace(path=Path("00001_right.png"))
+
+    def records(self) -> dict:
+        return {self.record_id: sum(v * w for v, w in zip(self.at, self.weights, strict=True))}
+
+    def press(self, key, **kw):
+        if key == "right":
+            if self.kind == "menu":
+                self.kind, self.field, self.pending = "fields", 0, list(self.at)
+            else:
+                self.field += 1
+        elif key in ("up", "down") and self.kind == "fields":
+            m = self.maxes[self.field] + 1
+            self.pending[self.field] = (self.pending[self.field] + (1 if key == "up" else -1)) % m
+        elif key == "enter" and self.kind == "fields":
+            if sum(v * w for v, w in zip(self.pending, self.weights, strict=True)) > 0:
+                self.at = list(self.pending)
+            self.kind = "menu"
+        elif key == "menu":
+            self.kind = "menu"
+
+    def read(self):
+        return types.SimpleNamespace(kind=self.kind, field=self.field)
+
+    def cancel_to_menu(self):
+        self.kind = "menu"
+
+    def download(self, tag):
+        self.n += 1
+        return self.settings.keep(f"{self.n:05d}_{tag}.DAT", self.records())
+
+
+def _patch_fields_world(monkeypatch, fields, cam, values_by_field):
+    monkeypatch.setattr(fields, "camset", cam.settings)
+    monkeypatch.setattr(fields, "field_at", lambda c, k, fld: c.pending[k] if c.kind == "fields" else None)
+    monkeypatch.setattr(fields, "field_values",
+                        lambda c: [values_by_field[j][v] for j, v in enumerate(c.pending)] if c.kind == "fields" else [])
+    monkeypatch.setattr(fields, "to_row", lambda c, path, top=None, row_place=None: c.cancel_to_menu())
+    monkeypatch.setattr(fields, "place", lambda c: "the row")
+    monkeypatch.setattr(fields, "same_place", lambda a, b: True)
+    monkeypatch.setattr(fields, "after_download", lambda c, done: None)
+    monkeypatch.setattr(fields, "later", lambda read, c: None)
+
+
+def test_packed_single_record_fields_prove_all_fields_without_false_moved_other(monkeypatch, tmp_path):
+    """Shooting Start Time (2 fields in 0x0c3e) and Number of Shots (4 fields in 0x0c3c): after field 0 learns the
+    shared record, later fields change only that same record without moving another field on screen, so they must not
+    raise a false 'moved_other'. Meanwhile, a coupled multi-record row whose second field silently rewrites a factory
+    value in field 0 without moving field 0 on screen still catches moved_other + put_back."""
+    import json
+    from proving import fields
+    from proving.base import Failed
+
+    # 1. Shooting Start Time (2 fields -> global:0x0c3e), including 0|00 rejected (keeps 59)
+    s1 = Settings()
+    cam1 = PackedFieldsCam(s1, 0x0c3e, [0, 1], [60, 1], [99, 59])
+    vals1 = [[str(i) for i in range(100)], [f"{i:02d}" for i in range(60)]]
+    _patch_fields_world(monkeypatch, fields, cam1, vals1)
+    job1 = {"path": ["Interval Shoot Func.", "Shooting Start Time"], "kind": "fields", "wrap": True, "inc": "up",
+            "fields": [{"labels": vals1[0], "values": vals1[0], "plan": [50, 99, 0]},
+                       {"labels": vals1[1], "values": vals1[1], "plan": [30, 59, 0, 1]}]}
+    out1 = Lines()
+    fields.prove_fields_row(cam1, cam1, types.SimpleNamespace(dir=tmp_path / "r1"), job1,
+                            s1.keep("00000_before.DAT", cam1.records()), out1)
+    assert all(r.get("moved_other") is None for r in out1)
+    assert not any(n.endswith("-back.DAT") for n in s1.files)
+    assert [(tuple(r["index"]), r["applied"], r.get("kept")) for r in out1] == [
+        ((0, 50), True, None), ((0, 99), True, None), ((0, 0), True, None),
+        ((1, 30), True, None), ((1, 59), True, None), ((1, 0), False, "59"), ((1, 1), True, None)]
+    assert out1[2]["changes"] == [] and out1[-1]["changes"] == []
+
+    # 2. Number of Shots (4 fields -> global:0x0c3c)
+    s2 = Settings()
+    cam2 = PackedFieldsCam(s2, 0x0c3c, [0, 0, 3, 0], [1000, 100, 10, 1], [9, 9, 9, 9])
+    digits = [str(i) for i in range(10)]
+    vals2 = [digits] * 4
+    _patch_fields_world(monkeypatch, fields, cam2, vals2)
+    job2 = {"path": ["Interval Shoot Func.", "Number of Shots"], "kind": "fields", "wrap": True, "inc": "up",
+            "fields": [{"labels": digits, "values": digits, "plan": [5, 9, 0]} for _ in range(4)]}
+    out2 = Lines()
+    fields.prove_fields_row(cam2, cam2, types.SimpleNamespace(dir=tmp_path / "r2"), job2,
+                            s2.keep("00000_before.DAT", cam2.records()), out2)
+    assert all(r.get("moved_other") is None for r in out2)
+    assert not any(n.endswith("-back.DAT") for n in s2.files)
+    assert [(tuple(r["index"]), r["applied"], r.get("kept")) for r in out2[6:10]] == [
+        ((2, 5), True, None), ((2, 9), True, None), ((2, 0), False, "9"), ((2, 3), True, None)]
+    assert [out2[i]["changes"] for i in (2, 5, 9, 12)] == [[], [], [], []]
+
+    # 3. Coupled multi-record row where field 1 rewrites a factory value in field 0 WITHOUT moving field 0 on screen:
+    # field 1's own records (UPPER) also changed, so moved_other and put_back must still fire
+    class SilentRewriteLimitsCam(LimitsCam):
+        def press(self, key, **kw):
+            rewrote = key == "enter" and self.kind == "fields" and self.field == 1
+            super().press(key, **kw)
+            if rewrote:
+                self.factory.pop(0, None)
+
+    s3 = Settings()
+    cam3 = SilentRewriteLimitsCam(s3, 0, 30, factory={0: 99})
+    fields3, job3 = limits_world(monkeypatch, cam3)
+    job3["only_field"] = 1
+    run3 = tmp_path / "r3"
+    run3.mkdir()
+    earlier = {"path": ["ISO Range Limit"], "kind": "fields", "index": [0, 5], "applied": True,
+               "changes": [{"key": f"global:0x{x:04x}", "before": 9, "after": 7} for x in LOWER]}
+    (run3 / "proofs.jsonl").write_text(json.dumps(earlier) + "\n", encoding="utf-8")
+    out3 = Lines()
+    with pytest.raises(Failed, match=r"choosing its start value 'ISO 50' again through the menu does not bring back "
+                                     r"what the start file holds in global:0x0b65, global:0x0b69, global:0x0b6d"):
+        fields3.prove_fields_row(cam3, cam3, types.SimpleNamespace(dir=run3), job3,
+                                 s3.keep("00000_before.DAT", cam3.records()), out3)
+    assert [(tuple(r["index"]), (r.get("moved_other") or {}).get("field")) for r in out3] == [((1, 0), 0)]
+
+
 class BoxesCam(LimitsCam):
     """ISO AUTO's Minimum and Maximum as two boxes (boxes_run), each a step of its list ISO100 ... ISO1600 (code = step
     + 5), the camera keeping Minimum <= Maximum; and choosing a Maximum rewrites a factory Minimum (2026-11-18)."""
@@ -826,7 +947,7 @@ def test_page_model_folds_no_two_options_of_one_setting_together():
     for a, b in (("+0.3 EV", "-0.3 EV"), ("1 Sec", "2 Sec"), ("Tv Auto/Manual Switch", "Av Auto/Manual Switch"),
                  ("Uncompressed", "Compressed"), ("15 images/s", "5 images/s"), ("0.03 seconds", "0.3 seconds"),
                  ("Hi (E-Shutter)", "Lo (E-Shutter)"), ("Sec", "2 Sec"), ("Images", "9 Images"), ("4", "-4"),
-                 ("1 / 2 This Image", "This Image")):
+                 ("1 / 2 This Image", "This Image"), ("II / 2 This Image", "This Image")):
         assert not P.same_text(a, b) and not P.same_option(a, b), (a, b)
     assert not P.same_option("Tv Auto/Manual Switch", "Auto/Manual Switch")
 
@@ -837,3 +958,21 @@ def test_vlm_parse_json_skips_think_and_finds_outer_object():
 
     raw = '<think>considering {broken json [1, 2</think>\nHere is the answer: {"ok": true, "rows": [{"label": "Menu"}]} trailing.'
     assert vlm.parse_json(raw) == {"ok": True, "rows": [{"label": "Menu"}]}
+
+
+def test_iso_range_job_falls_back_to_walked_fields_when_labels_empty(monkeypatch):
+    """On non-ILCE-1M2 bodies (where jobs.LABELS is cleared), iso_range_job reconstructs ascending ISO steps from pass 1."""
+    from proving import jobs
+
+    monkeypatch.setattr(jobs, "LABELS", {})
+    vals = ["ISO 204800", "ISO 102400", "ISO 1600", "ISO 100", "ISO 50"]
+    opts = []
+    for i, v in enumerate(vals):
+        opts.append({"index": [0, i], "label": f"{v} | ISO 204800", "frame": f"0000{i}.png"})
+    for i, v in enumerate(vals):
+        opts.append({"index": [1, i], "label": f"ISO 50 | {v}", "frame": f"0001{i}.png"})
+    got = jobs.iso_range_job({"path": ["ISO Range Limit"], "kind": "fields", "options": opts})
+    assert got["wrap"] is False and got["inc"] == "down"
+    assert len(got["fields"]) == 2
+    assert got["fields"][0]["values"] == ["ISO 50", "ISO 100", "ISO 1600", "ISO 102400", "ISO 204800"]
+    assert got["fields"][0]["plan"] == [0, 2, 4]

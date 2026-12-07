@@ -32,20 +32,20 @@ from pathlib import Path
 from . import camset, screen
 from . import link as links
 from .frames import link_connection, load
-from .link import Link, LinkError, StopRequested
+from .link import Disconnected, Link, LinkError, StopRequested
 
 WAIT_LIMIT = 900        # s a run waits for a screen before it gives up: a run nobody watches must not hold the camera
 
 # The menu's lock after a settings download: a MENU sent too soon is not taken. LOCK_S is the wait the kit has always
 # made (proving.base.LOCK_S is this one). LOCK_HDMI_S, measured on the a1 II (runs/ILCE-1M2_fw4.00/kit2_speed_lock,
-# 2026-11-18: HDMI eyes at 1080p, Stills mode M, from the shooting screen, MENU the only key, 60 trials): the lock is
+# HDMI eyes at 1080p, Stills mode M, from the shooting screen, MENU the only key, 60 trials): the lock is
 # the camera's saving notice. 1.6 s after the download's reply the notice was on show 10 of 10 times and MENU was
 # taken 5 of 10; at 2.0, 2.4, 2.8, 3.2 and 3.6 s the shooting screen was on show 50 of 50 times and MENU was taken 50
 # of 50, 0.13 to 0.30 s after the press. Then kit2_speed_lock/lock_seen.jsonl (48 trials, the same setup): MENU sent
 # 0.0 to 0.3 s after the first frame that read as the shooting screen after the notice opened the menu 12 of 12 times
 # at each step, 0.18 to 0.23 s after the press, the shooting screen back 1.92 to 2.06 s after the reply (median 1.97):
 # the camera takes MENU the moment the notice is gone. Movie mode behaves alike (runs/ILCE-1M2_fw4.00/
-# kit2_speed_lock_mv, 2026-11-18: HDMI eyes at 1080p, Movie mode P, the same two measurements): lock_seen.jsonl (16
+# kit2_speed_lock_mv: HDMI eyes at 1080p, Movie mode P, the same two measurements): lock_seen.jsonl (16
 # trials), MENU sent 0.00 to 0.01 s after the shooting screen came back, 1.79 to 1.84 s after the reply, opened the menu
 # 8 of 8 times, 0.18 to 0.46 s after the press, and sent 0.31 s after it 8 of 8; lock.jsonl (18 trials), MENU 1.6, 2.0
 # and 2.4 s after the reply opened it 6 of 6 times each. So with HDMI eyes in a mode measured (LOCK_MEASURED) the wait
@@ -53,7 +53,7 @@ WAIT_LIMIT = 900        # s a run waits for a screen before it gives up: a run n
 # where no notice was seen (the looks began after it had gone, or missed it), once the shooting screen has been seen
 # and LOCK_HDMI_S has passed (2.0 measured good, plus 0.4). A save that takes longer keeps its notice up, and the wait
 # goes on while the notice is on show, past LOCK_S, up to LOCK_NOTICE_LIMIT. With OSD eyes (the camera's own picture
-# over the link, which lags the screen), Stills alone was measured (runs/ILCE-1M2_fw4.00/kit2_probe_osd_lock, 2026-11-19:
+# over the link, which lags the screen), Stills alone was measured (runs/ILCE-1M2_fw4.00/kit2_probe_osd_lock:
 # Stills, wired LAN, 20 trials): the notice was seen gone 2.02 to 2.26 s after the download's reply, and MENU sent 0,
 # 0.1, 0.2 or 0.4 s after the first frame read as the shooting screen after it opened the menu 20 times of 20. There,
 # over a LAN link alone (LOCK_LINKS: the picture's renewal follows the link), the wait ends on that frame alone: never on the shooting screen with no notice seen (a picture that lags or froze can show
@@ -173,22 +173,34 @@ def _say(msg: str):
     print(msg, flush=True)
 
 
-def osd_shooting(link, f) -> bool:
-    """HDMI black (Auto Framing On blanked it in Movie mode and the run gave up before its restore,
-    2026-10-30): the SDK's own picture of the screen says whether the camera is on the shooting
-    screen. Only for a black frame: anything drawn over HDMI is read from HDMI."""
-    if float(f.image.mean()) > 6:
-        return False
+def _osd_info(link) -> tuple[str | None, int | None]:
+    """Read the camera's own OSD picture once through `link.osd`: (screen kind, max RGB value), or (None, None)."""
+    osd_fn = getattr(link, "osd", None)
+    if not callable(osd_fn):
+        return None, None
     import tempfile
-    # this process's own file, removed after: two runs (or two users) never read each other's picture
     path = Path(tempfile.gettempdir()) / f"camkit_osd_{os.getpid()}.png"
     try:
-        return screen.read(load(link.osd(path))).kind == "shooting"
+        osd_f = load(osd_fn(path))
+        img = getattr(osd_f, "image", None)
+        hi = int(img.max()) if callable(getattr(img, "max", None)) and getattr(img, "size", 0) else None
+        return screen.read(osd_f).kind, hi
     except Exception:
-        return False
+        return None, None
     finally:
         with contextlib.suppress(OSError):
             path.unlink()
+
+
+def osd_shooting(link, f) -> bool:
+    """HDMI black (Auto Framing On blanked it in Movie mode and the run gave up before its restore,
+    ): the SDK's own picture of the screen says whether the camera is on the shooting
+    screen. Only for a black frame: anything drawn over HDMI is read from HDMI."""
+    img = getattr(f, "image", None)
+    mean = getattr(img, "mean", None)
+    if not callable(mean) or float(mean()) > 6:
+        return False
+    return _osd_info(link)[0] == "shooting"
 
 
 PLAYBACK = "playback"       # the kind of the camera's playback view (playback_kind)
@@ -245,10 +257,24 @@ def held_in_playback(link, start: Path, say=_say) -> None:
 def kind_seen(link, f, s=None) -> str:
     """The kind of the screen on frame `f` (its reading `s`, read here when None) for whatever waits for or acts on the
     shooting screen: the reader's, a black frame the camera's own picture reads as the shooting screen taken for one
-    (osd_shooting), and the shooting screen told from the playback view (playback_kind)."""
+    (osd_shooting), an empty-card Playback placeholder, or a clean Playback photo whose SDK OSD reads as the shooting
+    screen or is completely blank (zero pixels) while the camera says it is in Playback (PLAYBACK), and the shooting
+    screen told from the playback view (playback_kind)."""
     kind = (s if s is not None else screen.read(f)).kind
     if kind != "shooting" and link is not None and osd_shooting(link, f):
         kind = "shooting"
+    if kind == "unknown" and link is not None:
+        img = getattr(f, "image", None)
+        if screen.is_playback_placeholder(img) and in_playback_now(link):
+            return PLAYBACK
+        if getattr(f, "source", None) == "osd":
+            if (callable(getattr(img, "max", None)) and getattr(img, "size", 0)
+                    and int(img.max()) == 0 and in_playback_now(link)):
+                return PLAYBACK
+        elif callable(getattr(link, "osd", None)) and in_playback_now(link):
+            osd_kind, osd_max = _osd_info(link)
+            if osd_kind == "shooting" or (osd_kind == "unknown" and osd_max == 0):
+                return PLAYBACK
     return playback_kind(link, kind)
 
 
@@ -260,7 +286,7 @@ def wait_for(eyes, kinds, why, grace=2.0, link=None, limit=WAIT_LIMIT, stop=None
     wait goes on as on any screen not asked for.
 
     Never longer than `limit` s (WAIT_LIMIT when None): then RuntimeError, since a run nobody watches must not hold
-    the camera (a crawl waited 2.5 h on a black feed with Auto Framing On, 2026-10-31). `stop` (by default the link's
+    the camera (a crawl waited 2.5 h on a black feed with Auto Framing On). `stop` (by default the link's
     run's STOP check) ends the wait with StopRequested when a stop is asked for while it waits; a stop already asked
     for when the wait began does not, since a stopping run waits here on its way to its restore."""
     limit = WAIT_LIMIT if limit is None else limit
@@ -305,10 +331,10 @@ class Ending:
 def ended(link, start: Path, tag: str = "after", tries: int = 4, pause: float = 10.0, show: int = 20,
           say=_say, expected=frozenset(), keys: bool = False) -> Ending:
     """The session's last download, on the shooting screen (a card going in or out made the camera refuse one once,
-    2026-10-29: `tries` times, `pause` s apart), and the records that differ from `start`. put_back next.
+    `tries` times, `pause` s apart), and the records that differ from `start`. put_back next.
     expected: keys ("set1:0x023c") of records no settings file sets which the run is known to write (registering a
     memory slot marks the slot filled, its family and its exposure mode, and an upload leaves them: runs/<model>_fw<fw>/
-    kit2_small_1109, 00159_restored.DAT and 00289_restored.DAT, 2026-11-09). They are said by key and left out of the
+    kit2_small_1109, 00159_restored.DAT and 00289_restored.DAT). They are said by key and left out of the
     changes, so they alone never make an upload, which could not put them back. keys (with show=0): the records that
     differ said by their keys alone, never a value (said_keys: a --network or --owner run, whose records can hold an
     address, an identity or a credential). Before each try the camera's word is asked: where it says it is in Playback,
@@ -319,8 +345,10 @@ def ended(link, start: Path, tag: str = "after", tries: int = 4, pause: float = 
         try:
             after = link.download(tag)
             break
+        except Disconnected:
+            break
         except LinkError as e:
-            if attempt == tries - 1:
+            if (callable(getattr(link, "gone", None)) and link.gone()) or attempt == tries - 1:
                 break
             say(f"settings download refused ({e}); trying again")
             time.sleep(pause)
@@ -391,7 +419,7 @@ def finish(link, start: Path, tag: str = "after", say=_say, **kw) -> Ending:
     return put_back(link, ended(link, start, tag, say=say, **kw), start, say=say)
 
 
-# The camera after an upload, measured on the a1 II (runs/ILCE-1M2_fw4.00/kit2_speed_restart, 2026-11-18, 3 trials):
+# The camera after an upload, measured on the a1 II (runs/ILCE-1M2_fw4.00/kit2_speed_restart, 3 trials):
 # the upload answers in 0.2 s, HDMI shows the notice at about 1 s and the shooting screen again 15.1 to 17.8 s after the
 # upload's reply; a link tried while the camera restarts fails cleanly before any login (camlink: "fingerprint:
 # Connect_SSH_GetFingerprintFailed") and does no harm, and the try that opened took 9.3 to 14.1 s by itself (the
@@ -399,17 +427,18 @@ def finish(link, start: Path, tag: str = "after", say=_say, **kw) -> Ending:
 # fixed 40 s wait. RESTART_FIRST: the latest the first try waits; RESTART_RETRY: between tries that did not connect.
 RESTART_FIRST = 20.0
 RESTART_RETRY = 3.0
+RESTORE_SETTLE_RETRY = 8.0
 # The latest a restore check starts a try, from its call: the one ceiling every check goes by (verify_restore, which
 # prover_session's, prove_run's, crawl_run's, drive.py's, mode_switch.py's, filter_run's per item and upload_check.py's,
-# a chain's end file, all go through), so no caller gives up earlier than another. The a1 II's 368 restores of 2026-11-18
-# to 20 opened a link 26 to 50 s after the upload (median 35 s); two of 2026-11-20 were far later, the camera taking a
+# a chain's end file, all go through), so no caller gives up earlier than another. The a1 II's 368 restores
+# to 20 opened a link 26 to 50 s after the upload (median 35 s); two were far later, the camera taking a
 # link about 154 s after one upload and between 134 and 193 s after the other, and the old deadline (a 40 s wait plus
 # six tries 15 s apart: 130 s) gave both up while the camera was only late. Tries fail cleanly while it restarts (above),
 # so the ceiling keeps room over the slowest seen: 300 s. A camera that truly does not come back is said so then.
 RESTORE_CEILING = 300.0
 # A notice can already be on show when the check begins, which is not the restart's: the end download's saving
 # notice (the check began 1.49 to 1.87 s after that download's reply in the a1 II's 65 watched restore waits of
-# 2026-11-18 and 19, and the saving notice was seen gone 1.79 to 2.06 s after a download's reply: LOCK_HDMI_S's
+#  and 19, and the saving notice was seen gone 1.79 to 2.06 s after a download's reply: LOCK_HDMI_S's
 # measurements), or a notice with OK alone that the restore went over (runner.restorable_after_close). Where such a
 # notice gives way to the shooting screen before the restart's own notice, that shooting screen is no restart's end.
 # So a notice counts once a readable frame that is no notice has been seen since the call (the restart's notice is
@@ -500,6 +529,11 @@ def _check_restore_tries(run, start, settle, pause, link_class, ready, say, show
                 clock.sleep(ready)
                 restored = link.download("restored")
                 ch, known = _apart(compared(start, restored, say), expected, restored)
+                if ch and ready > 0:
+                    log("restore_settle_retry", count=len(ch), seconds=RESTORE_SETTLE_RETRY)
+                    clock.sleep(RESTORE_SETTLE_RETRY)
+                    restored = link.download("restored")
+                    ch, known = _apart(compared(start, restored, say), expected, restored)
                 say(f"after the restore: {len(ch)} records differ from the start file{_besides(known)}")
                 for c in ch[:show]:
                     say(f"   {c.key}: {c.before!r} -> {c.after!r}")

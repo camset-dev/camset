@@ -512,8 +512,9 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
         if fx.get("no_change_any"):
             e["confirmed"] = True
             cites = fx["no_change_any"]
-    elif not ss and (fx.get("info") or rule == "address screen" or (safety.owner_class(e["path"][-1]) ==
-                                                                    safety.LIFT_SERIAL)):
+    elif not ss and (fx.get("info") or rule == "address screen" or safety.address_screen(e["path"][-1])
+                     or safety.owner_class(e["path"][-1]) == safety.LIFT_SERIAL
+                     or any(re.search(r"disp(?:lay|\.)?\s?serial", r) for r in safety.readings(e["path"][-1]))):
         # before an action: the never-open list counts Display Serial Number among its actions, yet safety classes it a
         # serial number screen; and a row a look saw open an information screen is one. Version and Privacy Notice stay
         # actions: no public source says what they show, so only a look of theirs can make them information screens
@@ -663,7 +664,7 @@ def readout_follows(settings: list) -> dict:
     names at least of the readout's the readout's codes, and no name of the readout's another code. A value of the
     readout that a proof chose on such a setting (proof_values' proved: a whole proof's own choices, no shared list's
     names, no sample between points) is "inferred from a shared list" in the private form (_option_statuses); never
-    proved, nor anything the definition holds (ISO in use, which the ISO setting's choices write, 2026-11-19). A value
+    proved, nor anything the definition holds (ISO in use, which the ISO setting's choices write). A value
     with no such namesake stays as it is."""
     by_row = {}
     for s in settings:

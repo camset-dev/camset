@@ -1,4 +1,4 @@
-"""Prove Shoot Mode when the Shooting Mode Dial is set with the menu (Mode Dial Control Set; 2026-10-30).
+"""Prove Shoot Mode when the Shooting Mode Dial is set with the menu (Mode Dial Control Set).
 
     .venv/bin/python -u kit/provers/shootmode_run.py --start kit2_pass2/start_dialmenu_2026-10-30.DAT
 
@@ -52,7 +52,7 @@ def lines(cam):
 
 def memory_recall(text) -> bool:
     """Whether a title reads as a memory-recall entry ("MR Cam.Set1", "MR Cam. Set M2"), whatever case and look-alike
-    letters the reader gave it: "MR" at its start, an icon read as signs before it, or "Cam. Set" anywhere (2026-11-18:
+    letters the reader gave it: "MR" at its start, an icon read as signs before it, or "Cam. Set" anywhere (
     "Mr Cam. Set M1", and "Mr Cam.Set MЗ" with a Cyrillic Ze for the 3)."""
     t = safety.fold(text).casefold()
     return bool(re.match(r"^\W*mr", t) or re.search(r"cam\W*set", t))
@@ -74,7 +74,7 @@ def title_mode(text) -> str:
 def auto_allowed_or_exit(labels) -> bool:
     """--allow's values (the owner's word for the run, kit/provers/mode_switch.py's and this prover's): "Intelligent
     Auto" alone, which lets Shoot Mode's Intelligent Auto be chosen where its lit icon is drawn in its normal look
-    (proving.greyed.auto_look, 2026-11-21); True where it is given, False with none; any other value exits before
+    (proving.greyed.auto_look); True where it is given, False with none; any other value exits before
     anything connects."""
     other = [x for x in labels or () if x != AUTO_ENTRY]
     if other:
@@ -157,6 +157,7 @@ def main():
                     help=f"{AUTO_ENTRY!r} alone: the owner's word for this run that Shoot Mode's Intelligent Auto may be "
                          "chosen where its lit icon is drawn in its normal look (proving.greyed.auto_look); without it "
                          "its green icon cannot be told and it is refused, as every entry is that cannot be")
+    start = None
     a = ap.parse_args()
     auto = auto_allowed_or_exit(a.allow)
     bad = [x for x in a.only if x not in NAMES]
@@ -235,7 +236,7 @@ def main():
                         chosen, seen_vlm = cam.frame.path.name, later(vlm_option, cam)
                         cam.press("enter")
                         # what the camera did with it (proving.commit.after_ok): a refusal or an information notice
-                        # closed with MENU, never OK, and only the refusal is no applied mode (before 2026-11-19 any
+                        # closed with MENU, never OK, and only the refusal is no applied mode (any
                         # notice was); the menu closed, as a mode chosen closes it
                         got = after_ok(cam, "Shoot Mode", label=modes[f][m])
                         if got.applied:
@@ -294,6 +295,8 @@ def main():
     finally:
         hdmi.close()
         out.close()
+    if start is None:
+        sys.exit(1)
     n = verify_restore(run, start)
     print(f"at the end: {n} records differ from the start file", flush=True)
     if n != 0:

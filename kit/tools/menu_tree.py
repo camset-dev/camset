@@ -168,7 +168,7 @@ def carousel_names(options: list) -> list:
     choice" whose name no other option of the carousel has. Options that share a name are options of their own and stay whole ("Fluor.:
     Warm White", "Fluor.: Cool White"). An option whose sub-choices are numbered slots shows one of them alone ("Custom
     2" of Focus Area's Custom 1-3): a label "Name N", N one digit, whose name no other option has is "Name" (White
-    Balance's Custom 1-3, three options, stay; "ISO 100" is no slot). The a1 II's tree carried such sub-choices until 2026-11-09; a test reads every tree for them."""
+    Balance's Custom 1-3, three options, stay; "ISO 100" is no slot). The a1 II's tree carried such sub-choices; a test reads every tree for them."""
     def head(label):
         m = re.fullmatch(r"(.+?):\s+\S.*", label)
         return m[1].strip() if m else None

@@ -8,7 +8,7 @@ For a file: which container block reads it (every camera file's and every defini
 editor tries them: the magic, the record framing, then both checksums; docs/decisions/0020), then through that block
 the model, the save time, the firmware bytes (the a1 II files seen read 02 00, 03 00 and 04 00: firmware 2.00, 3.00
 and 4.00), the video system where the block says where it is (the a1 II's byte after the firmware: 0 NTSC, 1 PAL, proved
-on firmware 4.00 on 2026-11-06; until then the kit read a file saved on PAL as another firmware, x.01),
+on firmware 4.00; until then the kit read a file saved on PAL as another firmware, x.01),
 record counts per section, both checksums and the layout fingerprint (the block's signature: FNV-1a 64 over the model,
 the first two firmware bytes and every record's id and shape, as CamSet::layout_signature in the editor computes it).
 A firmware update that adds, removes, reorders or resizes records changes the fingerprint; the video system does not.

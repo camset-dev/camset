@@ -84,7 +84,7 @@ impl App {
                 } else if !d.edited.checksums_ok() {
                     "View only: this file's header checksum does not match, so the editor never changes it.".to_string()
                 } else if self.offers_edit_anyway(d) {
-                    format!("View only: firmware {} has not been checked yet. \"Edit anyway…\" next to the file name in the desktop app turns editing on.", d.edited.firmware())
+                    format!("View only: firmware {} has not been checked yet. \"Edit anyway…\" next to the file name turns editing on.", d.edited.firmware())
                 } else {
                     format!("View only: firmware {} cannot be edited with this definition.", d.edited.firmware())
                 }
@@ -99,6 +99,7 @@ impl App {
                 "source": source,
                 "camera_name": camera_name,
                 "saved": self.stamp_words(&d.edited.timestamp()),
+                "opened": d.opened,
                 "model": d.edited.model(),
                 "model_words": self.camset_model_words(&d.edited),
                 "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
@@ -109,9 +110,10 @@ impl App {
                 "changes": changes,
                 "on_camera": self.edits_on_camera_for(src).then(|| Self::on_camera_words(changes)),
                 "send_blocked": self.send_blocked_for(src),
-                "edit_anyway_in_desktop": self.offers_edit_anyway(d),
-                "edit_draft_in_desktop": self.offers_edit_draft(d),
+                "edit_anyway": self.offers_edit_anyway(d),
+                "edit_draft": self.offers_edit_draft(d),
                 "draft_editing": !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
+                "unlock": self.web_unlock_info(d),
                 "sample_words": (d.source == Source::Sample).then_some(SAMPLE_NOT_FOR_A_CAMERA),
             })
         });
@@ -405,7 +407,7 @@ impl App {
                 if let Some(m) = first_a.and_then(|fc| self.col_mode_name(fc)) {
                     o.insert("open_menu".into(), json!(m));
                 }
-                // which mode's copy the row shows, under the design of 2026-11-24 (`compare_mode_label`)
+                // which mode's copy the row shows (`compare_mode_label`)
                 if !any_mode {
                     if let Some(label) = self.compare_mode_label(s, menu) {
                         o.insert("mode".into(), json!(label));

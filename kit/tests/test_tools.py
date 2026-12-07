@@ -228,6 +228,15 @@ def test_the_sdk_prover_plans_the_values_the_row_has_not_proved():
         S.planned(EV_DOC, "ShutterSpeed", "Exposure Comp.", "missing")
 
 
+def test_sdk_run_allows_explicit_values_without_definition_file(tmp_path, monkeypatch, capsys):
+    """A new body with no definition JSON yet can run sdk_run --values ... without FileNotFoundError."""
+    S = sdk_run_module()
+    monkeypatch.setattr(S.definitions, "active", lambda: tmp_path / "missing.json")
+    assert S.main(["--property", "ExposureBiasCompensation", "--row", "Exposure Comp.",
+                   "--values", "-300,0,300", "--list"]) == 0
+    assert "3 values to set" in capsys.readouterr().out
+
+
 class FakeSdkLink:
     """The link as sdk_run uses it: get, set, download and upload, each logged in order; the camera holds `current`.
     A refused set raises as Link._must does, the command in front ("set <name> <value>: <why>"); from the set numbered
@@ -1387,3 +1396,81 @@ def test_make_sample_signed_file_mode_umask_defaults_and_camset_ksy_shared_count
     ]}
     names = camset_ksy.record_names(kdoc)
     assert "2 of 2 settings on it proved on the camera." in names[0x023C][1]
+
+
+def test_upload_check_playback_refusal_and_definition_known_left(tmp_path, monkeypatch):
+    from camkit import definitions, provenance
+    from tools import upload_check as U
+
+    monkeypatch.setattr(U.camset, "read", lambda p: SimpleNamespace(model="NEW-CAM"))
+    def_file = tmp_path / "NEW-CAM_fw1.00.json"
+    def_file.write_text(json.dumps({"model": "NEW-CAM", "not_restored_by_file": ["global:0x0aaa"]}), encoding="utf-8")
+    monkeypatch.setattr(U, "the_camera", lambda: "NEW-CAM_fw1.00")
+    monkeypatch.setattr(definitions, "camera_file", lambda c: tmp_path / "missing_cam.json")
+    monkeypatch.setattr(definitions, "path", lambda c: def_file)
+    monkeypatch.setattr(definitions, "active", lambda required=False: None)
+    assert "global:0x0aaa" in U.known_left(tmp_path / "f.DAT")
+
+    run_root = tmp_path / "runs" / "TEST-CAM_fw9.99"
+    run_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("CAMSET_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("CAMSET_CAMERA", "TEST-CAM_fw9.99")
+    sample = ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+    f = tmp_path / "dl.DAT"
+    f.write_bytes(sample.read_bytes())
+    provenance.record(f, run_root, run="t", camera="TEST-CAM")
+
+    class PbLink:
+        def __init__(self, *a, **k):
+            self.uploaded = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def in_playback(self):
+            return True
+
+        def upload(self, path):
+            self.uploaded = True
+            return "uploaded"
+
+    monkeypatch.setattr(U, "Link", PbLink)
+    monkeypatch.setattr(sys, "argv", ["upload_check.py", str(f), "--always"])
+    rc = U.main()
+    assert rc == U.EXIT_UNRESTORED
+
+
+def test_chain_upfront_checks_restore_pending_stale_stop_and_manifest(tmp_path):
+    py = Path(sys.executable).as_posix()
+    c = tmp_path / "c.toml"
+    c.write_text(f'name = "c"\n[[step]]\ntitle = "one"\nrun = ["{py}", "-c", "print(\'RAN\')"]\nstop = "s1/STOP"\n',
+                 encoding="utf-8")
+    runs_dir = tmp_path / "runs" / "TEST-CAM_fw9.99"
+    runs_dir.mkdir(parents=True)
+    env = {**__import__("os").environ, "CAMSET_RUNS": str(tmp_path / "runs"), "CAMSET_CAMERA": "TEST-CAM_fw9.99"}
+
+    # 1. RESTORE_BY_HAND.json exits 5 before step 1
+    rbh = runs_dir / "RESTORE_BY_HAND.json"
+    rbh.write_text(json.dumps({"run": "r1", "start": "s.DAT"}), encoding="utf-8")
+    r1 = subprocess.run([sys.executable, str(CHAIN), str(c)], capture_output=True, text=True, env=env, timeout=30)
+    assert r1.returncode == 5 and "RAN" not in r1.stdout
+    rbh.unlink()
+
+    # 2. Stale step STOP exits non-zero before step 1
+    (runs_dir / "s1").mkdir()
+    stp = runs_dir / "s1" / "STOP"
+    stp.write_text("stop", encoding="utf-8")
+    r2 = subprocess.run([sys.executable, str(CHAIN), str(c)], capture_output=True, text=True, env=env, timeout=30)
+    assert r2.returncode != 0 and "stale stop file" in r2.stderr and "RAN" not in r2.stdout
+    stp.unlink()
+
+    # 3. With downloads.jsonl present, non-download --end fails upfront before step 1
+    (runs_dir / "downloads.jsonl").write_text("", encoding="utf-8")
+    bad_end = tmp_path / "bad.DAT"
+    bad_end.write_bytes(b"not a download")
+    r3 = subprocess.run([sys.executable, str(CHAIN), str(c), "--end", str(bad_end)],
+                        capture_output=True, text=True, env=env, timeout=30)
+    assert r3.returncode != 0 and "not a camera download" in r3.stderr and "RAN" not in r3.stdout

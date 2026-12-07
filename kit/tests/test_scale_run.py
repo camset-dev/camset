@@ -106,6 +106,76 @@ def test_a_number_ocr_reads_asks_no_reader(rig):
     assert log.asked == []
 
 
+def test_aspect_marker_level_osd_digits_are_inside_value_and_tick_bar_ignored(monkeypatch):
+    """Aspect Marker Level draws its centered number around y=235..269 over OSD; VALUE captures it while excluding
+    any wider tick-bar OCR line whose center sits on VALUE's bottom edge."""
+    cam = Scale()
+    monkeypatch.setattr(S, "_number_box", S.VALUE)
+    monkeypatch.setattr(S.ocr, "read", lambda paths, eng=None: {
+        cam.frame.path: [
+            Line(text="10", conf=1.0, x=297, y=235, w=39, h=32),
+            Line(text="01111511/10111115", conf=0.3, x=144, y=328, w=357, h=34),
+        ]
+    })
+    assert S.ocr_value(cam) == "10"
+
+
+def test_boxed_tick_scale_marker_fallback_when_ocr_drops_single_digit(monkeypatch):
+    """When OCR returns '' on a boxed ticked slider, value() falls back to boxed_tick_scale + picture_value and marks
+    read_by == 'marker' without calling reader_value."""
+    cam = Scale()
+    log = []
+    monkeypatch.setattr(S, "_number_box", S.VALUE)
+    monkeypatch.setattr(S, "_by_marker", set())
+    monkeypatch.setattr(S, "_by_reader", set())
+    monkeypatch.setattr(S.ocr, "read", lambda paths, eng=None: {cam.frame.path: []})
+    monkeypatch.setattr(S, "picture_of", lambda c: None)
+    monkeypatch.setattr(S, "boxed_tick_scale", lambda c: {"marker": 352})
+    monkeypatch.setattr(S, "picture_value", lambda c, pic: ("9", ""))
+    monkeypatch.setattr(S, "reader_value", lambda c: log.append("asked") or "10")
+    assert S.value(cam) == "9"
+    assert S.read_by(cam) == "marker"
+    assert log == []
+
+
+def test_boxed_tick_scale_marker_beats_misread_ocr(monkeypatch):
+    """When boxed_tick_scale returns a tick grid, value() uses picture_value ahead of raw ocr_value (so photo
+    background misreads like '92' for '12' cannot bypass the marker)."""
+    cam = Scale()
+    log = []
+    monkeypatch.setattr(S, "_number_box", S.VALUE)
+    monkeypatch.setattr(S, "_by_marker", set())
+    monkeypatch.setattr(S, "_by_reader", set())
+    monkeypatch.setattr(S.ocr, "read", lambda paths, eng=None: {
+        cam.frame.path: [Line(text="92", conf=1.0, x=297, y=235, w=39, h=32)]
+    })
+    monkeypatch.setattr(S, "picture_of", lambda c: None)
+    monkeypatch.setattr(S, "boxed_tick_scale", lambda c: {"marker": 418})
+    monkeypatch.setattr(S, "picture_value", lambda c, pic: ("12", ""))
+    monkeypatch.setattr(S, "reader_value", lambda c: log.append("asked") or "12")
+    assert S.value(cam) == "12"
+    assert S.read_by(cam) == "marker"
+    assert log == []
+
+
+def test_segmented_bar_value_fallback_when_ocr_drops_single_digit(monkeypatch):
+    """When OCR returns '' on a segmented dark-OSD slider (Audio Rec Level), value() falls back to segmented_bar_value
+    and marks read_by == 'marker' without calling reader_value."""
+    cam = Scale()
+    log = []
+    monkeypatch.setattr(S, "_number_box", S.VALUE)
+    monkeypatch.setattr(S, "_by_marker", set())
+    monkeypatch.setattr(S, "_by_reader", set())
+    monkeypatch.setattr(S.ocr, "read", lambda paths, eng=None: {cam.frame.path: []})
+    monkeypatch.setattr(S, "picture_of", lambda c: None)
+    monkeypatch.setattr(S, "boxed_tick_scale", lambda c: None)
+    monkeypatch.setattr(S, "segmented_bar_value", lambda c: "6")
+    monkeypatch.setattr(S, "reader_value", lambda c: log.append("asked") or "")
+    assert S.value(cam) == "6"
+    assert S.read_by(cam) == "marker"
+    assert log == []
+
+
 def test_where_ocr_reads_nothing_the_reader_gives_the_number(rig):
     cam = Scale()
     log = rig(cam, set())
@@ -1240,7 +1310,7 @@ def test_a_set_that_fails_stops_the_run_before_any_row_and_says_no_option_held(d
 
 @pytest.mark.parametrize("item, allowed, why", [
     ("Made-up Volume=3", [], "never-open"),
-    ("Auto Power OFF Temp.=High", [], "never-open"),
+    ("Audio Signal(Shooting)=On", [], "never-open"),
     ("USB Connection Mode=Option A", ["USB Connection Mode"], "whatever is allowed"),
     ("Language=Option A", ["Language"], "whatever is allowed"),
     ("USB Connection=Option A", ["USB Connection"], "whatever is allowed"),
@@ -1253,6 +1323,7 @@ def test_a_set_row_is_judged_as_a_row_and_never_the_cameras_identity(item, allow
 
 def test_a_set_row_the_owner_allowed_is_taken():
     assert S.parse_set("Made-up Volume=3", ["Made-up Volume"]) == (["Made-up Volume"], "3")
+    assert S.parse_set("Auto Power OFF Temp.=High", []) == (["Auto Power OFF Temp."], "High")
     assert S.parse_set("NTSC/PAL Selector=Option A", []) == (["NTSC/PAL Selector"], "Option A")
     assert S.parse_set("Made-up Panel > Setup Row=Manual", []) == (["Made-up Panel", "Setup Row"], "Manual")
 
@@ -1638,3 +1709,197 @@ def test_scale_run_sample_linear_signed_and_fallback():
     proofs_nl = [json.loads(line) for line in out_nl.getvalue().splitlines()]
     assert len(probed_nl) == 7 and sorted(probed_nl) == list(range(7)) and probed_nl[-1] == 0
     assert all("sampled" not in p for p in proofs_nl)
+
+
+# ---------------------------------------------------------------- slider footer Reset hint (Audio Rec Level)
+
+@pytest.mark.parametrize("footer", [
+    "STBY • Reset MENU Cancel OK",
+    "STBY ü Reset MENU Cancel OK",
+    "STBY •Reset MENU Cancel OK",
+    "STBY iReset MENU Cancel OK",
+])
+def test_slider_reset_footer_allows_choose_on_audio_rec_level_shape(monkeypatch, rig, footer):
+    """A genuine slider screen with a footer trash-Reset hint ('STBY | [Trash] Reset | MENU Cancel | OK') passes
+    slider_reset_footer and lets choose() press Enter."""
+    cam = Scale(held=26, top=31)
+    log = rig(cam, set(range(32)))
+    clean_body = "-40 -20 12 -3 0dB CH1 CH2"
+
+    def read(paths, eng=None):
+        out = {}
+        for p in paths:
+            if p not in cam.truth:
+                out[p] = []
+                continue
+            out[p] = [
+                Line(text="Audio Rec Level", conf=1.0, x=19, y=11, w=236, h=34),
+                Line(text=clean_body, conf=1.0, x=63, y=65, w=220, h=40),
+                digit(str(cam.truth[p])),
+                Line(text=footer, conf=1.0, x=82, y=437, w=540, h=30),
+            ]
+        return out
+
+    monkeypatch.setattr(S.ocr, "read", read)
+    assert S.slider_reset_footer(cam, "Audio Rec Level", clean_body, footer) is True
+    got = S.choose(cam, log.link, None, None, None, ["Audio Rec Level"], [str(i) for i in range(32)], 25, start=26)
+    assert got["outcome"].kind == "applied"
+    assert cam.presses[-1] == "enter"
+
+
+@pytest.mark.parametrize("kind, title, body, footer", [
+    ("notice", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset MENU Cancel OK"),
+    ("dialog", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset MENU Cancel OK"),
+    ("unknown", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset MENU Cancel OK"),
+    ("slider", "Other Row", "-40 -20 CH1 CH2", "STBY • Reset MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "Reset all settings", "STBY • Reset MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "Format the card", "STBY • Reset MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "Keep this?", "STBY • Reset MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset? MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset Delete MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset Format MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset Execute MENU Cancel OK"),
+    ("slider", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset MENU OK"),
+    ("slider", "Audio Rec Level", "-40 -20 CH1 CH2", "STBY • Reset MENU Cancel"),
+])
+def test_slider_reset_footer_fails_closed_and_blocks_choose(monkeypatch, rig, kind, title, body, footer):
+    """Any departure from the Audio Rec Level slider shape (wrong kind/title, question/confirmation words in body, '?'
+    or extra words like Delete/Format/Execute in footer, missing Cancel or OK) fails closed before Enter."""
+    cam = Scale(held=26, top=31)
+    log = rig(cam, set(range(32)))
+    cam.read = lambda: SimpleNamespace(kind="menu" if cam.presses[-1:] == ["enter"] else kind)
+
+    def read(paths, eng=None):
+        out = {}
+        for p in paths:
+            if p not in cam.truth:
+                out[p] = []
+                continue
+            out[p] = [
+                Line(text=title, conf=1.0, x=19, y=11, w=236, h=34),
+                Line(text=body, conf=1.0, x=63, y=65, w=220, h=40),
+                digit(str(cam.truth[p])),
+                Line(text=footer, conf=1.0, x=82, y=437, w=540, h=30),
+            ]
+        return out
+
+    monkeypatch.setattr(S.ocr, "read", read)
+    assert S.slider_reset_footer(cam, "Audio Rec Level", body, footer) is False
+    with pytest.raises(S.Failed, match=r"no OK"):
+        S.choose(cam, log.link, None, None, None, ["Audio Rec Level"], [str(i) for i in range(32)], 25, start=26)
+    assert "enter" not in cam.presses
+
+
+def test_choose_retries_enter_once_after_screen_changed_when_target_holds(monkeypatch, rig):
+    """choose() recovers once from safety.ScreenChanged on Enter if the fresh frame still reads the target value and
+    passes confirmation checks (re-arming panel_consent if panel=True), and records the fresh frame."""
+    from camkit import safety
+
+    cam = Scale(held=13, top=31)
+    log = rig(cam, set(range(32)))
+    original_press = cam.press
+    attempts = {"n": 0, "answers": []}
+
+    def flaky_press(key):
+        if key == "enter":
+            attempts["n"] += 1
+            attempts["answers"].append(getattr(cam, "answer_once", None))
+            if attempts["n"] == 1:
+                cam.shoot()
+                raise safety.ScreenChanged("enter: the screen changed since it was judged (now 'slider')")
+        return original_press(key)
+
+    cam.press = flaky_press
+    got = S.choose(cam, log.link, None, None, None, ["Audio Rec Level"], [str(i) for i in range(32)], 13, start=13,
+                   panel=True)
+    assert attempts["n"] == 2
+    assert all(a is not None for a in attempts["answers"])
+    assert got["chosen_frame"] == "00002_scale.png"
+    assert got["outcome"].kind == "applied"
+
+
+@pytest.mark.parametrize("new_pos, body_text", [
+    (12, "-40 -20 CH1 CH2"),
+    (13, "Reset all settings?"),
+])
+def test_choose_refuses_second_enter_after_screen_changed_if_number_or_text_unsafe(monkeypatch, rig, new_pos, body_text):
+    """After ScreenChanged on Enter, choose() fails closed without sending a second Enter if the fresh frame shows a
+    different value or reads as a confirmation/question."""
+    from camkit import safety
+
+    cam = Scale(held=13, top=31)
+    log = rig(cam, set(range(32)))
+    original_press = cam.press
+    enters = []
+
+    def read(paths, eng=None):
+        return {
+            p: [
+                Line(text="Audio Rec Level", conf=1.0, x=19, y=11, w=236, h=34),
+                Line(text=body_text if cam.n >= 2 else "-40 -20 CH1 CH2", conf=1.0, x=63, y=65, w=220, h=40),
+                digit(str(cam.truth[p])),
+                Line(text="MENU Cancel OK", conf=1.0, x=380, y=440, w=230, h=22),
+            ]
+            for p in paths if p in cam.truth
+        }
+
+    monkeypatch.setattr(S.ocr, "read", read)
+
+    def flaky_press(key):
+        if key == "enter":
+            enters.append(cam.frame.path.name)
+            if len(enters) == 1:
+                cam.pos = new_pos
+                cam.shoot()
+                raise safety.ScreenChanged("enter: the screen changed since it was judged (now 'slider')")
+        return original_press(key)
+
+    cam.press = flaky_press
+    with pytest.raises(S.Failed, match=r"no OK"):
+        S.choose(cam, log.link, None, None, None, ["Audio Rec Level"], [str(i) for i in range(32)], 13, start=13)
+    assert len(enters) == 1
+
+
+def test_definition_index_returns_empty_without_definition_file(monkeypatch, tmp_path):
+    """Pre-definition bodies have no active definition yet: definition_index() returns {} instead of raising."""
+    monkeypatch.setattr(S.definitions, "active", lambda required=True: None)
+    assert S.definition_index() == {}
+
+    missing = tmp_path / "ILCE-7M5_fw2.00.json"
+    monkeypatch.setattr(S.definitions, "active", lambda required=True: missing)
+    assert S.definition_index() == {}
+
+
+def test_collateral_kept_record_on_put_back_finishes_attempt_and_restores(drive):
+    """A non---set collateral record that moves on the first choice and stays changed through put-back (like
+    ILCE-7M5's global:0x1007/0x1009 with flash on) is accepted via put_back_leftovers so finish_attempt runs and
+    prover_session still restores the start file."""
+    cam = Slider(2, reverts={0, 1, 2, 3, 4})
+    cam.state = 26
+    got = drive(2, set(range(5)), lambda place, i: None, cam=cam)
+    assert len(got.attempts) == 1
+    assert got.attempts[0]["put_back"] == {"kept": [STATE_KEY], "not_offered": []}
+    assert len(got.counted) == 5
+    assert "kept by the camera since an earlier option" in got.out
+    assert cam.restored_from == Path("start.DAT") and cam.state == 26
+
+
+def test_scale_run_defaults_to_reduced_sampling_and_full_flag_disables_it(tmp_path, monkeypatch):
+    import contextlib
+    seen = []
+    start = tmp_path / "start.DAT"
+    start.write_bytes(b"x")
+    monkeypatch.setattr(S, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(S, "eyes_from_config", lambda r: SimpleNamespace())
+    monkeypatch.setattr(S, "prover_session", lambda *a, **k: contextlib.nullcontext(
+        SimpleNamespace(cam=object(), link=object(), start=start)
+    ))
+    monkeypatch.setattr(S, "ends", lambda *a, **k: ([str(i) for i in range(8)], "0"))
+    monkeypatch.setattr(S, "prove_scale_values", lambda *a, **k: seen.append(k["sample"]) or True)
+    monkeypatch.setattr(S, "finish_attempt", lambda *a, **k: None)
+
+    monkeypatch.setattr(sys, "argv", ["scale_run.py", "--row", "ISO", "--scan", "fake"])
+    S.main()
+    monkeypatch.setattr(sys, "argv", ["scale_run.py", "--row", "ISO", "--scan", "fake", "--full"])
+    S.main()
+    assert seen == [True, False]

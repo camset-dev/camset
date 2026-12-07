@@ -1,5 +1,5 @@
 """Prove an option of a list row that draws a row of boxes of its own: the a1 II's Zebra Level > Custom 1 and Custom 2
-(2026-11-18).
+.
 
     .venv/bin/python -u kit/provers/optboxes_run.py --scan SCAN --row "Zebra Level" --option "Custom 1" --probe
     .venv/bin/python -u kit/provers/optboxes_run.py --scan SCAN --row "Zebra Level" --option "Custom 1" \\
@@ -49,7 +49,7 @@ changes and said "not proved", never credited. The screen after OK is read by pr
 the camera refuses is written "applied": false with its notice, and a base it refuses stops the run. The session puts
 the start file back at the end.
 
-HAZARD (the a1 II, 2026-11-18): the one screen "Standard lit at 30, Range ±5" stalls the camera's remote link while
+HAZARD (the a1 II): the one screen "Standard lit at 30, Range ±5" stalls the camera's remote link while
 the kit reads the screen through it (OSD eyes): no step goes onto it there (step_to refuses in plain words), the probe
 walks Range before Standard (so Range has left ±5), the default values never hold Standard 30 while Range is ±5, and
 on OSD eyes Standard is proved from a base with Range one step off ±5. A link that stalls all the same is waited for
@@ -92,7 +92,7 @@ PROBES = "option_boxes.jsonl"          # in PROOF_RUN: one line per probe
 MAX_WALK = 130                         # presses at most to a box's end (Standard has 110 values)
 RETRY_WAIT = 2.0                       # s before the second reader is asked again, where it did not answer (ask_box)
 LIST_STEPS = 12                        # Down presses at most to light the option in its list
-# the screen that stalls the remote link while OSD Image Mode is on (kit2_zebra_split, 2026-11-18): this box lit on this
+# the screen that stalls the remote link while OSD Image Mode is on: this box lit on this
 # value while the other box reads that value
 HAZARD = {"box": "Standard", "value": "30", "while": ("Range", "±5")}
 # the a1 II's boxes that step by one constant step and stop at two ends (kit2_pass2: Standard 0 to 109, Range ±1 to ±10),
@@ -297,7 +297,7 @@ def value_read(cam, b: int, like: str, fits=None, always: bool = False, need: st
     reader is asked about the lit box itself (ask_box, one retry), and both readings are logged with the one taken
     ("box_reading": frame, box, ocr, vlm, taken, reader). Its value, in the box's shape, is taken where it is clean and
     fits; where it does not answer, or its value does not fit, the walk stops in plain words naming the frame, never a
-    guess (`need` says what the reading was for). The owner's rule (2026-11-06): the reader is right where OCR drops or
+    guess (`need` says what the reading was for). The owner's rule: the reader is right where OCR drops or
     mangles short text, and it is asked before a row fails; about 1 s a call, it is used where it makes sense."""
     raw = read_at(cam, b)
     words = live.box_shape(like) is None
@@ -438,7 +438,7 @@ def step_to(cam, b: int, vals: list, target: str, names: list, option: str) -> N
     up. After a press, OCR's reading counts alone only where that press can have brought it (the next value in its
     direction, or the same one: an end, or a press the camera did not take); any other reading goes to the second
     reader first (value_at's fits): OCR read close_zebra_sq's Range "±7" as "‡1" (±1, a value of the box), and the
-    stepping went round ±7 and ±8 until its presses ran out (kit2_pass2 275820, 2026-11-20)."""
+    stepping went round ±7 and ±8 until its presses ran out (kit2_pass2 275820)."""
     in_box(cam, option, names[b] if b < len(names) else None, b)
     prev, key = None, None
     for _ in range(len(vals) + 1):

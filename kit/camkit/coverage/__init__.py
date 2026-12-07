@@ -37,7 +37,7 @@ row acted when opened; a hand check changed a record; a row on the maker's Save/
 fw<fw>.json (schemas/coverage-seen.schema.json), which kit/tools/coverage.py --write writes where the looks file is on
 the computer (its facts with the looks' own, the looks' retractions taking committed ones out): an edit of a fact shows
 in review as a change to that one small file. The public form itself is never kept in a file (docs/decisions/0023,
-since 2026-11-19): it is the build of the public sources and the seen file (public_build), the same bytes in any
+): it is the build of the public sources and the seen file (public_build), the same bytes in any
 clone, which kit/tools/coverage.py --print prints; a copy in data/ is refused (camkit.datafiles). Nothing observed
 about the camera's state goes public: no "tested, no record changes", no "greyed in state" but the definition's
 inactive_when, no "needs equipment" but an unproved_reason's, no "kit cannot read", never a run, date, hash, frame,

@@ -47,7 +47,7 @@ Screen types:
             here; the orange tile (1-2 cells wide) is the cursor; Down cycles the tiles, then moves on
   helppop   the Help (trash) button's popup over a menu page: framed panel (x 320-631, y 114-348) with
             "Add to My Menu" and "In-Camera Guide" (52 px pitch from y 123). Its orange bar once read
-            as a menu row (2026-10-28): Enter there could add the item to My Menu, so it is checked
+            as a menu row: Enter there could add the item to My Menu, so it is checked
             before menu pages and the walker reads the highlighted entry before any Enter
   guide     In-Camera Guide text: the item name in orange at the top left, a description, ● OK in the
             footer (OK only closes it)
@@ -96,14 +96,14 @@ Screen types:
   unknown   anything else: the walker backs out and flags it (fail closed)
 
 Outlines: the boxes round the controls are touch targets, and with Touch Operation Off the camera leaves
-them out (kit2_review_list, 2026-11-08: the footer's buttons, the ▲/▼ boxes of a number field, the side
+them out (kit2_review_list: the footer's buttons, the ▲/▼ boxes of a number field, the side
 list's ↩ box, the WB grid's arrow boxes, a slider's − and + boxes and a dialog's › box all bare). The glyph inside sits on the same
 pixels either way, so a control counts with its box, or as its glyph alone: solid, in its place, and
 nothing else lit round it. Those readings, and a table cell as wide as its column, come after the old ones:
 classify tries a screen with the boxes alone first and takes the glyphs alone only when that reads unknown,
 and a cell test that matched before still decides the focus. So a screen the old rules placed keeps its kind,
 with one exception: a table read by its low button alone becomes a side list when the glyphs alone read one
-(a side list's bar on the bottom row is button-sized), and never anything else (review, 2026-11-08).
+(a side list's bar on the bottom row is button-sized), and never anything else.
 """
 import dataclasses
 import hashlib
@@ -141,33 +141,34 @@ DIALOG_FIELDS = (115, 110)
 # Single Bracket's "2 Images (+)" and "2 Images (-)", 58.0-60.0 % over HDMI (kit2_pass2 174861-178286 and 233828-233975 in
 # Drive Mode, 265237 in Bracket Type). Its outline stays whole (_lit_box): the most orange of each side's three outermost
 # lines misses at most 20 px across the top and bottom (the corners, and the ▲/▼ drawn over those edges) and 3 px down
-# the sides. Measured 2026-11-20 on the 38,525 saved frames read as dialogs (7,255 OSD, 31,270 HDMI): 10,353 lit boxes
+# the sides. Measured on the 38,525 saved frames read as dialogs (7,255 OSD, 31,270 HDMI): 10,353 lit boxes
 # over 60 %, 623 under it (those, 58.0 % the least), no other orange shape of a box's size over 20 % orange
 LIT_BOX_FILL, LIT_BOX_GAPS = 0.4, (30, 8)
 BATTERY = (556, 0, 640, 40)            # shooting screen: battery icon (template = its left end, no digits)
-# held vertically the camera turns the shooting screen on HDMI too (2026-10-30): grip down puts the
+# held vertically the camera turns the shooting screen on HDMI too: grip down puts the
 # battery at the top left, read bottom to top; grip up at the bottom right (each template cut from
 # the camera's own frame: turning the grip-down one round scored only 0.84)
 # the viewfinder's shooting screen (the finder in use, the eye sensor covered and the monitor folded in: the SDK's
 # display image is the finder's layout then) draws a smaller battery further right and higher; its template is that icon's
-# left end, its first 8 columns, cut from the camera's own frame (kit2_pass2 239508, 2026-11-11): the percentage starts
-# right after them, and a 10-column cut scored 0.834 where the battery read less than 100. Measured 2026-11-11: the 139
-# finder shooting frames saved (kit2_pass2, kit2_hdmi_watch, vf_bright, vf_bright2, vf_bright3, vf_map, dist_map; the
-# battery at 100 and lower) all score 0.9995 or more; the other 240,000 frames of those runs at most 0.532, and a random
-# 20,000 of the other runs' frames at most 0.479, none of them changing kind. Seen in the Level-gauge mode and in a mode with no
+# left end, its first 8 columns, cut from the camera's own frame: the percentage starts
+# right after them, and a 10-column cut scored 0.834 where the battery read less than 100. Across 139 saved
+# finder shooting frames (with the battery at 100 and lower), all score 0.9995 or more; other frames score at most 0.532.
 # gauge, always with the USB power plug drawn beside the battery; never seen in Histogram, in No Disp. Info (which may
 # draw no battery and read "unknown"), with a Viewfinder Magnifi. other than Standard, or on battery power without the
-# plug. It is read with the turned ones, as a battery in another place
+# plug. On ILCE-7M5 (fw 2.00) the finder draws the same 8x26 glyph inset further left at x=532 (corr=1.0000);
+# widening BATTERY_V["battery_finder"] to (528, 0, 596, 26) (with pad=4 -> x=524..600) covers both ILCE-7M5 (x=532)
+# and ILCE-1M2 (x=588) with 0 non-shooting false positives above 0.65 across 8,000 sampled frames. It is read with
+# the turned ones, as a battery in another place
 # Held vertically with Vertical Display On, the SDK's display image draws the shooting screen in a portrait layout of its
 # own, upright in the 640 x 480 frame (wider letters, the exposure readouts left out, the icons nearer the top), with a
 # smaller battery further left; its template is that icon's left end, before the percentage, cut from the camera's own
-# frame (kit2_hdmi_watch 09511_start.png, OSD eyes, held grip down, 2026-11-16: the only frame of it, the battery at 99
+# frame (kit2_hdmi_watch 09511_start.png, OSD eyes, held grip down: the only frame of it, the battery at 99
 # with the USB plug drawn, the cut at x 551, y 3). Its place allows a digit's width or the plug's either way, never seen.
-# Measured 2026-11-16: 120,000 random saved frames of every run (the two holding network names left out) and all
+# Measured 120,000 random saved frames of every run (the two holding network names left out) and all
 # 11,174 of that day's runs score 0.691 at most (portrait_battery tells this layout from the others)
 # Monitor DISP "For viewfinder" puts the battery icon at the bottom-left (17, 447, 30, 476: cap + left border, no digits)
 BATTERY_V = {"battery_gripdown": (5, 56, 33, 66), "battery_gripup": (607, 414, 635, 424),
-             "battery_finder": (588, 0, 596, 26), "battery_portrait": (535, 0, 583, 30),
+             "battery_finder": (528, 0, 596, 26), "battery_portrait": (535, 0, 583, 30),
              "battery_for_vf": (17, 447, 30, 476)}
 LIST_ROW_TOP, LIST_ROW_PITCH, LIST_ROWS = 95, 50, 6   # list popup rows (orange bar 48 px tall)
 LIST_RADIO_X = 102                     # radio circle centre x; centre y = row top + 23
@@ -283,7 +284,7 @@ _PLANES = threading.local()
 
 def _planes(a):
     """Grey, orange mask and saturation of one frame, computed once and shared by every check
-    (recomputing them per check made read() ~30 ms; 2026-10-28). Each thread keeps its own last frame's:
+    (recomputing them per check made read() ~30 ms). Each thread keeps its own last frame's:
     kit/pass1_labels.py reads frames on eight threads, and one shared set handed one frame another's orange."""
     got = getattr(_PLANES, "last", None)
     if got is None or got["a"] is not a:
@@ -359,7 +360,7 @@ def help_glyph(image) -> str | None:
     """The Help (trash) button in a menu page's footer: "help_key" (trash and a list with "?": the
     popup offers Add to My Menu and In-Camera Guide) or "help_only" (trash and "?": the guide alone,
     the Playback tab's rows), else None. Every menu page of both scans shows one of them and no
-    shooting frame does (2026-11-01): the Delete key is pressed only where one is drawn."""
+    shooting frame does: the Delete key is pressed only where one is drawn."""
     g = np.asarray(image, np.float32)
     if g.ndim == 3:
         g = g[..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)      # as PIL's "L", the glyphs' cut
@@ -373,7 +374,7 @@ def help_glyph(image) -> str | None:
 
 
 # the key hints a footer may draw, each a template (glyphs/*.png): the Help (trash) button with or without its list,
-# and the control wheel's centre with OK ("● OK", cut from kit2_pass2 240268_down.png's footer, 2026-11-18, where OCR
+# and the control wheel's centre with OK ("● OK", cut from kit2_pass2 240268_down.png's footer, where OCR
 # read the "?" alone though the hint was drawn pixel for pixel as on frames it read "• OK")
 FOOTER_KEYS = ("help_key", "help_only", "ok_key")
 FOOTER_INK = (430, 100)         # the footer band's ink: from y 430 (under the footer's line, 424-429), grey over 100
@@ -382,7 +383,7 @@ FOOTER_INK = (430, 100)         # the footer band's ink: from y 430 (under the f
 def footer_keys(image) -> dict:
     """The key hints the footer draws, found by their templates (FOOTER_KEYS) in its band (y 415 on), as help_glyph finds
     the Help button: {name: (x0, y0, x1, y1)} of each whose best match scores over 0.9, where it matched. Read by pixels,
-    so a hint OCR reads one frame and misses the next (the a1 II's "● OK", 2026-11-18) is found on both."""
+    so a hint OCR reads one frame and misses the next (the a1 II's "● OK") is found on both."""
     import cv2
     g = np.asarray(image, np.float32)
     if g.ndim == 3:
@@ -416,7 +417,7 @@ def _sig(s, *parts):
     binarized pictures (packbits uint8 arrays), which may differ by a few cells. Over HDMI, screens
     drawn over live view carry sensor noise even with the lens cap on (up to ~31 levels per pixel,
     more while the ISO dialog previews high ISO), which flips a cell or two at the edges of icons
-    and text: the ISO carousel's first options got new signatures on the second visit (2026-10-28)."""
+    and text: the ISO carousel's first options got new signatures on the second visit."""
     s.signature = _hash(*parts)
     struct, pics = [], []
     for p in parts:
@@ -444,14 +445,14 @@ def same_state(a: "Screen", b: "Screen", tol: int = SAME_TOL) -> bool:
 def same_position(a: "Screen", b: "Screen", tol: int = SAME_TOL) -> bool:
     """The same place in the menu's Down cycle: same_state, or a menu page with the same breadcrumb,
     n/N counter and cursor row whose rows look different. A row greys out or lights up when a card
-    goes in or out (Select REC Folder, 2026-10-29); the cursor's path through the rows stays the same."""
+    goes in or out (Select REC Folder); the cursor's path through the rows stays the same."""
     if same_state(a, b, tol):
         return True
     if a is None or b is None or a.kind != b.kind or a.kind not in ("menu", "tiles") or a.row is None \
             or a.row != b.row or a.field != b.field:
         return False
     # the Main tiles show live values (cards' remaining shots, battery): the focused tile and the
-    # breadcrumb naming it place them (2026-10-29)
+    # breadcrumb naming it place them
     return a.page.shape == b.page.shape and a.page.size > 0 and int(np.count_nonzero(a.page != b.page)) <= tol
 
 
@@ -489,8 +490,8 @@ def features(a: np.ndarray) -> dict:
     frame_r = max(float(((g[25:400, x] > 40) & (g16[25:400, x] - g16[25:400, x - 4] > 15)
                          & (g16[25:400, x] - g16[25:400, x + 4] > 15)).mean()) for x in range(607, 612))
     # a popup panel is framed by 1-px light lines at x 64/577 and y 9/470: grey ~102 on OSD frames,
-    # ~85 on HDMI (scaling blurs 1-px lines; 2026-10-28), and the bottom line can be as faint as 70
-    # (Color Space list, 2026-10-29); the panel's surroundings are 0
+    # ~85 on HDMI (scaling blurs 1-px lines), and the bottom line can be as faint as 70
+    # (Color Space list); the panel's surroundings are 0
     popup = min(max(float(((g[15:465, x] > 50) & (g16[15:465, x] - g16[15:465, x - 4] > 20)).mean()) for x in (63, 64, 65)),
                 max(float(((g[15:465, x] > 50) & (g16[15:465, x] - g16[15:465, x + 4] > 20)).mean()) for x in (576, 577, 578)),
                 max(float(((g[y, 70:570] > 50) & (g16[y, 70:570] - g16[y - 4, 70:570] > 20)).mean()) for y in (8, 9, 10)),
@@ -520,7 +521,7 @@ def features(a: np.ndarray) -> dict:
         "tile_lines": sum(max(float(((g[50:420, x] > 40) & (g[50:420, x] < 120)).mean()) for x in (c - 2, c - 1, c, c + 1, c + 2)) > 0.5
                           for c in TILE_COLS[1:-1]),
         # the same lines beside the bottom two tile rows only: Movie mode's Main page has two-column
-        # tiles above four-column ones, so only the middle line runs the full height (2026-10-30)
+        # tiles above four-column ones, so only the middle line runs the full height
         "tile_lines_low": sum(max(float(((g[300:420, x] > 40) & (g[300:420, x] < 120)).mean()) for x in (c - 2, c - 1, c, c + 1, c + 2)) > 0.5
                               for c in TILE_COLS[1:-1]),
         # and beside the top three rows only: Movie mode's second Main page stops half way down
@@ -529,7 +530,7 @@ def features(a: np.ndarray) -> dict:
         "left_dark": round(float((g[45:420, 2:50] < 20).mean()), 3),
         # the same column below grey 40: S-Log3 lifts the capped lens's noise into the see-through
         # menu background (left_dark 0.76, this 0.99 on a submenu); menu pages stay under 0.6, Custom
-        # Key Setting's three tabs at 0.80, submenus over 0.95 (2026-10-29)
+        # Key Setting's three tabs at 0.80, submenus over 0.95
         "dark_col": round(float((g[60:420, 0:50] < 40).mean()), 3),
         "title_line": _neutral_line(a, g, range(51, 56)),
         "footer_line": _neutral_line(a, g, range(424, 429)),
@@ -683,7 +684,7 @@ def _option_boxes(a, g, o) -> tuple | None:
     nothing else lit (grey > 60, or orange) between the title's rule and the footer's, the boxes and 2 px round them
     left out, but 20 px; a title at the top left; the footer's help button (help_glyph). Any of it missing, and the
     screen is no "buttons" screen: a box drawn without its outline included (see "Outlines").
-    The same boxes beside a drawing (OPTION_SIDE, 2026-11-19): the lit box's edges at x 376 and 615 (OPTION_SIDE_TOL),
+    The same boxes beside a drawing (OPTION_SIDE): the lit box's edges at x 376 and 615 (OPTION_SIDE_TOL),
     every other rule as above but two, the first box's alone: nothing else lit only in the column from OPTION_SIDE_PAD
     px left of the boxes, from OPTION_SIDE_ABOVE px above the first box down to the footer's rule (the drawing at the
     left and the words above stay out of it), and the footer drawing its MENU key with the back arrow and nothing
@@ -916,9 +917,9 @@ def _cell_box(o):
             continue
         fill = area / (w * h)
         if 0.4 < fill <= 0.6:
-            # two lines of text in a small cell ("Av/Tv [M]" on My Dial, 2026-10-29): the box's
+            # two lines of text in a small cell ("Av/Tv [M]" on My Dial): the box's
             # outline, holes and all, still fills its bounding box; a big icon that reaches the edge
-            # (Fn Menu's Recognition Target tile, 2026-10-29) still leaves all four edges orange
+            # (Fn Menu's Recognition Target tile) still leaves all four edges orange
             sub = lab[y:y + h, x:x + w] == i
             cs, _ = cv2.findContours(sub.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             outline = max((cv2.contourArea(c) for c in cs), default=0) / (w * h)
@@ -930,11 +931,12 @@ def _cell_box(o):
 
 
 def _is_keyset(f) -> bool:
-    """Custom Key/Dial Set. (six tabs) and Playback's Custom Key Setting (three): grey icon tabs (one
-    orange box while the tabs have the focus, which makes the column colourful enough for a menu
-    page), clear of the key rows, no title line."""
-    return (f["top_bar"] > 0.6 and f["title_line"] < 0.5 and f["icon_tabs"] >= 3 and f["icon_gap"] < 0.02
-            and f["grey_tabs"] >= 5)
+    """Custom Key/Dial Set. (five or six tabs) and Playback's Custom Key Setting (two or three):
+    grey icon tabs (one orange box while the tabs have the focus, which makes the column colourful
+    enough for a menu page), clear of the key rows, no title line, no full footer line."""
+    return (f["top_bar"] > 0.6 and f["title_line"] < 0.5
+            and (f["icon_tabs"] >= 3 or (f["icon_tabs"] >= 2 and f.get("divider", 0) > 0.05))
+            and f["icon_gap"] < 0.02 and f["grey_tabs"] >= 5 and f["footer_line"] < 0.5)
 
 
 def _table_focus(f) -> str | None:
@@ -951,7 +953,7 @@ def _table_focus(f) -> str | None:
     if y >= 330 and 200 <= w <= 330:
         return "button"
     # last, so it never overrides a test above: a cell as wide as its column, the grid's lines carrying its edges
-    # on (Image Quality Settings with one slot draws one 336 px column, 2026-11-08); a side list's bar (294 px)
+    # on (Image Quality Settings with one slot draws one 336 px column); a side list's bar (294 px)
     # has no lines under it
     if w <= 400 and x >= 100 and f.get("cell_grid"):
         return "cell"
@@ -1006,8 +1008,8 @@ def _arrow_found(g, box) -> tuple:
     """How the ▲ and the ▼ over/under the active field are drawn: "box", "lone" or None each.
     ▲/▼ boxes are centred on the active field and can be narrower than it (ISO Range Limit).
     A box only counts with its triangle inside: the Fn Menu Settings grid has field-sized cells
-    above and below its orange slot, holding icons (2026-10-28). Without outlines (module docstring)
-    the triangle stands alone on the same pixels: ISO Range Limit at ISO 50 drew one bare ▼ (2026-11-08)."""
+    above and below its orange slot, holding icons. Without outlines (module docstring)
+    the triangle stands alone on the same pixels: ISO Range Limit at ISO 50 drew one bare ▼."""
     x, y, w, h = box
     cx = min(max(x + w // 2, 30), 609)     # a field at the screen edge must not slice past it
 
@@ -1086,7 +1088,7 @@ def _back_box(g) -> str | None:
     """The ↩ at the left of a Picture Profile side list or the Creative Look panel: "box" for its box (light
     edges at x 19 and 81, y 185-240), "lone" for the ↩ alone on the same pixels without outlines (module
     docstring): one light glyph about 26 px square centred near (50, 212), a stroke (a quarter of its box lit),
-    and nothing else lit (grey > 60) within 12 px of it (PP1 > Black Level, 2026-11-08). None for neither."""
+    and nothing else lit (grey > 60) within 12 px of it (PP1 > Black Level). None for neither."""
     if min(float((g[185:240, x] > 120).mean()) for x in (19, 81)) > 0.9:
         return "box"
     import cv2
@@ -1108,7 +1110,7 @@ def _grid_column(g, box) -> bool:
     in any of the columns x-4..x on the left and x+w-1..x+w+3 on the right) carries the box's edge on over the
     neighbouring row, at least 40 px of it (y 45-424 only). Below the box is tried first, then above, for any
     box: one on the bottom row has only the lines above it. Image Quality Settings with one slot draws one
-    column 336 px wide (2026-11-08); a side list's bar, a submenu's or a checklist's row bar has nothing under
+    column 336 px wide; a side list's bar, a submenu's or a checklist's row bar has nothing under
     or over its ends."""
     if not box:
         return False
@@ -1146,7 +1148,7 @@ def _slider_boxes(g):
     92 px apart (x, x+90) over y 320-375, mirrored about x 320."""
     lit = (g[320:375] > 120).mean(axis=0) > 0.9
 
-    def edge(x):      # within ±1 px: over HDMI the mirrored edge can land one pixel off (2026-10-28)
+    def edge(x):      # within ±1 px: over HDMI the mirrored edge can land one pixel off
         return bool(lit[max(0, x - 1):min(640, x + 2)].any())
     for x in range(0, 230):
         if lit[x] and edge(x + 90) and edge(min(639, 640 - x - 2)) and edge(640 - x - 92):
@@ -1158,7 +1160,7 @@ def _bare_signs(g, alone: bool = True):
     """The box (x, y, w, h) of the slider's − when it and the + stand alone, or None (module docstring): a solid
     bar 18-36 px wide and 2-7 tall at the left, a + of the same size at the right (its middle row and column lit
     end to end, its corners dark), on one line (centres within 3 px) mirrored about x 320, and nothing else lit
-    round either (AF Transition Speed, 2026-11-08). The sliders drawn with 64 px boxes (Framing Tracking Speed,
+    round either (AF Transition Speed). The sliders drawn with 64 px boxes (Framing Tracking Speed,
     the volumes) pass too: their box edges are further than 10 px from the signs. alone=False leaves that last test
     out, for signs drawn over a picture (_picture_slider): the first such pair by their own pixels."""
     import cv2
@@ -1169,7 +1171,7 @@ def _bare_signs(g, alone: bool = True):
     for x, y, w, h, area in (tuple(int(v) for v in r) for r in st[1:]):
         if not 18 <= w <= 36:
             continue
-        if 2 <= h <= 7 and area >= 0.85 * w * h and x + w <= 230:
+        if 2 <= h <= 7 and area >= 0.70 * w * h and x + w <= 230:
             minus.append((x, y0 + y, w, h))
         elif 18 <= h <= 36 and abs(w - h) <= 5 and x >= 410 and 0.15 <= area / (w * h) <= 0.45:
             t = m[y:y + h, x:x + w] > 0
@@ -1187,9 +1189,9 @@ def _bare_signs(g, alone: bool = True):
 def _wb_found(g) -> dict:
     """How each White Balance arrow is drawn, {up, down, left, right: "box" | "lone" | None}: "box" with both of
     its box's measured edges, "lone" for its triangle alone inside where the box would be, without outlines
-    (module docstring; White Balance Adjustment, 2026-11-08). Lone arrows count only two or more together:
+    (module docstring; White Balance Adjustment). Lone arrows count only two or more together:
     every grid position leaves at least two (a corner keeps ▷ and ▽), while S&Q's Frame Rate Settings put one
-    field ▲ alone in the up box's place (kit2_pass2 122583, review 2026-11-08)."""
+    field ▲ alone in the up box's place (kit2_pass2 122583, review)."""
     def found(spec, point):
         axis, e0, e1, a, b = spec
         if axis == "h":
@@ -1223,9 +1225,12 @@ def _grid_boxes(g, o) -> list:
 
 def _sub_bar(o) -> float:
     """How much of x 56-66 is orange near the top of the row bar (above the label, which starts at
-    x 60): submenu bars start at x 55, menu-page bars at x 138."""
+    x 60): submenu bars start at x 55, menu-page bars at x 138. A hollow box outline (2-4 thin border
+    rows, not a solid highlight bar) returns 0.0."""
     rows = [y for y in range(45, 425) if o[y, 140:636].mean() > 0.6]
-    return round(float(o[rows[min(3, len(rows) - 1)], 56:66].mean()), 3) if rows else 0.0
+    if len(rows) < 6 or rows[3] - rows[0] > 6:
+        return 0.0
+    return round(float(o[rows[3], 56:66].mean()), 3)
 
 
 def _radios(g, o) -> dict:
@@ -1247,19 +1252,19 @@ _ALONE_KEYS = {"field_arrows": "field_arrows_boxed", "slider_buttons": "slider_b
 def classify(f: dict) -> str:
     """The screen's type. First as the boxes alone read it, then, only if that is unknown, with the glyphs alone
     and the column-wide table cell too: the first rule that matches wins, so a reading that only adds could
-    otherwise move a screen the old rules placed to an earlier rule (review, 2026-11-08). So every kind the boxes
+    otherwise move a screen the old rules placed to an earlier rule. So every kind the boxes
     alone give is kept, but for one: a table read by its low button alone becomes a side list when the second
     reading says side list, and stays a table otherwise. That table rule is the catch-all the side list is
     checked before, because a side list's bar on the bottom row is button-sized; without outlines the side
-    list's ↩ is only found alone (PP1 > Black Level at -10, 2026-11-08). Real tables read by their buttons (My
+    list's ↩ is only found alone (PP1 > Black Level at -10). Real tables read by their buttons (My
     Dial's and Image Quality Settings' OK, Rec. Media Settings, Mode Dial Control Set's Set All) can become
     nothing else. Last of all, a screen both readings leave unknown is a "buttons" screen where its boxed options are
-    found (_option_boxes): that reading never takes a screen any rule above places (2026-11-16).
-    A slider drawn over a picture (_picture_slider, 2026-11-19) is read before every rule: the rules measure lines and
+    found (_option_boxes): that reading never takes a screen any rule above places.
+    A slider drawn over a picture (_picture_slider) is read before every rule: the rules measure lines and
     columns where its picture's bands lie (a notice's frame at x 30 and 609, a popup's at x 64 and 577, the help popup's,
     the menu's tab column), which its level lights, from black to the picture's own (kit2_pass2 261797-261812: the notice's
     frame 0.00 at 12, 0.53 at 1), and none of the screens they read draws all it asks for (of the 451,360 saved frames of
-    the runs it is found on Aspect Marker Level's 24 alone, 2026-11-19)."""
+    the runs it is found on Aspect Marker Level's 24 alone)."""
     if f.get("picture_slider"):
         return "slider"
     boxed = {**f, **{k: f[b] for k, b in _ALONE_KEYS.items() if b in f}, "cell_grid": False}
@@ -1277,28 +1282,28 @@ def classify(f: dict) -> str:
 
 def _classify(f: dict) -> str:
     # the turned shooting screen first: grip up its readouts fill the left column, where the Custom
-    # Key reader looks for its page tabs (2026-10-30)
-    # and the viewfinder's shooting screen, its battery in a place of its own (BATTERY_V, 2026-11-11)
+    # Key reader looks for its page tabs
+    # and the viewfinder's shooting screen, its battery in a place of its own (BATTERY_V)
     if f["battery_v"] > 0.85:
         return "shooting"
     # the battery before a notice's frame lines: Focus Map tints live view red, which drew both
     # frame lines (0.94) on the shooting screen; on 8,000 saved frames only those had the battery
-    # (above 0.7) without reading as the shooting screen (2026-10-30)
+    # (above 0.7) without reading as the shooting screen
     if f["battery"] > 0.7:
         return "shooting"
     # Creative Look previewing SH (Soft Highkey) in Movie lifts the black behind it to grey, which draws
     # a notice's frame lines (0.94-0.96); the carousel's divider or the look's parameter strip says
-    # otherwise. Of the 475 frames the runs logged as notices, only those two have either (2026-11-02)
+    # otherwise. Of the 475 frames the runs logged as notices, only those two have either
     if f["notice_frame"] > 0.8 and f["divider"] <= 0.85 and not (f["footer_line"] > 0.9 and f["look_strip"] > 0.9):
         return "notice"
     if f["popup_frame"] > 0.8 and f["radios"] > 0:
         return "list"
     if f["help_frame"] > 0.9 and f["tab_sat"] > 20 and f["top_bar"] > 0.6:          # over a menu page: before "menu"
         return "helppop"
-    if f["divider"] > 0.85 and f["top_bar"] > 0.6:
+    if f["divider"] > 0.85 and (f["top_bar"] > 0.6 or f["footer_line"] > 0.9):
         return "dialog"
     # the Creative Look strip is unmistakable; with its Look cell selected (x 14-91, orange, with ⌃)
-    # the left column is colourful enough to pass as menu tabs (IN look, 2026-10-28)
+    # the left column is colourful enough to pass as menu tabs (IN look)
     if f["footer_line"] > 0.9 and f["look_strip"] > 0.9:
         return "look"
     # colour tabs like a menu page, but a grey title bar and the lighter option panel
@@ -1332,19 +1337,19 @@ def _classify(f: dict) -> str:
         return "slider"
     if f["footer_line"] > 0.8 and f["back_box"] and f["side_bar"]:
         return "sidelist"
-    # at a corner of the grid only two arrow boxes are left (B7/G7: ▷ and ▽; HDMI 2026-10-28)
+    # at a corner of the grid only two arrow boxes are left (B7/G7: ▷ and ▽; HDMI)
     if f["footer_line"] > 0.9 and f["wb_arrows"] >= 1 and f["wb_grid_sat"] > 60:
         return "wbgrid"
     # a short title is a few orange pixels: an option "2" (Fixed Speed STBY's) has 111, a name ~1,600;
-    # between 40 and 150 the corpus held only notices, read before this (2026-11-01)
+    # between 40 and 150 the corpus held only notices, read before this
     if f["footer_line"] > 0.9 and f["title_line"] < 0.5 and f["title_orange"] > 40:
         return "guide"
     # after the side list: its bar near the bottom is button-sized
     # Image Quality Settings' Rec. Media Settings button reaches the left edge (x 16), which makes the
-    # tab column colourful (2026-10-29): a wide button low on the screen is allowed that
+    # tab column colourful: a wide button low on the screen is allowed that
     low_button = _table_focus(f) == "button" and f["cell_box"][1] >= 330
     if (f["tab_sat"] < 8 or (low_button and f["tab_sat"] < 20)) and f["top_bar"] > 0.6 and _table_cursor(f) \
-            and f["checkboxes"] == 0 and f["battery"] <= 0.7 and not f.get("form_screen"):
+            and f["checkboxes"] == 0 and f["battery"] <= 0.7 and not f.get("form_screen") and not f.get("option_boxes"):
         return "table"
     if f["battery"] > 0.7:
         return "shooting"
@@ -1376,7 +1381,7 @@ def _dialog(a, s: Screen):
     centre = DIALOG_SLOTS[CENTRE]
     _sig(s, b"dialog",
                         # at twice the old resolution: neighbouring Picture Profile options (PP3/PP4) were
-                        # 3-6 cells apart against 1-2 of live-view noise; now 21-35 against 1-2 (2026-10-28)
+                        # 3-6 cells apart against 1-2 of live-view noise; now 21-35 against 1-2
                         _binarize_small(lit, (20, centre[0], 88, centre[1]), (34, 28)),   # selected icon
                         _binarize_small(lit, (120, 60, 636, 110), (128, 16)),             # orange title line
                         # the body under the title: a second axis changes a value here (Pixel Shift)
@@ -1506,7 +1511,7 @@ def _fields(a, s: Screen):
     _sig(s, b"fields", np.array([s.count, s.field, s.glyphs["up"], s.glyphs["down"]]),
                         _binarize_small(g, (0, 0, 640, 52), (80, 6)),                    # title
                         # every field's value and the info panel under the fields: at the coarse size
-                        # "58 sec" and "56 sec" were one picture (old twin, 2026-10-28)
+                        # "58 sec" and "56 sec" were one picture (old twin)
                         _binarize_small(g, (0, y, 640, y + h), (160, 14), 150),
                         _binarize_small(g, (0, 315, 640, 425), (160, 22), 150))
 
@@ -1579,7 +1584,7 @@ def _look_ticks(g) -> int | None:
     """The look scale's tick marks counted, or None when what is lit there is not a row of thin (at most 4 px), evenly
     spaced ticks from the top end to the bottom (something bright behind the panel, BW's greyed Saturation, or no
     scale). The a1 II's panel draws one a step: 19 on -9..+9, 10 on 0..9, 5 on 1..5, the count on every look frame of
-    its runs that gives one (2026-11-13); another body's may not, so proving.looks trusts a count only once the run
+    its runs that gives one; another body's may not, so proving.looks trusts a count only once the run
     has read both ends of the same parameter beside it."""
     x0, x1, y0, y1 = LOOK_TICKS
     lit = np.nonzero((g[y0:y1, x0:x1] > 150).sum(axis=1) >= 4)[0]
@@ -1616,9 +1621,11 @@ def _slider(a, s: Screen):
         marks = [r for r in st[1:] if 9 <= r[2] <= 17 and 9 <= r[3] <= 17]
     else:
         # found by its signs: the marker lies below the value line, where an orange ◂ ▸ never is (Finder Color
-        # Temp.'s ◂ ▸ are orange, its marker a 28 px square on a dot scale; 2026-11-08)
+        # Temp.'s ◂ ▸ are orange, its marker a 28 px square on a dot scale)
         line = signs[1] + signs[3] // 2 - 40
         marks = [r for r in st[1:] if 9 <= r[2] <= 32 and 9 <= r[3] <= 32 and r[1] >= line]
+    # exclude orange value-line digits sliced by the y = 290 cut (Audio Rec Level over HDMI)
+    marks = [r for r in marks if not (r[1] == 290 and o[289, r[0]:r[0] + r[2]].any())]
     if marks:
         x, y, w, h, _ = marks[0]
         s.marker = int(x + w // 2)
@@ -1638,10 +1645,10 @@ def _slider(a, s: Screen):
         value = (150, 215, 490, 290), (85, 18)
     else:
         # found by its signs (64 px boxes or none): the value and its ◂ ▸ sit 55-61 px above the signs' line
-        # (AF Transition Speed, the volumes, Finder Color Temp., whose ◂ ▸ are orange; 2026-11-08), lower than
+        # (AF Transition Speed, the volumes, Finder Color Temp., whose ◂ ▸ are orange), lower than
         # the band above. The ◂ left of the value, the ▸ right of it, each a solid triangle (the "o" of Slow
         # and Fast is neither, and further out). Neither found is no reading at all, never both ends: a walk
-        # stops on an arrow read False (walk.walk_to_end; review, 2026-11-08)
+        # stops on an arrow read False (walk.walk_to_end; review)
         cy = signs[1] + signs[3] // 2
         left = _lone_triangle(lit, (230, cy - 76, 305, cy - 40), "left", alone=False)
         right = _lone_triangle(lit, (335, cy - 76, 410, cy - 40), "right", alone=False)
@@ -1664,7 +1671,7 @@ def _sidelist(a, s: Screen):
                                          310:590] > 150).sum()) > 30)
     x, t, b = SIDE_SCROLL
     col = g[t:b + 1, x - 2:x + 4].max(axis=1)
-    # the track is faint (grey ~30 over live view); at > 30 noise dropped it on one frame (2026-10-28)
+    # the track is faint (grey ~30 over live view); at > 30 noise dropped it on one frame
     if (col > 20).mean() > 0.85:
         thumb = np.nonzero(col > 70)[0]
         if len(thumb):
@@ -1721,7 +1728,7 @@ def _checkgrid(a, s: Screen):
                         _binarize_small(g, (0, 0, 640, 120), (80, 12), 150),            # title + area name
                         _binarize_small(g, (615, 120, 640, 345), (4, 24), 60),          # scrollbar
                         _binarize_small(g, (40, 120, 615, 345), (56, 20), 150),         # the visible icons
-                        # OK / Cancel, orange as ink: which button is selected (old twin, 2026-10-28)
+                        # OK / Cancel, orange as ink: which button is selected (old twin)
                         _binarize_small(np.where(o, 255, g), (0, 345, 640, 425), (64, 8), 150))
 
 
@@ -1808,7 +1815,7 @@ def _keyset(a, s: Screen):
         x, y, w, h = box
         s.focus, s.bar, s.boxes = "keys", (y, y + h - 1), [(x, x + w - 1)]
         s.row = int(((y + h / 2) - KEY_ROW_TOP) // KEY_ROW_PITCH)
-    elif box and box[2] <= 200:
+    elif box and (box[2] <= 200 or (box[0] >= 100 and box[1] >= 180 and box[2] <= 260)):
         x, y, w, h = box
         s.focus, s.bar, s.boxes = "cell", (y, y + h - 1), [(x, x + w - 1)]
         s.marker = (x + w // 2, y + h // 2)
@@ -1893,7 +1900,7 @@ def _row_bands(a, s: Screen, x0: int) -> list:
     """Rows of a menu or submenu page as (top, bottom) bands, from the separator lines under them.
     The orange bar hides the separators next to it, so its edges stand in for them. A row is 45-70
     px tall (53 on standard pages, 61 on submenus with › Detail boxes: Recognition Target,
-    2026-10-28); a gap of another size (an info panel's border) ends the list."""
+    ); a gap of another size (an info panel's border) ends the list."""
     g, sat = _grey(a), _sat(a)
     band = (g[:, x0 + 10:530] > 40) & (g[:, x0 + 10:530] < 130) & (sat[:, x0 + 10:530] < 25)
     ys = [y for y in range(MENU_ROW_TOP + 30, 428) if band[y].mean() > 0.8]
@@ -1903,7 +1910,7 @@ def _row_bands(a, s: Screen, x0: int) -> list:
     marks = [y for i, y in enumerate(ys) if i == 0 or y - ys[i - 1] > 3]          # one y per line
     def has_text(t, b_):
         """A label at the left (normal ~221, greyed ~119) or a value at the right. The ⌄ "more" mark
-        sits mid-screen and is left out, so short labels count too (Color Depth's "C", 2026-10-28)."""
+        sits mid-screen and is left out, so short labels count too (Color Depth's "C")."""
         if s.bar is not None and t <= (s.bar[0] + s.bar[1]) / 2 <= b_:
             return True
         label = int((g[t + 6:b_ - 6, x0:x0 + 250] > 100).sum())
@@ -1967,7 +1974,7 @@ def _page_rows(a, s: Screen, x0: int):
 def _rows_pictures(g, s: Screen, x0: int) -> tuple:
     """A page's rows for its signature: the selected row's value, and every other row. The selected
     row's LABEL is left out: the camera scrolls a label too long for the row ("Operation in Vertical
-    Orientation", Touch Pad Settings, 2026-10-28), so it changes while the cursor sits there."""
+    Orientation", Touch Pad Settings), so it changes while the cursor sits there."""
     others = g.copy()
     if s.bar:
         others[s.bar[0]:s.bar[1] + 1, :] = 0
@@ -2019,7 +2026,7 @@ def _menu(a, s: Screen):
     # where the rows panel begins says which column has the focus, and whether the menu is still moving: the
     # panel's background is lighter than the group column's, and it starts at x~135 with the cursor on the
     # rows, at x~370 with the cursor in the group column (the group names drawn in full), and anywhere between
-    # while the menu slides in (2026-11-06: a frame caught mid-slide, no row bar yet, read as the group column;
+    # while the menu slides in (a frame caught mid-slide, no row bar yet, read as the group column;
     # the Right meant to step into the rows opened the row the cursor was on). No focus until it stops.
     panel = _panel_x(_grey(a))
     if panel >= MENU_PANEL_GROUPS:
@@ -2047,7 +2054,7 @@ def count_stars(a: np.ndarray, bar) -> int | None:
     _, _, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
     comps = [(int(x), int(y), int(w), int(h)) for x, y, w, h, area in st[1:] if area >= 6]
     # a bracket is 38 px tall, taller than any letter or digit (30): "1" and "l" are as narrow
-    # ("By 10 minutes" counted 4 stars, 2026-10-31)
+    # ("By 10 minutes" counted 4 stars)
     parens = sorted(c for c in comps if c[3] >= 34 and c[2] <= 9)
     if len(parens) < 2:
         return None
@@ -2073,7 +2080,7 @@ def box_stars(a: np.ndarray, s: Screen) -> int | None:
 # --- an icon before a row's label --------------------------------------------------------------------------------------
 # The a1 II draws an icon before some rows' labels: a light box with dark letters in it (S&Q, Px, LAN, MR, the S of with
 # Shutter Button, the stills mark) or a pictogram with a solid part (the movie mark). OCR reads one as letters now and then
-# ("Saa Record Setting", "RISO", "LAN IP Address Setting"), and the reader too ("S&Q Record Setting", 2026-11-19), so
+# ("Saa Record Setting", "RISO", "LAN IP Address Setting"), and the reader too ("S&Q Record Setting"), so
 # label_icons finds it by its pixels and the label is read to the right of it (page_model.covered_readings). Text is
 # never drawn so: no letter of the menu font is a filled block, nor a light box at least 16 px wide with dark marks in it.
 # Measured on the a1 II's HDMI and OSD frames: an icon is 20-24 px wide and its label's text starts 5-7 px after it; the
@@ -2093,7 +2100,7 @@ def label_icons(a: np.ndarray, band, x0: int) -> tuple:
     near x `x0` (a menu page's 140, a submenu's 55), each (x0, x1) left to right, and the x where the label's text starts
     after them; ((), None) where the row starts with no icon. An icon is an object at the row's left (its columns of ink,
     ICON_GAP empty ones ending it, no wider than ICON_MAX_W) holding a light box with dark marks enclosed in it (at least
-    16 px wide, 14 tall, 58% filled) or a solid part (9 px or more each way, 90% filled), a further one only where it
+    16 px wide, 14 tall, 56% filled) or a solid part (9 px or more each way, 90% filled), a further one only where it
     starts within ICON_NEXT px of the one before; the first object that is not an icon is the label's text. Ink on the
     row's orange bar is what is light (grey over 130) or grey over 95 and unsaturated (a greyed row's text and icon, grey
     119 there, kit2_proxy3_crawl 00019_down.png); elsewhere what is grey over 80 and unsaturated, so a greyed row's icon
@@ -2140,7 +2147,7 @@ def _icon_like(cv2, part) -> bool:
         fill = area / (w * h)
         if w >= 9 and h >= 9 and fill >= 0.9:
             return True
-        if w >= 16 and h >= 14 and fill >= 0.58:
+        if w >= 16 and h >= 14 and fill >= 0.56:
             # the marks in the box: dark pixels its ink encloses, none of them reaching the box's edge
             dark = (lab[y:y + h, x:x + w] != k).astype(np.uint8)
             m, marks = cv2.connectedComponents(dark, connectivity=4)
@@ -2166,7 +2173,7 @@ def cover_icons(a: np.ndarray, band, boxes) -> np.ndarray:
 def rows_key(a: np.ndarray) -> str:
     """The visible rows' text (white, at grey > 150, so the orange cursor bar hardly matters) plus the
     page key: a submenu that scrolls instead of paging keeps its breadcrumb while its rows change
-    (Auto Recog. Target, 2026-10-28), so labels read for one view must not be reused for another."""
+    (Auto Recog. Target), so labels read for one view must not be reused for another."""
     g = _grey(a)
     return _hash(page_key(a).encode(), _binarize_small(g, (60, 45, 540, 420), (60, 47), 150))
 
@@ -2179,7 +2186,7 @@ def page_key(a: np.ndarray) -> str:
 
 def page_bits(a: np.ndarray) -> tuple:
     """page_key's pictures, unhashed, to compare with a tolerance: a counter cell can sit right at the
-    threshold and flip between frames of the same page ("6/65", 2026-10-29)."""
+    threshold and flip between frames of the same page ("6/65")."""
     g = _grey(a)
     return _binarize_small(g, (0, 0, 520, 40), (65, 6)), _binarize_small(g, (520, 0, 640, 40), (60, 20))
 
@@ -2232,3 +2239,30 @@ def read(frame: Frame) -> Screen:
         _sig(s, s.kind.encode(), _binarize_small(lit, (0, 0, 640, 480), (64, 48)))
     s.page = np.unpackbits(np.concatenate(page_bits(a)))
     return s
+
+
+def is_playback_placeholder(arr: np.ndarray) -> bool:
+    """Empty-card Playback placeholder on HDMI: monochrome (no orange), symmetric grey sprocket strips along left/right
+    edges, near-black interior surround, and centred white play box."""
+    if not isinstance(arr, np.ndarray) or arr.shape != (480, 640, 3):
+        return False
+    if int(_orange(arr).sum()) != 0:
+        return False
+    chroma = int((arr.max(axis=2).astype(np.int16) - arr.min(axis=2).astype(np.int16)).max())
+    if chroma > 15:
+        return False
+    left = arr[:, 35:95]
+    right = arr[:, 545:605]
+    if not (15.0 <= float(left.mean()) <= 80.0 and 15.0 <= float(right.mean()) <= 80.0):
+        return False
+    if float(np.abs(left.astype(np.float32) - right[:, ::-1].astype(np.float32)).mean()) > 6.0:
+        return False
+    if float(arr[:, 45:80].mean(axis=(1, 2)).std()) < 10.0:
+        return False
+    mask = np.ones((400 - 60, 540 - 100), dtype=bool)
+    mask[175 - 60:265 - 60, 270 - 100:370 - 100] = False
+    surround = arr[60:400, 100:540][mask]
+    if float(surround.mean()) > 3.0 or int(surround.max()) > 20:
+        return False
+    cb_bright = int((arr[175:265, 270:370].mean(axis=2) > 150).sum())
+    return 250 <= cb_bright <= 1500

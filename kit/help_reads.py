@@ -1,4 +1,4 @@
-"""A second reader for the camera's help text (2026-11-01): the guide frames, read again by a vision model.
+"""A second reader for the camera's help text: the guide frames, read again by a vision model.
 
     .venv/bin/python -u kit/help_reads.py
 
@@ -27,7 +27,7 @@ RUN = paths.module_root() / "kit2_help"
 PROMPT = ('This is a Sony camera help screen: an orange title at the top, white help text below, and an OK '
           'button. Reply with JSON only: {"title": the orange title exactly, "text": the white help text exactly '
           'as written, lines joined with single spaces, quotation marks kept}')
-# the Shoot Mode carousel (kit2_help/carousel_help.jsonl, 2026-11-02): each mode's description on its own screen
+# the Shoot Mode carousel (kit2_help/carousel_help.jsonl): each mode's description on its own screen
 CAROUSEL_PROMPT = ('This is a Sony camera Shoot Mode screen: "Shoot Mode" at the top, an orange mode name, a white '
                    'description below it, and a strip of mode letters. Reply with JSON only: {"title": the orange '
                    'mode name exactly, "text": the white description exactly as written, lines joined with single '
@@ -59,7 +59,7 @@ def decide(ocr: str, first: str, second) -> tuple[str, str]:
         return first or ocr, "agreed"                 # same words: the model's spacing and quotes
     if re.sub(r"[^a-z]", "", ocr.lower()) == re.sub(r"[^a-z]", "", (first or "").lower()):
         # the same words with other digits: OCR reads them one by one, the models drop one (120p's
-        # "119.88fps" read 119.8 by both vision readers, 2026-11-02)
+        # "119.88fps" read 119.8 by both vision readers)
         return ocr, "OCR (digits)"
     s = second()
     if s is not None and words(s) == words(first):

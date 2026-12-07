@@ -138,9 +138,8 @@ pub struct FirmwareField {
 pub enum FirmwareKind {
     /// Two bytes: the major version, then the minor, shown with two digits (04 00 = 4.00, 02 01 = 2.01).
     MajorMinor,
-    /// Three bytes: the major version, then the minor's two digits (04 00 00 = 4.00, 03 00 01 = 3.01). The
-    /// ILCE-1M2's block named it until its third byte proved to be the video system (2026-11-06); kept for a block
-    /// that names it.
+    /// Three bytes: major version and two-digit minor version (04 00 00 = 4.00, 03 00 01 = 3.01).
+    /// Retained for older container blocks whose third header byte is not split out as video_system.
     MajorMinor3,
 }
 
@@ -1032,7 +1031,7 @@ pub(crate) mod tests {
         assert_eq!(f.peek_firmware(&with(1)).as_deref(), Some("4.00"));
         assert_eq!(parse(&with(0)).unwrap().video_system(), Some((0, Some("NTSC".to_string()))));
         assert_eq!(parse(&with(7)).unwrap().video_system(), Some((7, None)), "a value the block names nothing for");
-        // the reading before 2026-11-06: the PAL file was "4.01"
+        // Legacy 3-byte firmware block without separate video_system: PAL reads as "4.01"
         let mut old = a1_block_json();
         old["firmware"] = serde_json::json!({ "at": "0x36", "to": "0x39", "decode": "major_minor3" });
         old.as_object_mut().unwrap().remove("video_system");

@@ -1,5 +1,5 @@
 """Prove Reg. Custom Shoot Set's values: each option of an item's list, for one Recall Custom hold
-(2026-10-30).
+.
 
     .venv/bin/python -u kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold 1 --items "Shoot Mode,Metering Mode"
     .venv/bin/python -u kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold 1 --set "Exposure step=0.5EV" --items "Aperture"
@@ -51,7 +51,7 @@ check out exits EXIT_UNRESTORED, as ever.
 
     .venv/bin/python -u kit/provers/customshoot_values.py --allow "Reg. Custom Shoot Set" --hold 1 --follow "Exposure step=0.5EV,0.3EV" --record global:0x0c39
 
---follow ROW=OPTION,OPTION (2026-11-20), in place of --items: a record the hold writes at Register from a live setting no
+--follow ROW=OPTION,OPTION, in place of --items: a record the hold writes at Register from a live setting no
 item of its screen shows (the lead: 0x0c39, the Exposure step). For each option in turn, in one session: the live list
 row ROW put on the option through its menu row (mode_switch.set_row), a download, the hold registered as it stands (no
 item changed), a download. Two registrations are needed in one session, so that the record is seen to change both ways:
@@ -80,8 +80,9 @@ from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from customshoot_run import (ITEMS, LAST_OPENED, OPENED, ROW, allowed, cancel_hold, lines, noted, open_hold,  # noqa: E402
-                             put_back, registered_said, row_box, run_end, to_item, to_register, working_copy_keys)
-from mode_switch import open_menu, set_row  # noqa: E402   (--follow's live row: an import failure shows before a session)
+                             put_back, registered_said, row_box, run_end, select_items, to_item, to_register,
+                             working_copy_keys)
+from mode_switch import choose_in_dialog, find, open_menu, set_row  # noqa: E402   (--follow's live row: an import failure shows before a session)
 from prove_run import Failed, to_shooting, vlm_option  # noqa: E402
 from proving.base import wait_lock  # noqa: E402
 from proving.screens import later  # noqa: E402
@@ -113,11 +114,12 @@ MIRROR_KIND = "registration mirror"     # --follow's proof lines: kit/pass2_repo
 RECORD_KEY = re.compile(r"(global|set(\d+)):0x([0-9a-f]{4})")
 
 
-def follow_plan(follow: str, record: str | None, hold: int, where=None) -> dict:
+def follow_plan(follow: str, record: str | None, hold: int, where=None, live_key: str | None = None) -> dict:
     """--follow ROW=OPTION,OPTION and --record KEY checked before the camera is touched: {"row" (its path), "live" (the
     key of the one setting at that row in the definition of the camera the kit works on, or `where`), "options"
     [(label, code)], "record", "element" (the hold's: hold 1's is 0)}. Exits, saying why, on a value missing, a record
-    that is no record key, a row the definition holds no one setting with values at, or an option not among them."""
+    that is no record key, a row the definition holds no one setting with values at (or matching `live_key`), or an
+    option not among them."""
     row, _, opts = follow.partition("=")
     path = [x.strip() for x in row.split(" > ") if x.strip()]
     labels = [x.strip() for x in opts.split(",") if x.strip()]
@@ -129,11 +131,20 @@ def follow_plan(follow: str, record: str | None, hold: int, where=None) -> dict:
                  f"('global:0x0c39'), not {record!r}; nothing was sent to the camera")
     p = definitions.active() if where is None else Path(where)
     doc = definitions.load_public(p) if p.exists() else {"settings": []}
-    at = [s for s in doc["settings"] if s.get("row") == path and s.get("values")]
-    if len(at) != 1:
-        held = "no setting" if not at else f"{len(at)} settings ({', '.join(s['key'] for s in at)})"
-        sys.exit(f"--follow {' > '.join(path)!r}: the definition {paths.shown(p)} holds {held} with values at that row, "
-                 "where it needs one: its values name the codes the record must take. Nothing was sent to the camera")
+    all_at = [s for s in doc["settings"] if s.get("row") == path and s.get("values")]
+    if live_key is not None:
+        at = [s for s in all_at if s.get("key") == live_key]
+        if len(at) != 1:
+            held = f"no setting matching {live_key!r} (found: {', '.join(s['key'] for s in all_at) or 'none'})"
+            sys.exit(f"--follow {' > '.join(path)!r} --live-key {live_key!r}: the definition {paths.shown(p)} holds "
+                     f"{held} with values at that row. Nothing was sent to the camera")
+    else:
+        at = all_at
+        if len(at) != 1:
+            held = "no setting" if not at else f"{len(at)} settings ({', '.join(s['key'] for s in at)})"
+            sys.exit(f"--follow {' > '.join(path)!r}: the definition {paths.shown(p)} holds {held} with values at that row, "
+                     "where it needs one: its values name the codes the record must take (use --live-key KEY to pick one). "
+                     "Nothing was sent to the camera")
     values = [(v, str(lab)) for v, lab in at[0]["values"]]
     out = []
     for lab in labels:
@@ -154,13 +165,14 @@ def element_of(cs, key: str, i: int):
 
 
 def follow_line(h: int, plan: dict, label: str, code: int, before: Path, set_dat: Path, dat: Path, chosen: str,
-                said: str) -> dict:
+                said: str, offset: int = 0) -> dict:
     """The proof line of one --follow registration: `before` the download before the live row was set, `set_dat` the
     one after it, `dat` the one after Register. Applied only when the live record holds the option's code after it was
-    set, and the record's element for the hold changed to that code at Register; else "not_applied" says why."""
+    set, and the record's element for the hold changed to `code + offset` at Register; else "not_applied" says why."""
     a, b, c = camset.read(before), camset.read(set_dat), camset.read(dat)
     el, key = plan["element"], plan["record"]
     was, now = element_of(b, key, el), element_of(c, key, el)
+    expected = code + offset
     why = None
     if element_of(b, plan["live"], 0) != code:
         why = f"{' > '.join(plan['row'])} does not hold the option chosen in the download after it was set"
@@ -168,12 +180,12 @@ def follow_line(h: int, plan: dict, label: str, code: int, before: Path, set_dat
         why = f"the file has no element {el} of {key}"
     elif was == now:
         why = "the element did not change at Register: what it holds may be the camera's own"
-    elif now != code:
+    elif now != expected:
         why = "the element changed at Register, but not to the code of the option chosen"
     # "record" as the definition keys a whole record (a memory set's "set:"), as framepos_run.py's lines name theirs: a
     # hold record's slots share one encoding (0x0e80, the holds' Cont. Bracket setting), and "element" says the hold's
     return {"path": [ROW, f"Recall Custom hold {h}"], "menu": ROW, "kind": MIRROR_KIND,
-            "record": re.sub(r"^set\d+:", "set:", key), "key": key, "element": el, "index": code, "label": label, "hold": h,
+            "record": re.sub(r"^set\d+:", "set:", key), "key": key, "element": el, "index": expected, "label": label, "hold": h,
             "follows": {"row": plan["row"], "key": plan["live"]},
             "via": f"{' > '.join(plan['row'])} = {label} chosen through its menu row, then Recall Custom hold {h} "
                    "registered as it stood (Register on its screen, no item changed)",
@@ -182,28 +194,108 @@ def follow_line(h: int, plan: dict, label: str, code: int, before: Path, set_dat
             "changes": changes_of(camset.diff(b, c)), "applied": why is None, **({"not_applied": why} if why else {})}
 
 
-def follow(cam, link, hdmi, cycle, model, h: int, plan: dict, start: Path, out) -> list:
-    """--follow's registrations, in one session: per option the live row set through its menu row and a download, the
-    hold registered as it stands and a download, a proof line (follow_line). Returns the lines written."""
+def _iso_auto_box_text(cam, field_idx: int) -> str:
+    s = cam.read()
+    if s.kind != "dialog" or not s.bar or not s.boxes or field_idx >= len(s.boxes):
+        return ""
+    x0, x1 = s.boxes[field_idx]
+    raw = ocr.text_in(lines(cam), (x0, s.bar[0] - 2, x1, s.bar[1] + 2)).strip()
+    m = re.search(r"\bISO\s*\d+", raw, re.I)
+    return re.sub(r"\s+", " ", m.group(0)).strip() if m else raw
+
+
+def _iso_num(text: str) -> int | None:
+    m = re.search(r"(\d+)", str(text or ""))
+    return int(m.group(1)) if m else None
+
+
+def set_iso_auto_bound(cam, cycle, model, label: str, is_max: bool, say) -> None:
+    """Inside Shooting > Exposure > ISO: select ISO AUTO, move Right to ISO AUTO Minimum (0) or Maximum (1),
+    step Down/Up until matching `label`, and confirm with Enter."""
+    find(cam, cycle, model, "ISO")
+    cam.press("right")
+    choose_in_dialog(cam, ["ISO"], "ISO AUTO", "Stills")
+    cam.press("right")
+    field_idx = 1 if is_max else 0
+    if is_max:
+        cam.press("right")
+    which = "ISO AUTO Maximum" if is_max else "ISO AUTO Minimum"
+    cur0 = _iso_auto_box_text(cam, field_idx)
+    n_cur, n_want = _iso_num(cur0), _iso_num(label)
+    dirs = ("up", "down") if (n_cur is not None and n_want is not None and n_want < n_cur) else ("down", "up")
+    for direction in dirs:
+        prev = None
+        for _ in range(42):
+            cur = _iso_auto_box_text(cam, field_idx)
+            if cur and same(cur, label):
+                say(f"ISO > {which}: choosing {label!r} (reads {cur!r})")
+                cam.press("enter")
+                return
+            if prev is not None and same(cur, prev):
+                break
+            prev = cur
+            cam.press(direction)
+    cam.press("menu")
+    raise Failed(f"ISO > {which}: {label!r} did not come round ({cam.frame.path.name})")
+
+
+def _live_setting_name(live_key: str) -> str:
+    try:
+        p = definitions.active()
+        if p.exists():
+            doc = definitions.load_public(p)
+            for s in doc.get("settings") or ():
+                if s.get("key") == live_key:
+                    return str(s.get("name") or "")
+    except Exception:
+        pass
+    return ""
+
+
+def follow(cam, link, hdmi, cycle, model, h: int, plan: dict, start: Path, out,
+           hold_item: tuple[str, str] | None = None, code_offset: int = 0) -> list:
+    """--follow's registrations, in one session: per option the live row set through its menu row and a download,
+    optionally choosing `hold_item` on the hold's own screen, the hold registered and a download, a proof line
+    (follow_line). Returns the lines written."""
     say = lambda m: print(m, flush=True)     # noqa: E731
     before, lines_written = start, []
+    live_name = _live_setting_name(plan["live"]).lower() if plan["row"] == ["ISO"] else ""
+    is_iso_bound = plan["row"] == ["ISO"] and ("minimum" in live_name or "maximum" in live_name)
+    hi_k = hi_opts = hi_wraps = hi_j = None
+    if hold_item is not None:
+        item_name, item_opt = hold_item
+        hi_k = ITEMS.index(item_name)
+        hi_opts, _, hi_wraps = look(cam, link, cycle, model, h, hi_k)
+        hi_j = index_of(hi_opts, item_opt)
+        if hi_j is None:
+            raise Failed(f"--hold-item: {item_opt!r} is not in {item_name}'s list {hi_opts}")
     for label, code in plan["options"]:
         tag = re.sub(r"[^A-Za-z0-9]+", "-", label).strip("-")
         open_menu(cam)
-        set_row(cam, cycle, model, plan["row"], label, say)
+        if is_iso_bound:
+            set_iso_auto_bound(cam, cycle, model, label, is_max="maximum" in live_name, say=say)
+        else:
+            set_row(cam, cycle, model, plan["row"], label, say)
         close_screen(cam, link)
         to_shooting(link, hdmi, "the download after the live row")
         set_dat = link.download(f"hold{h}-{tag}-set")       # camlink waits for the camera to allow it
         wait_lock(time.monotonic(), hdmi, clock=time)       # the menu's lock after it (camkit.session.wait_lock)
-        open_hold(cam, cycle, model, h)
+        if hold_item is not None:
+            open_item(cam, cycle, model, h, hi_k)
+            to_option(cam, hi_opts, hi_j, hi_wraps)
+            cam.press("enter")
+            if cam.read().kind != "checklist":
+                raise Failed(f"--hold-item {hold_item[0]}={hold_item[1]}: left {cam.read().kind} ({cam.frame.path.name})")
+        else:
+            open_hold(cam, cycle, model, h)
         chosen, dat, said = register(cam, link, hdmi, f"hold{h}-at-{tag}")
-        line = follow_line(h, plan, label, code, before, set_dat, dat, chosen, said)
+        line = follow_line(h, plan, label, code, before, set_dat, dat, chosen, said, offset=code_offset)
         out.write(json.dumps(line) + "\n")
         out.flush()
         lines_written.append(line)
         el = plan["element"]
-        print(f"   {' > '.join(plan['row'])} = {label} (code {code}): {plan['record']}[{el}] "
-              f"{element_of(camset.read(set_dat), plan['record'], el)!r} -> "
+        print(f"   {' > '.join(plan['row'])} = {label} (code {code}, expected {code + code_offset}): "
+              f"{plan['record']}[{el}] {element_of(camset.read(set_dat), plan['record'], el)!r} -> "
               f"{element_of(camset.read(dat), plan['record'], el)!r} at Register; "
               f"{'applied' if line['applied'] else 'not applied: ' + line['not_applied']}", flush=True)
         before = dat
@@ -247,11 +339,11 @@ def option_now(cam) -> str | None:
     t = clean_option(raw) or None
     if t is None:
         # OCR left the lit row empty: a short white label on the orange bar ("8"" in hold 3's Shutter Speed, the rows
-        # above and below read, 2026-11-08). The vision reader reads it, when it names something
+        # above and below read). The vision reader reads it, when it names something
         return clean_option(vlm_option(cam)) or None
     if SHAKY.search(t) or GLUED_ZERO.match(raw):
         # a look-alike letter beside a decimal point: "F2.8" read "F2.o" keyed like "F20" (hold 1's
-        # Aperture, 2026-10-31); or a zero glued to the digits, which is the radio ring ("02" for 2) or a decimal
+        # Aperture); or a zero glued to the digits, which is the radio ring ("02" for 2) or a decimal
         # point lost ("08"" for 0.8"; cleaned, it would pass for 8"). The vision model reads it instead, when it
         # gives digits there
         v = clean_option(vlm_option(cam))
@@ -260,7 +352,7 @@ def option_now(cam) -> str | None:
     return t
 
 
-SHAKY = re.compile(r"\d[.,][oOlI|]|[oOlI|][.,]\d")
+SHAKY = re.compile(r'\d[.,][oOlI|]|[oOlI|][.,]\d|^(?:[+-]|F)?\s*[A-Za-z][.,][A-Za-z]"?$')
 GLUED_ZERO = re.compile(r"[oO0]\d")
 UNREAD = "(a row no reader could read"          # a look's stand-in for such a row, with a number of its own: "(... 30)"
 
@@ -275,7 +367,7 @@ def next_option(cam, before, n: int) -> str | None:
     that does not come round). A row nothing could read while the popup moved is still a row, so the list is counted
     whole and goes on: UNREAD with a number no other row of the look has (`n`), which no reading matches (a None
     reading once ended hold 3's Shutter Speed list at 10", 29 options with 8" to 1/200 missing, when OCR left 8"
-    empty and no reader was asked, 2026-11-08). A screen that is no list any more fails the look: what was read is not
+    empty and no reader was asked). A screen that is no list any more fails the look: what was read is not
     a whole list."""
     o = option_now(cam)
     if o is not None:
@@ -293,7 +385,7 @@ def next_option(cam, before, n: int) -> str | None:
 def settled(cam, before, o, last, n: int):
     """A reading after a press, read once more on a later frame when it is the option read before (`last`) though the
     popup moved: a frame caught before the press showed reads the row before, and a look that took it for the end of
-    the list counted a list of 7 that comes round as 3 (review 4, 2026-11-09). The end is where the popup stops
+    the list counted a list of 7 that comes round as 3. The end is where the popup stops
     moving. A row nothing reads on the later frame is UNREAD with its number `n`, as in next_option."""
     if o is not None and same(o, last) and moved(cam, before):
         time.sleep(0.5)
@@ -329,7 +421,7 @@ def look(cam, link, cycle, model, h: int, k: int) -> tuple:
         seen = index_of(opts, o)
         if seen is not None:
             # a frame taken mid-scroll can read as an option seen before, so look again, and coming
-            # round must bring the option after it next (2026-10-31)
+            # round must bring the option after it next
             time.sleep(0.5)
             cam.refresh("reread")
             o = option_now(cam)
@@ -391,7 +483,7 @@ def look_by_count(cam, link, cycle, model, h: int, k: int) -> tuple:
     and a row renders a little differently at each height of the capture), so its options are
     counted. The list comes round (Tracking: Custom 3, then Regist Focus Area at the top), which shows
     as the cursor jumping back to the popup's top row: Down to that jump, then one lap more
-    (2026-10-31). (labels top to bottom, the hold's index)."""
+    . (labels top to bottom, the hold's index)."""
     open_item(cam, cycle, model, h, k)
     row, downs = cam.read().row, 0
     while True:
@@ -498,7 +590,7 @@ def shown_value(cam) -> str:
 
 def shows(item: str, label: str, shown: str) -> bool:
     """The hold's screen shows the option chosen: Drive Mode's row shows "Cont. Shooting" for every
-    speed (2026-10-31)."""
+    speed."""
     if item == "Drive Mode" and label.startswith("Cont. Shooting"):
         label = "Cont. Shooting"
     return same(label, shown) or re.sub(r"\s+", "", clean_option(label).lower()) == re.sub(r"\s+", "", clean_option(shown).lower())
@@ -527,9 +619,26 @@ def prove_item(cam, link, hdmi, cycle, model, h, k, opts, s0, wraps, base, base_
         else:
             to_option(cam, opts, j, wraps)
         # the second reading, of the option itself (it used to be taken on Register, where it named
-        # whatever row the screen showed: 1 of 235 named the option, 2026-10-31)
+        # whatever row the screen showed: 1 of 235 named the option)
         seen_vlm = later(vlm_option, cam)
+        chosen = cam.frame.path.name
         cam.press("enter")
+        if cam.read().kind == "notice":
+            said = ocr.text_in(lines(cam), (0, 0, 640, 480))
+            if safety.confirmation(said):
+                raise Failed(f"{name}: Enter on {opts[j]!r} left a confirmation ({safety.confirmation(said)}: "
+                             f"{cam.frame.path.name})")
+            notice_frame = cam.frame.path.name
+            rec = {"path": [ROW, f"Recall Custom hold {h}", name], "kind": "list", "index": j,
+                   "label": opts[j], "final": j == s0, "chosen_frame": chosen, "vlm": seen_vlm.result(),
+                   "dat": None, "base": base_path.name,
+                   "notice": {"text": said.strip(), "frame": notice_frame},
+                   "applied": False, "changes": []}
+            out.write(json.dumps(rec) + "\n")
+            out.flush()
+            close_screen(cam, link)
+            print(f"   {opts[j][:28]:28s} (refused) {said.strip()[:70]}", flush=True)
+            continue
         if cam.read().kind != "checklist":
             raise Failed(f"{name}: Enter on {opts[j]!r} left a {cam.read().kind} screen "
                          f"({cam.frame.path.name})")
@@ -571,16 +680,25 @@ def main():
                          "in turn, set through its menu row first, to see --record's element for the hold follow it")
     ap.add_argument("--record", default=None, metavar="KEY",
                     help="with --follow: the record the hold is claimed to write ROW's value into ('global:0x0c39')")
+    ap.add_argument("--live-key", default=None, metavar="KEY",
+                    help="with --follow: the live setting key to read from ROW when ROW holds more than one setting")
+    ap.add_argument("--hold-item", default=None, metavar="ITEM=OPTION",
+                    help="with --follow: choose ITEM=OPTION on the hold before registering (e.g. 'Drive Mode=Cont. Shooting')")
+    ap.add_argument("--code-offset", type=int, default=0,
+                    help="with --follow: signed offset added to the live code when checking the hold record (e.g. -1)")
+    ap.add_argument("--run", default="kit2_pass2", help="run directory name under runs/<camera>/ (default: kit2_pass2)")
     add_scan_argument(ap)
     ap.add_argument("--context", default=None, help="the state these proofs are made in")
-    ap.add_argument("--sample", type=int, default=0,
-                    help="in a longer list, prove this many options spread over it (and the hold's own)")
+    ap.add_argument("--sample", type=int, default=None,
+                    help="in a longer list, prove this many options spread over it (default: 8; pass --full or 0 for all)")
+    ap.add_argument("--full", action="store_true",
+                    help="prove every option in full instead of sampling")
     ap.add_argument("--labels", default="",
                     help="prove only these options (comma-separated, as the list shows them), and the hold's own")
-    ap.add_argument("--prepare", default="",
+    ap.add_argument("--prepare", action="append", default=[],
                     help="first choose this option of another item and leave it ('Shoot Mode=Manual Exposure': "
                          "the shutter speed and aperture items are refused while the hold is in P, as after a "
-                         "settings reset, 2026-11-07); the start file puts the hold back at the end")
+                         "settings reset, 2026-11-07; repeatable, in order); the start file puts the hold back at the end")
     ap.add_argument("--set", action="append", default=[], metavar="ROW=OPTION",
                     help="before the hold is opened, put ROW on OPTION through the menu (repeatable, in the order "
                          "given; 'A > B=OPTION' for a submenu's row, e.g. 'Exposure step=0.5EV'); the proofs' "
@@ -594,11 +712,12 @@ def main():
     add_allow_argument(ap)
     a = ap.parse_args()
     if a.put_back:
-        if a.hold or a.items is not None or a.follow is not None or a.record or a.prepare or a.set or a.counted \
-                or a.labels or a.sample or a.order_from:
+        if a.hold or a.items is not None or a.follow is not None or a.record or a.live_key or a.hold_item \
+                or a.code_offset or a.prepare or a.set or a.counted or a.labels or a.sample is not None \
+                or a.full or a.order_from:
             sys.exit("--put-back is a run of its own: it opens hold 3's screen and leaves it, no --hold, --items, "
-                     "--follow, --record, --prepare, --set, --counted, --labels, --sample or --order-from with it; "
-                     "nothing was sent to the camera")
+                     "--follow, --record, --live-key, --hold-item, --code-offset, --prepare, --set, --counted, "
+                     "--labels, --sample, --full or --order-from with it; nothing was sent to the camera")
         put_back_alone(a)
         return
     if a.against is not None:
@@ -613,30 +732,46 @@ def main():
     if (a.items is None) == (a.follow is None):
         sys.exit("give --items (the hold's items to prove) or --follow (a live row the hold's Register is seen to copy), "
                  "one of them; nothing was sent to the camera")
-    if a.follow is not None and (a.prepare or a.set or a.counted or a.labels or a.sample):
-        sys.exit("--follow registers the hold as it stands: --prepare, --set, --counted, --labels and --sample go "
-                 "with --items; nothing was sent to the camera")
+    if a.follow is not None and (a.prepare or a.set or a.counted or a.labels or a.sample is not None or a.full):
+        sys.exit("--follow registers the hold as it stands: --prepare, --set, --counted, --labels, --sample and "
+                 "--full go with --items; nothing was sent to the camera")
+    sample_n = 0 if a.full else (8 if a.sample is None else a.sample)
     if a.record and a.follow is None:
         sys.exit("--record names the record --follow checks, and without --follow nothing checks it; nothing was sent "
                  "to the camera")
+    if a.live_key and a.follow is None:
+        sys.exit("--live-key names the live setting --follow sets, and without --follow nothing sets it; nothing was sent "
+                 "to the camera")
+    if a.hold_item and a.follow is None:
+        sys.exit("--hold-item goes with --follow alone: nothing sets it without --follow; nothing was sent to the camera")
+    if a.code_offset and a.follow is None:
+        sys.exit("--code-offset goes with --follow alone: nothing checks an offset without --follow; nothing was sent to the camera")
     order = focus_area_order(a.order_from or ORDER_KEY) if a.counted else None      # before the camera is touched
-    plan = follow_plan(a.follow, a.record, a.hold) if a.follow is not None else None    # so is this
+    plan = follow_plan(a.follow, a.record, a.hold, live_key=a.live_key) if a.follow is not None else None    # so is this
     sets = [parse_set(item, a.allow) for item in a.set]
     allowance = allowed_for(a.allow, sets, "customshoot_values")
     context = ", ".join(x for x in (state_of(sets), a.context) if x) or None
     h = a.hold
+    select_items()
+    hold_item = None
+    if a.hold_item is not None:
+        hi_item, _, hi_opt = a.hold_item.partition("=")
+        if hi_item.strip() not in ITEMS or not hi_opt.strip():
+            sys.exit(f"--hold-item wants 'ITEM=OPTION' with an item of a hold; the items are {ITEMS}")
+        hold_item = (hi_item.strip(), hi_opt.strip())
     want = [x.strip() for x in (a.items or "").split(",") if x.strip()]
-    prepare = None
-    if a.prepare:
-        item, _, option = a.prepare.partition("=")
+    prepares = []
+    for raw_prep in a.prepare:
+        item, _, option = raw_prep.partition("=")
         if item.strip() not in ITEMS or not option.strip():
             sys.exit(f"--prepare wants 'ITEM=OPTION' with an item of a hold; the items are {ITEMS}")
-        prepare = (item.strip(), option.strip())
+        prepares.append((item.strip(), option.strip()))
     bad = [x for x in want if x not in ITEMS]
     if bad:
         sys.exit(f"not items of a hold: {bad}; the items are {ITEMS}")
     cycle, model = load_scan(a.scan)
-    run = Run("kit2_pass2")
+    run = Run(a.run)
+    select_items(run)
     check_readers()     # no reader listed: stop before the link opens, nothing pressed
     hdmi = eyes_from_config(run)
     stopped = []                    # what ended the session's body, if anything (noted): run_end's words and exit
@@ -650,11 +785,12 @@ def main():
                                note="the start file left records apart (see above)") as s, noted(stopped):
             cam, link, start = s.cam, s.link, s.start
             if plan is not None:
-                print(f"start file: {start.name}; hold {h} registered as it stands with "
+                print(f"start file: {start.name}; hold {h} registered with "
                       f"{' > '.join(plan['row'])} on {', '.join(lab for lab, _ in plan['options'])} in turn, "
                       f"{plan['record']}[{plan['element']}] watched", flush=True)
                 # no item proofs after it (want is empty): the session ends restoring the start file
-                follow(cam, link, hdmi, cycle, model, h, plan, start, out)
+                follow(cam, link, hdmi, cycle, model, h, plan, start, out,
+                       hold_item=hold_item, code_offset=a.code_offset)
             else:
                 if sets:
                     setup(cam, link, hdmi, cycle, model, start, sets)
@@ -663,21 +799,21 @@ def main():
                 base = camset.read(base_path)
                 print(f"start file: {start.name}; base after one unchanged Register: {base_path.name} "
                       f"({len(camset.diff(camset.read(start), base))} records apart)", flush=True)
-            if prepare is not None:
+            for prep_item, prep_opt in prepares:
                 # the preparing choice is a proof like any other, left in place for the items after it
-                k = ITEMS.index(prepare[0])
+                k = ITEMS.index(prep_item)
                 opts, s0, wraps = look(cam, link, cycle, model, h, k)
-                j = index_of(opts, prepare[1])
+                j = index_of(opts, prep_opt)
                 if j is None:
-                    raise Failed(f"--prepare: {prepare[1]!r} is not in {prepare[0]}'s list {opts}")
+                    raise Failed(f"--prepare: {prep_opt!r} is not in {prep_item}'s list {opts}")
                 to_shooting(link, hdmi, "the preparing item's base")
-                base_path = link.download(f"hold{h}-{prepare[0]}-base")     # camlink waits for the camera to allow it
+                base_path = link.download(f"hold{h}-{prep_item}-base")     # camlink waits for the camera to allow it
                 done = time.monotonic()
                 base = camset.read(base_path)
                 wait_lock(done, hdmi, clock=time)       # the menu's lock after it (camkit.session.wait_lock)
                 prove_item(cam, link, hdmi, cycle, model, h, k, opts, s0, wraps, base, base_path, out, [j],
                            put_back=False)
-                print(f"prepared: {prepare[0]} = {opts[j]!r} (left in place)", flush=True)
+                print(f"prepared: {prep_item} = {opts[j]!r} (left in place)", flush=True)
             for name in want:
                 k = ITEMS.index(name)
                 try:
@@ -698,7 +834,7 @@ def main():
                 print(f"{name}: {len(opts)} options, the hold's is {opts[s0]!r}: {opts}", flush=True)
                 try:
                     # the item's own base: an item stopped part-way leaves its value, which the
-                    # next item's diffs would otherwise carry (2026-10-30)
+                    # next item's diffs would otherwise carry
                     to_shooting(link, hdmi, "the item's base")
                     base_path = link.download(f"hold{h}-{name}-base")       # camlink waits for the camera to allow it
                     done = time.monotonic()
@@ -708,7 +844,7 @@ def main():
                     if blank:
                         print(f"{name}: {len(blank)} rows no reader could read, left unproved (places {blank}); "
                               f"they are counted, so every other option stands in its place", flush=True)
-                    which = [j for j in spread(len(opts), a.sample) if j not in blank]
+                    which = [j for j in spread(len(opts), sample_n) if j not in blank]
                     if a.labels:
                         asked = [x.strip() for x in a.labels.split(",") if x.strip()]
                         which = [index_of(opts, x) for x in asked]
@@ -774,7 +910,7 @@ def put_back_alone(a):
     start download is that file only where its copy already holds hold LAST_OPENED's value (said); where it does not,
     nothing is pressed and the run stops asking for --against. A STOP stops it like any run (run_end)."""
     allowed(a.allow, "customshoot_values")
-    run = Run("kit2_pass2")
+    run = Run(getattr(a, "run", "kit2_pass2"))
     keys = working_copy_keys(run)
     if not keys:
         sys.exit("--put-back: no working copy record is named for this camera (customshoot_run.WORKING_COPY): nothing "

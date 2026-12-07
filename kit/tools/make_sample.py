@@ -33,7 +33,7 @@ default of another length than its record (personal_problems); a list naming no 
 length alone. The save time becomes 20260101_000000. Both checksums are recomputed at the file's container block's
 sites (camkit.camset).
 
---take FAMILY --from RESULT (2026-11-11, made strict the same day): the records Initialize leaves, taken from files
+--take FAMILY --from RESULT (made strict the same day): the records Initialize leaves, taken from files
 the same camera wrote after the camera's own reset of them, so the sample holds the reset values, never the owner's.
 It can publish nothing but reset values:
 - FAMILY is one family of the definition (camera.families, by its prefix or title: "Picture Profile PP"), never a

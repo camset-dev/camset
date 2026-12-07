@@ -1,7 +1,7 @@
 """Measure on the camera how soon a press's screen settles and how soon the menu's lock after a download ends, so that
 the settle's windows (camkit.frames: HDMI_QUIET, HDMI_NOTHING, OSD_QUIET, OSD_LATE) and the lock's rule
-(camkit.session.lock_over) are set from numbers, never from an estimate (the speed review of 2026-11-18: its items 8
-and 11, its measurements 5.1, 5.4 and 5.5; the owner's question of 2026-11-19 for OSD eyes). Nothing it presses chooses
+(camkit.session.lock_over) are set from numbers, never from an estimate (the speed review: its items 8
+and 11, its measurements 5.1, 5.4 and 5.5; the owner's question for OSD eyes). Nothing it presses chooses
 anything; it changes no setting of the kit's.
 
     .venv/bin/python -u kit/tools/settle_probe.py presses [--path ROW ...] [--count 200] [--hold 2.0] [--keys up,down]
@@ -24,7 +24,7 @@ look before Right would need).
 
 lock: from the shooting screen, a settings download, then MENU `--delays` s after its reply (with --after-notice, that
 long after the first frame read as the shooting screen after the saving notice), `--trials` times each, as
-kit2_speed_lock measured HDMI eyes on 2026-11-18: whether a menu page showed within MENU_SEEN s, what the frames showed
+kit2_speed_lock measured HDMI eyes: whether a menu page showed within MENU_SEEN s, what the frames showed
 before. A MENU that opened the menu is closed with MENU on the menu page; one that did not gets no second MENU (the
 shooting screen is waited for, and the next trial starts).
 

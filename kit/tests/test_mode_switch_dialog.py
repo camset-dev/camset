@@ -164,14 +164,14 @@ def test_dialog_labels_are_the_maps_labels_for_a_dialog_row_only(monkeypatch):
     assert mode_switch.dialog_labels(["Picture Profile"], "Movie") is None
 
 
-@pytest.mark.parametrize("row, option", [("Shoot Mode", "Program Auto"), ("Drive Mode", "Single Shooting"),
+@pytest.mark.parametrize("row, option", [("Shoot Mode", "Program Auto"), ("White Balance", "Auto"),
                                          ("Focus Area", "Wide")])
 def test_a_dialog_row_outside_dialog_rows_is_refused_and_menu_closes_it(ms, row, option):
-    """The dialog path chooses only in the rows DIALOG_ROWS names (Picture Profile; widened by name, each a reviewed
+    """The dialog path chooses only in the rows DIALOG_ROWS names (Picture Profile, Drive Mode, ISO, Metering Mode; widened by name, each a reviewed
     change). Shoot Mode is not one: Down crosses the families and the title names only the mode, so OK could switch to
     another family's mode behind the kept switch's record. Any other dialog: Right, then MENU alone, nothing chosen."""
     from prove_run import Failed
-    assert sorted(ms.DIALOG_ROWS) == ["Picture Profile"]
+    assert sorted(ms.DIALOG_ROWS) == ["Drive Mode", "ISO", "Metering Mode", "Picture Profile"]
     cam = DialogCam(PP, start=0)
     with pytest.raises(Failed, match=f"{row!r} opened a dialog.*only in the dialog rows DIALOG_ROWS names") as e:
         ms.set_row(cam, None, None, [row], option, lambda m: None, mode="Movie")
@@ -182,25 +182,36 @@ def test_a_dialog_row_outside_dialog_rows_is_refused_and_menu_closes_it(ms, row,
 # rows decision 2 and decision 8 leave to the owner's hand, a family each: --set never chooses in them, whatever screen
 # their Right opens (a list, a dialog or any other), refused before the link opens and before any press
 BY_HAND = [
-    ("flash", ["Flash Mode"]), ("flash", ["Wireless Flash"]), ("flash", ["Red Eye Reduction"]),
-    ("flash", ["Flash Comp."]), ("flash", ["Flash Sync Spd. Prty."]), ("flash", ["Reg. Flash Shooting Set"]),
-    ("flash", ["Live View Display Set.", "Flash Effect dur Sht."]),
+    ("flash trigger", ["Test Flash"]), ("flash trigger", ["Modelling"]),
     ("sound", ["Audio Signal(Shooting)"]), ("sound", ["Audio Signal Volume"]), ("sound", ["Playback/Monitor. Vol."]),
     ("sound", ["Beep"]),
-    ("light", ["AF Illuminator"]), ("light", ["Video Light Mode"]), ("light", ["Tally Lamp"]), ("light", ["REC Lamp"]),
-    ("motion", ["Pre-AF"]), ("motion", ["Eye-Start AF"]), ("motion", ["SteadyShot"]),
-    ("motion", ["Silent Mode Settings", "Target Function Settings", "Shutter When Pwr OFF"]),
-    ("screen reader", ["Screen Reader", "Volume"]), ("auto power off temp", ["Auto Power OFF Temp."]),
-    ("usb", ["USB Connection Mode"]), ("usb", ["USB LUN Setting"]), ("usb", ["USB Power Supply"]),
+    ("hardware", ["Cleaning Mode"]), ("hardware", ["Sensor Cleaning"]),
+    ("hardware", ["Pixel Mapping"]), ("hardware", ["Preset Focus/Zoom"]),
+    ("screen reader", ["Screen Reader", "Volume"]),
+    ("usb", ["USB Connection Mode"]), ("usb", ["USB Cnct Mode (PORT1)"]),
     ("language", ["Language"]),
-    ("area and date", ["Area/Date/Time Setting", "Date/Time Setup"]), ("area and date", ["Area Setting"]),
-    ("area and date", ["Daylight Savings"]), ("area and date", ["Time Zone"]),
-    ("network", ["Wired LAN Connect"]), ("network", ["Wi-Fi Connect"]), ("network", ["Bluetooth Function"]),
+    ("area and date", ["Area/Date/Time Setting", "Date/Time Setup"]), ("area and date", ["Time Zone"]),
+    ("network", ["Wired LAN Connect"]), ("network", ["Wi-Fi Connect"]), ("network", ["Bluetooth Rmt Ctrl"]),
     ("network", ["Airplane Mode"]), ("network", ["Access Authen. Settings"]), ("network", ["IP Address Setting"]),
     ("network", ["FTP Function"]), ("network", ["FTP Power Save"]), ("network", ["Security(IPsec)"]),
     ("network", ["PC Remote Function"]), ("network", ["Location Info. Link Set"]),
     ("network", ["Remote Shoot Function", "PC Remote Function"]),
 ]
+
+SET_UNLOCKED = [
+    ["Flash Mode"], ["Wireless Flash"], ["Red Eye Reduction"], ["Flash Comp."],
+    ["AF Illuminator"], ["Video Light Mode"], ["Tally Lamp"], ["Pre-AF"], ["Eye-Start AF"],
+    ["SteadyShot"], ["Silent Mode Settings", "Target Function Settings", "Shutter When Pwr OFF"],
+    ["Auto Power OFF Temp."], ["Area Setting"], ["Daylight Savings"], ["Bluetooth Function"],
+]
+
+
+def test_set_allows_unlocked_menu_rows_and_white_balance_daylight():
+    import mode_switch
+    for path in SET_UNLOCKED:
+        assert mode_switch.hand_refused(path) == "", path
+    assert mode_switch.hand_refused(["White Balance"]) == ""
+    assert mode_switch.set_plan(["White Balance=Daylight"], "Stills", {}, set()) == [(["White Balance"], "Daylight", None)]
 
 
 @pytest.mark.parametrize("family, path", BY_HAND, ids=[" > ".join(p) for _, p in BY_HAND])
@@ -572,3 +583,189 @@ def test_set_row_sidelist_refuses_greyed_option(monkeypatch):
     assert cam.chosen is None
     assert "enter" not in cam.presses
     assert cam.presses[-1] == "menu"
+
+
+class SubmenuRadioCam:
+    """Fake camera opening a submenu of radio rows (Recognition Target)."""
+
+    def __init__(self, options, start=0):
+        self.options, self.at, self.kind = options, start, "menu"
+        self.presses, self.logged, self.chosen, self.n = [], [], None, 0
+        self.run = SimpleNamespace(log=lambda kind, **f: self.logged.append((kind, f)))
+
+    @property
+    def frame(self):
+        return SimpleNamespace(path=Path(f"{self.n:05d}_x.png"), image=None)
+
+    def read(self):
+        return SimpleNamespace(kind=self.kind)
+
+    def refresh(self, tag=""):
+        return self.read()
+
+    def press(self, key, **kw):
+        self.presses.append(key)
+        self.n += 1
+        if key == "right":
+            self.kind = "submenu"
+        elif key == "down":
+            self.at = (self.at + 1) % len(self.options)
+        elif key == "enter":
+            self.chosen, self.kind = self.options[self.at], "menu"
+        elif key == "menu":
+            self.kind = "menu"
+
+
+def test_set_row_chooses_option_on_submenu_radio_row(monkeypatch):
+    import mode_switch
+    opts = ["Auto", "Human", "Animal/Bird", "Animal"]
+    cam = SubmenuRadioCam(opts, start=0)
+    monkeypatch.setattr(mode_switch, "find", lambda c, cycle, model, label: None)
+    monkeypatch.setattr(mode_switch, "row_drawn", lambda c: (False, 223.0))
+    monkeypatch.setattr(mode_switch, "bar_text", lambda c: c.options[c.at])
+    said = []
+    mode_switch.set_row(cam, None, None, ["Recognition Target"], "Human", said.append, mode="Stills")
+    assert cam.chosen == "Human"
+    assert cam.presses == ["right", "down", "enter"]
+    assert said == ["Recognition Target: choosing 'Human'"]
+
+
+def test_set_row_rejects_unlisted_submenu_row(monkeypatch):
+    import mode_switch
+    from prove_run import Failed
+    cam = SubmenuRadioCam(["Foo", "Bar"], start=0)
+    monkeypatch.setattr(mode_switch, "find", lambda c, cycle, model, label: None)
+    monkeypatch.setattr(mode_switch, "row_drawn", lambda c: (False, 223.0))
+    with pytest.raises(Failed, match="opened submenu, not a list or a dialog, or a sidelist"):
+        mode_switch.set_row(cam, None, None, ["Other Submenu"], "Bar", lambda m: None, mode="Stills")
+    assert cam.chosen is None
+    assert cam.presses == ["right"]
+
+
+def test_set_row_submenu_radio_refuses_greyed_option(monkeypatch):
+    import mode_switch
+    from prove_run import Failed
+    opts = ["Auto", "Human"]
+    cam = SubmenuRadioCam(opts, start=0)
+    monkeypatch.setattr(mode_switch, "find", lambda c, cycle, model, label: None)
+    monkeypatch.setattr(mode_switch, "row_drawn", lambda c: (c.kind == "submenu", 110.0 if c.kind == "submenu" else 223.0))
+    monkeypatch.setattr(mode_switch, "bar_text", lambda c: c.options[c.at])
+    with pytest.raises(Failed, match="Recognition Target > Human: the row is drawn grey"):
+        mode_switch.set_row(cam, None, None, ["Recognition Target"], "Human", lambda m: None, mode="Stills")
+    assert cam.chosen is None
+    assert "enter" not in cam.presses
+
+
+def test_hand_refused_allows_explicit_safe_motion_row_and_keeps_hard_guards():
+    import mode_switch
+
+    assert "never opens or its owner changes by hand" in mode_switch.hand_refused(["Audio signals"])
+    assert mode_switch.hand_refused(["Audio signals"], allowed=("Audio signals",)) == ""
+    assert mode_switch.hand_refused(["Audio signals"], allow_audio=True) == ""
+    assert mode_switch.hand_refused(["SteadyShot Adjust."]) == ""
+    for hard in (
+        ["Wi-Fi Connect"],
+        ["USB Connection Mode"],
+        ["Format"],
+        ["Initialize"],
+        ["Access Authen. Settings"],
+        ["Sensor Cleaning"],
+    ):
+        assert mode_switch.hand_refused(hard, allowed=(hard[0],)) != ""
+    assert mode_switch.hand_refused(["Screen Reader"], allow_audio=True) != ""
+
+
+def test_set_table_cell_and_set_row_dispatch(tmp_path, monkeypatch):
+    import json
+    import mode_switch
+    from proving import base, screens, tables
+    from prove_run import Failed
+
+    tables_file = tmp_path / "tables.json"
+    tables_file.write_text(
+        json.dumps({
+            "Image Quality Settings": {
+                "path": ["Image Quality Settings"],
+                "screen": "table",
+                "commit": "ok",
+                "columns": [464],
+                "cells": [
+                    {
+                        "pos": [464, 120],
+                        "row_label": "o File Format",
+                        "col_label": "SLOT 1",
+                        "opens": "list",
+                        "options": [{"label": "o JPEG"}, {"label": "RAW"}, {"label": "RAW & JPEG"}],
+                    }
+                ],
+            }
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(base, "TABLES", tables_file)
+
+    class TableCam:
+        def __init__(self, options, grey_idx=None):
+            self.kind = "menu"
+            self.options = options
+            self.at = 0
+            self.grey_idx = grey_idx
+            self.presses = []
+            self.frame = SimpleNamespace(path=tmp_path / "frame.png")
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind, marker=[464, 120] if self.kind == "table" else None)
+
+        def press(self, key, **kw):
+            self.presses.append(key)
+            if self.kind == "menu" and key == "right":
+                self.kind = "table"
+            elif self.kind == "table" and key == "enter":
+                self.kind = "list"
+            elif self.kind == "list":
+                if key == "down":
+                    self.at = (self.at + 1) % len(self.options)
+                elif key in ("enter", "menu"):
+                    self.kind = "table"
+            elif self.kind == "table" and key == "menu":
+                self.kind = "menu"
+
+    monkeypatch.setattr(mode_switch, "find", lambda c, cycle, model, label: None)
+    monkeypatch.setattr(mode_switch, "row_drawn", lambda c: (False, 223.0))
+    monkeypatch.setattr(tables, "to_cell", lambda c, pos, columns=None: None)
+    monkeypatch.setattr(tables, "to_ok", lambda c: None)
+    monkeypatch.setattr(tables, "table_button", lambda c: "OK")
+    monkeypatch.setattr(mode_switch, "text", lambda c: "Shooti • File Format • RAW • RAW & JPEG o JPEG ? MENU")
+    monkeypatch.setattr(screens, "bar_text", lambda c: c.options[c.at])
+    monkeypatch.setattr(tables, "bar_text", lambda c: c.options[c.at])
+
+    seen_labels_passed = []
+
+    def fake_grey(c, path, opt, labels, read_bar=None):
+        seen_labels_passed.append(labels)
+        if c.grey_idx is not None and c.at == c.grey_idx:
+            c.press("menu")
+            return f"{opt!r} is drawn grey"
+        return ""
+
+    monkeypatch.setattr(mode_switch, "grey_refused", fake_grey)
+
+    # Normal choice under walked JPEG labels cleans "o File Format" -> File Format and commits OK
+    cam_ok = TableCam(["o JPEG", "RAW", "RAW & JPEG"])
+    said = []
+    mode_switch.set_row(cam_ok, None, None, ["Image Quality Settings", "File Format"], "RAW", said.append)
+    assert cam_ok.presses == ["right", "enter", "down", "enter", "enter"]
+    assert said == ["Image Quality Settings > File Format: choosing 'RAW'"]
+    assert seen_labels_passed[-1] == ["JPEG", "RAW", "RAW & JPEG"]
+
+    # HEIF fallback: "RAW & HEIF" not in JPEG walked options -> passes labels=None
+    cam_heif = TableCam(["o HEIF", "RAW", "RAW & HEIF"])
+    mode_switch.set_row(cam_heif, None, None, ["Image Quality Settings", "File Format"], "RAW & HEIF", lambda m: None)
+    assert seen_labels_passed[-1] is None
+
+    # Greyed option backs out without pressing Enter on the option or OK
+    cam_grey = TableCam(["o JPEG", "RAW"], grey_idx=1)
+    with pytest.raises(Failed, match="drawn grey"):
+        mode_switch.set_row(cam_grey, None, None, ["Image Quality Settings", "File Format"], "RAW", lambda m: None)
+    assert cam_grey.presses == ["right", "enter", "down", "menu", "menu"]
+    assert cam_grey.kind == "menu"

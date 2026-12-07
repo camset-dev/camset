@@ -1,6 +1,6 @@
 # Compare mode
 
-Compare mode lets you inspect differences across multiple files, memories, or shooting modes, edit values directly in place, copy changes across, and perform 3-way merges.
+**In plain English:** Compare settings across different files, memory slots, or shooting modes side by side, copy changes with a click, or run a 3-way merge.
 
 ## Two comparison modes
 

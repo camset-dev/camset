@@ -1,8 +1,8 @@
 # Getting started with Camset Editor
 
-Camset Editor opens Sony camera settings files (`CAMSET*.DAT`), displays settings under your camera's own menus, compares files and memories, and writes changes back to a card or directly to the camera.
+**In plain English:** Back up your camera settings to a memory card, edit them in Camset on your computer or phone, save a new `.DAT` file, and load it back onto the camera. Or open one of the built-in samples right away to explore.
 
-To inspect a file in your browser with nothing to install, open the [definition viewer](../viewer/).
+To view a settings file directly in your browser with nothing to install, open the [definition viewer](../viewer/).
 
 !!! warning "At your own risk"
 
@@ -10,30 +10,31 @@ To inspect a file in your browser with nothing to install, open the [definition 
 
 ## From the card and back
 
-Use the file the camera saves to its memory card — no extra cables or Sony SDK needed:
+Use the `.DAT` file your camera saves to its memory card — no cables or Sony software needed:
 
-1. **Save a backup on the camera:** `MENU > Setup > Reset/Save Settings > Save/Load Settings > Save`. The camera writes a `CAMSET*.DAT` file to `PRIVATE/SONY/CAMSET` on the card. Copy it to your computer and keep it untouched as your backup.
-2. **Open and edit it:** Click **Open…** (starts in a mounted card's `PRIVATE/SONY/CAMSET` folder), make your changes, and choose **Save As…**. The editor never overwrites the file you opened and suggests the next free camera filename (such as `CAMSET02.DAT`).
-3. **Copy the new file to the card** in `PRIVATE/SONY/CAMSET`. Keep the camera's naming pattern (`CAMSET*.DAT`) and keep at most 10 files in that folder on the ILCE-1M2 (the status bar warns if there are more).
-4. **Load it on the camera:** `MENU > Setup > Reset/Save Settings > Save/Load Settings > Load`, then select your saved file.
+1. **Save a backup on the camera:** Open `MENU > Setup > Reset/Save Settings > Save/Load Settings > Save`. The camera writes `CAMSET01.DAT` (or similar) to `PRIVATE/SONY/CAMSET`. Copy an untouched copy to your computer first.
+2. **Open and edit in Camset:** Click **Open…** (starts in a mounted card's `PRIVATE/SONY/CAMSET`), adjust your settings, and click **Save As…**. Camset never overwrites your original file and picks the next free name (such as `CAMSET02.DAT`).
+3. **Copy back to the card:** Place the new `CAMSET*.DAT` file in `PRIVATE/SONY/CAMSET` on the card. On bodies with a 10-file limit (such as `ILCE-1M2`), the status bar warns if the folder already holds 10 files.
+4. **Load on the camera:** Open `MENU > Setup > Reset/Save Settings > Save/Load Settings > Load` and choose your new file.
 
 !!! note "Card loads vs direct writes"
-    Project testing verified edited files using direct camera writes over the camera link rather than card loads. With `camset_probe` set up, **⬇ Read** and **⬆ Write…** work directly over USB or network ([Camera link](camera-link.md)). Always keep a card backup from step 1 before loading or writing an edited file.
+    Project testing verified edited files with direct camera writes over the camera link. With `camset_probe` set up, **⬇ Read** and **⬆ Write…** transfer settings over USB or LAN ([Camera link](camera-link.md)). Always keep your untouched step-1 card backup before writing.
 
 ## The welcome screen
 
-On startup, choose one of three entry points:
+On startup, pick one of three ways to start (both Desktop and Web UI include the sample picker):
 
 | Action | What it does |
 | --- | --- |
-| **Read from camera** | Downloads the camera's current settings using the camera link ([Camera link](camera-link.md)). |
-| **Open a settings file** | Opens an existing `CAMSET*.DAT` file from disk or a memory card. |
-| **Explore a sample** | Opens a built-in scrubbed sample file for trying out the editor. Never write or load the sample (or files saved from it) onto a camera. |
+| **Read from camera** | Downloads your camera's live settings over USB or network ([Camera link](camera-link.md)). |
+| **Open a settings file** | Opens a `CAMSET*.DAT` file from disk or a memory card. |
+| **Explore a sample** | Pick a built-in scrubbed camera sample grouped into **Verified** (`ILCE-1M2`, `ILCE-7M5`) and **Draft (view-only)** models. Never load a sample file onto a real camera. |
 
-**Unchecked firmware or unsupported models:**
+**Draft cameras, unchecked firmware, and automatic warnings:**
 
-- A file from a firmware version the editor has not checked opens **view only** (*"firmware not checked: view only"*). Use **Describe for support…** to export a redacted layout JSON without personal values, or **Edit anyway…** to unlock settings that match the nearest known layout (at your own risk).
-- A file from a camera model with no definition opens **view only** with values dimmed.
+- **Draft models:** 14 bundled Sony models ship with preliminary Draft definitions that have not yet been verified option-by-option on hardware. They open **view-only** and show an automatic popup explaining what to double-check before clicking **Edit draft anyway…**.
+- **Unchecked firmware on a known model:** If your camera runs a newer or older firmware than the definition, Camset opens it **view-only** using the nearest layout and pops up a notice. Click **Describe for support…** to export a clean, value-free layout JSON, or **Edit anyway…** (after backing up your camera) to unlock settings that match at the same offsets.
+- **Unsupported models:** Models with no definition open **view-only** with raw inspection dimmed.
 
 ## Camera definitions
 

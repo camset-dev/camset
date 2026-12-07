@@ -148,3 +148,108 @@ def test_the_osd_check_writes_a_file_of_this_process_only(monkeypatch):
     assert asked and asked[0].name == f"camkit_osd_{os.getpid()}.png" and not asked[0].exists()
     assert session.osd_shooting(lk, SimpleNamespace(image=np.full((480, 640, 3), 90, np.uint8))) is False
     assert len(asked) == 1                             # a frame with a picture is read from HDMI itself
+
+
+def test_verify_restore_retries_once_after_settle_when_ready_positive(run, tmp_path):
+    """A transient diff on the first post-reboot download (e.g., accessory handshake settling) clears after one
+    RESTORE_SETTLE_RETRY wait + second 'restored' download; a clean 0-diff or persistent diff behaves as before."""
+    cs = camset.read(SAMPLE)
+    rec = cs.get(0, 0x0489)
+    transient = tmp_path / "transient.DAT"
+    transient.write_bytes(camset.with_values(cs, {(0, 0x0489): bytes([(rec.raw[0] + 1) % 4]) + rec.raw[1:]}))
+    start = tmp_path / "start.DAT"
+    start.write_bytes(SAMPLE.read_bytes())
+
+    class Clock:
+        def __init__(self):
+            self.now = 100.0
+            self.sleeps = []
+
+        def monotonic(self):
+            return self.now
+
+        def sleep(self, s):
+            self.sleeps.append(float(s))
+            self.now += float(s)
+
+    def make_link_cls(seq):
+        downloads = []
+
+        class Linked:
+            def __init__(self, _run):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def download(self, tag):
+                downloads.append(tag)
+                return seq[len(downloads) - 1]
+
+        return Linked, downloads
+
+    # 1) Transient diff clears on retry download
+    clk1 = Clock()
+    cls1, dls1 = make_link_cls([transient, start])
+    n1 = session.verify_restore(run, start, settle=0, ready=3.0, link_class=cls1, clock=clk1, say=lambda m: None)
+    assert n1 == 0 and dls1 == ["restored", "restored"] and session.RESTORE_SETTLE_RETRY in clk1.sleeps
+
+    # 2) Persistent diff still returns count after retry
+    clk2 = Clock()
+    cls2, dls2 = make_link_cls([transient, transient])
+    n2 = session.verify_restore(run, start, settle=0, ready=3.0, link_class=cls2, clock=clk2, say=lambda m: None)
+    assert n2 == 1 and dls2 == ["restored", "restored"] and session.RESTORE_SETTLE_RETRY in clk2.sleeps
+
+    # 3) Clean 0-diff downloads once with no retry sleep
+    clk3 = Clock()
+    cls3, dls3 = make_link_cls([start])
+    n3 = session.verify_restore(run, start, settle=0, ready=3.0, link_class=cls3, clock=clk3, say=lambda m: None)
+    assert n3 == 0 and dls3 == ["restored"] and session.RESTORE_SETTLE_RETRY not in clk3.sleeps
+
+
+def test_osd_shooting_and_kind_seen_ignore_non_array_images():
+    """osd_shooting and kind_seen tolerate non-array test-double images (e.g. dict stubs) without raising."""
+    from types import SimpleNamespace
+
+    link = SimpleNamespace(osd=lambda p: p, in_playback=lambda: False)
+    frame = SimpleNamespace(image={"state": "panel"})
+    assert session.osd_shooting(link, frame) is False
+    assert session.kind_seen(link, frame, SimpleNamespace(kind="submenu")) == "submenu"
+
+
+def test_ended_and_to_shooting_fast_fail_on_disconnected(run, monkeypatch):
+    from camkit.link import Disconnected
+    from proving import nav
+
+    calls = {"n": 0}
+
+    class DeadLink:
+        def in_playback(self):
+            return False
+
+        def download(self, tag):
+            calls["n"] += 1
+            raise Disconnected("dropped")
+
+    slept = []
+    monkeypatch.setattr(session.time, "sleep", slept.append)
+    ending = session.ended(DeadLink(), SAMPLE, tries=4, pause=99.0)
+    assert ending.after is None and calls["n"] == 1 and slept == []
+
+    class DeadNavLink:
+        def press(self, key, **kw):
+            raise Disconnected("dropped")
+
+        def in_playback(self):
+            return False
+
+    eyes = SimpleNamespace(grab=lambda save=False: Frame())
+    monkeypatch.setattr(nav.screen, "read", lambda f: SimpleNamespace(kind="menu"))
+    nav_slept = []
+    monkeypatch.setattr(nav.time, "sleep", nav_slept.append)
+    with pytest.raises(Disconnected):
+        nav.to_shooting(DeadNavLink(), eyes, "fast fail check")
+    assert nav_slept == []

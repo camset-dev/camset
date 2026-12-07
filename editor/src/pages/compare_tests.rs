@@ -784,10 +784,9 @@ pub(crate) mod copy_tests {
         done(&dir, &user);
     }
 
-    /// Follow-up 2, moved to the design of 2026-11-24 ("option a", `compare_record`): a file whose mode is not known -
-    /// its live-mode record holds a value no mode names - compares by the live record in every menu, with ISO's movie
-    /// copy apart from it when the file was opened. The row's note still speaks in the menu binding its words are made
-    /// in (`copy_note_bound`, `Bind::Menu`: each other menu its own mode's copy), so it names the Still menu alone -
+    /// Unknown saved mode (`compare_record`): a file whose live-mode record holds a value no mode names
+    /// compares by the live record in every menu, even with ISO's movie copy apart from it when opened.
+    /// The row's note still speaks in the menu binding (`copy_note_bound`, `Bind::Menu`), so it names Still alone -
     /// the stills copy is in step, and the S&Q menu's copy under that binding is the movie copy apart - where Edit's
     /// note (every menu the setting itself here, as Compare's rows now are) names Still and S&Q. An edit of the row
     /// writes the live record and takes the copies in step with it along, never the movie copy apart. The page the
@@ -1010,7 +1009,7 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        // All 109 "set" settings are non-expert since set:0x00cb (Finder Frame Rate) was proved on 2026-11-30.
+        // All 109 "set" settings are non-expert (including proved set:0x00cb Finder Frame Rate).
         assert_eq!(mem.len(), 109, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));

@@ -1,5 +1,5 @@
 """Prove a scale row: a number stepped with Left/Right between − and + boxes, applied with OK
-(AF Transition Speed, AF Subj. Shift Sensitivity, Framing Tracking Speed: Movie mode, 2026-10-30).
+(AF Transition Speed, AF Subj. Shift Sensitivity, Framing Tracking Speed: Movie mode).
 
     .venv/bin/python -u kit/provers/scale_run.py --scan kit2_page_scan_movie --context "Movie mode" \\
         --row "AF Transition Speed" --row "Auto Framing Settings > Framing Tracking Speed"
@@ -26,21 +26,21 @@ session's end puts the start file back as ever. A --set row is judged as a --row
 --allow), and never the camera's identity, a connection or its region, whatever is allowed (decision 8:
 safety.identity_row). The option a --set row held is never printed: only the option asked for, and a count of records.
 
-The pixel reader reads these screens as sliders since 2026-11-08 (their − and + drawn bare, without Aspect Marker
+The pixel reader reads these screens as sliders (their − and + drawn bare, without Aspect Marker
 Level's boxes: camkit.screen's _bare_signs), but it gives no number for them, so this reads them by OCR: the title
 must be the row's own label and the footer must offer OK before anything but an arrow is pressed (an OK OCR drops on
 two frames may be the reader's: open_row); the value is the number in the middle. Where OCR reads no number on a frame
 (nothing, or text that is no number: a letter for a digit), the vision reader is asked (proving.screens.option_answer:
 its "selected", or its "value" where "selected" holds no digit), one question a frame, and its answer counts only when
-it is a number (single digits on the volume scales: OCR read some and gave nothing for others, 2026-11-09); every
+it is a number (single digits on the volume scales: OCR read some and gave nothing for others); every
 proof line says which of the two read the value chosen ("read_by": "ocr" or "reader"). A frame neither reads a number
 on stops the row, naming the frame: two such frames in a row are never the number that stopped changing. Nor is a
 number read on a frame that no longer reads as the screen the scale opened as (the pixel reader's kind, and whether a
 slider drawn over a picture): that stops the row before the next press, its screen closed (reading). A slider
-drawn over a picture (Aspect Marker Level with HDMI Info. Display Off: camkit.screen's picture_slider, 2026-11-19) is
+drawn over a picture (Aspect Marker Level with HDMI Info. Display Off: camkit.screen's picture_slider) is
 read by its marker instead, its place on the scale's own ticks and numbers, cross-checked with the number drawn where
 OCR reads it alone (picture_value). Where OCR reads that number otherwise (over the photograph it read the 12 as "92"
-and the 8 as "00", 2026-11-19; the owner, 2026-11-06: the reader is right where Apple Vision drops or mangles short
+and the 8 as "00"; the owner: the reader is right where Apple Vision drops or mangles short
 digits), the reader is asked about the frame, one question a frame as above, and the marker's number stands only where
 the reader reads it too: the line then keeps OCR's reading as "ocr_outvoted". A reader that reads another number,
 none or fails stops the row, saying what the marker, OCR and the reader each read, as does a scale that cannot be read
@@ -49,7 +49,7 @@ are cleaned alike (every dash a minus sign) and compared by key ("+2" and "2", "
 number; pass2_report's scale_clean and scale_key), the labels kept as first read. A number only the reader read never
 decides alone, for the reader can read the next number (kit/pass2_report.py, name_of), and no end of the scale stands
 on two equal readings alone: every end, whoever read it, is confirmed by one more press (a press the camera drops
-reads as an end, 2026-11-10), and the high end also by Left from it; a press that seems to leave the number as it was
+reads as an end), and the high end also by Left from it; a press that seems to leave the number as it was
 is read again on a fresh frame (cam.refresh, no press). A number read twice in the look, whole numbers that do not
 step evenly (every scale the kit has met counts in whole numbers, evenly; decimals are not judged), a look of one
 value (a scale has two at least), or a held number the reader read away from where the Left presses counted it, stops
@@ -90,16 +90,17 @@ from pass2_report import scale_clean as clean, scale_key as key, scale_number  #
 from prove_run import Failed, enter_any, held_value, option_key, to_shooting  # noqa: E402
 from proving.base import finish_attempt, wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
+from proving.putback import put_back_leftovers, say_put_back  # noqa: E402
 from proving.sampling import sample_scale_indices, verify_scale_linearity  # noqa: E402
 from proving.screens import ask_second, option_answer  # noqa: E402
-from runner import (add_allow_argument, add_in_argument, add_scan_argument, allowed_or_exit, changes_of,  # noqa: E402
-                    close_screen, in_mode, load_scan, menu_from_shooting, proofs_file, prover_session, read_json,
-                    scan_position)
+from runner import (add_allow_argument, add_audio_argument, add_in_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
+                    changes_of, close_screen, in_mode, load_scan, menu_from_shooting, proofs_file, prover_session,
+                    read_json, scan_position)
 
 TITLE = (0, 0, 640, 52)
-# the number between the ◂ ▸: measured on three scales, and down to 345 for Finder Color Temp.'s, drawn lower
-# (kit2_hdmi_watch 02372_seen.png, centred near y 328; nothing else on a scale screen is inside it)
-VALUE = (250, 265, 390, 345)
+# the number between the ◂ ▸: spans from Aspect Marker Level OSD digits (y = 235..269, centred near y 250) down to
+# 345 for Finder Color Temp.'s, drawn lower (kit2_hdmi_watch 02372_seen.png, centred near y 328; the tick bar is wider)
+VALUE = (250, 220, 390, 345)
 FOOTER = (0, 425, 640, 480)
 NUMBER = re.compile(r"[+-]?\d{1,3}(?:\.\d+|%)?")    # a scale's number, cleaned: 3, +2, -1, 0.5, 80%
 # A panel (--panel-row): a setup row first, its option at the right, the slider below it (Monitor Brightness and
@@ -129,12 +130,14 @@ def text(cam, box) -> str:
 
 def ocr_value(cam) -> str:
     """OCR's number: text centred near x 320 and digit-tall, so the ◂ beside it (read as "1", 19 px
-    tall) and the tick marks ("3•") are left out (2026-10-30); cleaned (clean) and "" unless it is a number (NUMBER),
+    tall) and the tick marks ("3•") are left out; cleaned (clean) and "" unless it is a number (NUMBER),
     as the reader's must be: a letter OCR reads for a digit ("O", "l") or a sign alone is no number, and the reader is
     asked. The scales' words ("Slow", "Fast" at the ends) stand beside the number, never in its place."""
     f = cam.frame
-    lines = [ln for ln in ocr.read([f.path])[f.path] if ln.inside(_number_box) and ln.h >= 22
-             and abs(ln.x + ln.w / 2 - 320) <= 45]
+    x0, _, x1, _ = _number_box
+    lines = [ln for ln in ocr.read([f.path])[f.path]
+             if ln.inside(_number_box) and x0 <= ln.x and ln.x + ln.w <= x1
+             and ln.h >= 22 and abs(ln.x + ln.w / 2 - 320) <= 45]
     v = clean(" ".join(ln.text for ln in lines))
     return v if NUMBER.fullmatch(v) else ""
 
@@ -160,7 +163,7 @@ def reader_said(answer) -> tuple:
     """(what the reader said of the number, as it wrote it, which a proof line keeps as its "vlm"; the number, cleaned,
     or "" for none) from its answer to the option question: "selected" (the item under the cursor), or "value" (the
     value shown with it) where "selected" holds no digit at all, a word or nothing (the stand-in reader put a scale's
-    number in "value" with "selected" empty, 2026-11-10). Two numbers that differ (by key) are no reading, both kept
+    number in "value" with "selected" empty). Two numbers that differ (by key) are no reading, both kept
     ("selected X; value Y"); "selected" holding digits that are not one number is none; an answer that is no object
     (a reader that failed) is ("", "")."""
     if not isinstance(answer, dict):
@@ -187,7 +190,7 @@ def reader_value(cam) -> str:
 def masked_lines(mask, box) -> list:
     """OCR's lines on the part `box` (x0, y0, x1, y1) of the frame, only what `mask` (a boolean picture of that size)
     marks drawn, white on black with PAD round it, in the frame's coordinates: the picture behind left out, which OCR
-    reads into the digits (Aspect Marker Level's orange 12 read "92" on the whole frame, 2026-11-19). Written to a file
+    reads into the digits (Aspect Marker Level's orange 12 read "92" on the whole frame). Written to a file
     of this process's own for OCR, removed once read."""
     import os
     import tempfile
@@ -208,10 +211,123 @@ def masked_lines(mask, box) -> list:
 
 def picture_of(cam) -> dict | None:
     """The scale as camkit.screen found it where the screen on show is a slider drawn over a picture (its
-    "picture_slider": Aspect Marker Level with HDMI Info. Display Off, 2026-11-19), else None."""
+    "picture_slider": Aspect Marker Level with HDMI Info. Display Off), else None."""
     s = cam.read()
     pic = (getattr(s, "features", None) or {}).get("picture_slider")
     return pic if getattr(s, "kind", None) == "slider" and pic else None
+
+
+def boxed_tick_scale(cam) -> dict | None:
+    """A ticked slider drawn over dark OSD with boxed -/+ outlines (where screen._picture_slider stays None):
+    extracts the tick grid, marker and value bounds cleanly inside x 112..528 so picture_value reads it."""
+    s = cam.read()
+    if getattr(s, "kind", None) != "slider" or not (getattr(s, "features", None) or {}).get("slider_buttons_boxed"):
+        return None
+    if getattr(cam.frame, "image", None) is None:
+        return None
+    import cv2
+    import numpy as np
+    from camkit import screen
+
+    a = np.asarray(cam.frame.image)
+    g, o = screen._grey(a), screen._orange(a)
+    signs = screen._bare_signs(g, alone=False)
+    if signs is None:
+        return None
+    cy, x0, x1 = signs[1] + signs[3] // 2, 112, 528
+    band = (g[cy - 15:cy + 15, x0:x1] > 150).astype(np.uint8)
+    _, _, st, _ = cv2.connectedComponentsWithStats(band, connectivity=8)
+
+    def tick(w, h, area) -> bool:
+        return 1 <= w <= 4 and 8 <= h <= 16 and area >= 0.7 * w * h
+    ticks = sorted(x0 + x + w / 2 for x, y, w, h, area in st[1:] if tick(w, h, area))
+    others = sorted((x0 + int(x), x0 + int(x + w), int(h)) for x, y, w, h, area in st[1:] if not tick(w, h, area))
+    if len(ticks) < screen.PIC_TICKS:
+        return None
+    pitch = min(b - a_ for a_, b in zip(ticks, ticks[1:], strict=False))
+
+    def on_grid(x) -> bool:
+        k = (x - ticks[0]) / pitch
+        return abs(k - round(k)) * pitch <= screen.PIC_TOL
+    if not 12 <= pitch <= 40 or not all(on_grid(t) for t in ticks):
+        return None
+    m = o.astype(np.uint8)
+    m[:max(0, cy - 130)] = 0
+    m[cy + 15:] = 0
+    m[:, :x0] = 0
+    m[:, x1:] = 0
+    _, _, st2, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    comps = [tuple(int(v) for v in r) for r in st2[1:] if r[4] >= 6]
+    marks = [c for c in comps if 9 <= c[2] <= 17 and 9 <= c[3] <= 17 and cy - 40 <= c[1] + c[3] <= cy - 8]
+    if len(marks) != 1 or not on_grid(marks[0][0] + marks[0][2] / 2):
+        return None
+    mark = marks[0]
+    digits = [c for c in comps if 20 <= c[3] <= 34 and 3 <= c[2] <= 24 and cy - 130 <= c[1] and c[1] + c[3] <= cy - 50
+              and c[1] + c[3] < mark[1]]
+    if not digits or max(c[1] for c in digits) - min(c[1] for c in digits) > screen.PIC_TOL or len(digits) + 1 != len(comps):
+        return None
+    vx0, vx1 = min(c[0] for c in digits), max(c[0] + c[2] for c in digits)
+    if abs((vx0 + vx1) / 2 - 320) > screen.PIC_MID:
+        return None
+    vy0, vy1 = min(c[1] for c in digits), max(c[1] + c[3] for c in digits)
+    numbers: list = []
+    for bx0, bx1, h in others:
+        if not screen.PIC_DIGIT_H[0] <= h <= screen.PIC_DIGIT_H[1]:
+            continue
+        if numbers and bx0 - numbers[-1][1] <= pitch / 2:
+            numbers[-1] = (numbers[-1][0], max(numbers[-1][1], bx1))
+        else:
+            numbers.append((bx0, bx1))
+    if sum(on_grid((bx0 + bx1) / 2) for bx0, bx1 in numbers) < screen.PIC_NUMBERS:
+        return None
+    strays = sum(not screen.PIC_DIGIT_H[0] <= h <= screen.PIC_DIGIT_H[1] for _, _, h in others)
+    return {"marker": int(mark[0] + mark[2] // 2), "value": (vx0 - 4, vy0 - 4, vx1 + 4, vy1 + 4), "line": int(cy),
+            "ticks": tuple(float(t) for t in ticks), "grid": (float(ticks[0]), float(pitch)), "numbers": tuple(numbers),
+            "strays": int(strays)}
+
+
+def segmented_bar_value(cam) -> str:
+    """Count lit amber bar segments on segmented dark-OSD boxed sliders (Audio Rec Level) where single-digit
+    OCR drops and nearby meter numbers confuse the VLM; returns '' when not a valid segmented bar."""
+    s = cam.read()
+    if getattr(s, "kind", None) != "slider" or not (getattr(s, "features", None) or {}).get("slider_buttons_boxed"):
+        return ""
+    if getattr(cam.frame, "image", None) is None:
+        return ""
+    import cv2
+    import numpy as np
+    from camkit import screen
+
+    a = np.asarray(cam.frame.image)
+    g = screen._grey(a)
+    signs = screen._bare_signs(g, alone=False)
+    if signs is None:
+        return ""
+    cy = signs[1] + signs[3] // 2
+    x0 = signs[0] + signs[2] + 40
+    x1 = 640 - x0
+    if x1 <= x0 + 40:
+        return ""
+    band = a[max(0, cy - 17):cy + 17, x0:x1]
+    lit = (band[..., 0] > 160) & (band[..., 1] > 80) & (band[..., 2] < 80)
+    unlit = (band[..., 0] > 160) & (band[..., 1] > 160) & (band[..., 2] > 160)
+
+    def bars(mask) -> list[float]:
+        _, _, st, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+        return [x0 + float(r[0]) + float(r[2]) / 2
+                for r in st[1:] if 5 <= r[2] <= 9 and 12 <= r[3] <= 20 and r[4] >= 0.7 * r[2] * r[3]]
+
+    lit_xs, unlit_xs = bars(lit), bars(unlit)
+    xs = sorted(lit_xs + unlit_xs)
+    if len(xs) < 10:
+        return ""
+    gaps = sorted(b - a_ for a_, b in zip(xs, xs[1:], strict=False))
+    pitch = gaps[len(gaps) // 2]
+    if not 7 <= pitch <= 14 or any(abs(gap - pitch) > 2.0 for gap in gaps):
+        return ""
+    if lit_xs and unlit_xs and max(lit_xs) >= min(unlit_xs):
+        return ""
+    return str(len(lit_xs))
 
 
 def picture_value(cam, pic) -> tuple[str, str]:
@@ -292,14 +408,27 @@ def picture_value(cam, pic) -> tuple[str, str]:
 def value(cam) -> str:
     """The number on the frame on screen: on a slider drawn over a picture the marker's (picture_value: OCR misreads
     the number drawn over a picture, and the reader is asked only where OCR's reading and the marker's differ, never
-    to decide alone), else OCR's, else the reader's (2026-11-09); "" when none reads one. A frame's marks are its
+    to decide alone), else OCR's, else the reader's; "" when none reads one. A frame's marks are its
     reading's alone (a frame read again is judged afresh)."""
     _by_marker.discard(cam.frame.path)
     _outvoted.pop(cam.frame.path, None)
     _why.pop(cam.frame.path, None)
     pic = picture_of(cam)
     if pic is None:
-        return ocr_value(cam) or reader_value(cam)
+        bpic = boxed_tick_scale(cam)
+        if bpic is not None:
+            v, _ = picture_value(cam, bpic)
+            if v:
+                _by_marker.add(cam.frame.path)
+                return v
+        v = ocr_value(cam)
+        if v:
+            return v
+        sv = segmented_bar_value(cam)
+        if sv:
+            _by_marker.add(cam.frame.path)
+            return sv
+        return reader_value(cam)
     v, why = picture_value(cam, pic)
     if v:
         _by_marker.add(cam.frame.path)
@@ -316,7 +445,7 @@ def read_by(cam) -> str:
 
 def number(cam, link, path) -> str:
     """value(cam), never "": a frame neither OCR nor the reader reads a number on stops the row, its screen closed
-    first and the frame named (2026-11-09: two empty readings in a row, at two different numbers, ended a look as if
+    first and the frame named (two empty readings in a row, at two different numbers, ended a look as if
     the number had stopped changing); on a slider over a picture, a frame its marker gives no number on, saying why."""
     v = value(cam)
     if v:
@@ -352,7 +481,7 @@ def reading(cam, link, path, opened=None) -> Reading:
     one that reads otherwise stops the row before any key more, its screen closed, the frame named, as a list's walk
     stops where a step leaves the list (proving.nav.move_to). A scale that opens as no known kind (the volumes, a
     panel's slider) is walked as one; Aspect Marker Level, opened as a slider over a picture, went on Left by OCR over
-    two frames the pixel reader called unknown (kit2_pass2 261808 and 261810, 2026-11-19)."""
+    two frames the pixel reader called unknown (kit2_pass2 261808 and 261810)."""
     if opened is not None:
         now = reads_as(cam)
         if now != opened:
@@ -403,7 +532,7 @@ def pressed(cam, way: str, before: Reading, read) -> Reading:
 def at_end(cam, link, path, way: str, before: Reading, now: Reading, read) -> Reading:
     """The reading on screen once the end is confirmed: `before` and `now`, one press `way` apart, read the same number
     (by key), so the scale seems at its end. One more press `way` (at an end a press does nothing) must read the same
-    number again, whoever read them (2026-11-10: a press the camera dropped once read as an end, by OCR too, and a row
+    number again, whoever read them (a press the camera dropped once read as an end, by OCR too, and a row
     finished on a short scale); another number stops the row, its screen closed, the three frames named. `read`: the
     look's reader."""
     again = pressed(cam, way, now, read)
@@ -443,7 +572,7 @@ def open_row(cam, cycle, model, path, panel=False):
     opening, to the slider.
     Then an OK in its footer: OCR's (match.offers_ok), on the frame or, where it reads none, on one fresh frame
     (cam.refresh, no press); where it reads none on either, the reader's, asked once about the fresh frame
-    (reader_sees_ok). OCR dropped the OK of "MENU Cancel ●OK" on every frame of one number, 2026-11-10, and a row
+    (reader_sees_ok). OCR dropped the OK of "MENU Cancel ●OK" on every frame of one number, and a row
     stopped on an open scale. A title not the row's, or a footer neither reads an OK in, stops the row, the message
     saying who was asked; then the number, read where the screen draws it (_number_box), as before. Nothing but Right
     and a panel's Down is pressed before all this holds."""
@@ -552,6 +681,35 @@ def ends(cam, link, cycle, model, path, panel=False) -> tuple[list, str]:
     return vals, vals[h]
 
 
+SLIDER_RESET_FOOTER_KEYS = ("stby", "rec", "reset", "menu", "cancel", "ok")
+
+
+def slider_reset_footer(cam, row: str, body: str, foot: str) -> bool:
+    """Whether a scale screen triggering safety.confirmation on its full frame is a slider whose footer draws a
+    trash-button Reset hint (Audio Rec Level: 'STBY | [Trash] Reset | MENU Cancel | OK') rather than a
+    confirmation dialog. Fail closed:
+    - screen reads as 'slider' (never notice/dialog/unknown),
+    - title matches `row` (option_key),
+    - body above FOOTER_TOP holds no question mark and no confirmation word (confirmation_refused),
+    - footer holds no question mark, offers OK (match.offers_ok), holds reset/cancel/ok, and has no other 2+
+      letter word outside SLIDER_RESET_FOOTER_KEYS (allowing one leading icon glyph glued onto a key word, e.g.
+      '•Reset' or 'iReset', or a substring of 'menu')."""
+    if getattr(cam.read(), "kind", None) != "slider":
+        return False
+    title = text(cam, TITLE)
+    if not option_key(row) or option_key(row) not in option_key(title):
+        return False
+    if safety.question_mark(body) or safety.confirmation_refused(body):
+        return False
+    if safety.question_mark(foot) or not match.offers_ok(foot):
+        return False
+    words = []
+    for w in re.findall(r"[a-z]+", safety.fold(str(foot or "")).lower()):
+        words.append(w if w in SLIDER_RESET_FOOTER_KEYS or w[1:] not in SLIDER_RESET_FOOTER_KEYS else w[1:])
+    others = [w for w in words if w not in SLIDER_RESET_FOOTER_KEYS and len(w) > 1 and w not in "menu"]
+    return not others and all(k in words for k in ("reset", "cancel", "ok"))
+
+
 def choose(cam, link, hdmi, cycle, model, path, vals, target, start=None, panel=False) -> dict:
     """The scale's value vals[target] chosen and downloaded: the row, Left/Right until the number reads it (by key), OK,
     the download after it. With a `start` (the index the scale should open on: the value held, then each value chosen
@@ -604,14 +762,35 @@ def choose(cam, link, hdmi, cycle, model, path, vals, target, start=None, panel=
         close_screen(cam, link)
         raise Failed(f"{path[-1]}: the reader read {now.text!r} on frame {now.frame}, but the presses counted put the "
                      f"scale on {vals[place]!r}: the readings disagree, no OK")
-    full = text(cam, (0, 0, 640, 480))
-    if safety.confirmation(full):
-        raise Failed(f"{path[-1]}: the screen reads like a confirmation ({safety.confirmation(full)}): no OK")
-    chosen, by, seen_vlm = cam.frame.path.name, read_by(cam), reader_said(asked(cam))[0]   # the reader's, kept
-    outvoted = _outvoted.get(cam.frame.path)    # OCR's reading the marker and the reader outvoted there, if any
+    def check_before_ok():
+        body = text(cam, (0, 0, 640, live.FOOTER_TOP))
+        full = text(cam, (0, 0, 640, 480))
+        why = safety.confirmation(body)
+        if not why and safety.confirmation(full):
+            foot = text(cam, (0, live.FOOTER_TOP, 640, 480))
+            if not slider_reset_footer(cam, path[-1], body, foot):
+                why = safety.confirmation(full)
+        if why:
+            raise Failed(f"{path[-1]}: the screen reads like a confirmation ({why}): no OK")
+        return (cam.frame.path.name, read_by(cam), reader_said(asked(cam))[0],
+                _outvoted.get(cam.frame.path))
+
+    chosen, by, seen_vlm, outvoted = check_before_ok()
     if panel:               # a panel reads as no known kind: its OK goes by its own consent, judged on its shape
         cam.answer_once = panel_consent(path)
-    cam.press("enter")
+    try:
+        cam.press("enter")
+    except safety.ScreenChanged as e:
+        print(f"   the screen changed before Enter ({e}); the choice read again", flush=True)
+        now = reading(cam, link, path, opened)
+        if key(now.text) != keys[target]:
+            close_screen(cam, link)
+            raise Failed(f"{path[-1]}: after the screen changed before Enter, it read {now.text!r} ({now.frame}), "
+                         f"not {vals[target]!r}: no OK") from e
+        chosen, by, seen_vlm, outvoted = check_before_ok()
+        if panel:
+            cam.answer_once = panel_consent(path)
+        cam.press("enter")
     row_frame = cam.frame.path.name
     # what the camera did with it (proving.commit.after_ok): a refusal or a notice closed with MENU, never OK; the scale
     # reads as no known kind, so an information screen is not taken: it fails the row
@@ -625,7 +804,7 @@ def choose(cam, link, hdmi, cycle, model, path, vals, target, start=None, panel=
 
 def panel_consent(path) -> live.PanelSlider:
     """The consent for the one OK that keeps a panel's slider on the number it shows (camkit.live.PanelSlider: the camera
-    reads the panel as no known kind, whose Enter its shape check refuses, 2026-11-19), named for the panel's row and
+    reads the panel as no known kind, whose Enter its shape check refuses), named for the panel's row and
     where its slider and its setup row stand; judged by the camera on the panel's shape."""
     return live.PanelSlider(f"{path[-1]}'s own slider: OK keeps the number it shows (scale_run)", path[-1], PANEL_SLIDER,
                             PANEL_SETUP)
@@ -712,14 +891,16 @@ def state_of(sets: list) -> str:
 
 
 def definition_index() -> dict:
-    """The active definition's settings by key, for setting_code."""
-    p = definitions.active()
+    """The active definition's settings by key, for setting_code ({} when no definition exists yet)."""
+    p = definitions.active(required=False)
+    if p is None or not p.exists():
+        return {}
     return {s["key"]: s for s in definitions.with_evidence(read_json(p), p).get("settings") or []}
 
 
 def run_scan(a):
     """--scan with the mode the run works in (--in, runner.in_mode): a kept switch to that mode does not refuse the run,
-    a named scan must be of that mode (runner.scan_dir), as memreg_run's since 2026-11-21."""
+    a named scan must be of that mode (runner.scan_dir), as memreg_run's."""
     return in_mode(a.scan, a.in_mode)
 
 
@@ -771,6 +952,7 @@ def setup(cam, link, hdmi, cycle, model, start, sets, panels=frozenset(), mode: 
 
 def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str], vals: list[str],
                        held: str, panel: bool, attempt: str, out, *, sample: bool = False,
+                       set_keys: set | frozenset = frozenset(),
                        choose_fn=None, read_dat=None, diff_fn=None):
     """Prove a scale's values, optionally testing 4-point BVA + interior linearity first with *sample*."""
     choose_fn = choose_fn or choose
@@ -778,6 +960,7 @@ def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str
     diff_fn = diff_fn or camset.diff
     h, labels = vals.index(held), labels_of(vals)
     at = h                      # where the scale stands when opened: the value held, then each chosen
+    history: list[dict] = []
     sampled_mode = sample and len(vals) > 4
     if sampled_mode:
         planned = sample_scale_indices(len(vals), h)
@@ -792,6 +975,7 @@ def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str
         done = got["outcome"]
         at = i if done.applied else at     # a refused number leaves the scale on the one kept before
         ch = diff_fn(read_dat(base), read_dat(got["dat"]))
+        history.append({c.key: c.after for c in ch})
         r = {"path": path, "kind": "list", "index": i, "label": labels[i], "shown": labels[i],
              "chosen_frame": got["chosen_frame"], "row_frame": got["row_frame"],
              "vlm": got["vlm"], "read_by": got["read_by"],
@@ -852,9 +1036,18 @@ def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str
             probe_one(i)
 
     ch_home = probe_one(restore_idx, sampled_flag=is_sampled)
+    put_back = None
     if ch_home:
-        raise Failed(f"{' > '.join(path)}: back on {held!r}, {len(ch_home)} records still differ from the file the row "
-                     "started from")
+        held_since_first = (len(history) > 2
+                            and all(all(h_row.get(c.key) == c.after for h_row in history) for c in ch_home))
+        why = (None if any(c.key in set_keys for c in ch_home) or not held_since_first
+               else put_back_leftovers(ch_home, history))
+        if why is None or why["not_offered"]:
+            raise Failed(f"{' > '.join(path)}: back on {held!r}, {len(ch_home)} records still differ from the file the row "
+                         "started from")
+        say_put_back(" > ".join(path), why)
+        put_back = why
+    return put_back
 
 
 def main():
@@ -871,10 +1064,13 @@ def main():
     ap.add_argument("--context", default=None, help="the state these proofs are made in (e.g. Movie mode)")
     ap.add_argument("--sample", action="store_true",
                     help="test 4-point BVA + interior linearity first; skip remaining points when linear "
-                         "(falls back to full sweep automatically if non-linear)")
+                         "(default; pass --full to force a full sweep)")
+    ap.add_argument("--full", action="store_true",
+                    help="probe every step in full instead of BVA statistical sampling")
     add_scan_argument(ap)
     add_in_argument(ap)
     add_allow_argument(ap)
+    add_audio_argument(ap)
     a = ap.parse_args()
     if not a.rows:
         ap.error("--row or --panel-row: at least one")
@@ -888,22 +1084,26 @@ def main():
     hdmi = eyes_from_config(run)
     extra = {"allowance": allowance} if allowance else None
     context = ", ".join(x for x in (state_of(sets), a.context) if x) or None
-    with proofs_file(run, context, extra) as out, prover_session(run, hdmi, may_open=a.allow) as s:
+    with proofs_file(run, context, extra) as out, prover_session(run, hdmi, may_open=a.allow,
+                                                                 **({"allow_audio": True} if a.allow_audio else {})) as s:
         cam, link, start = s.cam, s.link, s.start
         panels = {row for row, panel in a.rows if panel}
         base = setup(cam, link, hdmi, cycle, model, start, sets, panels, mode=a.in_mode) if sets else start
+        set_keys = {c.key for c in camset.diff(camset.read(start), camset.read(base))} if base != start else set()
         for row, panel in a.rows:
             path = row.split(" > ")
-            if safety.path_refused(path, allowed=a.allow):
+            if safety.path_refused(path, allowed=a.allow, connection=getattr(link, "connection", None),
+                                   allow_audio=a.allow_audio):
                 print(f"{row}: never-open, skipped", flush=True)
                 continue
             attempt = f"{run.dir.name}-{time.time_ns():x}"     # the row's lines, counted once it finishes
             try:
                 vals, held = ends(cam, link, cycle, model, path, panel)
                 print(f"{row}: {vals}, held {held!r}", flush=True)
-                prove_scale_values(cam, link, hdmi, cycle, model, base, path, vals, held, panel, attempt, out,
-                                   sample=a.sample)
-                finish_attempt(run, attempt, row)    # the put-back's download is the start again: the lines count
+                use_sample = False if a.full else (True if a.sample else len(vals) > 6)
+                put_back = prove_scale_values(cam, link, hdmi, cycle, model, base, path, vals, held, panel, attempt, out,
+                                              sample=use_sample, set_keys=set_keys)
+                finish_attempt(run, attempt, row, put_back)    # the put-back's download is the start again: the lines count
             except Exception as e:
                 print(f"{row} stopped: {type(e).__name__}: {e}", flush=True)
                 close_screen(cam, link)

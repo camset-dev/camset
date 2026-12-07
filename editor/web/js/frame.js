@@ -205,6 +205,7 @@ function render() {
         : el("div", { class: "weak" }, job.line));
   }
   drawReport(s.report, busy);
+  maybeAutoUnlock(f, cmpB);
   drawSide();
 
   // the status bar, in the editor's words: "N unsaved edit(s)", or "N edit(s) on the camera, not saved to …"
@@ -371,7 +372,7 @@ function drawFile(f) {
   const peer = hasOther && f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
   const dispName = f ? editFileLabel(f, peer) : "";
   const shownName = hasOther && dispName ? `A · ${dispName}` : dispName;
-  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.camera_name, f.model, f.model_words, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway_in_desktop, f.edit_draft_in_desktop, f.draft_editing]) : "";
+  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.camera_name, f.model, f.model_words, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway, f.edit_draft, f.draft_editing, f.unlock]) : "";
   if ($("file").dataset.key === key) return;
   $("file").dataset.key = key;
   $("file").classList.toggle("warn", !!(f && f.badge && f.badge.kind !== "ok"));
@@ -391,10 +392,10 @@ function drawFile(f) {
     modelTag ? el("span", { class: "small weak", title: titleTip }, modelTag) : null,
     def ? el("span", { class: "small weak", title: def.tip }, def.text) : null,
     firmwareBadge(badge),
-    // Describe for support… for a firmware not checked; Edit anyway, which the desktop app turns on, for one of this model
+    // Describe for support… for a firmware not checked; Edit anyway… / Edit draft anyway… open the unlock modal
     f.badge && f.badge.kind !== "ok" ? describeButton("a") : null,
-    f.edit_anyway_in_desktop ? editAnywayInDesktop() : null,
-    f.edit_draft_in_desktop ? editDraftInDesktop() : (f.draft_editing ? draftEditingBadge() : null)].filter(Boolean));
+    f.edit_anyway ? editAnywayButton("a", f) : null,
+    f.edit_draft ? editDraftButton("a", f) : (f.draft_editing ? draftEditingBadge() : null)].filter(Boolean));
 }
 
 /** A file's firmware badge, its details on a tap too (a touch screen shows no hover text); `who` names the file to a
@@ -410,16 +411,16 @@ function describeButton(src, who = null) {
     title: "Save a description of how this file is laid out, without any settings values, so support for this firmware can be added" }, "Describe for support…");
 }
 
-/** Edit anyway… for a file of another firmware, which only the desktop app turns on. */
-function editAnywayInDesktop() {
-  const why = "Editing a file of a firmware not checked yet is turned on in the desktop app (Edit anyway… beside the file's name); the page then edits it too.";
-  return pressable(el("span", { class: "small weak tip", title: why }, "Edit anyway: in the desktop app"), () => toast(why));
+/** Edit anyway… for a file of another firmware. */
+function editAnywayButton(src, fileInfo) {
+  return el("button", { class: "small", onclick: () => openUnlockModal(src, fileInfo),
+    title: "Change the settings this firmware keeps where the editor expects them; the others stay locked" }, "Edit anyway…");
 }
 
-/** Edit draft anyway… for an unverified draft definition, which only the desktop app turns on. */
-function editDraftInDesktop() {
-  const why = "Editing an unverified draft definition is turned on in the desktop app (Edit draft anyway… beside the file's name); the web page then edits it too.";
-  return pressable(el("span", { class: "small weak tip", title: why }, "Edit draft anyway: in the desktop app"), () => toast(why));
+/** Edit draft anyway… for an unverified draft definition. */
+function editDraftButton(src, fileInfo) {
+  return el("button", { class: "small", onclick: () => openUnlockModal(src, fileInfo),
+    title: "Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked" }, "Edit draft anyway…");
 }
 
 function draftEditingBadge() {
@@ -978,6 +979,35 @@ function noteRows(rows, asKey) {
 /** A text with a place to break the line after each "/", so a path on the card (PRIVATE/SONY/…) wraps at its folders. */
 const slashBreaks = (t) => t.split("/").flatMap((part, i) => (i ? ["/", el("wbr"), part] : [part]));
 
+function samplePicker(samples) {
+  if (!samples || samples.length <= 1) return null;
+  const verified = samples.filter((x) => !x.draft);
+  const draft = samples.filter((x) => x.draft);
+  const chip = (x) => el("button", {
+    class: "small sample-chip",
+    title: x.draft
+      ? "Draft definition — opens view-only by default; confirm Edit draft anyway to try editing."
+      : `${x.model_words} firmware ${x.firmware}`,
+    onclick: () => replaceAct(
+      "sample",
+      { model: x.model, firmware: x.firmware },
+      null,
+      "Explore a sample",
+      opening(`${x.model_words} sample`),
+      "Open the sample",
+    ),
+  }, `${x.model_words} (fw ${x.firmware})`);
+  const row = (label, list) => (list.length
+    ? el("div", { class: "sample-group" },
+      el("span", { class: "small weak sample-group-label" }, label),
+      el("div", { class: "sample-chips" }, ...list.map(chip)))
+    : null);
+  return el("div", { class: "sample-picker" },
+    el("div", { class: "strong", style: { "margin-bottom": "6px" } }, "Explore a sample camera"),
+    row("Verified:", verified),
+    row("Draft (view-only):", draft));
+}
+
 /** What the window shows before a file is open: the ways in (Read names the camera it reads, or opens Connect to the
  *  camera while no link is chosen; a file; the sample), then the recent files. */
 function welcome() {
@@ -996,6 +1026,7 @@ function welcome() {
       s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
         () => replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample")) : null),
     el("p", { class: "small weak" }, s.not_sony),
+    samplePicker(s.samples),
     // which editor this is: the status bar's version (a tap opens Settings > About), alone
     recent.length ? el("div", { class: "strong", style: { "margin-top": "24px" } }, "Recent files") : null,
     ...recent.map((r, i) => el("div", { style: { margin: "4px 0" } },

@@ -323,8 +323,8 @@ mod menus_window_tests {
         done(&dir, &user);
     }
 
-    /// Two files saved in different modes compare by the mode the open file was saved in (the design of 2026-11-24,
-    /// "option a"): a row of a setting the camera keeps a copy of per mode is read, in both columns and in every
+    /// Two files saved in different modes compare by the mode the open file was saved in:
+    /// a row of a setting the camera keeps a copy of per mode is read, in both columns and in every
     /// menu, from the copy of file A's saved mode - never from the menu shown's own mode's, and never from file B's.
     #[test]
     fn files_saved_in_different_modes_compare_like_for_like() {
@@ -456,8 +456,8 @@ mod menus_window_tests {
         let (iso, _, other, copy) = iso_and_its_copy(&app);
         (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
         app.set_menu(&other);
-        // the Compare row, bound under the design of 2026-11-24 to the copy of the mode the sample was saved in
-        // (Stills), whichever menu is shown - where the `other` menu's own Edit row shows its own mode's copy
+        // the Compare row is bound to the copy of the mode the sample was saved in
+        // (Stills), whichever menu is shown - whereas the `other` menu's Edit row shows its own mode's copy
         let row = app.compare_rows(Some(&other), &BarKey::All, "").iter()
             .find(|r| r.2.iter().any(|s| s.key == iso.key || s.copy_of.as_deref() == Some(iso.key.as_str())))
             .cloned().unwrap();

@@ -1,5 +1,7 @@
 # Expert mode and the web page
 
+**In plain English:** Use **Expert mode** for low-level overrides and mapping diagnostics, or enable the **Web page** to view and edit settings from a phone or tablet on your local network.
+
 ## Expert mode
 
 Enable **Expert mode** in **Settings > Editing & Compare** for mapping work, diagnostics, or low-level inspection. Use **All off** or **Defaults** to configure the 11 granular toggles across three groups:
@@ -25,8 +27,8 @@ Enable **Settings > Camera support & web page > Web page for a phone or tablet**
 
 | Scope | Controls |
 | --- | --- |
-| **Web UI Settings** (`WEB_DISPLAY_PREFS` + browser-local display) | Theme, text zoom, row density, **Show record IDs**, **Show proof status**, **Show raw values**, **Flat list**, **Show rows the file does not hold** (`Camera only`), **Search every tab**, **Compare starts with only differences**, **Compare starts with second mode memories**, Expert view visibility toggles (**Show every memory set**, **Show internal/derived/split settings**, **Show Unmapped & Record map pages**), and **Reset display & layout defaults…**. |
-| **Desktop app only** (marked *(set in the desktop app)* in Web UI) | **Expert mode** master switch, **Separate shooting-mode copies**, **Mapping notes & diagnostic logs**, **Unlock view-only/unproved edits**, **Offer unchecked values**, **Allow raw numeric edits**, **Edit anyway…**, camera credentials (`network.json`), custom definitions, new unvisited camera IPs, backup/reopen prefs, **Reset all preferences…**, and web server port/bind settings. |
+| **Web UI Settings** (`WEB_DISPLAY_PREFS` + browser-local display) | Multi-camera **Explore a sample** picker (Verified & Draft), automatic Draft/near-firmware unlock popups (**Edit draft anyway…** / **Edit anyway…**), theme, text zoom, row density, **Show record IDs**, **Show proof status**, **Show raw values**, **Flat list**, **Show rows the file does not hold** (`Camera only`), **Search every tab**, **Compare starts with only differences**, **Compare starts with second mode memories**, Expert view visibility toggles (**Show every memory set**, **Show internal/derived/split settings**, **Show Unmapped & Record map pages**), and **Reset display & layout defaults…**. |
+| **Desktop app only** (marked *(set in the desktop app)* in Web UI) | **Expert mode** master switch, **Separate shooting-mode copies**, **Mapping notes & diagnostic logs**, **Unlock view-only/unproved edits**, **Offer unchecked values**, **Allow raw numeric edits**, camera credentials (`network.json`), custom definitions, new unvisited camera IPs, backup/reopen prefs, **Reset all preferences…**, and web server port/bind settings. |
 
 ## Securing remote access
 

@@ -1,4 +1,4 @@
-"""Matching an option's reading to its label: one set of rules for every prover (2026-10-31).
+"""Matching an option's reading to its label: one set of rules for every prover.
 
 OCR slips that must still match: case and spacing, a dot dropped ("Sec" / "Sec."), "l" / "1" / "|"
 and "O" / "0", Cyrillic look-alikes ("С.Temp", "120р"), the radio ring read before or after the
@@ -26,8 +26,8 @@ LOOKALIKES = str.maketrans("СсАаЕеОоРрТтНМВКХху", "CcAaEeOoPp
 def key(t) -> str:
     """Compared without case, spaces, dots or OCR look-alikes (a leading number is kept); the seconds mark after a
     shutter time is one character however it is drawn (2", 2″, 2”, or two apostrophes 2'': the readers differ,
-    2026-11-07). A decimal point between two digits stays, as norm keeps it ("p"): "F1.1" is never F11, nor 1.3" 13"
-    (it merged 124 pairs of options of one setting on the a1 II's definition until the review of 2026-11-18, finding
+    ). A decimal point between two digits stays, as norm keeps it ("p"): "F1.1" is never F11, nor 1.3" 13"
+    (it merged 124 pairs of options of one setting on the a1 II's definition until the review, finding
     13). A reading that lost its point is a doubt where that point told two options apart (lost_point)."""
     return _folded(re.sub(r"(?<=\d)\.(?=\d)", "p", str(t or "")))
 
@@ -38,7 +38,7 @@ def _folded(t: str) -> str:
 
 
 def loose(t) -> str:
-    """key without its decimal points: what a reading that lost its point folds to (key before 2026-11-18)."""
+    """key without its decimal points: what a reading that lost its point folds to (key)."""
     return _folded(str(t or ""))
 
 
@@ -56,7 +56,7 @@ def lost_point(reading, options) -> bool:
 
 def offers_ok(text) -> bool:
     """A screen's footer offers OK: the word OK in any case, its Cyrillic look-alikes folded (CYRILLIC: OCR reads "ОK"
-    and "Ок", 2026-11-10) and a 0 taken for the O, never inside a word or a number ("Look", "10K")."""
+    and "Ок") and a 0 taken for the O, never inside a word or a number ("Look", "10K")."""
     t = str(text or "").lower().translate(CYRILLIC).replace("0", "o")
     return re.search(r"(?<![a-z0-9])ok(?![a-z0-9])", t) is not None
 
@@ -64,7 +64,7 @@ def offers_ok(text) -> bool:
 def clean(t) -> str:
     """An option's reading without its radio mark: a grey dot before most options, a ring before or
     after the selected one, which OCR reads as "o", "O" or a "0" glued to the label."""
-    t = re.sub(r"^[•·◦●○]\s*", "", str(t or "").strip())
+    t = re.sub(r"^[•·◦●○›▸▶>]\s*", "", str(t or "").strip())
     t = re.sub(r"^[oO0]\s+(?=\S)", "", t)
     t = re.sub(r"^[oO](?=[\d+\-±‡])|^0(?=\d)", "", t)
     t = re.sub(r"(?<=\S)\s+[oO]$", "", t)
@@ -120,7 +120,7 @@ def ending_option(options: list, reading) -> int | None:
     number never a word), so letters and digits are compared exactly and the label never begins inside a word
     ("XAVHS XAVC HS 4K" is XAVC HS 4K, never XAVC S 4K; "XAVSI XAVC S-I HD" never XAVC S HD; 8K never 4K), while a space
     OCR lost or put inside the label is no other label ("XANCS-I XAVC S-IHD", the a1 II's lit bar on every pass of
-    kit2_breadth_fmt_XAVC_SI_HDb, 2026-11-18, is XAVC S-I HD, as index_of names "XAVC S-IHD"). None where no label ends
+    kit2_breadth_fmt_XAVC_SI_HDb, is XAVC S-I HD, as index_of names "XAVC S-IHD"). None where no label ends
     the reading, or two do (fail closed: "4K" and "XAVC 4K" both end "XAVES XAVC 4K")."""
     end = _ending(options, reading)
     return end[0] if end else None
@@ -144,9 +144,9 @@ def icon_named(options: list, reading) -> int | None:
     the reading as index_of names it, its radio mark left out (clean); else the one option whose label ends it whole
     after the icon's leftovers (ending_option), provided the leftovers, and each part of them cut at a space, name no
     other option (index_of); else none. The a1 II's Aspect Ratio list draws a boxed ratio before each ratio, its bar read
-    "3:2 3:2" (kit2_a1fin_probe_keep 00082_down.png, 2026-11-17); its Movie File Format list a two-line boxed icon
+    "3:2 3:2" (kit2_a1fin_probe_keep 00082_down.png); its Movie File Format list a two-line boxed icon
     ("XAVC S" over "HD"), read garbled before the label, "XAVES XAVC S HD" (kit2_breadth_fmt_XAVC_HS_8K 00098_down.png,
-    2026-11-17). Digits are compared exactly: "16:9" is never "1:1" nor "6:9", "... XAVC HS 4K" never XAVC S 4K; a
+    ). Digits are compared exactly: "16:9" is never "1:1" nor "6:9", "... XAVC HS 4K" never XAVC S 4K; a
     reading no label ends names none, one whose leftovers name another option ("4:3 16:9") names none (fail closed), and
     one that names an option whole is never cut ("Auto Manual" is that option, not Manual)."""
     t = clean(reading)
@@ -238,8 +238,10 @@ def walked_rows(tables: dict, name: str) -> dict:
     return {f"{path} / {n}": c for n, c in zip(walked_cell_names(t), t.get("cells") or [], strict=True)}
 
 
-# a picker label's leading icon, as OCR reads it: a stray mark or letter or two before a space ("• S Creative Look")
-ICON = re.compile(r"^(?:\S{1,2}\s+)+")
+# a picker label's leading icon, as OCR reads it: a stray mark or letter or two before a space
+# ("• S Creative Look"), non-word icon glyphs glued directly onto the name ("&ISO", "*Send", "••SteadyShot"),
+# or a single icon glyph glued directly before standalone "ISO" ("BISO", "RISO", "SISO", "8IS0")
+ICON = re.compile(r"^(?:\S{1,2}\s+|[^\w\s]+)*(?:[A-Za-z0-9](?=IS[O0]$))?")
 
 
 def function_name(label: str) -> str:
@@ -275,7 +277,7 @@ def turns(a: list, b: list, numbers: bool = False, free=frozenset()):
 
 def same_functions(a: list, b: list, numbers: bool = False, free=frozenset()) -> bool:
     """Two pickers list the same functions in the same order, allowing OCR's slips in each label
-    (My Dial's twelve cells, 2026-10-29: "Move AF Frame +> : L" / "Move AF Frame+ : L"). A walk
+    (My Dial's twelve cells: "Move AF Frame +>: L" / "Move AF Frame+: L"). A walk
     starts each list at the slot's saved function, so b may be a's list turned round (Fn Menu). With `numbers`, each
     pair also holds the same numbers (label_numbers): a slip's tolerance takes "Hold 3" for "Hold 4", and a writer that
     lends one list's codes to another must not; but not at b's places in `free`, where the reader reads an icon beside
@@ -285,7 +287,7 @@ def same_functions(a: list, b: list, numbers: bool = False, free=frozenset()) ->
 
 def cell_options(proofs: list, tables: dict | None) -> tuple:
     """(proof lines with each setting table cell named as the walked table names it now, {each name a cell kept by its
-    own reading: why}). A line written before 2026-11-11 names its cell by the reading of that cell alone ("<row
+    own reading: why}). A line written names its cell by the reading of that cell alone ("<row
     label> / <column label>", the row label read from the screen's left edge to the cell, the values of the cells
     before it glued on: values the camera held, decision 16). tables is kit/table_walk.py's tables.json (None when
     there is none): the line takes the name of the walked cell (walked_cell_names) of its table (its path and "nth")

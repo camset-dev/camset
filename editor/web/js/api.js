@@ -130,11 +130,12 @@ function showLogin(msg) {
   cmpPickClose();
   if (askOpen) askOpen(false);
   xp.sendRound += 1;
+  xp.dismissedUnlock.clear();
   $("toast").hidden = true;
   $("app").hidden = true;
   // the modal windows emptied too: the Camera link report, still in the state after the code is entered again, is
   // then shown as a modal window again, not just unhidden
-  for (const w of ["ask", "send", "report"]) {
+  for (const w of ["ask", "send", "unlock", "report"]) {
     $(w).hidden = true;
     $(w).replaceChildren();
     $(w).dataset.key = "";

@@ -226,6 +226,18 @@ def test_customshoot_working_copy_keys_fallback(tmp_path, monkeypatch):
     run = FakeRun(tmp_path / "runs" / "ILCE-99_fw1.00" / "kit2_pass2")
     assert customshoot_run.working_copy_keys(run) == frozenset({"global:0x1999"})
     assert customshoot_run.working_copy_keys(FakeRun(tmp_path / "runs" / "ILCE-1M2_fw4.00" / "kit2_pass2")) == frozenset({"global:0x18cb"})
+    assert customshoot_run.working_copy_keys(FakeRun(tmp_path / "runs" / "ILCE-7M5_fw2.00" / "kit2_pass2")) == frozenset()
+
+
+def test_match_clean_strips_cursor_chevron():
+    from camkit import match
+
+    assert match.clean("› F4.5") == "F4.5"
+    assert match.clean("> F4.5") == "F4.5"
+    assert match.clean("▸ F4.5") == "F4.5"
+    assert match.clean("▶ F4.5") == "F4.5"
+    assert match.same("› F4.5", "F4.5")
+    assert match.same("> F4.5", "F4.5")
 
 
 def test_generic_pass_credits_whole_array_and_staging_slots_idempotently(tmp_path, monkeypatch):
@@ -281,4 +293,67 @@ def test_generic_pass_credits_whole_array_and_staging_slots_idempotently(tmp_pat
     # Rerunning on the updated doc keeps the staging setting and makes zero label/schema changes
     ch2 = generic.generic(copy.deepcopy(doc), report, run_dir, "2026-11-28")
     assert ch2 == []
+
+
+def test_separate_set_checklist_box_passes_notice_and_saves_with_ok(monkeypatch):
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "provers"))
+    import separate_run  # noqa: E402
+    import crawl_run  # noqa: E402
+    from proving import checklists, nav  # noqa: E402
+
+    events = []
+
+    class FakeCam:
+        def __init__(self):
+            self.frame = SimpleNamespace(image=None, path=Path("00001_menu.png"))
+            self.kind = "menu"
+            self.focus = "rows"
+            self.box_idx = 0
+            self.state = True
+            self.closed = False
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind, focus=self.focus)
+
+        def press(self, key):
+            events.append(("press", key))
+            if key == "right" and self.kind == "menu":
+                self.kind = "notice"
+            elif key == "down" and self.kind == "checklist" and self.focus == "rows":
+                if self.box_idx < 1:
+                    self.box_idx += 1
+                else:
+                    self.focus = "button"
+            elif key == "enter" and self.kind == "checklist" and self.focus == "rows":
+                self.state = not self.state
+            elif key == "enter" and self.kind == "checklist" and self.focus == "button":
+                events.append(("saved_ok", self.state))
+                self.kind = "menu"
+
+    cam = FakeCam()
+    monkeypatch.setattr(separate_run, "menu_from_shooting", lambda c: events.append("menu"))
+    monkeypatch.setattr(separate_run, "scan_position", lambda c, cy: 0)
+    monkeypatch.setattr(crawl_run, "go_to", lambda c, cy, m, j, row: row)
+    monkeypatch.setattr(nav, "enter_any", lambda c, p, j: events.append(("enter_any", list(p))))
+    monkeypatch.setattr(separate_run, "lit_text", lambda img, path: "Different Set for Still/Mv")
+    monkeypatch.setattr(separate_run, "INFO_OK", {"Different Set for Still/Mv": "you can set different settings"})
+
+    def fake_pass_notice(c, row_name, phrase, lit):
+        events.append(("pass_notice", row_name, phrase, lit))
+        c.kind = "checklist"
+        c.focus = "rows"
+        return {"row": row_name, "frame": "00002_right.png"}
+
+    monkeypatch.setattr(separate_run, "pass_named_notice", fake_pass_notice)
+    monkeypatch.setattr(checklists, "check_box_label", lambda c: ["Aperture", "ISO"][c.box_idx])
+    monkeypatch.setattr(checklists, "check_state", lambda c: c.state)
+    monkeypatch.setattr(checklists, "focused_button", lambda c: "OK")
+    monkeypatch.setattr(separate_run, "close_screen", lambda c, lk: events.append("close_screen"))
+
+    separate_run._set_checklist_box(cam, None, None, None, ["Different Set for Still/Mv"], "ISO", False)
+    assert ("pass_notice", "Different Set for Still/Mv", "you can set different settings", "Different Set for Still/Mv") in events
+    assert ("saved_ok", False) in events
+    assert events[-1] == "close_screen"
 

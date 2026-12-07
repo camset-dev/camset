@@ -1,4 +1,4 @@
-"""Set live exposure values through the Camera Remote SDK, each read back (2026-10-31).
+"""Set live exposure values through the Camera Remote SDK, each read back.
 
     .venv/bin/python -u kit/tools/sdk_set.py ShutterSpeed=66036 FNumber=800
 

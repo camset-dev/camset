@@ -5,7 +5,7 @@
 # (kit/tools/docs_macros.py; define_env runs once per page there).
 site_name: Camset
 site_description: Sony camera settings files (CAMSET .DAT), the editor and the mapping kit
-# the public repository (set 2026-11-09): the site links back to it, and GitHub Pages serves the site at site_url
+# the public repository: the site links back to it, and GitHub Pages serves the site at site_url
 site_url: https://camset-dev.github.io/camset/
 repo_url: https://github.com/camset-dev/camset
 edit_uri: edit/main/docs/
@@ -14,7 +14,7 @@ site_dir: site
 theme:
   name: material
   # the system's own fonts: without this the theme loads Inter and JetBrains Mono from Google Fonts on every page, so
-  # Google would see each visitor (2026-11-13; kit/tests/test_build_docs.py checks it)
+  # Google would see each visitor (kit/tests/test_build_docs.py checks it)
   font: false
   palette:
     - media: "(prefers-color-scheme: dark)"
@@ -69,6 +69,21 @@ nav:
       - Releasing: RELEASING.md
       # the model pages: written by kit/tools/build_docs.py from docs/models/*.md; add a page there, not here
       - "ILCE-1M2, firmware 4.00": models/ILCE-1M2_fw4.00.md
+      - "ILCE-1, firmware 4.00": models/ILCE-1_fw4.00.md
+      - "ILCE-6700, firmware 2.00": models/ILCE-6700_fw2.00.md
+      - "ILCE-7CM2, firmware 2.01": models/ILCE-7CM2_fw2.01.md
+      - "ILCE-7CR, firmware 2.01": models/ILCE-7CR_fw2.01.md
+      - "ILCE-7M4, firmware 6.02": models/ILCE-7M4_fw6.02.md
+      - "ILCE-7M5, firmware 2.00": models/ILCE-7M5_fw2.00.md
+      - "ILCE-7RM5, firmware 4.00": models/ILCE-7RM5_fw4.00.md
+      - "ILCE-7SM3, firmware 5.01": models/ILCE-7SM3_fw5.01.md
+      - "ILCE-9M3, firmware 4.00": models/ILCE-9M3_fw4.00.md
+      - "ILME-FX2, firmware 1.01": models/ILME-FX2_fw1.01.md
+      - "ILME-FX30, firmware 6.01": models/ILME-FX30_fw6.01.md
+      - "ILME-FX3A, firmware 2.02": models/ILME-FX3A_fw2.02.md
+      - "ILME-FX3, firmware 7.02": models/ILME-FX3_fw7.02.md
+      - "ZV-E10M2, firmware 1.02": models/ZV-E10M2_fw1.02.md
+      - "ZV-E1, firmware 2.02": models/ZV-E1_fw2.02.md
       # end of the model pages
   # not a page of docs/: the docs workflow builds it into site/viewer/ (kit/tools/proof_viewer.py --public), and a
   # relative entry is taken from the site's root

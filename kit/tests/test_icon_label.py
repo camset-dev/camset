@@ -112,6 +112,19 @@ def test_a_greyed_rows_box_on_the_orange_bar_is_an_icon():
     assert screen.label_icons(a, BAND, 55) == (((62, end),), end + 6)
 
 
+def test_a_22x32_box_on_the_orange_bar_with_57_pct_fill_is_an_icon_while_50_pct_is_rejected():
+    """Combined 22x32 icon on the orange bar (around 57.4%-57.8% filled, >=12 enclosed dark px) passes at >= 0.56,
+    while a sparser 22x32 outline (~50% filled) stays rejected."""
+    for cut_w, cut_h, want in ((15, 20, (((62, 84),), 90)), (16, 22, ((), None))):
+        a = page(ORANGE)
+        a[108:140, 62:84] = LIGHT
+        y0 = 108 + (32 - cut_h) // 2
+        x0 = 62 + (22 - cut_w) // 2
+        a[y0:y0 + cut_h, x0:x0 + cut_w] = ORANGE
+        letters(a, 90)
+        assert screen.label_icons(a, BAND, 55) == want
+
+
 def test_a_second_box_is_an_icon_only_close_after_the_first():
     """The movie mark and the S box are 6-7 px apart; a check box's text starts 20 px after it, and a B in that larger
     font can be a light box with marks in it."""

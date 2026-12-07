@@ -850,3 +850,267 @@ def test_an_error_in_a_put_back_prints_its_traceback_and_the_session_still_ends(
     out = capsys.readouterr().out
     assert "Traceback (most recent call last)" in out and "KeyError: 0" in out and "in broken" in out
     assert seen["stopped"] == ["KeyError: 0"]
+
+
+def test_boxsize_prove_passes_model_slot_records_to_session(monkeypatch, tmp_path):
+    """boxsize_run.prove forwards model-specific slot_records(1, model=doc.get('model')) as prover_session expected."""
+    import contextlib
+    import camkit.frames
+    import camkit.runs
+    from camkit import not_by_file
+    import runner
+
+    captured = {}
+    monkeypatch.setitem(not_by_file.NOT_BY_FILE, "ILCE-TEST", (0x023c, 0x11ad))
+    monkeypatch.setitem(not_by_file.MEMORY_SECTIONS, "ILCE-TEST", (1,))
+    monkeypatch.setitem(not_by_file.SET_EXTRA, "ILCE-TEST", {})
+
+    @contextlib.contextmanager
+    def fake_session(run, eyes, **kw):
+        captured["expected"] = kw["expected"]
+        yield SimpleNamespace(cam=SimpleNamespace(frame=SimpleNamespace(image=None)), link=None,
+                              start=tmp_path / "00001_before.DAT")
+
+    monkeypatch.setattr(runner, "prover_session", fake_session)
+    monkeypatch.setattr(runner, "load_scan", lambda scan: ([], {}))
+    monkeypatch.setattr(camkit.runs, "Run", lambda name: SimpleNamespace(dir=tmp_path, dat=tmp_path))
+    monkeypatch.setattr(camkit.frames, "eyes_from_config", lambda run: None)
+    monkeypatch.setattr(B, "session_parts", lambda a, doc, name: ([], {}, (5, name, 1), None, {"label": name,
+                                                                                               "code": 110}))
+    monkeypatch.setattr(B, "body", lambda *a, **k: True)
+    monkeypatch.setattr(B, "rule_of", lambda table: {})
+
+    a = SimpleNamespace(scan="kit2_page_scan", run="box", tracking=False)
+    doc = {"model": "ILCE-TEST", "settings": []}
+    recs = {"box": "Custom 1"}
+    assert B.prove(a, doc, recs, {}, "Camera Set. Memory") == 0
+    assert captured["expected"] == frozenset({"set1:0x023c", "set1:0x11ad"})
+
+
+def test_open_editor_and_editor_actions_retry_transient_screen_changed(texts, kept, monkeypatch):
+    """open_editor, press_reset and keep_size retry transient ScreenChanged up to 3 times after re-validating the
+    fresh frame, re-arming BoxReset/BoxEditor consent, and refuse via Failed if the fresh frame is off-box or asks."""
+    import afreg_run
+    import prove_run
+    from camkit import live, safety
+    from prove_run import Failed
+    monkeypatch.setattr(afreg_run, "choose_level", lambda *a: {})
+    monkeypatch.setattr(prove_run, "axis_reading", lambda cam, vals: (cam.lit, {}))
+
+    class FlakyCam(ChooserCam):
+        def __init__(self, *args, transient=(), **kw):
+            super().__init__(*args, **kw)
+            self.transient = list(transient)
+
+        def press(self, key, **kw):
+            self.pressed.append((key, kw, self.answer_once))
+            self.answer_once = None
+            self.n += 1
+            if self.transient:
+                nxt = self.transient.pop(0)
+                if nxt is not None:
+                    self.now = nxt[:2]
+                    if len(nxt) > 2:
+                        self.lit = nxt[2]
+                raise safety.ScreenChanged(f"{key}: transient change")
+            self.now = {"c4": self.after, "enter": self.ok}.get(key, ("shooting", ""))
+
+    def sw(cam):
+        return SimpleNamespace(cam=cam, box="Custom 1", r=(5, "Custom 1", 0), cycle=None, model=None, labels=[],
+                               axes={"Custom 1": {"values": ["Custom 1", "Custom 2", "Custom 3"]}})
+
+    # open_editor retries c4 on transient Focus Area chooser blink and succeeds
+    cam = FlakyCam("dialog", CHOOSER, transient=[("dialog", CHOOSER)])
+    B.open_editor(sw(cam))
+    assert [k for k, _, _ in cam.pressed] == ["c4", "c4"]
+
+    # open_editor refuses without a second c4 if confirmation words appear after ScreenChanged
+    conf = FlakyCam("dialog", CHOOSER, transient=[("dialog", "Focus Area Custom 1 SET Execute Reset Cancel")])
+    with pytest.raises(Failed, match="confirmation"):
+        B.open_editor(sw(conf))
+    assert [k for k, _, _ in conf.pressed] == ["c4"]
+
+    # open_editor refuses without a second c4 if chooser_refused rejects fresh frame
+    off_box = FlakyCam("dialog", CHOOSER, transient=[("dialog", CHOOSER, 1)])
+    with pytest.raises(Failed, match="SET not pressed.*Custom 2"):
+        B.open_editor(sw(off_box))
+    assert [k for k, _, _ in off_box.pressed] == ["c4"]
+
+    # press_reset retries with fresh BoxReset consent, and refuses if fresh frame leaves the editor
+    rst_ok = FlakyCam("unknown", EDITOR, after=("unknown", EDITOR), transient=[("unknown", EDITOR)])
+    B.press_reset(rst_ok, "Custom 1")
+    assert [(k, isinstance(c, live.BoxReset)) for k, _, c in rst_ok.pressed] == [("c4", True), ("c4", True)]
+
+    rst_bad = FlakyCam("unknown", EDITOR, after=("unknown", EDITOR), transient=[("dialog", "Reset? OK Cancel")])
+    with pytest.raises(Failed, match="no Reset"):
+        B.press_reset(rst_bad, "Custom 1")
+    assert [k for k, _, _ in rst_bad.pressed] == ["c4"]
+
+    # keep_size retries with fresh BoxEditor consent, and refuses if fresh frame leaves the editor
+    ok_retry = FlakyCam("unknown", EDITOR, transient=[("unknown", EDITOR)])
+    B.keep_size(ok_retry, "Custom 1")
+    assert [(k, isinstance(c, live.BoxEditor)) for k, _, c in ok_retry.pressed] == [("enter", True), ("enter", True)]
+
+    ok_bad = FlakyCam("unknown", EDITOR, transient=[("shooting", "F5.6")])
+    with pytest.raises(Failed, match="no OK"):
+        B.keep_size(ok_bad, "Custom 1")
+    assert [k for k, _, _ in ok_bad.pressed] == ["enter"]
+
+
+def test_vlm_option_prefers_full_axis_value_when_selected_is_its_cell_code(monkeypatch):
+    """screens.vlm_option returns VLM 'value' when 'selected' is only its axis cell's short code ('C1' -> 'Custom 1'),
+    allowing Focus Area carousel/axis checks to pass when a tall Custom box bracket overlaps the title OCR."""
+    import afreg_run
+    import prove_run
+    from proving import screens
+
+    ans = [{}]
+    monkeypatch.setattr(screens, "option_answer", lambda cam: ans[0])
+    cam = SimpleNamespace(frame=SimpleNamespace(path=Path("x.png"), image=None), refresh=lambda tag: None)
+
+    for payload, expected in [
+        ({"title": "Focus Area", "selected": "C1", "value": "Custom 1"}, "Custom 1"),
+        ({"title": "Focus Area", "selected": "C3", "value": "Tracking: Custom 3"}, "Tracking: Custom 3"),
+        ({"title": "Focus Area", "selected": "C1", "value": ""}, "C1"),
+        ({"title": "Shooting Mode", "selected": "M", "value": "Manual"}, "M"),
+    ]:
+        ans[0] = payload
+        assert screens.vlm_option(cam) == expected
+
+    ans[0] = {"title": "Focus Area", "selected": "C1", "value": "Custom 1"}
+    monkeypatch.setattr(afreg_run.time, "sleep", lambda _: None)
+    monkeypatch.setattr(screens, "carousel_text", lambda c: "rEustom 1 7")
+    monkeypatch.setattr(prove_run, "axis_title", lambda c: "rEustom 1 7")
+    labels = ["Wide", "Spot: XS", "Expand Spot", "Custom 1", "Tracking: Wide"]
+    axes = {"Spot: XS": {"values": ["Spot: XS", "Spot: M"]}, "Custom 1": {"values": ["Custom 1", "Custom 2", "Custom 3"]}}
+    assert afreg_run.main_at(cam, labels, axes) == 3
+    assert prove_run.axis_reading(cam, ["Custom 1", "Custom 2", "Custom 3"]) == (0, {})
+
+
+def test_carousel_text_orange_strips_white_box_corners_for_main_at_and_axis_reading(monkeypatch):
+    """screens.carousel_text_orange isolates RGB orange glyphs on a white background so white focus corners over
+    tall Custom box titles do not stop main_at or axis_reading even when VLM returns only the short code ('C1')."""
+    import numpy as np
+    from PIL import Image
+    import afreg_run
+    import prove_run
+    from camkit import ocr
+    from proving import screens
+
+    assert screens.carousel_text_orange(SimpleNamespace(frame=SimpleNamespace(image=None))) == ""
+    assert screens.carousel_text_orange(SimpleNamespace(frame=SimpleNamespace(
+        image=np.full((480, 640, 3), 255, dtype=np.uint8)))) == ""
+
+    real = Path(__file__).resolve().parents[2] / "runs/ILCE-7M5_fw2.00/kit2_boxsize_c1_putback/shots/00101_reread.png"
+    if real.is_file():
+        rgb_real = np.asarray(Image.open(real).convert("RGB"))
+        assert screens.carousel_text_orange(SimpleNamespace(frame=SimpleNamespace(image=rgb_real))) == "Custom 1"
+
+    rgb = np.zeros((480, 640, 3), dtype=np.uint8)
+    rgb[70:85, 115:130] = (255, 255, 255)   # pure-white focus corner: must become white background (255)
+    rgb[75:95, 140:200] = (235, 115, 20)    # orange title pixels: must become black ink (0)
+
+    seen_arrays = []
+
+    def fake_ocr(paths):
+        seen_arrays.append(np.asarray(Image.open(paths[0])))
+        return {paths[0]: [ocr.Line("Custom 1", 1.0, 10, 10, 100, 20)]}
+
+    monkeypatch.setattr(ocr, "read", fake_ocr)
+    cam = SimpleNamespace(frame=SimpleNamespace(path=Path("x.png"), image=rgb), refresh=lambda tag: None)
+    assert screens.carousel_text_orange(cam) == "Custom 1"
+    assert len(seen_arrays) == 1
+    assert seen_arrays[0][70 - 55, 120 - 110] == 255 and seen_arrays[0][80 - 55, 150 - 110] == 0
+
+    monkeypatch.setattr(afreg_run.time, "sleep", lambda _: None)
+    monkeypatch.setattr(screens, "carousel_text", lambda c: "rustom 1 7")
+    monkeypatch.setattr(prove_run, "axis_title", lambda c: "rustom 1 7")
+    monkeypatch.setattr(screens, "option_answer", lambda c: {"title": "Focus Area", "selected": "C1", "value": ""})
+    labels = ["Wide", "Spot: XS", "Expand Spot", "Custom 1", "Tracking: Wide"]
+    axes = {"Spot: XS": {"values": ["Spot: XS", "Spot: M"]}, "Custom 1": {"values": ["Custom 1", "Custom 2", "Custom 3"]}}
+    assert afreg_run.main_at(cam, labels, axes) == 3
+    assert prove_run.axis_reading(cam, ["Custom 1", "Custom 2", "Custom 3"]) == (0, {})
+
+
+def test_chooser_refused_accepts_accented_set_and_rejects_reset():
+    """chooser_refused folds combining diacritics on the Focus Area trash button ('ESÈT' -> 'ESET') while still
+    refusing missing SET or 'RESET'."""
+    assert B.chooser_refused("dialog", "Focus Area Custom 1 •ISET MENU Cancel OK", "Custom 1", "Custom 1") == ""
+    assert B.chooser_refused("dialog", "Focus Area Custom 1 ESÈT MENU Cancel OK", "Custom 1", "Custom 1") == ""
+    assert "SET" in B.chooser_refused("dialog", "Focus Area Custom 1 RESET MENU Cancel OK", "Custom 1", "Custom 1")
+    assert "SET" in B.chooser_refused("dialog", "Focus Area Custom 1 MENU Cancel OK", "Custom 1", "Custom 1")
+
+
+def test_editor_passed_falls_back_to_second_ocr_when_primary_drops_ok(monkeypatch):
+    """live.editor_passed falls back to ocr.second() on the same judged frame when primary OCR drops an editor footer
+    button (such as 'OK'), while still refusing if confirmation words appear in either engine or both lack 'OK'."""
+    from camkit import live, ocr, safety
+
+    logged = []
+
+    class Cam:
+        frame = SimpleNamespace(path=Path("f.png"))
+        screen = SimpleNamespace(kind="unknown")
+        run = SimpleNamespace(log=lambda kind, **kw: logged.append((kind, kw)))
+
+        def refuse(self, key, why):
+            raise safety.Refused(f"{key}: {why}")
+
+    consent = live.BoxEditor("Custom 2's size editor: OK keeps its size", "Custom 2")
+    monkeypatch.setattr(ocr, "second", lambda: "rapidocr")
+
+    by_eng = {None: ("Custom 2", "Custom 2", "ü Reset MENU Cancel"),
+              "rapidocr": ("Custom 2", "Custom 2", "Reset MENU Cancel OK")}
+    monkeypatch.setattr(live, "editor_texts", lambda cam, eng=None: by_eng[eng])
+    assert live.LiveCamera.editor_passed(Cam(), "enter", consent, 7) == 7
+    assert logged and logged[-1][0] == "enter_passed"
+
+    # confirmation in primary refuses without falling back to second engine
+    calls = []
+    monkeypatch.setattr(live, "editor_texts", lambda cam, eng=None: calls.append(eng) or (
+        "Custom 2", "Custom 2 Reset all settings?", "Reset MENU Cancel"))
+    with pytest.raises(safety.Refused, match="question mark"):
+        live.LiveCamera.editor_passed(Cam(), "enter", consent, 7)
+    assert calls == [None]
+
+    # confirmation in second engine also refuses
+    by_eng2 = {None: ("Custom 2", "Custom 2", "Reset MENU Cancel"),
+               "rapidocr": ("Custom 2", "Custom 2 Reset all settings", "Reset MENU Cancel OK")}
+    monkeypatch.setattr(live, "editor_texts", lambda cam, eng=None: by_eng2[eng])
+    with pytest.raises(safety.Refused, match="confirmation"):
+        live.LiveCamera.editor_passed(Cam(), "enter", consent, 7)
+
+    # still refuses when second engine also lacks 'OK'
+    by_eng3 = {None: ("Custom 2", "Custom 2", "Reset MENU Cancel"),
+               "rapidocr": ("Custom 2", "Custom 2", "Reset MENU Cancel")}
+    monkeypatch.setattr(live, "editor_texts", lambda cam, eng=None: by_eng3[eng])
+    with pytest.raises(safety.Refused, match="lacks the editor's 'ok'"):
+        live.LiveCamera.editor_passed(Cam(), "enter", consent, 7)
+
+    real = Path(__file__).resolve().parents[2] / "runs/ILCE-7M5_fw2.00/kit2_boxsize_c2/shots/00426_enter-judged.png"
+    if real.is_file() and ocr.second():
+        monkeypatch.undo()
+        assert live.box_editor_refused(
+            "Custom 2", *live.editor_texts(SimpleNamespace(frame=SimpleNamespace(path=real)), eng=ocr.second())) == ""
+
+
+def test_wide_custom_box_outline_is_not_classified_as_submenu():
+    """A wide Custom box's hollow orange borders (only 2-4 thin horizontal rows) never trigger _sub_bar, whereas a
+    solid submenu highlight bar still returns > 0.8."""
+    import numpy as np
+    from PIL import Image
+    from camkit import screen
+
+    box = np.zeros((480, 640), dtype=np.uint8)
+    box[176:178, 46:594] = 1
+    box[302:304, 46:594] = 1
+    assert screen._sub_bar(box) == 0.0
+
+    bar = np.zeros((480, 640), dtype=np.uint8)
+    bar[46:76, 55:636] = 1
+    assert screen._sub_bar(bar) > 0.8
+
+    real = Path(__file__).resolve().parents[2] / "runs/ILCE-7M5_fw2.00/kit2_boxsize_c2_full/shots/01222_dial.png"
+    if real.is_file():
+        rgb = np.asarray(Image.open(real).convert("RGB"))
+        assert screen.read(SimpleNamespace(image=rgb)).kind == "unknown"

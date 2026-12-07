@@ -284,6 +284,47 @@ def test_set_refuses_a_box_no_two_box_row_of_that_mode_has_before_the_link(maps,
     assert why in str(got.value.code)
 
 
+def test_box_proof_keys_and_no_definition_two_box_fallback(tmp_path):
+    """Pre-definition bodies (`doc = {}`): `box_proof_keys` collects changed keys from `boxes: true` list proofs
+    (never checklists), `two_box` uses `proved` + `proof_keys` only when `shown` draws the row's top label, and
+    `set_plan` refuses unknown boxes or modes whose scan does not draw the row before opening the link."""
+    (tmp_path / boxes_run.PROOF_RUN).mkdir()
+    lines = [
+        {"path": BOX, "kind": "list", "index": 1, "label": "24p", "boxes": True,
+         "changes": [{"key": "global:0x023e", "before": 0, "after": 4}]},
+        {"path": SQ + ["Frame Rate"], "kind": "list", "index": 1, "label": "60fps", "boxes": True,
+         "changes": [{"key": "global:0x0244", "before": 0, "after": 2}]},
+        {"path": ["Time-lapse Settings", "Record Setting"], "kind": "checklist", "index": 0, "boxes": True,
+         "changes": [{"key": "global:0x9999", "before": 0, "after": 1}]},
+    ]
+    (tmp_path / boxes_run.PROOF_RUN / "proofs.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines),
+                                                                 encoding="utf-8")
+    run_ns = SimpleNamespace(dir=tmp_path / "made_up")
+    proved = mode_switch.box_proofs(run_ns)
+    pkeys = mode_switch.box_proof_keys(run_ns)
+    assert proved == {tuple(BOX), tuple(SQ + ["Frame Rate"])}
+    assert pkeys == {tuple(BOX): {"global:0x023e"}, tuple(SQ + ["Frame Rate"]): {"global:0x0244"}}
+
+    shown = lambda: {"S&Q Settings", "File Format"}
+    got = mode_switch.two_box(BOX, "Movie", {}, proved, shown, proof_keys=pkeys)
+    assert got == {"row": SQ, "box": "Rec Frame Rate", "names": ["Frame Rate", "Rec Frame Rate"],
+                   "keys": ["global:0x023e"]}
+    assert mode_switch.two_box(BOX, "Stills", {}, proved, lambda: {"File Format"}, proof_keys=pkeys) is None
+    assert mode_switch.two_box(["S&Q Settings", "Record Setting"], "Movie", {}, proved, shown, proof_keys=pkeys) is None
+
+    plan = mode_switch.set_plan(["S&Q Settings > Frame Rate Settings > Rec Frame Rate=24p"], "Movie", {}, proved,
+                                shown, proof_keys=pkeys)
+    assert plan[0][2]["keys"] == ["global:0x023e"]
+    with pytest.raises(SystemExit) as bad_box:
+        mode_switch.set_plan(["S&Q Settings > Frame Rate Settings > Shutter=24p"], "Movie", {}, proved, shown,
+                             proof_keys=pkeys)
+    assert "'Shutter' is not one of its two boxes" in str(bad_box.value.code)
+    with pytest.raises(SystemExit) as bad_mode:
+        mode_switch.set_plan(["S&Q Settings > Frame Rate Settings > Rec Frame Rate=24p"], "Stills", {}, proved,
+                             lambda: {"File Format"}, proof_keys=pkeys)
+    assert "not a two-box row on the Stills menu" in str(bad_mode.value.code)
+
+
 # ---------------------------------------------------------------- mode_switch --set of a box, through a made-up session
 
 

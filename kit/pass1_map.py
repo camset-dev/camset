@@ -15,7 +15,7 @@ Inputs: <run>/options.jsonl (kit/pass1_labels.py: OCR under the cursor + the sec
 <run>/tiebreak.jsonl (kit/tiebreak.py: the third role's readers where those two disagreed) and
 <run>/checked_labels.json ({frame: label} read by eye, which wins). The sources and the review list name the second
 reader "vllm" and the third "omlx", whatever readers play those roles (the servers that first did); a further third
-reader's reading is under "voters". Rules, from the readings of 2026-10-28:
+reader's reading is under "voters". Rules:
   - carousels (dialog): OCR of the orange line under the title wins; the vision readers tend to read the
     option's icon ("BRK WB") instead of its name ("White Balance Bracket: Lo"); likewise grids, whose
     subtitle names the selected cell ("Tracking: Spot M"; the vision reader said "M");
@@ -93,7 +93,7 @@ def settled(line: dict):
 
 
 def counted(line: dict) -> bool:
-    """Whether a tiebreak line names the models that read it ("models", kit/tiebreak.py since 2026-11-19): its vote is
+    """Whether a tiebreak line names the models that read it ("models", kit/tiebreak.py): its vote is
     then taken afresh by family (majority); an older line's is the "winner" it was written with."""
     return isinstance(line.get("models"), dict)
 
@@ -122,7 +122,7 @@ def build(run: Path) -> dict:
     opts = jsonl.read(run / "options.jsonl")
     ties = {t["frame"]: t for t in jsonl.read(run / "tiebreak.jsonl")}
     # labels read by eye off the frame, keyed by frame: they win over every reader (star ratings, which
-    # OCR and the VLM agreed on wrongly: "Rating Only" read as "Rating (★★★★)", 2026-10-30)
+    # OCR and the VLM agreed on wrongly: "Rating Only" read as "Rating (★★★★)")
     checked = read_json(run / "checked_labels.json") if (run / "checked_labels.json").exists() else {}
     rows = collections.OrderedDict()
     review = []

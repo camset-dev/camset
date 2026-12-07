@@ -434,7 +434,7 @@ RULE_CHARS = 160           # a record's Rule line, the table's "The rule" column
 # whole rule as an agent obeys it, its exceptions as narrow as they are, which AGENTS.md lists and the table shows
 # whole. A condition or an exception never leaves it for want of room: raise this bound instead. Only how the kit
 # carries a rule out (exit statuses, record ids, how a guard reads the screen) may stand in the record's Decision
-NEVER_BROKEN_CHARS = 1500
+NEVER_BROKEN_CHARS = 1800
 NEVER_BROKEN = re.compile(r"(\d+)(st|nd|rd|th) in AGENTS\.md's list")
 
 

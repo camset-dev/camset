@@ -332,3 +332,73 @@ def test_the_shoot_mode_prover_chooses_only_the_five_exposure_modes():
     modes = ["Intelligent Auto", "Program Auto", "Aperture Priority", "Shutter Priority", "Manual Exposure",
              "MR Cam.Set1", *STRAY, "Manual Exposur3", ""]
     assert sm.choosable(modes) == [0, 1, 2, 3, 4]
+
+
+def test_dial_table_accepts_one_dial_body_title_without_set_all():
+    from proving import tables
+    assert tables.dial_table("table", "Mode Dial Control Set\n1 Set with Dial\nShooting Mode Dial")
+    assert not tables.dial_table("table", "Mode Dial Control Set Made-up table")
+    assert not tables.dial_table("menu", "Mode Dial Control Set\n1 Set with Dial\nShooting Mode Dial")
+
+
+def test_shoot_mode_wraps_around_from_opened_family(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    import mode_switch as M
+    from proving import greyed
+
+    class Cam:
+        def __init__(self):
+            self.keys = []
+            self.frame = SimpleNamespace(path=Path("00001_x.png"), image=None)
+
+        def press(self, key, **kw):
+            self.keys.append(key)
+
+        def read(self):
+            return SimpleNamespace(kind="dialog")
+
+    cam = Cam()
+    monkeypatch.setattr(M, "find", lambda *a: None)
+    monkeypatch.setattr(M, "mode_name", lambda c: "Manual Exposure")
+    monkeypatch.setattr(M.ocr, "read", lambda paths, eng=None: {p: [] for p in paths})
+    monkeypatch.setattr(M.ocr, "text_in", lambda lines, box: "Shoot Mode")
+    monkeypatch.setattr(greyed, "choice_refused", lambda *a, **k: "")
+    # From Movie (opened=1) to Stills (family=0) steps (0 - 1) % 4 == 3 downs
+    assert M.shoot_mode(cam, None, None, 0, "Manual Exposure", lambda m: None, opened=1) == "Manual Exposure"
+    assert cam.keys == ["right", "down", "down", "down", "enter"]
+
+
+def test_mode_switch_cleanup_calls_release_secret(tmp_path, monkeypatch):
+    import contextlib
+    from types import SimpleNamespace
+    import mode_switch as M
+
+    released = []
+    start = tmp_path / "start.DAT"
+    start.write_bytes(b"start")
+
+    class FakeCam:
+        def __init__(self, *a, **k):
+            pass
+
+        def release_secret(self):
+            released.append(True)
+
+    monkeypatch.setattr(M, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(M, "check_readers", lambda: None)
+    monkeypatch.setattr(M, "eyes_from_config", lambda r: SimpleNamespace(attach=lambda l: None, close=lambda: None))
+    monkeypatch.setattr(M, "Link", lambda r: contextlib.nullcontext(SimpleNamespace()))
+    monkeypatch.setattr(M, "session_start", lambda *a, **k: start)
+    monkeypatch.setattr(M, "switch_refused", lambda *a, **k: "")
+    monkeypatch.setattr(M, "definition", lambda r: {})
+    monkeypatch.setattr(M, "LiveCamera", FakeCam)
+    monkeypatch.setattr(M, "open_menu", lambda c: None)
+    monkeypatch.setattr(M, "dial_by_menu", lambda *a, **k: (_ for _ in ()).throw(M.Failed("boom")))
+    monkeypatch.setattr(M, "close_screen", lambda c, l: None)
+    monkeypatch.setattr(M, "end_session", lambda *a, **k: SimpleNamespace(after=start, uploaded=False))
+    monkeypatch.setattr(M, "verify_restore", lambda r, s: 0)
+    monkeypatch.setattr(sys, "argv", ["mode_switch.py", "--to", "Movie", "--scan", "fake"])
+    with pytest.raises(SystemExit):
+        M.main()
+    assert released == [True]

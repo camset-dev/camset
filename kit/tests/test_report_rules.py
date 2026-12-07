@@ -391,3 +391,65 @@ def test_equal_fractions_on_a_scale_are_wording_not_conflict():
     assert R.judge({"-2/6": 8, "+3/6": 3, "-4/6": 10}, {8: "-1/3 EV", 3: "+1/2 EV", 10: "-2/3 EV"})[0] == "wording"
     assert R.judge({"-2/6": 8}, {8: "+1/3 EV"})[0] == "conflict"
     assert R.judge({"1/25": 1}, {1: "1/250"})[0] == "conflict"
+
+
+def test_lookbase_and_family_of_work_without_prior_definition():
+    """Without schema names yet, lookbase selects the non-elsewhere record taking the most distinct values across
+    presets (discarding reset parameter records), and family_of falls back to records not owned elsewhere."""
+    base_key, contrast_key = "global:0x0cbb[10]", "global:0x0d4b[10]"
+    look_opts = R.rows_of(None, [
+        {"path": ["Creative Look"], "kind": "lookbase", "option": "base 12", "index": i,
+         "label": lab, "shown": f"{lab}(x)", "base": "b.DAT", "applied": True,
+         "changes": [{"key": base_key, "before": 0, "after": i},
+                     {"key": contrast_key, "before": 0, "after": cval}]}
+        for i, (lab, cval) in enumerate([("PT", 1), ("NT", 0), ("VV", 0), ("FL", 2)]) if i > 0
+    ])["Creative Look / base 12"]
+    assert list(R.values_of(look_opts, elsewhere=frozenset({contrast_key}))) == [base_key]
+    assert list(R.values_of(look_opts, elsewhere=frozenset())) == [base_key]
+    assert list(R.values_of(look_opts, names={contrast_key: "Base Look named elsewhere"})) == [contrast_key]
+
+    fam_opts = R.rows_of(None, [
+        {"path": ["Shoot Mode"], "kind": "dialog", "index": 1, "label": "Movie", "shown": "Movie",
+         "base": "s.DAT", "applied": True, "family_of": [0],
+         "changes": [{"key": "global:0x1c34", "before": 0, "after": 1},
+                     {"key": "global:0x9999", "before": 0, "after": 7},
+                     {"key": "global:0x1c3c", "before": 5, "after": 0}]},
+        {"path": ["Shoot Mode"], "kind": "dialog", "index": 2, "label": "S&Q Motion", "shown": "S&Q Motion",
+         "base": "s.DAT", "applied": True, "family_of": [0],
+         "changes": [{"key": "global:0x1c34", "before": 0, "after": 2},
+                     {"key": "global:0x9999", "before": 0, "after": 7},
+                     {"key": "global:0x1c3d", "before": 5, "after": 0}]},
+    ])["Shoot Mode"]
+    got = R.values_of(fam_opts, elsewhere=frozenset({"global:0x1c3c", "global:0x1c3d"}))
+    assert got == {"global:0x1c34": {"Movie": 1, "S&Q Motion": 2}}
+    # Prior named definitions still match only "family" / "S&Q mode active" when one is present
+    named_got = R.values_of(fam_opts, elsewhere=frozenset({"global:0x1c3c", "global:0x1c3d"}),
+                            names={"global:0x1c34": "Shooting family", "global:0x9999": "Exposure mode"})
+    assert named_got == {"global:0x1c34": {"Movie": 1, "S&Q Motion": 2}}
+
+
+def test_judge_ticks_and_generic_checklist_with_proofs_present(tmp_path):
+    """judge_ticks recognizes 'unticked' labels without false conflicts, and writer.generic creates proper checklist
+    settings even when proofs.jsonl is present for non-'checklist' kinds (checkgrid, context-qualified)."""
+    from writer import generic as G
+
+    assert R.judge_ticks({"Wide: ticked": 0, "Wide: unticked": 1}, {0: "Wide: ticked", 1: "Wide: unticked"}) == ("agrees", [])
+    assert R.judge_ticks({"Wide: ticked": 0, "Wide: unticked": 1}, {0: "Wide: unticked", 1: "Wide: ticked"})[0] == "conflict"
+
+    sample_dat = Path(__file__).resolve().parents[2] / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+    run = a_run(tmp_path, [
+        {"path": ["Focus Area Limit"], "kind": "checkgrid", "index": 0, "label": "Wide: ticked",
+         "base": "b.DAT", "applied": True, "changes": [{"key": "global:0x0050", "before": 1, "after": 0}]},
+        {"path": ["Focus Area Limit"], "kind": "checkgrid", "index": 1, "label": "Wide: unticked",
+         "base": "b.DAT", "applied": True, "changes": [{"key": "global:0x0050", "before": 0, "after": 1}]},
+    ])
+    (run / "dat" / "00001_sample.DAT").write_bytes(sample_dat.read_bytes())
+    doc = {"camera": "ILCE-TEST_fw1.00", "settings": []}
+    report = [{"row": "Focus Area Limit [Stills mode, Focus Area Limit]", "options": 2, "kinds": ["checkgrid"],
+               "records": {"global:0x0050": {"verdict": "missing", "schema_name": None,
+                                             "proved": {"Wide: ticked": 0, "Wide: unticked": 1},
+                                             "names": {"Wide: ticked": "box", "Wide: unticked": "box"}}}}]
+    G.generic(doc, report, run, "2026-12-04")
+    (s,) = doc["settings"]
+    assert s["name"] == "Focus Area Limit [Stills mode, Focus Area Limit]: Wide"
+    assert s["values"] == [[0, "Ticked"], [1, "Not ticked"]]

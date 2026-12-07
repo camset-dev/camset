@@ -1,5 +1,5 @@
 """The memory sets' twins: the set records that share an id with a live record, sorted from a camera's definition and
-one of its settings files, and the plain list rows a registration spot check can change (2026-11-09).
+one of its settings files, and the plain list rows a registration spot check can change.
 
     .venv/bin/python kit/tools/set_twins.py --evidenced RUN|'' [--file DAT] [--count 40] [--scan RUN]
     ... then kit/provers/memreg_run.py --list, which reads what this wrote

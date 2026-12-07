@@ -1,7 +1,7 @@
 """Upload a settings file, wait for the camera's restart, download and list what did not take.
 Or, with --diff REF.DAT, download TAG from the camera and print the record diff against REF.DAT.
 
-    .venv/bin/python -u kit/tools/upload_check.py kit2_pass2/start_2026-10-29b.DAT   # in the camera's runs/<model>_fw<fw>/
+    .venv/bin/python -u kit/tools/upload_check.py kit2_pass2/start_2026-10-29b.DAT # in the camera's runs/<model>_fw<fw>/
     .venv/bin/python kit/tools/upload_check.py --diff REFERENCE.DAT TAG [--run kit2_dial]
     CAMSET_USB=1 .venv/bin/python -u kit/tools/upload_check.py FILE      # over USB
     .venv/bin/python kit/tools/upload_check.py --adopt          # take in downloads made before the manifest
@@ -37,6 +37,7 @@ kit/exit_status.py) when it does not: other records still differ, or the camera 
 chain's upload step stops there (kit/tools/chain.py).
 """
 import argparse
+import contextlib
 import functools
 import glob
 import json
@@ -103,7 +104,7 @@ def in_use_changes(new: camset.Camset, ref: camset.Camset, camera: str | None = 
     """(record, profile) pairs where `new` changes a parameter of a profile in use in either mode, by the camera's
     picture_profile_in_use (in_use_records; by default the camera the kit works on); None when its camera file names
     none, so the check cannot be made. Files of another model than the camera's are not checked ([]).
-    2026-11-01: a test file that rewrote PP11's copies while Movie had PP11 in use boot-looped the
+    a test file that rewrote PP11's copies while Movie had PP11 in use boot-looped the
     camera in Movie mode until the owner ran Initialize."""
     camera = camera or the_camera()
     rec = in_use_records(camera)
@@ -132,19 +133,49 @@ def read_noted(*files) -> list:
 # Initialize change (data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json); and the memory slots' registration records
 # (camkit.not_by_file: NOT_BY_FILE, and 0x0170 in the S&Q and Time-lapse sets), only for the slots the camera's own
 # download shows filled (filled_left_of: a slot that reads empty tolerates nothing; any of the twelve sections since
-# 2026-11-21, Memory 1-3 by key alone before). A restore by hand after an Initialize leaves them as it wrote them
+# Memory 1-3 by key alone before). A restore by hand after an Initialize leaves them as it wrote them
 KNOWN_LEFT = {"ILCE-1M2": ("global:0x18cb", "global:0x1126")}
 
 
+def _definition_known_left(model: str) -> set[str]:
+    """Read optional 'not_restored_by_file' / 'known_left' keys from a definition or camera file matching `model`."""
+    keys: set[str] = set()
+    candidates: list[Path] = []
+    cam = the_camera()
+    if cam and cam.startswith(f"{model}_"):
+        candidates.extend([definitions.camera_file(cam), definitions.path(cam)])
+    with contextlib.suppress(Exception):
+        active = definitions.active(required=False)
+        if active is not None:
+            candidates.append(active)
+    for p in candidates:
+        if p is None or not p.is_file():
+            continue
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        doc_model = doc.get("model") or (doc.get("camera") or {}).get("model")
+        if doc_model != model:
+            continue
+        for field in ("not_restored_by_file", "known_left"):
+            for item in doc.get(field) or ():
+                if isinstance(item, str) and item.strip():
+                    keys.add(item.strip())
+                elif isinstance(item, dict) and isinstance(item.get("key"), str):
+                    keys.add(item["key"].strip())
+    return keys
+
+
 def known_left(f: Path, camera: Path | None = None) -> frozenset:
-    """The keys of the records a settings file never sets back, for the model of the file `f`: KNOWN_LEFT, and the
-    registration records of each memory slot the camera's download `camera` shows filled (filled_left_of; none with no
-    download); empty for a model none names, or a file that cannot be read."""
+    """The keys of the records a settings file never sets back, for the model of the file `f`: KNOWN_LEFT, definition
+    metadata, and the registration records of each memory slot the camera's download `camera` shows filled."""
     try:
         model = camset.read(f).model
     except Exception:
         return frozenset()
-    return frozenset(KNOWN_LEFT.get(model, ())) | (filled_left_of(camera) if camera is not None else frozenset())
+    base = set(KNOWN_LEFT.get(model, ())) | _definition_known_left(model)
+    return frozenset(base) | (filled_left_of(camera) if camera is not None else frozenset())
 
 
 def pending_file(pending: dict, f: Path, root: Path) -> bool:
@@ -164,7 +195,7 @@ def pending_file(pending: dict, f: Path, root: Path) -> bool:
 def held_already(link, f: Path) -> Path | None:
     """The camera's own download (a download like any other, in the run's dat/ and the manifest), compared with `f` by
     the restore check's comparison (camkit.session.compared): the download where no record differs, so the camera
-    already holds the file and an upload would only restart it (about 45 s with its check, 2026-11-19, which a chain of
+    already holds the file and an upload would only restart it (about 45 s with its check, which a chain of
     small runs paid before and after each); else None, said with the count. None too where the camera refuses the
     download, or where the two cannot be compared (a records checksum that does not hold, a layout the reader does not
     know, a file that cannot be read): said in one line, and the upload goes as before."""
@@ -255,7 +286,7 @@ def main() -> int | None:
                 print(f"  {c.key} {name} {c.before} -> {c.after}")
         return
     f, run = Path(a.file), Run(a.run)
-    # 2026-11-01 (owner): "we should never set settings outside boundaries, we should be setting settings on
+    # "we should never set settings outside boundaries, we should be setting settings on
     # the camera and seeing changes". Only files the camera wrote (their bytes a download's in the manifest)
     # go back to it, to put a state back; nothing built or edited by hand is uploaded
     try:
@@ -307,6 +338,9 @@ def main() -> int | None:
     known = known_left(f)
     left_of = (lambda after: known_left(f, after)) if pending is not None else None
     with Link(run, **restoring) as link:
+        if callable(getattr(link, "in_playback", None)) and link.in_playback() is True:
+            print("camera is in Playback; exit Playback on the camera first (nothing was uploaded)", flush=True)
+            return EXIT_UNRESTORED
         # the camera compared with the file first (held_already), but with a restore by hand pending, which puts its
         # start file back and checks it as it always did, or --always
         held = held_already(link, f) if pending is None and not a.always else None

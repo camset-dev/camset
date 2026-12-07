@@ -1,19 +1,19 @@
 """An option a list, a side list or a carousel draws grey (prove_run.prove_row, proving.sidelists.prove_side_row; the
-owner, 2026-11-19: "your selecting grey out items and assuming they are changing in PP"): it is never entered to choose
+owner: "your selecting grey out items and assuming they are changing in PP"): it is never entered to choose
 it, and why it is greyed is read once a row (the row's one Enter for that, which the camera may still apply: TRY).
 
     what = greyed.judge(cam, name, label, k, saved, back)
     ENTER   drawn white, or whether it is drawn grey cannot be told (said, option by option), or the value the row was
             saved on (its put-back): entered as before
     TRY     the row's first option drawn grey whose reason the camera's Help did not give: the one Enter of the row, to
-            read the camera's notice (the owner's way, 2026-10-28: "if you hit center button to activate it, the popup
+            read the camera's notice (the owner's way: "if you hit center button to activate it, the popup
             says why"), never a second on that row in the run but where the camera applied the first, which only the
             other eye had told grey (Misjudged); not with NEVER_ENTER
     SKIP    drawn grey and its reason read, or NEVER_ENTER: no key at all on it; the line says greyed as drawn
 
 Whether an option is drawn grey, two eyes can tell, each on the frame the cursor stands on (drawing): the pixels
 (proving.screens.drawn_grey: a list's and a side list's lit band, a carousel's lit icon) and the second reader, never
-a third nor one standing in for the second (the owner, 2026-11-19: "the VLM text needs to include which text is
+a third nor one standing in for the second (the owner: "the VLM text needs to include which text is
 grey"). On a side list the reader's flag for the option comes from its answer about the whole list on show (Flags:
 camkit.vlm's entries.v2, asked in the background where the cursor reaches an option no screenful asked showed, never
 once an option), matched to the option by its label; a list was measured so too and is told by its pixels alone
@@ -53,7 +53,7 @@ REASONS: dict = {}          # {row name: Reason, or Misjudged} read this run: on
 LABELS: set | None = None   # the row labels a blocker is named by (labels(): the definition's and the page model's)
 FOLLOWS = re.compile(r"not available as follows\b", re.I)
 EYES = ("pixels", "reader")
-# What the second reader is asked whether an option is grey, by the kind of screen (reader census, 2026-11-19):
+# What the second reader is asked whether an option is grey, by the kind of screen (reader census):
 # - a side list (WHOLE_LIST, below; a list is told by its pixels alone): the whole list, every entry with its flag
 #   (entries.v2: Flags), once a screenful, in the background. Asked about the lit item alone, Qwen3.8-27B and
 #   GLM-4.6V-Flash called none of 60 grey side-list
@@ -68,7 +68,7 @@ ASKED = {"dialog": "carousel"}
 LISTS = {"list", "sidelist"}
 # The kinds of screen whose options listen to the second reader's whole-list flag (Flags), measured by the reader
 # census (--variants entries, Qwen3.8-27B): on side lists it called 90.8% of 142 grey entries the cursor was not on grey
-# and no white one (272 and 72 right), so side lists listen; on lists (2026-11-20) it called 3 in 100 lit white entries
+# and no white one (272 and 72 right), so side lists listen; on lists it called 3 in 100 lit white entries
 # grey (97.1% of 136 right) and 8 in 100 unlit ones (91.9% of 371), where the pixels told every grey list frame, so a
 # list is told by its pixels alone: it makes no Flags, asks no whole-list question and queues nothing. A reader measured
 # at 99% or more on both white figures can be switched on for lists by adding "list" here.
@@ -560,7 +560,7 @@ def leave(cam, name: str) -> None:
         raise Failed(f"{name}: MENU on the list left {cam.read().kind}, not the row's page ({cam.frame.path.name})")
 
 
-# ------------------------------------------------------------------ an entry chosen by a caller's word (2026-11-20)
+# ------------------------------------------------------------------ an entry chosen by a caller's word
 # The provers that press Enter on an entry a caller names (mode_switch's Shoot Mode choice, prove_run --first on an
 # axis, carousel_fields_run's option, bracket_run --option, optboxes_run --option, grid_run's cells, filter_run's
 # chooser and boxes, customshoot_run's ticks, orient_run's choice) and the checklist boxes prove_run flips under
@@ -600,10 +600,19 @@ def choice_drawing(cam) -> tuple:
         p = float(np.percentile(ink, 95))
         grey = True if p <= GREY_LINE - GREY_TELL else False if p >= GREY_LINE + GREY_TELL else None
         return grey, p, "its label's text on the row's band"
+    if kind == "checkgrid" and getattr(s, "bar", None) and image is not None:
+        g = camscreen._grey(image)[60:118, 0:640]
+        o = camscreen._orange(image)[60:118, 0:640]
+        ink = g[(g > GREY_INK) & ~o]
+        if len(ink) < GREY_MIN:
+            return None, None, "its subtitle shows too little text to read"
+        p = float(np.percentile(ink, 95))
+        grey = True if p <= GREY_LINE - GREY_TELL else False if p >= GREY_LINE + GREY_TELL else None
+        return grey, p, "its subtitle's text"
     return None, None, f"the kit has no pixel reading for an entry of a {kind!r} screen"
 
 
-# The readings no real grey entry has calibrated yet (the reviewer of grey-before-enter, 2026-11-20): a carousel's or
+# The readings no real grey entry has calibrated yet (the reviewer of grey-before-enter): a carousel's or
 # dialog's lit column icon, which the camera redraws with the axis value (Spot's icon carries its "L", Drive Mode's its
 # "Hi+"), and a checklist item's label on its row's band, read by the lists' threshold. A proof line chosen on either
 # says so (UNMEASURED, its "grey_judged"), and the first camera refusal after an Enter on an entry either read white
@@ -618,15 +627,18 @@ UNMEASURED = {
             "been measured",
     "checklist": "judged by the item's label on its row's band, by the lists' threshold; a greyed checklist item has "
                  "not been measured",
+    "checkgrid": "judged by the grid's subtitle text, by the lists' threshold; a greyed checkgrid cell has not been "
+                 "measured",
 }
 MISJUDGED = "grey_misjudged.jsonl"
 
 
 def reading_of(cam) -> str | None:
     """The uncalibrated reading choice_drawing judges the entry on show by ("icon" on a carousel or dialog, "checklist"
-    on a checklist), or None (a list's band, which the memory does not hold, or a screen no reading tells)."""
+    on a checklist, "checkgrid" on a checkgrid), or None (a list's band, which the memory does not hold, or a screen no reading tells)."""
     read = getattr(cam, "read", None)
-    return {"dialog": "icon", "checklist": "checklist"}.get(getattr(read(), "kind", None) if callable(read) else None)
+    return {"dialog": "icon", "checklist": "checklist", "checkgrid": "checkgrid"}.get(
+        getattr(read(), "kind", None) if callable(read) else None)
 
 
 def memory_file(camera: str | None = None):
@@ -706,7 +718,7 @@ def run_name(run) -> str | None:
 
 
 # Shoot Mode's Intelligent Auto, whose lit icon in the carousel's family column is green (no red for choice_drawing to
-# read): its normal look as the camera draws it, measured on its own frames (2026-11-21, 550 frames with it lit over 166
+# read): its normal look as the camera draws it, measured on its own frames (550 frames with it lit over 166
 # runs, both eyes): in the column's lit-row band (AUTO_BAND) 373 to 745 green pixels (green over 90, 40 over red and
 # blue), their 95th percentile of green 204 to 255; with any other mode lit (1,782 frames) no green pixel there. No
 # greyed Intelligent Auto was ever drawn. AUTO_MIN and AUTO_GREEN take that look with a margin under each lowest (73
@@ -743,7 +755,7 @@ def choice_refused(cam, name: str, label: str, auto_allowed: bool = False) -> st
     "" where it is drawn white (choice_drawing, on the frame on show). Plain words for the run's failure: what it is,
     that it is drawn grey or cannot be told, what the reading saw, and that nothing was pressed on it. A row the
     camera's memory marks misjudged for the reading on show is refused before any reading (UNMEASURED's note).
-    auto_allowed: the owner's word for the run that Shoot Mode's Intelligent Auto may be chosen (2026-11-21): where the
+    auto_allowed: the owner's word for the run that Shoot Mode's Intelligent Auto may be chosen: where the
     red reading cannot tell it, it goes only drawn in its normal look (auto_look), on that row and entry alone."""
     reading = reading_of(cam)
     marked = misjudged(name, reading) if reading else None

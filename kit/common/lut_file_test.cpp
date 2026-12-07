@@ -74,9 +74,8 @@ static void states() {
     CHECK(lut_file::recordingProblem(true, lut_file::kNotRecording).empty());
     for (long long v : {1LL, 2LL, 3LL}) CHECK(lut_file::recordingProblem(true, v).find("reads " + std::to_string(v)) != std::string::npos);
     CHECK(lut_file::recordingProblem(false, 0).find("could not be read") != std::string::npos);
-    // DeleteUserBaseLook's list names every place there is, not the places that hold a LUT: the a1 II listed 1 to 16
-    // and All with all sixteen empty (2026-11-19), so a listed place refuses nothing. A value no reading of the list
-    // explains, or a list that cannot be read, still refuses
+    // DeleteUserBaseLook's list includes all places 1-16 and All regardless of occupancy, so listed slots never
+    // refuse on their own. Unreadable lists or unexpected values still refuse.
     std::vector<long long> every;
     for (long long p = 1; p <= 16; ++p) every.push_back(p);
     every.push_back(0xFFFF);

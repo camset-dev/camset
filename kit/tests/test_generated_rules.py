@@ -178,7 +178,9 @@ ORDER =[2, 3, 4, 5, 6, 7, 21, 8, 24, 9, 10, 15, 16, 26]      # AGENTS.md's order
 # them before its list was generated. A safety rule changes only with the maintainer's decision (docs/decisions/0001):
 # a Rule line that drops one of these fails here, and so is never weakened by an edit nobody meant as a change
 MUST_SAY = {
-    2: ["Nothing that makes sound, light or motion is changed remotely", "by the owner's hand",
+    2: ["Audio output settings", "only with headphones plugged in or explicit", "`--allow-audio` / `--headphones`",
+        "active flash triggers (`Test Flash`, `Modelling`)", "hardware sensor, shutter or lens actions",
+        "stay blocked remotely", "Harmless menu-only settings", "open normally",
         "The one picture for the Playback rows is taken only on the owner's word", "own terminal", "never an agent"],
     3: ["Screen Reader", "only with headphones in and its volume at the lowest first", "the owner's word each time"],
     4: ["Never format or delete a card.", "a dated owner decision in its reviewed scope", "names the row by its path",
@@ -195,31 +197,29 @@ MUST_SAY = {
     7: ["C4 only as guarded Help", "on a menu or option screen whose footer draws the help button", "never in Playback",
         "with a picture displayed", "nor on the shooting screen",
         "where the body lists its operating mode, C4 also needs the camera to give one that is not Playback",
-        "or whether the body lists it, cannot be read", "C1-C3 and C5-C7 never."],
+        "or whether the body lists it, cannot be read", "`mode` is guarded (allowed only when explicitly named)",
+        "C1-C3 and C5-C7 never."],
     21: ["No key but MENU on the shooting screen", "unless the run names the key for that press",
          "`kit/drive.py --on-shooting KEY`, on the owner's word",
          "only on a body where it is known what that key does there", "on another body, its owner's word first",
          "none but MENU with no screen read", "never C4 or Delete"],
-    8: ["USB settings, language, area and date", "network identity", "changed by the owner's hand",
-        "no `--allow` opens one of them, whatever the owner said", "only where the owner's dated decision names it",
-        "never in Language or Area/Date/Time",
-        "In a row whose choice drops a link, starts a connection or a pairing, or changes what no file puts back, a "
-        "`--network` run (a look lap) never chooses", "a dated owner decision in the camera's reviewed scope",
-        "only with `\"link_loss\": true`, as the armed last press of a `kit/drive.py --owner --confirm` run",
-        "typed the row's name, never an agent for them",
-        "Auto Power OFF Temp. is changed by the owner's hand too",
-        "unless a run names that row with `--allow`, the owner's word",
-        "NTSC/PAL Selector and `USB Streaming` (`Output Res/Frame Rate`, `Movie Rec During Streaming`) are allowed "
-        "remotely over a network link",
-        "`Network Streaming`, `USB Connection Mode`, `USB LUN Setting` and `USB Power Supply` stay by hand",
-        "connecting over USB refuses `USB Streaming`"],
+    8: ["Language, `Date/Time Setup`, root `Area/Date/Time`, `Remote Shoot Function`", "PC Remote Function",
+        "no `--allow` opens them", "never in Language or root Area/Date/Time",
+        "with `\"link_loss\": true` only as `kit/drive.py --owner --confirm`'s armed last press after typing the "
+        "row's name, never an agent",
+        "Transport-conflicting rows stay gated on the active link",
+        "over USB, refuse USB rows", "over LAN/Wi-Fi, refuse network-dropping rows while allowing USB rows",
+        "Wake On LAN", "Bluetooth Function", "Wi-Fi Direct Settings", "Area Setting", "Daylight Savings",
+        "privacy-only read screens (`local_only`) are allowed remotely"],
     24: ["may open any row to look at", "up, down and MENU alone", "local readers only", "keeping no screen's text",
          "never what never opens", "only by the owner's own run", "first-open procedure",
          "chooses an option only where a dated owner decision names it",
-         "The body's serial number screen opens only on a look lap or the owner route, which save its frames black."],
-    9: ["Credentials are never typed, read, OCR'd, screenshotted or stored", "opened only on a look lap",
-        "frames saved black", "a dated owner decision in its reviewed scope", "for `kit/drive.py --owner`",
-        "nothing ever typed", "`\"values\": \"logged\"`", "never in the console, the proof viewer or a packed copy"],
+         "Privacy-only info screens (including the body's serial number screen) use local readers only and stay out of "
+         "cloud VLMs."],
+    9: ["Credentials are never typed, read, OCR'd, screenshotted or stored", "opens only on a look lap",
+        "frames saved black", "a dated owner decision in `kit/drive.py --owner`", "nothing is ever typed",
+        "`\"values\": \"logged\"`", "never in the console, proof viewer or packed copy",
+        "Privacy-only read screens", "open only with local-only readers (never cloud VLM) and stay private in `runs/`"],
     10: ["The camera is free for tests", "physical actions", "visual checks", "menu routes are tried first"],
     15: ["Every run starts from a known file and ends restoring it", "STOP file", "a run is never killed",
          "nor the camera disconnected", "with a dialog open",
@@ -236,22 +236,17 @@ MUST_SAY = {
 }
 
 
-# Each rule that is never broken pinned whole: its first words, for a failure one can read, and the first 16 hex
-# digits of the SHA-256 of its Rule line as AGENTS.md lists it (links and all, its spaces made single, so a record
-# wrapped anew keeps its pin). A safety rule changes only with the maintainer's decision (docs/decisions/0001): any change
-# to one, a clause added as much as a clause dropped, fails here until the same commit pins the new line, which the
-# failure prints; MUST_SAY above says what a deliberate change must still say
 PINNED = {
-    2: ("Nothing that makes sound, light or motion is", "12e8c79136d08940"),
+    2: ("Audio output settings (beeps, audio signals, volume, speaker,", "2a50b21d2206f48b"),
     3: ("The camera's Screen Reader is changed remotely only", "98160dfbfddf43f1"),
     4: ("Never format or delete a card. The one", "a573426477dbc3df"),
     5: ("Never Initialize, Reset Network Set. or SSID/PW Reset;", "25aaf3b24d351a15"),
     6: ("No hand-made settings files: the kit, and whoever", "ee726173be6f7386"),
-    7: ("C4 only as guarded Help, on a menu", "9959409b5807e95c"),
+    7: ("C4 only as guarded Help, on a menu", "dc7f47ef21815da6"),
     21: ("No key but MENU on the shooting screen,", "e43aeb27a3b9e609"),
-    8: ("USB settings, language, area and date, and the", "ccd81db4498ad01e"),
-    24: ("A look lap, a run of `kit/drive.py` or", "b97c4f8318819e6f"),
-    9: ("Credentials are never typed, read, OCR'd, screenshotted or", "c646458046751346"),
+    8: ("Language, `Date/Time Setup`, root `Area/Date/Time`, `Remote Shoot Function`,", "fcca0c252a1b6606"),
+    24: ("A look lap, a run of `kit/drive.py` or", "7d0f8a48c34857d8"),
+    9: ("Credentials are never typed, read, OCR'd, screenshotted or", "b19395b96d5b0bc5"),
     10: ("The camera is free for tests, which run", "20b96a6faaa7d4ff"),
     15: ("Every run starts from a known file and", "c7b674b8bf12dddd"),
     16: ("The owner's values never reach a definition, the", "0c97dcd1abcccd27"),

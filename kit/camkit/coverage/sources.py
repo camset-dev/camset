@@ -238,7 +238,7 @@ def record_base(key) -> str | None:
 
 # the labels' folds and comparisons memoised while a build runs (build: {function: {arguments: result}}, else None):
 # a build folds the same labels about a million times (1,641 distinct strings and 65,920 pairs on the a1 II,
-# 2026-11-18), and the folds themselves (camkit.safety, camkit.match) stay uncached, as the guards use them
+# ), and the folds themselves (camkit.safety, camkit.match) stay uncached, as the guards use them
 _MEMO = None
 
 
@@ -363,7 +363,7 @@ def excluded_under(path: tuple, sony: dict, header: set) -> tuple | None:
     """The row of Sony's Save/Load list (or of the file's header) that a row's path is, or is below, the nearest one,
     as the list writes it; None for none: a row below a row the list leaves out of the settings file is left out with
     it. Compared folded (plain), as the ledger compares labels everywhere else: "FTP Transfer Func" is the list's
-    "FTP Transfer Func." (review B11, 2026-11-18)."""
+    "FTP Transfer Func."."""
     folded = {}
     for k in (*header, *sony):          # the list's own spelling where both name the row
         folded[tuple(_pkg().plain(x) for x in k)] = k

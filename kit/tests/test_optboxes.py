@@ -107,6 +107,7 @@ def test_the_normaliser_alone_puts_the_runs_readings_in_the_boxs_shape():
     assert live.box_value("1OO +", "100+") == "100+" and live.box_value("Lower Limit", "Std+Range") == "LowerLimit"
     assert live.box_number("÷10", "±5") == 10 and live.box_number("±?", "±5") is None
     assert live.box_value("±?", "±5") == "±?", "no clean digits: left as read, for the walk to judge"
+    assert live.box_shape("·5") == ("±", "") and live.box_value("·5", "·5") == "±5"
 
 
 def frames_cam(frames):

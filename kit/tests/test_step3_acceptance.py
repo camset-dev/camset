@@ -463,11 +463,11 @@ def test_harness_an_ordinary_lap_opens_seen_rows_and_skips_a_never_open_one(tmp_
 
 NETWORK = ["--network"]
 NETWORK_DECISION = {"date": DAY, "lifts": "network", "why": "the owner: the kit may choose Off there",
-                    "rows": ["Bluetooth Function"], "options": {"Bluetooth Function": ["Off"]}}
+                    "rows": ["Airplane Mode"], "options": {"Airplane Mode": ["Off"]}}
 # A dated network decision naming a row that is on none of these pages: on main it lets a --network run start (main
 # stops one with no decision before it connects), so a test of what must STILL be refused runs a real lap on main and
 # passes there; after step 3 it changes nothing (D4: a decision only lets a look lap choose a named option)
-UNRELATED = {"date": DAY, "lifts": "network", "why": "the owner: Bluetooth Function", "rows": ["Bluetooth Function"]}
+UNRELATED = {"date": DAY, "lifts": "network", "why": "the owner: Airplane Mode", "rows": ["Airplane Mode"]}
 
 
 def lap_with(tmp_path, monkeypatch, target, seen_target, argv=NETWORK):
@@ -508,7 +508,7 @@ LOOK_OPENS = {
     "Area/Date/Time Setting": srow("Area/Date/Time Setting", "", kind="unknown",
                                    lines=("Area Setting", "Date/Time", SECRET_DATE), options=()),
     # Wi-Fi and Bluetooth settings
-    "Wi-Fi Frequency Band": srow("Wi-Fi Frequency Band", "2.4GHz", options=("2.4GHz", "5GHz")),
+    "Bluetooth Rmt Ctrl": srow("Bluetooth Rmt Ctrl", "Off", options=("On", "Off")),
     "Airplane Mode": srow("Airplane Mode", "Off"),
     # address screens
     "Display Wi-Fi Info.": srow("Display Wi-Fi Info.", "", kind="unknown",
@@ -533,6 +533,8 @@ LOOK_OPENS = {
     "Privacy Notice": srow("Privacy Notice", "", kind="unknown",
                            lines=("Privacy Notice", "How the camera handles information."), options=("OK",)),
 }
+LOOK_OPENS["Edit Device Name"] = srow("Edit Device Name", "", kind="unknown", lines=(SECRET_NAME,), options=())
+LOOK_OPENS["Set Copyright"] = srow("Set Copyright", "", kind="unknown", lines=("Rights",), options=())
 CREDENTIAL_ROWS = ("Access Authen. Info", "Password")
 # version 2: IP Address Setting left LOOK_OPENS (D1 (c), O-10: safety.acts_on_open names it, never opened by a look lap);
 # the crawl takes Display Wi-Fi Info. too (O-6): CRAWL_OPENS is LOOK_OPENS
@@ -600,9 +602,9 @@ def test_drive_look_lap_opens_a_seen_never_open_row(tmp_path, monkeypatch, scope
 # drive.py's first open (21bf67e, as built) keeps RESTORE_BY_HAND and exits 5 where the screen after the Right has no kind the kit reads or no readable text (its frames kept black); the crawl makes the look lap's first open of these rows
 DRIVE_FIRST_OPEN_BY_HAND = ("Language", "USB Connection Mode", "Area/Date/Time Setting",
                             "Display Wi-Fi Info.", "Access Authen. Info", "Password", "Slide Show",
-                            "Display Serial Number", "Privacy Notice")
+                            "Display Serial Number", "Privacy Notice", "Edit Device Name", "Set Copyright")
 DRIVE_FIRST_OPEN_BLANKED = ("Language", "USB Connection Mode", "Area/Date/Time Setting",
-                            "Access Authen. Info", "Password", "Display Serial Number")
+                            "Access Authen. Info", "Password", "Edit Device Name", "Set Copyright")
 
 
 @pytest.mark.parametrize("label", list(LOOK_OPENS))
@@ -884,7 +886,7 @@ def test_look_lap_judges_the_lit_bar_not_the_page_model(tmp_path, monkeypatch, s
     assert lap.sim.opened(2), lap.keys
 
 
-@pytest.mark.parametrize("bar", ["Language", "Access Authen. Info", "Display Serial Number", "Wi-Fi Connect"])
+@pytest.mark.parametrize("bar", ["Language", "Access Authen. Info", "Edit Device Name", "Wi-Fi Connect"])
 def test_look_lap_opens_a_lit_bar_it_has_not_seen_only_under_the_first_open_procedure(tmp_path, monkeypatch, scope,
                                                                                        bar):
     """D1: the page model's row is seen, but the lit bar reads another row, one this body has not seen opened: it is not
@@ -934,7 +936,7 @@ def test_look_lap_first_open_whose_check_finds_a_change_keeps_the_marker_and_exi
 INSIDE_SCREENS = [
     srow("Language", "English", options=("English", "Français")),                                   # a list
     srow("Audio signals", "On", kind="dialog", options=("On", "Off")),                               # a carousel
-    srow("AF Illuminator", "Auto", kind="checklist", options=("Auto", "Off")),                       # a checklist
+    srow("Bluetooth Rmt Ctrl", "Off", kind="checklist", options=("On", "Off")),                       # a checklist
     srow("Wi-Fi Connect", "Off", kind="dialog", lines=("Connect to the access point?",),             # a dialog asking
          options=("OK", "Cancel")),
     srow("Format", "", kind="unknown", lines=("Format Slot 1?", "All data will be deleted."),        # Format's question
@@ -968,14 +970,16 @@ def test_crawl_look_lap_walks_inside_with_up_down_and_menu_alone(tmp_path, monke
 
 
 def test_drive_look_lap_chooses_the_option_a_decision_names_and_no_other(tmp_path, monkeypatch, scope):
-    """D2/D4: a dated network decision naming Off of Bluetooth Function lets Enter choose Off, as today; On, which it does
+    """D2/D4: a dated network decision naming Off of Airplane Mode lets Enter choose Off when not marked never-choose; On, which it does
     not name, is never chosen."""
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NEVER_CHOOSE_RE", rows_mod._Rx([]))
     scope(NETWORK_DECISION)
-    row = srow("Bluetooth Function", "On", options=("On", "Off"), current=0)
-    d = drive_run(tmp_path / "off", monkeypatch, [DRIVE_MODE, row, ISO], ["Bluetooth Function"],
-                  ["right", "down", "enter:Off"], extra=NETWORK, seen=["Bluetooth Function"])
-    assert d.sim.chosen == [("Bluetooth Function", "Off")], (d.keys, d.out[-1500:])
-    d = drive_run(tmp_path / "on", monkeypatch, [DRIVE_MODE, row, ISO], ["Bluetooth Function"], ["right", "enter:On"],
+    row = srow("Airplane Mode", "On", options=("On", "Off"), current=0)
+    d = drive_run(tmp_path / "off", monkeypatch, [DRIVE_MODE, row, ISO], ["Airplane Mode"],
+                  ["right", "down", "enter:Off"], extra=NETWORK, seen=["Airplane Mode"])
+    assert d.sim.chosen == [("Airplane Mode", "Off")], (d.keys, d.out[-1500:])
+    d = drive_run(tmp_path / "on", monkeypatch, [DRIVE_MODE, row, ISO], ["Airplane Mode"], ["right", "enter:On"],
                   extra=NETWORK)
     assert d.sim.chosen == [] and "enter" not in d.keys, d.keys
 
@@ -994,9 +998,9 @@ def test_a_never_choose_row_is_never_chosen_whatever_a_decision_names(tmp_path, 
 
 # ============================================================================================ D2: withholding
 
-WITHHELD_ROWS = ["Access Authen. Info", "Password", "Area/Date/Time Setting", "Display Wi-Fi Info.",
-                 "Display Serial Number"]       # version 2: IP Address Setting out (O-10), Display Wi-Fi Info. in (O-6)
-SECRETS = (SECRET_USER, SECRET_PW, SECRET_IP, SECRET_MAC, SECRET_DATE, SECRET_SERIAL)      # never the link's own 192.0.2.10
+WITHHELD_ROWS = ["Access Authen. Info", "Password", "Area/Date/Time Setting", "Edit Device Name",
+                 "Set Copyright"]
+SECRETS = (SECRET_USER, SECRET_PW, SECRET_NAME, SECRET_DATE)      # never the link's own 192.0.2.10
 
 
 def _run_files_text(run) -> str:
@@ -1016,7 +1020,7 @@ def test_look_lap_keeps_and_prints_no_secret_and_asks_local_readers_only(tmp_pat
     for secret in SECRETS:
         assert secret not in kept, secret
     assert lap.local and lap.local[0] is True                  # local readers only, before the link opened
-    assert vlm.LOCAL_ONLY is True
+    assert vlm.is_local_only() is True
     assert (lap.run.dir / vlm.LOCAL_MARKER).exists()
     if os.name == "posix":
         assert stat.S_IMODE(lap.run.dir.stat().st_mode) & 0o077 == 0
@@ -1105,7 +1109,7 @@ def test_drive_opens_an_open_row_whose_bar_shows_a_known_value(tmp_path, monkeyp
 
 
 NEVER_OPEN_WITH_VALUES = [("Language", "English"), ("Audio signals", "On"), ("Wi-Fi Connect", "Off"),
-                          ("Access Authen. Info", "Off"), ("AF Illuminator", "Auto"), ("SteadyShot", "On"),
+                          ("Access Authen. Info", "Off"), ("Edit Device Name", "Cam"), ("Pairing", "Off"),
                           ("Format", "Slot 1"), ("Version", "4.00"), ("Setting Reset", "Camera Settings Reset")]
 
 
@@ -1150,8 +1154,8 @@ COLLISIONS = {
         [srow("File Number", "Reset", options=("Series", "Reset")), srow("File Number Reset", "")], None),
     "Del + ete vs Delete": ([srow("Del", "ete", options=("ete", "x")), srow("Delete", "")], None),
     "Del + ete read as one word": ([srow("Del", "ete", options=("ete", "x"), bar="Delete"), srow("Delete", "")], None),
-    "Display + Serial Number vs Display Serial Number": (
-        [srow("Display", "Serial Number", options=("Serial Number", "x")), srow("Display Serial Number", "")], None),
+    "Edit + Device Name vs Edit Device Name": (
+        [srow("Edit", "Device Name", options=("Device Name", "x")), srow("Edit Device Name", "")], None),
     "Camera Settings + Reset vs Camera Settings Reset": (
         [srow("Camera Settings", "Reset", options=("Reset", "Keep")), srow("Camera Settings Reset", "")], None),
     "Access Authen. + Info vs Access Authen. Info": (
@@ -1164,7 +1168,7 @@ COLLISIONS = {
 }
 
 
-SOFT_COLLISIONS = ("Display + Serial Number vs Display Serial Number", "Access Authen. + Info vs Access Authen. Info",
+SOFT_COLLISIONS = ("Edit + Device Name vs Edit Device Name", "Access Authen. + Info vs Access Authen. Info",
                    "Wi-Fi + Connect vs Wi-Fi Connect")
 
 
@@ -1291,8 +1295,23 @@ def test_ordinary_bars_without_known_values_are_judged_as_on_main(expected):
     assert not diff, f"{len(diff)} bars judged otherwise than on main, e.g. {list(diff.items())[:12]}"
 
 
-ORDINARY_E2E = ["Language", "Wi-Fi Connect", "Access Authen. Info", "Audio signals", "Display Serial Number", "Format",
-                "Version", "Setting Reset", "Display Wi-Fi Info.", "Rating"]
+ORDINARY_E2E = ["Language", "Wi-Fi Connect", "Access Authen. Info", "Audio signals", "Edit Device Name", "Format",
+                "Version", "Setting Reset", "Wired LAN Connect", "Rating"]
+
+
+def test_ordinary_run_opens_unlocked_local_only_and_passive_rows(tmp_path, monkeypatch, scope):
+    """Privacy read screens and harmless settings open on ordinary runs; privacy screens force local-only VLM."""
+    rows = [
+        srow("Display Serial Number", "", kind="unknown", lines=("Serial Number", SECRET_SERIAL), options=()),
+        srow("Display Wi-Fi Info.", "", kind="unknown", lines=("MAC Address", SECRET_MAC), options=()),
+        srow("Bluetooth Function", "Off", options=("On", "Off")),
+        srow("AF Illuminator", "Auto", options=("Auto", "Off")),
+        ISO,
+    ]
+    lap = crawl_lap(tmp_path, monkeypatch, rows, seen=["Display Serial Number", "Display Wi-Fi Info.", "Bluetooth Function", "AF Illuminator", "ISO"])
+    assert lap.code in (0, None), lap.out[-1500:]
+    assert all(lap.sim.opened(i) for i in range(len(rows))), lap.keys
+    assert (lap.run.dir / vlm.LOCAL_MARKER).exists()
 
 
 def test_ordinary_lap_still_skips_every_never_open_row_seen_or_not(tmp_path, monkeypatch, scope):
@@ -1337,11 +1356,13 @@ def test_enter_on_a_question_is_refused_on_a_look_lap_and_everywhere(tmp_path, m
         assert "enter" not in d.keys and not d.sim.answered, (kind, d.keys)
 
 
-def test_a_dated_network_decision_still_reads_and_names_its_options():
+def test_a_dated_network_decision_still_reads_and_names_its_options(monkeypatch):
     """D4: a decision with "lifts": "network" stays valid: network_decided takes it, network_options gives its options."""
+    from camkit.safety import rows as rows_mod
+    monkeypatch.setattr(rows_mod, "_NEVER_CHOOSE_RE", rows_mod._Rx([]))
     rows, refusals = safety.network_decided({"decisions": [NETWORK_DECISION]})
-    assert rows == {"Bluetooth Function": DAY} and refusals == []
-    assert safety.network_options({"decisions": [NETWORK_DECISION]}) == {"Bluetooth Function": ["Off"]}
+    assert rows == {"Airplane Mode": DAY} and refusals == []
+    assert safety.network_options({"decisions": [NETWORK_DECISION]}) == {"Airplane Mode": ["Off"]}
 
 
 def test_the_group_column_judges_groups_as_on_main(expected):
@@ -1496,13 +1517,14 @@ ADDRESS_ROWS = ["Display Wi-Fi Info.", "Display Wired LAN Info.", "Disp Device A
 
 @pytest.mark.parametrize("label", ADDRESS_ROWS)
 def test_v2_look_lap_opens_an_address_screen_and_presses_menu_alone_inside(tmp_path, monkeypatch, scope, label):
-    """O-6: a seen address screen opens on a look lap's crawl; inside it nothing but MENU goes out (a list there is not
-    walked), and none of its addresses is kept or printed."""
+    """O-6: a seen address screen opens on a look lap's crawl; inside it MENU leaves cleanly, local-only VLM is marked,
+    and none of its addresses is kept or printed."""
     scope()
-    target = srow(label, "", options=("MAC Address", SECRET_MAC, "IP Address", SECRET_IP))
+    target = srow(label, "", kind="unknown", lines=("MAC Address", SECRET_MAC, "IP Address", SECRET_IP), options=())
     lap = lap_with(tmp_path, monkeypatch, target, seen_target=True)
     assert_lap_went_on(lap)
     assert lap.sim.opened(1) and lap.sim.inside(1) == ["menu"], (label, lap.sim.inside(1))
+    assert (lap.run.dir / vlm.LOCAL_MARKER).exists()
     kept = _run_files_text(lap.run) + lap.out
     assert SECRET_MAC not in kept and SECRET_IP not in kept
 
@@ -1572,8 +1594,8 @@ def test_v2_drive_look_lap_blanks_a_credentials_row_whatever_a_decision_says_of_
 
 # O-9: every row the owner route blanks (safety.BLANKED's classes on 043ea93: credentials, the serial-number screen,
 # the closed identity rows) has its frames saved black on a look lap. Each screen shows a line no other screen shows.
-BLANKED_ROWS = ["Access Authen. Info", "Password", "Wi-Fi Direct Info.", "Display Serial Number", "Edit Device Name",
-                "Copyright Info", "Language", "Area/Date/Time Setting", "USB Connection Mode", "Server Setting"]
+BLANKED_ROWS = ["Access Authen. Info", "Password", "Wi-Fi Direct Info.", "Edit Device Name",
+                "Set Copyright", "Language", "Area/Date/Time Setting", "USB Connection Mode", "Server Setting"]
 
 
 @pytest.mark.parametrize("label", BLANKED_ROWS)
@@ -1682,7 +1704,7 @@ def test_v2_look_lap_takes_no_slipped_bar_for_the_seen_destructive_row(tmp_path,
 # O-14: the never-open list's own whole names count for D3's whole-reading override, known to the page model or not
 WHOLE_NAMES = {"Camera Settings + Reset": ("Camera Settings", "Reset"), "Factory + Reset": ("Factory", "Reset"),
                "Series Counter + Reset": ("Series Counter", "Reset"),
-               "Display + Serial Number": ("Display", "Serial Number")}
+               "Focus + Magnifier": ("Focus", "Magnifier")}
 
 
 @pytest.mark.parametrize("case", list(WHOLE_NAMES))
@@ -1690,13 +1712,13 @@ WHOLE_NAMES = {"Camera Settings + Reset": ("Camera Settings", "Reset"), "Factory
 def test_v2_a_bar_that_reads_whole_as_a_never_open_name_of_the_list_is_refused(tmp_path, monkeypatch, scope, case,
                                                                                 argv):
     """O-14 (2): the row (seen) and its value are known, no row of the whole name is: the bar reads whole as an action
-    the never-open list names, so it is refused (on a look lap the non-destructive Display Serial Number may open only as
-    its own unseen row would, with RESTORE_BY_HAND there)."""
+    or closed identity row the never-open list names, so it is refused (on a look lap a non-destructive row may open
+    only as its own unseen row would, with RESTORE_BY_HAND there)."""
     scope(BLANK, UNRELATED)
     row, value = WHOLE_NAMES[case]
     lap = lap_with(tmp_path, monkeypatch, srow(row, value, options=(value, "Keep")), seen_target=True, argv=argv)
     assert lap.sim.opened(2), lap.keys
-    if argv and row == "Display":
+    if argv and row == "Focus":
         assert not lap.sim.opened(1) or lap.sim.marked_at_open(1) is True, lap.keys
     else:
         assert not lap.sim.opened(1), (case, lap.keys)

@@ -28,7 +28,7 @@ def _dialog_index(cam, labels, kind) -> int | None:
                 if option_key(main_name(l, kind)) == option_key(main_name(t, kind))]
     if not hits and t and not re.search(r"\d", t):
         # a carousel of numbers with one word among them, the automatic position whose second axis is a
-        # scale of words (ISO AUTO Min. SS: Fast's Slower to Faster; it opened on "Standard", 2026-11-07):
+        # scale of words (ISO AUTO Min. SS: Fast's Slower to Faster; it opened on "Standard"):
         # the one wordy option is that position, whatever word the camera shows there
         words = [i for i, l in enumerate(labels) if not re.search(r"\d", l)]
         hits = words if len(words) == 1 else hits
@@ -37,7 +37,7 @@ def _dialog_index(cam, labels, kind) -> int | None:
         vh = [i for i, l in enumerate(labels) if option_key(l) == option_key(v)] if v else []
         if v and not vh:
             # the reader gives the lit entry of the side strip with its icon's letters ("ISO ASS 2"" for the
-            # title 2", which OCR drops as too short, 2026-11-07): the one label the reading ends with
+            # title 2", which OCR drops as too short): the one label the reading ends with
             vh = [i for i, l in enumerate(labels) if len(option_key(l)) >= 2 and option_key(v).endswith(option_key(l))]
         hits = vh if len(vh) == 1 else hits
     return hits[0] if len(hits) == 1 else None
@@ -48,7 +48,7 @@ def option_index(cam, labels, kind: str = "list", table=None) -> int | None:
     label read), else the one label that matches (OCR, then the vision model)."""
     s = cam.read()
     if kind == "dialog":
-        # the title line redraws a moment after the side strip (ISO, 2026-10-29): its strip watched first
+        # the title line redraws a moment after the side strip (ISO): its strip watched first
         # (proving.screens.title_settled); a second reading of the same frame takes the first one's answer
         if title_settled(cam) and _READ and _READ[0] is cam.frame and _READ[1] == tuple(labels):
             return _READ[2]
@@ -64,14 +64,14 @@ def option_index(cam, labels, kind: str = "list", table=None) -> int | None:
         t, plain = bar_text(cam), [l if "★" not in l else "\0" for l in labels]
         hits = _matches(t, plain)
         if not hits:     # the divider's arrow reads as "+" or "P" ("o Divider Frame (P)" with the saved
-            # option's radio in front, 2026-10-29): without the radio and the brackets
+            # option's radio in front): without the radio and the brackets
             bare = option_key(re.sub(r"\(.*?\)", "", re.sub(r"^[oO0]\s+", "", t)))
             hits = [i for i, l in enumerate(plain) if l != "\0" and option_key(re.sub(r"\(.*?\)", "", l)) == bare]
         return hits[0] if len(hits) == 1 else None
     frames = (table or {}).get("frames")
     if kind == "picker" and table:
         # by place first: twins told apart only by an icon ("Fixed Speed STBY" for the zoom and the
-        # remote zoom) read alike, and OCR garbles one of them now and then (Fn Menu, 2026-10-29)
+        # remote zoom) read alike, and OCR garbles one of them now and then (Fn Menu)
         t = bar_text(cam)
         hits = by_position(cam, t, labels, frames, table.get("pages"))
         if len(hits) == 1:
@@ -85,14 +85,14 @@ def option_index(cam, labels, kind: str = "list", table=None) -> int | None:
         return hits[0] if len(hits) == 1 else None
     if kind == "list" and table and frames and s.scroll is None and s.row is not None:
         # a table's short list: the walk saw each option on a row of a list this long; OCR of its
-        # icons varies ("Lossless Comp (M) KAW" / "RAW Lossless Comp (M) -M", "21м" / "21M", 2026-10-30)
+        # icons varies ("Lossless Comp (M) KAW" / "RAW Lossless Comp (M) -M", "21м" / "21M")
         same = [i for i, f in enumerate(frames) if f and walk_row(f) == (s.kind, s.row, s.count)]
         if len(same) == 1:
             return same[0]
     hits = _matches(bar_text(cam), labels)
     if s.scroll is None and s.row is not None and s.count == len(labels) and frames is None:
         # pass 1's lists are in screen order; a table walk's are in Down order from the saved option
-        # (Image Quality's File Format opens on JPEG, its second row, 2026-10-29): text only there
+        # (Image Quality's File Format opens on JPEG, its second row): text only there
         return s.row if (not hits or s.row in hits) else None
     if len(hits) != 1:
         hits = _matches(vlm_option(cam), labels)
@@ -121,7 +121,7 @@ def icon_index(cam, job, margin: int = 3) -> int | None:
     d = sorted((int(np.count_nonzero(live != tp)), i) for i, tp in enumerate(_ICONS[key]))
     if len(d) == 1 or d[1][0] - d[0][0] >= margin:
         return d[0][1]
-    # not clear by the icon alone (ST 3 cells, SE 5, 2026-10-29): the title names a look, which leaves
+    # not clear by the icon alone (ST 3 cells, SE 5): the title names a look, which leaves
     # that look and the custom slots (whose title is the look each is based on); the icon picks
     t = carousel_text(cam)
     labels = job["labels"]

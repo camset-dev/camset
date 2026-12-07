@@ -1,22 +1,21 @@
 # Editing settings
 
-Click any row to inspect its description, applicable shooting modes, memory storage, and valid values. Unsaved edits appear in orange, and **Revert** restores an individual setting. Hold the pointer over most controls for inline help (not available on touch devices).
+**In plain English:** Click any setting to see what it does, which modes share it, and which values are checked. Unsaved edits highlight in orange, and **Revert** puts any single setting back. Hover over most options for inline help (desktop).
 
 ## Navigating menus
 
-- **Camera menu switcher:** On cameras with per-mode menus (such as Stills, Movie, and S&Q / Time-lapse), pick a mode under **Camera menu:** to see that mode's exact tabs, groups, and rows. The editor opens in the mode the file was saved in; switching menus changes nothing in the file.
-- **All settings view:** Click **All settings** at the top of the left menu column to display every group across every tab in one continuous view under collapsible tab headers (matching Compare mode).
-- **Camera-exact resting layout & `Camera only` rows:** Groups open with the camera's own rows shown cleanly at the top level, including `Camera only` menu rows that do not live in `CAMSET*.DAT`. Toggle **Show rows the file does not hold** in **Settings > Appearance** (or **Web UI Settings**) to show or hide them.
-- **Inline layout toggle:** Switch any group between **As on the camera** (exact menu tree order and nested sub-rows) and **Flat list** directly from the group bar or **Settings > Appearance**.
-- **Drilling into options & families:** Click a row with nested options or a multi-slot family (`Picture Profile`, `Creative Look`, etc.) to open its inline sub-page or parameter editor. Inside **Operation Customize**, use **Compare across modes** to inspect Custom Key/Dial and Fn Menu assignments side by side across Stills, Movie, S&Q, and Playback. Press **Esc** to step back to the resting menu view. Use **Expand ⤢** to open all parameters in the main list, **Compare all** / **Compare all in table** to compare all slots side by side, and drag column dividers to resize table columns (widths are remembered across sessions on desktop and web).
-- **Keyboard shortcuts:** View the full list (including arrow navigation, `F3`/`Shift+F3` next edit/difference, and `Esc`) in **Settings > Appearance**.
-- **Resetting preferences:** Under **Settings > Appearance**, choose **Reset display & layout defaults…** to reset theme, zoom, column widths, and folded sections, or **Reset all preferences…** (in the desktop app) to reset preferences cleanly while keeping open/saved files, backups, and camera logins intact.
+- **Camera menu switcher:** Pick a shooting mode under **Camera menu:** (such as Stills, Movie, or S&Q / Time-lapse) to inspect that mode's exact tabs and rows. Switching this view changes nothing inside your file.
+- **All settings view:** Click **All settings** at the top of the left sidebar to see every tab and group in one continuous scrollable view.
+- **`Camera only` rows:** Groups show the camera's own rows at the top level, including `Camera only` items that do not live inside `CAMSET*.DAT`. Toggle **Show rows the file does not hold** in **Settings > Appearance** (or **Web UI Settings**) to show or hide them.
+- **As on the camera vs Flat list:** Switch any group between **As on the camera** (exact menu tree order and nested sub-rows) and **Flat list** right from the group header or **Settings > Appearance**.
+- **Nested options & multi-slot families:** Click any row with sub-pages or slots (`Picture Profile`, `Creative Look`, etc.) to open its detail editor. In **Operation Customize**, click **Compare across modes** to view Custom Key/Dial and Fn Menu slots across Stills, Movie, S&Q, and Playback together. Press **Esc** to step back, use **Expand ⤢** or **Compare all in table** to inspect slots side by side, and drag column dividers to resize tables (widths are saved).
+- **Shortcuts & resets:** View keyboard shortcuts (`F3` / `Shift+F3`, arrows, `Esc`) in **Settings > Appearance**. Use **Reset display & layout defaults…** to reset look and layout settings, or **Reset all preferences…** (desktop) to clear preferences without touching your files, backups, or camera logins.
 
 ## Changing values
 
-- **Proved vs view-only settings:** By default, you can edit only settings verified by differential proofs on the camera. Other settings show **View only** with the reason underneath.
-- **Unnamed values:** A label like `7 (no name yet)` means the file holds a code that no camera menu choice wrote during mapping.
-- **Expert overrides:** Enable **Expert mode** in **Settings > Editing & Compare** to unlock view-only settings, untested values (`Offer values…`), raw numbers, or unmapped records ([Expert mode & web page](advanced-and-web.md)).
+- **Checked vs view-only settings:** By default, Camset lets you edit settings checked on a real camera. Unchecked or Draft rows open **View only** (or behind **Edit draft anyway…**), with the reason shown underneath.
+- **Unnamed values:** A value labeled like `7 (no name yet)` means the file stores a code that no camera menu option wrote during mapping.
+- **Expert overrides:** Turn on **Expert mode** in **Settings > Editing & Compare** to unlock view-only rows, unchecked values (**Offer values…**), raw numbers, or unmapped records ([Expert mode & web page](advanced-and-web.md)).
 
 ## Linked and constrained settings
 

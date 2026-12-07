@@ -1311,3 +1311,27 @@ def test_promoted_hand_tables_all_work_in_the_plain_pass_and_keep_evidence_priva
         encoding="utf-8"))).validate(json.loads(datafiles.hand_tables_file(CAM).read_text(encoding="utf-8")))
     jsonschema.Draft202012Validator(json.loads((ROOT / "schemas" / "hand-evidence.schema.json").read_text(
         encoding="utf-8"))).validate(json.loads(hand_evidence.path(CAM).read_text(encoding="utf-8")))
+
+
+def test_new_records_supports_16bit_byte_offsets_and_guards_bounds(tmp_path, monkeypatch, capsys):
+    """NEW_RECORDS in the plain pass supports <area>:0x....@<offset> 16-bit fields (setting tagged index 0x8000|off,
+    scalar=True, and copying range/unit when present) and skips offsets past the record's byte length."""
+    c = Cam(tmp_path, monkeypatch)
+    c.report(ROWS[:1])
+    c.tables(NEW_RECORDS={
+        "set:0x0180@262": {"like": "global:0x01d8", "name": "Shutter, raw stop value", "values": [], "note": ""},
+        "global:0x018c@262": {"like": "set:0x0180@262", "name": "Still Memory 1: Shutter, raw stop value",
+                              "values": [], "note": ""},
+        "set:0x0180@999": {"like": "global:0x01d8", "name": "Too far", "values": [], "note": ""},
+    })
+    _, said = c.write(capsys)
+    by, _ = published(c)
+    assert by["set:0x0180@262"]["index"] == 0x8000 | 262
+    assert by["set:0x0180@262"]["area"] == "set"
+    assert by["set:0x0180@262"]["in_sets"] is True
+    assert by["set:0x0180@262"]["scalar"] is True
+    assert by["global:0x018c@262"]["index"] == 0x8000 | 262
+    assert by["global:0x018c@262"]["area"] == "global"
+    assert by["global:0x018c@262"]["in_sets"] is False
+    assert "set:0x0180@999" not in by
+    assert "byte offset 999 runs past the record's" in said

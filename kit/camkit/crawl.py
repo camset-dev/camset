@@ -103,7 +103,7 @@ class Counted:
     """Wraps a camera to count presses. Reads pass through to the camera, and so does every attribute a caller sets on
     the wrapper but its own two (cam, presses): the words a caller gives the camera for its next press (confirm_once,
     answer_once, may_open_exact, permit) are the camera's, spent by its press. Kept on the wrapper, pass_row_question's
-    way past never reached the camera, whose Enter check refused that Enter (expstd_movie_sqb, 2026-11-21:
+    way past never reached the camera, whose Enter check refused that Enter (expstd_movie_sqb:
     kit2_crawl_expstd_mvb 00013)."""
 
     def __init__(self, cam):
@@ -157,23 +157,32 @@ def lap_rows(cycle: list, model: dict, tabs=LAP_TABS, network=frozenset(), start
     return list(dict.fromkeys(out))
 
 
-def closed_row(page: dict, row: dict, network=frozenset(), look: bool = False, seen=None, path=()) -> tuple:
+def closed_row(page: dict, row: dict, network=frozenset(), look: bool = False, seen=None, path=(), *,
+               usb: bool = False, connection: str | None = None, allow_audio: bool = False) -> tuple:
     """(why, decided) of a page model row: why it is never-open (its stored reason, else safety.never_open of its
     label; empty when it is not) and, for such a row, the decided row a network decision opens it as (network_row),
     else, on a look lap (`look`), the row's own label, else None. On a look lap a row look_open refuses, never-open or
-    not, gives (the look lap's refusal, None). visit_row leaves the row unopened where there is a why and no decided
-    row. seen(path): whether this body's records show the row at `path` (labels from the top-level row: `path` and the
-    row's label, or a reading of it: look_open) opened (camkit.first_open.Seen.seen); None: nothing seen."""
+    not, gives (the look lap's refusal, None). Active transport and `--allow-audio` unlock eligible rows cleanly."""
     if look:
         refused = look_open(row, seen, path)
         if refused:
             return refused, None
-    why = row.get("never_open") or safety.never_open(row.get("label") or "")
+    label = row.get("label") or ""
+    mode = safety._conn_mode(usb=usb, connection=connection)
+    if mode == "usb" or (mode == "lan" and not look and not network):
+        link_why = safety.link_refused(label, usb=usb, connection=connection)
+        if link_why:
+            return link_why, None
+    if not look and safety.transport_lifted(label, usb=usb, connection=connection):
+        return "", None
+    if allow_audio and safety.audio_row(label) and not safety.never_lifted(label) and not safety.network_words(label):
+        return "", None
+    why = row.get("never_open") or safety.never_open(label)
     if not why:
         return why, None
     decided = network_row(row, network, _group(page))
     if decided is None and look:
-        return why, row.get("label") or None
+        return why, label or None
     return why, decided
 
 
@@ -198,7 +207,7 @@ def look_open(row: dict, seen=None, path=()) -> str | None:
 # The rows a run names to leave unopened (kit/crawl_run.py --leave PATH), each a tuple of labels from the top-level row:
 # visit_row presses nothing on such a row, so nothing under it is reached either, and its outcome is "skipped: LEFT",
 # which the run's rows.jsonl keeps and the menu tree reads as a row left on purpose ("never", LEFT), not one missed.
-# For File Settings without Title Name Settings, whose entries open keyboards (2026-11-20)
+# For File Settings without Title Name Settings, whose entries open keyboards
 LEAVE: tuple = ()
 LEFT = "left unopened by the run (--leave)"
 
@@ -219,14 +228,16 @@ def left_by_run(path, row=None) -> str:
     return ""
 
 
-def left_unopened(page: dict, row: dict, network=frozenset(), first=None, look: bool = False) -> bool:
+def left_unopened(page: dict, row: dict, network=frozenset(), first=None, look: bool = False, *,
+                  usb: bool = False, connection: str | None = None, allow_audio: bool = False) -> bool:
     """Whether visit_row leaves the top-level row unopened, nothing pressed, by a rule known before its Right: a row the
     run named with --leave (left_by_run), never-open with no network decision opening it (closed_row), or not seen
     opened on this body where a first open's rule skips it (camkit.first_open.FirstOpens.skips). A refusal at the
     press itself (safety.RowRefused) is known only then."""
     if left_by_run((row.get("label") or "",), row):
         return True
-    why, decided = closed_row(page, row, network, look, seen_of(first))
+    why, decided = closed_row(page, row, network, look, seen_of(first), usb=usb, connection=connection,
+                              allow_audio=allow_audio)
     if why and decided is None:
         return True
     skips = getattr(first, "skips", None)
@@ -265,6 +276,9 @@ def crawl(cam, cycle: list, model: dict, tabs=LAP_TABS, stop=lambda: False, max_
     cam = Counted(cam)
     out = Crawl()
     opened = 0
+    conn = getattr(cam, "connection", None) or getattr(getattr(cam, "link", None), "connection", None)
+    usb = conn == "usb"
+    allow_audio = bool(getattr(cam, "allow_audio", False))
     for i, pos in enumerate(cycle):
         if stop():
             out.stopped = "stop requested"
@@ -274,7 +288,7 @@ def crawl(cam, cycle: list, model: dict, tabs=LAP_TABS, stop=lambda: False, max_
             break
         s = cam.read()
         if not _at(s, pos) and s.kind in ("shooting", "playback"):
-            # the camera left the menu by itself (2026-10-28: a CautionDisplay warning came with it, no
+            # the camera left the menu by itself (a CautionDisplay warning came with it, no
             # message stayed on screen): MENU reopens on the same row (the one helper: once more only after a fresh
             # look); check the position again (MENU alone on the playback view too, as while it read as the shooting
             # screen)
@@ -288,7 +302,8 @@ def crawl(cam, cycle: list, model: dict, tabs=LAP_TABS, stop=lambda: False, max_
         page = model.get(pos["page"])
         if pos["kind"] != "tiles" and page is not None and page["breadcrumb"].startswith(tabs):
             row = page["rows"][pos["row"]] if pos["row"] is not None and pos["row"] < len(page["rows"]) else None
-            settled = (skip(page, row, opened=not left_unopened(page, row, network, first, look))
+            settled = (skip(page, row, opened=not left_unopened(page, row, network, first, look, usb=usb,
+                                                                 connection=conn, allow_audio=allow_audio))
                        if skip is not None and row is not None else None)
             if settled:
                 out.rows.append(RowResult(page.get("page", ""), pos["row"], row.get("label") or "",
@@ -308,7 +323,7 @@ def crawl(cam, cycle: list, model: dict, tabs=LAP_TABS, stop=lambda: False, max_
             first.settle(cam)                       # raises when the check fails: the marker stays
             if not _at(cam.read(), pos) and refind is not None:
                 # the check left the menu open elsewhere (a Playback row's view left with its button, and MENU reopened
-                # the menu on the page last used before it, 2026-11-15): once, the run's own way back to the position
+                # the menu on the page last used before it): once, the run's own way back to the position
                 refind(cam, pos)
             if not _at(cam.read(), pos):
                 out.stopped = f"position {i}: after a first open's check the menu is not back on its row"
@@ -382,7 +397,11 @@ def visit_row(cam, row_screen, page, slot, row, labels=None, path=(), parent=Non
         if callable(log):
             log("left_unopened", path=[*path, label])
         return r
-    why, decided = closed_row(page, row, network, look, seen_of(first), path)
+    conn = getattr(cam, "connection", None) or getattr(getattr(cam, "link", None), "connection", None)
+    usb = conn == "usb"
+    allow_audio = bool(getattr(cam, "allow_audio", False))
+    why, decided = closed_row(page, row, network, look, seen_of(first), path, usb=usb, connection=conn,
+                              allow_audio=allow_audio)
     if why and decided is None:
         r.outcome = f"skipped: {why}"
         return r
@@ -439,7 +458,7 @@ def visit_row(cam, row_screen, page, slot, row, labels=None, path=(), parent=Non
             s = cam.read()
             r.kind = s.kind
             # a row's own question answered (pass_row_question says by what): what opens behind it is the row's own
-            # screen, crawled as any submenu is (expstd_movie_sqc, 2026-11-21: Exposure Std. Adjust's five rows were
+            # screen, crawled as any submenu is (expstd_movie_sqc: Exposure Std. Adjust's five rows were
             # left unwalked behind it, kit2_crawl_expstd_mvc 00016); an --info-ok notice's screen stays unwalked
             behind = bool(got.get("by")) and s.kind == "submenu" and labels is not None and len(path) < MAX_DEPTH
         else:
@@ -576,7 +595,7 @@ def notice_hint(cam, name: str, network=frozenset()) -> None:
         return
 
 
-MAX_DEPTH = 4                  # Picture Profile > PPn > Knee > Auto Set (2026-10-28)
+MAX_DEPTH = 4                  # Picture Profile > PPn > Knee > Auto Set
 # the screens a row a network decision opens is walked on, by Down round its options alone (walk_cycle): never a second
 # axis, a panel or a submenu, which Right or Left reach and which can commit an option
 LOOK_WALKED = frozenset({"list", "dialog", "sidelist", "checklist"})
@@ -594,7 +613,7 @@ class Place:
 def back_to(cam, place: "Place", tries: int = 4) -> bool:
     """Back to a row's own screen after walking what it opened: MENU, then recover.
 
-    MENU on a notice closes the notice and the whole menu (2026-10-28), and MENU then reopens on
+    MENU on a notice closes the notice and the whole menu, and MENU then reopens on
     the same row; inside a submenu it may reopen on the parent row instead, so: shooting screen ->
     MENU (the one helper, camkit.live.menu_from_shooting: a MENU from the shooting screen once more only after a fresh
     look, never right after the last one); on the parent row -> Right into the submenu and Down to the row's position."""
@@ -699,7 +718,7 @@ def icon_entry(cam, s, slot: int, entry: dict, rows) -> dict:
     """The submenu row `entry` (labels(cam)'s, the row lit at `slot` on the screen `s`) with its label read to the right
     of the icon the camera draws before it (camkit.screen.label_icons): OCR reads the row again with the icon painted
     over (page_model.covered_readings), and what the label as read has in front of that reading is left out where
-    page_model.icon_label can tell it is the icon ("S&Q Record Setting" is Record Setting, 2026-11-19), else the label
+    page_model.icon_label can tell it is the icon ("S&Q Record Setting" is Record Setting), else the label
     stays as read; either way "icon" says what was read, left out or kept, and why. The label as read stays among the
     row's readings, which the never-open and look lap checks read (row_readings), and the row's never-open reason is the
     one labels(cam) stored, else the label as read judged (never the shortened label). The picture is the frame as the run
@@ -756,7 +775,7 @@ def walk_dialog_deep(cam, labels, path, panels: bool = False, network=frozenset(
     Nothing else is pressed inside a carousel in pass 1. Leaving a carousel through a panel or a
     submenu COMMITS its current option: Right across Cont. Bracket's fields reached its › and opened
     Bracket Settings, and drive mode, bracket step and shot count were written (5 records,
-    2026-10-28; restored by upload). So › boxes and panels are recorded, not opened (pass 2 proves
+     restored by upload). So › boxes and panels are recorded, not opened (pass 2 proves
     them deliberately), Right is never tried where no axis is shown, and an axis walk stops the
     moment the screen type changes."""
     d = DeepWalk()

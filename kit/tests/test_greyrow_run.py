@@ -433,3 +433,378 @@ def test_another_body_stops_the_session_before_anything_is_sent(monkeypatch):
     monkeypatch.setattr(proving.nav, "to_shooting", lambda link, eyes, why: went.append(why))
     G.this_body_first("ILCE-1M2_fw4.00")("link", "eyes", "the start download")
     assert went == ["the start download"]
+
+
+def test_sweep_options_for_map_fallback_and_submenu_children(tmp_path, monkeypatch):
+    run_root = tmp_path / "runs" / "NEW-CAM_fw1.00"
+    (run_root / "kit2_pass1").mkdir(parents=True)
+    (run_root / "kit2_pass1" / "map_all.json").write_text(
+        json.dumps({
+            "rows": [
+                {"path": ["Drive Mode"], "kind": "dialog", "options": [
+                    {"label": "Single Shooting"},
+                    {"label": "Continuous Shooting: Hi+"},
+                ]},
+                {"path": ["Auto Framing Settings", "Auto Framing"], "kind": "list", "options": [
+                    {"label": "On"},
+                    {"label": "Off"},
+                ]},
+                {"path": ["Recognition Target", "Auto", "Human"], "kind": "list", "options": [{"label": "On"}]},
+                {"path": ["Recognition Target", "Human", "Tracking Shift Range"], "kind": "list", "options": [{"label": "3"}]},
+                {"path": ["Recognition Target", "Animal", "Tracking Shift Range"], "kind": "list", "options": [{"label": "3"}]},
+            ]
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        G,
+        "definition",
+        lambda: {
+            "settings": [
+                {"key": "global:0x121e", "name": "Auto Framing", "row": ["Auto Framing Settings", "Auto Framing"], "values": [[0, "On"], [1, "Off"]]},
+                {"key": "global:0x1c32", "name": "Auto Framing", "row": ["Auto Framing Settings", "Auto Framing"], "values": [[0, "Off"], [6, "On: Center"]]},
+            ]
+        },
+    )
+    assert G.sweep_options_for(["Drive Mode"], run_root=run_root) == ["Single Shooting", "Continuous Shooting: Hi+"]
+    assert G.sweep_options_for(["Auto Framing Settings", "Auto Framing"], run_root=run_root) == ["On", "Off"]
+    assert G.sweep_options_for(["Recognition Target"], run_root=run_root) == ["Auto", "Human", "Animal"]
+
+
+def test_sweep_downloads_dat_handles_refused_option_and_drafts_valid_rules(tmp_path, monkeypatch, own_runs):
+    import sys as _sys
+    from camkit import camset, grey_obs, grey_rules
+    from conftest import TEST_CAMERA
+
+    sample = KIT.parent / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+    if not sample.exists():
+        pytest.skip("sample DAT missing")
+    base_cs = camset.read(sample)
+    run_root = own_runs / TEST_CAMERA
+    run_dir = run_root / "kit2_grey_sweep_test"
+    dat_dir = run_dir / "dat"
+    dat_dir.mkdir(parents=True)
+
+    d_start = dat_dir / "00001_before.DAT"
+    d_off = dat_dir / "sweep-00.DAT"
+    d_on = dat_dir / "sweep-01.DAT"
+    d_start.write_bytes(sample.read_bytes())
+    d_off.write_bytes(camset.with_values(base_cs, {(0, 0x0498): b"\x00"}))
+    d_on.write_bytes(camset.with_values(base_cs, {(0, 0x0498): b"\x01"}))
+
+    doc = {
+        "camera": {"live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills", "1": "Movie"}}},
+        "settings": [
+            {"key": "global:0x0498", "id": 0x0498, "name": "HDMI Info. Display", "row": ["HDMI Info. Display"], "values": [[0, "Off"], [1, "On"]]},
+            {"key": "global:0x1476", "id": 0x1476, "name": "Aspect Marker Level", "row": ["Aspect Marker Level"], "values": [[0, "Off"], [1, "On"]]},
+        ],
+    }
+
+    import runner
+    monkeypatch.setattr(G, "definition", lambda: doc)
+    monkeypatch.setattr(runner, "definition", lambda: doc)
+    monkeypatch.setattr(G, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(G, "blocker_labels", lambda model: {"HDMI Info. Display"})
+    monkeypatch.setattr(first_open, "seen_record", lambda camera=None: Seen())
+    monkeypatch.setattr(G, "eyes_from_config", lambda run: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(G, "close_screen", lambda cam, link: None)
+    monkeypatch.setattr(G, "current_eyes", lambda: "hdmi")
+
+    import afreg_run
+    import mode_switch
+    import prove_run
+    import proving.base
+
+    chosen_opts = []
+
+    def fake_set(cam, cycle, model, bpath, opt, mode="Stills"):
+        chosen_opts.append(opt)
+        if opt == "RefusedOpt":
+            raise prove_run.Failed("option currently greyed")
+
+    monkeypatch.setattr(afreg_run, "set_setup_row", fake_set)
+    monkeypatch.setattr(mode_switch, "open_menu", lambda cam: None)
+    monkeypatch.setattr(prove_run, "to_shooting", lambda link, hdmi, why: None)
+    monkeypatch.setattr(proving.base, "wait_lock", lambda *a, **k: None)
+
+    class StubLink:
+        def download(self, tag):
+            return d_off if tag == "sweep-00" else d_on
+
+    @contextlib.contextmanager
+    def session(run, eyes, **kw):
+        yield SimpleNamespace(cam="cam", link=StubLink(), start=d_start)
+
+    monkeypatch.setattr(G, "prover_session", session)
+
+    def fake_one(cam, cycle, model, path, seen, tried, keys, labels, say=None, look=False):
+        if chosen_opts[-1] == "Off":
+            return {"kind": greyrow.LOOK, "path": path, "outcome": greyrow.NOT_GREY, "grey": 240.0}
+        return {"kind": greyrow.LOOK, "path": path, "outcome": greyrow.DRAWN_GREY, "grey": 120.0}
+
+    monkeypatch.setattr(G, "one_row", fake_one)
+    monkeypatch.setattr(
+        _sys,
+        "argv",
+        [
+            "greyrow_run.py",
+            "--in",
+            "Stills",
+            "--sweep",
+            "HDMI Info. Display",
+            "--options",
+            "Off,On,RefusedOpt",
+            "--hdmi",
+            "in",
+            "--look",
+            "--run",
+            "kit2_grey_sweep_test",
+            "--row",
+            "Aspect Marker Level",
+        ],
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        G.main()
+
+    summary = json.loads((run_dir / "sweep_summary.json").read_text(encoding="utf-8"))
+    res = summary["rows"]["Aspect Marker Level"]
+    assert res["grey_options"] == ["On"]
+    assert res["white_options"] == ["Off"]
+    assert [x["outcome"] for x in res["looks"]] == [greyrow.NOT_GREY, greyrow.DRAWN_GREY, "blocker_option_refused"]
+    assert res["looks"][0]["blocker_code"] == 0 and res["looks"][1]["blocker_code"] == 1
+
+    obs_lines = [json.loads(t) for t in (run_dir / grey_obs.OBS_FILE).read_text(encoding="utf-8").splitlines() if t.strip()]
+    assert [o["dat"] for o in obs_lines] == ["dat/sweep-00.DAT", "dat/sweep-01.DAT"]
+
+    drafts = json.loads((run_dir / "draft_grey_rules.json").read_text(encoding="utf-8"))
+    fix = drafts["RECORD_FIXES"]["global:0x1476"]
+    assert fix["inactive_if"]["hdmi_device"] is True
+    assert fix["inactive_if"]["values"] == [1]
+    assert fix["inactive_if"]["unlock"] == 0
+    looks_ev = drafts["evidence"]["RECORD_FIXES"]["global:0x1476"]["looks"]
+    assert grey_rules.shape_problems(looks_ev, ["Stills", "Movie"]) == []
+    assert len(drafts["problems"].get("global:0x1476") or []) == 1
+    assert "HDMI cable out" in drafts["problems"]["global:0x1476"][0]
+    hdmi_out_look = {
+        "run": "kit2_hdmi_out",
+        "line": 1,
+        "mode": "Stills",
+        "drawn": "white",
+        "blocker": 1,
+        "kit_set": ["mode", "blocker"],
+        "hdmi": "out",
+    }
+    assert grey_rules.look_problems(fix, looks_ev + [hdmi_out_look], ["Stills", "Movie"]) == []
+
+
+def test_option_looks_walks_sidelist_without_enter_and_groups_summary(tmp_path, monkeypatch, own_runs):
+    import sys as _sys
+    from conftest import TEST_CAMERA
+
+    run_root = own_runs / TEST_CAMERA
+    run_dir = run_root / "kit2_opt_looks_test"
+    dat_dir = run_dir / "dat"
+    dat_dir.mkdir(parents=True)
+    d_start = dat_dir / "00001_before.DAT"
+    d_start.write_bytes(b"\x00" * 16)
+
+    doc = {
+        "camera": {"live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills"}}},
+        "settings": [
+            {"key": "global:0x0527[0]", "id": 0x0527, "name": "Gamma",
+             "row": ["Picture Profile", "PP1", "Gamma"], "values": [[0, "Movie"], [11, "HLG"]]},
+            {"key": "global:0x0737[0]", "id": 0x0737, "name": "Color Mode",
+             "row": ["Picture Profile", "PP1", "Color Mode"],
+             "values": [[0, "Movie"], [10, "BT.2020"]]},
+        ],
+    }
+
+    import mode_switch
+    import proving.base
+    import prove_run
+    from proving import greyed
+
+    monkeypatch.setattr(G, "definition", lambda: doc)
+    monkeypatch.setattr(G, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(G, "blocker_labels", lambda model: set())
+    monkeypatch.setattr(first_open, "seen_record", lambda camera=None: Seen())
+    monkeypatch.setattr(G, "eyes_from_config", lambda run: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(G, "close_screen", lambda cam, link: None)
+    monkeypatch.setattr(G, "current_eyes", lambda: "osd")
+    monkeypatch.setattr(prove_run, "to_shooting", lambda link, hdmi, why: None)
+    monkeypatch.setattr(proving.base, "wait_lock", lambda *a, **k: None)
+
+    gamma_now = ["Movie"]
+
+    class OptCam:
+        def __init__(self):
+            self.kind = "submenu"
+            self.opts = ["Movie", "BT.2020"]
+            self.at = 0
+            self.presses = []
+            self.frame = SimpleNamespace(path=tmp_path / "f.png")
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind)
+
+        def press(self, key, **kw):
+            self.presses.append(key)
+            if self.kind == "submenu" and key == "right":
+                self.kind = "sidelist"
+                self.at = 0
+            elif self.kind == "sidelist":
+                if key == "down":
+                    self.at = (self.at + 1) % len(self.opts)
+                elif key == "menu":
+                    self.kind = "submenu"
+
+    cam = OptCam()
+    monkeypatch.setattr(G, "reach", lambda c, cycle, model, path: None)
+    monkeypatch.setattr(greyrow, "look", lambda c, path, seen, stored=None, say=None: {
+        "kind": greyrow.LOOK, "path": list(path), "outcome": greyrow.NOT_GREY, "grey": 225.0, "row_frame": "r.png"
+    })
+    monkeypatch.setattr(greyrow, "lit_of", lambda c: "Color Mode")
+    monkeypatch.setattr(greyrow, "open_refused", lambda *a, **k: "")
+    monkeypatch.setattr(mode_switch, "_option_text", lambda c, opened: c.opts[c.at])
+    monkeypatch.setattr(
+        greyed,
+        "drawing",
+        lambda c, k=None, flags=None, **kw: SimpleNamespace(
+            grey_by=lambda: ("pixels" if ((gamma_now[0] == "Movie" and c.opts[c.at] == "BT.2020") or (gamma_now[0] == "HLG" and c.opts[c.at] == "Movie")) else ""),
+            pixels=((gamma_now[0] == "Movie" and c.opts[c.at] == "BT.2020") or (gamma_now[0] == "HLG" and c.opts[c.at] == "Movie")),
+            reader=None,
+            level=120.0,
+        ),
+    )
+
+    class StubFlags:
+        def __init__(self, labels):
+            self.labels = list(labels)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(greyed, "Flags", StubFlags)
+    monkeypatch.setattr(
+        G.prereq,
+        "apply_blocker_option",
+        lambda cam_, link, hdmi, cycle, model, bp, opt, **kw: gamma_now.__setitem__(0, opt),
+    )
+
+    class StubLink:
+        def download(self, tag):
+            return d_start
+
+    @contextlib.contextmanager
+    def session(run, eyes, **kw):
+        yield SimpleNamespace(cam=cam, link=StubLink(), start=d_start)
+
+    monkeypatch.setattr(G, "prover_session", session)
+    monkeypatch.setattr(
+        _sys,
+        "argv",
+        [
+            "greyrow_run.py",
+            "--in",
+            "Stills",
+            "--option-looks",
+            "--sweep",
+            "Picture Profile > PP1 > Gamma",
+            "--options",
+            "Movie,HLG",
+            "--run",
+            "kit2_opt_looks_test",
+            "--row",
+            "Picture Profile > PP1 > Color Mode",
+        ],
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        G.main()
+
+    assert "enter" not in cam.presses
+    summary = json.loads((run_dir / "sweep_summary.json").read_text(encoding="utf-8"))
+    cm = summary["option_rows"]["Picture Profile > PP1 > Color Mode"]
+    assert cm["Movie"]["status"] == "varies"
+    assert cm["Movie"]["grey_options"] == ["HLG"]
+    assert cm["Movie"]["white_options"] == ["Movie"]
+    assert cm["BT.2020"]["status"] == "varies"
+    assert cm["BT.2020"]["grey_options"] == ["Movie"]
+    assert cm["BT.2020"]["white_options"] == ["HLG"]
+
+
+def test_sweep_options_for_tables_and_slow_states_and_two_box(tmp_path, monkeypatch):
+    from camkit import slow_states
+
+    run_root = tmp_path / "runs" / "TEST_CAM"
+    (run_root / "kit2_tables").mkdir(parents=True)
+    (run_root / "kit2_tables" / "tables.json").write_text(
+        json.dumps({
+            "Image Quality Settings": {
+                "path": ["Image Quality Settings"],
+                "screen": "table",
+                "commit": "ok",
+                "cells": [
+                    {
+                        "pos": [464, 120],
+                        "row_label": "o File Format",
+                        "col_label": "SLOT 1",
+                        "opens": "list",
+                        "options": [{"label": "o JPEG"}, {"label": "RAW"}],
+                    }
+                ],
+            }
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(G, "_active_definition_or_none", lambda: None)
+    assert G.sweep_options_for(["Image Quality Settings", "File Format"], run_root=run_root) == ["JPEG", "RAW"]
+
+    doc = {
+        "camera": {"live_mode": {"key": "global:0x13bf", "modes": {"2": "S&Q"}}},
+        "settings": [
+            {"key": "global:0x0248", "name": "S&Q Frame Rate", "row": ["S&Q Settings", "Frame Rate Settings", "Frame Rate"],
+             "values": [[0, "60fps"], [15, "1fps"]]},
+        ],
+    }
+    assert slow_states.sets_state(doc, ["S&Q Settings", "Frame Rate Settings", "Frame Rate"], "1fps")
+
+    import boxes_run
+    import mode_switch
+    import prove_run
+
+    monkeypatch.setattr(mode_switch, "definition", lambda run: {})
+    monkeypatch.setattr(mode_switch, "box_proofs", lambda run: set())
+    monkeypatch.setattr(mode_switch, "box_proof_keys", lambda run: {})
+    monkeypatch.setattr(
+        mode_switch,
+        "two_box",
+        lambda path, mode, d, proved, shown, proof_keys=None: {
+            "row": ["S&Q Settings", "Frame Rate Settings"],
+            "box": "Frame Rate",
+            "names": ["Frame Rate", "Rec Frame Rate"],
+            "keys": ["global:0x0244"],
+        },
+    )
+    monkeypatch.setattr(mode_switch, "hand_refused", lambda *a, **k: "")
+    monkeypatch.setattr(mode_switch, "set_refused", lambda *a, **k: "")
+    monkeypatch.setattr(prove_run, "to_shooting", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(
+        boxes_run,
+        "set_value",
+        lambda cam, link, cycle, model, row, names, box, opt, allow_held=False: calls.append((row, box, opt, allow_held))
+        or {"held": opt, "values": [opt], "already_held": True},
+    )
+    got = G.prereq.apply_blocker_option(
+        SimpleNamespace(read=lambda: SimpleNamespace(kind="shooting"), run=None),
+        None,
+        None,
+        [],
+        {},
+        ["S&Q Settings", "Frame Rate Settings", "Frame Rate"],
+        "60fps",
+        mode="S&Q",
+        close_fn=lambda *a: None,
+    )
+    assert got["already_held"] is True
+    assert calls == [(["S&Q Settings", "Frame Rate Settings"], "Frame Rate", "60fps", True)]
