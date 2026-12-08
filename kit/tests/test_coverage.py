@@ -2616,3 +2616,21 @@ def test_playback_view_look_resolves_action_and_sibling_subbox_clamping_skipped(
     shared = next(x for x in coverage.shared_lists(led) if "global:0x0210" in x["keys"])
     assert len(shared["contradictions"]) == 1
     assert shared["contradictions"][0]["proof"] == 4 and shared["contradictions"][0]["wrote"] == 10
+
+
+def test_crawl_fact_handles_one_part_and_empty_crumbs():
+    """facts._crawl_fact never raises IndexError when a crawl breadcrumb has 0 or 1 component."""
+    from camkit.coverage import facts
+
+    led = coverage.Ledger.__new__(coverage.Ledger)
+    calls = []
+
+    def fake_find(path, mode=None, tab=None, group=None):
+        calls.append((path, tab, group))
+        return [{"path": path, "tab": tab or "Main", "group": group or "Main", "mode": mode or "Stills"}] if group is None else []
+
+    led.find = fake_find
+    f = coverage.Facts()
+    for crumb in (["Main"], [], [None]):
+        facts._crawl_fact(f, led, "r1", 1, {"label": "Shoot Mode", "outcome": "menu"}, crumb, [], set())
+    assert len(calls) >= 3 and len(f.by_row) == 1

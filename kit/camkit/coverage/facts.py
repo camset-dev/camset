@@ -488,7 +488,8 @@ def _crawl_fact(f, led, run, line, r, crumb, parent, labels):
     if not label:
         return
     path = [*parent, label]
-    es = (led.find(path, None, crumb[0], crumb[1] if not parent else None) if crumb[0] else []) or led.find(path)
+    group = crumb[1] if len(crumb) > 1 and not parent else None
+    es = (led.find(path, None, crumb[0], group) if crumb and crumb[0] else []) or led.find(path)
     out = str(r.get("outcome") or "")
     cite = {"crawl": line, "run": run, "outcome": out}
     if es:
