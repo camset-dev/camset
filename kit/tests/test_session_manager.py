@@ -586,9 +586,9 @@ def test_mode_switchs_setting_session(world, monkeypatch, own_runs):
     monkeypatch.setattr(mode_switch, "in_mode", lambda scan, mode: scan)
     monkeypatch.setattr(mode_switch, "definition", lambda run=None: {})
     monkeypatch.setattr(mode_switch, "box_proofs", lambda run: {})
-    monkeypatch.setattr(mode_switch, "set_plan", lambda sets, now, d, b, shown=None: [(["Made-up Row"], "On", None)])
+    monkeypatch.setattr(mode_switch, "set_plan", lambda sets, now, d, b, shown=None, **kw: [(["Made-up Row"], "On", None)])
     monkeypatch.setattr(mode_switch, "open_menu", lambda cam: world.say("open menu"))
-    monkeypatch.setattr(mode_switch, "set_row", lambda cam, cycle, model, path, option, say, mode=None:
+    monkeypatch.setattr(mode_switch, "set_row", lambda cam, cycle, model, path, option, say, mode=None, **kw:
                         world.say("set row"))
     monkeypatch.setattr(mode_switch, "close_screen", lambda cam, link: world.say("close screen"))
     monkeypatch.setattr(mode_switch.camset, "diff", lambda a, b: [CHANGE])

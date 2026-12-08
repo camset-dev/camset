@@ -358,7 +358,7 @@ def run_set(monkeypatch, tmp_path, item, set_value, changes, extra=()):
                         ("Link", lambda r: contextlib.nullcontext(link)), ("to_shooting", lambda *a: None),
                         ("LiveCamera", lambda *a, **k: SimpleNamespace()), ("open_menu", lambda cam: None),
                         ("close_screen", lambda cam, lk: None),
-                        ("set_row", lambda cam, cycle, model, path, option, say, mode="Stills":
+                        ("set_row", lambda cam, cycle, model, path, option, say, mode="Stills", **kw:
                             sets.append(("row", path, option)))):
         monkeypatch.setattr(mode_switch, name, value)
 

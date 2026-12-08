@@ -564,10 +564,8 @@ def find_position(cam, cycle, model):
     if cam.read().focus == "groups" and on_main(menu_text(cam)):    # the Main page reads so, its tab or a heading lit
         return from_main(cam, cycle, model)
     if cam.read().focus == "groups":
-        j = from_groups(cam, cycle, model)
-        if j is not None or cam.read().kind != "menu" or cam.read().focus != "rows":
-            return j
-    elif cam.read().focus != "rows":
+        return from_groups(cam, cycle, model)
+    if cam.read().focus != "rows":
         return None
     groups = page_groups(cycle, model)
     first_tab = (tab_order(cycle, model) or ["Shooting"])[0]
@@ -672,9 +670,16 @@ def from_groups(cam, cycle, model):
         return None
     cam.press("right")
     j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
-    if j is None:
-        print(f"the group's rows are not a screen the scan recorded ({cam.read().kind})", flush=True)
-    return j
+    if j is not None:
+        return j
+    if cam.read().kind == "menu" and cam.read().focus == "rows":
+        first_tab = (tab_order(cycle, model) or ["Shooting"])[0]
+        first = next((i for i, p in enumerate(cycle) if groups.get(p["page"]) == (first_tab, 0)), None)
+        if first is not None and not (tab == first_tab and target == 0):
+            print(f"the group's rows did not match the scan: to the {first_tab} tab by the columns", flush=True)
+            return jump(cam, cycle, groups, first, model)
+    print(f"the group's rows are not a screen the scan recorded ({cam.read().kind})", flush=True)
+    return None
 
 
 def group_names(cycle, groups, model, tab) -> list:
@@ -775,21 +780,23 @@ def jump(cam, cycle, groups, target, model):
     if now is None:
         print(f"the tab column's tab could not be read: {said(cam, menu_text(cam))}", flush=True)
         return None
+    known_order = (tab in tabs and now in tabs) or (tab in TABS and now in TABS)
     d = (tabs.index(tab) - tabs.index(now)) if (tab in tabs and now in tabs) else (
         (TABS.index(tab) - TABS.index(now)) if (tab in TABS and now in TABS) else 1
     )
     for _ in range(abs(d)):
         cam.press("down" if d > 0 else "up")
     cur_tab = tab_shown(menu_text(cam), tabs) if d else now
-    seen_tabs = {now, cur_tab}
-    for _ in range(len(tabs) + 2 if d and cur_tab and cur_tab != tab else 0):
-        cam.press("down")
-        if cam.read().kind != "menu":
-            return None
-        cur_tab = tab_shown(menu_text(cam), tabs)
-        if cur_tab == tab or cur_tab is None or cur_tab in seen_tabs:
-            break
-        seen_tabs.add(cur_tab)
+    if d and not known_order and cur_tab and cur_tab != now and cur_tab != tab:
+        seen_tabs = {now, cur_tab}
+        for _ in range(len(tabs) + 2):
+            cam.press("down")
+            if cam.read().kind != "menu":
+                return None
+            cur_tab = tab_shown(menu_text(cam), tabs)
+            if cur_tab == tab or cur_tab is None or cur_tab in seen_tabs:
+                break
+            seen_tabs.add(cur_tab)
     if d and cur_tab != tab:
         print(f"the tab column did not reach {tab!r}: {said(cam, menu_text(cam))}", flush=True)
         return None

@@ -283,7 +283,7 @@ def test_set_hands_set_row_the_mode_the_waiting_switch_left(monkeypatch, tmp_pat
                         ("Link", lambda run: contextlib.nullcontext(link)), ("to_shooting", lambda *a: None),
                         ("LiveCamera", lambda *a, **k: SimpleNamespace()), ("open_menu", lambda cam: None),
                         ("close_screen", lambda cam, lk: None),
-                        ("set_row", lambda cam, cycle, model, path, option, say, mode="Stills":
+                        ("set_row", lambda cam, cycle, model, path, option, say, mode="Stills", **kw:
                             seen.append((path, option, mode)))):
         monkeypatch.setattr(M, name, value)
     monkeypatch.setattr(M.time, "sleep", lambda s: None)

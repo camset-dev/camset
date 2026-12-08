@@ -144,7 +144,7 @@ def test_a_refused_option_stops_the_set_with_status_1_and_no_after_set_download(
     downloads, said = [], []
     link = SimpleNamespace(download=lambda tag: downloads.append(tag) or tmp_path / f"{tag}.DAT")
 
-    def refused(cam, cycle, model, path, option, say, mode="Stills"):
+    def refused(cam, cycle, model, path, option, say, mode="Stills", **kw):
         raise M.Failed("File Format=XAVC S-I HD: 'XAVC S-I HD' is drawn grey in its list, so it was not chosen")
     for name, value in (("Run", lambda name: SimpleNamespace(dir=tmp_path)), ("in_mode", lambda scan, mode: scan),
                         ("load_scan", lambda scan: (None, None)), ("check_readers", lambda: None),

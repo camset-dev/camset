@@ -2623,14 +2623,15 @@ def test_crawl_fact_handles_one_part_and_empty_crumbs():
     from camkit.coverage import facts
 
     led = coverage.Ledger.__new__(coverage.Ledger)
+    entry = {"path": ["Shoot Mode"], "tab": "Main", "group": "Main", "mode": "Stills"}
     calls = []
 
     def fake_find(path, mode=None, tab=None, group=None):
         calls.append((path, tab, group))
-        return [{"path": path, "tab": tab or "Main", "group": group or "Main", "mode": mode or "Stills"}] if group is None else []
+        return [entry] if group is None else []
 
     led.find = fake_find
     f = coverage.Facts()
     for crumb in (["Main"], [], [None]):
         facts._crawl_fact(f, led, "r1", 1, {"label": "Shoot Mode", "outcome": "menu"}, crumb, [], set())
-    assert len(calls) >= 3 and len(f.by_row) == 1
+    assert len(calls) == 3 and len(f.by_row) == 1 and len(f.of(entry)["looked"]) == 3
