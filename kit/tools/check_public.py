@@ -539,9 +539,26 @@ def home_address(ip) -> bool:
 def private_tokens() -> tuple:
     """(home addresses, owner strings) from private/ when it is here."""
     conf = ROOT / "private" / "config.json"
-    dump = ROOT / "private" / "data" / "picture_profile" / "properties.json"
-    props = [x for x in json.loads(dump.read_text(encoding="utf-8")) if len(x.get("text") or "") >= 4] if dump.exists() else []
-    owner = {x["text"] for x in props if x.get("name") in ("SetPhotographer", "SetCopyright", "BodySerialNumber")}
+    data_dir = ROOT / "private" / "data"
+    owner = set()
+    if data_dir.is_dir():
+        for dump in sorted(data_dir.rglob("properties.json"), key=lambda p: p.as_posix()):
+            try:
+                loaded = json.loads(dump.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(loaded, list):
+                continue
+            for x in loaded:
+                if not isinstance(x, dict):
+                    continue
+                text = x.get("text")
+                if (
+                    x.get("name") in ("SetPhotographer", "SetCopyright", "BodySerialNumber")
+                    and isinstance(text, str)
+                    and len(text) >= 4
+                ):
+                    owner.add(text)
     home = set()
     if conf.exists():
         text = conf.read_text(encoding="utf-8")
@@ -639,6 +656,19 @@ def content_problems(files: list, home: set, owner: set) -> list:
     return out
 
 
+def _contains_owner_bytes(raw: bytes, token: str, low_raw: bytes | None = None) -> bool:
+    """True when `raw` holds `token` in UTF-8 or UTF-16LE/BE (exact or case-folded ASCII)."""
+    low_hay = raw.lower() if low_raw is None else low_raw
+    low_t = token.lower()
+    return (
+        low_t.encode("utf-8") in low_hay
+        or low_t.encode("utf-16-le") in low_hay
+        or low_t.encode("utf-16-be") in low_hay
+        or token.encode("utf-16-le") in raw
+        or token.encode("utf-16-be") in raw
+    )
+
+
 def file_problems(f: str, data: bytes, home: set, owner: set, published: dict) -> list:
     """The content rules over one file, `f` its path and `data` its bytes (from the tree, or a commit's blob): a binary
     file by the binary rule (the published images' metadata, the definitions' samples) and its ASCII/UTF-16 strings, a
@@ -662,6 +692,10 @@ def file_problems(f: str, data: bytes, home: set, owner: set, published: dict) -
         text = "\n".join(part for part in (ascii_strings(data), utf16_strings(data)) if part)
     own = owner_problems(f, text, home, owner)
     out += own
+    if binary and owner and not any("owner's name or serial" in x for x in own):
+        low_data = data.lower()
+        if any(_contains_owner_bytes(data, n, low_data) for n in owner):
+            out.append(f"{f}: holds the owner's name or serial from the camera's properties or private_strings")
     if home and not any("home network address" in x for x in own) and raw_home(data, home):
         out.append(f"{f}: holds a home network address from private/config.json as raw bytes (written out in a "
                    "binary string, or packed)")
@@ -698,9 +732,11 @@ def one_sample(rel: str, raw_sample: bytes, doc: dict, home: set, owner: set) ->
     out = []
     if home and raw_home(raw_sample, home):
         out.append(f"{rel}: holds a home network address from private/config.json (written out or packed)")
-    for n in owner:
-        if n.lower().encode("utf-8") in raw_sample.lower():
-            out.append(f"{rel}: holds the owner's name or serial from the camera's properties")
+    if owner:
+        low_sample = raw_sample.lower()
+        for n in owner:
+            if _contains_owner_bytes(raw_sample, n, low_sample):
+                out.append(f"{rel}: holds the owner's name or serial from the camera's properties")
     try:
         cs = camset.parse(raw_sample, check=False, name="the sample")
     except ValueError as e:
@@ -746,14 +782,21 @@ def one_sample(rel: str, raw_sample: bytes, doc: dict, home: set, owner: set) ->
     return out
 
 
-def help_problems(tracked: list) -> list:
-    out = []
-    for p, doc in definition_files():
-        out += definition_help_problems(p, doc, tracked)
-    return out
+def _guide_text_target(f: str) -> str | None:
+    """Return 'py', 'text', or None depending on whether `f` is scanned against Sony In-Camera Guide runs."""
+    if f.startswith("kit/") and f.endswith(".py"):
+        return "py"
+    if (
+        f in ("README.md", "CHANGELOG.md", "AGENTS.md", "CONTRIBUTING.md")
+        or f.startswith(("data/", "docs/"))
+        or (f.startswith("editor/src/") and f.endswith(".rs"))
+        or (f.startswith("editor/web/") and f.endswith((".html", ".js", ".css")))
+    ):
+        return "text"
+    return None
 
 
-def definition_help_problems(p: Path, doc: dict, tracked: list) -> list:
+def _definition_own_help_problems(p: Path, doc: dict) -> tuple[list, set, set]:
     out = []
     rel = p.relative_to(ROOT).as_posix()
     why = help_files.refused(help_files.own_path(doc), doc)
@@ -767,7 +810,7 @@ def definition_help_problems(p: Path, doc: dict, tracked: list) -> list:
                 out.append(f"{rel} {s['key']} {f}: not the text of {help_files.own_path(doc).relative_to(ROOT)}")
     sony = help_files.read(help_files.PRIVATE / help_files.name(doc), doc)
     if not sony:
-        return out
+        return out, set(), set()
     theirs = set().union(*(runs(t) for _, t in texts(sony)))
     published = dict(texts(own))
     published.update((f"{s['key']} ({rel})", s["help"]) for s in doc["settings"] if s.get("help"))
@@ -775,24 +818,56 @@ def definition_help_problems(p: Path, doc: dict, tracked: list) -> list:
     for where, t in published.items():
         if runs(t) & theirs:
             out.append(f"{where}: shares {RUN} words in a row with the camera's In-Camera Guide text")
-    names = menu_names(doc)
+    return out, theirs, menu_names(doc)
+
+
+def _tracked_guide_problems(tracked: list, theirs: set, names: set) -> list:
+    out = []
+    if not theirs:
+        return out
+    seen_kit: set[str] = set()
     for f in tracked:
-        if not (f in ("README.md", "CHANGELOG.md", "AGENTS.md")
-                or f.startswith(("data/", "docs/"))
-                or (f.startswith("editor/src/") and f.endswith(".rs"))):
+        kind = _guide_text_target(f)
+        if kind is None:
             continue
+        if kind == "py":
+            seen_kit.add(Path(f).as_posix())
         try:
             text = (ROOT / f).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        out += guide_problems(f, text, theirs, names, python=False)
-    for p in sorted((ROOT / "kit").rglob("*.py")):
-        try:
-            text = p.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        out += guide_problems(str(p.relative_to(ROOT)), text, theirs, names, python=True)
+        out += guide_problems(f, text, theirs, names, python=(kind == "py"))
+    kit_dir = ROOT / "kit"
+    if kit_dir.is_dir():
+        for kp in sorted(kit_dir.rglob("*.py")):
+            rel = kp.relative_to(ROOT).as_posix()
+            if rel in seen_kit or rel.startswith("kit/sdk/"):
+                continue
+            try:
+                text = kp.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            out += guide_problems(str(kp.relative_to(ROOT)), text, theirs, names, python=True)
     return out
+
+
+def help_problems(tracked: list) -> list:
+    out, all_theirs, all_names = [], set(), set()
+    for p, doc in definition_files():
+        found, theirs, names = _definition_own_help_problems(p, doc)
+        out += found
+        all_theirs |= theirs
+        all_names |= names
+    if all_theirs:
+        out += _tracked_guide_problems(tracked, all_theirs, all_names)
+    return out
+
+
+def definition_help_problems(p: Path, doc: dict, tracked: list) -> list:
+    out, theirs, names = _definition_own_help_problems(p, doc)
+    if not theirs:
+        return out
+    return out + _tracked_guide_problems(tracked, theirs, names)
 
 
 def menu_names(doc: dict) -> set:
@@ -847,7 +922,7 @@ def data_problems() -> list:
     place by place (the first five of each, and how many in all)."""
     out = []
     for d in datafiles.camera_folders(ROOT / "data"):
-        for p in sorted(d.iterdir()):
+        for p in sorted(d.iterdir(), key=lambda p: p.name):
             if not p.is_file() or p.suffix not in (".json", ".jsonl"):
                 continue
             found = datafiles.evidence_in_public(p)
@@ -1288,8 +1363,9 @@ def blob_judged(f: str, mode: str, data: bytes, published: dict, home: set, owne
         found += one_sample(f, data, published[f], home, owner)
     text = data.decode("utf-8", "replace")
     found += [f"{f}: {why}" for why in blob_problems(f, text)]
-    if theirs and (f.startswith(("data/", "docs/")) or (f.startswith("kit/") and f.endswith(".py"))):
-        found += guide_problems(f, text, theirs, names)
+    kind = _guide_text_target(f) if theirs else None
+    if kind is not None:
+        found += guide_problems(f, text, theirs, names, python=(kind == "py"))
     if theirs and DEFINITION_PATH.fullmatch(f):
         found += definition_guide_problems(f, text, theirs)
     return found

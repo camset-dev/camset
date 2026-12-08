@@ -1305,3 +1305,53 @@ def test_check_public_closes_ipv4_mapped_utf16_binary_case_home_and_metadata_byp
     help_hits = C.definition_help_problems(def_p, def_doc, ["README.md", "editor/src/main.rs"])
     assert any(h.startswith("README.md:") for h in help_hits)
     assert any(h.startswith("editor/src/main.rs:") for h in help_hits)
+
+
+def test_wave2c_check_public_guide_parity_utf16_and_properties(tmp_path, monkeypatch):
+    """check_public scans CONTRIBUTING.md and editor/web/* once across definitions, catches short UTF-16 tokens, and discovers per-camera properties.json."""
+    monkeypatch.setattr(C, "ROOT", tmp_path)
+    (tmp_path / "private" / "data" / "ILCE-0X0_fw1.00").mkdir(parents=True)
+    (tmp_path / "private" / "data" / "ILCE-0X0_fw1.00" / "properties.json").write_text(
+        json.dumps([{"name": "SetCopyright", "text": "Alix"}]),
+        encoding="utf-8",
+    )
+    home, owner = C.private_tokens()
+    assert home == set() and owner == {"Alix"}
+
+    # Short 4-char UTF-16LE / UTF-16BE tokens caught in binary file_problems and one_sample
+    for enc in ("utf-16-le", "utf-16-be"):
+        raw = b"\x00\x00" + "Alix".encode(enc) + b"\x00\x00"
+        assert C._contains_owner_bytes(raw, "Alix")
+        assert any("owner's name or serial" in x for x in C.file_problems("foo.png", raw, set(), owner, {}))
+        doc = {"model": "ILCE-0X0", "layouts": [{"model": "ILCE-0X0", "firmware": "1.00"}], "camera": {}}
+        assert any("owner's name or serial" in x for x in C.one_sample("s.DAT", raw, doc, set(), owner))
+
+    # CONTRIBUTING.md, editor/web/app.js, and kit/tool.py scanned once across multiple definitions in help_problems & blob_judged
+    theirs = {("sony", "guide", "prose", "phrase", "eight", "words", "long", "here")}
+    help_doc = {"global:0x0001": {"help": "sony guide prose phrase eight words long here"}}
+    (tmp_path / "CONTRIBUTING.md").write_text("sony guide prose phrase eight words long here\n", encoding="utf-8")
+    (tmp_path / "editor" / "web").mkdir(parents=True)
+    (tmp_path / "editor" / "web" / "app.js").write_text("// sony guide prose phrase eight words long here\n", encoding="utf-8")
+    (tmp_path / "kit").mkdir(parents=True)
+    (tmp_path / "kit" / "tool.py").write_text('MSG = "sony guide prose phrase eight words long here"\n', encoding="utf-8")
+    d1 = (tmp_path / "d1.json", {"model": "ILCE-1", "layouts": [{"firmware": "1.00"}], "settings": []})
+    d2 = (tmp_path / "d2.json", {"model": "ILCE-2", "layouts": [{"firmware": "2.00"}], "settings": []})
+    monkeypatch.setattr(C, "definition_files", lambda: [d1, d2])
+    monkeypatch.setattr(C.help_files, "PRIVATE", tmp_path / "private" / "help")
+    monkeypatch.setattr(C.help_files, "refused", lambda p, d: "")
+    monkeypatch.setattr(C.help_files, "own_path", lambda doc: tmp_path / f"{doc['model']}_own.json")
+    monkeypatch.setattr(C.help_files, "name", lambda doc: f"{doc['model']}.json")
+    monkeypatch.setattr(C.help_files, "read", lambda p, d: help_doc if "private" in str(p) else {})
+
+    tracked = ["CONTRIBUTING.md", "editor/web/app.js", "kit/tool.py"]
+    hits = C.help_problems(tracked)
+    # O(M+N): each tracked file reported once, not once per definition
+    assert len([h for h in hits if h.startswith("CONTRIBUTING.md:")]) == 1
+    assert len([h for h in hits if h.startswith("editor/web/app.js:")]) == 1
+    assert len([h for h in hits if h.startswith("kit/tool.py:")]) == 1
+
+    # blob_judged (--commits parity) catches CONTRIBUTING.md and editor/web/app.js too
+    for rel in ("CONTRIBUTING.md", "editor/web/app.js"):
+        bhits = C.blob_judged(rel, "100644", b"sony guide prose phrase eight words long here\n",
+                              {}, set(), set(), theirs, set(), tmp_path)
+        assert any(rel in h for h in bhits), rel

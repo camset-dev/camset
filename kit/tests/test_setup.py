@@ -260,7 +260,7 @@ def test_a_link_to_a_neighbour_is_kept(tmp_path):
     dest = tmp_path / "out"
     with zipfile.ZipFile(io.BytesIO(zbytes({"libx.so.2.1": "lib"}, links={"libx.so.2": "libx.so.2.1"}))) as z:
         kitsetup.extract(z, dest, tmp_path)
-        assert (dest / "libx.so.2").is_symlink() and (dest / "libx.so.2").read_text() == "lib"
+        assert (dest / "libx.so.2").is_symlink() and (dest / "libx.so.2").read_text(encoding="utf-8") == "lib"
         assert kitsetup.extract(z, dest, tmp_path, skip_same=True) == ([], 2)     # the same link is kept
 
 
@@ -315,7 +315,7 @@ def test_unpacked_rests_on_what_the_kit_uses(tmp_path):
     assert header.stat().st_mtime_ns == before
     assert (sdk / "SimpleCli/external/crsdk/libxml2.so.2").read_bytes() == b"built here"
     # a header that differs from the zip's is one the kit uses: a run would unpack SimpleCli.zip again
-    header.write_text("// changed by hand")
+    header.write_text("// changed by hand", encoding="utf-8")
     check = env_for(tmp_path, "Linux", "x86_64", check=True)
     z, _ = kitsetup.step_sdk(check, None)
     kitsetup.step_unpack(check, z)
@@ -334,7 +334,7 @@ def test_a_newer_sdk_replaces_simplecli(tmp_path):
     z, _ = kitsetup.step_sdk(env, None)
     assert z.path == new
     assert kitsetup.step_unpack(env, z) is True
-    assert (sdk / "SimpleCli/app/CRSDK/CameraRemote_SDK.h").read_text() == "// newer header"
+    assert (sdk / "SimpleCli/app/CRSDK/CameraRemote_SDK.h").read_text(encoding="utf-8") == "// newer header"
     assert (sdk / "CrSDK_API_Reference_v2.03.00").is_dir()
 
 
@@ -494,7 +494,7 @@ def test_the_ocr_helper_is_built_when_its_source_is_newer(tmp_path, builder):
     env = ready(tmp_path)
     src = tmp_path / "kit/ocr/ocr.swift"
     out = program(tmp_path / "kit/ocr/build/ocr", lib=False, age=60)
-    src.write_text("// source")
+    src.write_text("// source", encoding="utf-8")
     os.utime(src, (time.time() - 3600,) * 2)
     kitsetup.step_ocr(env, False)
     assert builder.calls == [] and env.rows[-1].state == "OK"
@@ -521,7 +521,7 @@ def test_check_builds_nothing_and_says_what_a_run_does(tmp_path, builder):
     for path in ("kit/link/build/camlink", "kit/probe/build/camset_probe", "editor/target/release/camset_editor"):
         program(tmp_path / path)
     (tmp_path / "kit/ocr").mkdir(parents=True)
-    (tmp_path / "kit/ocr/ocr.swift").write_text("// source")
+    (tmp_path / "kit/ocr/ocr.swift").write_text("// source", encoding="utf-8")
     program(tmp_path / "kit/ocr/build/ocr", lib=False, age=-60)
     kitsetup.step_cmake(env, "link", "kit/link", "camlink", False)
     kitsetup.step_cmake(env, "probe", "kit/probe", "camset_probe", False)
@@ -548,7 +548,7 @@ def test_check_builds_nothing_and_says_what_a_run_does(tmp_path, builder):
 
 def test_check_changes_nothing(tmp_path, capsys, no_tools):
     sdk_zip(tmp_path / "kit" / "sdk", "Linux64PC")
-    (tmp_path / "kit" / "requirements.txt").write_text("pytest\n")
+    (tmp_path / "kit" / "requirements.txt").write_text("pytest\n", encoding="utf-8")
     before = snapshot(tmp_path)
     code = kitsetup.main(["--check"], env_for(tmp_path, "Linux", "x86_64"))
     out = capsys.readouterr().out
@@ -593,9 +593,9 @@ def test_pytest_summary_is_read():
 def test_built_finds_what_camkit_finds(tmp_path):
     sys.path.insert(0, str(KIT))
     from camkit import built
-    (tmp_path / "camlink").write_text("")
+    (tmp_path / "camlink").write_text("", encoding="utf-8")
     (tmp_path / "Release").mkdir()
-    (tmp_path / "Release" / "camlink.exe").write_text("")
+    (tmp_path / "Release" / "camlink.exe").write_text("", encoding="utf-8")
     assert kitsetup.built(tmp_path, "camlink", platform.system()) == built(tmp_path, "camlink")
     assert kitsetup.built(tmp_path, "camlink", "Windows") == tmp_path / "Release" / "camlink.exe"
     assert kitsetup.built(tmp_path, "camlink", "Linux") == tmp_path / "camlink"
@@ -616,7 +616,7 @@ def test_the_publish_guard_refuses_sonys_files():
 def venv_python(root: Path) -> Path:
     py = env_for(root).venv_bin("python")
     py.parent.mkdir(parents=True)
-    py.write_text("")
+    py.write_text("", encoding="utf-8")
     return py
 
 
@@ -732,7 +732,7 @@ def test_the_readers_are_asked_only_once_a_config_lists_them_and_fail_nothing(tm
     assert (row.state, row.what) == ("--", "not asked: there is no private/config.json yet")
     assert row.next == "docs/QUICKSTART.md, step 3: list your readers in it, then .venv/bin/python kit/tools/reader_check.py asks them"
     (tmp_path / "private").mkdir()
-    (tmp_path / "private" / "config.json").write_text("{}")
+    (tmp_path / "private" / "config.json").write_text("{}", encoding="utf-8")
     said = ("reader check: ...\n  omlx  openai-compatible  m  second  answered in 1.2 s: 'MENU 42'\n"
             "1 of 1 readers asked answered: a camera run would start.\n")
     monkeypatch.setattr(kitsetup, "run", run_as(0, said))
@@ -862,7 +862,7 @@ def test_a_missing_driver_is_numbered_steps_as_administrator(tmp_path, monkeypat
     env = windows(tmp_path)
     inf = env.sdk / "Driver" / "srcameradriver.inf"
     inf.parent.mkdir(parents=True)
-    inf.write_text("; inf")
+    inf.write_text("; inf", encoding="utf-8")
     kitsetup.step_access(env)
     row = env.rows[-1]
     assert row.state == "DO" and row.yours and not row.blocking and kitsetup.exit_code(env.rows, False) == 0
@@ -1264,7 +1264,7 @@ def test_ctrl_c_while_venv_is_made_leaves_no_half_made_venv(tmp_path, monkeypatc
     def run(cmd, cwd=None):
         py = env.venv_bin("python")
         py.parent.mkdir(parents=True)
-        py.write_text("")                                             # Python copied, pip not yet
+        py.write_text("", encoding="utf-8")                                             # Python copied, pip not yet
         raise KeyboardInterrupt
     monkeypatch.setattr(kitsetup, "run", run)
     with pytest.raises(KeyboardInterrupt):
@@ -1299,7 +1299,7 @@ def test_a_venv_without_a_working_pip_is_repaired(tmp_path, monkeypatch, capsys)
     env = env_for(tmp_path)
     kitsetup.step_venv(env)
     assert ["-m", "ensurepip", "--upgrade", "--default-pip"] in calls
-    assert ["-u", "-m", "pip", "install", "-r", "kit/requirements.txt"] in calls
+    assert ["-u", "-m", "pip", "install", "--require-hashes", "-r", "kit/requirements.txt"] in calls
     rows = {r.piece: r for r in env.rows}
     assert rows["venv"].state == "OK" and rows["packages"].state == "OK"
     assert "pip was put back into .venv" in capsys.readouterr().out
@@ -1386,7 +1386,7 @@ def test_the_kits_python_is_venvs_else_the_one_the_venv_would_be_made_with(tmp_p
     assert kitsetup.kit_python_version(env) == (3, 14)                # no .venv yet
     py = env.venv_bin("python")
     py.parent.mkdir(parents=True)
-    py.write_text("")
+    py.write_text("", encoding="utf-8")
     answers[str(py)] = (0, "3.15\n")
     assert kitsetup.kit_python_version(env) == (3, 15)                # .venv's
     answers[str(py)] = (1, "broken")
@@ -1420,7 +1420,7 @@ def test_a_driver_that_could_not_be_checked_may_not_be_installed(tmp_path, monke
     env = windows(tmp_path)
     inf = env.sdk / "Driver" / "srcameradriver.inf"
     inf.parent.mkdir(parents=True)
-    inf.write_text("; inf")
+    inf.write_text("; inf", encoding="utf-8")
     kitsetup.step_access(env)
     row = env.rows[-1]
     assert row.state == "DO" and not row.blocking
@@ -1439,7 +1439,7 @@ def test_the_tests_run_in_a_temporary_folder_of_the_setups_own(tmp_path, monkeyp
     monkeypatch.setattr(kitsetup.tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
     base = tmp_path / "temp" / "camset-kit-tests"
     (base / "pytest-old").mkdir(parents=True)
-    (base / "pytest-old" / "left.txt").write_text("from a stopped run")
+    (base / "pytest-old" / "left.txt").write_text("from a stopped run", encoding="utf-8")
     calls = []
 
     def run(cmd, cwd=None):
@@ -1526,14 +1526,14 @@ def test_a_junction_named_as_the_tests_folder_is_removed_not_followed(tmp_path, 
     base = tmp_path / "temp" / "camset-kit-tests"
     target = tmp_path / "elsewhere"
     target.mkdir()
-    (target / "keep.txt").write_text("not the setup's")
+    (target / "keep.txt").write_text("not the setup's", encoding="utf-8")
     base.parent.mkdir()
     base.symlink_to(target, target_is_directory=True)
     real = kitsetup.Path.is_symlink
     monkeypatch.setattr(kitsetup.Path, "is_symlink", lambda self: False if self == base else real(self))
     monkeypatch.setattr(kitsetup.Path, "is_junction", lambda self: self == base, raising=False)
     assert kitsetup.tests_folder() == (base, False)                  # the usual folder, no fallback
-    assert not os.path.lexists(base) and (target / "keep.txt").read_text() == "not the setup's"
+    assert not os.path.lexists(base) and (target / "keep.txt").read_text(encoding="utf-8") == "not the setup's"
 
 
 def test_a_link_named_as_the_tests_folder_is_removed_not_followed(tmp_path, monkeypatch):
@@ -1541,14 +1541,14 @@ def test_a_link_named_as_the_tests_folder_is_removed_not_followed(tmp_path, monk
     base = tmp_path / "temp" / "camset-kit-tests"
     target = tmp_path / "elsewhere"
     target.mkdir()
-    (target / "keep.txt").write_text("not the setup's")
+    (target / "keep.txt").write_text("not the setup's", encoding="utf-8")
     base.parent.mkdir()
     try:
         base.symlink_to(target, target_is_directory=True)
     except OSError:
         pytest.skip("this Windows account may not make symbolic links")
     assert kitsetup.tests_folder() == (base, False)
-    assert not os.path.lexists(base) and (target / "keep.txt").read_text() == "not the setup's"
+    assert not os.path.lexists(base) and (target / "keep.txt").read_text(encoding="utf-8") == "not the setup's"
 
 
 @pytest.mark.parametrize("ending", ["ctrl-c", "failed"])

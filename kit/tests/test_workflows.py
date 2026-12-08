@@ -798,3 +798,24 @@ def test_dco_workflow_passes_github_token_and_handles_workflow_dispatch():
     assert "--default-branch main" in check["run"]
     assert "workflow_dispatch" in check["run"]
     assert "GITHUB_ACTIONS=false" in check["run"] and "--default-branch origin/main" in check["run"]
+
+
+def test_requirements_txt_uses_require_hashes_and_workflows_default_deny_permissions():
+    """Every workflow and kit/setup.py installs kit/requirements.txt with --require-hashes, and docs/release set top-level permissions: {}."""
+    setup_py = (ROOT / "kit" / "setup.py").read_text(encoding="utf-8")
+    assert setup_py.count('"--require-hashes", "-r", "kit/requirements.txt"') == 2
+
+    kit_jobs = workflow()["jobs"]
+    for name in ("kit", "kit-windows", "kit-macos"):
+        install = step(kit_jobs[name], "Install the kit's Python packages")["run"]
+        assert "--require-hashes -r kit/requirements.txt" in install, name
+
+    docs_wf = yaml.safe_load((ROOT / ".github" / "workflows" / "docs.yml").read_text(encoding="utf-8"))
+    assert docs_wf.get("permissions") == {}
+    docs_install = step(docs_wf["jobs"]["build"], "Install Python dependencies")["run"]
+    assert "--require-hashes -r kit/requirements.txt" in docs_install
+
+    rel_wf = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
+    assert rel_wf.get("permissions") == {}
+    rel_install = step(rel_wf["jobs"]["test"], "Install the kit's Python packages")["run"]
+    assert "--require-hashes -r kit/requirements.txt" in rel_install

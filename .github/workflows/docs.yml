@@ -47,6 +47,7 @@ on:
       - "data/**"
       - "schemas/**"
   workflow_dispatch:
+permissions: {}
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -64,7 +65,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Python dependencies
-        run: python -m pip install -r kit/requirements.txt
+        run: python -m pip install --require-hashes -r kit/requirements.txt
       - name: Build the site
         run: zensical build --strict
       - name: Build the definition viewer into the site

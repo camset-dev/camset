@@ -683,7 +683,7 @@ def step_sdk(env: Env, arg: str | None) -> tuple[SdkZip | None, int]:
             return None, 2
         env.add("SDK zip", "OK", f"{p.name}: Sony's SDK v{z.version} for {want}, checked by its contents")
         return z, 0
-    found = sorted(env.sdk.glob("CrSDK_v*_*.zip")) if env.sdk.is_dir() else []
+    found = sorted(env.sdk.glob("CrSDK_v*_*.zip"), key=lambda p: p.name) if env.sdk.is_dir() else []
     mine = []
     for p in found:
         tag = name_os(p) or inspect_zip(p).os
@@ -1203,7 +1203,7 @@ def step_venv(env: Env) -> None:
         # -u: pip's lines arrive as it prints them, for the progress line (a pipe would hold them back)
         with long_step(env, "installing kit/requirements.txt into .venv", "installing the packages", PIP_TIME, PIP_SLOW,
                        pip_progress):
-            code, out = run([py, "-u", "-m", "pip", "install", "-r", "kit/requirements.txt"], cwd=env.root)
+            code, out = run([py, "-u", "-m", "pip", "install", "--require-hashes", "-r", "kit/requirements.txt"], cwd=env.root)
         if code:
             env.add("packages", "FAIL", f"pip install -r kit/requirements.txt failed (exit {code})", "the output above")
             tail(out)
@@ -1234,7 +1234,7 @@ def step_venv(env: Env) -> None:
                 env.add("hooks", "--", "wait for the packages (pre-commit is one of them)", env.me)
                 return
             # reinstall from the locked file: hash-checked, and the pin lives in one place (kit/requirements.txt)
-            code, out = run([py, "-u", "-m", "pip", "install", "-r", "kit/requirements.txt"], cwd=env.root)
+            code, out = run([py, "-u", "-m", "pip", "install", "--require-hashes", "-r", "kit/requirements.txt"], cwd=env.root)
             if code:
                 env.add("packages", "FAIL", f"pip install -r kit/requirements.txt (headless reinstall) failed (exit {code})",
                         "the output above")
