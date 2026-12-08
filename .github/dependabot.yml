@@ -50,9 +50,12 @@ updates:
     groups:
       packages:
         patterns: ["*"]
-    # pinned twice, by Python version (the older pin is the newest numpy for Python 3.11): an update could write a
-    # numpy 3.11 cannot run over that pin, so numpy is moved by hand
+    # moved by hand: numpy is pinned twice by Python version (the older pin is the newest numpy for Python 3.11,
+    # which an update could overwrite); rapidocr-onnxruntime is hash-locked separately in
+    # kit/requirements-rapidocr.txt and installed with --no-deps --require-hashes so opencv-python is not pulled in
+    # (Dependabot's pip RequirementReplacer fails on that standalone hash-locked file)
     ignore:
       - dependency-name: numpy
+      - dependency-name: rapidocr-onnxruntime
     commit-message:
       prefix: Kit
