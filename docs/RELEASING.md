@@ -68,12 +68,21 @@ Both Windows steps check the built file's version details (product name, version
 
 ## Cutting a release
 
-1. Set `version` in `editor/Cargo.toml` (three numbers, nothing more: the Windows installer's details take it), add
-   the release's section to `CHANGELOG.md` and commit it to `main`.
-2. Push `main` to GitHub, then tag that commit `v<version>` and push the tag to GitHub only (or both at once:
-   `git push <GitHub's remote> main v<version>`). A tag on a commit GitHub's `main` does not hold stops the workflow before
-   anything is built: push `main`, then Re-run jobs on the run's page.
-3. The tag starts `.github/workflows/editor-release.yml` (run by hand, it builds but publishes nothing):
+1. Verify full CI parity locally before preparing or pushing a release: run `python3 kit/tools/verify_ci.py` (never
+   rely on a partial test subset when shared kit, workflow, or editor code changes). Once the release bump below is
+   committed, run `python3 kit/tools/verify_ci.py --release-check` to confirm a clean tree and matching versions.
+2. Set `version` in `editor/Cargo.toml` (three numbers, nothing more: the Windows installer's details take it), update
+   `camset-editor` in `editor/Cargo.lock` so `--locked` builds match, add the release's plain-text section to
+   `CHANGELOG.md` (no backticks or Markdown links in bullet items), update the version line in `docs/index.md`, and
+   commit on a branch for a pull request (or on `main`) with `git commit -s`.
+3. Land the release commit on `main` through a pull request (or push `main` first **without** a tag:
+   `git push <GitHub's remote> main`), and wait for **every** CI workflow on `main` (`Kit checks` on Linux/Windows/macOS,
+   `Editor CI` on Linux/Windows/macOS/MSRV, `Docs site`, and `Dependency audit`) to finish green before creating or
+   pushing any tag. Only after CI on `main` is green, tag that verified commit and push the tag alone:
+   `git tag -a v<version> -m "Release <version>" && git push <GitHub's remote> v<version>`. Do not push `main` and
+   `v<version>` in one command before CI passes on GitHub. (A tag on a commit GitHub's `main` does not hold stops the
+   workflow before anything is built: push `main`, wait for CI, then tag or Re-run jobs on the run's page.)
+4. The tag starts `.github/workflows/editor-release.yml` (run by hand, it builds but publishes nothing):
    1. **test:** the tag's commit is on `main`; the kit's tests, `kit/tools/check_public.py --all` and the editor's
       tests; and the definition viewer as one file, `camset-viewer.html`, from the public definitions only
       (`kit/tools/proof_viewer.py --public --single`).
@@ -89,10 +98,10 @@ Both Windows steps check the built file's version details (product name, version
    Every action is pinned to a full commit, and every `cargo build`, `cargo test` and `cargo about` takes `--locked`.
    A build job the runner cancelled is rebuilt with Re-run failed jobs. On Gitea the attest and release jobs skip
    themselves.
-4. Paste the release's `CHANGELOG.md` section onto the GitHub Release as its notes (the workflow writes none), with a
+5. Paste the release's `CHANGELOG.md` section onto the GitHub Release as its notes (the workflow writes none), with a
    link named "Code signing policy" to the [policy page](CODE_SIGNING_POLICY.md), which SignPath's terms ask for on
    the download pages.
-5. Check one download as a user would, with the README's
+6. Check one download as a user would, with the README's
    [Check a download](https://github.com/camset-dev/camset#check-a-download): `SHA256SUMS` matches it and
    `gh attestation verify <file> --repo camset-dev/camset --signer-workflow camset-dev/camset/.github/workflows/editor-release.yml`
    passes (`--source-ref refs/tags/v<version>` also requires that release's tag). `--signer-workflow` matters:

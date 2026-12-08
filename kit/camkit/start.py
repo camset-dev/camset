@@ -25,7 +25,7 @@ from pathlib import Path
 
 OLDEST = (3, 11)        # the oldest Python the kit runs on, as kit/setup.py checks it (a test keeps the two alike)
 # the packages of kit/requirements.txt whose import name is not their own name (lowercase, with _ for -)
-IMPORT_NAMES = {"opencv-python-headless": "cv2", "pillow": "PIL", "pyyaml": "yaml",
+IMPORT_NAMES = {"opencv-python-headless": "cv2", "pillow": "PIL", "pytest-xdist": "xdist", "pyyaml": "yaml",
                 "opentelemetry-api": "opentelemetry", "protobuf": "google", "pymdown-extensions": "pymdownx",
                 "rpds-py": "rpds", "ruamel-yaml": "ruamel"}
 # Windows: the characters a word of a command may hold and be pasted as it is into both Command Prompt and PowerShell;

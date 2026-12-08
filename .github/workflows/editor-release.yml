@@ -75,7 +75,7 @@ jobs:
         run: node --version
       - name: Python tests
         run: |
-          python -m pytest -q kit/tests
+          python -m pytest -n auto -q kit/tests
           python kit/tools/check_public.py --all
       - name: The definition viewer as one file (a release download)
         # from editor/definitions/ alone, after the tests and check_public passed; under site/, where the tool writes
