@@ -448,6 +448,41 @@ def test_the_a1s_sub_screens_and_movie_rows_as_on_the_camera():
         assert s.get("row_group") != s["group"], s["key"]
 
 
+def test_with_place_gives_a_setting_outside_the_tabs_the_camera_tab_and_group_of_its_place():
+    place = {"row": ["File Settings", "File Number"], "row_at": [4, 0], "row_tab": "Shooting", "row_group": "File"}
+    for tab in ("", "File Settings"):
+        s = {"key": "k", "name": "File Number", "tab": tab, "group": "File Settings", "order": 3, "values": []}
+        out = S.with_place(s, place, ["Shooting", "Setup"])
+        assert (out["tab"], out["group"]) == ("Shooting", "File") and "row_tab" not in out and "row_group" not in out
+        assert out["row"] == place["row"] and s["tab"] == tab
+    own = {"key": "k", "name": "n", "tab": "Setup", "group": "G", "order": 3, "values": []}
+    assert S.with_place(own, place, ["Shooting", "Setup"]) == {**own, **place}
+    my_menu = {"key": "k", "name": "n", "tab": "My Menu", "group": "My Menu Setting", "order": 3, "values": []}
+    assert S.with_place(my_menu, {"row": ["Display From My Menu"], "row_at": [0]}, ["Shooting"])["tab"] == "My Menu"
+    assert S.with_place(s, place)["tab"] == "File Settings"
+
+
+def test_by_name_does_not_match_a_row_grown_from_another_settings_proof():
+    """A child row grown on the fly from one setting's proof path (made=True) must not be matched by_name by a later
+    setting in the same camera group whose own proof path lives in another mode's menu (e.g. Movie Settings > Record
+    Setting in Stills vs S&Q Settings > Record Setting in Movie)."""
+    tree = {"model": "TEST", "firmware": "1.00", "tabs": [{"tab": "Shooting", "pages": [
+        {"page": "1/1", "group": "Image Quality/Rec", "rows": [
+            {"label": "Movie Settings", "state": "seen"}]}]}],
+        "modes": [{"mode": "Movie", "tabs": [{"tab": "Shooting", "pages": [
+            {"page": "1/1", "group": "Image Quality/Rec", "rows": [
+                {"label": "S&Q Settings", "state": "seen"}]}]}]}]}
+    d = {"model": "TEST", "tabs": ["Shooting"], "menu": [], "settings": [
+        setting("global:0x0001", "Record Setting", group="Image Quality/Rec",
+                menus=["Movie Settings > Record Setting"]),
+        setting("global:0x0002", "Record Setting", group="Image Quality/Rec",
+                menus=["S&Q Settings > Record Setting [Movie mode]"]),
+    ]}
+    got = placement.settings(d, tree)
+    assert got["global:0x0001"] == {"row": ["Movie Settings", "Record Setting"], "row_at": [0, 0]}
+    assert got["global:0x0002"] == {"row": ["S&Q Settings", "Record Setting"], "row_at": [1, 0], "row_mode": "Movie"}
+
+
 def test_with_place_puts_the_place_after_order_and_takes_an_old_one_away():
     s = {"key": "k", "name": "n", "order": 3, "row": ["Old"], "row_at": [9], "under_option": "x", "row_group": "G", "row_mode": "M", "values": []}
     assert list(S.with_place(s, {"row": ["A", "B"], "row_at": [1, 2]})) == ["key", "name", "order", "row", "row_at", "values"]

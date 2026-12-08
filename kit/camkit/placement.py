@@ -403,7 +403,7 @@ class Tree:
                 return hit, None
         g = self.group_of(tab, near)
         if g and by_name:
-            hit = next((x for x, _ in self.nodes(g["rows"]) if norm(x["l"]) == norm(name)), None)
+            hit = next((x for x, _ in self.nodes(g["rows"]) if not x.get("made") and norm(x["l"]) == norm(name)), None)
             if hit:
                 return hit, None
         for path in menus:

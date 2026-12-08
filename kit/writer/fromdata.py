@@ -567,8 +567,13 @@ def main_tile_refusal(doc: dict, why=None) -> str | None:
             f"mode only{f' ({because})' if because else ''}, so the editor's Compare would lack it outside Expert mode")
 
 
-def with_place(s: dict, place: dict) -> dict:
-    """The setting with its place on the camera right after "order", and without one when it has none."""
+def with_place(s: dict, place: dict, tabs=None) -> dict:
+    """The setting with its place on the camera right after "order", and without one when it has none. With `tabs`
+    (the definition's): a setting whose tab is none of them (a new camera's, named after its proof's submenu or
+    nothing) takes the camera's tab and group from its place, as row_tab and row_group stand only where they differ."""
+    if tabs is not None and s.get("tab") not in tabs and place.get("row_tab"):
+        s = {**s, "tab": place["row_tab"], "group": place.get("row_group", s.get("group"))}
+        place = {k: v for k, v in place.items() if k not in ("row_tab", "row_group")}
     out = {}
     for k, v in s.items():
         if k in PLACE_KEYS:
@@ -746,7 +751,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     names = sorted({s["name"] for s in doc["settings"]}, key=len, reverse=True)
 
     def placed(s):
-        return s if found is None else with_place(s, found.get(s["key"], {}))
+        return s if found is None else with_place(s, found.get(s["key"], {}), doc.get("tabs") or ())
     by_hand = frozenset(tables.HAND_PLACES)
     tile_keys = frozenset(
         k
