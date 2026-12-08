@@ -1,4 +1,5 @@
 """Button, hold, and SDK property allow-lists and input/property guards."""
+import functools
 import re
 import unicodedata
 
@@ -10,16 +11,22 @@ from ..match import LOOKALIKES
 _GUARD_LOOKALIKES = {**LOOKALIKES, **str.maketrans("ІіЈјЅѕԁԛԝΑΒΕΖΗΙΚΜΝΟΡΤΥΧαοιρνκмтвн",
                                                    "IiJjSsdqwABEZHIKMNOPTYXaoipvkmtbh")}
 _DASHES = re.compile(r"[\u2010-\u2015\u2212\ufe58\ufe63]")
+_WS = re.compile(r"\s+")
+
+
+@functools.lru_cache(maxsize=4096)
+def _fold(t: str) -> str:
+    u = unicodedata.normalize("NFKC", t)
+    u = "".join(c for c in u if unicodedata.category(c) != "Cf")
+    u = _DASHES.sub("-", u).translate(_GUARD_LOOKALIKES)
+    return _WS.sub(" ", u)
 
 
 def fold(text) -> str:
     """A reading as the guards compare it: compatibility forms as their plain letters (full-width "ＦＯＲＭＡＴ",
     a no-break space), format characters (zero-width spaces, joiners) left out, every dash a hyphen ("Wi‑Fi", "Pre–AF"),
     Cyrillic and Greek look-alikes as the Latin letters they are drawn as, and each run of spacing one space."""
-    t = unicodedata.normalize("NFKC", str(text or ""))
-    t = "".join(c for c in t if unicodedata.category(c) != "Cf")
-    t = _DASHES.sub("-", t).translate(_GUARD_LOOKALIKES)
-    return re.sub(r"\s+", " ", t)
+    return _fold(str(text or ""))
 
 
 

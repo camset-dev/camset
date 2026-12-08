@@ -610,7 +610,7 @@ SHOWN_KINDS = frozenset({"list", "dialog", "sidelist", "checklist", "notice", "m
 # Only there: the owner route's armed presses keep SHOWN_KINDS, and a screen of no known kind, a guide or a help popup
 # stays one no first open reads
 FIRST_OPEN_KINDS = SHOWN_KINDS | frozenset({"slider", "fields", "checkgrid", "picker", "table", "keyset", "fnmenu",
-                                            "wbgrid", "look", "buttons", "form"})
+                                            "wbgrid", "look", "buttons", "form", "entry", "info"})
 
 
 def identity_screen(text) -> str | None:
@@ -725,7 +725,7 @@ def inside_menu_only(cls: str, kind, text, row: str = "") -> str | None:
     (owner_menu_only) and a screen naming identity or credentials at all (docs/decisions/0024)."""
     if cls == LIFT_ADDRESS:
         return "an address screen"
-    if kind in ("unknown", "buttons"):
+    if kind in ("unknown", "buttons", "entry", "info"):
         return "a screen of no known kind inside the row (an information screen, a keyboard or an entry screen)"
     if cls not in _pkg().NARROW:
         return _pkg().owner_menu_only(cls, kind, text, row) or identity_screen(text)

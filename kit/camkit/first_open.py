@@ -160,7 +160,7 @@ def seen_record(camera: str | None = None) -> Seen:
     looks = coverage.read_looks(camera)
     root = paths.runs_top() / camera
     rows, proofs = [], []
-    for run in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else ():
+    for run in sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name) if root.is_dir() else ():
         rows += jsonl.read(run / "rows.jsonl", bad="skip")
         proofs += jsonl.read(run / "proofs.jsonl", bad="skip")
     seen = _seen_of(looks, rows, proofs, key)

@@ -130,96 +130,14 @@ class Disconnected(LinkError):
 ACTS = frozenset({"press", "dial", "release"})
 
 
-def quoted(text) -> str:
-    """One argument for camlink, quoted (kit/link/protocol.h): spaces and backslashes arrive as they are."""
-    t = str(text)
-    if "\n" in t or "\r" in t:
-        raise ValueError(f"{t!r}: an argument is one line")
-    return '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def _word(s: str, i: int) -> tuple:
-    """protocol::word: (argument, next index); a word, or a quoted string with \\" and \\\\ inside."""
-    while i < len(s) and s[i] in " \t":
-        i += 1
-    if i >= len(s):
-        return None, i
-    if s[i] != '"':
-        j = i
-        while j < len(s) and s[j] not in " \t":
-            j += 1
-        return s[i:j], j
-    out, i = [], i + 1
-    while i < len(s):
-        c = s[i]
-        if c == '"':
-            return "".join(out), i + 1
-        if c == "\\" and i + 1 < len(s):
-            d = s[i + 1]
-            out.append(d if d in '"\\' else c + d)
-            i += 2
-            continue
-        out.append(c)
-        i += 1
-    raise ValueError("a quoted argument has no closing quote")
-
-
-def _rest(s: str, i: int) -> str:
-    """protocol::rest: a quoted string (nothing after it), or the rest of the line, trimmed."""
-    while i < len(s) and s[i] in " \t":
-        i += 1
-    if i < len(s) and s[i] == '"':
-        out, j = _word(s, i)
-        if s[j:].strip():
-            raise ValueError("text after the quoted argument: " + s[j:].strip())
-        return out
-    return s[i:].rstrip(" \t")
-
-
-# a SHA-256 written as hex (protocol::isSha256): upload's second argument
-SHA256 = re.compile(r"[0-9a-fA-F]{64}")
-
-
-def _path_and_hash(s: str, i: int) -> list:
-    """protocol::pathAndHash, upload's PATH [SHA256]: [path] or [path, hash]. A quoted path may be followed by the hash
-    and nothing else (another word there is refused); an unquoted one is the rest of the line, whose last word is the
-    hash when it is 64 hex digits."""
-    while i < len(s) and s[i] in " \t":
-        i += 1
-    if i < len(s) and s[i] == '"':
-        path, j = _word(s, i)
-        more = s[j:].split(None, 2)                     # the words after it as they come, as the C++ ">>" reads them
-        if not more:
-            return [path]
-        if not SHA256.fullmatch(more[0]):
-            raise ValueError("not a SHA-256 (64 hex digits) after the path: " + more[0])
-        if len(more) > 1:
-            raise ValueError("text after the SHA-256: " + more[1])
-        return [path, more[0]]
-    line = _rest(s, i)
-    gap = max(line.rfind(" "), line.rfind("\t"))
-    if gap >= 0 and SHA256.fullmatch(line[gap + 1:]):
-        return [line[:gap].rstrip(" \t"), line[gap + 1:]]
-    return [line]
-
-
-def parse_command(line: str) -> tuple:
-    """(command, arguments) as camlink reads the line (kit/link/protocol.h); ValueError on a quote left open."""
-    line = line[:-1] if line.endswith("\r") else line
-    cmd, i = _word(line, 0)
-    if cmd == "osd":
-        return cmd, [_rest(line, i)]
-    if cmd == "upload":
-        return cmd, _path_and_hash(line, i)
-    if cmd in ("download", "setstr"):
-        first, i = _word(line, i)
-        return cmd, [first, _rest(line, i)]
-    args = []
-    while True:
-        w, i = _word(line, i)
-        if w is None:
-            return cmd, args
-        args.append(w)
+from .link_protocol import (  # noqa: F401 (re-exported for camkit.link callers)
+    SHA256,
+    _path_and_hash,
+    _rest,
+    _word,
+    parse_command,
+    quoted,
+)
 
 
 # Commands that only read the camera, sent whatever the run's state; a command named neither here nor below is refused
@@ -437,6 +355,15 @@ def _catch_signals(run):
             _PREVIOUS[s] = signal.signal(s, _on_signal)
 
 
+def configured_connection(*, usb: bool = False) -> str | None:
+    """Configured active transport before Link opens: 'usb' when usb/CAMSET_USB=1, 'lan' when config() sets
+    camera_ip, else None (transport unknown: both USB and LAN conflict sets stay closed)."""
+    if usb or os.environ.get("CAMSET_USB") == "1":
+        return "usb"
+    cfg = config(required=False)
+    return "lan" if isinstance(cfg, dict) and cfg.get("camera_ip") else None
+
+
 class Link:
     def __init__(self, run: Run, ip: str | None = None, usb: bool = False, binary: Path | list = LINK_BIN,
                  catch_signals: bool = True, pending_restore: bool = False, picture: bool = False):
@@ -521,7 +448,13 @@ class Link:
         attempts = 3
         permanent = ("InvalidPassword", "Auth", "UserName", "Password", "AccessDenied",
                      "Fingerprint", "Trust", "SSH", OLD_CAMLINK, OLD_HELPER, "usage:", "bad arguments")
-        transient = ("Connect_SessionAlreadyOpened", "Connect_TimeOut", "Connect_FailBusy")
+        transient = (
+            "connect_sessionalreadyopened",
+            "connect_timeout",
+            "connect_failbusy",
+            "connect timed out",
+            "session already opened",
+        )
         try:
             for attempt in range(attempts):
                 if self.catch_signals:
@@ -559,8 +492,9 @@ class Link:
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self.proc.wait(5)
                 err = str(first.get("error") or "")
-                is_perm = any(p.lower() in err.lower() for p in permanent)
-                if attempt + 1 < attempts and not is_perm and err in transient:
+                err_low = err.lower()
+                is_perm = any(p.lower() in err_low for p in permanent)
+                if attempt + 1 < attempts and not is_perm and any(t in err_low for t in transient):
                     self.close()
                     self._sleep(3.0 * (attempt + 1))
                     continue
@@ -944,10 +878,11 @@ class Link:
                 raise safety.Refused(f"press takes BUTTON [HOLD_MS] [allowed], not {' '.join(args)!r}")
             safety.check_input(args[0], allow)
             safety.check_hold(args[1] if len(args) > 1 else 60)
-            if args[0] == "c4":
+            if args[0] in safety.TRASH_KEYS:
                 why = self.c4_refused(screen)
                 if why:
-                    raise safety.Refused(f"C4 refused: {why} (docs/decisions/0007)")
+                    name = "C4" if args[0] == "c4" else "Delete"
+                    raise safety.Refused(f"{name} refused: {why} (docs/decisions/0007)")
             if args[0] == "playback":
                 why = self.playback_refused(screen, leaving)
                 if why:

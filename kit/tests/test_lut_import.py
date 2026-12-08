@@ -60,7 +60,7 @@ def compiled(tmp_path, name: str) -> Path:
     cxx = next((c for c in ("c++", "clang++", "g++") if shutil.which(c)), None)
     if not cxx:
         pytest.skip("no C++ compiler")
-    exe = tmp_path / name
+    exe = tmp_path / (f"{name}.exe" if sys.platform == "win32" else name)
     r = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit" / "common"),
                         str(ROOT / "kit" / "common" / f"{name}.cpp"), "-o", str(exe)],
                        capture_output=True, text=True, timeout=180)

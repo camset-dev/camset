@@ -558,3 +558,27 @@ def check_restore(run, ending: Ending | None, start: Path, **kw) -> int | None:
     if ending is None or ending.after is None:
         return None
     return verify_restore(run, start, **kw) if ending.uploaded else 0
+
+
+def poll_thermal(link, *, last_check: float = 0.0, interval: float = 300.0,
+                 clock=time.monotonic, say=print) -> tuple[float, str | None]:
+    """Poll `link.power_thermal_status()` when `interval` seconds have elapsed since `last_check`.
+    Returns `(new_last_check, overheating_state)` where `overheating_state` is `'Overheating'`, `'PreOverheating'`,
+    `'NotOverheating'`, or `None` when skipped/unavailable."""
+    now = clock()
+    if not hasattr(link, "power_thermal_status"):
+        return (last_check, None)
+    if last_check > 0 and (now - last_check) < interval:
+        return (last_check, None)
+    try:
+        status = link.power_thermal_status()
+    except Disconnected:
+        raise
+    except (LinkError, OSError, AttributeError, ValueError):
+        return (now, None)
+    heat = (status or {}).get("overheating")
+    if heat == "PreOverheating":
+        say("thermal check: camera reports PreOverheating; monitoring temperature")
+    elif heat == "Overheating":
+        say("thermal check: camera reports Overheating; stopping cleanly between items so the start file can be restored")
+    return (now, heat)

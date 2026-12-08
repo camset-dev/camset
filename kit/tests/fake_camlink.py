@@ -41,6 +41,7 @@ Start it as COMMAND does: with -X utf8, since it imports camkit, which on Window
 "-X utf8" given to the test run is not passed on to the processes it starts (PYTHONUTF8=1 is).
 """
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -48,9 +49,18 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+def _load_protocol():
+    spec = importlib.util.spec_from_file_location(
+        "link_protocol", Path(__file__).resolve().parents[1] / "camkit" / "link_protocol.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # protocol.h's reading of a line, as the link's own guards read it (test_link_protocol ties both to protocol.h)
-from camkit.link import parse_command as parse  # noqa: E402
+parse = _load_protocol().parse_command
 
 SAMPLE = Path(__file__).resolve().parents[2] / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
 COMMAND = [sys.executable, "-X", "utf8", str(Path(__file__).resolve())]       # Link(..., binary=COMMAND)

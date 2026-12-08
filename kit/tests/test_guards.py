@@ -89,11 +89,11 @@ NOISE = ["\u200b", "\u00ad", "\u200d", "\ufeff", "\u2060", "\u00a0", "\u2011", "
 
 def _repo_never_open_labels():
     labels = set()
-    for f in sorted((ROOT / "data").glob("*/help_guide_menu_*.jsonl")):
+    for f in sorted((ROOT / "data").glob("*/help_guide_menu_*.jsonl"), key=lambda p: p.as_posix()):
         labels |= {r["item"] for r in map(json.loads, f.read_text(encoding="utf-8").splitlines()) if r.get("item")}
     # the menus' rows: the mapper's own menu trees where this computer has them (private whole), and every
     # definition's places and menu list, which are what is public of the menus
-    sources = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(definitions.EVIDENCE_DIR.glob("*/menu_tree_*.json"))]
+    sources = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(definitions.EVIDENCE_DIR.glob("*/menu_tree_*.json"), key=lambda p: p.as_posix())]
     for _, d in definitions.every(evidence=False):
         sources.append({"menu": d.get("menu") or []})
         labels |= {x for s in d.get("settings") or [] for x in s.get("row") or [] if isinstance(x, str)}
@@ -1170,14 +1170,17 @@ def test_the_rows_an_owner_may_still_allow_stay_allowed():
     assert safety.allow_refused("NTSC/PAL Selector") is None
     assert live.open_refused("NTSC/PAL Selector") == ""
     for label in ("USB Streaming", "Output Res/Frame Rate", "Movie Rec During Streaming"):
-        assert safety.never_open(label) is None, label
+        assert safety.never_open(label), label
+        assert safety.allow_refused(label), label
         assert safety.never_choose(label) is None, label
         assert safety.usb_link_refused(label, usb=False) is None, label
         assert safety.usb_link_refused(label, usb=True), label
-        assert safety.path_refused([label], usb=False) is None, label
+        assert safety.path_refused([label]), label
         assert safety.path_refused([label], usb=True), label
-        assert live.open_refused(label, usb=False) == "", label
+        assert live.open_refused(label), label
         assert live.open_refused(label, usb=True), label
+        assert safety.path_refused([label], connection="lan") is None, label
+        assert live.open_refused(label, connection="lan") == "", label
     assert safety.never_open("Network Streaming")
     assert safety.never_open("USB Connection Mode")
     for label in ("Wi-Fi Frequency Band", "USB LUN Setting", "USB Power Supply", "IPTC Information",
@@ -2486,7 +2489,9 @@ def test_ilce_7m5_usb_cnct_and_usb_lan_rows_are_by_hand_only():
         assert safety.acts_on_open(lbl), lbl
         assert safety.link_risk_open(lbl), lbl
         assert safety.look_lap_refused(lbl, seen=True), lbl
-    assert safety.never_open("USB Streaming") is None
+    assert safety.never_open("USB Streaming") is not None
+    assert safety.link_refused("USB Streaming", connection="usb") is not None
+    assert safety.transport_lifted("USB Streaming", connection="lan")
 
 
 def test_v050_safety_overhaul_and_five_bug_fixes(tmp_path):
@@ -2579,3 +2584,200 @@ def test_order_for_lit_guard_moves_reset_option_last():
         ["Off", "Focus Position Reset"], [1, 0], 0) == ([0, 1], True)
     assert prove_run.order_for_lit_guard(
         ["Aspect Ratio"], ["3:2", "4:3", "16:9", "1:1"], [1, 2, 3, 0], 0) == ([1, 2, 3, 0], False)
+
+
+def test_wave2b_flash_triggers_and_streaming_guards():
+    """Active flash triggers stay owner-never/acts-on-open, while USB Streaming/Output Res/Movie Rec follow LAN lift."""
+    for lbl in ("Test Flash", "Modelling", "Modeling", "Modeling Flash"):
+        assert safety.owner_never(lbl), lbl
+        assert safety.acts_on_open(lbl), lbl
+        assert safety.never_open(lbl), lbl
+        assert safety.allow_refused(lbl), lbl
+        assert safety.path_refused([lbl]), lbl
+    for lbl in ("USB Streaming", "Output Res/Frame Rate", "Movie Rec During Streaming"):
+        assert safety.identity_row(lbl), lbl
+        assert safety.allow_refused(lbl), lbl
+        assert safety.path_refused([lbl]), lbl
+        assert safety.path_refused([lbl], connection="usb"), lbl
+        assert safety.transport_lifted(lbl, connection="lan"), lbl
+        assert safety.path_refused([lbl], connection="lan") is None, lbl
+        assert live.open_refused(lbl, connection="lan") == "", lbl
+
+
+def test_wave2b_secret_screen_pop_and_context_propagation(tmp_path, monkeypatch, capsys):
+    """Secret screens keep local-only active on opening press and propagate ContextVar into Later/VLM worker threads."""
+    from camkit import vlm
+    from proving import nav, screens
+
+    assert safety.secret_screen_row("IP Address")
+    assert safety.secret_screen_row("IP Address Setting")
+
+    # Secret screen pop: opening press never pops; bare down or shooting enter/menu behaves per ADR 0009
+    cam = object.__new__(live.LiveCamera)
+    cam.run = SimpleNamespace(log=lambda *a, **k: None)
+    cam.frame = SimpleNamespace(path=tmp_path / "f.png")
+    popped = []
+    cam.release_secret = lambda: popped.append(1) or setattr(cam, "secret_open", None)
+    cam.secret_open = {"row": "IP Address"}
+    cam.screen = SimpleNamespace(kind="menu")
+    cam._secret_after("enter", opened_now=True)
+    assert cam.secret_open is not None and popped == []
+    cam.screen = SimpleNamespace(kind="submenu")
+    cam._secret_after("down")
+    assert cam.secret_open is not None and popped == []
+    cam.screen = SimpleNamespace(kind="shooting")
+    cam._secret_after("enter")
+    assert cam.secret_open is not None and popped == []
+    cam.screen = SimpleNamespace(kind="menu")
+    cam._secret_after("enter")
+    assert cam.secret_open is None and len(popped) == 1
+    cam.secret_open = {"row": "IP Address"}
+    cam.screen = SimpleNamespace(kind="shooting")
+    cam._secret_after("menu")
+    assert cam.secret_open is None and len(popped) == 2
+
+    # Worker threads (Later and ask_checks) + nav/screens read helpers observe vlm.is_local_only()
+    vlm.forget()
+    try:
+        tok = vlm.push_local_only()
+        try:
+            assert vlm.is_local_only()
+            assert screens.Later(lambda _c: vlm.is_local_only(), SimpleNamespace(frame=None)).result() is True
+
+            seen_in_worker = []
+
+            def fake_ask_check(cfg, image, timeout, roles=()):
+                seen_in_worker.append(vlm.is_local_only())
+                return vlm.Check(str(cfg.get("name")), "openai", "m", False, (), asked=True)
+
+            monkeypatch.setattr(vlm, "ask_check", fake_ask_check)
+            vlm.ask_checks([{"name": "local", "kind": "openai"}], b"png")
+            assert seen_in_worker == [True]
+
+            events = []
+            lit_cam = SimpleNamespace(
+                frame=SimpleNamespace(path=tmp_path / "now.png"),
+                run=SimpleNamespace(log=lambda ev, **kw: events.append((ev, kw))),
+            )
+            screens._lit_said(lit_cam, SimpleNamespace(path=tmp_path / "prev.png"),
+                               label="Secret SSID", ocr="Secret OCR", reader="Secret Reader")
+            assert events == [("lit_letter", {
+                "frame": "now.png",
+                "before": "prev.png",
+                "label": "(withheld)",
+                "ocr": "(withheld)",
+                "reader": "(withheld)",
+            })]
+
+            monkeypatch.setattr(nav, "at_label", lambda *_a, **_k: False)
+            monkeypatch.setattr(nav, "same_state", lambda *_a, **_k: True)
+            monkeypatch.setattr(nav, "closest_row", lambda *_a, **_k: 0)
+            monkeypatch.setattr(nav, "bar_text", lambda *_a, **_k: "Secret Row Value")
+            nav_cam = SimpleNamespace(press=lambda *_a, **_k: None, read=lambda: SimpleNamespace(kind="submenu"), frame=None)
+            assert nav.find_row(nav_cam, "Secret Row") is True
+            out = capsys.readouterr().out
+            assert "(its text withheld)" in out and "Secret Row Value" not in out
+        finally:
+            vlm.pop_local_only(tok)
+        assert not vlm.is_local_only()
+    finally:
+        vlm.forget()
+
+
+def test_wave2b_configured_connection_and_cli_propagation(tmp_path, monkeypatch):
+    """configured_connection(), drive, prereq, scale_run, and mode_switch honor connection/allow_audio/slow_states."""
+    import drive
+    import mode_switch
+    import prove_run
+    import scale_run
+    from camkit import link as L
+    from proving import prereq
+
+    monkeypatch.setenv("CAMSET_USB", "1")
+    assert L.configured_connection() == "usb"
+    monkeypatch.delenv("CAMSET_USB", raising=False)
+    assert L.configured_connection(usb=True) == "usb"
+    monkeypatch.setattr(L, "config", lambda required=False: {"camera_ip": "192.0.2.10"})
+    assert L.configured_connection() == "lan"
+    monkeypatch.setattr(L, "config", lambda required=False: None)
+    assert L.configured_connection() is None
+
+    # drive.press_decision propagates connection and allow_audio
+    assert drive.press_decision("right", "right", "USB Streaming", "USB Streaming", "menu", False,
+                                frozenset(), frozenset(), connection=None)[0]
+    assert drive.press_decision("right", "right", "USB Streaming", "USB Streaming", "menu", False,
+                                frozenset(), frozenset(), connection="lan") == ("", False)
+    assert drive.press_decision("right", "right", "Audio Signals", "Audio Signals", "menu", False,
+                                frozenset(), frozenset(), allow_audio=False)[0]
+    assert drive.press_decision("right", "right", "Audio Signals", "Audio Signals", "menu", False,
+                                frozenset(), frozenset(), allow_audio=True) == ("", False)
+
+    # prereq.parse_sets, scale_run.parse_set, and mode_switch.set_plan propagate connection & allow_audio
+    with pytest.raises(SystemExit):
+        prereq.parse_sets(["USB Streaming=On"])
+    assert prereq.parse_sets(["USB Streaming=On"], connection="lan") == [(["USB Streaming"], "On")]
+    assert prereq.parse_sets(["Audio Signals=On"], allow_audio=True) == [(["Audio Signals"], "On")]
+
+    with pytest.raises(SystemExit):
+        scale_run.parse_set("USB Streaming=On", ())
+    assert scale_run.parse_set("USB Streaming=On", (), connection="lan") == (["USB Streaming"], "On")
+    assert scale_run.parse_set("Audio Signals=On", (), allow_audio=True) == (["Audio Signals"], "On")
+
+    with pytest.raises(SystemExit):
+        mode_switch.set_plan(["USB Streaming=On"], "Stills", {}, set())
+    assert mode_switch.set_plan(["USB Streaming=On"], "Stills", {}, set(), connection="lan") == [
+        (["USB Streaming"], "On", None)]
+    assert mode_switch.set_plan(["Audio Signals=On"], "Stills", {}, set(), allow_audio=True) == [
+        (["Audio Signals"], "On", None)]
+
+    # prereq.apply_blocker_option calls mode_switch.set_refused with "PATH=OPTION" strings (not dead 3-tuples)
+    captured = []
+    monkeypatch.setattr(mode_switch, "definition", lambda *_a, **_k: {})
+    monkeypatch.setattr(mode_switch, "box_proofs", lambda *_a, **_k: set())
+    monkeypatch.setattr(mode_switch, "box_proof_keys", lambda *_a, **_k: {})
+    monkeypatch.setattr(
+        mode_switch,
+        "two_box",
+        lambda *_a, **_k: {
+            "row": ["S&Q Settings", "Frame Rate Settings"],
+            "box": "Frame Rate",
+            "names": ["Frame Rate", "Rec Frame Rate"],
+            "keys": ["global:0x0248"],
+        },
+    )
+
+    def fake_set_refused(_doc, sets):
+        captured.append(list(sets))
+        return "it puts the camera in a slow state"
+
+    monkeypatch.setattr(mode_switch, "set_refused", fake_set_refused)
+    fake_cam = SimpleNamespace(run=Run("prereq_slow", root=tmp_path))
+    with pytest.raises(prove_run.Failed, match="slow state"):
+        prereq.apply_blocker_option(fake_cam, None, None, None, None,
+                                    ["S&Q Settings", "Frame Rate Settings", "Frame Rate"], "1fps")
+    assert captured == [["S&Q Settings > Frame Rate Settings > Frame Rate=1fps"]]
+
+
+def test_wave2b_link_delete_enforces_c4_guard(tmp_path, monkeypatch):
+    """Link.press refuses TRASH_KEYS ('delete' as well as 'c4') off C4_SCREENS or during Playback."""
+    from camkit import link as L
+
+    log = tmp_path / "received.txt"
+    monkeypatch.setenv("FAKE_CAMLINK_LOG", str(log))
+    with fake_link(tmp_path, monkeypatch) as lk:
+        for bad_kind in ("shooting", "playback", "unknown", "tiles", None):
+            screen = SimpleNamespace(kind=bad_kind) if bad_kind else None
+            with pytest.raises(safety.Refused, match="Delete refused"):
+                lk.press("delete", allow={"delete"}, screen=screen, judged=lk.moves)
+        assert lk.press("delete", allow={"delete"}, screen=SimpleNamespace(kind="menu"),
+                        judged=lk.moves)["args"] == ["delete", "60", "allowed"]
+    assert log.read_text(encoding="utf-8").count("delete") == 1
+
+    monkeypatch.setenv("FAKE_CAMLINK_PROPS", json.dumps([{"name": "CameraOperatingMode"}]))
+    monkeypatch.setenv("FAKE_CAMLINK_GET", json.dumps({"CameraOperatingMode": {"current": L.PLAYBACK_MODE}}))
+    with (
+        fake_link(tmp_path, monkeypatch) as lk,
+        pytest.raises(safety.Refused, match="Delete refused: the camera says it is in Playback"),
+    ):
+        lk.press("delete", allow={"delete"}, screen=SimpleNamespace(kind="menu"), judged=lk.moves)
+

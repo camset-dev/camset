@@ -195,7 +195,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import match, ocr, safety, screen  # noqa: E402
 from camkit import budget, coverage, first_open  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
-from camkit.link import CameraRefused, Link, StopRequested  # noqa: E402
+from camkit.link import CameraRefused, Link, StopRequested, configured_connection  # noqa: E402
 from camkit.live import (WITHHELD_ROW, LiveCamera, black, body_of, info_ok_hint, info_ok_text, lit_found,  # noqa: E402
                          lit_text, lone_of, look_row, open_refused, osd_kind, press, submenu_labels, text_of)
 from camkit.vlm import check_readers  # noqa: E402
@@ -383,7 +383,7 @@ def press_refused(key: str, lit: str, text: str, kind: str, confirm: bool = Fals
                   vouched: bool = False, on_shooting=(), network=frozenset(), screens: bool = False,
                   values=None, readings=None, owner=None, armed_row: str = "", labels=None, body=None,
                   consent: str = "", notice_way: str = "", lone=None, look: bool = False, row=None,
-                  *, usb: bool = False) -> str:
+                  *, usb: bool = False, connection: str | None = None, allow_audio: bool = False) -> str:
     """Why drive.py may not send this press, or "" when it may. Fails closed: a lit text that cannot be read is
     no permission (decisions 5 and 9). lit: the text in the orange cursor (highlighted); text: the whole screen's.
     `confirm`, the owner route's (--owner --confirm, for a press its gates judged a step or the armed press), allows
@@ -447,7 +447,8 @@ def press_refused(key: str, lit: str, text: str, kind: str, confirm: bool = Fals
     if key in RIGHTS and not lit and kind in ROW_KINDS and not named:
         return f"nothing lit can be read on a {kind!r} screen, so the row Right would open is unknown"
     if key in ENTERS + RIGHTS and lit and not named:
-        why = open_refused(lit, allow, network, screens, values, readings, labels, look, row, usb=usb)
+        why = open_refused(lit, allow, network, screens, values, readings, labels, look, row,
+                           usb=usb, connection=connection, allow_audio=allow_audio)
         if why and owner and safety.owner_lifted_row(lit, owner, values) is not None:
             return ""
         return why
@@ -472,7 +473,8 @@ def slow_choice_refused(doc: dict, path, key: str, lit: str) -> str:
 def press_decision(p: str, key: str, lit: str, text: str, kind: str, confirm: bool = False, allow=(),
                    on_shooting=(), network=frozenset(), screens: bool = False, values=None, readings=None, owner=None,
                    armed_row: str = "", labels=None, body=None, consent: str = "", notice_way: str = "",
-                   lone=None, look: bool = False, row=None, *, usb: bool = False) -> tuple:
+                   lone=None, look: bool = False, row=None, *, usb: bool = False,
+                   connection: str | None = None, allow_audio: bool = False) -> tuple:
     """(why the press is refused or "", whether it goes as vouched) for the --press `p` whose key is `key`, on a screen
     whose lit text is `lit`, whole text `text` and kind `kind`, as main() sends it: a press written enter!:regex is
     vouched for (press_refused's vouched) only when it is Enter, and goes as vouched only when nothing lit could be
@@ -483,7 +485,8 @@ def press_decision(p: str, key: str, lit: str, text: str, kind: str, confirm: bo
     vouched = vouched_press(p) and key in ENTERS and not (kind == "shooting" and key in on_shooting)    # named instead
     why = press_refused(key, lit, text, kind, confirm, allow, vouched, on_shooting, network=network, screens=screens,
                         values=values, readings=readings, owner=owner, armed_row=armed_row, labels=labels, body=body,
-                        consent=consent, notice_way=notice_way, lone=lone, look=look, row=row, usb=usb)
+                        consent=consent, notice_way=notice_way, lone=lone, look=look, row=row,
+                        usb=usb, connection=connection, allow_audio=allow_audio)
     return why, bool(vouched and not why and not (lit or "").strip())
 
 
@@ -1681,12 +1684,18 @@ def _validate_run_plan(a) -> SimpleNamespace:
         why = safety.owner_values_refused(owner_info, network_values(owner_cam, scan[1]).get(owner_label, ()))
         if why:
             sys.exit(f"--owner: {why}: nothing was sent to the camera")
-    usb_link = os.environ.get("CAMSET_USB") == "1"
+    conn = configured_connection()
+    usb_link = conn == "usb"
     for i, label in enumerate(a.path):
-        usb_why = safety.link_refused(label, usb=usb_link)
-        if usb_why:
-            sys.exit(f"{label!r}: {usb_why}")
-        if usb_link and safety.transport_lifted(label, usb=True):
+        if conn == "usb":
+            usb_why = safety.link_refused(label, usb=True, connection="usb")
+            if usb_why:
+                sys.exit(f"{label!r}: {usb_why}")
+        elif conn == "lan" and label not in lifted and not (owner_info and i == len(a.path) - 1):
+            lan_why = safety.link_refused(label, usb=False, connection="lan")
+            if lan_why:
+                sys.exit(f"{label!r}: {lan_why}")
+        if conn and safety.transport_lifted(label, usb=usb_link, connection=conn):
             continue
         if a.allow_audio and safety.audio_row(label) and not safety.never_lifted(label) and not safety.network_words(label):
             continue
@@ -2064,16 +2073,20 @@ def _execute_press_sequence(cam, before: Path, a, plan: SimpleNamespace, ctx: Si
                       and list(opening_row) == list(a.path) else None)
             opening = {"row": target} if target else {}
             cam_link = getattr(cam, "link", None)
-            usb_link = (getattr(cam_link, "connection", "") == "usb"
+            conn = getattr(cam_link, "connection", None)
+            usb_link = (conn == "usb"
                         or "--usb" in getattr(cam_link, "args", ())
                         or os.environ.get("CAMSET_USB") == "1")
+            if conn is None and usb_link:
+                conn = "usb"
             why, vouched = press_decision(p, key, lit, t, cam.read().kind, confirm_now, a.allow, on_shooting,
                                           network=cam_network, screens=bool(address), values=values,
                                           readings=readings, owner=owner_cam,
                                           armed_row=owner_label if armed else "", labels=known, body=body,
                                           consent=consent,
                                           notice_way=f"--info-ok {notice_row}" if notice_row else "", lone=lone,
-                                          look=look, row=target, usb=usb_link)
+                                          look=look, row=target, usb=usb_link, connection=conn,
+                                          allow_audio=bool(getattr(a, "allow_audio", False)))
             why = why or slow_choice_refused(definition(), a.path, key, lit)
             if vouched:
                 print(f"Enter vouched by the operator on {shown(t)[0]}", flush=True)

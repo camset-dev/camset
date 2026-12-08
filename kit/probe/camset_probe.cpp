@@ -665,8 +665,8 @@ static std::string fileName(const std::string& path) { return path.empty() ? "" 
 // ---------- remote buttons, dials and screen capture ----------
 
 // Why this program does not press a button, or "": it presses only the menus' own buttons (never_touch.h's menu list,
-// by remote.h's rule), since it reads no screen first. C4, Delete, Playback, Fn, Display and Back are pressed only by
-// the kit, after it has read the screen (docs/decisions/0007); C1-C3, C5-C7, Movie, AF-On, AEL, Mode, Home and
+// by remote.h's rule), since it reads no screen first. C4, Delete, Playback, Fn, Display, Back and Mode are pressed only by
+// the kit, after it has read the screen (docs/decisions/0007); C1-C3, C5-C7, Movie, AF-On, AEL, Home and
 // Thumbnail never (docs/decisions/0002).
 static std::string pressRefused(const std::string& name) {
     switch (remote::pressRule(name, false)) {

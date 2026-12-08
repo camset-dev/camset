@@ -5,7 +5,7 @@ from .rows import never_open
 
 def main() -> None:
     labels = set()
-    for f in sorted((ROOT / "data").glob("*/help_guide_menu_*.jsonl")):
+    for f in sorted((ROOT / "data").glob("*/help_guide_menu_*.jsonl"), key=lambda p: p.as_posix()):
         labels |= {r["item"] for r in jsonl.read(f) if r.get("item")}
     for t in sorted(labels):
         why = never_open(t)

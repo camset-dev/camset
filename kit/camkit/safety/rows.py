@@ -1,5 +1,6 @@
 """Label normalization, never-open checks, profile reset, confirmation, and Enter shape guards."""
 import contextvars
+import functools
 import re
 import sys
 
@@ -57,6 +58,7 @@ _CLOUD_SPLIT = r"(?!cloud)c\s?[l1|]\s?[o0]\s?u\s?d\s?y"
 _IDENTITY = [
     # identity, connection, region
     r"date/time", r"^area/", r"language", r"usb connection", r"usb cnct", r"usb[\s-]?lan",
+    r"usb\s?streaming", r"output\s?res\s?/\s?frame\s?rate", r"movie\s?rec\s?during\s?streaming",
     r"wired lan connect", r"ip address", r"ssid", r"\bwps\b", r"wps push", r"wps pin",
     r"access point", r"access authen", r"pairing", r"paired",
     _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether", r"device name", r"root certif",
@@ -80,8 +82,9 @@ _IDENTITY = [
 # opening, never the opening): Smartphone Connection, Cloud Connection and Cloud Information, Network Streaming,
 # Tethering Connection and Tethering Disconnection, FTP Function; and Server Setting, behind which the FTP
 # login sits (credentials, decision 9), and Edit Device Name, whose opening shows a keyboard and the device's name, and
-# which no settings file holds (USB Streaming is allowed on network links, refused only when connected over USB;
-# Wi-Fi Frequency Band, USB LUN Setting, USB Power Supply, Write IPTC Info and Write Copyright Info are allowed remotely)
+# which no settings file holds (USB Streaming is refused when connected over USB or when transport is unknown, and
+# lifted only when connected over LAN/Wi-Fi; Wi-Fi Frequency Band, USB LUN Setting, USB Power Supply, Write IPTC Info,
+# and Write Copyright Info are allowed remotely)
 _IDENTITY_LIFTABLE = [
     r"wired lan connect",
     r"remote shoot function",
@@ -156,6 +159,7 @@ _CREDENTIALS = [r"access authen", _WIFI + r"d[il1|]rect\s?[il1|]nf", r"password"
 _SECRET_READ_SCREENS = [
     *_ADDRESS_SCREENS,
     *_CREDENTIALS,
+    r"ip address",
     r"disp(?:lay|\.)?\s?serial",
     r"display\s?ftp",
     r"d[il1|]sp(?:lay)?\.?\s?copyright",
@@ -280,6 +284,7 @@ _MOTION_RE = _Rx(_MOTION)
 _NETWORK_SETTINGS_RE = _Rx(_NETWORK_SETTINGS)
 _ADDRESS_RE = _Rx(_ADDRESS_SCREENS)
 _NETWORK_RE = _Rx(_NETWORK_SETTINGS)
+_DEFAULT_NETWORK_RE = _NETWORK_RE
 _IDENTITY_LIFTABLE_RE = _Rx(_IDENTITY_LIFTABLE)
 _IDENTITY_FIXED_RE = _Rx(_IDENTITY_FIXED)
 _OTHER_BY_HAND_RE = _Rx(_ANYWHERE[len(_IDENTITY):])    # sound, light, flash, Auto Power OFF Temp.
@@ -292,28 +297,46 @@ NETWORK_LIFT = "network"                   # a decision's "lifts" that opens suc
 
 
 
+_DESLIP_0 = re.compile(r"(?<=[a-z])0|0(?=[a-z])")
+_DESLIP_1 = re.compile(r"(?<=[a-z])1+(?=[a-z])")
+_DESLIP_AL1 = re.compile(r"(?<=[a-z]l)1\b|(?<=\ba)11\b")
+_DESLIP_LEAD = re.compile(r"\b[l1](?=[bcdfghjkmnpqrstvwxz])")
+_DESLIP_11 = re.compile(r"(?<=[a-z])11(?=[a-z])")
+_DESLIP_1I = re.compile(r"(?<=[a-z])1(?=[a-z-])")
+_CLEAN_LEAD = re.compile(r"^[^A-Za-z0-9(]+")
+_CLEAN_WORD = re.compile(r"^([A-Za-z0-9]{1,2})\s+(?=[A-Z(])")
+_CLEAN_LOWER = re.compile(r"^[a-z](?=[A-Z])")
+_CAP_I = re.compile(r"(?<=[A-Za-z])I")
+_WS = re.compile(r"\s+")
+_NON_ALNUM = re.compile(r"[^0-9a-z]")
+_GRP_NUM_PRE = re.compile(r"\s*(\d+)\s+(\S.*?)\s*", re.S)
+_GRP_NUM_POST = re.compile(r"\s*(.*?\S)\s+(\d+)\s*", re.S)
+
+
+@functools.lru_cache(maxsize=4096)
 def deslip(t: str) -> str:
     """The usual OCR slips undone, for the never-open check only: "rn" read for "m" ("Forrnat"), a zero or a one
     inside a word ("F0rmat", "De1ete"), "al1"/"a11" ("Delete A11"), and a lower-case L or 1 for a capital I at a word's
     start ("lnitialize", "1nitialize"). The text is not folded here: readings() judges the folded text as one more
     reading."""
     t = t.replace("|", "l").replace("rn", "m")
-    t = re.sub(r"(?<=[a-z])0|0(?=[a-z])", "o", t)
-    t = re.sub(r"(?<=[a-z])1+(?=[a-z])", lambda m: "l" * len(m.group(0)), t)
-    t = re.sub(r"(?<=[a-z]l)1\b|(?<=\ba)11\b", lambda m: "l" * len(m.group(0)), t)
-    return re.sub(r"\b[l1](?=[bcdfghjkmnpqrstvwxz])", "i", t)
+    t = _DESLIP_0.sub("o", t)
+    t = _DESLIP_1.sub(lambda m: "l" * len(m.group(0)), t)
+    t = _DESLIP_AL1.sub(lambda m: "l" * len(m.group(0)), t)
+    return _DESLIP_LEAD.sub("i", t)
 
 
-def _deslip_variants(t: str) -> list:
+@functools.lru_cache(maxsize=4096)
+def _deslip_variants(t: str) -> tuple:
     """The raw text and its primary deslip reading first, then 11->li / 11->l / internal 1->i alternates if '1' is in `t`."""
     out = [t, deslip(t)]
     if "1" in t:
-        li = re.sub(r"(?<=[a-z])11(?=[a-z])", "li", t)
-        single_l = re.sub(r"(?<=[a-z])1+(?=[a-z])", "l", t)
-        ii = re.sub(r"(?<=[a-z])1(?=[a-z-])", "i", t)
-        for v in (li, single_l, ii, re.sub(r"(?<=[a-z])1(?=[a-z-])", "i", li)):
+        li = _DESLIP_11.sub("li", t)
+        single_l = _DESLIP_1.sub("l", t)
+        ii = _DESLIP_1I.sub("i", t)
+        for v in (li, single_l, ii, _DESLIP_1I.sub("i", li)):
             out += [v, deslip(v)]
-    return out
+    return tuple(out)
 
 
 _REAL_TWO_LETTER_PREFIXES = frozenset({
@@ -322,24 +345,29 @@ _REAL_TWO_LETTER_PREFIXES = frozenset({
 })
 
 
+@functools.lru_cache(maxsize=4096)
+def _clean_label(t: str) -> str:
+    t = _CLEAN_LEAD.sub("", t)
+    m = _CLEAN_WORD.match(t)
+    t = t[m.end():] if m and m.group(1).lower() not in _REAL_TWO_LETTER_PREFIXES else _CLEAN_LOWER.sub("", t)
+    return t.strip().lower()
+
+
 def clean_label(text: str) -> str:
     """Strip the icon glyphs OCR puts in front of labels ("S Focus Area" -> "focus area")."""
-    t = re.sub(r"^[^A-Za-z0-9(]+", "", (text or "").strip())
-    m = re.match(r"^([A-Za-z0-9]{1,2})\s+(?=[A-Z(])", t)
-    t = t[m.end():] if m and m.group(1).lower() not in _REAL_TWO_LETTER_PREFIXES else re.sub(r"^[a-z](?=[A-Z])", "", t)
-    return t.strip().lower()
+    return _clean_label((text or "").strip())
 
 
 def _plain_label(text) -> str:
     """A folded lower-case label with leading non-alphanumeric symbol glyphs stripped, keeping real 1-2 char words
     ('IP', 'AF', 'PW', 'IR', 'My') intact."""
-    t = re.sub(r"^[^A-Za-z0-9(]+", "", fold(text).strip())
+    t = _CLEAN_LEAD.sub("", fold(text).strip())
     return " ".join(t.split()).casefold()
 
 
 def _capital_i(text: str) -> str:
     """OCR's capital I for a lower-case L inside a word ("Delete AII"), as an L: one more reading to judge."""
-    return re.sub(r"(?<=[A-Za-z])I", "l", text)
+    return _CAP_I.sub("l", text)
 
 
 # Where a word starts inside run-together text, told by its case: a capital after a small letter or a digit after a
@@ -365,8 +393,8 @@ def _sources(text) -> list:
     plain = [str(text or ""), folded, _capital_i(folded)]
     if _PLAIN.get():
         return list(dict.fromkeys(plain))
-    joined = re.sub(r"\s+", "", folded)
-    return list(dict.fromkeys(plain + [joined, re.sub(r"\s+", "", _capital_i(folded)), _capital_i(joined),
+    joined = _WS.sub("", folded)
+    return list(dict.fromkeys(plain + [joined, _WS.sub("", _capital_i(folded)), _capital_i(joined),
                                        _camel(folded), _camel(_capital_i(folded))]))
 
 
@@ -390,22 +418,14 @@ def _pairs(label) -> list:
         text, raw = clean_label(s), s.lower()
         tv, rv = _deslip_variants(text), _deslip_variants(raw)
         if len(tv) < len(rv):
-            tv += [deslip(text)] * (len(rv) - len(tv))
+            tv = (*tv, *[deslip(text)] * (len(rv) - len(tv)))
         elif len(rv) < len(tv):
-            rv += [deslip(raw)] * (len(tv) - len(rv))
+            rv = (*rv, *[deslip(raw)] * (len(tv) - len(rv)))
         pairs.extend(zip(tv, rv, strict=True))
     return list(dict.fromkeys(pairs))
 
 
-def never_open(label: str) -> str | None:
-    """Reason the row must not be entered, or None. A label that carries its breadcrumb
-    ("Playback > Delete > Delete Slot1/2") is judged by its last part too, and an OCR reading also as it
-    reads with the usual slips undone ("lnitialize", "Forrnat"), folded ("Fоrmat", "Wi‑Fi Direct"), with a capital I
-    read for an l ("Delete AII"), and with a stop or a colon after it ("Format."): a slip never opens a row. Each
-    reading is judged beside the others (readings), so none takes another's refusal away. A Wi-Fi or Bluetooth setting
-    or an address screen (NETWORK) is named only when no reading matches any other class: every reading is judged for an
-    action, credentials, a by-hand row and motion first, so a reading that also looks like one of those keeps that
-    reason, which no network decision lifts."""
+def _never_open_uncached(label: str) -> str | None:
     pairs = _pairs(label)
     for text, raw in pairs:
         last = clean_label(text.rsplit(">", 1)[-1])
@@ -426,6 +446,25 @@ def never_open(label: str) -> str | None:
         if m:
             return f"{NETWORK}: {m.group(0)}"
     return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _never_open_cached(label: str, plain: bool) -> str | None:
+    return _never_open_uncached(label)
+
+
+def never_open(label: str) -> str | None:
+    """Reason the row must not be entered, or None. A label that carries its breadcrumb
+    ("Playback > Delete > Delete Slot1/2") is judged by its last part too, and an OCR reading also as it
+    reads with the usual slips undone ("lnitialize", "Forrnat"), folded ("Fоrmat", "Wi‑Fi Direct"), with a capital I
+    read for an l ("Delete AII"), and with a stop or a colon after it ("Format."): a slip never opens a row. Each
+    reading is judged beside the others (readings), so none takes another's refusal away. A Wi-Fi or Bluetooth setting
+    or an address screen (NETWORK) is named only when no reading matches any other class: every reading is judged for an
+    action, credentials, a by-hand row and motion first, so a reading that also looks like one of those keeps that
+    reason, which no network decision lifts."""
+    if isinstance(label, str) and _pkg()._sources is _sources and _NETWORK_RE is _DEFAULT_NETWORK_RE:
+        return _never_open_cached(label, bool(_PLAIN.get()))
+    return _never_open_uncached(label)
 
 
 def _label_form(text) -> str:
@@ -482,7 +521,7 @@ def row_judged(lit, values=None, labels=None) -> tuple:
 
 def _squash(text: str) -> str:
     """A text with every space taken out, as row_judged compares a whole reading with the labels the kit knows."""
-    return re.sub(r"\s+", "", text)
+    return _WS.sub("", text)
 
 
 # a value that is itself an action's word never splits off a lit bar (row_judged): Sony names action rows "<row> Reset"
@@ -509,9 +548,14 @@ _ACTION_NAMES = tuple(dict.fromkeys(_literal(p) for p in _ACTIONS))
 GROUP_MIN = 5
 
 
+@functools.lru_cache(maxsize=4096)
+def _name_key(t: str) -> str:
+    return _NON_ALNUM.sub("", fold(t).lower())
+
+
 def name_key(text) -> str:
     """A name as group_refused compares it: folded (fold), lower case, its letters and digits alone."""
-    return re.sub(r"[^0-9a-z]", "", fold(text).lower())
+    return _name_key(str(text or ""))
 
 
 def one_apart(a: str, b: str) -> bool:
@@ -535,10 +579,10 @@ def group_number(text) -> tuple:
     name); (None, the text) where no number stands so. Digits glued on are no such number ("0Cnct./Remote Sht.": an icon
     glyph read as a digit)."""
     t = str(text or "")
-    m = re.fullmatch(r"\s*(\d+)\s+(\S.*?)\s*", t, re.S)
+    m = _GRP_NUM_PRE.fullmatch(t)
     if m:
         return int(m[1]), m[2]
-    m = re.fullmatch(r"\s*(.*?\S)\s+(\d+)\s*", t, re.S)
+    m = _GRP_NUM_POST.fullmatch(t)
     return (int(m[2]), m[1]) if m else (None, t)
 
 
@@ -563,10 +607,13 @@ def group_refused(name, known=()) -> str | None:
         return why
     keys = {k for t in texts for k in (name_key(r) for r in readings(t)) if len(k) >= GROUP_MIN}
     for other in (*known, *_ACTION_NAMES):
-        if not isinstance(other, str) or len(name_key(other)) < GROUP_MIN:
+        if not isinstance(other, str):
+            continue
+        ok = name_key(other)
+        if len(ok) < GROUP_MIN or not any(abs(len(k) - len(ok)) <= 1 for k in keys):
             continue
         reason = never_open(other)
-        if reason and any(one_apart(k, name_key(other)) for k in keys):
+        if reason and any(one_apart(k, ok) for k in keys):
             return f"{reason} (read as {str(name).strip()!r}, one letter from {other.strip()!r})"
     return None
 

@@ -6,6 +6,7 @@ mapper's evidence: guard_the_clones_files), whatever folder it points the kit at
 camkit.reading fakes both its eyes, OCR and the reader, in one place: the eyes fixture (Eyes). No test reaches a camera
 or reads the owner's config either, whatever fakes it forgets (no_real_camera); a test that reads the owner's config on
 purpose asks for it by name, with the owner_config fixture, and skips where there is none."""
+import os
 import sys
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def own_runs(tmp_path_factory, monkeypatch):
     # and no camera's ROW_NAMES a test read kept for the next (camkit.row_names reads a table once a process)
     names = sys.modules.get("camkit.row_names")
     if names is not None:
-        names.forget()
+        names.forget(keep_shipped=True)
     return top
 
 
@@ -253,8 +254,25 @@ def fresh_readers():
 
 
 def _files(top: Path) -> dict:
-    return {p: (st.st_size, st.st_mtime_ns) for p in top.rglob("*") if p.is_file() and (st := p.stat())} \
-        if top.is_dir() else {}
+    if not top.is_dir():
+        return {}
+    out, stack = {}, [str(top)]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+                    elif entry.is_file():
+                        st = entry.stat()
+                        out[entry.path] = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            pass
+    return out
+
+
+_GUARD_BASELINE: dict | None = None
 
 
 @pytest.fixture(autouse=True)
@@ -262,13 +280,17 @@ def guard_the_clones_files():
     """Fails the test that added, changed, moved or deleted a file of the clone's data/ or private/evidence/: the
     tests work on folders of their own (a test that patches definitions.EVIDENCE_DIR alone must still never reach the
     real data/)."""
-    before = {top: _files(top) for top in GUARDED}
+    global _GUARD_BASELINE
+    if _GUARD_BASELINE is None:
+        _GUARD_BASELINE = {top: _files(top) for top in GUARDED}
     yield
     for top in GUARDED:
         after = _files(top)
-        if after != before[top]:
-            changed = sorted({str(p.relative_to(ROOT)) for p in set(after) ^ set(before[top])}
-                             | {str(p.relative_to(ROOT)) for p in after if p in before[top] and after[p] != before[top][p]})
+        before = _GUARD_BASELINE[top]
+        if after != before:
+            changed = sorted({Path(p).relative_to(ROOT).as_posix() for p in set(after) ^ set(before)}
+                             | {Path(p).relative_to(ROOT).as_posix() for p in after if p in before and after[p] != before[p]})
+            _GUARD_BASELINE[top] = after
             pytest.fail(guard_words(changed))
 
 

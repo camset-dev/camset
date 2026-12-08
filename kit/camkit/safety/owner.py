@@ -111,6 +111,8 @@ OWNER_NEVER = [
     # the lens (decision 2): their own routes, never an owner decision; Cleaning Mode and Pixel Mapping act on opening
     (r"cleaning\s?mode|sensor\s?cleaning|pixel\s?mapping|anti-?\s?dust|preset\s?focus",
      "it moves the sensor, the shutter or the lens (docs/decisions/0002)"),
+    # Active flash triggers stay closed remotely (docs/decisions/0002).
+    (r"test\s?flash|modell?ing", "it triggers an active flash (docs/decisions/0002)"),
     # Initialize is an item of Setting Reset's dialog (kit2_csr 00118_right.png: "Setting Reset Camera Settings Reset
     # Initialize", kit/tests/test_core.py), not a row a path walks to, and what Enter on it does (a question, or the
     # reset at once) has never been seen; drive.py's lit check refuses Enter on it whatever is decided (a
@@ -136,7 +138,7 @@ _ACTS_WHOLE = r"^(?:[^0-9a-z(]+|[0-9a-z]{1,2} )?(?:cont\. ?play for interval|zoo
 _ACTS_ON_OPEN = [r"\bwps\b", r"pairing", r"access point", r"root certif", r"create new folder",
                  r"forced file number reset", r"tether", r"usb[\s-]?lan", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming",
                  r"ftp function", r"ftp transfer", r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$",
-                 r"cleaning\s?mode", r"sensor\s?cleaning", r"pixel\s?mapping", r"wps push",
+                 r"cleaning\s?mode", r"sensor\s?cleaning", r"pixel\s?mapping", r"test\s?flash", r"modell?ing", r"wps push",
                  r"wps pin", r"ip address", _ACTS_WHOLE]
 _ACTS_ON_OPEN_RE = _Rx(_ACTS_ON_OPEN)
 # Of those, the ones whose opening may change or drop the network the run's link is on: they need "link_loss" too, and

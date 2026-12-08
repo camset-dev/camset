@@ -79,8 +79,8 @@
 //   press BUTTON [HOLD_MS] [allowed]      button down, hold (default 60 ms, 20-2000), up; no redraw wait
 //
 // What camlink never sends, whoever asks (kit/common/never_touch.h, written from kit/camkit/safety.py, whose guards the
-// kit's own link applies first): a never button (C1-C3, C5-C7, Movie, AF-On, AEL, Mode, Home, Thumbnail); a guarded
-// one (C4, Delete, Playback, Fn, Display, Back) unless the line ends "allowed", which the kit adds only where its
+// kit's own link applies first): a never button (C1-C3, C5-C7, Movie, AF-On, AEL, Home, Thumbnail); a guarded
+// one (C4, Delete, Playback, Fn, Display, Back, Mode) unless the line ends "allowed", which the kit adds only where its
 // screen check allowed it; a button or dial no list names (kit/common/remote.h); a property set or setstr whose name,
 // as the SDK's table spells it for the code asked for, makes sound, light or motion, holds credentials or
 // identity, acts, or is a button, dial or lever (those go through press and dial), nor one the SDK's table does not

@@ -253,3 +253,73 @@ def test_ended_and_to_shooting_fast_fail_on_disconnected(run, monkeypatch):
     with pytest.raises(Disconnected):
         nav.to_shooting(DeadNavLink(), eyes, "fast fail check")
     assert nav_slept == []
+
+
+def test_poll_thermal_and_chain_check_thermal(tmp_path):
+    from tools import chain
+
+    # 1. session.poll_thermal interval gating & PreOverheating / Overheating messages
+    states = iter([{"overheating": "PreOverheating"}, {"overheating": "Overheating"}])
+    says = []
+    lnk = SimpleNamespace(power_thermal_status=lambda: next(states))
+    t0, h0 = session.poll_thermal(lnk, last_check=0.0, interval=300.0, clock=lambda: 100.0, say=says.append)
+    assert (t0, h0) == (100.0, "PreOverheating")
+    assert any("PreOverheating" in m for m in says)
+
+    t1, h1 = session.poll_thermal(lnk, last_check=100.0, interval=300.0, clock=lambda: 200.0, say=says.append)
+    assert (t1, h1) == (100.0, None)
+
+    t2, h2 = session.poll_thermal(lnk, last_check=100.0, interval=300.0, clock=lambda: 450.0, say=says.append)
+    assert (t2, h2) == (450.0, "Overheating")
+    assert any("Overheating" in m for m in says)
+
+    # 2. chain.check_chain_thermal: waits on Overheating and resumes once NotOverheating arrives
+    run_root = tmp_path / "runs" / "TEST-CAM_fw1.00"
+    cool_states = iter(["Overheating", "NotOverheating"])
+    slept = []
+    now = [0.0]
+
+    class FakeLink:
+        def __init__(self, _run):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def power_thermal_status(self):
+            return {"overheating": next(cool_states)}
+
+    def fake_sleep(s):
+        slept.append(s)
+        now[0] += s
+
+    assert chain.check_chain_thermal(
+        run_root, cooldown_s=60.0, max_wait_s=600.0, link_class=FakeLink,
+        sleep_fn=fake_sleep, clock_fn=lambda: now[0], say=lambda _m: None,
+    ) is True
+    assert slept == [60.0]
+
+    # 3. Honors stop_chain during cooldown
+    stop_file = tmp_path / "STOP_CHAIN"
+    stop_file.write_text("stop\n", encoding="utf-8")
+    hot_states = iter(["Overheating", "Overheating", "Overheating", "Overheating"])
+
+    class HotLink(FakeLink):
+        def power_thermal_status(self):
+            return {"overheating": next(hot_states)}
+
+    assert chain.check_chain_thermal(
+        run_root, cooldown_s=60.0, max_wait_s=600.0, stop_chain=stop_file,
+        link_class=HotLink, sleep_fn=fake_sleep, clock_fn=lambda: now[0], say=lambda _m: None,
+    ) is False
+
+    # 4. Returns False once max_wait_s expires
+    now[0] = 0.0
+    hot_states = iter(["Overheating", "Overheating", "Overheating", "Overheating"])
+    assert chain.check_chain_thermal(
+        run_root, cooldown_s=60.0, max_wait_s=100.0,
+        link_class=HotLink, sleep_fn=fake_sleep, clock_fn=lambda: now[0], say=lambda _m: None,
+    ) is False

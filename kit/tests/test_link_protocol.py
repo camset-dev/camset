@@ -323,7 +323,7 @@ def test_camlink_parser_takes_quotes_crlf_and_ids(tmp_path):
         pytest.skip("no C++ compiler")
     src = tmp_path / "protocol_main.cpp"
     src.write_text(MAIN, encoding="utf-8")
-    exe = tmp_path / "protocol_main"
+    exe = tmp_path / ("protocol_main.exe" if sys.platform == "win32" else "protocol_main")
     r = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit" / "link"), str(src),
                         "-o", str(exe)], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
@@ -686,7 +686,7 @@ def test_ftp_protocol_args_and_to_send_raw(tmp_path):
         pytest.skip("no C++ compiler")
     src = tmp_path / "protocol_ftp.cpp"
     src.write_text(MAIN, encoding="utf-8")
-    exe = tmp_path / "protocol_ftp"
+    exe = tmp_path / ("protocol_ftp.exe" if sys.platform == "win32" else "protocol_ftp")
     r = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit" / "link"), str(src),
                         "-o", str(exe)], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
@@ -730,7 +730,7 @@ def test_ftp_protocol_args_and_to_send_raw(tmp_path):
         '}\n',
         encoding="utf-8",
     )
-    raw_exe = tmp_path / "tosend_raw"
+    raw_exe = tmp_path / ("tosend_raw.exe" if sys.platform == "win32" else "tosend_raw")
     rc = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit"), str(raw_src),
                          "-o", str(raw_exe)], capture_output=True, text=True, timeout=120)
     assert rc.returncode == 0, rc.stderr
@@ -912,3 +912,56 @@ def test_power_thermal_status_parses_sdk_properties():
 
     with pytest.raises(L.Disconnected):
         StubLink({"BatteryLevel": L.Disconnected("dropped")}).power_thermal_status()
+
+
+def test_link_open_retries_transient_sdk_errors_and_rejects_permanent_auth(spaced, monkeypatch):
+    import io
+    from types import SimpleNamespace
+    from camkit import link as L
+    run, _ = spaced
+
+    class FakeProc:
+        def __init__(self, first_reply):
+            self.stdin = SimpleNamespace(write=lambda b: None, flush=lambda: None, close=lambda: None)
+            line = (json.dumps(first_reply) + "\n").encode()
+            self.stdout = io.BytesIO(line)
+            self.stderr = io.BytesIO(b"")
+            self.returncode = 0
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    replies = iter([
+        {"ok": False, "error": "connect: CrError_Connect_TimeOut"},
+        {"ok": False, "error": "CrError_Connect_SessionAlreadyOpened"},
+        {"ok": True, "ready": "ILCE-7M5", "connection": "lan", "upload_sha256": True},
+    ])
+    monkeypatch.setattr(L.subprocess, "Popen", lambda *a, **k: FakeProc(next(replies)))
+    lnk = L.Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False)
+    lnk._sleep = lambda _s: None
+    lnk.open()
+    assert lnk.model == "ILCE-7M5" and lnk.connection == "lan"
+    lnk.close()
+
+    # Permanent auth failures must fail on first attempt with no retry.
+    seen = []
+
+    def auth_fail(*a, **k):
+        seen.append(1)
+        return FakeProc({"ok": False, "error": "connect: CrError_Connect_InvalidPassword"})
+
+    monkeypatch.setattr(L.subprocess, "Popen", auth_fail)
+    bad = L.Link(run, ip="192.0.2.10", binary=CAMLINK, catch_signals=False)
+    bad._sleep = lambda _s: None
+    with pytest.raises(L.LinkError, match="InvalidPassword"):
+        bad.open()
+    assert len(seen) == 1

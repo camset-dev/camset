@@ -1474,9 +1474,11 @@ class LiveCamera:
                 self.address_open = self.frame.path.name
                 vlm.HELD = "an address screen is open"
                 self.run.log("address_screen_opened", key=key, frame=self.frame.path.name)
+        secret_opened_now = False
         if secret_lit is not None and getattr(self, "secret_open", None) is None and not getattr(self, "blank", False):
             tok = vlm.push_local_only()
             self.secret_open = {"row": secret_lit, "frame": self.frame.path.name, "from": before, "token": tok}
+            secret_opened_now = True
             if getattr(getattr(self, "run", None), "dir", None) is not None:
                 vlm.mark_local_only(self.run.dir)
             self.run.log("secret_screen_opened", key=key, frame=self.frame.path.name, row=secret_lit)
@@ -1504,7 +1506,7 @@ class LiveCamera:
         self.run.log("press", key=key, frame=f.path.name, screen=self.screen.kind, moved=moved,
                      timing=self.hdmi.timing)
         self._inside_after()
-        self._secret_after(canon)
+        self._secret_after(canon, opened_now=secret_opened_now)
 
     def look_late(self, key: str, before, moved: bool, seen_enough: bool = False, on=None, sent_at=None):
         """After a press settled: where its screen reads in the state it had before, look again a little later; the
@@ -2243,13 +2245,16 @@ class LiveCamera:
             frame = self.frame.path.name if getattr(self, "frame", None) else ""
             self.run.log("secret_screen_left", frame=frame, row=secret.get("row", ""))
 
-    def _secret_after(self, canon: str) -> None:
+    def _secret_after(self, canon: str, *, opened_now: bool = False) -> None:
+        if opened_now:
+            return
         secret = getattr(self, "secret_open", None)
         if secret is None:
             return
         kind = getattr(self.screen, "kind", None)
-        if kind == "shooting" or (
-            canon in ("menu", "back", "enter", "ms_enter") and kind in ROW_SCREENS | frozenset({"tiles", "shooting"})
+        if (
+            (canon in ("menu", "back") and kind in ROW_SCREENS | frozenset({"tiles", "shooting"}))
+            or (canon in ("enter", "ms_enter") and kind in ROW_SCREENS)
         ):
             self.release_secret()
 
