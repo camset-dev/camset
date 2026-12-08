@@ -275,13 +275,15 @@ ZONE_CURRENT = "set1:0x019a"                    # the a1 II's Zone place in the 
 ZONE_CURRENT_NAME = "Zone position (current; grid index)"
 
 
-def zone_current_key(index: dict | None = None) -> str:
+def zone_current_key(index: dict | None = None, *, model: str | None = None) -> str | None:
     """The current-set Zone position record (`set1:0x...`): from `index` ("Zone position (current; grid index)"), else
-    the a1 II's ZONE_CURRENT."""
+    the a1 II's ZONE_CURRENT only when `model` is None or ILCE-1M2 (None for unmapped non-a1 II bodies)."""
     for k, s in (index or {}).items():
         if k.startswith("set:") and s.get("name") == ZONE_CURRENT_NAME:
             return f"set1:{k.split(':', 1)[1]}"
-    return ZONE_CURRENT
+    if model is None or str(model).startswith("ILCE-1M2"):
+        return ZONE_CURRENT
+    return None
 PROOF_KIND = "registration mirror"              # the kind memreg_run.py gives a registration's proof lines
 MAP_WORDS = "pass 1's map"                      # the Stills map a plan routes by (kit2_pass1/map_all.json)
 # a zone record's orientation, as its name says: written in every orientation (no orientation in its name: the current
@@ -565,12 +567,13 @@ def sq_family(index: dict, cs) -> str | None:
 
 
 def slot_records(n: int = 1, model: str | None = None) -> tuple:
-    """Memory set `n`'s registration records, which no settings file sets back (EXPECTED_LEFT is Stills' set 1;
-    camkit.not_by_file.memory_left adds SET_EXTRA such as S&Q/Time-lapse sets' 0x0170 for known models)."""
+    """Memory set `n`'s registration records, which no settings file sets back (EXPECTED_LEFT only on ILCE-1M2)."""
     from camkit import not_by_file
     if model in not_by_file.NOT_BY_FILE:
         return tuple(sorted(not_by_file.memory_left(model, (n,))))
-    return tuple(f"set{n}:{k.split(':', 1)[1]}" for k in EXPECTED_LEFT)
+    if model is None or str(model).startswith("ILCE-1M2"):
+        return tuple(f"set{n}:{k.split(':', 1)[1]}" for k in EXPECTED_LEFT)
+    return ()
 
 
 def setup_steps(focus: bool, drive: bool, amt: str | None = None, grip: str | None = None, circ: bool = False,
@@ -855,16 +858,16 @@ def summary_lines(lines: list) -> list:
 
 
 def slot_filled(cs, n: int = 1) -> bool:
-    """Slot 1 registered already in a settings file (its filled mark, FILLED, in memory set `n`: Stills' 1, Movie's 4 on
-    the a1 II; camkit.not_by_file.FILLED_MARK for models named there): registering an empty one would mark it filled
-    for good, since no settings file empties it."""
+    """Slot 1 registered already in a settings file (camkit.not_by_file.FILLED_MARK, or ILCE-1M2 fallback)."""
     from camkit import not_by_file
     from prove_run import held_value
     model = getattr(cs, "model", None)
     if model in not_by_file.FILLED_MARK:
         return not_by_file.is_filled(cs, n, model=model)
-    key, code = FILLED
-    return held_value(cs, f"set{n}:{key.split(':', 1)[1]}") == code
+    if model is None or str(model).startswith("ILCE-1M2"):
+        key, code = FILLED
+        return held_value(cs, f"set{n}:{key.split(':', 1)[1]}") == code
+    return False
 
 
 # ---------------------------------------------------------------- the zone grid sweep (no camera)
@@ -1564,7 +1567,10 @@ def zone_sweep(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tup
     from runner import changes_of
     grip = getattr(a, "grip", None)
     turned = turned_of(grip, getattr(a, "vertical", None))
-    zone_cur = zone_current_key(index)
+    zone_cur = zone_current_key(index, model=getattr(a, "camera_model", None))
+    if zone_cur is None:
+        from prove_run import Failed
+        raise Failed(f"zone sweep: no {ZONE_CURRENT_NAME!r} record in active definition for {getattr(a, 'camera_model', None)}")
     got = afreg_run.choose_area(cam, run, cycle, model, labels, axes, r, turned)
     to_shooting(link, hdmi, "the shooting screen with Zone chosen")
     register_slot(cam, cycle, model, a.allow)

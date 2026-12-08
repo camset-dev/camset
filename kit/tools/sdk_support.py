@@ -79,7 +79,7 @@ def main():
     ap.add_argument("ref", nargs="?", help="the SDK's API reference folder (default: the newest in kit/sdk/)")
     ap.add_argument("--json", action="store_true", help="also write private/data/sdk_support.json (read by kit/tools/body_check.py)")
     a = ap.parse_args()
-    ref = Path(a.ref) if a.ref else next((p for p in sorted((ROOT / "kit" / "sdk").glob("CrSDK_API_Reference_v*")) if p.is_dir()), None)
+    ref = Path(a.ref) if a.ref else next((p for p in sorted((ROOT / "kit" / "sdk").glob("CrSDK_API_Reference_v*"), key=lambda p: p.name) if p.is_dir()), None)
     if ref is None:
         sys.exit("No CrSDK_API_Reference_v<version>/ in kit/sdk/: put Sony's Camera Remote SDK zip there and run python3 kit/setup.py")
     rows = support(ref)

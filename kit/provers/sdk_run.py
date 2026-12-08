@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, definitions, safety, session  # noqa: E402
+from camkit import camset, cli, definitions, safety, session  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from runner import EXIT_UNRESTORED, changes_of, proofs_file, read_json, restore_checked, restoring  # noqa: E402
 
@@ -164,18 +164,13 @@ def prove(link, prop: str, row: str, plan: list, out, labels: list) -> tuple:
         return session.finish(link, start, show=0), start
 
 
-def _normalize_argv(argv: list[str]) -> list[str]:
-    """Attach negative numeric --values lists with '=' so Python 3.11/3.12 argparse accepts '-300,0,300'."""
-    out = []
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--values" and i + 1 < len(argv) and re.match(r"^-\d", argv[i + 1]):
-            out.append(f"--values={argv[i + 1]}")
-            i += 2
-        else:
-            out.append(argv[i])
-            i += 1
-    return out
+def _normalize_argv(argv: list[str], ap: argparse.ArgumentParser | None = None) -> list[str]:
+    """Attach negative numeric --values lists with '=' so Python 3.11/3.12 argparse accepts '-300,0,300' or '-.3,0'."""
+    if ap is None:
+        ap = argparse.ArgumentParser(add_help=False)
+        for flag in ("--property", "--row", "--values", "--context", "--list"):
+            ap.add_argument(flag)
+    return cli.normalize_value_argv(ap, argv, ("--values",))
 
 
 def main(argv=None):
@@ -186,7 +181,7 @@ def main(argv=None):
     ap.add_argument("--values", default="missing", help="missing, all, or the SDK's values (EV x 1000: -1000,300)")
     ap.add_argument("--context", default=None, help="the state the proofs are made in (proofs.jsonl's context)")
     ap.add_argument("--list", action="store_true", help="print the plan only; no camera")
-    a = ap.parse_args(_normalize_argv(list(sys.argv[1:] if argv is None else argv)))
+    a = ap.parse_args(_normalize_argv(list(sys.argv[1:] if argv is None else argv), ap))
     active = definitions.active()
     doc = definitions.with_evidence(read_json(active), active) if active and active.exists() else {"settings": []}
     plan = planned(doc, a.property, a.row, a.values)

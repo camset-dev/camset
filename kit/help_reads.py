@@ -74,7 +74,7 @@ def built_readers() -> list:
     set (the help run's folder a --network run marked: local_only_runs), the ones that are not local are left out
     (make_reader builds none), and with none left the tool stops before it asks anything."""
     listed = readers(stop=True)
-    if vlm.LOCAL_ONLY:
+    if vlm.is_local_only():
         listed = [r for r in listed if vlm.local_reader(r)]
         if not listed:
             sys.exit("the help run's frames are a --network run's (docs/decisions/0008), and no local reader is listed: "

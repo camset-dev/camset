@@ -953,11 +953,43 @@ def test_page_model_folds_no_two_options_of_one_setting_together():
 
 
 def test_vlm_parse_json_skips_think_and_finds_outer_object():
-    """camkit.vlm.parse_json ignores malformed braces in <think> reasoning and extracts the outer JSON object."""
+    """camkit.vlm.parse_json ignores <think> draft JSON / truncated thinking and extracts only post-think JSON."""
     from camkit import vlm
 
     raw = '<think>considering {broken json [1, 2</think>\nHere is the answer: {"ok": true, "rows": [{"label": "Menu"}]} trailing.'
     assert vlm.parse_json(raw) == {"ok": True, "rows": [{"label": "Menu"}]}
+
+    # Draft JSON inside <think> followed by non-JSON prose must fail closed, never return the draft.
+    draft_only = '<think>maybe {"ok": false}</think>\nSorry, could not read the frame.'
+    assert vlm.parse_json(draft_only) == {"_unparsed": draft_only}
+
+    # Unclosed <think> (truncated at max_tokens) must fail closed even if a candidate JSON appeared inside.
+    truncated = '<think>let me draft {"ok": true} still thinking...'
+    assert vlm.parse_json(truncated) == {"_unparsed": truncated}
+
+    # Prompt-prefixed thinking that omits the opening <think> tag and emits only </think> before final JSON.
+    prefixed = 'internal reasoning {"draft": 1}</think>\n{"final": 2}'
+    assert vlm.parse_json(prefixed) == {"final": 2}
+
+
+def test_vlm_reader_gates_chat_template_kwargs():
+    """Reader omits vLLM chat_template_kwargs for OpenAI/Gemini/hosted readers while preserving local and explicit configs."""
+    from camkit import vlm
+
+    local_omlx = vlm.Reader("omlx", "http://127.0.0.1:8000/v1", "Qwen3-VL")
+    local_vllm = vlm.Reader("vllm", "http://192.168.1.100:8080/v1", "Qwen3-VL")
+    assert local_omlx._extra_body() == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert local_vllm._extra_body() == {"chat_template_kwargs": {"enable_thinking": False}}
+
+    openai = vlm.Reader("openai", "https://api.openai.com/v1", "gpt-5", api_key_env="OPENAI_API_KEY")
+    gemini = vlm.Reader("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5")
+    assert openai._extra_body() == {}
+    assert gemini._extra_body() == {}
+
+    explicit_off = vlm.Reader("local-plain", "http://127.0.0.1:11434/v1", "llama3.2-vision", chat_template_kwargs=False)
+    explicit_on = vlm.Reader("custom", "https://api.openai.com/v1", "x", chat_template_kwargs={"thinking": "off"})
+    assert explicit_off._extra_body() == {}
+    assert explicit_on._extra_body() == {"chat_template_kwargs": {"thinking": "off"}}
 
 
 def test_iso_range_job_falls_back_to_walked_fields_when_labels_empty(monkeypatch):

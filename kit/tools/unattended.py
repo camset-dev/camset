@@ -71,6 +71,7 @@ STAGES = (
     "boxsize",
     "memreg",
     "memreg_shutter",
+    "memreg_aperture",
     "memreg_box_defaults",
     "memreg_finder_rate",
     "memreg_wb_custom",
@@ -277,6 +278,31 @@ def mode_slots_for(
     return dict(DEFAULT_MODE_SLOTS)
 
 
+def detect_filled_slots(
+    run_root: Path,
+    in_mode: str,
+    dat_file: Path | None = None,
+    camera_files=None,
+    camera: str | None = None,
+) -> tuple[list[str], Path | None]:
+    """Detect all filled memory slots matching `in_mode`, returning `([slot_names], dat_path)`."""
+    dat_path = Path(dat_file) if dat_file is not None else latest_dat_file(run_root)
+    if dat_path is None or not dat_path.is_file():
+        return [], None
+    try:
+        cs = camset.read(dat_path)
+    except (OSError, ValueError):
+        return [], dat_path
+    filled = set(not_by_file.filled_sections(cs, camera_files=camera_files))
+    slots_by_mode = mode_slots_for(
+        camera=camera or Path(run_root).name,
+        model=cs.model,
+        camera_files=camera_files,
+    )
+    slots = [slot_name for section, slot_name in slots_by_mode.get(in_mode, ()) if section in filled]
+    return slots, dat_path
+
+
 def detect_filled_slot(
     run_root: Path,
     in_mode: str,
@@ -285,23 +311,21 @@ def detect_filled_slot(
     camera: str | None = None,
 ) -> tuple[str | None, Path | None]:
     """Detect the first filled memory slot matching `in_mode`, returning `(slot_name, dat_path)`."""
-    dat_path = Path(dat_file) if dat_file is not None else latest_dat_file(run_root)
-    if dat_path is None or not dat_path.is_file():
-        return None, None
-    try:
-        cs = camset.read(dat_path)
-    except (OSError, ValueError):
-        return None, dat_path
-    filled = set(not_by_file.filled_sections(cs, camera_files=camera_files))
-    slots_by_mode = mode_slots_for(
-        camera=camera or Path(run_root).name,
-        model=cs.model,
+    slots, dat_path = detect_filled_slots(
+        run_root,
+        in_mode,
+        dat_file=dat_file,
         camera_files=camera_files,
+        camera=camera,
     )
-    for section, slot_name in slots_by_mode.get(in_mode, ()):
-        if section in filled:
-            return slot_name, dat_path
-    return None, dat_path
+    return (slots[0] if slots else None), dat_path
+
+
+def _memreg_slot_args(filled_slots: list[str], filled_slot: str) -> tuple[list[str], str]:
+    """Return `(cli_args, title_label)` using `--slots` when multiple filled slots exist, else `--slot`."""
+    if len(filled_slots) > 1:
+        return ["--slots", ",".join(filled_slots)], f"slots {', '.join(filled_slots)}"
+    return ["--slot", filled_slot], f"slot {filled_slot}"
 
 
 def has_allow(allow_list: list[str] | tuple[str, ...] | None, target: str) -> bool:
@@ -425,7 +449,7 @@ def _pending_table_jobs_count(run_root: Path, doc: dict[str, Any] | None = None)
         return 0
     pass2_dir = run_root / "kit2_pass2"
     proof_dirs = [pass2_dir]
-    for mark in sorted(run_root.glob(f"*/{runs.PROOF_RUN}")):
+    for mark in sorted(run_root.glob(f"*/{runs.PROOF_RUN}"), key=lambda p: p.as_posix()):
         if mark.parent not in proof_dirs:
             proof_dirs.append(mark.parent)
     done_labels: dict[Any, list[str]] = {}
@@ -478,6 +502,7 @@ def pending_unlock_prove_jobs(
     *,
     scan: str = "kit2_page_scan",
     eyes: str | None = None,
+    allow_audio: bool = False,
 ) -> list[dict[str, Any]]:
     """Return safe unlocked prover jobs whose prerequisite setting lives behind another menu option."""
     if in_mode != "Stills":
@@ -495,6 +520,7 @@ def pending_unlock_prove_jobs(
             tables_doc = {}
     seen = first_open.seen_record(camera)
     eye_args = ["--eyes", eyes] if eyes in ("hdmi", "osd", "osd-all") else []
+    audio_args = ["--allow-audio"] if allow_audio else []
     jobs: list[dict[str, Any]] = []
 
     # 1. Picture Profile > PP1 > Color Mode under Gamma=HLG (unlocks BT.2020 and 709)
@@ -514,6 +540,7 @@ def pending_unlock_prove_jobs(
                         "kit/prove_run.py",
                         "--scan",
                         scan,
+                        *audio_args,
                         *eye_args,
                         "--pp",
                         "PP1",
@@ -540,10 +567,13 @@ def pending_unlock_prove_jobs(
         )
         if not has_iq_raw and not _proof_has_completed(run_root / "kit2_pass2_raw_file_type", ["Image Quality Settings"]):
             raw_cell = None
+            raw_cell_name = None
             for c, cname in zip(iq.get("cells") or (), match.walked_cell_names(iq), strict=True):
-                row_part = match.clean(cname.split(" @", 1)[0].split(" / ", 1)[0])
+                cleaned = cname.split(" @", 1)[0].strip()
+                row_part = match.clean(cleaned.split(" / ", 1)[0])
                 if match.key(row_part) == raw_ft_key:
                     raw_cell = c
+                    raw_cell_name = cleaned
                     break
             raw_steps: list[dict[str, Any]] = []
             if raw_cell is not None and (raw_cell.get("opens") != "list" or not raw_cell.get("options")):
@@ -570,11 +600,12 @@ def pending_unlock_prove_jobs(
                     "--tables",
                     "--scan",
                     scan,
+                    *audio_args,
                     *eye_args,
                     "--set",
                     "Image Quality Settings > File Format=RAW",
                     "--rows",
-                    "Image Quality Settings / RAW File Type / SLOT 1",
+                    f"Image Quality Settings / {raw_cell_name}" if raw_cell_name else "Image Quality Settings / RAW File Type / SLOT 1",
                     "--run",
                     "kit2_pass2_raw_file_type",
                 ],
@@ -628,6 +659,7 @@ def pending_unlock_prove_jobs(
                     "kit2_tables_heif",
                     "--scan",
                     scan,
+                    *audio_args,
                     *eye_args,
                     "--set",
                     "JPEG/HEIF Switch=HEIF(4:2:0)",
@@ -646,7 +678,7 @@ def pending_unlock_prove_jobs(
 
     # 4. Anti-flicker Set. > Var. Shutter Set. only if seen and crawled as a provable list/sidelist/dialog
     vss_path = ["Anti-flicker Set.", "Var. Shutter Set."]
-    if seen.seen(vss_path) and not safety.path_refused(vss_path, allowed=allow):
+    if seen.seen(vss_path) and not safety.path_refused(vss_path, allowed=allow, allow_audio=allow_audio):
         has_vss = any(_norm_row(st.get("row") or ()) == _norm_row(vss_path) and st.get("values") for st in settings)
         if not has_vss and not _proof_has_completed(run_root / "kit2_pass2_var_shutter", vss_path):
             map_file = run_root / "kit2_pass1" / "map_all.json"
@@ -670,6 +702,7 @@ def pending_unlock_prove_jobs(
                                     "kit/prove_run.py",
                                     "--scan",
                                     scan,
+                                    *audio_args,
                                     *eye_args,
                                     "--set",
                                     "Anti-flicker Set. > Var. Shutter=On",
@@ -719,6 +752,7 @@ def build_plan(
     skip_preflight: bool = False,
     skip_settled: bool = False,
     never_enter_grey: bool = False,
+    include_aperture: bool = False,
 ) -> dict[str, Any]:
     """Build a structured unattended execution plan and raw `chain.py` steps."""
     in_mode = runner.scan_mode(in_mode)
@@ -728,15 +762,18 @@ def build_plan(
     chosen_set = set(chosen_stages)
 
     ready_scan, target_scan = detect_scan(run_root, in_mode, scan, eyes=eyes)
-    filled_slot, slot_dat = detect_filled_slot(
+    filled_slots, slot_dat = detect_filled_slots(
         run_root,
         in_mode,
         dat_file=dat_file,
         camera_files=camera_files,
         camera=camera,
     )
+    filled_slot = filled_slots[0] if filled_slots else None
     has_def = definitions.path(camera).is_file()
     has_map = (run_root / "kit2_pass1" / "map_all.json").is_file()
+    mode_map_rel = f"{CRAWL_DEFAULTS[in_mode]}/map.json" if in_mode != "Stills" else None
+    has_mode_map = has_map if mode_map_rel is None else (run_root / mode_map_rel).is_file()
     survey_exists = (run_root / "kit2_memtwins" / "set_twins.json").is_file()
     has_menu_tree = datafiles.menu_tree_file(camera).is_file()
     proofs_exist = (run_root / "kit2_pass2" / "proofs.jsonl").is_file()
@@ -816,7 +853,8 @@ def build_plan(
                 "title": f"pass 1 labels ({crawl_run})",
                 "run": ["kit/pass1_labels.py", crawl_run],
             })
-            map_cmd = ["kit/pass1_map.py", crawl_run, *(["--own"] if has_map else [])]
+            use_own = (in_mode != "Stills") or has_map
+            map_cmd = ["kit/pass1_map.py", crawl_run, *(["--own"] if use_own else [])]
             stage_steps.append({
                 "title": f"pass 1 map ({crawl_run})",
                 "run": map_cmd,
@@ -824,12 +862,12 @@ def build_plan(
             crawl_scheduled = True
 
         elif stage == "axis_walk":
-            if not has_map and not crawl_scheduled:
-                skip_reason = "no kit2_pass1/map_all.json yet (include crawl stage or build pass 1 map first)"
+            if not has_mode_map and not crawl_scheduled:
+                skip_reason = f"no {mode_map_rel or 'kit2_pass1/map_all.json'} yet (include crawl stage or build pass 1 map first)"
             else:
                 stage_steps.append({
                     "title": f"axis walk ({in_mode})",
-                    "run": ["kit/axis_walk.py", "--scan", target_scan],
+                    "run": ["kit/axis_walk.py", "--scan", target_scan, *(["--map", mode_map_rel] if mode_map_rel else [])],
                     "stop": "kit2_axes/STOP",
                 })
 
@@ -849,10 +887,14 @@ def build_plan(
                 table_walk_scheduled = True
 
         elif stage == "pass2":
-            if not has_map and not crawl_scheduled:
-                skip_reason = "no kit2_pass1/map_all.json yet (include crawl stage or build pass 1 map first)"
+            if not has_mode_map and not crawl_scheduled:
+                skip_reason = f"no {mode_map_rel or 'kit2_pass1/map_all.json'} yet (include crawl stage or build pass 1 map first)"
             else:
                 cmd = ["kit/prove_run.py", "--scan", target_scan]
+                if mode_map_rel:
+                    cmd.extend(["--map", mode_map_rel])
+                if profile == "full":
+                    cmd.append("--full")
                 if audio_on:
                     cmd.append("--allow-audio")
                 if skip_settled:
@@ -904,6 +946,7 @@ def build_plan(
                     allow=allow_list,
                     scan=target_scan,
                     eyes=eyes,
+                    allow_audio=audio_on,
                 )
                 if not unlock_jobs:
                     skip_reason = f"no pending safe unlocked proof jobs for {in_mode}"
@@ -1172,6 +1215,7 @@ def build_plan(
                 skip_reason = "requires camera definition for exposure mirror layout"
             else:
                 shutter_run = f"{run_name}_memreg_shutter"
+                slot_args, slot_title = _memreg_slot_args(filled_slots, filled_slot)
                 cmd = [
                     "kit/provers/memreg_run.py",
                     "--shutter",
@@ -1179,8 +1223,7 @@ def build_plan(
                     target_scan,
                     "--in",
                     in_mode,
-                    "--slot",
-                    filled_slot,
+                    *slot_args,
                     "--allow",
                     MEMORY_ROW,
                     "--run",
@@ -1189,9 +1232,43 @@ def build_plan(
                 if limit > 0:
                     cmd.extend(["--limit", str(limit)])
                 stage_steps.append({
-                    "title": f"memory shutter speed mirror (slot {filled_slot})",
+                    "title": f"memory shutter speed mirror ({slot_title})",
                     "run": cmd,
                     "stop": f"{shutter_run}/STOP",
+                })
+                proving_scheduled = True
+
+        elif stage == "memreg_aperture":
+            if not include_aperture:
+                skip_reason = "requires explicit --include-aperture (moves lens aperture blades, ADR 0002; never auto-granted)"
+            elif not has_allow(allow_list, MEMORY_ROW):
+                skip_reason = f"requires explicit --allow {MEMORY_ROW!r} (never auto-granted)"
+            elif filled_slot is None:
+                skip_reason = f"no filled {in_mode} memory slot detected in latest settings download (never fills empty slots)"
+            elif not has_def:
+                skip_reason = "requires camera definition for exposure mirror layout"
+            else:
+                ap_run = f"{run_name}_memreg_aperture"
+                slot_args, slot_title = _memreg_slot_args(filled_slots, filled_slot)
+                cmd = [
+                    "kit/provers/memreg_run.py",
+                    "--aperture",
+                    "--scan",
+                    target_scan,
+                    "--in",
+                    in_mode,
+                    *slot_args,
+                    "--allow",
+                    MEMORY_ROW,
+                    "--run",
+                    ap_run,
+                ]
+                if limit > 0:
+                    cmd.extend(["--limit", str(limit)])
+                stage_steps.append({
+                    "title": f"memory aperture mirror ({slot_title})",
+                    "run": cmd,
+                    "stop": f"{ap_run}/STOP",
                 })
                 proving_scheduled = True
 
@@ -1432,6 +1509,8 @@ def build_plan(
                     gs_cmd.extend(["--eyes", "osd"])
                 if limit > 0:
                     gs_cmd.extend(["--limit", str(limit)])
+                if audio_on:
+                    gs_cmd.append("--allow-audio")
                 for allowed_row in allow_list:
                     if safety.never_open(allowed_row) and not safety.allow_refused(allowed_row):
                         gs_cmd.extend(["--allow", allowed_row])
@@ -1460,6 +1539,7 @@ def build_plan(
                     run_name="kit2_grey_sweep",
                     allow=allow_list,
                     shoot_modes=requested_sm,
+                    allow_audio=audio_on,
                 )
                 if not sm_plan.get("shoot_modes") or not sm_plan.get("shoot_mode_rows"):
                     skip_reason = "no unmapped Shoot Mode grey-out targets remain"
@@ -1478,6 +1558,8 @@ def build_plan(
                     ]
                     if eyes in ("osd", "osd-all"):
                         sm_cmd.extend(["--eyes", "osd"])
+                    if audio_on:
+                        sm_cmd.append("--allow-audio")
                     if has_allow(allow_list, AUTO_ALLOW) and any(m["to"] == "Auto" for m in sm_plan["shoot_modes"]):
                         sm_cmd.extend(["--allow", AUTO_ALLOW])
                     stage_steps.append({
@@ -1530,6 +1612,7 @@ def build_plan(
         "scan": target_scan,
         "ready_scan": ready_scan,
         "filled_slot": filled_slot,
+        "filled_slots": filled_slots,
         "filled_slot_source": paths.shown(slot_dat) if slot_dat is not None else None,
         "allow": allow_list,
         "profile": profile,
@@ -1551,6 +1634,52 @@ _MODE_TO_FAMILY = {
     "Movie": "Movie",
     "S&Q": "S&Q Motion",
 }
+
+
+def _supports_menu_mode_switch(camera: str, run_root: Path, stills_scan: str | None = None) -> tuple[bool, str]:
+    """Return whether `camera` is known (or still unknown) to support Mode Dial Control Set via menus."""
+    want = match.key("Mode Dial Control Set")
+    map_file = run_root / "kit2_pass1" / "map_all.json"
+    if map_file.is_file():
+        try:
+            rows = json.loads(map_file.read_text(encoding="utf-8")).get("rows") or []
+        except (OSError, ValueError):
+            rows = []
+        if any(any(match.key(str(p)) == want for p in (r.get("path") or ())) for r in rows):
+            return (True, "kit2_pass1/map_all.json")
+        if len(rows) >= 20:
+            return (False, "kit2_pass1/map_all.json")
+    if stills_scan:
+        for fname in ("page_model.json", "model.json"):
+            pm_file = run_root / stills_scan / fname
+            if not pm_file.is_file():
+                continue
+            try:
+                raw_pm = json.loads(pm_file.read_text(encoding="utf-8"))
+                pages = list(raw_pm.values()) if isinstance(raw_pm, dict) else (raw_pm if isinstance(raw_pm, list) else [])
+            except (OSError, ValueError):
+                pages = []
+            if any(
+                match.key(str(row.get("label") or "")) == want
+                or any(match.key(str(t)) == want for t in (row.get("readings") or {}).values() if isinstance(t, str))
+                for pg in pages if isinstance(pg, dict)
+                for row in (pg.get("rows") or ())
+            ):
+                return (True, f"{stills_scan}/{fname}")
+            if len(pages) >= 10:
+                return (False, f"{stills_scan}/{fname}")
+    doc = _load_public_def(camera)
+    if doc:
+        has_row = any(
+            match.key(str(s.get("name") or "")) == want
+            or any(match.key(str(x)) == want for x in (s.get("row") or ()))
+            for s in (doc.get("settings") or ())
+        ) or any(match.key(str(m.get("label") or "")) == want for m in (doc.get("menu") or ()))
+        if has_row:
+            return (True, f"definition {camera}")
+        if len(doc.get("settings") or ()) >= 50 or len(doc.get("menu") or ()) >= 20:
+            return (False, f"definition {camera}")
+    return (True, "unknown body")
 
 
 def build_multi_mode_plan(
@@ -1586,6 +1715,7 @@ def build_multi_mode_plan(
     skip_preflight: bool = False,
     skip_settled: bool = False,
     never_enter_grey: bool = False,
+    include_aperture: bool = False,
 ) -> dict[str, Any]:
     """Build a single chained plan spanning ready (or fresh-scan) camera modes (Stills, Movie, S&Q)."""
     scans = {m: detect_scan(run_root, m, runner.LATEST_SCAN, eyes=eyes) for m in ("Stills", "Movie", "S&Q")}
@@ -1593,6 +1723,8 @@ def build_multi_mode_plan(
     any_ready = any(r is not None for r, _ in scans.values())
     scan_selected = "page_scan" in select_stages(stages, skip, start_from)
     fresh_all = (not any_ready or rescan) and scan_selected
+    can_switch, switch_source = _supports_menu_mode_switch(camera, run_root, stills_ready)
+    target_modes = ("Stills", "Movie", "S&Q") if can_switch else ("Stills",)
     shared_kw: dict[str, Any] = dict(
         profile=profile,
         link=link,
@@ -1603,10 +1735,11 @@ def build_multi_mode_plan(
         allow_battery=allow_battery,
         skip_settled=skip_settled,
         never_enter_grey=never_enter_grey,
+        include_aperture=include_aperture,
     )
     active_modes: list[str] = []
     per_mode: list[dict[str, Any]] = []
-    for mode_name in ("Stills", "Movie", "S&Q"):
+    for mode_name in target_modes:
         ready, _target = scans[mode_name]
         if ready is None and not fresh_all:
             continue
@@ -1641,6 +1774,14 @@ def build_multi_mode_plan(
             active_modes.append(mode_name)
             per_mode.append(p)
 
+    mode_switch_skipped: list[dict[str, Any]] = []
+    if not can_switch:
+        why_no_switch = (
+            f"no Mode Dial Control Set in {switch_source}; switch to Movie/S&Q physically and run --in Movie / --in S&Q"
+        )
+        for skipped_mode in ("Movie", "S&Q"):
+            mode_switch_skipped.append({"stage": "mode_switch", "mode": skipped_mode, "reason": why_no_switch})
+
     if not per_mode:
         base = build_plan(
             camera,
@@ -1670,12 +1811,17 @@ def build_multi_mode_plan(
         )
         base["all_modes"] = True
         base["modes"] = []
+        base["skipped"].extend(mode_switch_skipped)
         return base
 
     combined_steps: list[dict[str, Any]] = []
     combined_selected: list[dict[str, Any]] = []
-    combined_skipped: list[dict[str, Any]] = []
+    combined_skipped: list[dict[str, Any]] = list(mode_switch_skipped)
     combined_env: dict[str, str] = {}
+    if per_mode[0]["in_mode"] != "Stills" and per_mode[0]["steps"]:
+        first_step = per_mode[0]["steps"][0]
+        if first_step.get("run") and "preflight.py" in str(first_step["run"][0]):
+            combined_steps.append(per_mode[0]["steps"].pop(0))
     switch_scan = stills_ready or stills_target
     for p in per_mode:
         combined_env.update(p.get("env") or {})
@@ -1735,6 +1881,7 @@ def build_multi_mode_plan(
         "scan": first["scan"],
         "ready_scan": first["ready_scan"],
         "filled_slot": first["filled_slot"],
+        "filled_slots": first.get("filled_slots") or ([first["filled_slot"]] if first.get("filled_slot") else []),
         "filled_slot_source": first["filled_slot_source"],
         "allow": list(allow or ()),
         "profile": profile,
@@ -1754,11 +1901,14 @@ def audit_camera(
     scan: str = runner.LATEST_SCAN,
     allow: list[str] | tuple[str, ...] = (),
     eyes: str | None = None,
+    link: str = "auto",
+    allow_audio: bool = False,
 ) -> dict[str, Any]:
     """Read-only audit across Stills/Movie/S&Q and coverage.todo returning remaining gaps."""
     from provers import grey_sweep_run
 
     allow_list = list(allow or ())
+    eff_conn = link if link in ("usb", "lan") else None
     doc = _load_public_def(camera)
     has_def = bool(doc)
     has_map = (run_root / "kit2_pass1" / "map_all.json").is_file()
@@ -1790,7 +1940,15 @@ def audit_camera(
         })
 
     _, stills_scan = detect_scan(run_root, "Stills", scan, eyes=eyes)
-    unlock_jobs = pending_unlock_prove_jobs(camera, run_root, in_mode="Stills", allow=allow_list, scan=stills_scan, eyes=eyes)
+    unlock_jobs = pending_unlock_prove_jobs(
+        camera,
+        run_root,
+        in_mode="Stills",
+        allow=allow_list,
+        scan=stills_scan,
+        eyes=eyes,
+        allow_audio=allow_audio,
+    )
     for job in unlock_jobs:
         unattended_ready.append({
             "source": "unlock_prove",
@@ -1898,15 +2056,25 @@ def audit_camera(
             if needs in ("hand", "decision", "equipment", "kit"):
                 by_hand_or_hardware.append(entry_info)
                 continue
-            if any(rx.search(part) for part in rpath for _, rx in mode_switch.SET_BY_HAND):
+            if any(safety.link_refused(part, connection=eff_conn) for part in rpath):
+                by_hand_or_hardware.append({**entry_info, "reason": "Decision 8 link-conflicting row"})
+                continue
+            if any(
+                rx.search(part) and not safety.transport_lifted(part, connection=eff_conn)
+                for part in rpath
+                for _, rx in mode_switch.SET_BY_HAND
+            ):
                 by_hand_or_hardware.append({**entry_info, "reason": "Decision 2/8 owner-only row"})
                 continue
-            never_parts = [p for p in rpath if safety.never_open(p)]
+            never_parts = [p for p in rpath if safety.path_refused((p,), connection=eff_conn, allow_audio=allow_audio)]
             if any(safety.allow_refused(p) for p in never_parts):
                 by_hand_or_hardware.append({**entry_info, "reason": "Decision 2/8/9 never allowed remotely"})
                 continue
             if never_parts and not all(has_allow(allow_list, p) for p in never_parts):
                 needs_allow.append({**entry_info, "required_allow": never_parts})
+                continue
+            if safety.path_refused(rpath, allowed=allow_list, connection=eff_conn, allow_audio=allow_audio):
+                by_hand_or_hardware.append({**entry_info, "reason": "Decision 2/8/9 never allowed remotely"})
                 continue
             if not e.get("unproved_values") and item.get("left", 0) > 0 and e.get("settings"):
                 needs_allow.append({**entry_info, "required_allow": [AFREG_ALLOW, MEMORY_ROW]})
@@ -2130,7 +2298,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit",
         type=int,
         default=0,
-        help="cap rows/areas/items on crawl, pass2, afreg, framepos, memreg, memreg_shutter, mymenu, and grey_sweep",
+        help="cap rows/areas/items on crawl, pass2, afreg, framepos, memreg, memreg_shutter, memreg_aperture, mymenu, and grey_sweep",
     )
     ap.add_argument("--eyes", choices=("hdmi", "osd", "osd-all"), default=None, help="eyes passed to prove_run.py")
     ap.add_argument("--shootmode-start", default=None, metavar="PATH", help="dial-menu start DAT for shootmode stage")
@@ -2164,6 +2332,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--skip-preflight", action="store_true", help="omit preflight readiness check stage")
     ap.add_argument("--skip-settled", action="store_true", help="pass --skip-settled to prove_run.py")
     ap.add_argument("--never-enter-grey", action="store_true", help="pass --never-enter-grey to prove_run.py")
+    ap.add_argument(
+        "--include-aperture",
+        action="store_true",
+        help="also schedule memreg_aperture (moves lens aperture blades; requires --allow 'Camera Set. Memory', ADR 0002)",
+    )
     return ap
 
 
@@ -2182,7 +2355,15 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     camera, run_root = resolve_camera(a.camera)
     if a.audit:
-        audit = audit_camera(camera, run_root, scan=a.scan, allow=a.allow, eyes=a.eyes)
+        audit = audit_camera(
+            camera,
+            run_root,
+            scan=a.scan,
+            allow=a.allow,
+            eyes=a.eyes,
+            link=a.link,
+            allow_audio=bool(a.allow_audio or a.headphones),
+        )
         if a.json:
             print(json.dumps(audit, indent=2, ensure_ascii=False))
         else:
@@ -2218,6 +2399,7 @@ def main(argv=None) -> int:
         skip_preflight=a.skip_preflight,
         skip_settled=a.skip_settled,
         never_enter_grey=a.never_enter_grey,
+        include_aperture=a.include_aperture,
     )
     if not a.all_modes:
         plan_kwargs["in_mode"] = a.in_mode

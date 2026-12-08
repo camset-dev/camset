@@ -90,6 +90,7 @@ every question passes, and ask takes them as no answer.
 This file holds no character outside ASCII: the look-alike letters are written as escapes, each with its Unicode name,
 so that neither a reader of the file nor an OCR of it takes one for its Latin twin.
 """
+import collections
 import functools
 import hashlib
 import io
@@ -512,8 +513,11 @@ def _variants(text: str) -> tuple:
     return tuple(dict.fromkeys(out))
 
 
-@functools.lru_cache(maxsize=8192)
-def _choice(text: str, expect: str, choices: tuple) -> int | None:
+_TUPLE_CHOICE_CACHE: collections.OrderedDict = collections.OrderedDict()
+_TUPLE_CHOICE_LOCK = threading.Lock()
+
+
+def _choice_uncached(text: str, expect: str, choices: tuple) -> int | None:
     exact, named = set(), set()
     for v in _variants(text):
         e, n = _hits(v, expect, choices)
@@ -523,10 +527,41 @@ def _choice(text: str, expect: str, choices: tuple) -> int | None:
     return next(iter(hits)) if len(hits) == 1 else None
 
 
+@functools.lru_cache(maxsize=8192)
+def _choice(text: str, expect: str, choices: tuple) -> int | None:
+    return _choice_uncached(text, expect, choices)
+
+
 def choice_of(text, expect: str, choices) -> int | None:
     """The one option of choices the reading names (exactly, else the only one it names at all), or None. Where the
     text can be read two ways (_variants), every way counts: two that name two options name none."""
-    return _choice(str(text or ""), expect, tuple(str(o) for o in choices or ()))
+    t = str(text or "")
+    if isinstance(choices, tuple):
+        cid = id(choices)
+        with _TUPLE_CHOICE_LOCK:
+            entry = _TUPLE_CHOICE_CACHE.get(cid)
+            if entry is not None and entry[0] is choices:
+                _TUPLE_CHOICE_CACHE.move_to_end(cid)
+                norm, bucket = entry[1], entry[2]
+            else:
+                norm = choices if all(type(o) is str for o in choices) else tuple(str(o) for o in choices)
+                bucket = {}
+                _TUPLE_CHOICE_CACHE[cid] = (choices, norm, bucket)
+                if len(_TUPLE_CHOICE_CACHE) > 128:
+                    _TUPLE_CHOICE_CACHE.popitem(last=False)
+            hit = bucket.get((t, expect), False)
+        if hit is not False:
+            return hit
+        res = _choice_uncached(t, expect, norm)
+        with _TUPLE_CHOICE_LOCK:
+            entry = _TUPLE_CHOICE_CACHE.get(cid)
+            if entry is not None and entry[0] is choices:
+                bucket = entry[2]
+                if len(bucket) >= 4096:
+                    bucket.clear()
+                bucket[(t, expect)] = res
+        return res
+    return _choice(t, expect, tuple(str(o) for o in choices or ()))
 
 
 # A row's icon as OCR reads it in front of the row's label, as page_model.key_text and same_text leave it out: the signs
@@ -692,7 +727,7 @@ def agree(a, b, expect: str, choices=()) -> bool:
         return False
     if expect not in ("button", "text") and STAR in ca + cb:
         return star_key(ca) == star_key(cb)
-    choices = tuple(str(o) for o in choices or ())
+    choices = choices if isinstance(choices, tuple) else tuple(str(o) for o in choices or ())
     if choices:
         i = choice_of(ca, expect, choices)
         return i is not None and i == choice_of(cb, expect, choices)
@@ -736,7 +771,7 @@ def tally(votes, expect: str, choices=()) -> tuple:
     none of them backs nothing. A group that holds neither OCR's vote nor the second reader's (FIRST_TWO) never stands,
     whatever later votes back it (the second OCR engine, the site's check, the third readers): on the a1 II's own pass-1
     lines, 7 of the 10 readings two third readers alone carried were wrong (decision 22)."""
-    choices = tuple(str(o) for o in choices or ())
+    choices = choices if isinstance(choices, tuple) else tuple(str(o) for o in choices or ())
     said = [v for v in votes if v.text and canonical(v.text)]
     group = standing(said, lambda a, b: agree(a.text, b.text, expect, choices), lambda v: v.source,
                      (lambda v: choice_of(v.text, expect, choices) is not None) if choices else None)

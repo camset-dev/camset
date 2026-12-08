@@ -3331,3 +3331,10 @@ def test_zone_current_key_resolves_from_definition_index(turned, monkeypatch):
                         F.plan(made_up_doc(), "Zone")[0], afreg_run.route("Zone", CAROUSEL, CAROUSEL_AXES),
                         SimpleNamespace(grip=None, vertical="On", allow=["Camera Set. Memory"]), alt_idx, [], {})
     assert line["confirmed"] == 9 and line["back_same"] and cam.zone == (0, 0)
+
+
+def test_framepos_fails_closed_for_unmapped_non_a1ii_models():
+    assert F.slot_records(1, "UNKNOWN-BODY") == ()
+    assert F.zone_current_key({}, model="UNKNOWN-BODY") is None
+    assert F.slot_filled(SimpleNamespace(model="UNKNOWN-BODY", get=lambda *a: None), 1) is False
+    assert F.zone_current_key({}, model="ILCE-1M2") == F.ZONE_CURRENT

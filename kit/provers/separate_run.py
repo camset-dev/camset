@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-from camkit import camset  # noqa: E402
+from camkit import camset, cli  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from camkit.live import lit_text  # noqa: E402
@@ -107,7 +107,8 @@ def main(argv=None) -> int:
     prereq.add_set_argument(ap)
     add_allow_argument(ap)
     add_info_ok_argument(ap)
-    a = ap.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    a = ap.parse_args(cli.normalize_value_argv(ap, raw_argv, ("--option", "--off-option", "--on-option")))
     sets = prereq.parse_sets(
         [*a.set, f"{a.switch}={a.off_option}", f"{a.switch}={a.on_option}", f"{a.target}={a.option}"],
         a.allow,

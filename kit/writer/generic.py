@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from camkit import definitions, help_files, option_tree, paths
-from pass2_report import latest_run, mirrored_values, num, registration_mirrors, report_proofs
+from pass2_report import latest_run, mirrored_values, num, registration_mirrors, report_proofs, scale_number
 from runner import read_json
 
 from . import hand_evidence, listgaps, hand_facts, hand_tables
@@ -75,6 +75,75 @@ def grid_labels(s: dict, proved: dict, changed: list) -> None:
             changed.append((s["key"], s["name"], v, labels.get(v), clean(lab)))
             labels[v] = clean(lab)
     s["values"] = [[v, lab] for v, lab in sorted(labels.items())]
+
+
+def _parse_scale_point(lab: str) -> tuple[float, str] | None:
+    """Parse a scale label via scale_number, falling back to plain numeric num when unitless."""
+    sn = scale_number(lab)
+    if sn is not None:
+        return sn
+    n = num(lab)
+    return (float(n), "") if n is not None else None
+
+
+def _populate_sampled_scale(s: dict, r: dict, changed: list) -> None:
+    """Populate range/step or full interpolated values on an unmapped sampled linear scale without leaking owner values."""
+    if s.get("range") or s.get("values") or r.get("linear") is not True:
+        return
+    raw_pts = {**(r.get("start_only") or {}), **(r.get("proved") or {})}
+    parsed: list[tuple[float, int, str]] = []
+    for lab, v in raw_pts.items():
+        if not isinstance(v, int) or isinstance(v, bool):
+            continue
+        p = _parse_scale_point(lab)
+        if p is None:
+            return
+        parsed.append((p[0], v, p[1]))
+    units = {u for _, _, u in parsed}
+    if len(units) != 1:
+        return
+    unit = next(iter(units))
+    pts = sorted({(x, y) for x, y, _ in parsed})
+    if len(pts) < 2 or pts[-1][0] == pts[0][0]:
+        return
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    if not all(abs(y0 + (y1 - y0) * (x - x0) / (x1 - x0) - y) < 1e-6 for x, y in pts):
+        return
+    slope = (y1 - y0) / (x1 - x0)
+    scale_labels = r.get("scale_labels") or []
+    if scale_labels:
+        menu_pts = [(str(lab), _parse_scale_point(str(lab))) for lab in scale_labels]
+        if all(p is not None and p[1] == unit for _, p in menu_pts):
+            mapped: list[tuple[int, str, float]] = []
+            for lab, (x, _) in menu_pts:
+                cf = y0 + slope * (x - x0)
+                code = round(cf)
+                if abs(cf - code) >= 1e-6:
+                    mapped = []
+                    break
+                mapped.append((int(code), lab, x))
+            if mapped and len({c for c, _, _ in mapped}) == len(mapped):
+                mapped.sort(key=lambda item: item[0])
+                has_fmt = (
+                    bool(unit)
+                    or any(("/" in lab or "±" in lab or lab.strip().startswith("+")) for _, lab, _ in mapped)
+                    or any(float(c) != x for c, _, x in mapped)
+                )
+                if has_fmt:
+                    vals = [[c, lab] for c, lab, _ in mapped]
+                    s["values"] = vals
+                    changed.append((s["key"], s["name"], "values", None, f"{vals[0][1]} to {vals[-1][1]} (sampled)"))
+                    return
+                codes = [c for c, _, _ in mapped]
+                s["range"] = [codes[0], codes[-1]]
+                steps = {b - a for a, b in zip(codes, codes[1:], strict=False)}
+                if len(steps) == 1 and next(iter(steps)) > 0:
+                    s["step"] = next(iter(steps))
+                changed.append((s["key"], s["name"], "range", None, s["range"]))
+                return
+    ys = [y for _, y in pts]
+    s["range"] = [min(ys), max(ys)]
+    changed.append((s["key"], s["name"], "range", None, s["range"]))
 
 
 def no_tables() -> hand_tables.Tables:
@@ -165,6 +234,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
             # camera's own setting (docs/decisions/0016)
             numbers = "[field" in e["row"] or (bool(r["proved"]) and all(num(lab) is not None for lab in r["proved"])) \
                 or box_numbers(e, r) or grid \
+                or (r.get("sampled") is True and r.get("linear") is True) \
                 or (s is not None and r.get("linear") is True and sampled_scale(s, set(r["proved"].values())))
             if s is None and k.split("[")[0] in by_key:
                 credit_whole_array(k, r, row, by_key, menus, proved, came, allowed, default_run=run.name)
@@ -216,6 +286,9 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                     sampled[k]["linear"] = bool(r["linear"]) if was is None else was and bool(r["linear"])
                 if grid and s is not None:
                     grid_labels(s, r["proved"], changed)
+                elif s is not None and not s.get("range") and not s.get("values") and r.get("linear") is True \
+                        and not box_numbers(e, r) and (r.get("sampled") is True or "[field" in e["row"]):
+                    _populate_sampled_scale(s, r, changed)
                 continue
             if k in T.KEEP_LABELS or k in T.NEW_LIKE:
                 # proved, but not named by the options (KEEP_LABELS: a flag several options share), its conflicts left

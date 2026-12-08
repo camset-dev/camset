@@ -93,7 +93,7 @@ def test_the_a1_iis_tables_are_in_the_shapes_the_writer_reads():
 def test_the_shipped_file_holds_no_key_and_no_row_twice():
     """JSON keeps the last of two equal keys without a word, so a table entry given twice would vanish: the shipped
     file holds every object's keys once, and every tuple-keyed table's rows once (the reader refuses either)."""
-    for p in sorted((ROOT / "data").glob("*/hand_tables_*_fw*.json")):
+    for p in sorted((ROOT / "data").glob("*/hand_tables_*_fw*.json"), key=lambda p: p.as_posix()):
         twice = []
 
         def once(pairs, p=p, twice=twice):

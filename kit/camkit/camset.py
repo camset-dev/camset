@@ -27,9 +27,13 @@ at that block's sites.
 """
 import json
 import re
+import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
+
+_U32 = struct.Struct("<I")
+_REC_HDR = struct.Struct("<HHHH")
 
 from camkit import ROOT
 
@@ -348,13 +352,13 @@ class Block:
         while off < end:
             if end - off < 4:
                 raise ValueError(f"{end - off} stray bytes before the checksum")
-            n = int.from_bytes(d[off:off + 4], "little")
+            n = _U32.unpack_from(d, off)[0]
             off += 4
             recs = []
             for _ in range(n):
                 if off + 8 > end:
                     raise ValueError(f"the file ends early at 0x{off:x}")
-                rid, marker, size, count = (int.from_bytes(d[off + i:off + i + 2], "little") for i in (0, 2, 4, 6))
+                rid, marker, size, count = _REC_HDR.unpack_from(d, off)
                 if marker != self.marker:
                     raise ValueError(f"unexpected record marker 0x{marker:04x} at 0x{off + 2:x}")
                 if off + 8 + size * count > end:
@@ -380,63 +384,103 @@ class Block:
         return self.source
 
 
-def camera_blocks() -> list:
-    """[(Block, [the camera keys that use it])] of every camera file and definition that holds a block, each block once:
-    the ILCE-1M2's first (the body the kit was built on), then by key. A block that does not parse is left out here
-    (identify.py and the tests name it)."""
+_CAMERA_BLOCKS_KEY = None
+_CAMERA_BLOCKS = None
+_BLOCKS_BY_KEY = None
+_BLOCKS = None
+
+
+def _ensure_blocks() -> None:
+    global _CAMERA_BLOCKS_KEY, _CAMERA_BLOCKS, _BLOCKS_BY_KEY, _BLOCKS
+    key = (ROOT, tuple(CAMERA_FILES))
+    if _CAMERA_BLOCKS is not None and key == _CAMERA_BLOCKS_KEY and _BLOCKS is not None:
+        return
     from camkit import paths
     found = {}
+    parsed_keys = set()
     sources = [(f.parent.name, json.loads(f.read_text(encoding="utf-8"))) for f in CAMERA_FILES]
+    for k, cam in sources:
+        try:
+            b = Block.parse(cam.get("file"))
+        except (BlockError, TypeError):
+            continue
+        parsed_keys.add(k)
+        found.setdefault(b, [])
+        if k not in found[b]:
+            found[b].append(k)
     for p in sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name):
+        if p.stem in parsed_keys:
+            continue
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except ValueError:
             continue
-        sources.append((p.stem, doc.get("camera") or {}))
-    for key, cam in sources:
+        cam = doc.get("camera") or {}
         try:
             b = Block.parse(cam.get("file"))
         except (BlockError, TypeError):
             continue
         found.setdefault(b, [])
-        if key not in found[b]:
-            found[b].append(key)
-    return sorted(found.items(), key=lambda kv: (paths.A1II not in kv[1], sorted(kv[1])))
+        if p.stem not in found[b]:
+            found[b].append(p.stem)
+    result = sorted(found.items(), key=lambda kv: (paths.A1II not in kv[1], sorted(kv[1])))
+    _CAMERA_BLOCKS_KEY = key
+    _CAMERA_BLOCKS = result
+    _BLOCKS_BY_KEY = {k: b for b, keys in result for k in keys}
+    _BLOCKS = [b for b, _ in result]
 
 
-_BLOCKS = None
+def camera_blocks() -> list:
+    """[(Block, [the camera keys that use it])] of every camera file and definition that holds a block, each block once:
+    the ILCE-1M2's first (the body the kit was built on), then by key. A block that does not parse is left out here
+    (identify.py and the tests name it)."""
+    _ensure_blocks()
+    return list(_CAMERA_BLOCKS)
 
 
 def blocks() -> list:
     """The known blocks, read once."""
-    global _BLOCKS
-    if _BLOCKS is None:
-        _BLOCKS = [b for b, _ in camera_blocks()]
+    _ensure_blocks()
     return _BLOCKS
 
 
 def block_of(camera: str) -> Block:
     """The block of a camera's key, from its camera file (else its definition)."""
-    for b, keys in camera_blocks():
-        if camera in keys:
-            return b
+    _ensure_blocks()
+    b = _BLOCKS_BY_KEY.get(camera)
+    if b is not None:
+        return b
     raise ValueError(f"no camera file or definition of {camera} holds a container block (\"file\")")
+
+
+def _pick_with_frame(d: bytes, check: bool = True) -> tuple:
+    """(Block, framed_sections, checksums_verified) for the known block that describes `d`."""
+    known = blocks()
+    fits = []
+    for b in known:
+        if not b.magic_matches(d):
+            continue
+        try:
+            framed = b.frame(d)
+        except ValueError:
+            continue
+        fits.append((b, framed))
+    for b, framed in fits:
+        if b.checksums_ok(d):
+            return b, framed, True
+    if fits and not check:
+        return fits[0][0], fits[0][1], False
+    if fits:
+        raise ValueError("checksum mismatch")
+    if not known:
+        raise ValueError("no camera file in data/ holds a container block, so no file can be read")
+    raise ValueError("not a settings file any known container block describes")
 
 
 def pick(d: bytes, check: bool = True) -> Block:
     """The known block a file reads with: the first that describes it under which both checksums hold, else (check
     False) the first that describes it."""
-    fits = [b for b in blocks() if b.describes(d)]
-    for b in fits:
-        if b.checksums_ok(d):
-            return b
-    if fits and not check:
-        return fits[0]
-    if fits:
-        raise ValueError("checksum mismatch")
-    if not blocks():
-        raise ValueError("no camera file in data/ holds a container block, so no file can be read")
-    raise ValueError("not a settings file any known container block describes")
+    return _pick_with_frame(d, check)[0]
 
 
 def peek(d: bytes) -> tuple:
@@ -531,16 +575,20 @@ class Camset:
 
 def parse(d: bytes, *, check: bool = True, block: Block = None, name="the file") -> Camset:
     """A file's bytes read with a block (by default the known one that describes it: pick())."""
-    try:
-        b = block or pick(d, check)
-    except ValueError as e:
-        raise ValueError(f"{name}: {e}") from None
-    if not b.magic_matches(d):
-        raise ValueError(f"{name}: does not start with {b.magic.decode('ascii', 'replace')!r}, as its block says")
-    try:
-        framed = b.frame(d)
-    except ValueError as e:
-        raise ValueError(f"{name}: not a settings file its block describes ({e})") from None
+    checked_ok = False
+    if block is None:
+        try:
+            b, framed, checked_ok = _pick_with_frame(d, check)
+        except ValueError as e:
+            raise ValueError(f"{name}: {e}") from None
+    else:
+        b = block
+        if not b.magic_matches(d):
+            raise ValueError(f"{name}: does not start with {b.magic.decode('ascii', 'replace')!r}, as its block says")
+        try:
+            framed = b.frame(d)
+        except ValueError as e:
+            raise ValueError(f"{name}: not a settings file its block describes ({e})") from None
     cs = Camset(model=b.text(d, "model"), saved=b.text(d, "saved"), data=d, block=b, firmware=b.firmware_text(d),
                 video_system=b.video_system_text(d))
     for s, recs in enumerate(framed):
@@ -552,7 +600,7 @@ def parse(d: bytes, *, check: bool = True, block: Block = None, name="the file")
                 if rid in seen:
                     cs.duplicates.append((s, rid))
                 seen.add(rid)
-    if check and not cs.checksums_ok:
+    if check and not checked_ok and not cs.checksums_ok:
         raise ValueError(f"{name}: checksum mismatch")
     return cs
 

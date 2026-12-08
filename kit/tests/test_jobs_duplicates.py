@@ -62,3 +62,40 @@ def test_duplicate_rows_across_locations_get_deterministic_disambiguated_keys(tm
     assert got[0]["slot"] == 5 and got[1]["slot"] == 6 and got[1]["labels"] == ["Display All Info.", "Level"]
     assert got[2]["tab"] == "Shooting" and got[3]["tab"] == "Playback"
     assert got[3]["path"] == ["JPEG/HEIF Switch"]
+    assert Pjobs.job_meta(got[0]) == {}
+    assert Pjobs.job_meta(got[1]) == {
+        "job_key": "DISP (Screen Display) > Monitor#1",
+        "tab": "Setup",
+        "group": "3",
+        "page": "48/61",
+        "slot": 6,
+    }
+    proof_rec = {"path": got[1]["path"], **Pjobs.job_meta(got[1]), "kind": "checklist", "index": 0}
+    assert Pjobs.proof_key(proof_rec) == "DISP (Screen Display) > Monitor#1" == Pjobs.job_key(got[1])
+
+
+def test_crawl_run_target_of_loc_selects_exact_duplicate_and_tab_fallback():
+    import crawl_run
+
+    model = {
+        "p_shoot": {"breadcrumb": "Shooting > Image Quality", "rows": [{"label": "JPEG/HEIF Switch"}]},
+        "p_play": {"breadcrumb": "Playback > Playback Option", "rows": [{"label": "JPEG/HEIF Switch"}]},
+        "p_disp": {
+            "breadcrumb": "Setup > Operation Customize",
+            "rows": [
+                {"label": "DISP (Screen Display)"},
+                {"label": "Different Set"},
+                {"label": "DISP (Screen Display)"},
+            ],
+        },
+    }
+    cycle = [
+        {"kind": "menu", "page": "p_shoot", "row": 0, "screen": {}},
+        {"kind": "menu", "page": "p_play", "row": 0, "screen": {}},
+        {"kind": "menu", "page": "p_disp", "row": 0, "screen": {}},
+        {"kind": "menu", "page": "p_disp", "row": 2, "screen": {}},
+    ]
+    idx_play, _, _ = crawl_run.target_of(cycle, model, "JPEG/HEIF Switch", loc=("Playback", None, None))
+    assert idx_play == 1
+    idx_disp2, _, _ = crawl_run.target_of(cycle, model, "DISP (Screen Display)", loc=("Setup", "p_disp", 2))
+    assert idx_disp2 == 3

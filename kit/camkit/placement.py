@@ -29,19 +29,36 @@ import collections
 import contextlib
 import contextvars
 import difflib
+import functools
 import re
 
 from . import row_names
 from .match import LOOKALIKES
 
+_NON_ALNUM = re.compile(r"[^a-z0-9]+")
+_WS = re.compile(r"\s+")
+_BRACKET_CTX = re.compile(r"\s*\[[^\]]*\]")
+_PATH_SEP = re.compile(r" > | / | › ")
+_PATH_SEP_CAPTURE = re.compile(r"( > | / | › )")
+
+
+@functools.lru_cache(maxsize=16384)
+def _norm(s: str) -> str:
+    return _NON_ALNUM.sub("", s.lower())
+
 
 def norm(s) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    return _norm(s or "")
+
+
+@functools.lru_cache(maxsize=16384)
+def _strict(s: str) -> str:
+    return _WS.sub("", s.lower())
 
 
 def strict(s) -> str:
     """A label with its signs kept ("hi+(e-shutter)"), to tell apart labels norm() makes alike."""
-    return re.sub(r"\s+", "", (s or "").lower())
+    return _strict(s or "")
 
 
 NTH = re.compile(r"(.*\S)#(\d+)")          # a label naming the n-th of the rows that bear it ("Recording Media#1")
@@ -87,8 +104,8 @@ def placing(camera: str | None):
 def split(path: str) -> list:
     """A proof's menu path as its labels, the context in brackets left out, the row as the camera draws it where the
     records name it otherwise (camkit.row_names, the ROW_NAMES of the camera being placed: placing)."""
-    path = re.sub(r"\s*\[[^\]]*\]", "", row_names.renamed_name(path, _CAMERA.get()))
-    return [x.strip() for x in re.split(r" > | / | › ", path) if x.strip()]
+    path = _BRACKET_CTX.sub("", row_names.renamed_name(path, _CAMERA.get()))
+    return [x.strip() for x in _PATH_SEP.split(path) if x.strip()]
 
 
 def steps(path: str) -> list:
@@ -96,9 +113,9 @@ def steps(path: str) -> list:
     for a step into a submenu (" > ", " › "), "/" for an option of the row before (" / "). The row as the camera draws
     it, as split() reads it."""
     path = row_names.renamed_name(path, _CAMERA.get())
-    path = re.sub(r"\s*\[[^\]]*\]", "", path)
+    path = _BRACKET_CTX.sub("", path)
     out, how = [], ""
-    for x in re.split(r"( > | / | › )", path):
+    for x in _PATH_SEP_CAPTURE.split(path):
         if x in (" > ", " › "):
             how = ">"
         elif x == " / ":
@@ -246,6 +263,21 @@ class Tree:
                     tops += 1
             self.tabs.append({"tab": tb["tab"], "groups": groups})
         self.by_tab = {t["tab"]: t for t in self.tabs}
+        self._tab_names = {
+            t["tab"]: frozenset({norm(t["tab"])} | {norm(g["name"]) for g in t["groups"]})
+            for t in self.tabs
+        }
+        self._tab_tops = {}
+        self._tab_groups = {}
+        for t in self.tabs:
+            tab_tops: dict = {}
+            tab_groups: dict = {}
+            for idx, g in enumerate(t["groups"]):
+                tab_groups.setdefault(g["name"], (idx, g))
+                for r in g["rows"]:
+                    tab_tops.setdefault(norm(r["l"]), []).append(r)
+            self._tab_tops[t["tab"]] = tab_tops
+            self._tab_groups[t["tab"]] = tab_groups
 
     def _node(self, r, path, at, group, walks, n, written=()):
         """A row of the tree as a node, its label as the camera draws it where the tree was written with an older one
@@ -290,7 +322,7 @@ class Tree:
             return pick([k for k in rows if norm(k["l"]) == keys[i]], i)
 
         best = None
-        tops = [top for g in t["groups"] for top in g["rows"] if segs and norm(top["l"]) == keys[0]]
+        tops = self._tab_tops[tab].get(keys[0], ()) if segs else ()
         for top in tops if not segs or which[0] is None else [x for x in [pick(tops, 0)] if x]:
             cur, i = top, 1
             while i < len(segs):
@@ -316,9 +348,8 @@ class Tree:
         """A path's labels; the tab's and its groups' names it starts with left out, unless `whole` (a row named as
         its group: Drive Mode, White Balance), which leaves out only the tab's name it starts with (a row given by hand
         with its tab first: "Focus > Focus Area")."""
-        t = self.by_tab.get(tab) or {"groups": []}
         segs = split(path)
-        names = {norm(tab)} | {norm(g["name"]) for g in t["groups"]}
+        names = self._tab_names.get(tab, frozenset())
         while segs and norm(segs[0]) in names and not whole:
             segs.pop(0)
         if whole and len(segs) > 1 and norm(segs[0]) == norm(tab):
@@ -327,11 +358,15 @@ class Tree:
 
     def group_of(self, tab, name):
         """The tree's group shown under the schema group `name` (or its name without the icon read as a letter)."""
-        t = self.by_tab.get(tab)
-        if not t:
+        groups = self._tab_groups.get(tab)
+        if not groups:
             return None
         gname = self.named.get((tab, name), name)
-        return next((x for x in t["groups"] if x["name"] == gname or x["name"] == self.place.display.get(name, name)), None)
+        dname = self.place.display.get(name, name)
+        a, b = groups.get(gname), groups.get(dname)
+        if a and b:
+            return a[1] if a[0] <= b[0] else b[1]
+        return (a or b)[1] if (a or b) else None
 
     def whole(self, tab, menus, near=None):
         """The row the first of `menus` (proof paths) leads to with all its labels from one of the tab's top rows, else

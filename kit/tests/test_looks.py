@@ -463,3 +463,26 @@ def test_scale_end_context_and_vlm_fallback_read_sharpness_range_and_clarity(mon
     cam = SimpleNamespace(frame=f, read=lambda f=f: screen.read(f), refresh=lambda tag: None)
     assert looks.look_cell(cam, seen={}) == (1, "Clarity", (0, 9), 1, "ends")
     assert vlm_reader.asked == [looks.PROMPTS["lookscale.v2"]]
+
+
+def test_dynamic_base_look_codes_and_jobs_on_10_look_body(monkeypatch):
+    from proving import jobs as Pjobs
+
+    ten_looks = [
+        "ST(Standard)", "PT(Portrait)", "NT(Neutral)", "VV(Vivid)", "VV2(Vivid 2)",
+        "FL(Film)", "IN(Instant)", "SH(Soft Highkey)", "BW(Black & White)", "SE(Sepia)",
+        "Custom Look 1", "Custom Look 2",
+    ]
+    assert looks.base_look_codes(ten_looks) == ("ST", "PT", "NT", "VV", "VV2", "FL", "IN", "SH", "BW", "SE")
+    assert looks.custom_look_indices(ten_looks) == [10, 11]
+
+    monkeypatch.setattr(
+        Pjobs,
+        "look_jobs",
+        lambda *_a, **_k: [{"path": ["Creative Look"], "kind": "look", "look": i, "option": f"panel {i}", "labels": ten_looks}
+                            for i in range(len(ten_looks))],
+    )
+    base_jobs = Pjobs.look_base_jobs()
+    assert [(j["look"], j["custom_slot"]) for j in base_jobs] == [(10, 1), (11, 2)]
+    assert len(base_jobs[0]["base_codes"]) == 10
+    assert Pjobs.planned(base_jobs[0]) == set(range(10))

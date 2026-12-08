@@ -56,7 +56,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, live, match, ocr, paths, safety, screen, session, start  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
-from camkit.link import Link, LinkError  # noqa: E402
+from camkit.link import Link, LinkError, configured_connection  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.match import clean  # noqa: E402
@@ -66,11 +66,11 @@ from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import Failed, bar_text, enter_any, info_notice_ok, option_key, to_shooting  # noqa: E402
 from proving.tables import (DIAL_ROW, cell_value, dial_cell, dial_option, dial_table, on_dial_cell,  # noqa: E402
                             to_dial_cell)
-from runner import (EXIT_REFUSED, EXIT_UNRESTORED, LATEST_SCAN, SHOWN_EXPOSURES, SHOWN_MODES, SWITCH_KEPT, add_in_argument,  # noqa: E402
-                    add_info_ok_argument, close_screen, end_session, forget_refused, in_mode, load_scan,
+from runner import (EXIT_REFUSED, EXIT_UNRESTORED, LATEST_SCAN, SHOWN_EXPOSURES, SHOWN_MODES, SWITCH_KEPT, add_audio_argument,  # noqa: E402
+                    add_in_argument, add_info_ok_argument, close_screen, end_session, forget_refused, in_mode, load_scan,
                     menu_from_shooting, notes_named_or_exit, read_json, restore_checked, restoring, scan_arg, scan_mode,
                     on_main, scan_position, session_start, shown_mode, switch_advice, switch_left, switch_waiting, write_json)
-from shootmode_run import FAMILIES, auto_allowed_or_exit, mode_name  # noqa: E402
+from shootmode_run import FAMILIES, auto_allowed_or_exit, families_for, mode_name  # noqa: E402
 from camkit import slow_states  # noqa: E402
 from proving.greyed import AUTO_ENTRY  # noqa: E402
 
@@ -231,19 +231,23 @@ def back_to_menu(cam, where: str):
                      f"{cam.frame.path.name})")
 
 
-def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool = False, opened: int = 0) -> str:
+def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool = False, opened: int = 0,
+               families=None) -> str:
     """Shoot Mode's carousel: Down from `opened` to `family`, Right to `mode` (or the family's remembered one), OK.
     Returns the title chosen. auto: the owner's word for Intelligent Auto (auto_allowed_or_exit)."""
+    fams = families if families is not None else families_for(definition(getattr(cam, "run", None)))
+    if not (0 <= family < len(fams)):
+        raise Failed(f"Shoot Mode: family index {family} out of range for {fams}")
     find(cam, cycle, model, "Shoot Mode")
     cam.press("right")
     head = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 50))
     if cam.read().kind != "dialog" or "shoot mode" not in head.lower():
         raise Failed(f"Right on Shoot Mode opened {cam.read().kind} ({head!r}, {cam.frame.path.name})")
-    steps = (family - opened) % len(FAMILIES)
+    steps = (family - opened) % len(fams)
     for _ in range(steps):
         cam.press("down")
     got = mode_name(cam)
-    say(f"Shoot Mode: the {FAMILIES[family]} family is on {got!r}")
+    say(f"Shoot Mode: the {fams[family]} family is on {got!r}")
     if mode is not None:
         seen = [got]
         for _ in range(16):                     # stills: Auto, P, A, S, M and the memory recalls (MR 1-3, M1-M4)
@@ -253,15 +257,15 @@ def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool
             got = mode_name(cam)
             seen.append(got)
         else:
-            raise Failed(f"Shoot Mode: {mode!r} did not come round in the {FAMILIES[family]} family (saw {seen})")
+            raise Failed(f"Shoot Mode: {mode!r} did not come round in the {fams[family]} family (saw {seen})")
     if got.startswith("MR"):
-        raise Failed(f"Shoot Mode: the {FAMILIES[family]} family is on {got!r}, a memory recall: never chosen")
+        raise Failed(f"Shoot Mode: the {fams[family]} family is on {got!r}, a memory recall: never chosen")
     from proving.greyed import choice_refused
-    refused = choice_refused(cam, "Shoot Mode", f"{FAMILIES[family]}, {got}",       # never OK on a greyed entry
+    refused = choice_refused(cam, "Shoot Mode", f"{fams[family]}, {got}",       # never OK on a greyed entry
                              auto_allowed=auto and got == AUTO_ENTRY)
     if refused:
         raise Failed(refused)
-    say(f"Shoot Mode: {FAMILIES[family]} family, {got!r}: OK")
+    say(f"Shoot Mode: {fams[family]} family, {got!r}: OK")
     cam.press("enter")
     if cam.read().kind == "notice":
         t = text(cam)
@@ -448,9 +452,11 @@ def choose_in_buttons(cam, path: list, option: str) -> str:
     return f"{name} = {option}"
 
 
-def definition(run) -> dict:
+def definition(run=None) -> dict:
     """The camera's definition (camkit.definitions, its public part), as filter_run reads it; {} where there is none
     (no definition file, or a run folder no camera's: its --set items are then list rows, as before)."""
+    if run is None or getattr(run, "dir", None) is None:
+        return {}
     from camkit import definitions, paths
     try:
         p = definitions.path(run.dir.parent.name)
@@ -569,7 +575,8 @@ def hand_refused(path: list, allowed=(), *, connection: str | None = None, usb: 
     return ""
 
 
-def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None, proof_keys: dict | None = None) -> list:
+def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None, proof_keys: dict | None = None, *,
+             connection: str | None = None, usb: bool = False, allow_audio: bool = False) -> list:
     """[(path, option, two_box or None)] for --set's items on the menu of `mode`; stops before the link opens on an
     item with no value, on a row its owner changes by hand (hand_refused), on a box its two-box row does not have, and
     on a two-box row the definition holds on another mode's menu only, unless it is the S&Q family's own and the menu's
@@ -580,7 +587,7 @@ def set_plan(items: list, mode: str, doc: dict, proved: set, shown=None, proof_k
         path, option = [x.strip() for x in row.split(" > ")], option.strip()
         if not option:
             sys.exit(f"--set {item!r} names no value (ROW=OPTION): nothing was sent to the camera")
-        why = hand_refused(path)
+        why = hand_refused(path, connection=connection, usb=usb, allow_audio=allow_audio)
         if why:
             sys.exit(f"--set {item!r}: {why}: nothing was sent to the camera")
         box = two_box(path, mode, doc, proved, shown, proof_keys=proof_keys)
@@ -710,7 +717,8 @@ def grey_refused(cam, path: list, option: str, labels, read_bar=None) -> str:
             f"{frame}), so it was not chosen; {said}; nothing was pressed on it but {pressed}, which closed its list")
 
 
-def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills", allowed=()):
+def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills", allowed=(), *,
+            connection: str | None = None, usb: bool = False, allow_audio: bool = False):
     """A list row (a top-level row, or a submenu's: "Proxy Settings > Px Proxy Recording"), a side-list row inside a
     panel ("Picture Profile > PP10 > Gamma=Movie"), or a side-strip dialog row put on `option` and left there: to the
     row by the scan, Right, Down through the list or side list to the option (by the bar's text), OK; an information
@@ -734,7 +742,7 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
     grey, or a drawing neither eye can tell, is no choice; the run stops with status 1, the switch waiting for its
     --restore. A row its owner changes by hand (hand_refused: decision 2's and 8's) is refused before any press, and a
     dialog row only DIALOG_ROWS names is chosen in."""
-    why = hand_refused(path, allowed=allowed)
+    why = hand_refused(path, allowed=allowed, connection=connection, usb=usb, allow_audio=allow_audio)
     if why:
         raise Failed(why)
     find(cam, cycle, model, path[0])
@@ -1103,6 +1111,7 @@ def main():
     add_in_argument(ap, default=None, said="Stills for a switch; with --set, the mode the waiting switch left")
     ap.add_argument("--run", default="kit2_pass2")
     add_info_ok_argument(ap)    # Mode Dial Control Set's note before its list (dial_by_menu: proving.screens.pass_note)
+    add_audio_argument(ap)
     a = ap.parse_args()
     notes_named_or_exit(a.info_ok, [DIAL_ROW])
     run = Run(a.run)
@@ -1186,7 +1195,8 @@ def main():
         if why:
             sys.exit(why)
         keys = box_proof_keys(run)
-        plan = set_plan(a.set, now, doc, box_proofs(run), shown, **({"proof_keys": keys} if keys else {}))
+        plan = set_plan(a.set, now, doc, box_proofs(run), shown, **({"proof_keys": keys} if keys else {}),
+                        connection=configured_connection(), allow_audio=bool(a.allow_audio))
         cycle, model = scanned[0] if scanned else load_scan(in_mode(a.scan, now))
         check_readers()     # no reader listed: stop before the link opens, nothing pressed
         import boxes_run
@@ -1198,12 +1208,15 @@ def main():
                 # out; the session leaves its settings for the waiting switch's --restore
                 before = last = session_start(link, hdmi, "the download before the settings", "before-set",
                                               reach=to_shooting, say=False)
-                cam = LiveCamera(link, hdmi, run, may_open=MAY_OPEN)
+                cam = LiveCamera(link, hdmi, run, may_open=MAY_OPEN,
+                                 **({"allow_audio": True} if a.allow_audio else {}))
                 try:
                     for path, option, box in plan:
                         if box is None:
                             open_menu(cam)
-                            set_row(cam, cycle, model, path, option, say, mode=now)
+                            set_row(cam, cycle, model, path, option, say, mode=now,
+                                    connection=getattr(link, "connection", None),
+                                    allow_audio=bool(a.allow_audio))
                             close_screen(cam, link)
                             time.sleep(1.0)
                             continue
@@ -1257,15 +1270,16 @@ def main():
             sys.exit(f"A switch is still waiting in {paths.shown(f)} (it left the camera in {where}): a second kept "
                      "switch would leave the kit's record naming two modes, and every run would then refuse to start. "
                      f"Nothing was sent to the camera.\n{switch_advice(f)}")
+    active_families = families_for(definition(run))
     auto = auto_allowed_or_exit(a.allow)
     if a.to in MODES:
         family, mode = 0, MODES[a.to]
-    elif a.to in FAMILIES:
+    elif a.to in active_families:
         if a.mode is not None and a.mode not in MODES:
             sys.exit(f"--mode {a.mode!r}: one of {sorted(MODES)}")
-        family, mode = FAMILIES.index(a.to), MODES.get(a.mode)
+        family, mode = active_families.index(a.to), MODES.get(a.mode)
     else:
-        sys.exit(f"--to {a.to!r}: one of {FAMILIES} or {sorted(MODES)}")
+        sys.exit(f"--to {a.to!r}: one of {active_families} or {sorted(MODES)}")
     cycle, model = load_scan(in_mode(a.scan, a.in_mode or "Stills"))
     check_readers()     # no reader listed: stop before the link opens, nothing pressed
     from proving import greyed
@@ -1291,8 +1305,9 @@ def main():
                 close_screen(cam, link)
                 time.sleep(1.0)
                 open_menu(cam)
-                opened = next((i for i, f in enumerate(FAMILIES) if scan_mode(f) == scan_mode(a.in_mode or "Stills")), 0)
-                title = shoot_mode(cam, cycle, model, family, mode, say, **({'auto': True} if auto else {}), opened=opened)
+                opened = next((i for i, f in enumerate(active_families) if scan_mode(f) == scan_mode(a.in_mode or "Stills")), 0)
+                title = shoot_mode(cam, cycle, model, family, mode, say, **({'auto': True} if auto else {}),
+                                   opened=opened, **({'families': active_families} if len(active_families) != len(FAMILIES) else {}))
                 # the camera's mode is the switch's from here: the menu's lock after a download goes by it
                 # (camkit.session.MODE, which runner.load_scan set to the mode the run started in)
                 session.MODE = switched_mode(a.to)

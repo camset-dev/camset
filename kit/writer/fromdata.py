@@ -483,12 +483,23 @@ def camera_order(doc: dict) -> None:
             tops[at] = min(tops.get(at, ranks[k]), ranks[k])
     fams = [f["prefix"] for f in (doc.get("camera") or {}).get("families", []) if f.get("prefix")]
 
+    menu_by_tab: dict = {}
+    for m in doc.get("menu") or []:
+        menu_by_tab.setdefault(m.get("tab"), []).append(m)
+    fam_cache: dict = {}
+
     def family_rank(s: dict, p: str) -> int | None:
         """The rank of the row whose page a family setting's group is (the family_order row, in the derived
         numbering); None where the menu list names no row of it, or no placed setting's row bears it."""
-        row = max((m for m in doc.get("menu") or [] if m["tab"] == s.get("tab") and m["label"] != p
-                   and p.startswith(m["label"])), key=lambda m: len(m["label"]), default=None)
-        return tops.get((row["tab"], menu_rows.norm(row["label"]))) if row else None
+        tab = s.get("tab")
+        ck = (tab, p)
+        if ck in fam_cache:
+            return fam_cache[ck]
+        row = max((m for m in menu_by_tab.get(tab, ()) if m["label"] != p and p.startswith(m["label"])),
+                  key=lambda m: len(m["label"]), default=None)
+        res = tops.get((row["tab"], menu_rows.norm(row["label"]))) if row else None
+        fam_cache[ck] = res
+        return res
 
     fam = {}                                   # a family setting's index: its family row's rank (None: no row)
     for i, s in enumerate(settings):

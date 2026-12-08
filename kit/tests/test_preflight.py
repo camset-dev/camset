@@ -97,3 +97,18 @@ def test_preflight_interactive_prompts_and_main_json(tmp_path, monkeypatch, caps
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["ready"] is True and payload["transport"] == "usb"
+
+
+def test_preflight_yes_never_bypasses_low_battery_or_headphones():
+    low_batt = preflight.evaluate_preflight(
+        _status(external_power=None, battery_pct=15, auto_power_off_temp="High"),
+        yes=True,
+    )
+    assert low_batt["ready"] is False and any("battery is low" in b for b in low_batt["blockers"])
+
+    no_phones = preflight.evaluate_preflight(
+        _status(auto_power_off_temp="High"),
+        allow_audio=True,
+        yes=True,
+    )
+    assert no_phones["ready"] is False and any("headphones" in b for b in no_phones["blockers"])

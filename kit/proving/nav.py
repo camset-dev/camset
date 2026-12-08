@@ -77,7 +77,7 @@ def find_row(cam, label, at=None) -> bool:
         cam.press("down")
     SEEN[label] = bar_text(cam)
     # a --network or --owner run (local readers only) says no text read off the screen: a bar can carry a value
-    seen = "(its text withheld)" if vlm.LOCAL_ONLY else repr(SEEN[label])
+    seen = "(its text withheld)" if vlm.is_local_only() else repr(SEEN[label])
     print(f"   row {label!r} reads {seen} here", flush=True)
     return True
 
@@ -316,7 +316,8 @@ def to_shooting(link, hdmi, why: str, tries: int = 6):
             # commands at that judgement (Link.press's judged). The wait below then fails closed
             text, refused_by = "", ""
             refused_menu = isinstance(e, CameraRefused)
-            if kind == "notice" and not vlm.LOCAL_ONLY and refused_menu:
+            local_only = vlm.is_local_only()
+            if kind == "notice" and not local_only and refused_menu:
                 stale, again = live.look_again(hdmi, seen, "menu-refused", getattr(link, "moved_at", None))
                 if stale:
                     refused_by = stale
@@ -328,13 +329,13 @@ def to_shooting(link, hdmi, why: str, tries: int = 6):
                     finally:
                         tmp.unlink(missing_ok=True)
             judged_at = getattr(link, "moves", None)
-            if kind == "notice" and refused_menu and text and not refused_by and not vlm.LOCAL_ONLY \
+            if kind == "notice" and refused_menu and text and not refused_by and not local_only \
                     and not safety.identity_screen(text):
                 print(f"   a notice refused MENU and shows OK alone: OK ({text[:70]!r})", flush=True)
                 # judged above as LiveCamera judges a notice that has just refused MENU: the link's guards judge it too
                 link.press("enter", cleanup=True, screen=kind, judged=judged_at)
-            elif kind == "notice" and refused_menu and (vlm.LOCAL_ONLY or safety.identity_screen(text)):
-                why = "a --network run sends it no OK" if vlm.LOCAL_ONLY else "it names identity or credentials"
+            elif kind == "notice" and refused_menu and (local_only or safety.identity_screen(text)):
+                why = "a --network run sends it no OK" if local_only else "it names identity or credentials"
                 print(f"   an information notice refused MENU, and {why} (its text withheld); waiting", flush=True)
                 time.sleep(3.0)
             elif kind == "notice" and refused_by:

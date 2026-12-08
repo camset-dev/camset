@@ -124,15 +124,20 @@ def replay(run: Path, limit: int = None):
     return differing, shared, missing, unfiled, checked
 
 
-KEY = re.compile(r"(global|set(\d+)):0x([0-9a-f]+)")
+KEY = re.compile(r"(global|set(\d+)):0x([0-9a-f]+)(?:@(\d+))?")
 
 
 def mirror_held(cs, p: dict):
-    """What the record a registration mirror line claims ("key": "set1:0x0f32") holds in a settings file, as
-    proofs.jsonl stores a value; None when the file has no such record."""
+    """What the record a registration mirror line claims ("key": "set1:0x0f32" or "set1:0x017c@290") holds in a
+    settings file, as proofs.jsonl stores a value; None when the file has no such record or byte range."""
     m = KEY.fullmatch(p.get("key") or "")
     rec = cs.get(int(m[2]) if m and m[2] else 0, int(m[3], 16)) if m else None
-    return None if rec is None else norm(rec.value())
+    if rec is None:
+        return None
+    if m[4] is not None:
+        off = int(m[4])
+        return int.from_bytes(rec.raw[off:off + 2], "little") if off + 2 <= len(rec.raw) else None
+    return norm(rec.value())
 
 
 def name(p) -> str:

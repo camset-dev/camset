@@ -194,14 +194,17 @@ def run_step(step: dict, env: dict, chain_log) -> int:
     finally:
         # whatever stopped the loop (Ctrl-C, an error here), the step finishes before anything else
         # reaches the camera: the end file is never uploaded under a running step
-        if p.poll() is None and stop:
-            stop.touch()
-            asked = True
-        p.wait()
+        try:
+            if p.poll() is None and stop:
+                stop.touch()
+                asked = True
+            p.wait()
+        finally:
+            if log_path:
+                out.close()
     if stop and asked and stop.exists():
         stop.unlink()                     # the step's STOP must not stop the next step as well
     if log_path:
-        out.close()
         show = step.get("show")
         text = log_path.read_text(errors="replace", encoding="utf-8").splitlines()
         lines = [ln for ln in text if re.search(show, ln)] if show else text[-6:]
@@ -215,7 +218,7 @@ def clear_stale_switches(run_root: Path | None, before: set[Path], end_file: Pat
     confirms the uploaded end file's mode already left the switched mode."""
     if run_root is None or not run_root.is_dir():
         return []
-    fresh = sorted(set(run_root.glob("*/mode_switch.json")) - before)
+    fresh = sorted(set(run_root.glob("*/mode_switch.json")) - before, key=lambda p: p.as_posix())
     if not fresh:
         return []
     import json
@@ -261,6 +264,63 @@ def clear_stale_switches(run_root: Path | None, before: set[Path], end_file: Pat
     return cleared
 
 
+def check_chain_thermal(
+    run_root: Path | None,
+    *,
+    cooldown_s: float = 60.0,
+    max_wait_s: float = 600.0,
+    stop_chain: Path | None = None,
+    link_class=None,
+    sleep_fn=time.sleep,
+    clock_fn=time.monotonic,
+    say=say,
+) -> bool:
+    """Poll camera overheating state between chain steps; wait to cool if Overheating, else return False."""
+    if link_class is None:
+        from camkit.link import Link, LinkError
+        link_cls = Link
+    else:
+        from camkit.link import LinkError
+        link_cls = link_class
+
+    def _query() -> str | None:
+        run = runs.Run("kit2_thermal", root=run_root) if run_root is not None else runs.Run("kit2_thermal")
+        with link_cls(run) as link:
+            st = link.power_thermal_status()
+        return (st or {}).get("overheating")
+
+    try:
+        heat = _query()
+    except (LinkError, OSError, AttributeError, ValueError) as e:
+        say(f"   thermal check skipped ({e})")
+        return True
+    if heat == "PreOverheating":
+        say("   thermal check: camera reports PreOverheating; continuing carefully")
+        return True
+    if heat != "Overheating":
+        return True
+    started = clock_fn()
+    while True:
+        if stop_chain is not None and stop_chain.exists():
+            say(f"   {rel(stop_chain)}: stopping during thermal cooldown")
+            return False
+        elapsed = clock_fn() - started
+        if elapsed >= max_wait_s:
+            say("   thermal check: camera remained Overheating after cooldown; stopping chain safely")
+            return False
+        wait = min(cooldown_s, max_wait_s - elapsed)
+        say(f"   thermal check: camera Overheating; cooling for {wait:g} s")
+        sleep_fn(wait)
+        try:
+            heat = _query()
+        except (LinkError, OSError, AttributeError, ValueError) as e:
+            say(f"   thermal check re-query failed ({e}); stopping chain safely")
+            return False
+        if heat != "Overheating":
+            say(f"   thermal check: camera cooled ({heat or 'unknown'}); resuming chain")
+            return True
+
+
 def main() -> int:
     """Runs the chain; returns its exit status (the module docstring's last point)."""
     ap = argparse.ArgumentParser()
@@ -269,6 +329,8 @@ def main() -> int:
                     help="the file to leave on the camera (the owner's); overrides the chain's")
     ap.add_argument("--stop", default="STOP_CHAIN", type=paths.run_arg,
                     help="touch it to end the chain between steps (default: STOP_CHAIN in the camera's runs)")
+    ap.add_argument("--thermal-check", action="store_true",
+                    help="poll camera overheating state between steps and pause/stop safely on Overheating")
     ap.add_argument("--dry", action="store_true", help="list the steps and the commands, run nothing")
     a = ap.parse_args()
     global RUN_ROOT
@@ -319,12 +381,16 @@ def main() -> int:
     say(f"chain {chain.get('name', Path(a.chain).stem)}: {len(steps)} steps"
         + (f", ending on {Path(end).name}" if end else ", no end file"))
     before_switches = set(RUN_ROOT.glob("*/mode_switch.json")) if RUN_ROOT and RUN_ROOT.is_dir() else set()
+    thermal_enabled = bool(a.thermal_check or chain.get("thermal_check"))
     failed, status = [], 0
     unrestored = False          # the chain stopped where the camera may not be on the step's start file
     try:
         for i, s in enumerate(steps, 1):
             if stop_chain.exists():
                 say(f"{rel(stop_chain)}: stopping before step {i}")
+                break
+            if thermal_enabled and i > 1 and not check_chain_thermal(RUN_ROOT, stop_chain=stop_chain):
+                status = 1
                 break
             say(f"== {i}/{len(steps)} {s.get('title', '')}")
             step_env = {**env, **{k: str(v) for k, v in s.get("env", {}).items()}}

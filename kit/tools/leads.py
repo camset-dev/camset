@@ -252,7 +252,7 @@ class Miner:
 
 
 def run_folders(root: Path) -> list:
-    return sorted(d for d in Path(root).iterdir() if d.is_dir() and (d / "dat").is_dir()) if Path(root).is_dir() \
+    return sorted((d for d in Path(root).iterdir() if d.is_dir() and (d / "dat").is_dir()), key=lambda p: p.name) if Path(root).is_dir() \
         else []
 
 

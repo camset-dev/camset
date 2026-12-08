@@ -46,13 +46,21 @@ def add_set_argument(ap) -> None:
     )
 
 
-def parse_sets(items, allowed=(), *, allow_audio: bool = False) -> list[tuple[list[str], str]]:
+def parse_sets(
+    items,
+    allowed=(),
+    *,
+    connection: str | None = None,
+    usb: bool = False,
+    allow_audio: bool = False,
+) -> list[tuple[list[str], str]]:
     """Parse and safety-validate repeatable --set items before opening any camera link.
 
     Refuses:
       - malformed items lacking '=' or a non-empty path/option,
-      - any identity/region/connection row (`safety.identity_row`), never liftable,
-      - any physical/by-hand row (`mode_switch.SET_BY_HAND`), never set via --set,
+      - link-conflicting rows (`safety.link_refused`),
+      - any identity/region/connection row (`safety.identity_row`) not lifted by transport,
+      - any physical/by-hand row (`mode_switch.SET_BY_HAND`) not lifted by transport/audio,
       - any other never-open row (`safety.path_refused`) unless named in `allowed`.
     """
     if not items:
@@ -67,13 +75,23 @@ def parse_sets(items, allowed=(), *, allow_audio: bool = False) -> list[tuple[li
             sys.exit(f"--set {item!r}: ROW=OPTION, ' > ' between submenus "
                      '("Viewfinder Bright. > Brightness Setup=Manual")')
         for part in path:
-            why = safety.identity_row(part)
-            if why:
-                sys.exit(f"--set {item!r}: {why}")
-            said = next((words for words, rx in mode_switch.SET_BY_HAND if rx.search(part)), None)
-            if said:
-                sys.exit(f"--set {item!r}: by hand only ({said})")
-        why = safety.path_refused(path, allowed=allowed, allow_audio=allow_audio)
+            link_why = safety.link_refused(part, usb=usb, connection=connection)
+            if link_why:
+                sys.exit(f"--set {item!r}: {link_why}")
+            if not safety.transport_lifted(part, usb=usb, connection=connection):
+                why = safety.identity_row(part)
+                if why:
+                    sys.exit(f"--set {item!r}: {why}")
+                if not (
+                    allow_audio
+                    and safety.audio_row(part)
+                    and not safety.never_lifted(part)
+                    and not safety.network_words(part)
+                ):
+                    said = next((words for words, rx in mode_switch.SET_BY_HAND if rx.search(part)), None)
+                    if said:
+                        sys.exit(f"--set {item!r}: by hand only ({said})")
+        why = safety.path_refused(path, allowed=allowed, connection=connection, usb=usb, allow_audio=allow_audio)
         if why:
             sys.exit(f"--set {item!r}: never-open ({why}); --allow with its label is the owner's word for it")
         parsed.append((path, option))
@@ -100,6 +118,9 @@ def apply_blocker_option(
     panels=frozenset(),
     allow_held: bool = True,
     close_fn=None,
+    connection: str | None = None,
+    usb: bool = False,
+    allow_audio: bool = False,
 ) -> dict | None:
     """Apply one prerequisite or sweep blocker option (list/dialog, panel, table cell, or proved two-box)."""
     do_close = close_fn or close_screen
@@ -134,14 +155,20 @@ def apply_blocker_option(
         }) if isinstance(model, dict) else None
         box = two_box(list(path), mode, doc, proved, shown, proof_keys=proof_keys)
         if box is not None:
-            why_hand = hand_refused(list(path), allowed=allowed)
+            why_hand = hand_refused(
+                list(path),
+                allowed=allowed,
+                connection=connection,
+                usb=usb,
+                allow_audio=allow_audio,
+            )
             if why_hand:
                 raise Failed(why_hand)
             if box["box"] not in box["names"]:
                 raise Failed(
                     f"{' > '.join(path)}: {box['box']!r} is not one of its two boxes ({' and '.join(box['names'])})"
                 )
-            why_set = set_refused(doc, [(list(path), option, box)])
+            why_set = set_refused(doc, [f"{' > '.join(path)}={option}"])
             if why_set:
                 raise Failed(why_set)
             cam_read = getattr(cam, "read", None)
@@ -171,6 +198,9 @@ def apply_blocker_option(
             option,
             mode=mode,
             **({"allowed": allowed} if allowed else {}),
+            **({"connection": connection} if connection is not None else {}),
+            **({"usb": True} if usb else {}),
+            **({"allow_audio": True} if allow_audio else {}),
         )
         if " > ".join(path[:-1]) in panels:
             import scale_run
@@ -201,6 +231,9 @@ def apply_sets(
     mode: str = "Stills",
     tag: str = "after-set",
     allowed=(),
+    connection: str | None = None,
+    usb: bool = False,
+    allow_audio: bool = False,
 ) -> Path:
     """Apply prerequisite menu rows in order from the shooting screen and download the base file.
 
@@ -226,6 +259,9 @@ def apply_sets(
                 allowed=allowed,
                 panels=panels,
                 allow_held=True,
+                connection=connection,
+                usb=usb,
+                allow_audio=allow_audio,
             )
             time.sleep(1.0)
         to_shooting(link, hdmi, "the download after the settings")

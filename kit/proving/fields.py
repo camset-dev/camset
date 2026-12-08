@@ -13,7 +13,7 @@ from camkit.frames import load
 from camkit.vlm import PROMPTS
 from runner import changes_of
 
-from .base import Failed, frame_file, number
+from .base import Failed, frame_file, job_meta, number
 from .nav import after_download, to_row
 from .screens import ask_second, later, option_key, place, refuse_or_fail, same_place, settled, vlm_option
 
@@ -285,7 +285,7 @@ def prove_fields_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
     start = {}                    # each field's step as the row opened (its value on the screen then)
 
     def write(rec, applied, kept=None):
-        rec.update(applied=applied, kept=kept)
+        rec.update(applied=applied, kept=kept, **job_meta(job))
         out.write(json.dumps(rec) + "\n")
         out.flush()
 

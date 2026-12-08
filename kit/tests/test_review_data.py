@@ -57,7 +57,7 @@ def test_a_write_writes_the_public_file_as_public_text_and_its_marker_agrees(tmp
 
 def test_every_committed_definition_is_written_one_setting_a_line():
     """The shipped definitions are as the writer writes them now (re-dumped 2026-11-18, nothing edited by hand)."""
-    found = sorted(definitions.DIR.glob("*.json"))
+    found = sorted(definitions.DIR.glob("*.json"), key=lambda p: p.name)
     assert found
     for p in found:
         text = p.read_text(encoding="utf-8")

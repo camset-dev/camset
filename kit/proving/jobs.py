@@ -13,9 +13,9 @@ from camkit import ROOT, safety
 from runner import read_json, reviewed_scope
 
 from . import base
-from .base import number
+from .base import job_meta as job_meta, number
 from .checklists import CHECK_LATER, star_label
-from .looks import LOOK_CODES, LOOK_PARAMS
+from .looks import LOOK_CODES, LOOK_PARAMS, base_look_codes, custom_look_indices
 from .screens import option_key
 from .sidelists import fix_lap, signed
 from .tables import table_planned
@@ -305,7 +305,7 @@ def planned(job) -> set:
     if job["kind"] == "sidelist":
         return set(job["plan"])
     if job["kind"] == "lookbase":
-        return set(range(len(LOOK_CODES)))
+        return set(range(len(job.get("base_codes") or LOOK_CODES)))
     if job["kind"] == "axis":
         return set(range(len(job["values"])))
     if job["kind"] == "look":
@@ -387,7 +387,8 @@ def job_key(j) -> str:
 
 
 def proof_key(r) -> str:
-    return " > ".join(r["path"]) + (f" / {r['option']}" if r.get("kind") in ("axis", "look", "lookbase", "wbgrid", "table") else "")
+    base_name = r.get("job_key") or " > ".join(r["path"])
+    return base_name + (f" / {r['option']}" if r.get("kind") in ("axis", "look", "lookbase", "wbgrid", "table") else "")
 
 
 def look_jobs(scope_names=None) -> list:
@@ -399,9 +400,23 @@ def look_jobs(scope_names=None) -> list:
 
 
 def look_base_jobs() -> list:
-    """The six custom slots' base look (their panel's first cell): one job per slot."""
-    return [{**j, "kind": "lookbase", "option": f"base {j['look']}"}
-            for j in look_jobs({"Creative Look panels"}) if j["look"] >= 12]
+    """Each Creative Look custom slot's base look (its panel's first cell): one job per slot."""
+    all_jobs = look_jobs({"Creative Look panels"})
+    if not all_jobs:
+        return []
+    labels = all_jobs[0]["labels"]
+    customs = custom_look_indices(labels)
+    if not customs or len(labels) - len(customs) < 2:
+        return []
+    codes = list(base_look_codes(labels))
+    if len(codes) < 2:
+        return []
+    by_idx = {j["look"]: j for j in all_jobs}
+    return [
+        {**by_idx[idx], "kind": "lookbase", "option": f"base {idx}", "base_codes": codes, "custom_slot": slot_num}
+        for slot_num, idx in enumerate(customs, 1)
+        if idx in by_idx
+    ]
 
 
 def wb_jobs(scope_names=None) -> list:

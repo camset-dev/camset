@@ -4,6 +4,7 @@ Run: .venv/bin/python -m pytest kit/tests -q
 Frames and settings files live under runs/ (not versioned), the a1 II's in runs/ILCE-1M2_fw4.00/ (camkit.paths); tests
 that need them skip when absent.
 """
+import functools
 import importlib.util
 import json
 import os
@@ -176,7 +177,7 @@ def test_numbering_continues(tmp_path):
     b = Run("t", root=tmp_path).shot_path("down")      # a resumed run
     assert a.name.startswith("00001_") and b.name.startswith("00002_")
     assert not r.stop_requested()
-    (tmp_path / "t" / "STOP").write_text("")
+    (tmp_path / "t" / "STOP").write_text("", encoding="utf-8")
     assert r.stop_requested()
 
 
@@ -1257,7 +1258,7 @@ def test_keyset_two_tabs_and_table_jobs_duplicate_picker_pages(tmp_path, monkeyp
                 "options": [{"label": "Same", "saved": True}, {"label": "Same"}],
             }],
         },
-    }))
+    }), encoding="utf-8")
     monkeypatch.setattr(pb, "TABLES", tables_path)
     jobs = pt.table_jobs()
     assert len(jobs) == 1
@@ -1346,7 +1347,7 @@ def test_table_jobs_keep_which_row_of_a_repeated_label(tmp_path, monkeypatch):
             "options": [{"label": "Protect"}, {"label": "Rotate"}]}
     f = tmp_path / "tables.json"
     f.write_text(json.dumps({"Fn Menu Settings (playback)": {"path": ["Fn Menu Settings"], "screen": "fnmenu",
-                                                             "nth": 1, "cells": [cell]}}))
+                                                             "nth": 1, "cells": [cell]}}), encoding="utf-8")
     monkeypatch.setattr(P.proving.base, "TABLES", f)
     [j] = P.table_jobs()
     assert (j["nth"], j["option"], j["screen"]) == (1, "Playback Upper / 1", "fnmenu")
@@ -2860,7 +2861,7 @@ def test_a_hosted_reader_sends_its_key_from_the_environment(tmp_path, monkeypatc
     with pytest.raises(RuntimeError, match="CAMSET_TEST_READER_KEY is not set"):
         hosted.ask(b"frame 3", "prompt")
     assert len(sent) == 2
-    assert "sk-test" not in "".join(f.read_text() for f in tmp_path.glob("*.json"))
+    assert "sk-test" not in "".join(f.read_text(encoding="utf-8") for f in tmp_path.glob("*.json"))
 
 
 def test_wait_for_reads_a_black_feed_on_the_osd_and_gives_up_in_time(monkeypatch):
@@ -3481,11 +3482,11 @@ def test_help_goes_to_the_setting_and_its_options_by_value(tmp_path, monkeypatch
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "help.jsonl").write_text(json.dumps(
         {"context": "Movie mode", "breadcrumb": "Shooting > Shooting Display", "label": "Grid Line Display",
-         "text": "Shows or hides the framing guide lines on screen. This function is currently disabled."}) + "\n")
+         "text": "Shows or hides the framing guide lines on screen. This function is currently disabled."}) + "\n", encoding="utf-8")
     (tmp_path / "option_help.jsonl").write_text("".join(json.dumps(
         {"path": ["Grid Line Display"], "index": i, "label": lab, "text": t, "context": "Movie mode"}) + "\n"
         for i, (lab, t) in enumerate([("Off", "Hides the framing guide lines."),
-                                      ("On", "Draws the framing guide lines on the monitor.")])))
+                                      ("On", "Draws the framing guide lines on the monitor.")])), encoding="utf-8")
     doc = {"settings": [{"key": "global:0x0068", "name": "Grid Line Display",     # an earlier OCR slip, replaced
                          "option_help": [[0, "Hides the framing guide 1ines."]],
                          "proved": {"menu": ["Grid Line Display [Movie mode]"]}}]}
@@ -3507,7 +3508,7 @@ def test_a_rewrite_keeps_help_that_is_still_the_guide_of_a_row_the_record_was_pr
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "help.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [
         {"context": "Movie mode", "label": "Fast Shoot Mode", "text": "Picks the exposure for fast shooting."},
-        {"context": "Stills mode", "label": "Shoot Mode", "text": "Picks how the camera shoots."}]))
+        {"context": "Stills mode", "label": "Shoot Mode", "text": "Picks how the camera shoots."}]), encoding="utf-8")
     menu = ["Mode dial [Fast mode]", "Shoot Mode / Fast [Mode Dial Control Set = Set with Menu]"]
     doc = {"settings": [{"key": "global:0x13e2", "name": "Exposure mode (fast)", "proved": {"menu": list(menu)},
                          "help": "Picks the exposure for fast shooting."},
@@ -3533,7 +3534,7 @@ def test_option_help_matches_labels_read_with_lookalikes_or_icon_text(tmp_path, 
         (["Rec Frame Rate"], 3, "120p", "Captures video at 120 progressive frames per second."),
         (["File Format"], 0, "XAVC S HD", "Uses the standard HD container."), (["File Format"], 1, "XAVC S-I HD", "Uses the intra-frame HD container."),
         (["File Format"], 2, "HD", "too short to stand for a label"),
-        (["Focus Area"], 0, "Wide", "Covers the entire frame area.")]))
+        (["Focus Area"], 0, "Wide", "Covers the entire frame area.")]), encoding="utf-8")
     doc = {"settings": [{"key": "global:0x0206", "name": "Rec Frame Rate"}, {"key": "global:0x0200", "name": "File Format"},
                         {"key": "global:0x16ae", "name": "HD flag"}, {"key": "global:0x0f46", "name": "Focus Area"}]}
     report = [{"row": "Rec Frame Rate [Movie mode]", "records": {"global:0x0206": {"verdict": "agrees", "proved": {"120р": 5}}}},
@@ -3557,10 +3558,10 @@ def test_a_number_fields_guide_follows_the_rows_help(tmp_path, monkeypatch):
     import schema_update as U
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "help.jsonl").write_text(json.dumps(
-        {"context": "Stills mode", "label": "ISO Range Limit", "text": "Chooses the allowed bounds for manual ISO selection."}) + "\n")
+        {"context": "Stills mode", "label": "ISO Range Limit", "text": "Chooses the allowed bounds for manual ISO selection."}) + "\n", encoding="utf-8")
     (tmp_path / "field_help.jsonl").write_text(json.dumps(
         {"context": "Stills mode", "path": ["ISO Range Limit"], "field": 1, "label": "Maximum",
-         "text": "Picks the upper bound.", "frames": ["fields_00027_c4.png"]}) + "\n")
+         "text": "Picks the upper bound.", "frames": ["fields_00027_c4.png"]}) + "\n", encoding="utf-8")
     doc = {"settings": [{"key": "global:0x0b63", "name": "ISO Range Limit (upper)",
                          "proved": {"menu": ["ISO Range Limit [field 1]"]}},
                         {"key": "global:0x0b65", "name": "ISO Range Limit",
@@ -3648,7 +3649,7 @@ def test_shoot_mode_descriptions_go_on_each_familys_mode_record(tmp_path, monkey
         ("Movie", "Manual Exposure", "Lets you pick both aperture and shutter speed yourself.", "shootmode_1.png"),
         ("Movie", "Intelligent Auto", "Records video with automatic exposure.", "shootmode_2.png"),
         ("Time-lapse", "Intelligent Auto", "Captures a sequence of frames for a time-lapse.", "shootmode_3.png"),
-        ("Stills", "Manual Exposure", "Captures still photos with manual exposure.", "shootmode_4.png")]))
+        ("Stills", "Manual Exposure", "Captures still photos with manual exposure.", "shootmode_4.png")]), encoding="utf-8")
     doc = {"settings": [{"key": "global:0x13e1", "name": "Exposure mode (movie)",
                          "values": [[0, "Intelligent Auto"], [2, "P"], [5, "M"]]},
                         {"key": "global:0x13e3", "name": "Exposure mode (time-lapse)", "values": [[2, "P"], [5, "M"]]},
@@ -3781,28 +3782,38 @@ def test_reader_follows_the_format(tmp_path):
 def schema_checked() -> list:
     """(file, JSON Schema) of every definition and every data folder's files that have one: the same list the hook
     and CI check (docs/DATA_CONTRACTS.md, "What a mapping delivers")."""
-    out = [(p.relative_to(ROOT).as_posix(), "definition") for p in sorted((ROOT / "editor" / "definitions").glob("*.json"))]
+    out = [(p.relative_to(ROOT).as_posix(), "definition") for p in sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name)]
     for kind, schema in (("camera", "camera"), ("help", "help-file"), ("settings_reset", "settings-reset"),
                          ("hand_tables", "hand-tables"), ("seen", "coverage-seen")):
-        out += [(p.relative_to(ROOT).as_posix(), schema) for p in sorted((ROOT / "data").glob(f"*/{kind}_*_fw*.json"))]
+        out += [(p.relative_to(ROOT).as_posix(), schema) for p in sorted((ROOT / "data").glob(f"*/{kind}_*_fw*.json"), key=lambda p: p.as_posix())]
     # the mapper's own menu trees, private whole (camkit.datafiles), and hand evidence (kit/writer/hand_evidence.py),
     # where this computer has them
-    out += [(p.as_posix(), "menu-tree") for p in sorted(definitions.EVIDENCE_DIR.glob("*/menu_tree_*_fw*.json"))]
-    out += [(p.as_posix(), "hand-evidence") for p in sorted(definitions.EVIDENCE_DIR.glob("*_fw*.hand.json"))]
+    out += [(p.as_posix(), "menu-tree") for p in sorted(definitions.EVIDENCE_DIR.glob("*/menu_tree_*_fw*.json"), key=lambda p: p.as_posix())]
+    out += [(p.as_posix(), "hand-evidence") for p in sorted(definitions.EVIDENCE_DIR.glob("*_fw*.hand.json"), key=lambda p: p.name)]
     return out
+
+
+@functools.cache
+def _schema_registry():
+    from referencing import Registry, Resource
+    return Registry().with_resources(
+        (p.name, Resource.from_contents(json.loads(p.read_text(encoding="utf-8"))))
+        for p in sorted((ROOT / "schemas").glob("*.json"), key=lambda p: p.name)
+    )
+
+
+@functools.cache
+def _schema_validator(schema: str):
+    import jsonschema
+    path = ROOT / "schemas" / f"{schema}.schema.json"
+    return jsonschema.Draft202012Validator(json.loads(path.read_text(encoding="utf-8")), registry=_schema_registry())
 
 
 @pytest.mark.parametrize("data, schema", schema_checked())
 def test_data_files_match_their_json_schema(data, schema):
     """The definitions and the data files against their JSON Schemas (schemas/), with the standard validator
     (2026-11-03)."""
-    import jsonschema
-    from referencing import Registry, Resource
-    def doc(p):
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    path = ROOT / "schemas" / f"{schema}.schema.json"
-    reg = Registry().with_resources((p.name, Resource.from_contents(doc(p))) for p in (ROOT / "schemas").glob("*.json"))
-    jsonschema.Draft202012Validator(doc(path), registry=reg).validate(doc(ROOT / data))
+    _schema_validator(schema).validate(json.loads((ROOT / data).read_text(encoding="utf-8")))
 
 
 def test_help_files_take_and_give_back():
@@ -3979,7 +3990,7 @@ def test_a_record_id_framed_twice_is_noted_never_refused(monkeypatch, capsys):
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize("definition", sorted((ROOT / "editor" / "definitions").glob("*.json")), ids=lambda p: p.stem)
+@pytest.mark.parametrize("definition", sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name), ids=lambda p: p.stem)
 def test_schema_no_overlaps_or_dangling_links(definition):
     doc = json.loads(Path(definition).read_text(encoding="utf-8"))
 

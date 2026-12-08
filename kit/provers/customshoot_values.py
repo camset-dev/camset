@@ -73,7 +73,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, definitions, ocr, paths, safety, screen  # noqa: E402
+from camkit import camset, cli, definitions, ocr, paths, safety, screen  # noqa: E402
 # option matching: one set of rules for every prover (camkit/match.py has the slips it guards against)
 from camkit.match import clean as clean_option, index_of, norm, same  # noqa: E402,F401
 from camkit.frames import eyes_from_config  # noqa: E402
@@ -664,7 +664,7 @@ def prove_item(cam, link, hdmi, cycle, model, h, k, opts, s0, wraps, base, base_
         print(f"   {opts[j][:28]:28s} {brief}", flush=True)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--hold", type=int, default=None, choices=(1, 2, 3), help="the hold (with --items or --follow)")
     ap.add_argument("--put-back", action="store_true",
@@ -710,7 +710,7 @@ def main():
                     help="with --counted: the live setting of the camera's definition whose values, by code, are the "
                          f"Focus Area options in the menu's order (default {ORDER_KEY}, the ILCE-1M2's)")
     add_allow_argument(ap)
-    a = ap.parse_args()
+    a = ap.parse_args(cli.normalize_value_argv(ap, list(sys.argv[1:] if argv is None else argv), ("--labels",)))
     if a.put_back:
         if a.hold or a.items is not None or a.follow is not None or a.record or a.live_key or a.hold_item \
                 or a.code_offset or a.prepare or a.set or a.counted or a.labels or a.sample is not None \

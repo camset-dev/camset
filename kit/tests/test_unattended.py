@@ -48,6 +48,7 @@ def test_stage_selection_order_filter_skip_from_and_invalid():
         "boxsize",
         "memreg",
         "memreg_shutter",
+        "memreg_aperture",
         "memreg_box_defaults",
         "memreg_finder_rate",
         "memreg_wb_custom",
@@ -124,9 +125,10 @@ def test_allow_is_never_auto_granted(tmp_path, monkeypatch):
         "mymenu",
         "pp_reset",
     }
-    assert not (scheduled & gated)
+    assert not (scheduled & (gated | {"memreg_aperture"}))
     for st in sorted(gated):
         assert "requires explicit --allow" in skipped[st]
+    assert "requires explicit --include-aperture" in skipped["memreg_aperture"]
 
 
 def test_filled_slot_detection_gates_memreg_and_never_schedules_empty_slot(tmp_path, monkeypatch):
@@ -587,6 +589,7 @@ def test_full_allow_toml_validates_and_marks_refused(tmp_path):
         custom_sub=True,
         logs=True,
         dat_file=filled_dat,
+        include_aperture=True,
     )
     selected_stages = [s["stage"] for s in plan["selected"]]
     assert selected_stages[0] == "preflight"
@@ -606,6 +609,7 @@ def test_full_allow_toml_validates_and_marks_refused(tmp_path):
         "boxsize",
         "memreg",
         "memreg_shutter",
+        "memreg_aperture",
         "memreg_box_defaults",
         "memreg_finder_rate",
         "memreg_wb_custom",
@@ -984,3 +988,165 @@ def test_unattended_v05_flags_fresh_all_modes_and_decorated_mode_switch(tmp_path
     assert [s["stage"] for s in plan_lan["selected"]] == ["pass2"]
     pass2_cmd = plan_lan["selected"][0]["steps"][0]["run"]
     assert "--skip-settled" in pass2_cmd and "--never-enter-grey" in pass2_cmd
+
+
+def test_unattended_audio_and_link_audit(tmp_path, monkeypatch):
+    """allow_audio and link propagate across pending_unlock_prove_jobs, build_plan(grey_sweep), and audit_camera."""
+    cam = "SM-CAM_fw1.00"
+    run_root = tmp_path / "runs" / cam
+    _write_ready_scan(run_root, name="kit2_page_scan", mode="Stills", eyes="osd")
+    (run_root / "kit2_pass1").mkdir(parents=True, exist_ok=True)
+    (run_root / "kit2_pass1" / "map_all.json").write_text(
+        json.dumps({"rows": [{"path": ["Anti-flicker Set.", "Var. Shutter Set."], "kind": "list"}]}),
+        encoding="utf-8",
+    )
+    def_dir = tmp_path / "defs"
+    def_dir.mkdir(parents=True)
+    (def_dir / f"{cam}.json").write_text(json.dumps({"settings": []}), encoding="utf-8")
+    monkeypatch.setattr(definitions, "DIR", def_dir)
+    monkeypatch.setattr(
+        unattended.first_open,
+        "seen_record",
+        lambda *_a, **_kw: type("Seen", (), {"seen": lambda *_s: True})(),
+    )
+
+    jobs = unattended.pending_unlock_prove_jobs(cam, run_root, allow_audio=True)
+    assert len(jobs) == 1 and "--allow-audio" in jobs[0]["steps"][0]["run"]
+
+    plan = unattended.build_plan(
+        cam,
+        run_root,
+        stages=["grey_sweep"],
+        skip_preflight=True,
+        allow_audio=True,
+    )
+    gs_step = next(s for s in plan["selected"] if s["stage"] == "grey_sweep")["steps"][0]["run"]
+    assert "--allow-audio" in gs_step
+
+    monkeypatch.setattr(unattended.ledger, "load_sources", lambda *_a, **_kw: type("Src", (), {"definition": True})())
+    monkeypatch.setattr(unattended.ledger, "build", lambda *_a, **_kw: object())
+    monkeypatch.setattr(unattended.ledger, "todo", lambda *_a, **_kw: [
+        {"entry": {"mode": "Stills", "tab": "Network", "group": "USB", "path": ["USB Connection Mode"], "status": "not yet tried"}, "needs": "remote-look", "next": "", "yield": -1, "left": 0, "inferred": 0},
+        {"entry": {"mode": "Stills", "tab": "Network", "group": "USB", "path": ["USB Streaming"], "status": "not yet tried"}, "needs": "remote-look", "next": "", "yield": -1, "left": 0, "inferred": 0},
+        {"entry": {"mode": "Stills", "tab": "Setup", "group": "Sound", "path": ["Audio Signals"], "status": "not yet tried"}, "needs": "remote-look", "next": "", "yield": -1, "left": 0, "inferred": 0},
+        {"entry": {"mode": "Stills", "tab": "Network", "group": "LAN", "path": ["Wired LAN Connect"], "status": "not yet tried"}, "needs": "remote-look", "next": "", "yield": -1, "left": 0, "inferred": 0},
+        {"entry": {"mode": "Stills", "tab": "Setup", "group": "Area/Date", "path": ["Language"], "status": "not yet tried"}, "needs": "remote-look", "next": "", "yield": -1, "left": 0, "inferred": 0},
+        {"entry": {"mode": "Stills", "tab": "Setup", "group": "Accessibility", "path": ["Screen Reader"], "status": "not yet tried"}, "needs": "remote-look", "next": "", "yield": -1, "left": 0, "inferred": 0},
+    ])
+
+    audit = unattended.audit_camera(cam, run_root, scan="kit2_page_scan", eyes="osd", link="lan", allow_audio=True)
+    ready_paths = {tuple(x["path"]) for x in audit["unattended_ready"] if "path" in x}
+    hand_paths = {tuple(x["path"]) for x in audit["by_hand_or_hardware"] if "path" in x}
+    allow_paths = {tuple(x["path"]) for x in audit["needs_allow"] if "path" in x}
+    assert {("USB Connection Mode",), ("USB Streaming",), ("Audio Signals",)} <= ready_paths
+    assert ("Screen Reader",) in allow_paths and ("Screen Reader",) not in ready_paths
+    assert {("Wired LAN Connect",), ("Language",)} <= hand_paths
+    assert not ({("USB Connection Mode",), ("USB Streaming",), ("Audio Signals",)} & (hand_paths | allow_paths))
+
+
+def test_unattended_body_agnostic_mode_switch_map_own_preflight_order_and_single_slot_raw(tmp_path, monkeypatch):
+    # 1. Body whose full definition lacks Mode Dial Control Set (e.g., ILCE-7M4) skips Movie/S&Q mode_switch.
+    cam_no_dial = "ILCE-7M4_fw6.02"
+    run_no_dial = tmp_path / "runs" / cam_no_dial
+    _write_ready_scan(run_no_dial, name="kit2_page_scan", mode="Stills", eyes="osd")
+    _write_ready_scan(run_no_dial, name="kit2_page_scan_movie_osd", mode="Movie", eyes="osd")
+    multi_no_dial = unattended.build_multi_mode_plan(cam_no_dial, run_no_dial, stages=["page_scan", "crawl"], eyes="osd")
+    assert multi_no_dial["modes"] == ["Stills"]
+    assert not any("mode_switch.py" in s["run"][0] for s in multi_no_dial["steps"])
+    assert any(sk["stage"] == "mode_switch" and "Mode Dial Control Set" in sk["reason"] for sk in multi_no_dial["skipped"])
+
+    # 2. Fresh --all-modes: preflight runs BEFORE mode_switch when Stills has no steps; Movie crawl passes --own and
+    #    Movie axis_walk/pass2 receive --map kit2_crawl_movie/map.json; pass2 honors --full.
+    cam_fresh = "NEW-DIAL-CAM_fw1.00"
+    run_fresh = tmp_path / "runs" / cam_fresh
+    _write_ready_scan(run_fresh, name="kit2_page_scan", mode="Stills", eyes="osd")
+    _write_ready_scan(run_fresh, name="kit2_page_scan_movie_osd", mode="Movie", eyes="osd")
+    (run_fresh / "kit2_pass1").mkdir(parents=True)
+    (run_fresh / "kit2_pass1" / "map_all.json").write_text(
+        json.dumps({"rows": [{"path": ["Mode Dial Control Set"], "kind": "table"}]}),
+        encoding="utf-8",
+    )
+    multi_fresh = unattended.build_multi_mode_plan(
+        cam_fresh, run_fresh, stages=["preflight", "crawl", "axis_walk", "pass2"], profile="full", eyes="osd",
+        allow_battery=True, high_temp=True,
+    )
+    assert "preflight.py" in multi_fresh["steps"][0]["run"][0]
+    mv_crawl = next(s["run"] for s in multi_fresh["steps"] if "pass1_map.py" in s["run"][0] and "movie" in " ".join(s["run"]))
+    mv_prove = next(s["run"] for s in multi_fresh["steps"] if "prove_run.py" in s["run"][0] and "--map" in s["run"])
+    assert "--own" in mv_crawl
+    assert "kit2_crawl_movie/map.json" in mv_prove and "--full" in mv_prove
+
+    # 3. Single-slot Image Quality RAW File Type unlock uses walked cell name without hardcoding '/ SLOT 1'.
+    (run_fresh / "kit2_tables").mkdir(parents=True, exist_ok=True)
+    (run_fresh / "kit2_tables" / "tables.json").write_text(json.dumps({
+        "Image Quality Settings": {
+            "path": ["Image Quality Settings"],
+            "commit": "ok",
+            "cells": [{"pos": [464, 176], "row_label": "RAW File Type", "col_label": "", "opens": "notice"}],
+        }
+    }), encoding="utf-8")
+    monkeypatch.setattr(
+        unattended.first_open,
+        "seen_record",
+        lambda *_a, **_kw: type("Seen", (), {"seen": lambda *_s: True})(),
+    )
+    unlocks = unattended.pending_unlock_prove_jobs(cam_fresh, run_fresh)
+    raw_job = next(j for j in unlocks if j["id"] == "iq_raw_file_type")
+    prove_argv = next(st["run"] for st in raw_job["steps"] if "prove_run.py" in st["run"][0])
+    assert "Image Quality Settings / RAW File Type" in prove_argv and not any("SLOT 1" in x for x in prove_argv)
+
+
+def test_detect_filled_slots_and_multi_slot_shutter_and_aperture_gating(tmp_path):
+    camera = "ILCE-1M2_fw4.00"
+    run_root = tmp_path / "runs" / camera
+    _write_ready_scan(run_root)
+    (run_root / "kit2_pass1").mkdir(parents=True)
+    (run_root / "kit2_pass1" / "map_all.json").write_text('{"rows": []}\n', encoding="utf-8")
+
+    sample = ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
+    cs = camset.read(sample)
+    dat_dir = run_root / "kit2_start" / "dat"
+    dat_dir.mkdir(parents=True)
+    multi_dat = dat_dir / "00001_multi.DAT"
+    multi_dat.write_bytes(camset.with_values(cs, {(1, 0x023C): b"\x04", (2, 0x023C): b"\x04", (3, 0x023C): b"\x04"}))
+    empty_dat = dat_dir / "00002_empty.DAT"
+    empty_dat.write_bytes(sample.read_bytes())
+
+    slots, src = unattended.detect_filled_slots(run_root, "Stills", dat_file=multi_dat)
+    assert slots == ["1", "2", "3"] and src == multi_dat
+
+    # memreg_shutter passes --slots 1,2,3 when multiple slots are filled; memreg_aperture stays gated off by default
+    plan_default = unattended.build_plan(
+        camera, run_root, allow=[unattended.MEMORY_ROW], dat_file=multi_dat,
+        stages=["memreg_shutter", "memreg_aperture"], skip_preflight=True,
+    )
+    assert plan_default["filled_slots"] == ["1", "2", "3"]
+    by_sel = {s["stage"]: s["steps"] for s in plan_default["selected"]}
+    by_skip = {s["stage"]: s["reason"] for s in plan_default["skipped"]}
+    sh_cmd = by_sel["memreg_shutter"][0]["run"]
+    assert sh_cmd[sh_cmd.index("--slots") + 1] == "1,2,3" and "--slot" not in sh_cmd
+    assert "requires explicit --include-aperture" in by_skip["memreg_aperture"]
+
+    # memreg_aperture still requires --allow 'Camera Set. Memory' even when --include-aperture is passed
+    plan_no_allow = unattended.build_plan(
+        camera, run_root, allow=None, dat_file=multi_dat,
+        stages=["memreg_aperture"], skip_preflight=True, include_aperture=True,
+    )
+    assert "requires explicit --allow" in dict((s["stage"], s["reason"]) for s in plan_no_allow["skipped"])["memreg_aperture"]
+
+    # Empty slots never schedule memreg_aperture
+    plan_empty = unattended.build_plan(
+        camera, run_root, allow=[unattended.MEMORY_ROW], dat_file=empty_dat,
+        stages=["memreg_aperture"], skip_preflight=True, include_aperture=True,
+    )
+    assert "never fills empty slots" in dict((s["stage"], s["reason"]) for s in plan_empty["skipped"])["memreg_aperture"]
+
+    # Explicit --include-aperture + --allow schedules memreg_aperture across all filled slots (forwarded in all-modes too)
+    plan_multi = unattended.build_multi_mode_plan(
+        camera, run_root, allow=[unattended.MEMORY_ROW], dat_file=multi_dat,
+        stages=["memreg_shutter", "memreg_aperture"], skip_preflight=True, include_aperture=True,
+    )
+    ap_step = next(s["steps"][0]["run"] for s in plan_multi["selected"] if s["stage"] == "memreg_aperture")
+    assert "--aperture" in ap_step and ap_step[ap_step.index("--slots") + 1] == "1,2,3"
+    assert plan_multi["filled_slots"] == ["1", "2", "3"]
+

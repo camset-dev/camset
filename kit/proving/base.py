@@ -51,6 +51,13 @@ def finish_attempt(run, attempt: str, name: str, put_back: dict | None = None):
                             **({"put_back": put_back} if put_back else {})}) + "\n")
 
 
+def job_meta(j: dict) -> dict:
+    """Return disambiguation metadata (`job_key` and location) for duplicate-named jobs, or {}."""
+    if not j.get("job_key"):
+        return {}
+    return {k: j[k] for k in ("job_key", "tab", "group", "page", "slot") if j.get(k) is not None}
+
+
 FRAME_DIRS = (PASS1 / "shots", RUN_ROOT / "kit2_panels" / "shots")
 _FRAME_RUN: dict = {}
 

@@ -441,7 +441,7 @@ def local_readers(cfgs: list, names: list) -> tuple:
     (docs/decisions/0008); none left stops the tool, nothing asked. The frames of a run no reader reads are left out
     before (items_for)."""
     vlm.local_only_runs(*dict.fromkeys(n.frame for n in names if n.item is not None))
-    if not vlm.LOCAL_ONLY:
+    if not vlm.is_local_only():
         return cfgs, {}
     kept = [c for c in cfgs if vlm.local_reader(c)]
     out = {str(c["name"]): "not a local reader, and frames of a --network run are asked about (docs/decisions/0008)"

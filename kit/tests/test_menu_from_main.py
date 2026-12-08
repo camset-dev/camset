@@ -190,3 +190,43 @@ def test_open_menu_presses_no_right_on_the_main_page(monkeypatch):
     monkeypatch.setattr(mode_switch, "text", lambda c: c.state[0])
     mode_switch.open_menu(cam)
     assert cam.pressed == []
+
+
+def test_crawl_run_dynamic_tab_order_with_my_menu_at_top_and_extra_tabs(monkeypatch):
+    # Scan wrapped partway through: Setup is 5/5 (My Menu 1/5 at top before Shooting 2/5, Playback 3/5, CustomTab 4/5).
+    model = {
+        "p5": {"page": "5/5", "breadcrumb": "Setup > Option", "rows": [{"label": "R5"}]},
+        "p1": {"page": "1/5", "breadcrumb": "My Menu > My Menu 1", "rows": [{"label": "R1"}]},
+        "p2": {"page": "2/5", "breadcrumb": "Shooting > Image Quality", "rows": [{"label": "R2"}]},
+        "p3": {"page": "3/5", "breadcrumb": "Playback > View", "rows": [{"label": "R3"}]},
+        "p4": {"page": "4/5", "breadcrumb": "CustomTab > Group", "rows": [{"label": "R4"}]},
+    }
+    cycle = [
+        {"kind": "menu", "page": "p5", "row": 0, "screen": ("p5", 0)},
+        {"kind": "menu", "page": "p1", "row": 0, "screen": ("p1", 0)},
+        {"kind": "menu", "page": "p2", "row": 0, "screen": ("p2", 0)},
+        {"kind": "menu", "page": "p3", "row": 0, "screen": ("p3", 0)},
+        {"kind": "menu", "page": "p4", "row": 0, "screen": ("p4", 0)},
+    ]
+    assert crawl_run.tab_order(cycle, model) == ["My Menu", "Shooting", "Playback", "CustomTab", "Setup"]
+    groups = crawl_run.page_groups(cycle, model)
+    assert groups["p1"] == ("My Menu", 0) and groups["p4"] == ("CustomTab", 0)
+
+    # Stepping down in jump uses discovered order (My Menu -> Shooting is +1 down, not -6 up).
+    pressed = []
+    cam = SimpleNamespace(
+        frame=SimpleNamespace(image=None, path=Path("00001_x.png")),
+        read=lambda: SimpleNamespace(kind="menu", focus="groups"),
+        press=lambda k, **kw: pressed.append(k),
+    )
+    texts = iter(["My Menu 1/5", "Shooting 2/5"])
+    monkeypatch.setattr(crawl_run, "menu_text", lambda c: next(texts))
+    monkeypatch.setattr(crawl_run, "lit_text", lambda img, p: "Image Quality")
+    monkeypatch.setattr(crawl_run, "lit_group", lambda c, names, lit: 0)
+    monkeypatch.setattr(crawl_run, "group_closed", lambda *a, **k: None)
+    monkeypatch.setattr(crawl_run, "known_groups", lambda m: [])
+    monkeypatch.setattr(crawl_run, "same_position", lambda s, scr: scr == ("p2", 0))
+    # Force jump to Shooting when starting on My Menu
+    cam.read = lambda: SimpleNamespace(kind="menu", focus="rows") if pressed.count("right") >= 2 else SimpleNamespace(kind="menu", focus="groups")
+    assert crawl_run.jump(cam, cycle, groups, 2, model) == 2
+    assert pressed[:4] == ["left", "left", "down", "right"]

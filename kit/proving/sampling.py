@@ -162,7 +162,7 @@ def verify_picker_equivalence(observed: dict[str, int], donor_codes: dict[str, i
         expected = donor_codes[label]
         if got != expected:
             mismatches.append((label, expected, got))
-    return {"match": not mismatches, "checked": checked, "mismatches": mismatches}
+    return {"match": checked > 0 and not mismatches, "checked": checked, "mismatches": mismatches}
 
 
 def anchor_code_map(proofs: list[dict], record_key: str) -> dict[str, int]:

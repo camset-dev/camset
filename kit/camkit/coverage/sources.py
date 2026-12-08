@@ -193,7 +193,7 @@ def _recorded_mode(scan) -> str | None:
 def _load_runs(src: Sources, root: Path) -> None:
     """The run folders' logs (rows.jsonl, proofs.jsonl, failures.jsonl, attempts.jsonl), the latest page model of each
     mode, pass 2's report, pass 1's map, the downloads manifest and the latest download."""
-    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+    for d in sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name):
         for i, r in enumerate(_jsonl(d / "rows.jsonl")):
             src.crawls.append((d.name, i + 1, r))
         for i, r in enumerate(_jsonl(d / "proofs.jsonl")):

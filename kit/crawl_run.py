@@ -110,7 +110,7 @@ from camkit.link import Link, StopRequested  # noqa: E402
 from camkit.live import lit_box, lit_text, LiveCamera, PageLabels, reader_label, text_of  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import Run  # noqa: E402
-from camkit.session import wait_for  # noqa: E402
+from camkit.session import poll_thermal, wait_for  # noqa: E402
 from proving.base import LOCK_S, wait_lock  # noqa: E402
 from runner import (EXIT_INCOMPLETE, EXIT_REFUSED, EXIT_RESTORE_BY_HAND, EXIT_UNRESTORED, LOOK_LAP,  # noqa: E402
                     add_audio_argument, add_network_argument, add_scan_argument, cards_statement_refused,
@@ -197,15 +197,15 @@ def group_closed(cam, name: str, known=()) -> str | None:
     return refused
 
 
-def target_of(cycle, model, label, place=None) -> tuple:
+def target_of(cycle, model, label, place=None, *, loc=None) -> tuple:
     """(position, by another reading, why): the cycle position of the row labelled `label` that go_to steps to, whether
     it was found by another reading of the row (row_named, or a page model label that only page_model.same_text takes
     for it: go_to then reads the lit bar after travel), and, where there is none, why (position None). place: go_to's.
     Of the rows same_text finds, one whose page model label is `label` itself (safety.plain) is taken first ("Tv
     Auto/Manual Switch" is never its Av twin, which same_text also takes for it); where none is and they bear two labels,
-    none is gone to (review B5)."""
+    none is gone to (review B5). `loc`, when given as `(tab, page, slot)`, narrows duplicate-named rows to that menu
+    location first."""
     from page_model import same_text
-    tabs = ("Shooting", "Exposure/Color", "Focus", "Network", "Setup")
 
     def found(named) -> list:
         return [i for i, p in enumerate(cycle) if p["kind"] == "menu" and p["page"] in model
@@ -223,8 +223,31 @@ def target_of(cycle, model, label, place=None) -> tuple:
             parts = [unglued(x.strip()) for x in (model[cycle[i]["page"]]["breadcrumb"] or "").split(" > ")]
             return [safety.plain(x) for x in parts[:2]]
         matches = [i for i in matches if crumb(i) == [safety.plain(x) for x in place]]
-    # My Menu repeats rows from other tabs (Pre-Capture Settings is on My Menu 1): prefer the real one
-    real = [i for i in matches if model[cycle[i]["page"]]["breadcrumb"].startswith(tabs)]
+    if loc is not None and len(matches) > 1:
+        want_tab, want_page, want_slot = loc
+        if want_page is not None:
+            exact_loc = [
+                i for i in matches
+                if cycle[i].get("page") == want_page and (want_slot is None or cycle[i].get("row") == want_slot)
+            ]
+            if exact_loc:
+                matches = exact_loc
+        if len(matches) > 1 and want_tab:
+            want_tp = safety.plain(str(want_tab))
+            tab_loc = [
+                i for i in matches
+                if safety.plain(((model[cycle[i]["page"]].get("breadcrumb") or "").split(" > ")[0]).strip()) == want_tp
+            ]
+            if tab_loc:
+                matches = tab_loc
+    # My Menu repeats rows from other tabs (Pre-Capture Settings is on My Menu 1), and Playback holds
+    # playback-side duplicates of shooting rows (after still img crt): prefer real menu tabs, and prefer
+    # shooting/setup tabs over Playback when neither place nor loc asked for Playback.
+    not_my = [i for i in matches
+              if not safety.plain(model[cycle[i]["page"]]["breadcrumb"].split(" > ")[0]).startswith(("my menu", "mymenu", "main"))]
+    non_play = [i for i in not_my
+                if not safety.plain(model[cycle[i]["page"]]["breadcrumb"].split(" > ")[0]).startswith("playback")]
+    real = non_play or not_my
     if fallback and len({(cycle[i]["page"], cycle[i]["row"]) for i in (real or matches)}) > 1:
         return None, fallback, (f"no row labelled {label!r} in the page model, and {len(real or matches)} rows read as "
                                 "it: none is gone to")
@@ -245,7 +268,7 @@ def target_of(cycle, model, label, place=None) -> tuple:
     return target, fallback, "" if target is not None else f"no row labelled {label!r} in the page model"
 
 
-def go_to(cam, cycle, model, j, label, place=None):
+def go_to(cam, cycle, model, j, label, place=None, *, loc=None):
     """Step from cycle position j to the row labelled `label` (target_of), the short way round, checking every
     screen against the scan. Returns the new position, or None if a screen was not the expected one. place: (tab,
     group) the row must be in (kit/drive.py --owner: the owner decision's), its page's breadcrumb read so in the scan;
@@ -258,7 +281,7 @@ def go_to(cam, cycle, model, j, label, place=None):
     in the run's events.jsonl ("bar_by_reader": the frame, the row, the reader's label, withheld where said withholds,
     whether it took the row, and why the reader gave none); any other answer, none or a failure refuses as before, what
     the reader read said after the refusal, and on a --network or --owner run nothing read off the screen is printed."""
-    target, fallback, why = target_of(cycle, model, label, place)
+    target, fallback, why = target_of(cycle, model, label, place, loc=loc)
     if target is None:
         print(why, flush=True)
         return None
@@ -415,6 +438,40 @@ TABS = ["Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "
 JUMP_MIN = 8            # a walk this short is quicker than the columns
 
 
+def _is_main_tab(tab_name: str) -> bool:
+    s = (tab_name or "").strip()
+    return bool(re.fullmatch(r"main(?:\s*\d+)?(?:\s*/\s*\d+)?", s, re.I)) or on_main(s)
+
+
+def tab_order(cycle, model) -> list[str]:
+    """Menu tabs in top-to-bottom column order from the scan's pages (never Main), falling back to TABS."""
+    seen_pages = []
+    for p in cycle or ():
+        if p.get("kind") == "menu" and p.get("page") in (model or {}) and p["page"] not in seen_pages:
+            seen_pages.append(p["page"])
+    tab_of = lambda k: ((model[k].get("breadcrumb") or "").split(" > ")[0]).strip()
+    tabs_per_page = [(k, tab_of(k)) for k in seen_pages if tab_of(k) and not _is_main_tab(tab_of(k))]
+    if not tabs_per_page:
+        return list(TABS)
+
+    def _page_num(k: str) -> int:
+        for text in (model[k].get("page") or "", model[k].get("breadcrumb") or "", str(k)):
+            m = re.search(r"\b(\d+)/\d+\b", text)
+            if m:
+                return int(m.group(1))
+        return 10**6
+
+    start_idx = min(range(len(tabs_per_page)), key=lambda i: _page_num(tabs_per_page[i][0]))
+    while start_idx > 0 and tabs_per_page[start_idx - 1][1] == tabs_per_page[start_idx][1]:
+        start_idx -= 1
+    ordered_pairs = tabs_per_page[start_idx:] + tabs_per_page[:start_idx]
+    tabs: list[str] = []
+    for _, t in ordered_pairs:
+        if t not in tabs:
+            tabs.append(t)
+    return tabs or list(TABS)
+
+
 def page_groups(cycle, model) -> dict:
     """{page key: (tab, group)}: a tab's groups numbered from 0 in the Down cycle's order, a group
     being a run of pages with one breadcrumb (Image Quality/Rec's two pages are one group)."""
@@ -429,17 +486,19 @@ def page_groups(cycle, model) -> dict:
     order = order[s:] + order[:s]
     out, seen = {}, {}
     for i, k in enumerate(order):
-        names = seen.setdefault(tab(k), [])
+        t = tab(k)
+        names = seen.setdefault(t, [])
         if not names or crumb(order[i - 1]) != crumb(k):
             names.append(crumb(k))
-        if tab(k) in TABS:
-            out[k] = (tab(k), len(names) - 1)
+        if t and not _is_main_tab(t):
+            out[k] = (t, len(names) - 1)
     return out
 
 
-def tab_shown(text: str) -> str | None:
+def tab_shown(text: str, tabs=None) -> str | None:
     """The tab named first in a menu screen's text (the breadcrumb leads it)."""
-    hits = [(m.start(), t) for t in TABS
+    cand = list(dict.fromkeys([*(tabs or ()), *TABS]))
+    hits = [(m.start(), t) for t in cand
             for m in [re.search(re.escape(t).replace("/", r"\s*/\s*"), text[:40], re.I)] if m]
     return min(hits)[1] if hits else None
 
@@ -477,23 +536,25 @@ def from_main(cam, cycle, model):
             print("off the Main page: Left did not leave the Main tab lit in the tab column; nothing more is pressed",
                   flush=True)
             return None
+    tabs = tab_order(cycle, model)
+    first_tab = tabs[0] if tabs else "Shooting"
     cam.press("down")
-    if cam.read().kind != "menu" or tab_shown(menu_text(cam)) != "Shooting" or box() is not None:
-        print(f"off the Main page: Down in the tab column did not reach the Shooting tab ({said(cam, menu_text(cam)[:30])});"
+    if cam.read().kind != "menu" or tab_shown(menu_text(cam), tabs) != first_tab or box() is not None:
+        print(f"off the Main page: Down in the tab column did not reach the {first_tab} tab ({said(cam, menu_text(cam)[:30])});"
               " nothing more is pressed", flush=True)
         return None
     cam.press("right")
     if cam.read().kind != "menu" or cam.read().focus != "groups" or box() is None or not lit():
-        print("off the Main page: Right did not light a group of the Shooting tab; nothing more is pressed", flush=True)
+        print(f"off the Main page: Right did not light a group of the {first_tab} tab; nothing more is pressed", flush=True)
         return None
-    print("the menu opened on the Main page: off it by the columns, to the Shooting tab", flush=True)
+    print(f"the menu opened on the Main page: off it by the columns, to the {first_tab} tab", flush=True)
     return from_groups(cam, cycle, model)
 
 
 def find_position(cam, cycle, model):
     """The scan position the open menu shows. The menu opens on the page last used, and a value changed
     there since the scan (Bluetooth Function) matches no position: then by the columns to
-    the Shooting tab's first group, which does. A menu that opens with the cursor in the group column (where a refused
+    the first tab's first group, which does. A menu that opens with the cursor in the group column (where a refused
     jump left it) is stepped into the rows of a group that may be entered first (from_groups), never by a
     Right on a group refused. A menu that opens on the Main tab's page (on_main) is taken off it by the
     columns first (from_main)."""
@@ -509,10 +570,11 @@ def find_position(cam, cycle, model):
     elif cam.read().focus != "rows":
         return None
     groups = page_groups(cycle, model)
-    first = next((i for i, p in enumerate(cycle) if groups.get(p["page"]) == ("Shooting", 0)), None)
+    first_tab = (tab_order(cycle, model) or ["Shooting"])[0]
+    first = next((i for i, p in enumerate(cycle) if groups.get(p["page"]) == (first_tab, 0)), None)
     if first is None:
         return None
-    print("the menu opened on a page the scan does not match: to the Shooting tab by the columns", flush=True)
+    print(f"the menu opened on a page the scan does not match: to the {first_tab} tab by the columns", flush=True)
     return jump(cam, cycle, groups, first, model)
 
 
@@ -706,16 +768,29 @@ def jump(cam, cycle, groups, target, model):
     MENU closes the menu with the cursor in the column, where find_position steps back into the rows from. On a
     --network or --owner run nothing it read off the screen is printed (said)."""
     tab, group = groups[cycle[target]["page"]]
+    tabs = tab_order(cycle, model)
     for _ in range(2):
         cam.press("left")
-    now = tab_shown(menu_text(cam))
+    now = tab_shown(menu_text(cam), tabs)
     if now is None:
         print(f"the tab column's tab could not be read: {said(cam, menu_text(cam))}", flush=True)
         return None
-    d = TABS.index(tab) - TABS.index(now)
+    d = (tabs.index(tab) - tabs.index(now)) if (tab in tabs and now in tabs) else (
+        (TABS.index(tab) - TABS.index(now)) if (tab in TABS and now in TABS) else 1
+    )
     for _ in range(abs(d)):
         cam.press("down" if d > 0 else "up")
-    if d and tab_shown(menu_text(cam)) != tab:
+    cur_tab = tab_shown(menu_text(cam), tabs) if d else now
+    seen_tabs = {now, cur_tab}
+    for _ in range(len(tabs) + 2 if d and cur_tab and cur_tab != tab else 0):
+        cam.press("down")
+        if cam.read().kind != "menu":
+            return None
+        cur_tab = tab_shown(menu_text(cam), tabs)
+        if cur_tab == tab or cur_tab is None or cur_tab in seen_tabs:
+            break
+        seen_tabs.add(cur_tab)
+    if d and cur_tab != tab:
         print(f"the tab column did not reach {tab!r}: {said(cam, menu_text(cam))}", flush=True)
         return None
     cam.press("right")
@@ -1126,11 +1201,19 @@ def crawl_from_menu(cam, link, cycle, model, limit, results, start_label=None, p
         # after a first open's check that left the menu on another page the scan knows, the way back to the lap's row,
         # once (back_to_row), its label printed as the run keeps it
         shown = functools.partial(kept_label, known={safety.plain(x) for x in keep}) if keep is not None else None
+        last_thermal = 0.0
+
+        def crawl_stop() -> bool:
+            nonlocal last_thermal
+            last_thermal, heat = poll_thermal(link, last_check=last_thermal)
+            return heat == "Overheating"
+
         try:
             # a Wi-Fi or Bluetooth setting that answers Right with a notice keeps the notice's text where it is one the
             # kit knows and names no identity (camkit.crawl, safety.notice_kept); on a plain crawl every row's notice
             # keeps what it names, its blocker as a rule and nothing more (camkit.crawl.notice_named)
-            out = crawl(cam, cycle[j:] + cycle[:j], model, max_rows=limit, on_row=on_row, labels=PageLabels(),
+            out = crawl(cam, cycle[j:] + cycle[:j], model, stop=crawl_stop, max_rows=limit, on_row=on_row,
+                        labels=PageLabels(),
                         **({"tabs": tabs} if tabs else {}),
                         panels=panels, network=network,
                         notices=(text_of, known_labels(model), row_values(model)),

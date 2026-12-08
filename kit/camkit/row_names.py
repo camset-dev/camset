@@ -19,6 +19,7 @@ safety list names. A table is read once a process, before a run opens its link (
 else is refused in plain words. A camera whose file holds no ROW_NAMES, or no file, has every name as it is."""
 import json
 import re
+from pathlib import Path
 
 from . import safety
 
@@ -35,13 +36,20 @@ _LISTS = ("never_open", "look_destructive", "acts_on_open", "owner_never_listed"
 _TABLES: dict = {}       # the camera asked (None: the one the kit works on) -> its table, read once a process
 _RENAMED: dict = {}      # (the table's id, labels) -> renamed's answer
 _FAULTS: dict = {}
+_ORIG_SAFETY = tuple(getattr(safety, f) for f in _LISTS)
+_DISK_CACHE: dict = {}
 
 
-def forget() -> None:
+def forget(keep_shipped: bool = False) -> None:
     """Every table and answer kept, dropped: the next call reads them again (a test that rewrites a file or names
     another camera: kit/tests/conftest.py's own_runs)."""
     for d in (_TABLES, _RENAMED, _FAULTS):
         d.clear()
+    if not keep_shipped:
+        _DISK_CACHE.clear()
+    else:
+        for k in [k for k in _DISK_CACHE if not k[4]]:
+            del _DISK_CACHE[k]
 
 
 def _camera(camera):
@@ -152,21 +160,52 @@ def table(camera: str | None = None) -> dict:
     return got
 
 
+def _stat_sig(p: Path):
+    try:
+        st = p.stat()
+        return (st.st_size, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _runs_sig(runs_dir: Path):
+    if not runs_dir.is_dir():
+        return None
+    return tuple(
+        (r.name, _stat_sig(r / "model.json"), _stat_sig(r / "rows.jsonl"))
+        for r in sorted((x for x in runs_dir.iterdir() if x.is_dir()), key=lambda x: x.name)
+    )
+
+
 def _load(camera) -> dict:
     """The camera's table read from its hand tables file (read), {} where it has none, and refused (ValueError) where an
     entry's two sides stand as two rows in one of the camera's own records (standing)."""
     if not camera:
         return {}
-    from . import datafiles, paths
-    p = datafiles.hand_tables_file(camera)
+    from . import ROOT, datafiles, paths
+    p = Path(datafiles.hand_tables_file(camera))
+    p_sig = _stat_sig(p)
+    if p_sig is None:
+        return {}
+    runs_dir = paths.runs_top() / camera
+    tree_p = Path(datafiles.menu_tree_file(camera))
+    sig = None
+    if tuple(getattr(safety, f) for f in _LISTS) == _ORIG_SAFETY:
+        shipped = p.resolve().is_relative_to((ROOT / "data").resolve())
+        runs_sig = _runs_sig(runs_dir)
+        sig = (str(p), p_sig, _stat_sig(tree_p), runs_sig, shipped and runs_sig is None)
+        if sig in _DISK_CACHE:
+            return dict(_DISK_CACHE[sig])
     try:
         raw = p.read_text(encoding="utf-8-sig")
     except OSError:
         return {}
     got = read(json.loads(raw).get(TABLE) or {}, p)
-    for old, new, where in standing(got, paths.runs_top() / camera, datafiles.menu_tree_file(camera))[:1]:
+    for old, new, where in standing(got, runs_dir, tree_p)[:1]:
         raise ValueError(f"{p}: {TABLE}'s {SEP.join(old)!r}: it and {SEP.join(new)!r} are two rows of one listing in "
                          f"{where}, two of the camera's own rows, never one renamed")
+    if sig is not None:
+        _DISK_CACHE[sig] = dict(got)
     return got
 
 
@@ -214,7 +253,7 @@ def standing(entries: dict, runs, tree=None) -> list:
 
     from . import jsonl
     runs = Path(runs)
-    for run in sorted(p for p in runs.iterdir() if p.is_dir()) if runs.is_dir() else ():
+    for run in sorted((p for p in runs.iterdir() if p.is_dir()), key=lambda p: p.name) if runs.is_dir() else ():
         if () in want and (run / "model.json").is_file():
             try:
                 pages = json.loads((run / "model.json").read_text(encoding="utf-8"))

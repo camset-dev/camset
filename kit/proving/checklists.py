@@ -14,7 +14,7 @@ from page_model import same_text
 from runner import changes_of, info_ok_for
 
 from . import nav
-from .base import Failed, finish_attempt, frame_file
+from .base import Failed, finish_attempt, frame_file, job_meta
 from .nav import after_download, to_row
 from .putback import mirrored_boxes, put_back_leftovers, say_put_back
 from .screens import INFO_OK, later, option_key, pass_named_notice, place, same_place, settled, vlm_option
@@ -27,6 +27,22 @@ OK_RIGHT = ("DISP (Screen Disp) Set", "DISP (Screen Display)")   # checklists wh
 # INFO_OK is proving.screens.INFO_OK, the one dict every runner's --info-ok fills
 
 DISP_MODES = {"global:0x04e5", "global:0x04e6"}   # the display mode in use, on the monitor and in the finder
+
+
+def disp_mode_keys(doc: dict | None) -> set[str]:
+    """Return global record keys tracking current monitor/finder DISP mode from `doc`."""
+    out: set[str] = set()
+    for s in (doc or {}).get("settings") or ():
+        key = s.get("key") or ""
+        if not key.startswith("global:") or "[" in key:
+            continue
+        name = (s.get("name") or "").lower()
+        note = (s.get("note") or "").lower()
+        if ("disp" in name or "display mode" in name) and (
+            "monitor" in name or "finder" in name or "display mode" in name or "in use" in note
+        ) and "screen disp" not in name and bool(s.get("values")) and "set" not in name:
+            out.add(key)
+    return out
 
 
 def star_label(map_path, fr: str) -> str | None:
@@ -47,7 +63,12 @@ def star_label(map_path, fr: str) -> str | None:
 def box_text(f, s) -> str:
     """OCR on a checklist's cursor row, after its checkbox, inside its own column."""
     x0, x1 = s.boxes[0] if s.boxes else (10, 630)
-    return ocr.text_in(ocr.read([f.path])[f.path], (max(60, x0 + 50), s.bar[0] - 2, min(620, x1), s.bar[1] + 2)).strip()
+    left = (
+        (max(128, x0 + 36) if s.row is None else max(100, x0 + 42))
+        if (s.features or {}).get("sub_checklist")
+        else max(60, x0 + 50)
+    )
+    return ocr.text_in(ocr.read([f.path])[f.path], (left, s.bar[0] - 2, min(620, x1), s.bar[1] + 2)).strip()
 
 
 def check_box_label(cam) -> str:
@@ -106,11 +127,18 @@ def on_sub_button(cam) -> bool:
 
 
 def radio_state(cam) -> bool | None:
-    """A radio sub-option's dot on the cursor row: red when chosen (~174,40,3, with or without the bar),
-    grey when not (~186,186,186)."""
+    """A radio sub-option's dot on the cursor row: red/orange when chosen, grey when not."""
     if not on_radio(cam):
         return None
-    y = (cam.read().bar[0] + cam.read().bar[1]) // 2
+    s = cam.read()
+    if (s.features or {}).get("sub_checklist"):
+        img = cam.frame.image
+        for _rx, ry, _rw, rh, ticked in screen._inline_radios(screen._grey(img), screen._orange(img)):
+            cy = ry + rh // 2
+            if s.bar[0] - 4 <= cy <= s.bar[1] + 4:
+                return ticked
+        return None
+    y = (s.bar[0] + s.bar[1]) // 2
     r, g, b = cam.frame.image[y - 3:y + 3, 54:60].reshape(-1, 3).mean(0)
     if r > 140 and g < 90:
         return True
@@ -276,7 +304,7 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
         changes = camset.diff(base, camset.read(dat))
         history.append({ch.key: ch.after for ch in changes})
         flips.append({} if refused else {b["box"]: b["ticked"] for b in changed_boxes})
-        rec = {"path": path, "kind": "checklist", "index": index, "label": label, "attempt": attempt,
+        rec = {"path": path, **job_meta(job), "kind": "checklist", "index": index, "label": label, "attempt": attempt,
                "boxes": changed_boxes, "chosen_frame": chosen, "vlm": settled(seen_vlm), "row_frame": cam.frame.path.name, "dat": dat.name,
                "base": base_path.name, "notice": notice, "applied": not refused, **extra,
                **({"info_ok": info} if info else {}), "changes": changes_of(changes)}
@@ -301,6 +329,19 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
         # finder) and ticking it again does not move it back; the start file does
         rest = [ch for ch in changes if (applied < 2 or ch.key not in (every or set())) and
                 not (name.startswith(OK_RIGHT) and ch.key in DISP_MODES)]
+        if rest and name.startswith(OK_RIGHT) and not DISP_MODES and len(rest) == 1:
+            only = rest[0]
+            held_since_flips = (
+                only.key.startswith("global:")
+                and isinstance(only.after, int)
+                and len(history) >= 2
+                and all(h.get(only.key) == only.after for h in history[-2:])
+            )
+            if held_since_flips:
+                DISP_MODES.add(only.key)
+                print(f"   {name}: tolerating active DISP mode record {only.key} left changed (start file restores)",
+                      flush=True)
+                rest = []
         if rest:
             # a record the camera keeps once touched (Rating Set(Custom Key)'s second copies, 0 until a box is
             # ticked and 1 from then on): no failure, the session's upload puts it back

@@ -990,7 +990,8 @@ def write_text(path, text: str) -> None:
             os.fsync(f.fileno())
         # a private run's folder (camkit.runs.UMASK_FLOOR: a --network or --owner run) gets no looser file than 0600
         from camkit import runs
-        os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode) if path.exists() else 0o666 & ~(_UMASK | runs.UMASK_FLOOR))
+        if os.name != "nt":
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode) if path.exists() else 0o666 & ~(_UMASK | runs.UMASK_FLOOR))
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -2058,7 +2059,7 @@ def scope_tracked(f: Path) -> str:
         return ""
     try:
         r = subprocess.run(["git", "-C", str(f.parent), "ls-files", "--error-unmatch", f.name], capture_output=True,
-                           text=True, timeout=30)
+                           text=True, encoding="utf-8", timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         return f"git could not be asked whether it tracks the file ({type(e).__name__}), and a repository holds it"
     if r.returncode == 0:

@@ -262,6 +262,51 @@ def expected_keys(model: str, section: int) -> frozenset:
     return memory_left(model, (section,))
 
 
+def expected_keys_for_slots(model: str, sections) -> frozenset:
+    """Union of `expected_keys` across all target memory `sections`."""
+    from camkit.not_by_file import memory_left
+    secs = tuple(sorted({int(s) for s in sections}))
+    return memory_left(model, secs) if secs else frozenset()
+
+
+def resolve_target_slots(slots_arg: str | None, slot_arg: str, in_mode_name: str,
+                         start_cs=None, model_name: str | None = None,
+                         doc: dict | None = None) -> list[str]:
+    """Resolve target slot names for `--slots` (comma-separated or `all`/`filled`) or single `--slot`."""
+    if not slots_arg:
+        return [slot_arg]
+    raw = slots_arg.strip()
+    if raw.lower() in ("all", "filled"):
+        cam_family = family_of(start_cs, model_name, doc=doc) if (start_cs is not None and model_name) else None
+        out: list[str] = []
+        for name, (family, _tab, sec) in SLOTS.items():
+            if menu_of(family) != in_mode_name or slot_unseen(name):
+                continue
+            if cam_family is not None and family != cam_family:
+                continue
+            if start_cs is not None and model_name and not slot_filled(start_cs, model_name, sec):
+                continue
+            out.append(name)
+        return out
+    seen_names: list[str] = []
+    for part in raw.split(","):
+        s = part.strip()
+        if not s:
+            continue
+        if s not in SLOTS:
+            raise ValueError(f"unknown slot {s!r} (expected one of {', '.join(SLOTS)})")
+        if menu_of(SLOTS[s][0]) != in_mode_name:
+            raise ValueError(f"slot {s!r} is on the {menu_of(SLOTS[s][0])} menu, not --in {in_mode_name}")
+        why_unseen = slot_unseen(s)
+        if why_unseen:
+            raise ValueError(why_unseen)
+        if s not in seen_names:
+            seen_names.append(s)
+    if not seen_names:
+        raise ValueError(f"--slots {slots_arg!r} named no slots")
+    return seen_names
+
+
 def slot_filled(cs, model: str, section: int) -> bool:
     if model not in FILLED_MARK:
         raise KeyError(model)
@@ -385,17 +430,78 @@ APERTURE_COPIES = 0x018c            # the live record that keeps every set's exp
 APERTURE_AT, SET_BLOCK = 288, 320
 
 
-def aperture_keys(section: int) -> tuple:
-    """The definition's keys of the F-number a registration of the slot of `section` writes: its set record's field,
-    and that set's block in the live copies' record (section 1 at byte 288, each next set 320 bytes on)."""
-    return (f"set:{set_twins.hexid(APERTURE_SET)}@{APERTURE_AT}",
-            f"global:{set_twins.hexid(APERTURE_COPIES)}@{APERTURE_AT + SET_BLOCK * (section - 1)}")
+def detect_aperture_offset(camera_or_doc: dict | None) -> int:
+    """Resolve byte offset of Aperture (F-number) inside the exposure mirror block, defaulting to 288."""
+    if isinstance(camera_or_doc, dict):
+        cam_block = camera_or_doc.get("camera") if isinstance(camera_or_doc.get("camera"), dict) else camera_or_doc
+        exp = cam_block.get("exposure") if isinstance(cam_block, dict) else None
+        if isinstance(exp, dict) and isinstance(exp.get("aperture_offset"), int):
+            return int(exp["aperture_offset"])
+        for s in camera_or_doc.get("settings") or ():
+            key = str(s.get("key") or "")
+            name = str(s.get("name") or "").lower()
+            if key.startswith("set:") and "@" in key and ("aperture" in name or "f-number" in name) and "raw" not in name:
+                try:
+                    return int(key.rsplit("@", 1)[1])
+                except ValueError:
+                    pass
+    return APERTURE_AT
 
 
-def slot_apertures(cs, section: int) -> dict:
+EXPOSURE_OFFSETS = (260, 262, 272, 274, 288, 290, 292)
+SHUTTER_OFFSETS = (262, 274, 290, 292)
+APERTURE_RAW_OFFSETS = (260, 272)
+EXPOSURE_FIELDS = {
+    260: ("Aperture, raw stop value", "aperture"),
+    262: ("Shutter, raw stop value", "shutter"),
+    272: ("Aperture, raw stop value (copy)", "aperture"),
+    274: ("Shutter, raw stop value (copy)", "shutter"),
+    288: ("Aperture (F-number)", "aperture"),
+    290: ("Shutter speed: numerator", "shutter"),
+    292: ("Shutter speed: denominator (1/x)", "shutter"),
+}
+SECONDARY_SLOT_TARGETS = 2
+
+
+def detect_exposure_mirror(camera_or_doc: dict | None) -> tuple[int, int, int]:
+    """Return `(live_record, set_record, element_bytes)` from camera/definition `mirrors`, else default `(0x018c, 0x0180, 320)`."""
+    if isinstance(camera_or_doc, dict):
+        cam_block = camera_or_doc.get("camera") if isinstance(camera_or_doc.get("camera"), dict) else camera_or_doc
+        for entry in cam_block.get("mirrors") or ():
+            if isinstance(entry, dict) and {"live_record", "set_record", "element_bytes"} <= entry.keys():
+                return int(entry["live_record"]), int(entry["set_record"]), int(entry["element_bytes"])
+    return APERTURE_COPIES, APERTURE_SET, SET_BLOCK
+
+
+def read_u16_fields(raw: bytes, offsets=EXPOSURE_OFFSETS) -> dict[int, int]:
+    """Read little-endian u16 exposure block fields at `offsets`."""
+    return {o: struct.unpack_from("<H", raw, o)[0] for o in offsets if o + 2 <= len(raw)}
+
+
+def exposure_field_keys(section: int, offset: int, camera_or_doc: dict | None = None) -> tuple[str, str, str]:
+    """Return `(set_def_key, set_file_key, live_key)` for `offset` in memory exposure block of `section`."""
+    live_rec, set_rec, block_bytes = detect_exposure_mirror(camera_or_doc)
+    set_hex = set_twins.hexid(set_rec)
+    live_hex = set_twins.hexid(live_rec)
+    return (
+        f"set:{set_hex}@{offset}",
+        f"set{section}:{set_hex}@{offset}",
+        f"global:{live_hex}@{offset + block_bytes * (section - 1)}",
+    )
+
+
+def aperture_keys(section: int, camera_or_doc: dict | None = None) -> tuple:
+    """The definition's keys of the F-number a registration of `section` writes (resolved via mirrors when provided)."""
+    ap_at = detect_aperture_offset(camera_or_doc)
+    set_def_key, _, live_key = exposure_field_keys(section, ap_at, camera_or_doc)
+    return (set_def_key, live_key)
+
+
+def slot_apertures(cs, section: int, camera_or_doc: dict | None = None) -> dict:
     """{key: the F-number (F x 100) it holds, or None where it cannot be read} for aperture_keys(section) in `cs`."""
+    live_rec, set_rec, _block_bytes = detect_exposure_mirror(camera_or_doc)
     out = {}
-    for key, (sec, rid) in zip(aperture_keys(section), ((section, APERTURE_SET), (0, APERTURE_COPIES)), strict=True):
+    for key, (sec, rid) in zip(aperture_keys(section, camera_or_doc), ((section, set_rec), (0, live_rec)), strict=True):
         at = int(key.rsplit("@", 1)[1])
         rec = cs.get(sec, rid)
         raw = rec.raw[at:at + 2] if rec is not None else b""
@@ -469,8 +575,52 @@ def set_fnumber(link, v: int, ready=None, tries: int = SET_TRIES):
                 raise
 
 
+def _raw_apex_aperture_lines(cs, v: int, slot: str, section: int, frames: dict,
+                             before: str | None, dat: str, doc: dict | None) -> list[dict]:
+    """Emit canonical `registration mirror` lines for raw APEX aperture offsets (260, 272) when populated."""
+    live_rec, set_rec, block_bytes = detect_exposure_mirror(doc)
+    rec_set = cs.get(section, set_rec)
+    rec_live = cs.get(0, live_rec)
+    start_off = (section - 1) * block_bytes
+    if rec_set is None or rec_live is None or len(rec_live.raw) < start_off + block_bytes:
+        return []
+    mirror_ok = rec_live.raw[start_off:start_off + block_bytes] == rec_set.raw[:block_bytes]
+    set_fields = read_u16_fields(rec_set.raw, APERTURE_RAW_OFFSETS)
+    live_fields = read_u16_fields(rec_live.raw[start_off:start_off + block_bytes], APERTURE_RAW_OFFSETS)
+    out: list[dict] = []
+    for off in APERTURE_RAW_OFFSETS:
+        sval, lval = set_fields.get(off), live_fields.get(off)
+        if not sval or not lval:
+            continue
+        set_def_key, set_file_key, live_key = exposure_field_keys(section, off, doc)
+        ok = bool(mirror_ok and sval == lval)
+        via = f"FNumber {v} set through the SDK and read back, then slot {slot} registered ({MEMORY_ROW}, Enter on the slot)"
+        for rec_def, rec_file, held_val in ((set_def_key, set_file_key, sval), (live_key, live_key, lval)):
+            out.append({
+                "path": [MEMORY_ROW, EXPOSURE_FIELDS[off][0]],
+                "menu": MEMORY_ROW,
+                "kind": KIND,
+                "record": rec_def,
+                "key": rec_file,
+                "index": held_val,
+                "label": f_label(v),
+                "slot": slot,
+                "sdk_value": v,
+                "mirror_ok": mirror_ok,
+                "via": via,
+                "base": before,
+                "dat": dat,
+                "after": dat,
+                "applied": ok,
+                **({} if ok else {"not_applied": f"mirror_ok={mirror_ok}, field @{off}={held_val}"}),
+                "frames": frames,
+            })
+    return out
+
+
 def register_apertures(link, values: list, slot: str, section: int, register, download, stopped, say,
-                       word: str = "not offered", ready=None) -> tuple:
+                       word: str = "not offered", ready=None, doc: dict | None = None,
+                       include_raw_apex: bool = False, initial_base: str | None = None) -> tuple:
     """Each F-number of `values` set through the SDK (set_fnumber: on the shooting screen, once the camera takes
     FNumber; link.set("FNumber"), an exposure property camkit.safety.SET_PROPERTIES allows), read back, then the slot
     registered (`register()`) and a download made (`download(tag)`): the slot's two records (aperture_keys) must hold
@@ -480,7 +630,9 @@ def register_apertures(link, values: list, slot: str, section: int, register, do
     stops the registrations, never a value counted refused for it. Returns (the proof lines, one per record a
     registration wrote, applied where the record holds the value; the values not set; whether a stop ended it)."""
     from prove_run import Failed
-    lines, not_set, before = [], [], None
+    lines, not_set, before = [], [], initial_base
+    ap_at = detect_aperture_offset(doc)
+    set_def_key, set_file_key, live_key = exposure_field_keys(section, ap_at, doc)
     for v in values:
         if stopped():
             say(f"stopped before F-number {f_label(v)}: the registrations so far are kept, the restore puts the slot back")
@@ -501,16 +653,19 @@ def register_apertures(link, values: list, slot: str, section: int, register, do
             say(f"   {f_label(v)}: {word} (the camera reads back {back}); nothing registered, nothing forced")
             continue
         frames = register()
-        dat, cs = download(f"aperture-{v}")
-        got = slot_apertures(cs, section)
+        dat, cs = download(f"aperture-s{section}-{v}")
+        got = slot_apertures(cs, section, doc)
         for key, held in got.items():
             ok = held == v
+            file_key = live_key if key == live_key else set_file_key
             lines.append({"path": [MEMORY_ROW, "Aperture"], "menu": MEMORY_ROW, "kind": KIND, "record": key,
-                          "index": v, "label": f_label(v), "slot": slot,
+                          "key": file_key, "index": v, "label": f_label(v), "slot": slot,
                           "via": f"FNumber {v} set through the SDK and read back, then slot {slot} registered "
                                  f"({MEMORY_ROW}, Enter on the slot)",
                           "base": before, "dat": dat, "after": dat, "applied": ok,
                           **({} if ok else {"not_applied": f"the record holds {held}, not {v}"}), "frames": frames})
+        if include_raw_apex:
+            lines.extend(_raw_apex_aperture_lines(cs, v, slot, section, frames, before, dat, doc))
         say(f"   {f_label(v)}: registered; " + ", ".join(f"{k} {'holds it' if got[k] == v else f'holds {got[k]}'}"
                                                          for k in got))
         before = dat
@@ -575,97 +730,181 @@ def fnumber_settable(link, tries: int = FNUMBER_TRIES, pause: float = FNUMBER_PA
                  "reads so: ask the owner to look at the lens; in P, S or Auto the camera sets FNumber itself")
 
 
+def _secondary_targets(todo: list, held=None) -> list:
+    """Pick up to `SECONDARY_SLOT_TARGETS` diverse values for secondary slots, keeping `held` last if present."""
+    if len(todo) <= SECONDARY_SLOT_TARGETS:
+        return list(todo)
+    last = held if (held is not None and held in todo and held != todo[0]) else todo[-1]
+    return [todo[0], last]
+
+
+def _validate_target_slots(start_cs, model_name: str, in_mode_name: str, target_slots: list[str],
+                           fill_empty: bool, doc: dict | None) -> None:
+    """Refuse empty/mismatched slots before any registration press."""
+    from prove_run import Failed
+    if not target_slots:
+        raise Failed(f"no filled {in_mode_name} memory slots in the start file (never fills empty slots)")
+    for sl in target_slots:
+        sec = section_of(sl)
+        why = family_refused(start_cs, model_name, sl, doc=doc) or slot_refused(start_cs, model_name, sec, sl, fill_empty)
+        if why:
+            raise Failed(why)
+
+
+def _write_exposure_mirror_summary(run_dir: Path, kind: str, lines: list[dict], stopped: bool) -> None:
+    """Persist compact per-slot mirror parity summary (never storing raw owner baseline values)."""
+    by_slot: dict[str, dict] = {}
+    for ln in lines:
+        sl = str(ln.get("slot") or "")
+        entry = by_slot.setdefault(sl, {"records": set(), "lines": 0, "applied": 0, "mirror_ok": True})
+        if ln.get("record"):
+            entry["records"].add(ln["record"])
+        entry["lines"] += 1
+        entry["applied"] += int(bool(ln.get("applied")))
+        if "mirror_ok" in ln:
+            entry["mirror_ok"] = bool(entry["mirror_ok"] and ln["mirror_ok"])
+    payload = {
+        "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "mode": kind,
+        "stopped": stopped,
+        "slots": {
+            sl: {
+                "records": sorted(data["records"]),
+                "lines": data["lines"],
+                "applied": data["applied"],
+                "mirror_ok": data["mirror_ok"] and data["applied"] == data["lines"],
+            }
+            for sl, data in by_slot.items()
+        },
+    }
+    write_json(run_dir / "exposure_mirror.json", payload, indent=1)
+
+
+def _sweep_aperture_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_cs, start_dat_name: str,
+                          target_slots: list[str], say, run_dir: Path) -> tuple[bool, list[dict], list[dict], bool]:
+    """Run FNumber sweep across `target_slots`, putting live FNumber back before returning."""
+    got = fnumber_settable(link)
+    held, lens = got.get("current"), list(got.get("values") or [])
+    only = {int(x) for x in a.values.split(",")} if getattr(a, "values", None) else None
+    beyond = bool(getattr(a, "beyond_lens", False))
+    if beyond:
+        sec0 = section_of(target_slots[0])
+        table = [v for v, _ in next((s.get("values") or [] for s in doc.get("settings") or []
+                                     if s.get("key") == aperture_keys(sec0, doc)[0]), [])]
+        todo = beyond_lens(table, lens)
+        say(f"--beyond-lens ({BEYOND_WORD}): {len(todo)} F-numbers of the table the lens does not offer, each tried "
+            "once through the same SDK set; one refused or read back otherwise is recorded, never forced")
+    else:
+        todo = aperture_order(lens, held, only)
+        missing = not_offered(lens, only)
+        if missing:
+            say(f"not offered by the attached lens, never set: {', '.join(f_label(v) for v in missing)}")
+    if getattr(a, "limit", 0):
+        todo = todo[:a.limit] + ([held] if held in todo[a.limit:] else [])
+    say(f"the lens offers {len(lens)} F-numbers ({f_label(min(lens)) if lens else '-'} to "
+        f"{f_label(max(lens)) if lens else '-'}); {len(todo)} to register over slot(s) {target_slots}"
+        + ("" if beyond else f", {f_label(held)} (held) last"))
+
+    def dl(tag):
+        p = download(cam, link, hdmi, tag)
+        return p.name, camset.read(p)
+
+    def ready():
+        from prove_run import to_shooting
+        from runner import close_screen
+        close_screen(cam, link)
+        to_shooting(link, hdmi, "the SDK's FNumber set")
+
+    all_lines: list[dict] = []
+    all_not_set: list[dict] = []
+    stopped = False
+    word = "refused" if beyond else "not offered"
+    try:
+        prev_base = start_dat_name
+        for idx, slot_name in enumerate(target_slots):
+            section = section_of(slot_name)
+            slot_todo = todo if idx == 0 else _secondary_targets(todo, held=held)
+            if idx > 0:
+                say(f"verifying aperture mirror on secondary filled slot {slot_name} (set{section}): "
+                    f"{[f_label(v) for v in slot_todo]}")
+
+            def register(sl=slot_name):
+                return register_slot(cam, cycle, model, sl, say, a.allow)
+
+            sl_lines, sl_not_set, sl_stopped = register_apertures(
+                link, slot_todo, slot_name, section, register, dl,
+                lambda: (run_dir / "STOP").exists(), say,
+                word=word, doc=doc, ready=ready, include_raw_apex=True, initial_base=prev_base,
+            )
+            all_lines.extend(sl_lines)
+            all_not_set.extend(sl_not_set)
+            if sl_lines:
+                prev_base = sl_lines[-1]["dat"]
+            if sl_stopped:
+                stopped = True
+                break
+        if beyond and all_not_set:
+            write_json(run_dir / "beyond_lens.json", {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "slots": target_slots,
+                                                      "lens": lens, "refused": all_not_set}, indent=1)
+    finally:
+        back = put_back_aperture(link, held, say, ready)
+    return back, all_lines, all_not_set, stopped
+
+
 def prove_apertures(a, doc: dict, allowance: str) -> int:
-    """--aperture: one session (decision 15). The start download; the slot must be filled already (slot_filled: a
-    registration fills an empty slot for good); the camera must take FNumber (Stills A or M); then every F-number the
-    attached lens offers (the SDK's list), or --values among it, set, read back and registered (register_apertures),
-    the held one last; the live aperture put back and read back; the start file uploaded and checked, which puts the
-    slot's records back (the filled mark and the two records NOT_BY_FILE names aside). Proof lines in the run's
-    proofs.jsonl ("registration mirror", no live record: pass2_report.mirrored_values hands them to the writer)."""
+    """--aperture: one session (decision 15). Registers filled slots (or an empty slot with --fill-empty-slot)
+    for every F-number the lens offers, recording @288 and raw APEX @260/@272 registration mirror lines."""
     from camkit.frames import eyes_from_config
     from camkit.runs import Run, mark_proof_run
-    from prove_run import Failed
     from runner import load_scan, proofs_file, prover_session
     model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
-    section = section_of(a.slot)
+    slots_arg = getattr(a, "slots", None)
+    dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
+    expected_sections: set[int] = set()
+    if not dynamic_all:
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode)
+        expected_sections.update(section_of(sl) for sl in pre_slots)
+    expected_arg = (
+        (lambda _after: expected_keys_for_slots(model_name, expected_sections))
+        if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
+    )
     cycle, model = load_scan(run_scan(a))
     run = Run(a.run)
     hdmi = eyes_from_config(run)
     say = lambda m: print(m, flush=True)     # noqa: E731
-    only = {int(x) for x in a.values.split(",")} if a.values else None
     status, put_back = 1, {"back": True}
     with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
-            prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_keys(model_name, section),
+            prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
                            end_why="the settings download after the registrations") as s:
         cam, link = s.cam, s.link
         start_cs = camset.read(s.start)
-        why = family_refused(start_cs, model_name, a.slot, doc=doc) or \
-            slot_refused(start_cs, model_name, section, a.slot, a.fill_empty_slot)
-        if why:
-            raise Failed(why)
-        if not slot_filled(start_cs, model_name, section):
-            say(f"slot {a.slot} is empty in the start file and is filled by this run for good ({FILL_EMPTY_WORD}): "
-                f"{NOT_PUT_BACK}")
-        got = fnumber_settable(link)
-        held, lens = got.get("current"), list(got.get("values") or [])
-        if a.beyond_lens:
-            table = [v for v, _ in next((s.get("values") or [] for s in doc.get("settings") or []
-                                         if s.get("key") == aperture_keys(section)[0]), [])]
-            todo = beyond_lens(table, lens)
-            say(f"--beyond-lens ({BEYOND_WORD}): {len(todo)} F-numbers of the table the lens does not offer, each tried "
-                "once through the same SDK set; one refused or read back otherwise is recorded, never forced")
-        else:
-            todo = aperture_order(lens, held, only)
-            missing = not_offered(lens, only)
-            if missing:
-                say(f"not offered by the attached lens, never set: {', '.join(f_label(v) for v in missing)}")
-        if a.limit:
-            todo = todo[:a.limit] + ([held] if held in todo[a.limit:] else [])
-        say(f"the lens offers {len(lens)} F-numbers ({f_label(min(lens)) if lens else '-'} to "
-            f"{f_label(max(lens)) if lens else '-'}); {len(todo)} to register"
-            + ("" if a.beyond_lens else f", {f_label(held)} (held) last"))
-
-        def register():
-            return register_slot(cam, cycle, model, a.slot, say, a.allow)
-
-        def dl(tag):
-            p = download(cam, link, hdmi, tag)
-            return p.name, camset.read(p)
-
-        def ready():
-            # on the shooting screen before an SDK set: the kit's usual way out of a menu, the screen read
-            from prove_run import to_shooting
-            from runner import close_screen
-            close_screen(cam, link)
-            to_shooting(link, hdmi, "the SDK's FNumber set")
-        lines, not_set, stopped = [], [], False
-        try:
-            lines, not_set, stopped = register_apertures(link, todo, a.slot, section, register, dl,
-                                                         lambda: (run.dir / "STOP").exists(), say,
-                                                         word="refused" if a.beyond_lens else "not offered",
-                                                         ready=ready)
-            if a.beyond_lens and not_set:
-                write_json(run.dir / "beyond_lens.json", {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "slot": a.slot,
-                                                          "lens": lens, "refused": not_set}, indent=1)
-        finally:
-            back = put_back["back"] = put_back_aperture(link, held, say, ready)
+        target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
+                                            model_name=model_name, doc=doc)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, a.fill_empty_slot, doc)
+        expected_sections.update(section_of(sl) for sl in target_slots)
+        for sl in target_slots:
+            sec = section_of(sl)
+            if not slot_filled(start_cs, model_name, sec):
+                say(f"slot {sl} is empty in the start file and is filled by this run for good ({FILL_EMPTY_WORD}): "
+                    f"{NOT_PUT_BACK}")
+        back, lines, not_set, stopped = _sweep_aperture_slots(
+            a, doc, cam, link, hdmi, cycle, model, start_cs, s.start.name, target_slots, say, run.dir,
+        )
+        put_back["back"] = back
         for line in lines:
             out.write(json.dumps(line) + "\n")
         out.flush()
         if lines:
+            _write_exposure_mirror_summary(run.dir, "aperture", lines, stopped)
             mark_proof_run(run.dir, "kit/provers/memreg_run.py")
         applied = sum(1 for x in lines if x["applied"])
         say(f"{len(lines)} proof lines, {applied} applied; {len(not_set)} F-numbers not set"
             + ("; stopped by the STOP file between registrations" if stopped else ""))
-        # beyond the lens a refusal is a result, not a failure: the run is whole where every value that took applied
         status = status_of(back, applied, len(lines), stopped, a.beyond_lens, len(not_set))
-    # a run the registrations stopped part way still ends EXIT_UNRESTORED where its put-back failed (status_of)
     return status if put_back["back"] else EXIT_UNRESTORED
 
 
 # ---------------------------------------------------------------- --shutter: electronic ShutterSpeed into filled slot
-
-EXPOSURE_OFFSETS = (260, 262, 272, 274, 288, 290, 292)
 
 
 def decode_shutter(v: int) -> str:
@@ -703,21 +942,6 @@ def pick_shutter_targets(values: list[int], orig: int) -> list[int]:
             if len(chosen) >= 3:
                 break
     return chosen
-
-
-def detect_exposure_mirror(camera_or_doc: dict | None) -> tuple[int, int, int]:
-    """Return `(live_record, set_record, element_bytes)` from camera/definition `mirrors`, else default `(0x018c, 0x0180, 320)`."""
-    if isinstance(camera_or_doc, dict):
-        cam_block = camera_or_doc.get("camera") if isinstance(camera_or_doc.get("camera"), dict) else camera_or_doc
-        for entry in cam_block.get("mirrors") or ():
-            if isinstance(entry, dict) and {"live_record", "set_record", "element_bytes"} <= entry.keys():
-                return int(entry["live_record"]), int(entry["set_record"]), int(entry["element_bytes"])
-    return APERTURE_COPIES, APERTURE_SET, SET_BLOCK
-
-
-def read_u16_fields(raw: bytes, offsets=EXPOSURE_OFFSETS) -> dict[int, int]:
-    """Read little-endian u16 exposure block fields at `offsets`."""
-    return {o: struct.unpack_from("<H", raw, o)[0] for o in offsets if o + 2 <= len(raw)}
 
 
 def shutter_settable(link, tries: int = FNUMBER_TRIES, pause: float = FNUMBER_PAUSE) -> dict:
@@ -767,94 +991,228 @@ def put_back_shutter(link, held: int, say, ready=None) -> bool:
     return True
 
 
-def prove_shutter(a, doc: dict, allowance: str) -> int:
-    """--shutter: prove electronic `ShutterSpeed` exposure-block fields into an already-filled memory slot.
-
-    Electronic-only: never modifies `FNumber`, mechanical lens aperture, or empty slots.
-    """
-    from camkit.frames import eyes_from_config
-    from camkit.runs import Run, mark_proof_run
-    from prove_run import Failed, to_shooting
-    from runner import close_screen, load_scan, proofs_file, prover_session
-    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
-    section = section_of(a.slot)
+def shutter_mirror_lines(cs, slot: str, section: int, ss_val: int, base_dat: str | None, dat_name: str,
+                         frames: dict, doc: dict | None = None) -> tuple[bool, dict[int, int], dict[int, int], list[dict]]:
+    """Build canonical `registration mirror` proof lines for shutter exposure block offsets (262, 274, 290, 292)."""
     live_rec, set_rec, block_bytes = detect_exposure_mirror(doc)
-    cycle, model = load_scan(run_scan(a))
-    run = Run(a.run)
-    hdmi = eyes_from_config(run)
-    say = lambda m: print(m, flush=True)     # noqa: E731
-    only = {int(x) for x in a.values.split(",")} if a.values else None
-    back_ok = True
-    lines = []
-    with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
-            prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_keys(model_name, section),
-                           end_why="the settings download after the shutter speed registrations") as s:
-        cam, link = s.cam, s.link
-        start_cs = camset.read(s.start)
-        why = family_refused(start_cs, model_name, a.slot, doc=doc) or \
-            slot_refused(start_cs, model_name, section, a.slot, False)
-        if why:
-            raise Failed(why)
+    rec_set = cs.get(section, set_rec)
+    rec_live = cs.get(0, live_rec)
+    start_off = (section - 1) * block_bytes
+    mirror_ok = (
+        rec_set is not None and rec_live is not None and
+        len(rec_live.raw) >= start_off + block_bytes and
+        rec_live.raw[start_off:start_off + block_bytes] == rec_set.raw[:block_bytes]
+    )
+    set_fields = read_u16_fields(rec_set.raw) if rec_set is not None else {}
+    live_fields = (
+        read_u16_fields(rec_live.raw[start_off:start_off + block_bytes])
+        if rec_live is not None and len(rec_live.raw) >= start_off + block_bytes else {}
+    )
+    num, den, lbl = int(ss_val) >> 16, int(ss_val) & 0xFFFF, decode_shutter(ss_val)
+    via = f"ShutterSpeed {lbl} ({ss_val}) set through the SDK and read back, then slot {slot} registered ({MEMORY_ROW}, Enter on the slot)"
+    lines: list[dict] = []
+    for off in SHUTTER_OFFSETS:
+        sval, lval = set_fields.get(off), live_fields.get(off)
+        set_def_key, set_file_key, live_key = exposure_field_keys(section, off, doc)
+        field_name = EXPOSURE_FIELDS[off][0]
+        if off == 290:
+            expected_val, field_lbl = num, str(num)
+        elif off == 292:
+            expected_val, field_lbl = den, str(den)
+        else:
+            expected_val, field_lbl = sval, lbl
+        for rec_def, rec_file, got_val in ((set_def_key, set_file_key, sval), (live_key, live_key, lval)):
+            ok = (
+                bool(mirror_ok and got_val == expected_val)
+                if off in (290, 292)
+                else bool(mirror_ok and sval is not None and lval is not None and sval > 0 and sval == lval)
+            )
+            idx_val = got_val if got_val is not None else (expected_val if expected_val is not None else 0)
+            lines.append({
+                "path": [MEMORY_ROW, field_name],
+                "menu": MEMORY_ROW,
+                "kind": KIND,
+                "record": rec_def,
+                "key": rec_file,
+                "index": idx_val,
+                "label": field_lbl,
+                "slot": slot,
+                "sdk_value": ss_val,
+                "numerator": num,
+                "denominator": den,
+                "mirror_ok": mirror_ok,
+                "via": via,
+                "base": base_dat,
+                "dat": dat_name,
+                "after": dat_name,
+                "applied": ok,
+                **({} if ok else {"not_applied": f"mirror_ok={mirror_ok}, field @{off}={got_val}, expected={expected_val}"}),
+                "frames": frames,
+            })
+    return mirror_ok, set_fields, live_fields, lines
 
-        def ready():
-            close_screen(cam, link)
-            to_shooting(link, hdmi, "shooting screen before ShutterSpeed set")
 
-        ready()
-        info = shutter_settable(link)
-        orig_ss = int(info.get("current"))
-        offered = [int(v) for v in (info.get("values") or [])]
-        todo = [v for v in offered if only is None or v in only] if only is not None else pick_shutter_targets(offered, orig_ss)
-        if a.limit:
-            todo = todo[:a.limit]
-        say(f"ShutterSpeed writable ({len(offered)} offered); orig={decode_shutter(orig_ss)}; targets={[decode_shutter(v) for v in todo]}")
-        prev_dat = s.start.name
-        try:
-            for idx, ss_val in enumerate(todo):
-                if (run.dir / "STOP").exists():
+def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_name: str,
+                         target_slots: list[str], say, out, run_dir: Path) -> tuple[bool, list[dict], bool]:
+    """Run electronic ShutterSpeed sweep across `target_slots`, putting live ShutterSpeed back before returning."""
+    from prove_run import Failed, to_shooting
+    from runner import close_screen
+
+    def ready():
+        close_screen(cam, link)
+        to_shooting(link, hdmi, "shooting screen before ShutterSpeed set")
+
+    ready()
+    info = shutter_settable(link)
+    orig_ss = int(info.get("current"))
+    offered = [int(v) for v in (info.get("values") or [])]
+    only = {int(x) for x in a.values.split(",")} if getattr(a, "values", None) else None
+    todo = [v for v in offered if only is None or v in only] if only is not None else pick_shutter_targets(offered, orig_ss)
+    if getattr(a, "limit", 0):
+        todo = todo[:a.limit]
+    say(f"ShutterSpeed writable ({len(offered)} offered); orig={decode_shutter(orig_ss)}; "
+        f"targets={[decode_shutter(v) for v in todo]} over slot(s) {target_slots}")
+    prev_dat = start_dat_name
+    lines: list[dict] = []
+    stopped = False
+    try:
+        for s_idx, slot_name in enumerate(target_slots):
+            section = section_of(slot_name)
+            slot_todo = todo if s_idx == 0 else _secondary_targets(todo)
+            if s_idx > 0:
+                say(f"verifying shutter mirror on secondary filled slot {slot_name} (set{section}): "
+                    f"{[decode_shutter(v) for v in slot_todo]}")
+            for idx, ss_val in enumerate(slot_todo):
+                if (run_dir / "STOP").exists():
                     say("stopped before ShutterSpeed target: restoring start file")
+                    stopped = True
                     break
                 lbl = decode_shutter(ss_val)
                 got_back = set_shutter(link, ss_val, ready)
                 if got_back != ss_val:
                     raise Failed(f"ShutterSpeed {lbl} ({ss_val}) read back {got_back}")
-                frames = register_slot(cam, cycle, model, a.slot, say, a.allow)
-                p = download(cam, link, hdmi, f"ss-{idx}-{ss_val}")
+                frames = register_slot(cam, cycle, model, slot_name, say, a.allow)
+                p = download(cam, link, hdmi, f"ss-s{section}-{idx}-{ss_val}")
                 cs = camset.read(p)
-                rec_set = cs.get(section, set_rec)
-                rec_live = cs.get(0, live_rec)
-                start_off = (section - 1) * block_bytes
-                mirror_ok = (rec_set is not None and rec_live is not None and
-                             len(rec_live.raw) >= start_off + block_bytes and
-                             rec_live.raw[start_off:start_off + block_bytes] == rec_set.raw[:block_bytes])
-                line = {
-                    "path": [MEMORY_ROW, "Shutter Speed"],
-                    "kind": "memory_shutter_mirror",
-                    "slot": a.slot,
-                    "sdk_value": ss_val,
-                    "label": lbl,
-                    "numerator": ss_val >> 16,
-                    "denominator": ss_val & 0xFFFF,
-                    "mirror_ok": mirror_ok,
-                    "set1_fields": read_u16_fields(rec_set.raw) if rec_set is not None else {},
-                    "live0_fields": read_u16_fields(rec_live.raw[start_off:start_off + block_bytes]) if rec_live is not None else {},
-                    "base": prev_dat,
-                    "dat": p.name,
-                    "applied": mirror_ok,
-                    "frames": frames,
-                }
-                lines.append(line)
-                out.write(json.dumps(line) + "\n")
+                mirror_ok, _sf, _lf, slot_lines = shutter_mirror_lines(
+                    cs, slot_name, section, ss_val, prev_dat, p.name, frames, doc=doc,
+                )
+                for line in slot_lines:
+                    lines.append(line)
+                    out.write(json.dumps(line) + "\n")
                 out.flush()
                 prev_dat = p.name
-                say(f"   {lbl:8s}: mirror_ok={mirror_ok}")
-        finally:
-            back_ok = put_back_shutter(link, orig_ss, say, ready)
+                say(f"   slot {slot_name} {lbl:8s}: mirror_ok={mirror_ok} ({len(slot_lines)} lines)")
+            if stopped:
+                break
+    finally:
+        back_ok = put_back_shutter(link, orig_ss, say, ready)
+    return back_ok, lines, stopped
+
+
+def prove_shutter(a, doc: dict, allowance: str) -> int:
+    """--shutter: prove electronic `ShutterSpeed` exposure-block fields into already-filled memory slot(s).
+
+    Electronic-only: never modifies `FNumber`, mechanical lens aperture, or empty slots.
+    """
+    from camkit.frames import eyes_from_config
+    from camkit.runs import Run, mark_proof_run
+    from runner import load_scan, proofs_file, prover_session
+    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
+    slots_arg = getattr(a, "slots", None)
+    dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
+    expected_sections: set[int] = set()
+    if not dynamic_all:
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode)
+        expected_sections.update(section_of(sl) for sl in pre_slots)
+    expected_arg = (
+        (lambda _after: expected_keys_for_slots(model_name, expected_sections))
+        if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
+    )
+    cycle, model = load_scan(run_scan(a))
+    run = Run(a.run)
+    hdmi = eyes_from_config(run)
+    say = lambda m: print(m, flush=True)     # noqa: E731
+    back_ok = True
+    lines: list[dict] = []
+    stopped = False
+    with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
+            prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
+                           end_why="the settings download after the shutter speed registrations") as s:
+        cam, link = s.cam, s.link
+        start_cs = camset.read(s.start)
+        target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
+                                            model_name=model_name, doc=doc)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc)
+        expected_sections.update(section_of(sl) for sl in target_slots)
+        back_ok, lines, stopped = _sweep_shutter_slots(
+            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir,
+        )
         if lines:
+            _write_exposure_mirror_summary(run.dir, "shutter", lines, stopped)
             mark_proof_run(run.dir, "kit/provers/memreg_run.py")
     if not back_ok:
         return EXIT_UNRESTORED
-    return 0 if lines and all(x["applied"] for x in lines) else 1
+    return 0 if lines and not stopped and all(x["applied"] for x in lines) else 1
+
+
+def prove_exposure(a, doc: dict, allowance: str) -> int:
+    """--exposure: single-session exposure mirror prover across filled slots (ShutterSpeed, plus FNumber if --include-aperture)."""
+    from camkit.frames import eyes_from_config
+    from camkit.runs import Run, mark_proof_run
+    from runner import load_scan, proofs_file, prover_session
+    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
+    slots_arg = getattr(a, "slots", None)
+    dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
+    expected_sections: set[int] = set()
+    if not dynamic_all:
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode)
+        expected_sections.update(section_of(sl) for sl in pre_slots)
+    expected_arg = (
+        (lambda _after: expected_keys_for_slots(model_name, expected_sections))
+        if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
+    )
+    cycle, model = load_scan(run_scan(a))
+    run = Run(a.run)
+    hdmi = eyes_from_config(run)
+    say = lambda m: print(m, flush=True)     # noqa: E731
+    shutter_back, aperture_back = True, True
+    all_lines: list[dict] = []
+    stopped = False
+    with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
+            prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
+                           end_why="the settings download after the exposure registrations") as s:
+        cam, link = s.cam, s.link
+        start_cs = camset.read(s.start)
+        target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
+                                            model_name=model_name, doc=doc)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc)
+        expected_sections.update(section_of(sl) for sl in target_slots)
+        shutter_back, ss_lines, stopped = _sweep_shutter_slots(
+            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir,
+        )
+        all_lines.extend(ss_lines)
+        if getattr(a, "include_aperture", False) and not stopped:
+            base_after_ss = ss_lines[-1]["dat"] if ss_lines else s.start.name
+            aperture_back, ap_lines, _ap_not_set, ap_stopped = _sweep_aperture_slots(
+                a, doc, cam, link, hdmi, cycle, model, start_cs, base_after_ss, target_slots, say, run.dir,
+            )
+            for line in ap_lines:
+                out.write(json.dumps(line) + "\n")
+            out.flush()
+            all_lines.extend(ap_lines)
+            stopped = stopped or ap_stopped
+        if all_lines:
+            _write_exposure_mirror_summary(
+                run.dir,
+                "exposure+aperture" if getattr(a, "include_aperture", False) else "exposure",
+                all_lines,
+                stopped,
+            )
+            mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+    if not shutter_back or not aperture_back:
+        return EXIT_UNRESTORED
+    return 0 if all_lines and not stopped and all(x["applied"] for x in all_lines) else 1
 
 
 def look_tabs(a, doc: dict) -> int:
@@ -1269,9 +1627,12 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="print the plan only; no camera")
     add_scan_argument(ap, default=LATEST_SCAN, mode="Stills")
     add_in_argument(ap)
-    ap.add_argument("--slot", choices=list(SLOTS), default="1",
+    ap.add_argument("--slot", choices=list(SLOTS), default=None,
                     help="the memory slot to register: 1, 2 or 3 (Stills), 'Movie 1', 'S&Q 1' ...; only one whose tab "
                          "has been seen lit on its family's memory screen (SEEN_LIT), with the camera in its family")
+    ap.add_argument("--slots", default=None,
+                    help="with --shutter, --aperture, or --exposure: comma-separated slot names (e.g. '1,2,3') or "
+                         "'all'/'filled' for every filled slot in --in mode")
     ap.add_argument("--look-tabs", action="store_true",
                     help="look only: open the memory screen of the family the camera is in, light tabs 1 to 3 by Right "
                          "and measure each, MENU out; nothing registered (tab_looks.json)")
@@ -1283,8 +1644,13 @@ def main(argv=None) -> int:
     ap.add_argument("--shutter", action="store_true",
                     help="electronic-only ShutterSpeed SDK sets registered into an already-filled slot "
                          "(prove_shutter; never touches FNumber or empty slots)")
-    ap.add_argument("--values", default=None, help="with --aperture: these F-numbers only (F x 100, comma-separated); "
-                                                   "one the lens does not offer is said, never set")
+    ap.add_argument("--exposure", action="store_true",
+                    help="combined single-session exposure mirror prover across filled slots (ShutterSpeed, plus "
+                         "FNumber when --include-aperture is also passed)")
+    ap.add_argument("--include-aperture", action="store_true",
+                    help="with --exposure: also sweep FNumber (moves lens aperture blades, ADR 0002)")
+    ap.add_argument("--values", default=None, help="with --aperture/--shutter: these values only (comma-separated); "
+                                                   "one not offered is said, never set")
     ap.add_argument("--fill-empty-slot", action="store_true",
                     help="with --aperture: register the slot even where it is empty in the start file, which fills it "
                          f"for good: {NOT_PUT_BACK} ({FILL_EMPTY_WORD})")
@@ -1299,6 +1665,8 @@ def main(argv=None) -> int:
     ap.add_argument("--infra-section", type=int, default=1, help="section number for --infra-diff (default 1)")
     ap.add_argument("--infra-record", default=None, help="optional hex record id for --infra-diff (e.g. 0x023c)")
     a = ap.parse_args(argv)
+    explicit_slot = a.slot
+    a.slot = a.slot or "1"
     if a.infra_diff is not None:
         rec_id = int(a.infra_record, 16) if a.infra_record else None
         got = infra_diff(camset.read(Path(a.infra_diff[0])), camset.read(Path(a.infra_diff[1])),
@@ -1307,13 +1675,19 @@ def main(argv=None) -> int:
             print(f"  {ch['key']}: {ch['before']!r} -> {ch['after']!r}", flush=True)
         print(f"infra diff section {got['section']}: {len(got['changes'])} changes", flush=True)
         return 0
-    if a.shutter and (a.aperture or a.beyond_lens or a.fill_empty_slot):
+    if a.shutter and (a.aperture or a.beyond_lens or a.fill_empty_slot or a.include_aperture or a.exposure):
         sys.exit("memreg_run: --shutter is an electronic-only ShutterSpeed run (never combined with --aperture, "
-                 "--beyond-lens, or --fill-empty-slot)")
+                 "--exposure, --include-aperture, --beyond-lens, or --fill-empty-slot)")
+    if a.exposure and (a.aperture or a.beyond_lens or a.fill_empty_slot):
+        sys.exit("memreg_run: --exposure cannot be combined with --aperture, --beyond-lens, or --fill-empty-slot")
+    if a.include_aperture and not a.exposure:
+        sys.exit("memreg_run: --include-aperture is used with --exposure (moves lens aperture blades, ADR 0002)")
     if a.fill_empty_slot and not a.aperture:
         sys.exit("memreg_run: --fill-empty-slot is the aperture run's (the owner's word for it): give it with --aperture")
     if a.beyond_lens and not a.aperture:
         sys.exit("memreg_run: --beyond-lens is the aperture run's: give it with --aperture")
+    if a.exposure and a.slots is None and explicit_slot is None:
+        a.slots = "all"
     root = paths.run_root()
     doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
     if a.discover_not_by_file:
@@ -1338,17 +1712,41 @@ def main(argv=None) -> int:
                      f"word, --allow {MEMORY_ROW!r}, and no other")
         allowed_or_exit(a.allow)
         return look_tabs(a, doc)
-    if a.shutter:
-        section = section_of(a.slot)
+    if a.exposure:
+        try:
+            plan_slots = resolve_target_slots(a.slots, a.slot, a.in_mode)
+        except ValueError as e:
+            sys.exit(f"memreg_run: {e}")
         live_rec, set_rec, block_bytes = detect_exposure_mirror(doc)
-        print(f"--shutter: slot {a.slot} (set{section}), electronic-only ShutterSpeed SDK set -> register -> verify "
-              f"mirror (live 0x{live_rec:04x} <-> set{section}:0x{set_rec:04x}, block {block_bytes}B); filled slot only",
-              flush=True)
-        if slot_unseen(a.slot):
-            sys.exit(f"memreg_run: {slot_unseen(a.slot)}")
-        menu = menu_of(SLOTS[a.slot][0])
-        if a.in_mode != menu:
-            sys.exit(f"memreg_run: slot {a.slot!r} is on the {menu} menu: give --in {menu}, not --in {a.in_mode}")
+        mode_desc = "ShutterSpeed + FNumber" if a.include_aperture else "ShutterSpeed (electronic-only)"
+        print(f"--exposure: {mode_desc}, slots {plan_slots} (mirrors: live 0x{live_rec:04x} <-> set 0x{set_rec:04x}, "
+              f"block {block_bytes}B); filled slots only", flush=True)
+        if a.list:
+            return 0
+        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
+            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --exposure opens it only with "
+                     f"the owner's word, --allow {MEMORY_ROW!r}, and no other")
+        return prove_exposure(a, doc, allowed_or_exit(a.allow))
+    if a.shutter:
+        live_rec, set_rec, block_bytes = detect_exposure_mirror(doc)
+        if not a.slots:
+            section = section_of(a.slot)
+            print(f"--shutter: slot {a.slot} (set{section}), electronic-only ShutterSpeed SDK set -> register -> verify "
+                  f"mirror (live 0x{live_rec:04x} <-> set{section}:0x{set_rec:04x}, block {block_bytes}B); filled slot only",
+                  flush=True)
+            if slot_unseen(a.slot):
+                sys.exit(f"memreg_run: {slot_unseen(a.slot)}")
+            menu = menu_of(SLOTS[a.slot][0])
+            if a.in_mode != menu:
+                sys.exit(f"memreg_run: slot {a.slot!r} is on the {menu} menu: give --in {menu}, not --in {a.in_mode}")
+        else:
+            try:
+                plan_slots = resolve_target_slots(a.slots, a.slot, a.in_mode)
+            except ValueError as e:
+                sys.exit(f"memreg_run: {e}")
+            print(f"--shutter: slots {plan_slots}, electronic-only ShutterSpeed SDK set -> register -> verify "
+                  f"mirror (live 0x{live_rec:04x} <-> set 0x{set_rec:04x}, block {block_bytes}B); filled slots only",
+                  flush=True)
         if a.list:
             return 0
         if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
@@ -1356,20 +1754,28 @@ def main(argv=None) -> int:
                      f"the owner's word, --allow {MEMORY_ROW!r}, and no other")
         return prove_shutter(a, doc, allowed_or_exit(a.allow))
     if a.aperture:
-        section = section_of(a.slot)
-        print(f"--aperture: slot {a.slot} (set{section}, the {SLOTS[a.slot][0]} memory screen's tab {SLOTS[a.slot][1]}): "
-              "every F-number the attached lens offers (the SDK's list, read "
-              f"at the run's start){f', among {a.values}' if a.values else ''}, each set through the SDK and read "
-              f"back, then the slot registered and a download: {' and '.join(aperture_keys(section))} must hold it; "
-              "the held one last; the live aperture put back and read back; the start file uploaded and checked")
+        if not a.slots:
+            section = section_of(a.slot)
+            print(f"--aperture: slot {a.slot} (set{section}, the {SLOTS[a.slot][0]} memory screen's tab {SLOTS[a.slot][1]}): "
+                  "every F-number the attached lens offers (the SDK's list, read "
+                  f"at the run's start){f', among {a.values}' if a.values else ''}, each set through the SDK and read "
+                  f"back, then the slot registered and a download: {' and '.join(aperture_keys(section, doc))} must hold it; "
+                  "the held one last; the live aperture put back and read back; the start file uploaded and checked")
+            if slot_unseen(a.slot):
+                sys.exit(f"memreg_run: {slot_unseen(a.slot)}")
+            menu = menu_of(SLOTS[a.slot][0])
+            if a.in_mode != menu:
+                sys.exit(f"memreg_run: slot {a.slot!r} is on the {menu} menu: give --in {menu} (the camera switched there, "
+                         f"kit/provers/mode_switch.py --keep), not --in {a.in_mode}. Nothing was sent to the camera")
+        else:
+            try:
+                plan_slots = resolve_target_slots(a.slots, a.slot, a.in_mode)
+            except ValueError as e:
+                sys.exit(f"memreg_run: {e}")
+            print(f"--aperture: slots {plan_slots} (--in {a.in_mode}), FNumber SDK set -> register -> verify "
+                  "mirror; filled slots only unless --fill-empty-slot")
         if a.fill_empty_slot:
             print(f"--fill-empty-slot: an empty slot is registered for good: {NOT_PUT_BACK} ({FILL_EMPTY_WORD})")
-        if slot_unseen(a.slot):
-            sys.exit(f"memreg_run: {slot_unseen(a.slot)}")
-        menu = menu_of(SLOTS[a.slot][0])
-        if a.in_mode != menu:
-            sys.exit(f"memreg_run: slot {a.slot!r} is on the {menu} menu: give --in {menu} (the camera switched there, "
-                     f"kit/provers/mode_switch.py --keep), not --in {a.in_mode}. Nothing was sent to the camera")
         if a.list:
             return 0
         if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:

@@ -430,7 +430,7 @@ def main(argv=None) -> int:
     keep = p.with_name(p.name.replace(".hand.json", ".hand.format1.json"))
     shutil.copyfile(p, keep)
     tmp = p.with_name(p.name + ".part")
-    tmp.write_text(json.dumps(new, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(new, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     tmp.replace(p)
     print(f"converted {paths.shown(p)} to format {FORMAT} (the old file kept as {paths.shown(keep)})")
     for w in left:

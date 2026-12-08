@@ -117,7 +117,7 @@ def _single_crawl_before_dat(run_dir: Path) -> Path | None:
     dat_dir = run_dir / "dat"
     if not dat_dir.is_dir():
         return None
-    befores = sorted(dat_dir.glob("*_before.DAT"))
+    befores = sorted(dat_dir.glob("*_before.DAT"), key=lambda p: p.name)
     if len(befores) != 1:
         return None
     return befores[0]
@@ -174,7 +174,7 @@ def _collect_observations(runs_root: Path) -> list[dict[str, Any]]:
     if not runs_root.is_dir():
         return obs
 
-    for run_dir in sorted(p for p in runs_root.iterdir() if p.is_dir()):
+    for run_dir in sorted((p for p in runs_root.iterdir() if p.is_dir()), key=lambda p: p.name):
         obs_file = run_dir / OBS_FILENAME
         if obs_file.is_file():
             for entry in jsonl.read(obs_file, bad="skip"):

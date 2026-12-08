@@ -41,6 +41,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -822,7 +823,8 @@ def ask_checks(cfgs: list, image: bytes, timeout: float = CHECK_TIMEOUT, roles: 
         wait_sum = sum(w or 0 for w in CHECK_WAITS)
         return sum(_check_timeout(cfg, timeout) * len(CHECK_WAITS) + wait_sum for _, cfg in items) + CHECK_SLACK
 
-    threads = [threading.Thread(target=run_group, args=(items,), daemon=True) for items in groups.values()]
+    threads = [threading.Thread(target=contextvars.copy_context().run, args=(run_group, items), daemon=True)
+               for items in groups.values()]
     deadline = time.monotonic() + max((group_budget(items) for items in groups.values()), default=CHECK_SLACK)
     for th in threads:
         th.start()
@@ -1631,11 +1633,40 @@ BUSY_WAITS = (2, 5, 10, 15, 20, 25, 30, 30, 30, None)  # s between a run's tries
 
 
 class Reader:
-    def __init__(self, name, url, model, parallel=1, timeout=120, kind=None, api_key_env=None, **_):
+    _HOSTED_OPENAI_DOMAINS = (
+        "openai.com",
+        "googleapis.com",
+        "anthropic.com",
+        "azure.com",
+        "openrouter.ai",
+        "groq.com",
+        "together.xyz",
+        "fireworks.ai",
+        "mistral.ai",
+        "x.ai",
+    )
+
+    def __init__(self, name, url, model, parallel=1, timeout=120, kind=None, api_key_env=None,
+                 chat_template_kwargs=None, **_):
         self.name, self.url, self.model, self.timeout = name, url.rstrip("/"), model, timeout
+        self.kind = kind
         self.api_key_env = api_key_env
+        self.chat_template_kwargs = chat_template_kwargs
         self.slots = _slots(self.url, self.model, parallel)
         self._served = threading.local()
+
+    def _extra_body(self) -> dict:
+        """Return optional vLLM chat_template_kwargs when targeting non-hosted OpenAI-compatible servers."""
+        if self.chat_template_kwargs is False or self.chat_template_kwargs == {}:
+            return {}
+        if isinstance(self.chat_template_kwargs, dict):
+            return {"chat_template_kwargs": self.chat_template_kwargs}
+        if self.api_key_env:
+            return {}
+        host = (urllib.parse.urlsplit(self.url).hostname or "").lower()
+        if any(host == dom or host.endswith("." + dom) for dom in self._HOSTED_OPENAI_DOMAINS):
+            return {}
+        return {"chat_template_kwargs": {"enable_thinking": False}}
 
     @property
     def served(self):
@@ -1660,7 +1691,7 @@ class Reader:
     def ping(self):
         """A tiny request, to tell a server that answers from one that is off."""
         body = {"model": self.model, "max_tokens": 3, "messages": [{"role": "user", "content": "OK"}],
-                "chat_template_kwargs": {"enable_thinking": False}}
+                **self._extra_body()}
         req = urllib.request.Request(self.url + "/chat/completions", json.dumps(body).encode(), self.headers())
         with urllib.request.urlopen(req, timeout=self.timeout) as reply:
             reply.read()
@@ -1681,7 +1712,7 @@ class Reader:
         seconds between tries when the gateway is busy (502/503/504), None ending them."""
         body = {
             "model": self.model, "temperature": 0, "max_tokens": 800,
-            "chat_template_kwargs": {"enable_thinking": False},
+            **self._extra_body(),
             "messages": [{"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(image).decode()}},
                 {"type": "text", "text": prompt}]}],
@@ -1728,21 +1759,31 @@ def answered_by() -> str | None:
     return getattr(_LAST, "model", None)
 
 
+_THINK_CLOSED = re.compile(r"<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
+_THINK_STRAY_CLOSE = re.compile(r"^.*?</think>", re.IGNORECASE | re.DOTALL)
+_THINK_OPEN = re.compile(r"<think\b[^>]*>", re.IGNORECASE)
+
+
 def parse_json(text: str) -> dict:
-    """The JSON object in a model's answer (tolerates ``` fences, <think> prose, and stray braces)."""
-    text = text or ""
+    """The JSON object in a model's answer (ignores closed/truncated <think> reasoning, tolerates ``` fences)."""
+    raw = text or ""
+    cleaned = _THINK_CLOSED.sub("", raw)
+    if "</think>" in cleaned.lower():
+        cleaned = _THINK_STRAY_CLOSE.sub("", cleaned)
+    if _THINK_OPEN.search(cleaned):
+        return {"_unparsed": raw}
     dec = json.JSONDecoder()
     found, i = None, 0
-    while i < len(text):
-        pos = text.find("{", i)
+    while i < len(cleaned):
+        pos = cleaned.find("{", i)
         if pos < 0:
             break
         try:
-            obj, end = dec.raw_decode(text, pos)
+            obj, end = dec.raw_decode(cleaned, pos)
         except ValueError:
             i = pos + 1
             continue
         if isinstance(obj, dict):
             found = obj
         i = end
-    return found if found is not None else {"_unparsed": text}
+    return found if found is not None else {"_unparsed": raw}

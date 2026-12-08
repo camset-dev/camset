@@ -144,7 +144,7 @@ def adopt(root: Path = None, slack: float = 300.0, say=_say) -> list[dict]:
     root = _root(root)
     have = {e.get("sha256") for e in entries(root)}
     added = []
-    for log in sorted(root.glob("*/events.jsonl")):
+    for log in sorted(root.glob("*/events.jsonl"), key=lambda p: p.as_posix()):
         for ev in jsonl.read(log, bad="skip"):
             reply = ev.get("reply")
             if ev.get("kind") != "cmd" or str(ev.get("cmd", "")).split(" ", 1)[0] != "download" or \

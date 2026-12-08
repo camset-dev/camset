@@ -138,7 +138,7 @@ def mapped() -> list:
     if not top.is_dir():
         return []
     out = []
-    for p in sorted(top.iterdir()):
+    for p in sorted(top.iterdir(), key=lambda p: p.name):
         if p.is_dir() and KEY.match(p.name) and ((p / MANIFEST).exists()
                                                  or any(q.name.startswith(RUN_PREFIX) for q in p.iterdir())):
             out.append(p.name)

@@ -2530,6 +2530,12 @@ def _judge_record(key: str, vals: dict, name: str, opts: dict, ctx: SimpleNamesp
         rec_out["sample_proofs"] = sum(1 for o in opts.values() if o.get("planned") is not False
                                                      and not (o.get("via") == OPTION_FIELDS and o.get("final"))
                                                      and credited(o))
+    if any(o.get("sampled") for o in opts.values() if o.get("kind") != "wbgrid"):
+        rec_out["sampled"] = True
+        scale_labels = next((o["scale_labels"] for o in opts.values()
+                             if isinstance(o.get("scale_labels"), list) and o["scale_labels"]), None)
+        if scale_labels:
+            rec_out["scale_labels"] = list(scale_labels)
     if held_back.get(key):
         # what a start line would have credited (start_lines), for a person reading this report: the writer
         # keeps none of these values from an older definition unless a line proves it

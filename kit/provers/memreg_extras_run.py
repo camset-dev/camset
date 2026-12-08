@@ -85,7 +85,7 @@ def resolve_row_labels(row_path: list[str], run_root: Path | None = None) -> tup
         pass
     want = [safety.plain(x) for x in row_path]
     if run_root and Path(run_root).is_dir():
-        for mp in sorted(Path(run_root).glob("*/map*.json")):
+        for mp in sorted(Path(run_root).glob("*/map*.json"), key=lambda p: p.as_posix()):
             try:
                 doc = read_json(mp)
             except (OSError, ValueError):

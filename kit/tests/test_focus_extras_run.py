@@ -139,3 +139,20 @@ def test_emitted_allowances_are_valid_evidence():
         text = safety.allowance(labels, today="2026-12-05")
         assert notes.EVIDENCE.search(text)
         assert "remotely, 2026-12-05" in text
+
+
+def test_focus_area_keys_resolved_from_definition_or_a1ii_fallback():
+    doc = {
+        "settings": [
+            {"key": "global:0x1234", "row": ["Focus Area"]},
+            {"key": "global:0x5678", "name": "Focus Area"},
+            {"key": "set:0x9999", "name": "Focus Area"},
+        ]
+    }
+    assert focus_extras_run._focus_area_keys(doc, "ILCE-7M5") == {"global:0x1234", "global:0x5678"}
+    assert focus_extras_run._focus_area_keys({"settings": []}, "ILCE-7M5") == set()
+    assert focus_extras_run._focus_area_keys({"settings": []}, "ILCE-1M2") == {
+        "global:0x0188",
+        "global:0x0b8a",
+        "global:0x02b1",
+    }

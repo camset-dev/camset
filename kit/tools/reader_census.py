@@ -1546,7 +1546,7 @@ class CliReader:
             run = [sys.executable, exe] if exe.endswith(".py") else [exe]    # a .py stands in (tests): Windows starts no shebang
             cmd = [*run, "-p", "--model", self.model, *CLI_FLAGS, prompt]
             t = time.monotonic()
-            p = subprocess.run(cmd, cwd=work, env=cli_env(), capture_output=True, text=True, timeout=self.timeout)
+            p = subprocess.run(cmd, cwd=work, env=cli_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=self.timeout)
             took = time.monotonic() - t
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -1771,7 +1771,7 @@ def measure(places: list, args) -> dict:
         read_only.append(root / "_cache" / "vlm")
         vlm.local_only_runs(*found)          # a --network run's frames: local readers only (make_reader)
         found_in += found
-    if vlm.LOCAL_ONLY:
+    if vlm.is_local_only():
         kept = [c for c in cfgs if vlm.local_reader(c)]
         for c in cfgs:
             if c not in kept:

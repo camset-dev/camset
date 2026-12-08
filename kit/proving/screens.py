@@ -3,6 +3,7 @@ a carousel's title and its second axis's strip, a row found by its label, the cu
 notices a choice can bring up (the camera's refusal, a one-time explanation, an information notice), each left with
 MENU first and given its OK only where the camera refuses MENU and OK is its only button (camkit.live.leave_notice), or
 where the run names it with --info-ok (pass_named_notice, pass_note),."""
+import contextvars
 import difflib
 import os
 import re
@@ -412,7 +413,8 @@ class Later:
     reader free, 5-8 s with it slow, all of it waited."""
 
     def __init__(self, read, cam, pool=None):
-        self._future = (pool or _EVIDENCE).submit(read, SimpleNamespace(frame=cam.frame))
+        ctx = contextvars.copy_context()
+        self._future = (pool or _EVIDENCE).submit(ctx.run, read, SimpleNamespace(frame=cam.frame))
 
     def result(self):
         try:
@@ -716,7 +718,7 @@ def _lit_said(cam, prev, label: str = "", **fields) -> str:
     if callable(log):
         texts = {k: v for k, v in (("label", label), ("ocr", fields.pop("ocr", None)),
                                    ("reader", fields.pop("reader", None))) if v}
-        if vlm.LOCAL_ONLY:
+        if vlm.is_local_only():
             texts = {k: "(withheld)" for k in texts}
         log("lit_letter", frame=cam.frame.path.name, before=prev.path.name, **texts, **fields)
     return label

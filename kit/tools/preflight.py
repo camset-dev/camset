@@ -81,7 +81,7 @@ def evaluate_preflight(
     elif ext is True:
         notes.append("external power / USB charging active" if chg else "external power active (DC coupler / USB supply)")
     else:
-        if pct is not None and pct < 20 and not allow_battery and not yes:
+        if pct is not None and pct < 20 and not allow_battery:
             blockers.append(f"battery is low ({pct}%) and external power is unconfirmed")
         else:
             warnings.append("external power status not reported by camera; confirm mains/USB charger is connected")
@@ -121,7 +121,7 @@ def evaluate_preflight(
             )
 
     if allow_audio or headphones:
-        if headphones or yes:
+        if headphones:
             notes.append("audio tests enabled: headphones confirmed")
         elif interactive and _ask_yes(
             "Audio settings will be tested remotely. Confirm headphones are plugged in so the camera makes "
@@ -179,7 +179,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--allow-audio", action="store_true", help="require headphones confirmation for remote audio tests")
     ap.add_argument("--headphones", action="store_true", help="confirm headphones are plugged into the camera")
     ap.add_argument("--require-cards", action="store_true", help="also require a current blank-cards owner statement")
-    ap.add_argument("--yes", action="store_true", help="non-interactive confirmation where safe flags apply")
+    ap.add_argument("--yes", action="store_true",
+                    help="non-interactive confirmation for Auto Power OFF Temp. only; never bypasses low-battery or headphones")
     ap.add_argument("--json", action="store_true", help="print JSON readiness report")
     return ap
 

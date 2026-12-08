@@ -363,7 +363,7 @@ def _crumbs(src: Sources) -> dict:
     out = {}
     root = src.run_root
     if root is not None and root.is_dir():
-        for d in sorted(root.glob("*/model.json")):
+        for d in sorted(root.glob("*/model.json"), key=lambda p: p.as_posix()):
             for p in _read_json(d) or []:
                 if isinstance(p, dict) and p.get("breadcrumb"):
                     crumb = [x.strip() for x in str(p["breadcrumb"]).split(" > ")][:2]

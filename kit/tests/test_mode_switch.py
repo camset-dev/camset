@@ -402,3 +402,41 @@ def test_mode_switch_cleanup_calls_release_secret(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         M.main()
     assert released == [True]
+
+
+def test_three_family_shoot_mode_wrap_without_timelapse(monkeypatch):
+    import mode_switch as ms
+    import shootmode_run
+    from proving import greyed
+
+    fams = shootmode_run.families_for({
+        "camera": {"memory_sets": {"modes": {"Stills": [1, 2, 3], "Movie": [4, 5, 6], "S&Q": [7, 8, 9]}}}
+    })
+    assert fams == ["Stills", "Movie", "S&Q Motion"]
+    assert shootmode_run.families_for({"camera": {"memory_sets": {"modes": {"Stills": [1, 2, 3]}}}}) == list(
+        shootmode_run.FAMILIES
+    )
+
+    class Cam:
+        def __init__(self):
+            self.keys = []
+            self.frame = SimpleNamespace(path=Path("00001_x.png"), image=None)
+
+        def press(self, key, **kw):
+            self.keys.append(key)
+
+        def read(self):
+            return SimpleNamespace(kind="dialog")
+
+    cam = Cam()
+    monkeypatch.setattr(ms, "find", lambda *a: None)
+    monkeypatch.setattr(ms, "mode_name", lambda c: "Manual Exposure")
+    monkeypatch.setattr(ms.ocr, "read", lambda paths, eng=None: {p: [] for p in paths})
+    monkeypatch.setattr(ms.ocr, "text_in", lambda lines, box: "Shoot Mode")
+    monkeypatch.setattr(greyed, "choice_refused", lambda *a, **k: "")
+    # From Movie (opened=1) to Stills (family=0) over 3 families wraps in (0 - 1) % 3 == 2 downs
+    got = ms.shoot_mode(
+        cam, None, None, 0, "Manual Exposure", lambda m: None, opened=1, families=["Stills", "Movie", "S&Q Motion"]
+    )
+    assert got == "Manual Exposure"
+    assert cam.keys.count("down") == 2

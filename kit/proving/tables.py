@@ -14,7 +14,7 @@ from camkit.vlm import PROMPTS
 from runner import INFO_OK_SLACK, read_json, changes_of, write_json
 
 from . import base
-from .base import RUN_ROOT, Failed, RestoreAfter
+from .base import RUN_ROOT, Failed, RestoreAfter, job_meta
 from .nav import after_download, move_to, to_row
 from .options import function_name, option_index, same_functions
 from .putback import put_back_leftovers, say_put_back
@@ -196,8 +196,11 @@ def sample_pickers(jobs: list, k: int | None = None, *, include_unique: bool = F
         n = len(labels)
         own = {idx for idx, l in enumerate(labels) if own_screen(l, screen_of(j))}
         if k is None and not include_unique:
-            if any(w == where and same_functions(f["labels"], labels) for w, f in firsts):
+            donor = next((f for w, f in firsts if w == where and same_functions(f["labels"], labels)), None)
+            if donor is not None:
                 j["plan"] = sorted({0, n // 2, n - 1} - own)
+                j["donor_option"] = donor.get("option")
+                j["donor_nth"] = donor.get("nth", 0)
             else:
                 firsts.append((where, j))
             continue
@@ -211,12 +214,17 @@ def sample_pickers(jobs: list, k: int | None = None, *, include_unique: bool = F
                     plan = plan_picker_sample(labels, donor["labels"], k=k or 8, include_unique=True)
                     j["plan"] = sorted(set(plan["indices"]) - own)
                     j["donor_option"] = donor.get("option")
+                    j["donor_nth"] = donor.get("nth", 0)
                     continue
             firsts.append((where, j))
-        elif any(w == where and same_functions(f["labels"], labels) for w, f in firsts):
-            j["plan"] = sorted(set(stratified_sample_indices(n, k)) - own)
         else:
-            firsts.append((where, j))
+            donor = next((f for w, f in firsts if w == where and same_functions(f["labels"], labels)), None)
+            if donor is not None:
+                j["plan"] = sorted(set(stratified_sample_indices(n, k)) - own)
+                j["donor_option"] = donor.get("option")
+                j["donor_nth"] = donor.get("nth", 0)
+            else:
+                firsts.append((where, j))
     return jobs
 
 
@@ -654,6 +662,7 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
                 # a saved Recall Custom hold is never chosen back (table_order): its proof is the key's record as the
                 # start file holds it, a display proof as a one-option list's, so the cell is done with the others
                 out.write(json.dumps({"path": path, "kind": "table", "proof": "display", "screen": where,
+                                      **({"nth": job["nth"]} if job.get("nth") else {}), **job_meta(job),
                                       "option": job["option"], "cell": job["cell"], "opens": kind, "index": c,
                                       "label": labels[c], "shown": bar_text(cam), "chosen_frame": cam.frame.path.name,
                                       "vlm": vlm_option(cam), "base": base_path.name, "changes": [], "applied": True,
@@ -710,6 +719,7 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
         changes = camset.diff(base, camset.read(dat))
         history.append({ch.key: ch.after for ch in changes})
         rec = {"path": path, "kind": "table", "screen": where, "option": job["option"], "cell": job["cell"], "opens": kind,
+               **({"nth": job["nth"]} if job.get("nth") else {}), **job_meta(job),
                "index": k, "label": labels[k], "shown": shown, "in_cell": in_cell, "chosen_frame": chosen,
                "cell_frame": cell_frame, "vlm": settled(seen_vlm), "row_frame": cam.frame.path.name, "dat": dat.name,
                "base": base_path.name, "changes": changes_of(changes),
@@ -719,24 +729,42 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
         out.write(json.dumps(rec) + "\n")
         out.flush()
         tested.add(k)
-        if donor_codes and job.get("plan") is not None and not escalated and k != c and len(changes) == 1:
-            if slot_key is None:
-                slot_key = changes[0].key
-            if changes[0].key == slot_key and isinstance(changes[0].after, int):
-                eq = verify_picker_equivalence({labels[k]: changes[0].after}, donor_codes)
-                if not eq["match"]:
-                    escalated = True
-                    job.pop("plan", None)
-                    lbl_m, exp_code, got_code = eq["mismatches"][0]
-                    print(f"   {lbl_m!r}: c > 0 mismatch ({got_code} != {exp_code}); escalating to full sweep",
-                          flush=True)
-                    already = tested | set(order) | {c}
-                    extra = [idx for idx in [(c + i) % n for i in range(1, n)]
-                             if idx not in already
-                             and not own_screen(labels[idx], screen_of(job))
-                             and not HOLD.search(labels[idx] or "")]
-                    restore_tail = [c] if c in order else []
-                    order = [idx for idx in order if idx != c] + extra + restore_tail
+        if donor_codes and job.get("plan") is not None and not escalated and k != c and labels[k] in donor_codes and changes:
+            eq = None
+            if len(changes) == 1:
+                if slot_key is None:
+                    slot_key = changes[0].key
+                if changes[0].key == slot_key and isinstance(changes[0].after, int):
+                    eq = verify_picker_equivalence({labels[k]: changes[0].after}, donor_codes)
+            else:
+                int_chs = [ch for ch in changes if isinstance(ch.after, int)]
+                if slot_key is not None:
+                    ch = next((x for x in int_chs if x.key == slot_key), None)
+                    eq = (
+                        {"match": False, "checked": 1, "mismatches": [(labels[k], donor_codes[labels[k]], None)]}
+                        if ch is None
+                        else verify_picker_equivalence({labels[k]: ch.after}, donor_codes)
+                    )
+                elif int_chs:
+                    exp = donor_codes[labels[k]]
+                    matching = [x for x in int_chs if x.after == exp]
+                    if len(matching) == 1:
+                        slot_key = matching[0].key
+                    elif not matching:
+                        eq = {"match": False, "checked": 1, "mismatches": [(labels[k], exp, int_chs[0].after)]}
+            if eq and not eq["match"]:
+                escalated = True
+                job.pop("plan", None)
+                lbl_m, exp_code, got_code = eq["mismatches"][0]
+                print(f"   {lbl_m!r}: c > 0 mismatch ({got_code} != {exp_code}); escalating to full sweep",
+                      flush=True)
+                already = tested | set(order) | {c}
+                extra = [idx for idx in [(c + i) % n for i in range(1, n)]
+                         if idx not in already
+                         and not own_screen(labels[idx], screen_of(job))
+                         and not HOLD.search(labels[idx] or "")]
+                restore_tail = [c] if c in order else []
+                order = [idx for idx in order if idx != c] + extra + restore_tail
         brief = ", ".join(f"{ch.key} {ch.before!r}->{ch.after!r}" for ch in changes[:6]) or "no change"
         print(f"   {labels[k]!r:24s} {brief}{' ...' if len(changes) > 6 else ''}", flush=True)
         last, prev = dat, k

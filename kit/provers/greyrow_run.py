@@ -45,14 +45,15 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, first_open, grey_rules, jsonl, match, paths, safety, slow_states  # noqa: E402
+from camkit import camset, cli, first_open, grey_rules, jsonl, match, paths, safety, slow_states  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
+from camkit.link import configured_connection  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to, target_of  # noqa: E402
 from proving import greyrow, prereq  # noqa: E402
 from proving.base import Failed  # noqa: E402
 from proving.nav import enter_any  # noqa: E402
-from runner import (LATEST_SCAN, add_allow_argument, add_in_argument, allowed_or_exit, blocker_labels,  # noqa: E402
+from runner import (LATEST_SCAN, add_allow_argument, add_audio_argument, add_in_argument, allowed_or_exit, blocker_labels,  # noqa: E402
                     close_screen, current_eyes, definition, in_mode, load_scan, menu_from_shooting, prover_session,
                     read_json, scan_arg, scan_position, write_json)
 
@@ -403,7 +404,7 @@ def sweep_options_for(blocker_path: list[str], explicit: str | None = None, run_
     map_candidates: list[Path] = []
     if search_root is not None and Path(search_root).is_dir():
         map_candidates.append(Path(search_root) / "kit2_pass1" / "map_all.json")
-        map_candidates.extend(sorted(Path(search_root).glob("*/map*.json")))
+        map_candidates.extend(sorted(Path(search_root).glob("*/map*.json"), key=lambda p: p.as_posix()))
 
     # Check crawl maps for list/dialog rows first (exact option labels without merged multi-setting definition blowup)
     for mp in map_candidates:
@@ -733,7 +734,7 @@ def _drawn_grey_of(line: dict):
     return None
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Why a menu row is drawn grey: the camera's Help, then one Right for its "
                                              "notice where Help gives no reason (see this file's docstring).")
     ap.add_argument("--row", dest="rows", action="append", default=[], metavar="ROW",
@@ -744,6 +745,7 @@ def main():
     add_in_argument(ap)
     prereq.add_set_argument(ap)
     add_allow_argument(ap)
+    add_audio_argument(ap)
     ap.add_argument("--sweep", default=None, metavar="BLOCKER_ROW",
                     help="sweep every option of BLOCKER_ROW and check whether each --row turns grey or white")
     ap.add_argument("--options", default=None, metavar="OPT1,OPT2,...",
@@ -761,11 +763,12 @@ def main():
     ap.add_argument("--option-looks", action="store_true",
                     help="open each target list/sidelist row once, step every option with Down (never Enter), "
                          "and record each option's drawn grey/white state")
-    a = ap.parse_args()
+    a = ap.parse_args(cli.normalize_value_argv(ap, list(sys.argv[1:] if argv is None else argv), ("--options",)))
     rows = row_paths(a.rows)
     if not rows:
         ap.error("--row: at least one row")
-    sets = prereq.parse_sets(a.set, a.allow)
+    conn = configured_connection()
+    sets = prereq.parse_sets(a.set, a.allow, connection=conn, allow_audio=bool(a.allow_audio))
     allowance = allowed_or_exit(a.allow) if a.allow else ""
     base_context = prereq.format_context(sets, a.context) or ""
     blocker_path, options = [], []
@@ -776,7 +779,12 @@ def main():
         if not blocker_path:
             ap.error("--sweep: give a non-empty blocker row path")
         options = sweep_options_for(blocker_path, a.options, run_root=paths.module_root())
-        prereq.parse_sets([f"{' > '.join(blocker_path)}={opt}" for opt in options], a.allow)
+        prereq.parse_sets(
+            [f"{' > '.join(blocker_path)}={opt}" for opt in options],
+            a.allow,
+            connection=conn,
+            allow_audio=bool(a.allow_audio),
+        )
         if a.options:
             for opt in options:
                 why_slow = slow_states.sets_state(doc, blocker_path, opt)
@@ -811,7 +819,8 @@ def main():
     sweep_summary: dict | None = None
     with open(out_path, "a", encoding="utf-8", newline="\n") as out, \
             prover_session(run, hdmi, reach=this_body_first(run.root.name),
-                           **({"may_open": set(a.allow)} if a.allow else {})) as s:
+                           **({"may_open": set(a.allow)} if a.allow else {}),
+                           **({"allow_audio": True} if a.allow_audio else {})) as s:
         def write(line: dict, keys, ctx: str, extra: dict | None = None, obs_dat: Path | None = None) -> int:
             nonlocal line_num
             spent = {} if look_mode else {"spent": any(k in tried for k in keys)}       # a look's line spends no Right
@@ -846,7 +855,9 @@ def main():
 
         if sets:
             prereq.apply_sets(s.cam, s.link, hdmi, cycle, model, s.start, sets, mode=a.in_mode,
-                              **({"allowed": tuple(a.allow)} if a.allow else {}))
+                              **({"allowed": tuple(a.allow)} if a.allow else {}),
+                              **({"connection": getattr(s.link, "connection", None)} if getattr(s.link, "connection", None) is not None else {}),
+                              **({"allow_audio": True} if a.allow_audio else {}))
 
         if not a.sweep:
             for path, keys in rows:
@@ -898,6 +909,8 @@ def main():
                         allowed=tuple(a.allow),
                         allow_held=True,
                         close_fn=close_screen,
+                        **({"connection": getattr(s.link, "connection", None)} if getattr(s.link, "connection", None) is not None else {}),
+                        **({"allow_audio": True} if a.allow_audio else {}),
                     )
                 except Failed as e:
                     _say(f"sweep {' > '.join(blocker_path)}={opt!r}: refused by camera ({e}); skipping option")

@@ -993,7 +993,7 @@ def bundles_report(led: Ledger) -> list:
         s |= set(b.get("frames") or [])
         s |= {x.get("file") for x in (b.get("before") or {}, b.get("after") or {}) if x.get("file")}
     out = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+    for d in sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name):
         row = {"run": d.name}
         for kind, sub, pat in (("frames", "shots", "*.png"), ("downloads", "dat", "*.DAT")):
             n = [0, 0, 0, 0]

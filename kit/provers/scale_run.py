@@ -82,6 +82,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, definitions, live, match, ocr, safety  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
+from camkit.link import configured_connection  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from camkit.vlm import PROMPTS  # noqa: E402
 from crawl_run import go_to  # noqa: E402
@@ -822,7 +823,8 @@ def labels_of(vals: list) -> list:
     return ["±0" if k == "0" else k if k.startswith("-") else f"+{k}" for k in keys]
 
 
-def parse_set(item: str, allowed) -> tuple:
+def parse_set(item: str, allowed, *, connection: str | None = None, usb: bool = False,
+              allow_audio: bool = False) -> tuple:
     """(path, option) of a --set "ROW=OPTION" ("Viewfinder Bright. > Brightness Setup=Manual"); the run ends before
     anything connects when it is not of that form, when the row is never-open and not allowed (as a --row, its own
     --allow word), or when it is the camera's identity, a connection or its region (decision 8: safety.identity_row),
@@ -832,9 +834,12 @@ def parse_set(item: str, allowed) -> tuple:
     if not eq or not option or not all(path):
         sys.exit(f"--set {item!r}: ROW=OPTION, ' > ' between submenus (\"Viewfinder Bright. > Brightness Setup=Manual\")")
     for label in path:
-        if safety.identity_row(label):
+        link_why = safety.link_refused(label, usb=usb, connection=connection)
+        if link_why:
+            sys.exit(f"--set {item!r}: {link_why}")
+        if not safety.transport_lifted(label, usb=usb, connection=connection) and safety.identity_row(label):
             sys.exit(f"--set {item!r}: {safety.identity_row(label)}")
-    why = safety.path_refused(path, allowed=allowed)
+    why = safety.path_refused(path, allowed=allowed, connection=connection, usb=usb, allow_audio=allow_audio)
     if why:
         sys.exit(f"--set {item!r}: never-open ({why}); --allow with its label is the owner's word for it")
     return path, option
@@ -904,7 +909,8 @@ def run_scan(a):
     return in_mode(a.scan, a.in_mode)
 
 
-def setup(cam, link, hdmi, cycle, model, start, sets, panels=frozenset(), mode: str = "Stills") -> Path:
+def setup(cam, link, hdmi, cycle, model, start, sets, panels=frozenset(), mode: str = "Stills",
+          allowed=(), *, connection: str | None = None, usb: bool = False, allow_audio: bool = False) -> Path:
     """Each --set row put on its option through the menu, in the order given, by kit/provers/afreg_run.py's
     set_setup_row (mode_switch.set_row: the row by the scan, each submenu or panel of "A > B" opened with Right and its
     row found, Right on the row, a list expected, the option found by the list bar's text, OK; a notice after OK kept
@@ -922,7 +928,11 @@ def setup(cam, link, hdmi, cycle, model, start, sets, panels=frozenset(), mode: 
     from mode_switch import open_menu
     for path, option in sets:
         open_menu(cam)
-        set_setup_row(cam, cycle, model, path, option, mode=mode)
+        set_setup_row(cam, cycle, model, path, option, mode=mode,
+                      **({"allowed": allowed} if allowed else {}),
+                      **({"connection": connection} if connection is not None else {}),
+                      **({"usb": True} if usb else {}),
+                      **({"allow_audio": True} if allow_audio else {}))
         if " > ".join(path[:-1]) in panels and option_key(path[0]) in option_key(text(cam, TITLE)) and \
                 match.key(text(cam, PANEL_SETUP)) != match.key(option):
             # back in the panel: its setup row must read the option asked for (open_row's check); what it reads
@@ -982,7 +992,7 @@ def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str
              **({"ocr_outvoted": got["ocr_outvoted"]} if got.get("ocr_outvoted") else {}),
              "dat": got["dat"].name, "base": base.name,
              **({"notice": done.notice} if done.notice else {}), "applied": done.applied, "scale": True,
-             **({"sampled": True} if sampled_flag else {}),
+             **({"sampled": True, "scale_labels": list(labels)} if sampled_flag else {}),
              "changes": changes_of(ch), "attempt": attempt}
         if buffered is not None:
             buffered.append((i, done, ch, r))
@@ -1020,6 +1030,7 @@ def prove_scale_values(cam, link, hdmi, cycle, model, base: Path, path: list[str
                   f"skipping {len(vals) - 1 - len(probe_indices)} interior values", flush=True)
             for _, _, _, r in buf:
                 r["sampled"] = True
+                r["scale_labels"] = list(labels)
                 out.write(json.dumps(r) + "\n")
             out.flush()
         else:
@@ -1074,7 +1085,8 @@ def main():
     a = ap.parse_args()
     if not a.rows:
         ap.error("--row or --panel-row: at least one")
-    sets = [parse_set(item, a.allow) for item in a.set]
+    sets = [parse_set(item, a.allow, connection=configured_connection(),
+                      allow_audio=bool(a.allow_audio)) for item in a.set]
     why = panel_set_refused(a.rows, sets)
     if why:
         sys.exit(why)
@@ -1088,7 +1100,10 @@ def main():
                                                                  **({"allow_audio": True} if a.allow_audio else {})) as s:
         cam, link, start = s.cam, s.link, s.start
         panels = {row for row, panel in a.rows if panel}
-        base = setup(cam, link, hdmi, cycle, model, start, sets, panels, mode=a.in_mode) if sets else start
+        base = setup(cam, link, hdmi, cycle, model, start, sets, panels, mode=a.in_mode,
+                     **({"allowed": tuple(a.allow)} if a.allow else {}),
+                     **({"connection": getattr(link, "connection", None)} if getattr(link, "connection", None) is not None else {}),
+                     **({"allow_audio": True} if a.allow_audio else {})) if sets else start
         set_keys = {c.key for c in camset.diff(camset.read(start), camset.read(base))} if base != start else set()
         for row, panel in a.rows:
             path = row.split(" > ")

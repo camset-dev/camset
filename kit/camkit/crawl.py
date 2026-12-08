@@ -528,6 +528,10 @@ def visit_row(cam, row_screen, page, slot, row, labels=None, path=(), parent=Non
         r.outcome = "submenu (not crawled yet)"
     elif s.kind in ("table", "fnmenu", "keyset", "picker"):
         r.outcome = "left for kit/table_walk.py"   # cells that open lists or the function picker
+    elif s.kind == "entry":
+        r.outcome = "entry screen (by hand, MENU alone)"
+    elif s.kind == "info":
+        r.outcome = "info screen (left unwalked, MENU alone)"
     else:
         r.outcome = "unknown screen"
         if first_time(cam, s.kind):

@@ -27,6 +27,7 @@ from runner import (  # noqa: E402
     EXIT_UNRESTORED,
     LATEST_SCAN,
     add_allow_argument,
+    add_audio_argument,
     add_in_argument,
     allowed_or_exit,
     current_eyes,
@@ -253,7 +254,7 @@ def _collect_mode_rows_and_mapped(
             pass
 
     if run_root is not None and run_root.is_dir():
-        map_files = [run_root / "kit2_pass1" / "map_all.json", *sorted(run_root.glob("*/map*.json"))]
+        map_files = [run_root / "kit2_pass1" / "map_all.json", *sorted(run_root.glob("*/map*.json"), key=lambda p: p.as_posix())]
         for mp in map_files:
             if not mp.is_file():
                 continue
@@ -405,6 +406,7 @@ def build_sweep_jobs(
     force: bool = False,
     hdmi: str | None = None,
     shoot_modes: list[str] | tuple[str, ...] = (),
+    allow_audio: bool = False,
 ) -> dict[str, Any]:
     """Build prioritized safe grey-out sweep jobs and cross-mode look rows for one camera/mode."""
     in_mode_name = scan_mode(in_mode_name)
@@ -651,7 +653,7 @@ def build_sweep_jobs(
             continue
         if known_paths and ck not in known_paths:
             continue
-        if safety.path_refused(cpath, allowed=tuple(never_open_allows)):
+        if safety.path_refused(cpath, allowed=tuple(never_open_allows), allow_audio=allow_audio):
             continue
         seen_cm.add(ck)
         cross_mode_rows.append(known_paths.get(ck, cpath))
@@ -698,7 +700,7 @@ def build_sweep_jobs(
             if not force and rk in mapped_targets:
                 continue
             canon = known_paths.get(rk, rlist)
-            if safety.path_refused(canon, allowed=tuple(never_open_allows)):
+            if safety.path_refused(canon, allowed=tuple(never_open_allows), allow_audio=allow_audio):
                 continue
             if grey_harvest.blocker_refused(canon, allowed=tuple(never_open_allows)):
                 continue
@@ -734,7 +736,7 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
     cross_mode_evidence: list[dict[str, Any]] = []
 
     if run_root.is_dir():
-        for d in sorted(p for p in run_root.iterdir() if p.is_dir() and p.name.startswith(prefix)):
+        for d in sorted((p for p in run_root.iterdir() if p.is_dir() and p.name.startswith(prefix)), key=lambda p: p.name):
             draft_f = d / "draft_grey_rules.json"
             if draft_f.is_file():
                 try:
@@ -838,6 +840,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Stills shoot modes to sweep via mode_switch.py --to (e.g. P,A,S,M or P,A,S,M,Auto with --allow 'Intelligent Auto')")
     ap.add_argument("--list", action="store_true", help="print planned/skipped sweeps without opening camera link")
     add_allow_argument(ap)
+    add_audio_argument(ap)
     return ap
 
 
@@ -878,6 +881,7 @@ def main(argv: list[str] | None = None) -> int:
         force=a.force,
         hdmi=a.hdmi,
         shoot_modes=shoot_modes,
+        allow_audio=bool(a.allow_audio),
     )
     print("\n".join(format_plan_lines(plan)), flush=True)
     if a.list:
@@ -893,6 +897,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
     env[paths.ENV] = camera
     if plan["eyes"] in OSD_EYES:
         env["CAMSET_EYES"] = "osd"
@@ -902,6 +907,7 @@ def main(argv: list[str] | None = None) -> int:
     greyrow_script = str(ROOT / "kit" / "provers" / "greyrow_run.py")
     mode_switch_script = str(ROOT / "kit" / "provers" / "mode_switch.py")
     allow_args = [arg for w in never_open_allows for arg in ("--allow", w)]
+    audio_args = ["--allow-audio"] if a.allow_audio else []
 
     if plan["cross_mode_rows"] and not a.blocker and not shoot_modes:
         if stop_file.exists():
@@ -920,6 +926,7 @@ def main(argv: list[str] | None = None) -> int:
             "--context",
             f"{plan['mode']} cross-mode check",
             *allow_args,
+            *audio_args,
         ]
         for rpath in plan["cross_mode_rows"]:
             cm_cmd.extend(["--row", " > ".join(rpath)])
@@ -945,6 +952,7 @@ def main(argv: list[str] | None = None) -> int:
                 "--run",
                 job["sub_run"],
                 *allow_args,
+                *audio_args,
             ]
             if plan["hdmi"]:
                 cmd.extend(["--hdmi", plan["hdmi"]])
@@ -972,6 +980,7 @@ def main(argv: list[str] | None = None) -> int:
                 "--run",
                 job["sub_run"],
                 *allow_args,
+                *audio_args,
             ]
             if plan["hdmi"]:
                 cmd.extend(["--hdmi", plan["hdmi"]])
@@ -1007,6 +1016,7 @@ def main(argv: list[str] | None = None) -> int:
                 plan["scan"],
                 "--run",
                 ms_run,
+                *audio_args,
             ]
             if to_tok == "Auto":
                 ms_cmd.extend(["--allow", AUTO_ENTRY])
@@ -1029,6 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
                     "--context",
                     f"Shoot Mode {sm['label']}",
                     *allow_args,
+                    *audio_args,
                 ]
                 for rpath in plan["shoot_mode_rows"]:
                     look_cmd.extend(["--row", " > ".join(rpath)])

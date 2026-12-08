@@ -5,6 +5,7 @@ themselves (docs/decisions/0019, 0020): one per model and firmware, what the kit
 for byte, the container block read as the editor reads it. Synthetic runs, made-up values; no camera.
 """
 import collections
+import functools
 import json
 import re
 import shutil
@@ -690,12 +691,24 @@ def test_copies_are_written_only_where_the_downloads_bear_the_rule_out(tmp_path,
     assert "global:0x0053" in str(stop.value) and "00003_b.DAT" in str(stop.value)
     assert by["global:0x0053"]["copies"]                                    # nothing written over
     assert with_copies(doc, table, tmp_path / "none") is None and by["global:0x0350"]["copies"]
-    schema = json.loads(Path(ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
-    import jsonschema
     # as the public file holds them (lean: definitions.split)
     lean = {s["key"]: s for s in definitions.split({"settings": [by["global:0x0350"], by["global:0x0e08"]]})[0]["settings"]}
-    jsonschema.Draft202012Validator(schema["$defs"]["setting"]).validate(lean["global:0x0350"])
-    jsonschema.Draft202012Validator(schema["$defs"]["setting"]).validate(lean["global:0x0e08"])
+    check = _def_schema_validator("setting")
+    check.validate(lean["global:0x0350"])
+    check.validate(lean["global:0x0e08"])
+
+
+@functools.cache
+def _def_schema_validator(part: str | None = None):
+    import jsonschema
+    from referencing import Registry, Resource
+    reg = Registry().with_resources(
+        (p.name, Resource.from_contents(json.loads(p.read_text(encoding="utf-8"))))
+        for p in sorted((ROOT / "schemas").glob("*.json"), key=lambda p: p.name)
+    )
+    schema = json.loads((ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
+    target = schema["$defs"][part] if part else schema
+    return jsonschema.Draft202012Validator(target, registry=reg)
 
 
 def apart_doc() -> dict:
@@ -735,7 +748,6 @@ def test_keeps_apart_goes_on_the_switch_where_its_family_and_modes_are_the_defin
     the hand evidence shows it ("evidence"), its untick_sets only where that shows it too ("untick"), whether the
     evidence was put back into the entry (the ILCE-1M2's pass) or comes apart (the plain pass); no evidence reaches the
     definition. The field fits the definition's JSON Schema. Made-up keys and codes."""
-    import jsonschema
     from writer.copies import with_keeps_apart
     doc = apart_doc()
     by = {s["key"]: s for s in doc["settings"]}
@@ -790,9 +802,8 @@ def test_keeps_apart_goes_on_the_switch_where_its_family_and_modes_are_the_defin
     assert {s["key"]: s["keeps_apart"] for s in doc["settings"] if "keeps_apart" in s} == {"global:0x0001": [good]}
     # an emptied table takes the field out
     assert with_keeps_apart(doc, {}) == 0 and not [s["key"] for s in doc["settings"] if "keeps_apart" in s]
-    schema = json.loads(Path(ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
     one = {"key": "global:0x0001", "area": "global", "id": 1, "name": "n", "tab": "t", "group": "g"}
-    check = jsonschema.Draft202012Validator(schema["$defs"]["setting"])
+    check = _def_schema_validator("setting")
     check.validate({**one, "keeps_apart": [good]})
     assert list(check.iter_errors({**one, "keeps_apart": [{"setting": "global:0x0010", "apart": []}]}))
     assert list(check.iter_errors({**one, "keeps_apart": [{**good, "when": 1}]}))
@@ -1016,13 +1027,11 @@ def test_no_setting_lists_the_records_a_proof_wrote_together():
     """No written_with in the shipped definition, nor in one the writer passes: which records a proof wrote together is
     the report's; in a definition it told how the camera was set when the proofs were made (which of a family's copies
     a choice wrote, decision 16). without_written_with takes an old list out (from_data), and the schema refuses it."""
-    import jsonschema
     import schema_update as S
     assert not [s["key"] for s in DOC["settings"] if "written_with" in s]
     doc = {"settings": [{"key": "a", "written_with": ["b"]}, {"key": "b"}]}
     assert S.without_written_with(doc) == 1 and doc == {"settings": [{"key": "a"}, {"key": "b"}]}
-    schema = json.loads(Path(ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
-    setting = jsonschema.Draft202012Validator(schema["$defs"]["setting"])
+    setting = _def_schema_validator("setting")
     one = {"key": "global:0x0001", "area": "global", "id": 1, "name": "n", "tab": "t", "group": "g"}
     errors = list(setting.iter_errors({**one, "written_with": ["global:0x0002"]}))
     assert errors and "written_with" in errors[0].message, [e.message for e in errors]
@@ -1552,8 +1561,6 @@ def test_a_new_camera_gets_its_own_definition_from_its_data_and_proofs(tmp_path,
     schema_update starts one from its data/ folder and the run's downloads, with the settings the report proves named
     by their menu rows, and writes it as editor/definitions/ILCE-7M5_fw4.00.json; none of the a1 II's tables touch it,
     and the a1 II's definition is not written. A second run gives the same file."""
-    import jsonschema
-    from referencing import Registry, Resource
     import schema_update as S
     cam = "ILCE-7M5_fw4.00"
     data, defs = tmp_path / "data", tmp_path / "definitions"
@@ -1624,10 +1631,7 @@ def test_a_new_camera_gets_its_own_definition_from_its_data_and_proofs(tmp_path,
     assert drive["values"] == [[0, "Single Shooting"], [1, "Cont. Shooting"]] and drive["proved"]["values"] == [0, 1]
     assert drive["proved"]["names"] == {"0": "one reader", "1": "one reader"}        # no reader said more
     assert by["global:0x0340"]["values"] == [] and by["global:0x0340"]["proved"]["sampled"] == {"proofs": 3, "linear": True}
-    reg = Registry().with_resources((p.name, Resource.from_contents(json.loads(Path(p).read_text(encoding="utf-8"))))
-                                    for p in (ROOT / "schemas").glob("*.json"))
-    schema = json.loads(Path(ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
-    jsonschema.Draft202012Validator(schema, registry=reg).validate(definitions.split(doc)[0])
+    _def_schema_validator().validate(definitions.split(doc)[0])
     again = S.generic_main(definitions.path(cam), run, False)
     assert S.text(again) == written.read_text(encoding="utf-8")       # a second run changes nothing
 
@@ -4292,3 +4296,67 @@ def test_camset_definitions_dir_overrides_dir_without_moving_shipped(tmp_path, m
     finally:
         monkeypatch.delenv("CAMSET_DEFINITIONS_DIR", raising=False)
         importlib.reload(definitions)
+
+
+def test_generic_populates_new_body_sampled_scales_without_leaking_owner_values(tmp_path):
+    """BVA sampled scales on an unmapped body emit range/step (plain numeric) or full interpolated values
+    (signed/unit scales), keeping proved strictly sampled and never publishing only the 4 sampled owner values."""
+    import schema_update as S
+    run = a_run(tmp_path, ("other",))
+    # Plain numeric 0..31 BVA sample (no hand tables, empty schema)
+    plain_labels = [str(i) for i in range(32)]
+    # Signed/fractional 13-step scale (+6/6..-6/6, ±0 at code 6)
+    sixth_labels = [f"{k:+d}/6 EV" if k else "±0 EV" for k in range(6, -7, -1)]
+    report = [
+        {
+            "row": "Audio Recording > Audio Rec Level",
+            "options": 4,
+            "kinds": ["list"],
+            "notices": [],
+            "records": {
+                "global:0x0018": {
+                    "verdict": "new",
+                    "schema_name": None,
+                    "proved": {"0": 0, "15": 15, "31": 31},
+                    "start_only": {"8": 8},
+                    "linear": True,
+                    "sampled": True,
+                    "scale_labels": plain_labels,
+                    "notes": [],
+                }
+            },
+        },
+        {
+            "row": "Setup > Exposure Std. Adjust",
+            "options": 4,
+            "kinds": ["list"],
+            "notices": [],
+            "records": {
+                "global:0x0346": {
+                    "verdict": "new",
+                    "schema_name": None,
+                    "proved": {"+6/6 EV": 0, "+2/6 EV": 4, "-6/6 EV": 12},
+                    "start_only": {"±0 EV": 6},
+                    "linear": True,
+                    "sampled": True,
+                    "scale_labels": sixth_labels,
+                    "notes": [],
+                }
+            },
+        },
+    ]
+    doc = {"settings": [], "menu": [], "camera": {}}
+    S.generic(doc, report, run, "2026-12-07")
+    by = {s["key"]: s for s in doc["settings"]}
+
+    plain = by["global:0x0018"]
+    assert plain["range"] == [0, 31] and plain["step"] == 1 and plain["values"] == []
+    assert plain["proved"]["sampled"] == {"proofs": 4, "linear": True}
+    assert "values" not in plain["proved"]
+
+    signed = by["global:0x0346"]
+    assert "range" not in signed
+    assert signed["values"] == [[6 - k, f"{k:+d}/6 EV" if k else "±0 EV"] for k in range(6, -7, -1)]
+    assert signed["proved"]["sampled"] == {"proofs": 4, "linear": True}
+    assert "values" not in signed["proved"]
+    assert set(signed["proved"]["names"].values()) == {"sampled"}

@@ -118,6 +118,11 @@ def test_verify_picker_equivalence_and_anchor_code_map():
     bad = verify_picker_equivalence({"Fn 0": 10, "Fn 1": 77}, donor)
     assert bad == {"match": False, "checked": 2, "mismatches": [("Fn 1", 11, 77)]}
 
+    zero_empty = verify_picker_equivalence({}, donor)
+    assert zero_empty == {"match": False, "checked": 0, "mismatches": []}
+    zero_unshared = verify_picker_equivalence({"Only Unique": 55}, donor)
+    assert zero_unshared == {"match": False, "checked": 0, "mismatches": []}
+
     proofs = [
         {"label": "Fn 1", "applied": True, "changes": [{"key": "global:0x0100", "before": 10, "after": 11}]},
         {"label": "Fn 2", "applied": True, "changes": [{"key": "global:0x0100", "before": 10, "after": 12}]},

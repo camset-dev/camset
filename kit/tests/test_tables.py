@@ -466,3 +466,120 @@ def test_picker_sample_mismatch_escalates_live_to_full_sweep(screen_text, monkey
     assert len(indices) == 6 and len(set(indices)) == 6
     assert indices[-1] == 5
     assert all(p["planned"] is True for p in proofs)
+
+
+def test_sample_pickers_sets_donor_option_and_nth_across_all_modes():
+    def mk_job(opt, nth, labels):
+        return {"path": ["Custom Key/Dial Set."], "kind": "table", "screen": "keyset",
+                "nth": nth, "option": opt, "opens": "picker", "labels": list(labels)}
+
+    shared = ["Fn 0", "Fn 1", "Fn 2", "Fn 3", "Fn 4"]
+    uniq = [*shared, "Unique X"]
+    for kw in ({}, {"k": 3}, {"k": 3, "include_unique": True}):
+        jobs = [
+            mk_job("Btn Stills A", 0, shared),
+            mk_job("Btn Stills B", 0, uniq if kw.get("include_unique") else shared),
+            mk_job("Btn Movie A", 1, shared),
+            mk_job("Btn Movie B", 1, uniq if kw.get("include_unique") else shared),
+        ]
+        got = tables.sample_pickers(jobs, **kw)
+        assert "plan" not in got[0] and "plan" not in got[2]
+        assert got[1]["donor_option"] == "Btn Stills A" and got[1]["donor_nth"] == 0
+        assert got[3]["donor_option"] == "Btn Movie A" and got[3]["donor_nth"] == 1
+
+
+def test_donor_codes_for_isolates_nth_and_handles_multi_record_proofs(tmp_path):
+    import json
+    import prove_run
+    proofs_file = tmp_path / "proofs.jsonl"
+    rows = [
+        # nth=0 anchor (should NOT be matched by nth=1 job even with identical path/screen)
+        *[{"path": ["KeySet"], "kind": "table", "screen": "keyset", "nth": 0, "option": f"Btn {b}",
+           "label": f"Fn {i}", "applied": True, "changes": [{"key": "global:0x0400", "before": 0, "after": 10 + i}]}
+          for b in ("A0", "B0") for i in range(4)],
+        # nth=1 target anchor with TWO changed records per proof (collateral 0x9999 constant + slot 0x0500 varying)
+        *[{"path": ["KeySet"], "kind": "table", "screen": "keyset", "nth": 1, "option": "Movie A",
+           "label": f"Fn {i}", "applied": True,
+           "changes": [{"key": "global:0x9999", "before": 0, "after": 1},
+                       {"key": "global:0x0500", "before": 0, "after": 200 + i}]}
+          for i in range(4)],
+    ]
+    proofs_file.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    job = {"path": ["KeySet"], "kind": "table", "screen": "keyset", "nth": 1, "option": "Movie B",
+           "donor_option": "Movie A", "donor_nth": 1, "plan": [0, 3]}
+    codes = prove_run._donor_codes_for(proofs_file, job)
+    assert codes == {f"Fn {i}": 200 + i for i in range(4)}
+
+
+def test_prove_table_row_skips_unique_escalation_and_escalates_on_multirecord_mismatch(screen_text, monkeypatch):
+    import io
+    import json
+    from camkit import camset
+    labels = ["UniqueOnly", "AlphaFn", "BetaFn", "GammaFn", "HomeFn"]
+    donor_codes = {"AlphaFn": 101, "BetaFn": 102, "GammaFn": 103, "HomeFn": 104}
+
+    class MultiCam(OptionList):
+        def __init__(self):
+            super().__init__(labels, row=4, saved=4)
+            self.at = "row"
+
+        def read(self):
+            if self.at == "picker":
+                top = tables.screen.LIST_ROW_TOP + self.row * tables.screen.LIST_ROW_PITCH
+                return SimpleNamespace(kind="picker", focus="options", row=self.row, count=len(self.options),
+                                       scroll=None, current=self.saved, bar=(top, top + 47))
+            return SimpleNamespace(kind={"row": "menu"}.get(self.at, self.at))
+
+        def lines(self):
+            from camkit import ocr
+            x0 = tables.BAR_X["picker"][0] + 10
+            return [ocr.Line(text=("O" if i == self.saved else "") + t, conf=0.99, x=x0,
+                             y=tables.screen.LIST_ROW_TOP + i * tables.screen.LIST_ROW_PITCH + 10, w=200, h=28)
+                    for i, t in enumerate(self.options)]
+
+        def press(self, key):
+            if self.at == "picker" and key in ("down", "up"):
+                return super().press(key)
+            self.presses.append(key)
+            if key == "right" and self.at == "row":
+                self.at = "fnmenu"
+            elif key == "enter" and self.at == "fnmenu":
+                self.at, self.row = "picker", self.saved
+            elif key == "enter" and self.at == "picker":
+                self.at, self.saved = "cell", self.row
+            elif key == "menu" and self.at == "cell":
+                self.at = "row"
+
+    cam = screen_text(MultiCam())
+    for fn in ("to_row", "to_tile", "after_download"):
+        monkeypatch.setattr(tables, fn, lambda *a, **k: None)
+    monkeypatch.setattr(tables, "place", lambda c: c.at)
+    monkeypatch.setattr(tables, "same_place", lambda a, b: a == b)
+    monkeypatch.setattr(tables, "notice_before", lambda cam, row, lit, **kw: None)
+    monkeypatch.setattr(tables, "lit_text", lambda image, path: "Fn Menu Settings")
+    monkeypatch.setattr(tables, "on_cell", lambda c, j: c.at == "cell")
+    monkeypatch.setattr(tables, "cell_value", lambda c: c.options[c.saved])
+    monkeypatch.setattr(tables, "list_options", lambda c: [(i, lbl) for i, lbl in enumerate(c.options)])
+
+    # Multi-record diff where collateral 0x2000 always changes alongside slot 0x1000.
+    # Step 0 (UniqueOnly) must NOT escalate despite not existing in donor_codes;
+    # Step 1 (AlphaFn) matches and locks slot_key=0x1000; Step 2 (BetaFn) mismatches -> escalates to GammaFn!
+    def fake_read(p):
+        return 4 if p == Path("base.DAT") else int(p.stem.split("-")[-1])
+
+    def fake_diff(base_idx, new_idx):
+        if base_idx == new_idx:
+            return []
+        slot_val = 999 if new_idx == 2 else 100 + new_idx
+        return [camset.Change(0, 0x2000, 1, 2), camset.Change(0, 0x1000, 104, slot_val)]
+
+    monkeypatch.setattr(tables, "camset", SimpleNamespace(read=fake_read, diff=fake_diff))
+    job = {"path": ["Fn Menu Settings"], "kind": "table", "screen": "fnmenu", "option": "Tile 2",
+           "cell": 1, "opens": "picker", "labels": list(labels), "plan": [0, 1, 2, 4]}
+    out = io.StringIO()
+    link = SimpleNamespace(download=lambda tag: Path(f"{tag}.DAT"))
+    tables.prove_table_row(cam, link, None, job, Path("base.DAT"), out, donor_codes=donor_codes)
+
+    proofs = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [p["index"] for p in proofs] == [0, 1, 2, 3, 4]  # escalated AFTER BetaFn mismatch, not UniqueOnly
+    assert "plan" not in job

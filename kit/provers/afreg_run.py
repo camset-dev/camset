@@ -760,7 +760,8 @@ def refused_by_notice(cam, say, step: str):
     return watch
 
 
-def set_setup_row(cam, cycle, model, path: list, option: str, mode: str = "Stills", allowed=()):
+def set_setup_row(cam, cycle, model, path: list, option: str, mode: str = "Stills", allowed=(), *,
+                  connection: str | None = None, usb: bool = False, allow_audio: bool = False):
     """A setup row put on its option (mode_switch.set_row, on the menu of `mode`) with refused_by_notice watching; a
     failure said without the list's lit option (scrub)."""
     from mode_switch import set_row
@@ -771,7 +772,10 @@ def set_setup_row(cam, cycle, model, path: list, option: str, mode: str = "Still
         # set_row's own default is Stills: the mode is passed only where it is another menu's
         set_row(cam, cycle, model, path, option, say,
                 **({} if mode == "Stills" else {"mode": mode}),
-                **({"allowed": allowed} if allowed else {}))
+                **({"allowed": allowed} if allowed else {}),
+                **({"connection": connection} if connection is not None else {}),
+                **({"usb": True} if usb else {}),
+                **({"allow_audio": True} if allow_audio else {}))
     except Failed as e:
         raise Failed(scrub(str(e))) from None
 

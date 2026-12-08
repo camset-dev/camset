@@ -282,6 +282,49 @@ def look_to_cell(cam, p: int, name: str):
 
 LOOK_CODES = ("ST", "PT", "NT", "VV", "VV2", "FL", "FL2", "FL3", "IN", "SH", "BW", "SE")   # base looks, Down order
 
+_LOOK_LABEL_TO_CODE = (
+    (re.compile(r"\b(?:VV2|V2|Vivid\s*2)\b", re.I), "VV2"),
+    (re.compile(r"\b(?:FL2|Film\s*2)\b", re.I), "FL2"),
+    (re.compile(r"\b(?:FL3|Film\s*3)\b", re.I), "FL3"),
+    (re.compile(r"\b(?:ST|Standard)\b", re.I), "ST"),
+    (re.compile(r"\b(?:PT|Portrait)\b", re.I), "PT"),
+    (re.compile(r"\b(?:NT|Neutral)\b", re.I), "NT"),
+    (re.compile(r"\b(?:VV|Vivid)\b", re.I), "VV"),
+    (re.compile(r"\b(?:FL|Film)\b", re.I), "FL"),
+    (re.compile(r"\b(?:IN|Instant)\b", re.I), "IN"),
+    (re.compile(r"\b(?:SH|Soft\s*Highkey)\b", re.I), "SH"),
+    (re.compile(r"\b(?:BW|Black\s*&\s*White)\b", re.I), "BW"),
+    (re.compile(r"\b(?:SE|Sepia)\b", re.I), "SE"),
+)
+
+
+def custom_look_indices(labels: list[str] | None) -> list[int]:
+    """Return 0-based menu indices of Creative Look Custom slots from mapped labels."""
+    if not labels:
+        return []
+    customs = [i for i, lab in enumerate(labels) if re.search(r"\bcustom\b", str(lab or ""), re.I)]
+    if customs:
+        return customs
+    return list(range(len(LOOK_CODES), len(labels))) if len(labels) > len(LOOK_CODES) else []
+
+
+def base_look_codes(labels: list[str] | None) -> tuple[str, ...]:
+    """Extract ordered built-in Creative Look codes (e.g. 10 without FL2/FL3, or 12 with) from mapped labels."""
+    if not labels:
+        return LOOK_CODES
+    customs = set(custom_look_indices(labels))
+    codes: list[str] = []
+    for i, lab in enumerate(labels):
+        if i in customs:
+            continue
+        text = str(lab or "").strip()
+        if not text or text == "-":
+            continue
+        code = next((c for pat, c in _LOOK_LABEL_TO_CODE if pat.search(text)), None)
+        if code and code not in codes:
+            codes.append(code)
+    return tuple(codes) if len(codes) >= 2 else LOOK_CODES
+
 
 def look_title(cam) -> str | None:
     """The base look a custom slot's panel shows: the code in its orange title ("SE(Sepia)")."""
@@ -292,13 +335,15 @@ def look_title(cam) -> str | None:
 
 def prove_look_base(cam, link, run, job, base_path: Path, out, top=None) -> Path:
     """A custom Creative Look slot's base look, its panel's first cell: Up/Down step through the
-    twelve looks (round) and the title follows. Each other look, then the one it had, OK, download,
+    built-in looks (round) and the title follows. Each other look, then the one it had, OK, download,
     diff (that last diff must be empty). Opening the panel commits the slot as the Creative Look, so
     the job downloads its own base first."""
     path, L = job["path"], job["look"]
-    name = f"Creative Look custom slot {L - 11}"
+    codes = tuple(job.get("base_codes") or LOOK_CODES)
+    n = len(codes)
+    slot_num = job.get("custom_slot") or (L - n + 1)
+    name = f"Creative Look custom slot {slot_num}"
     row_place = place(cam)
-    n = len(LOOK_CODES)
     open_look_panel(cam, job, top, row_place, name, False)
     base_path = link.download(f"look{L}-base-base")
     after_download(cam, time.monotonic())
@@ -308,20 +353,23 @@ def prove_look_base(cam, link, run, job, base_path: Path, out, top=None) -> Path
     held = look_title(cam)
     if held is None:
         raise Failed(f"{name}: cannot read the base look ({cam.frame.path.name})")
-    h = LOOK_CODES.index(held)
+    if held not in codes:
+        codes = tuple([*codes, held])
+        n = len(codes)
+    h = codes.index(held)
     order = [i for i in range(n) if i != h] + [h]
-    print(f"{name}: base look {held}; proving {[LOOK_CODES[i] for i in order]}", flush=True)
+    print(f"{name}: base look {held}; proving {[codes[i] for i in order]}", flush=True)
     last, cur, first = base_path, h, True
     for t in order:
         if not first:
             open_look_panel(cam, job, top, row_place, name, True)
             look_to_cell(cam, 0, name)
-            if look_title(cam) != LOOK_CODES[cur]:
-                raise Failed(f"{name}: the panel shows {look_title(cam)}, the last OK chose {LOOK_CODES[cur]}")
+            if look_title(cam) != codes[cur]:
+                raise Failed(f"{name}: the panel shows {look_title(cam)}, the last OK chose {codes[cur]}")
         first = False
         move_to(cam, cur, t, n, "look")
-        if look_title(cam) != LOOK_CODES[t]:
-            raise Failed(f"{name}: the title reads {look_title(cam)}, not {LOOK_CODES[t]}")
+        if look_title(cam) != codes[t]:
+            raise Failed(f"{name}: the title reads {look_title(cam)}, not {codes[t]}")
         shown = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 55, 640, 115)).strip()
         chosen, seen_vlm = cam.frame.path.name, later(vlm_option, cam)
         cam.press("enter")
@@ -330,17 +378,17 @@ def prove_look_base(cam, link, run, job, base_path: Path, out, top=None) -> Path
             raise Failed(f"{name}: after OK a notice came up ({cam.frame.path.name})")
         if s.kind != "shooting" and not same_place(place(cam), row_place):
             raise Failed(f"{name}: after OK the screen is {s.kind} ({cam.frame.path.name}), not the row")
-        dat = link.download(f"look{L}-base-{LOOK_CODES[t]}")
+        dat = link.download(f"look{L}-base-{codes[t]}")
         done = time.monotonic()
         changes = camset.diff(base, camset.read(dat))
         rec = {"path": path, "kind": "lookbase", "option": job["option"], "look": L, "index": t,
-               "label": LOOK_CODES[t], "shown": shown, "chosen_frame": chosen, "vlm": settled(seen_vlm),
+               "label": codes[t], "shown": shown, "chosen_frame": chosen, "vlm": settled(seen_vlm),
                "dat": dat.name, "base": base_path.name, "applied": True,
                "changes": changes_of(changes)}
         out.write(json.dumps(rec) + "\n")
         out.flush()
         brief = ", ".join(f"{ch.key} {ch.before!r}->{ch.after!r}" for ch in changes[:5]) or "no change"
-        print(f"   {LOOK_CODES[t]:4s} {brief}", flush=True)
+        print(f"   {codes[t]:4s} {brief}", flush=True)
         last, cur = dat, t
         after_download(cam, done)
         if t == h and changes:

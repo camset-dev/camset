@@ -269,6 +269,7 @@ def test_a_lit_tab_that_cannot_be_measured_fails_the_registration_and_no_enter_i
     look, the registration fails and no Enter goes to the slot screen (never a tab assumed: Enter on M1-M4 registers
     to the card, which no settings file puts back); measured on the second look, the run goes on to its Enter."""
     import camkit.live
+    import drive
     import mode_switch
     from prove_run import Failed
     slots = "MR Memory 1 2 3 M1 M2 M3 M4 MENU OK"
@@ -283,7 +284,6 @@ def test_a_lit_tab_that_cannot_be_measured_fails_the_registration_and_no_enter_i
     with pytest.raises(Failed, match="could not be measured"):
         M.register_slot(cam, None, None, "1", said.append, ("Camera Set. Memory",))
     assert cam.pressed == ["enter"], "the row's Enter only: none on the slot screen"
-    import drive
     monkeypatch.setattr(drive, "highlighted", lambda image, path: "")
     monkeypatch.setattr(drive, "press_decision", lambda *a, **k: ("the made-up guard", False))
     later = SlotCam([blank, tab_frame(224, 273)])
@@ -1217,3 +1217,273 @@ def test_family_loaded_from_camera_json_and_doc_for_any_model(M, tmp_path):
     cs_sq = made_file({0x1401: 2}, [])
     assert M.family_of(cs_sq, "UNKNOWN-BODY", doc=synth_doc) == "S&Q"
     assert M.family_refused(cs_sq, "UNKNOWN-BODY", "S&Q 1", doc=synth_doc) == ""
+
+
+def test_aperture_keys_and_slot_apertures_use_custom_mirrors_and_offset(M):
+    import struct
+
+    doc = {
+        "camera": {
+            "mirrors": [{"live_record": 0x0190, "set_record": 0x0184, "element_bytes": 256}],
+            "exposure": {"aperture_offset": 120},
+        }
+    }
+    assert M.detect_aperture_offset(doc) == 120
+    assert M.aperture_keys(2, doc) == ("set:0x0184@120", "global:0x0190@376")
+    live_bytes = b"\x00" * 376 + struct.pack("<H", 280) + b"\x00" * 134
+    set_bytes = b"\x00" * 120 + struct.pack("<H", 280) + b"\x00" * 134
+    cs = Camset(
+        model="TEST-CAM",
+        saved="",
+        sections=[
+            {0x0190: Record(0x0190, 1, 512, live_bytes, 0)},
+            {},
+            {0x0184: Record(0x0184, 1, 256, set_bytes, 0)},
+        ],
+    )
+    assert M.slot_apertures(cs, 2, doc) == {"set:0x0184@120": 280, "global:0x0190@376": 280}
+
+
+def _exposure_file(sections_fields: dict[int, dict[int, int]], *, set_rec=0x017C, live_rec=0x0188,
+                   block_bytes: int = 320, live_override: dict[tuple[int, int], int] | None = None,
+                   model: str = "ILCE-7M5", filled_secs=()) -> Camset:
+    sets = [dict() for _ in range(12)]
+    copies = bytearray(block_bytes * 12)
+    for sec, flds in sections_fields.items():
+        block = bytearray(block_bytes)
+        for off, val in flds.items():
+            block[off:off + 2] = int(val).to_bytes(2, "little")
+        sets[sec - 1][set_rec] = Record(set_rec, block_bytes, 1, bytes(block), 0)
+        start_off = (sec - 1) * block_bytes
+        copies[start_off:start_off + block_bytes] = block
+    for (sec, off), val in (live_override or {}).items():
+        pos = (sec - 1) * block_bytes + off
+        copies[pos:pos + 2] = int(val).to_bytes(2, "little")
+    from camkit import not_by_file
+    filled_rid = not_by_file.FILLED_MARK.get(model, (0x023C, (3, 4)))[0]
+    for sec in filled_secs:
+        sets[sec - 1][filled_rid] = Record(filled_rid, 1, 1, b"\x04", 0)
+    sec0 = {live_rec: Record(live_rec, block_bytes, 12, bytes(copies), 0), 0x1167: Record(0x1167, 1, 1, b"\x00", 0)}
+    return Camset(model=model, saved="", sections=[sec0, *sets])
+
+
+def test_exposure_field_keys_and_shutter_mirror_lines_emit_canonical_registration_mirror(M):
+    import replay_proofs
+    doc = {"model": "ILCE-7M5", "camera": {"mirrors": [{"live_record": 0x0188, "set_record": 0x017C, "element_bytes": 320}],
+                                           "live_mode": {"key": "global:0x1167", "modes": {"0": "Stills"}}}}
+    assert M.exposure_field_keys(2, 290, doc) == ("set:0x017c@290", "set2:0x017c@290", "global:0x0188@610")
+
+    ss_val = (1 << 16) | 500
+    cs_ok = _exposure_file({2: {262: 3840, 274: 3840, 290: 1, 292: 500}})
+    ok, _sf, _lf, lines = M.shutter_mirror_lines(cs_ok, "2", 2, ss_val, "01_before.DAT", "02_ss.DAT",
+                                                 {"slot_frame": "f1.png"}, doc=doc)
+    assert ok is True and len(lines) == 8
+    assert all(x["kind"] == M.KIND and x["applied"] is True and x["slot"] == "2" and "live" not in x for x in lines)
+    assert {x["record"] for x in lines} == {
+        "set:0x017c@262", "global:0x0188@582",
+        "set:0x017c@274", "global:0x0188@594",
+        "set:0x017c@290", "global:0x0188@610",
+        "set:0x017c@292", "global:0x0188@612",
+    }
+    for ln in lines:
+        assert replay_proofs.mirror_held(cs_ok, ln) == ln["index"]
+
+    # Mismatch in live mirror invalidates mirror parity and replay check detects it
+    cs_bad = _exposure_file({2: {262: 3840, 274: 3840, 290: 1, 292: 500}}, live_override={(2, 292): 250})
+    bad_ok, _sf, _lf, bad_lines = M.shutter_mirror_lines(cs_bad, "2", 2, ss_val, "01_before.DAT", "02_ss.DAT",
+                                                         {"slot_frame": "f1.png"}, doc=doc)
+    assert bad_ok is False and all(x["applied"] is False and "not_applied" in x for x in bad_lines)
+
+
+def test_register_apertures_with_include_raw_apex_emits_260_272_and_288(M):
+    import replay_proofs
+    doc = {"camera": {"mirrors": [{"live_record": 0x018C, "set_record": 0x0180, "element_bytes": 320}]}}
+
+    class FullApLink:
+        def __init__(self):
+            self.current = 560
+
+        def get(self, name):
+            assert name == "FNumber"
+            return {"current": self.current, "enable": 1, "writable": True, "values": [400, 560]}
+
+        def set(self, name, value):
+            assert name == "FNumber"
+            self.current = value
+
+    link = FullApLink()
+    cs_by_val = {}
+
+    def download(tag):
+        cs = _exposure_file({1: {260: 2048 + link.current, 272: 2048 + link.current, 288: link.current}},
+                            set_rec=0x0180, live_rec=0x018C)
+        cs_by_val[tag] = cs
+        return f"{tag}.DAT", cs
+
+    # Default include_raw_apex=False keeps @288 only
+    lines_plain, _, _ = M.register_apertures(link, [400], "1", 1, lambda: {"f": 1}, download, lambda: False,
+                                             lambda _m: None, doc=doc)
+    assert [x["record"] for x in lines_plain] == ["set:0x0180@288", "global:0x018c@288"]
+
+    # include_raw_apex=True emits @288, @260, and @272 with initial_base and replayable keys
+    lines_full, not_set, stopped = M.register_apertures(
+        link, [400, 560], "1", 1, lambda: {"f": 1}, download, lambda: False, lambda _m: None,
+        doc=doc, include_raw_apex=True, initial_base="00_start.DAT",
+    )
+    assert not not_set and not stopped and len(lines_full) == 12
+    assert {x["record"] for x in lines_full} == {
+        "set:0x0180@288", "global:0x018c@288",
+        "set:0x0180@260", "global:0x018c@260",
+        "set:0x0180@272", "global:0x018c@272",
+    }
+    assert lines_full[0]["base"] == "00_start.DAT"
+    for ln in lines_full[:6]:
+        assert replay_proofs.mirror_held(cs_by_val["aperture-s1-400"], ln) == ln["index"]
+
+
+def test_resolve_target_slots_multi_slot_and_all_filled_never_picks_empty(M):
+    doc = {"camera": {"live_mode": {"key": "global:0x1167", "modes": {"0": "Stills", "1": "Movie"}}}}
+    cs_only_1_3 = _exposure_file({}, model="ILCE-7M5", filled_secs=(1, 3))
+    assert M.resolve_target_slots("all", "1", "Stills", start_cs=cs_only_1_3, model_name="ILCE-7M5", doc=doc) == ["1", "3"]
+    assert M.resolve_target_slots("filled", "1", "Stills") == ["1", "2", "3"]
+    assert M.resolve_target_slots("3, 1, 3", "1", "Stills") == ["3", "1"]
+    assert M.expected_keys_for_slots("ILCE-7M5", (1, 3)) == (
+        M.expected_keys("ILCE-7M5", 1) | M.expected_keys("ILCE-7M5", 3)
+    )
+    with pytest.raises(ValueError, match="not --in Stills"):
+        M.resolve_target_slots("Movie 1", "1", "Stills")
+    with pytest.raises(ValueError, match="unknown slot"):
+        M.resolve_target_slots("99", "1", "Stills")
+
+
+def test_prove_exposure_and_multi_slot_shutter_restore_and_cli_guards(M, monkeypatch, capsys, tmp_path):
+    import contextlib
+    from types import SimpleNamespace
+    import camkit.frames
+    import camkit.runs
+    import prove_run
+    import runner
+
+    # CLI validation guards
+    for argv, msg in (
+        (["--include-aperture"], "--exposure"),
+        (["--exposure", "--aperture"], "cannot be combined"),
+        (["--exposure", "--fill-empty-slot"], "cannot be combined"),
+        (["--shutter", "--exposure"], "electronic-only"),
+        (["--shutter", "--include-aperture"], "electronic-only"),
+    ):
+        with pytest.raises(SystemExit, match=msg):
+            M.main(argv)
+
+    doc_file = tmp_path / "ILCE-7M5_fw2.00.json"
+    doc = {
+        "model": "ILCE-7M5",
+        "camera": {
+            "mirrors": [{"live_record": 0x0188, "set_record": 0x017C, "element_bytes": 320}],
+            "live_mode": {"key": "global:0x1167", "modes": {"0": "Stills"}},
+        },
+    }
+    doc_file.write_text('{"model": "ILCE-7M5"}\n', encoding="utf-8")
+    monkeypatch.setattr(M.definitions, "active", lambda: doc_file)
+    monkeypatch.setattr(M.definitions, "with_evidence", lambda d, p: doc)
+    assert M.main(["--exposure", "--list"]) == 0
+    assert "slots ['1', '2', '3']" in capsys.readouterr().out
+
+    class DualExposureLink:
+        def __init__(self, fail_ss_back=False, fail_ap_back=False):
+            self.ss = (1 << 16) | 125
+            self.ap = 560
+            self.fail_ss_back = fail_ss_back
+            self.fail_ap_back = fail_ap_back
+            self.registered = []
+
+        def get(self, name):
+            if name == "ShutterSpeed":
+                return {
+                    "writable": True,
+                    "enable": 1,
+                    "current": self.ss,
+                    "values": [(2 << 16) | 1, (1 << 16) | 125, (1 << 16) | 500, (1 << 16) | 2000],
+                }
+            if name == "FNumber":
+                return {"writable": True, "enable": 1, "current": self.ap, "values": [280, 400, 560]}
+            raise AssertionError(name)
+
+        def set(self, name, val):
+            if name == "ShutterSpeed":
+                self.ss = (val + 1) if (self.fail_ss_back and val == ((1 << 16) | 125) and self.registered) else val
+            elif name == "FNumber":
+                self.ap = (val + 10) if (self.fail_ap_back and val == 560 and self.registered) else val
+
+    run_dir = tmp_path / "exp_run"
+    dat_dir = run_dir / "dat"
+    dat_dir.mkdir(parents=True)
+    start_p = dat_dir / "00001_before.DAT"
+    start_cs = _exposure_file({1: {}, 2: {}}, filled_secs=(1, 2))
+    start_p.write_bytes(b"start")
+
+    class FakeRun:
+        dir = run_dir
+        dat = dat_dir
+
+    dl_files = {start_p: start_cs}
+    dl_idx = [0]
+    active_link = [None]
+
+    @contextlib.contextmanager
+    def fake_session(run, eyes, **kw):
+        yield SimpleNamespace(cam=SimpleNamespace(), link=active_link[0], start=start_p)
+
+    def fake_register(_cam, _cycle, _model, slot, _say, _allow):
+        active_link[0].registered.append((slot, active_link[0].ss, active_link[0].ap))
+        return {"slot_frame": f"reg_{slot}.png"}
+
+    def fake_download(_cam, _link, _hdmi, tag):
+        dl_idx[0] += 1
+        p = dat_dir / f"{dl_idx[0]:05d}_{tag}.DAT"
+        p.write_bytes(tag.encode())
+        ss = active_link[0].ss
+        ap = active_link[0].ap
+        sec = 2 if "-s2-" in tag else 1
+        dl_files[p] = _exposure_file({
+            sec: {260: 2048 + ap, 262: 3840, 272: 2048 + ap, 274: 3840, 288: ap, 290: ss >> 16, 292: ss & 0xFFFF},
+        }, filled_secs=(1, 2))
+        return p
+
+    monkeypatch.setattr(camkit.runs, "Run", lambda _name: FakeRun())
+    monkeypatch.setattr(camkit.runs, "mark_proof_run", lambda *_a, **_k: None)
+    monkeypatch.setattr(camkit.frames, "eyes_from_config", lambda _run: None)
+    monkeypatch.setattr(runner, "load_scan", lambda _scan: ([], {}))
+    monkeypatch.setattr(runner, "close_screen", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "prover_session", fake_session)
+    monkeypatch.setattr(prove_run, "to_shooting", lambda *_a, **_k: None)
+    monkeypatch.setattr(M, "in_mode", lambda s, _m: s)
+    monkeypatch.setattr(M, "register_slot", fake_register)
+    monkeypatch.setattr(M, "download", fake_download)
+    monkeypatch.setattr(M.camset, "read", lambda p: dl_files[Path(p)])
+
+    # 1. Multi-slot electronic exposure sweep
+    active_link[0] = DualExposureLink()
+    args_ss = SimpleNamespace(slot="1", slots="all", in_mode="Stills", scan="s", run="exp_run",
+                              values=None, limit=0, allow=["Camera Set. Memory"], include_aperture=False)
+    assert M.prove_exposure(args_ss, doc, "allow") == 0
+    assert active_link[0].ss == (1 << 16) | 125
+    assert [r[0] for r in active_link[0].registered] == ["1", "1", "1", "2", "2"]
+    summary = M.read_json(run_dir / "exposure_mirror.json")
+    assert set(summary["slots"]) == {"1", "2"} and all(v["mirror_ok"] for v in summary["slots"].values())
+
+    # 2. Combined exposure + aperture sweep restores both ShutterSpeed and FNumber
+    (run_dir / "proofs.jsonl").unlink()
+    active_link[0] = DualExposureLink()
+    args_both = SimpleNamespace(slot="1", slots="1,2", in_mode="Stills", scan="s", run="exp_run",
+                                values=None, limit=0, allow=["Camera Set. Memory"], include_aperture=True,
+                                beyond_lens=False, fill_empty_slot=False)
+    assert M.prove_exposure(args_both, doc, "allow") == 0
+    assert active_link[0].ss == (1 << 16) | 125 and active_link[0].ap == 560
+    proofs_text = (run_dir / "proofs.jsonl").read_text(encoding="utf-8")
+    assert "global:0x0188@610" in proofs_text and "global:0x0188@608" in proofs_text
+
+    # 3. Failed put-back returns EXIT_UNRESTORED
+    (run_dir / "proofs.jsonl").unlink()
+    active_link[0] = DualExposureLink(fail_ap_back=True)
+    assert M.prove_exposure(args_both, doc, "allow") == M.EXIT_UNRESTORED

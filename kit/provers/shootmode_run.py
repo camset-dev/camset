@@ -42,8 +42,24 @@ from runner import (EXIT_UNRESTORED, add_scan_argument, changes_of, close_for_re
 
 CONTEXT = "Mode Dial Control Set = Set with Menu"
 FAMILIES = ["Stills", "Movie", "S&Q Motion", "Time-lapse"]       # Down order from stills, round
+_CANON_MODES = {"Stills": "Stills", "Movie": "Movie", "S&Q": "S&Q Motion", "Time-lapse": "Time-lapse"}
 NAMES = ["Intelligent Auto", "Program Auto", "Aperture Priority", "Shutter Priority", "Manual Exposure"]
 TITLE = (115, 50, 640, 112)
+
+
+def families_for(doc: dict | None = None) -> list[str]:
+    """Ordered Shoot Mode carousel families for `doc`'s body, falling back to the 4 canonical families."""
+    cam_block = (doc or {}).get("camera") if isinstance((doc or {}).get("camera"), dict) else (doc or {})
+    modes = ((cam_block or {}).get("memory_sets") or {}).get("modes") if isinstance(cam_block, dict) else None
+    if not isinstance(modes, dict) or len(modes) < 2:
+        return list(FAMILIES)
+    names = {_CANON_MODES.get(k, k) for k in modes}
+    ordered = [f for f in FAMILIES if f in names]
+    for k in modes:
+        cand = _CANON_MODES.get(k, k)
+        if cand not in ordered:
+            ordered.append(cand)
+    return ordered if len(ordered) >= 2 else list(FAMILIES)
 
 
 def lines(cam):
@@ -86,10 +102,11 @@ def auto_allowed_or_exit(labels) -> bool:
     return bool(labels)
 
 
-def downs(f: int, opened: int = 0) -> int:
+def downs(f: int, opened: int = 0, families=None) -> int:
     """The Downs from the family the carousel opens on (`opened`: Stills from the Stills menu, the camera's own family
-    from its own menu, a kept switch's) to family `f`, round the four (FAMILIES)."""
-    return (f - opened) % len(FAMILIES)
+    from its own menu, a kept switch's) to family `f`, round the active families."""
+    fams = families or FAMILIES
+    return (f - opened) % len(fams)
 
 
 def choosable(modes: list) -> list:
@@ -117,10 +134,10 @@ def open_row(cam, cycle, model):
         raise Failed(f"Right on Shoot Mode opened {cam.read().kind} ({head!r})")
 
 
-def look(cam, link, cycle, model, f: int, opened: int = 0) -> list:
+def look(cam, link, cycle, model, f: int, opened: int = 0, families=None) -> list:
     """The family's modes in Right order, from the one it remembers."""
     open_row(cam, cycle, model)
-    for _ in range(downs(f, opened)):
+    for _ in range(downs(f, opened, families=families)):
         cam.press("down")
     modes = [mode_name(cam)]
     for _ in range(20):
@@ -142,15 +159,17 @@ def on_start_or_exit(base, here: Path, start: Path) -> None:
 
 
 def main():
+    active_families = families_for(definition())
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", required=True, type=paths.run_arg,
                     help="the settings file with the dials set with the menu (kit2_pass2/... is in the camera's "
                          "runs/<model>_fw<fw>/)")
     add_scan_argument(ap)
-    ap.add_argument("--families", default="0,1,2,3", help="which families to prove (0 stills ... 3 Time-lapse)")
+    ap.add_argument("--families", default=",".join(str(i) for i in range(len(active_families))),
+                    help=f"which families to prove (0..{len(active_families) - 1}: {', '.join(active_families)})")
     ap.add_argument("--only", action="append", default=[], metavar="MODE",
                     help="prove only these of each family's modes (Intelligent Auto, Program Auto, ...; repeatable)")
-    ap.add_argument("--opened-on", choices=FAMILIES, default=FAMILIES[0],
+    ap.add_argument("--opened-on", choices=active_families, default=active_families[0],
                     help="the family Shoot Mode's carousel opens on: Stills from the Stills menu (the default), or the "
                          "camera's own family where a kept switch left it in another mode (its menu, its --scan)")
     ap.add_argument("--allow", action="append", default=[], metavar="ENTRY",
@@ -163,12 +182,15 @@ def main():
     bad = [x for x in a.only if x not in NAMES]
     if bad:
         sys.exit(f"--only {bad[0]!r}: one of {NAMES}")
-    opened = FAMILIES.index(a.opened_on)
+    fams = [int(x) for x in a.families.split(",")]
+    if any(not (0 <= f < len(active_families)) for f in fams):
+        sys.exit(f"--families {a.families!r}: each index must be in 0..{len(active_families) - 1} ({active_families})")
+    opened = active_families.index(a.opened_on)
     start = Path(a.start)
     # its proofs choose each family's entries, landing the camera in each family's state of the start file: none may be
     # one where the camera acts on one press twice (runner.slow_or_exit), judged before the link opens
     live = ((definition().get("camera") or {}).get("live_mode") or {}).get("modes") or {}
-    for f in [int(x) for x in a.families.split(",")]:
+    for f in fams:
         if live.get(str(f)):
             slow_or_exit(start, "shootmode_run.py", mode=live[str(f)])
     cycle, model = load_scan(a.scan)
@@ -186,10 +208,11 @@ def main():
             session_start(link, hdmi, reach=to_shooting, say=False,
                           prepare=lambda here: on_start_or_exit(base, here, start))
             cam = LiveCamera(link, hdmi, run)
-            fams = [int(x) for x in a.families.split(",")]
             looked = None
             try:
-                modes = {f: look(cam, link, cycle, model, f, **({'opened': opened} if opened else {})) for f in fams}
+                modes = {f: look(cam, link, cycle, model, f, **({'opened': opened} if opened else {}),
+                                 **({'families': active_families} if len(active_families) != len(FAMILIES) else {}))
+                         for f in fams}
             except Exception as e:
                 # a STOP, a refused press or the feed gone with the chooser open: closed with cleanup presses and
                 # the start file put back before the link closes, since a dropped session applies the dialog on screen
@@ -201,7 +224,7 @@ def main():
             restore_checked(run, ending, start)
             raise Failed(f"reading the Shoot Mode chooser: {looked}") from looked
         for f in fams:
-            print(f"{FAMILIES[f]}: {modes[f]}", flush=True)
+            print(f"{active_families[f]}: {modes[f]}", flush=True)
         for f in fams:
             todo = choosable(modes[f])
             if f == 0:                                 # stills: its remembered mode is the start's; last
@@ -218,17 +241,17 @@ def main():
                     failed, ch = None, []
                     try:
                         open_row(cam, cycle, model)
-                        for _ in range(downs(f, opened)):
+                        for _ in range(downs(f, opened, families=active_families)):
                             cam.press("down")
                         for _ in range(m):
                             cam.press("right")
                         got = mode_name(cam)
                         if got != modes[f][m] or got not in NAMES:          # never OK on any other entry
                             close_screen(cam, link)
-                            raise Failed(f"{FAMILIES[f]}: the title reads {got!r}, not {modes[f][m]!r}")
+                            raise Failed(f"{active_families[f]}: the title reads {got!r}, not {modes[f][m]!r}")
                         # never OK on a greyed entry, nor on one no reading can tell (proving.greyed); Intelligent
                         # Auto's green icon only on the owner's word, drawn in its normal look
-                        refused = choice_refused(cam, "Shoot Mode", f"{FAMILIES[f]}, {got}",
+                        refused = choice_refused(cam, "Shoot Mode", f"{active_families[f]}, {got}",
                                                  auto_allowed=auto and got == AUTO_ENTRY)
                         if refused:
                             close_screen(cam, link)
@@ -242,14 +265,14 @@ def main():
                         if got.applied:
                             # the camera is in the family's mode from here: the menu's lock after a download goes by
                             # it (camkit.session.MODE, as kit/provers/mode_switch.py sets it)
-                            session.MODE = scan_mode(FAMILIES[f])
+                            session.MODE = scan_mode(active_families[f])
                         notice = got.notice
                         to_shooting(link, hdmi, "the download after OK")
                         time.sleep(1)   # the camera settling into the shooting mode just chosen (not the lock)
                         dat = link.download(f"shootmode-{f}-{m}")
                         ch = camset.diff(base, camset.read(dat))
-                        rec = {"path": ["Shoot Mode"], "kind": "axis", "option": FAMILIES[f], "index": m,
-                               "label": f"{FAMILIES[f]}: {modes[f][m]}", "shown": modes[f][m],
+                        rec = {"path": ["Shoot Mode"], "kind": "axis", "option": active_families[f], "index": m,
+                               "label": f"{active_families[f]}: {modes[f][m]}", "shown": modes[f][m],
                                "final": f == 0 and m == 0, "chosen_frame": chosen, "vlm": settled(seen_vlm),
                                "dat": dat.name, "base": start.name, "notice": notice, "applied": got.applied,
                                "changes": changes_of(ch)}
@@ -259,7 +282,7 @@ def main():
                         out.flush()
                         recs.append(rec)
                         brief = ", ".join(f"{c.key} {c.before!r}->{c.after!r}" for c in ch[:5]) or "no change"
-                        print(f"   {FAMILIES[f]:10s} {modes[f][m]:18s} {brief}", flush=True)
+                        print(f"   {active_families[f]:10s} {modes[f][m]:18s} {brief}", flush=True)
                     except Exception as e:
                         # whatever the choice applied goes back before the run stops (decision 15): the error came
                         # after OK at the latest, before the upload that puts the start file back
@@ -273,9 +296,9 @@ def main():
                 session.MODE = started          # the start file's mode again: put back, or never left
                 if failed is not None:
                     restore_checked(run, ending, start)
-                    raise Failed(f"{FAMILIES[f]}: {modes[f][m]}: {failed}") from failed
+                    raise Failed(f"{active_families[f]}: {modes[f][m]}: {failed}") from failed
                 if ch and verify_restore(run, start) != 0:
-                    raise Failed(f"the start file did not take after {FAMILIES[f]}: {modes[f][m]}")
+                    raise Failed(f"the start file did not take after {active_families[f]}: {modes[f][m]}")
             # the family's own records: changed alike by every applied mode of the family
             applied = [r for r in recs if r["applied"]]
             if applied:
@@ -284,12 +307,12 @@ def main():
                     kv = {(c["key"], json.dumps(c["after"])) for c in r["changes"]}
                     common = kv if common is None else common & kv
                 own = [c for c in applied[0]["changes"] if (c["key"], json.dumps(c["after"])) in (common or set())]
-                out.write(json.dumps({"path": ["Shoot Mode"], "kind": "dialog", "index": f, "label": FAMILIES[f],
-                                      "shown": FAMILIES[f], "dat": applied[0]["dat"], "base": start.name,
+                out.write(json.dumps({"path": ["Shoot Mode"], "kind": "dialog", "index": f, "label": active_families[f],
+                                      "shown": active_families[f], "dat": applied[0]["dat"], "base": start.name,
                                       "applied": True, "family_of": [r["index"] for r in applied],
                                       "changes": own}) + "\n")
                 out.flush()
-                print(f"   {FAMILIES[f]}: its own records {[c['key'] for c in own]}", flush=True)
+                print(f"   {active_families[f]}: its own records {[c['key'] for c in own]}", flush=True)
     except Failed as e:
         print(f"stopped: {e}", flush=True)
     finally:

@@ -79,7 +79,7 @@ def main(argv=None):
     private_if_marked(run)                   # a --network or --owner run's folder: what it writes there 0600 too
     vlm.local_only_runs(run)                 # a --network run's frames: local readers only (ask_role, make_reader)
     reader = use_reader(a.reader)
-    if vlm.LOCAL_ONLY and not vlm.local_reader(vlm.playing("second")):
+    if vlm.is_local_only() and not vlm.local_reader(vlm.playing("second")):
         sys.exit(f"reader {reader!r} is not a local reader, and {paths.shown(run)} holds a --network run's frames "
                  "(docs/decisions/0008): name a local one with --reader; nothing asked")
     jobs = todo(run, a.all)[:a.limit] if a.limit else todo(run, a.all)

@@ -101,12 +101,12 @@ from camkit import ocr  # noqa: E402,F401   (the tests reach the OCR seam as pro
 from camkit import coverage  # noqa: E402
 from camkit.vlm import PROMPTS  # noqa: E402,F401   (reread_proofs imports it from here)
 from camkit.frames import OsdSource, eyes_from_config  # noqa: E402
-from camkit.link import Link, StopRequested  # noqa: E402
+from camkit.link import Link, StopRequested, configured_connection  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import Run, mark_proof_run  # noqa: E402
 from camkit.screen import same_position  # noqa: E402
-from camkit.session import check_restore, verify_restore  # noqa: E402
+from camkit.session import check_restore, poll_thermal, verify_restore  # noqa: E402
 from crawl_run import from_main, go_to  # noqa: E402
 from page_model import same_text  # noqa: E402
 from runner import (EXIT_UNRESTORED, add_allow_argument, add_audio_argument, add_network_argument, add_scan_argument,  # noqa: E402
@@ -138,14 +138,14 @@ from proving.options import (by_place, by_position, closest_function, function_n
                              icon_index, option_index, same_functions, walk_row, which_option)
 from proving.putback import mirrored_boxes, put_back_leftovers, say_put_back  # noqa: E402,F401
 from proving.jobs import (APPROVED, COUPLED, EVERY_MAX, ICON_ROWS, KINDS, LABELS, OSD_ONLY, PP, PPS,  # noqa: E402,F401
-                          axis_jobs, check_job, every_value, fields_job, iso_range_job, job_key, jobs,
+                          axis_jobs, check_job, every_value, fields_job, iso_range_job, job_key, job_meta, jobs,
                           look_base_jobs, look_jobs, planned, proof_key, sample_steps, scope_rows, side_job, wb_jobs)
 from proving.fields import (box_bits, field_again, field_at, field_values, fields_by_reader,  # noqa: E402,F401
                             match_box, prove_fields_row, same_value, templates)
 from proving.sidelists import (bar_ocr, by_neighbours, fix_lap, from_neighbours, prove_side_row,  # noqa: E402,F401
                                side_bits, side_index, side_templates, side_text, side_top, signed)
 from proving.checklists import (CHECK_LATER, DISP_MODES, OK_RIGHT, box_text, check_box_label,  # noqa: E402,F401
-                                check_state, focused_button, is_box, on_box, on_radio, prove_check_row,
+                                check_state, disp_mode_keys, focused_button, is_box, on_box, on_radio, prove_check_row,
                                 radio_state, read_boxes, star_label)
 from proving.looks import (LOOK_CODES, LOOK_PARAMS, look_cell, look_title, look_to_cell,  # noqa: E402,F401
                            look_value, open_look_panel, prove_look_base, prove_look_row)
@@ -323,7 +323,7 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
         if what == greyed.SKIP:
             frame, seen, now = evidence
             reason = greyed.REASONS.get(name)
-            rec = greyed.line({"path": path, "kind": kind, "index": k, "label": labels[k], "shown": now,
+            rec = greyed.line({"path": path, **job_meta(job), "kind": kind, "index": k, "label": labels[k], "shown": now,
                                "chosen_frame": frame, "vlm": None, "base": base_path.name, "attempt": attempt}, reason,
                               what)
             rec["vlm"] = settled(seen)
@@ -367,7 +367,8 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
         done = time.monotonic()
         changes = camset.diff(base, camset.read(dat))
         history.append({ch.key: ch.after for ch in changes})
-        rec = {"path": path, "kind": kind, "index": k, "label": labels[k], "shown": shown, "chosen_frame": chosen, "vlm": None,
+        rec = {"path": path, **job_meta(job), "kind": kind, "index": k, "label": labels[k], "shown": shown,
+               "chosen_frame": chosen, "vlm": None,
                "row_frame": back, "dat": dat.name, "base": base_path.name,
                # a refused choice changed nothing of its own: what differs from the base is another option's
                "changes": [] if refused else changes_of(changes),
@@ -485,7 +486,7 @@ def display_proof(job: dict, ocr_text: str, vlm_text: str, base_path: Path, held
         raise Failed(f"{' > '.join(job['path'])}: no record of the definition was proved through this row in a state "
                      f"like this one ({CONTEXT or 'no context'}): prove it by choosing where it offers two options first")
     chosen, back = frames
-    return {"path": job["path"], "kind": "list", "proof": "display", "index": 0, "label": label, "shown": ocr_text,
+    return {"path": job["path"], **job_meta(job), "kind": "list", "proof": "display", "index": 0, "label": label, "shown": ocr_text,
             "chosen_frame": chosen, "vlm": vlm_text, "row_frame": back, "dat": base_path.name, "base": base_path.name,
             "held": [{"key": k, "value": v} for k, v in held.items()], "changes": [], "notice": None, "applied": True,
             "attempt": attempt}
@@ -737,7 +738,7 @@ def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
         dat = link.download(f"{path[-1]}-axis-{k}")
         done = time.monotonic()
         changes = camset.diff(base, camset.read(dat))
-        rec = {"path": path, "kind": "axis", "option": job["option"], "index": k, "label": vals[k], "shown": shown,
+        rec = {"path": path, **job_meta(job), "kind": "axis", "option": job["option"], "index": k, "label": vals[k], "shown": shown,
                "final": final, "chosen_frame": chosen, "vlm": None, **how, "row_frame": cam.frame.path.name, "dat": dat.name,
                "base": base_path.name, "notice": notice, "applied": not refused,
                "changes": changes_of(changes), **({"grey_judged": greyed.UNMEASURED[judged]} if judged else {})}
@@ -856,9 +857,12 @@ def _donor_codes_for(proofs_path: Path, job: dict) -> dict[str, int] | None:
         return None
     by_opt: dict[str, list[dict]] = {}
     want_path, want_screen = job.get("path"), job.get("screen", "table")
+    want_nth = job.get("donor_nth", job.get("nth", 0)) or 0
     donor_opt = job.get("donor_option")
     for rec in jsonl.read(proofs_path):
         if rec.get("kind") != "table" or rec.get("path") != want_path or rec.get("screen") != want_screen:
+            continue
+        if (rec.get("nth") or 0) != want_nth:
             continue
         opt = rec.get("option")
         if not opt or opt == job.get("option"):
@@ -873,13 +877,16 @@ def _donor_codes_for(proofs_path: Path, job: dict) -> dict[str, int] | None:
     if len(anchor_proofs) <= len(job.get("plan") or ()):
         return None
     counts: dict[str, int] = {}
+    distinct: dict[str, set[int]] = {}
     for rec in anchor_proofs:
-        ch = rec.get("changes") or []
-        if len(ch) == 1 and isinstance(ch[0].get("after"), int) and ch[0].get("key"):
-            counts[ch[0]["key"]] = counts.get(ch[0]["key"], 0) + 1
+        for c in rec.get("changes") or ():
+            k, after = c.get("key"), c.get("after")
+            if k and isinstance(after, int) and not isinstance(after, bool):
+                counts[k] = counts.get(k, 0) + 1
+                distinct.setdefault(k, set()).add(after)
     if not counts:
         return None
-    rec_key = max(counts, key=lambda k: counts[k])
+    rec_key = max(counts, key=lambda k: (len(distinct[k]) >= 2, len(distinct[k]), counts[k]))
     codes = anchor_code_map(anchor_proofs, rec_key)
     return codes or None
 
@@ -909,6 +916,8 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
                 sets,
                 mode=set_mode,
                 **({"allowed": proving.jobs.ALLOWED} if proving.jobs.ALLOWED else {}),
+                **({"connection": conn} if conn is not None else {}),
+                **({"allow_audio": True} if proving.jobs.ALLOW_AUDIO else {}),
             )
             if sets
             else start
@@ -955,10 +964,16 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
         if j is None:
             raise Failed(f"the menu opened on a screen the scan does not know ({cam.read().kind})")
         last = base
+        last_thermal = 0.0
         while pending:
+            last_thermal, heat = poll_thermal(link, last_check=last_thermal)
+            if heat == "Overheating":
+                status = "stop"
+                break
             job = pending[0]
             try:
-                j = go_to(cam, cycle, model, j, job["path"][0])
+                loc = (job.get("tab"), job.get("page"), job.get("slot")) if job.get("job_key") else None
+                j = go_to(cam, cycle, model, j, job["path"][0], **({"loc": loc} if loc is not None else {}))
                 for _ in range(job.get("nth", 0)):          # the next row with the same label (movie keys)
                     if j is None:
                         break
@@ -988,7 +1003,7 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
                         last = prove(cam, link, run, job, last, out, top)
                 except Blocked as b:
                     print(f"row blocked: {b}", flush=True)
-                    failures.write(json.dumps({"path": job["path"], "why": str(b), "blocked": b.reason,
+                    failures.write(json.dumps({"path": job["path"], **job_meta(job), "why": str(b), "blocked": b.reason,
                                                "frame": cam.frame.path.name,
                                                **({"kind": job["kind"], "option": job["option"]}
                                                   if job["kind"] in ("axis", "table") else {})}) + "\n")
@@ -1027,7 +1042,7 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
                 # inside a network row a failure's quoted texts (a screen's, an option's) are withheld
                 why = safety.quoted_withheld(e) if job.get("network_row") else str(e)
                 print(f"row failed: {why}; cancelling", flush=True)
-                failures.write(json.dumps({"path": job["path"], "why": why, "frame": cam.frame.path.name,
+                failures.write(json.dumps({"path": job["path"], **job_meta(job), "why": why, "frame": cam.frame.path.name,
                                            **({"kind": job["kind"], "option": job["option"]}
                                               if job["kind"] in ("axis", "table") else {})})
                                + "\n")
@@ -1238,51 +1253,58 @@ def main():
     allowance = allowed_or_exit(a.allow)
     proving.jobs.ALLOWED.update(a.allow)
     proving.jobs.ALLOW_AUDIO = bool(a.allow_audio)
-    if a.allow and a.network and row_questions_or_exit(a.allow):
-        sys.exit("--allow answers no question on a --network run: its rows are looked at, or chosen in, only")
-    proving.screens.ROW_QUESTION.update(row_questions_or_exit(a.allow))     # a row's own question, on its path alone
-    network = {}
-    if a.network:
-        network, chosen, words = network_rows_or_exit(a.rows)
-        proving.jobs.NETWORK.update(network)
-        proving.jobs.NETWORK_OPTIONS.update(chosen)
-        allowance = "; ".join(x for x in (allowance, words) if x)
-    sets = proving.prereq.parse_sets(a.set, a.allow)
-    if sets:
-        a.context = proving.prereq.format_context(sets, a.context)
-    proving.jobs.HELP_TEXT = a.help_text            # before jobs(): help reads rows proofs leave out
-    proving.jobs.OSD_ROWS = a.eyes in ("osd", "osd-all")
-    if a.eyes == "osd-all" and a.start:
-        sys.exit("--eyes osd-all takes the camera's settings at the start as its start file (no --start)")
-    if a.pp:
-        PPS[:] = a.pp.split(",")
-    if a.map:
-        proving.base.MAP = Path(a.map)
-    if a.tables_file:
-        tf = Path(a.tables_file)
-        proving.base.TABLES = (tf / "tables.json") if tf.is_dir() else tf
-    if a.info_ok:              # a row named by a label the definition, the map or the table walk knows, before anything connects
-        mapped = read_json(proving.base.MAP).get("rows") if Path(proving.base.MAP).exists() else []
-        walked = read_json(proving.base.TABLES).values() if Path(proving.base.TABLES).exists() else []
-        known = (row_labels(definition())
-                 | {x for r in mapped or [] for x in r.get("path") or [] if isinstance(x, str)}
-                 | {x for t in walked for x in t.get("path") or [] if isinstance(x, str)})
-        proving.checklists.INFO_OK.update(info_ok_or_exit(a.info_ok, a.rows, labels=known))
-    body = models.current(Run(a.run).root)
-    if body is None:
-        sys.exit("no settings file downloaded yet tells which camera this is: run pass 1 (or any download) first")
-    if body != models.A1II:
-        # the label sequences and record ids below were proved on the ILCE-1M2: another body's rows use its own map
-        print(f"camera {body}: the ILCE-1M2's own label tables are left out", flush=True)
-        saved_tables = (LABELS.copy(), ICON_ROWS.copy(), DISP_MODES.copy())
-        LABELS.clear()
-        ICON_ROWS.clear()
-        DISP_MODES.clear()
-    else:
-        saved_tables = None
+    prev_conn = proving.jobs.CONNECTION
+    conn = prev_conn if prev_conn is not None else configured_connection()
+    if prev_conn is None and conn is not None:
+        proving.jobs.CONNECTION = conn
+    saved_tables = None
     try:
+        if a.allow and a.network and row_questions_or_exit(a.allow):
+            sys.exit("--allow answers no question on a --network run: its rows are looked at, or chosen in, only")
+        proving.screens.ROW_QUESTION.update(row_questions_or_exit(a.allow))     # a row's own question, on its path alone
+        network = {}
+        if a.network:
+            network, chosen, words = network_rows_or_exit(a.rows)
+            proving.jobs.NETWORK.update(network)
+            proving.jobs.NETWORK_OPTIONS.update(chosen)
+            allowance = "; ".join(x for x in (allowance, words) if x)
+        sets = proving.prereq.parse_sets(
+            a.set, a.allow, connection=conn, allow_audio=bool(a.allow_audio)
+        )
+        if sets:
+            a.context = proving.prereq.format_context(sets, a.context)
+        proving.jobs.HELP_TEXT = a.help_text            # before jobs(): help reads rows proofs leave out
+        proving.jobs.OSD_ROWS = a.eyes in ("osd", "osd-all")
+        if a.eyes == "osd-all" and a.start:
+            sys.exit("--eyes osd-all takes the camera's settings at the start as its start file (no --start)")
+        if a.pp:
+            PPS[:] = a.pp.split(",")
+        if a.map:
+            proving.base.MAP = Path(a.map)
+        if a.tables_file:
+            tf = Path(a.tables_file)
+            proving.base.TABLES = (tf / "tables.json") if tf.is_dir() else tf
+        if a.info_ok:              # a row named by a label the definition, the map or the table walk knows, before anything connects
+            mapped = read_json(proving.base.MAP).get("rows") if Path(proving.base.MAP).exists() else []
+            walked = read_json(proving.base.TABLES).values() if Path(proving.base.TABLES).exists() else []
+            known = (row_labels(definition())
+                     | {x for r in mapped or [] for x in r.get("path") or [] if isinstance(x, str)}
+                     | {x for t in walked for x in t.get("path") or [] if isinstance(x, str)})
+            proving.checklists.INFO_OK.update(info_ok_or_exit(a.info_ok, a.rows, labels=known))
+        body = models.current(Run(a.run).root)
+        if body is None:
+            sys.exit("no settings file downloaded yet tells which camera this is: run pass 1 (or any download) first")
+        if body != models.A1II:
+            # the label sequences and record ids below were proved on the ILCE-1M2: another body's rows use its own map
+            print(f"camera {body}: the ILCE-1M2's own label tables are left out", flush=True)
+            saved_tables = (LABELS.copy(), ICON_ROWS.copy(), DISP_MODES.copy())
+            LABELS.clear()
+            ICON_ROWS.clear()
+            DISP_MODES.clear()
+            DISP_MODES.update(disp_mode_keys(definition()))
         return _run_main(a, network, allowance, sets, body)
     finally:
+        proving.jobs.CONNECTION = prev_conn
         if saved_tables is not None:
             for tbl, orig in zip((LABELS, ICON_ROWS, DISP_MODES), saved_tables, strict=True):
                 tbl.clear()
@@ -1296,7 +1318,7 @@ def _run_main(a, network, allowance, sets, body):
         a.rows = row_names.as_in(a.rows, [" > ".join(r["path"]) for r in read_json(proving.base.MAP).get("rows") or []])
     # the second axes the axis walk read on this run's map (proving.jobs.axis_jobs: pass 1's, or a --map's own walk)
     todo = jobs(set(a.rows) if a.rows else None) + axis_jobs(set(a.rows) if a.rows else None)
-    if a.every:
+    if a.every or a.full:
         todo = every_value(todo)
     FIRST.update(first_values(a.first))
     global CONTEXT

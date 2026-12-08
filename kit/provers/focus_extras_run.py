@@ -28,6 +28,7 @@ from runner import (  # noqa: E402
     add_scan_argument,
     allowed_or_exit,
     changes_of,
+    definition,
     in_mode,
     load_scan,
     notes_named_or_exit,
@@ -187,6 +188,23 @@ def _prepare_focus_continuous(cam, cycle, model, say) -> None:
     afreg_run.set_setup_row(cam, cycle, model, [afreg_run.FOCUS_ROW], afreg_run.CONTINUOUS)
 
 
+def _focus_area_keys(doc: dict | None, model_name: str | None = None) -> set[str]:
+    """Resolve `global:*` Focus Area keys from `doc`, falling back to a1 II defaults only on ILCE-1M2."""
+    keys = {
+        s["key"]
+        for s in (doc or {}).get("settings") or ()
+        if isinstance(s.get("key"), str)
+        and s["key"].startswith("global:")
+        and "[" not in s["key"]
+        and (s.get("row") == ["Focus Area"] or s.get("name") == "Focus Area")
+    }
+    if keys:
+        return keys
+    if model_name is None or str(model_name).startswith("ILCE-1M2"):
+        return {"global:0x0188", "global:0x0b8a", "global:0x02b1"}
+    return set()
+
+
 def _download_from_shooting(cam, link, hdmi, tag: str) -> Path:
     return memreg_run.download(cam, link, hdmi, tag)
 
@@ -266,6 +284,7 @@ def run_last_left(a, run: Run, say) -> list[dict]:
         use_mem, slot_tab, section, _ = _slot_setup(a.allow, a.slot, start_cs, model_name, require=False)
         _prepare_focus_continuous(s.cam, cycle, model, say)
         afreg_run.choose_area(s.cam, run, cycle, model, labels, axes, anchor_r, None)
+        fa_keys = _focus_area_keys(definition(run), model_name)
         base_wide_path = _download_from_shooting(s.cam, s.link, hdmi, "wide-base")
         prev_wide_path = base_wide_path
         prev_wide_cs = camset.read(prev_wide_path)
@@ -291,7 +310,7 @@ def run_last_left(a, run: Run, say) -> list[dict]:
                         cur_path = _download_from_shooting(s.cam, s.link, hdmi, tag)
                         cur_cs = camset.read(cur_path)
                         all_chs = changes_of(camset.diff(prev_wide_cs, cur_cs))
-                        chs = [c for c in all_chs if str(c["key"]).startswith("global:") and str(c["key"]) not in ("global:0x0188", "global:0x0b8a", "global:0x02b1")]
+                        chs = [c for c in all_chs if str(c["key"]).startswith("global:") and str(c["key"]) not in fa_keys]
                         side = [c["key"] for c in all_chs if c not in chs]
                         for ch in chs:
                             if ":" in str(ch["key"]):

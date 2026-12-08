@@ -570,6 +570,15 @@ def features(a: np.ndarray) -> dict:
     # parameter form over two right-side buttons ("form", Copy): same title/footer gate, only where not "buttons"
     f["form_screen"] = (_form_screen(a, g, o) if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and f["tab_sat"] < 20
                         and f["option_boxes"] is None else None)
+    # text-entry form over two right-side buttons ("entry", Set File Name): where neither "buttons" nor "form"
+    f["entry_screen"] = (_entry_screen(a, g, o) if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and f["tab_sat"] < 20
+                         and f["option_boxes"] is None and f["form_screen"] is None else None)
+    # bright neutral waiting/QR info screen with MENU Back footer ("info", Smartphone Connection)
+    f["info_panel"] = _info_panel(a, g, o, sat) if f["title_line"] > 0.9 and f["top_bar"] > 0.6 else False
+    # submenu-framed inline checkbox + indented radio list (Auto FTP Target)
+    sub_cbs = (_checkboxes(g, o, 50)
+               if f["left_dark"] > 0.9 and f["tab_sat"] < 8 and f["title_line"] < 0.5 and f["footer_line"] < 0.5 else [])
+    f["sub_checklist"] = bool(sub_cbs and len(_inline_radios(g, o)) >= 2)
     # a slider over a picture: looked for wherever no − and + boxes are drawn, and read before any rule (classify); not by
     # the slider rule's measures, which its level moves (_picture_slider)
     f["picture_slider"] = _picture_slider(a, g, o) if not f["slider_buttons_boxed"] else None
@@ -766,34 +775,28 @@ def _menu_back_alone(a) -> tuple | None:
     return box if best > 0.9 and footer_ink_outside(a, [box]) is None else None
 
 
-def _form_screen(a, g, o) -> dict | None:
-    """A parameter form with horizontal row dividers above two right-aligned stacked buttons (OK / Cancel):
-    Playback > Edit > Copy. Returns focus/rows/buttons geometry, or None."""
+def _stacked_right_buttons(a, g, o, sat, *, y_min: int = 275, y_max: int = 424,
+                           x_min: int = 366, x_max: int = 626) -> tuple | None:
+    """Detect two stacked right-aligned OK/Cancel buttons, returning `(x0, x1, buttons, lit_buttons)` or None."""
     import cv2
 
-    title = np.nonzero((g[5:46, 5:260] > 150).any(axis=0))[0]
-    if not len(title) or title[0] > 60:
-        return None
-    sat = _sat(a)
     edge = ((g > 40) & (g < 200) & (sat < 40)) | o
-
-    # Locate the right-side button span (x0..x1) inside y=275..424, x=366..626.
     x0 = x1 = None
-    _, _, st, _ = cv2.connectedComponentsWithStats(o[275:424, 366:626].astype(np.uint8), connectivity=8)
-    fills = [(int(x) + 366, int(w), int(h)) for x, _y, w, h, area in st[1:]
+    _, _, st, _ = cv2.connectedComponentsWithStats(o[y_min:y_max, x_min:x_max].astype(np.uint8), connectivity=8)
+    fills = [(int(x) + x_min, int(w), int(h)) for x, _y, w, h, area in st[1:]
              if 200 <= w <= 265 and 44 <= h <= 68 and area > 0.6 * w * h]
     if fills:
         bx, bw, _ = max(fills, key=lambda r: r[1] * r[2])
         x0, x1 = bx, bx + bw - 1
     else:
-        for y in range(275, 424):
-            row_e = edge[y, 366:626]
+        for y in range(y_min, y_max):
+            row_e = edge[y, x_min:x_max]
             if int(row_e.sum()) < 200:
                 continue
             runs = np.flatnonzero(np.diff(np.concatenate(([False], row_e, [False]))))
             for s_idx, e_idx in zip(runs[0::2], runs[1::2], strict=True):
                 if 200 <= (e_idx - s_idx) <= 265:
-                    x0, x1 = 366 + int(s_idx), 366 + int(e_idx) - 1
+                    x0, x1 = x_min + int(s_idx), x_min + int(e_idx) - 1
                     break
             if x0 is not None:
                 break
@@ -806,13 +809,13 @@ def _form_screen(a, g, o) -> dict | None:
     def _across(ys) -> bool:
         return any(float(edge[yy, x0:x1 + 1].mean()) >= 0.85 for yy in ys if 0 <= yy < 480)
 
-    buttons, y = [], 275
-    while y < 424:
+    buttons, y = [], y_min
+    while y < y_max:
         if not sides[y]:
             y += 1
             continue
         top = y
-        while y < 424 and sides[y]:
+        while y < y_max and sides[y]:
             y += 1
         bot = y - 1
         if 44 <= (bot - top + 1) <= 68 and _across(range(top, top + 3)) and _across(range(bot - 2, bot + 1)):
@@ -836,6 +839,20 @@ def _form_screen(a, g, o) -> dict | None:
             return None
     if len(lit_buttons) > 1:
         return None
+    return x0, x1, buttons, lit_buttons
+
+
+def _form_screen(a, g, o) -> dict | None:
+    """A parameter form with horizontal row dividers above two right-aligned stacked buttons (OK / Cancel):
+    Playback > Edit > Copy. Returns focus/rows/buttons geometry, or None."""
+    title = np.nonzero((g[5:46, 5:260] > 150).any(axis=0))[0]
+    if not len(title) or title[0] > 60:
+        return None
+    sat = _sat(a)
+    found = _stacked_right_buttons(a, g, o, sat, y_min=275, y_max=424, x_min=366, x_max=626)
+    if found is None:
+        return None
+    x0, x1, buttons, lit_buttons = found
 
     # Find horizontal row dividers above the buttons (thin grey lines, never the orange cursor bar).
     div_top, div_bot = 85, min(buttons[0][0] - 4, 290)
@@ -877,6 +894,77 @@ def _form_screen(a, g, o) -> dict | None:
         "buttons": tuple(buttons),
         "button_x": (x0, x1),
     }
+
+
+def _entry_screen(a, g, o) -> dict | None:
+    """Text-entry screen with an input field above two right-aligned OK/Cancel buttons (e.g. Set File Name)."""
+    title = np.nonzero((g[5:46, 5:260] > 150).any(axis=0))[0]
+    if not len(title) or title[0] > 60:
+        return None
+    sat = _sat(a)
+    found = _stacked_right_buttons(a, g, o, sat, y_min=265, y_max=424, x_min=366, x_max=634)
+    if found is None or _checkboxes(g, o):
+        return None
+    x0, x1, buttons, lit_buttons = found
+    field_bot_lim = buttons[0][0] - 4
+    if field_bot_lim <= 130:
+        return None
+    if len(lit_buttons) == 0:
+        o_ys = np.nonzero(o[120:field_bot_lim, 10:630].sum(axis=1) >= 300)[0]
+        if not len(o_ys):
+            return None
+        y_bot = 120 + int(o_ys.max())
+        y_top = max(56, y_bot - 46)
+        if int((g[y_top:max(y_top + 1, y_bot - 2), 16:620] > 150).sum()) < 20:
+            return None
+        return {
+            "focus": "input",
+            "row": None,
+            "bar": (y_top, y_bot),
+            "buttons": tuple(buttons),
+            "button_x": (x0, x1),
+        }
+    neutral_line = (~o[:, 10:630]) & (g[:, 10:630] > 40) & (g[:, 10:630] < 180) & (sat[:, 10:630] < 40)
+    raw_ys = [yy for yy in range(120, field_bot_lim) if float(neutral_line[yy].mean()) >= 0.75]
+    lines_y = [yy for i, yy in enumerate(raw_ys) if i == 0 or yy - raw_ys[i - 1] > 3]
+    if len(lines_y) != 2 or not (34 <= lines_y[1] - lines_y[0] <= 62):
+        return None
+    if int((g[lines_y[0] + 4:lines_y[1] - 4, 16:620] > 150).sum()) < 20:
+        return None
+    return {
+        "focus": "button",
+        "row": lit_buttons[0],
+        "bar": buttons[lit_buttons[0]],
+        "buttons": tuple(buttons),
+        "button_x": (x0, x1),
+    }
+
+
+def _info_panel(a, g, o, sat) -> bool:
+    """Bright neutral QR/connection waiting screen with a black top bar and MENU Back footer alone."""
+    if _menu_back_alone(a) is None:
+        return False
+    if float((g[60:410, 20:620] > 170).mean()) <= 0.55:
+        return False
+    if float(sat[60:410, 20:620].mean()) >= 10.0:
+        return False
+    return int(o[56:424, :].sum(axis=1).max()) < 200
+
+
+def _inline_radios(g, o) -> list:
+    """Indented radio circles (x 92..126, y 45..345) inside submenu-framed inline checklists: [(x, y, w, h, selected)]."""
+    import cv2
+    m = ((g > 120) | o).astype(np.uint8)
+    m[:45] = 0
+    m[345:] = 0
+    m[:, :92] = 0
+    m[:, 126:] = 0
+    _, _, st, _ = cv2.connectedComponentsWithStats(m, connectivity=4)
+    out = []
+    for x, y, w, h, area in st[1:]:
+        if 14 <= w <= 24 and 14 <= h <= 24 and abs(w - h) <= 4 and area / (w * h) >= 0.55:
+            out.append((int(x), int(y), int(w), int(h), bool(o[y + 3:y + h - 3, x + 3:x + w - 3].sum() > 20)))
+    return sorted(out, key=lambda t: t[1])
 
 
 def _pick_panel(g, o) -> bool:
@@ -1277,6 +1365,8 @@ def classify(f: dict) -> str:
         kind = "buttons"
     if kind == "unknown" and f.get("form_screen"):
         kind = "form"
+    if kind == "unknown" and f.get("entry_screen"):
+        kind = "entry"
     return kind
 
 
@@ -1286,6 +1376,9 @@ def _classify(f: dict) -> str:
     # and the viewfinder's shooting screen, its battery in a place of its own (BATTERY_V)
     if f["battery_v"] > 0.85:
         return "shooting"
+    # bright neutral waiting/QR info panel before battery: Smartphone Connection draws battery beside MENU Back
+    if f.get("info_panel"):
+        return "info"
     # the battery before a notice's frame lines: Focus Map tints live view red, which drew both
     # frame lines (0.94) on the shooting screen; on 8,000 saved frames only those had the battery
     # (above 0.7) without reading as the shooting screen
@@ -1321,6 +1414,8 @@ def _classify(f: dict) -> str:
             return "fnmenu"
         if f["menu_bar_rows"] > 0 or f["icon_tabs"] >= 3:
             return "menu"
+    if f.get("sub_checklist"):
+        return "checklist"
     if f["sub_bar"] > 0.8 and (f["left_dark"] > 0.9 or f["dark_col"] > 0.95):
         return "submenu"
     if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and _fn_tile(f):
@@ -1349,7 +1444,8 @@ def _classify(f: dict) -> str:
     # tab column colourful: a wide button low on the screen is allowed that
     low_button = _table_focus(f) == "button" and f["cell_box"][1] >= 330
     if (f["tab_sat"] < 8 or (low_button and f["tab_sat"] < 20)) and f["top_bar"] > 0.6 and _table_cursor(f) \
-            and f["checkboxes"] == 0 and f["battery"] <= 0.7 and not f.get("form_screen") and not f.get("option_boxes"):
+            and f["checkboxes"] == 0 and f["battery"] <= 0.7 and not f.get("form_screen") \
+            and not f.get("option_boxes") and not f.get("entry_screen"):
         return "table"
     if f["battery"] > 0.7:
         return "shooting"
@@ -1519,17 +1615,26 @@ def _fields(a, s: Screen):
 def _checklist(a, s: Screen):
     g = _grey(a)
     o = _orange(a)
-    # Rating Set(Custom Key) has a second column (4 and 5 stars), which Down reaches after the first
+    # Rating Set(Custom Key) has a second column (4 and 5 stars), which Down reaches after the first;
+    # submenu-framed inline checklists (Auto FTP Target) draw checkboxes at x~70 and indented radios at x~104.
     boxes = _checkboxes(g, o)
+    sub_rads: list = []
     if boxes:
         boxes += _checkboxes(g, o, 310)
+        y_start, y_end = 56, 424
+    elif (s.features or {}).get("sub_checklist"):
+        boxes = _checkboxes(g, o, 50)
+        sub_rads = _inline_radios(g, o)
+        y_start, y_end = 45, 345
+    else:
+        y_start, y_end = 56, 424
     s.count = len(boxes)
     s.slots = ["ticked" if t else "empty" for *_, t in boxes]
     # the cursor: an orange row bar (385-593 px wide along its top edge, above the text; 310 in a
     # column) or an orange OK/Cancel/Enter button (240 px wide or less)
-    lit = np.nonzero(o[56:424, :].sum(axis=1) > 150)[0]
+    lit = np.nonzero(o[y_start:y_end, :].sum(axis=1) > 150)[0]
     if len(lit):
-        y0, y1 = 56 + int(lit.min()), 56 + int(lit.max())
+        y0, y1 = y_start + int(lit.min()), y_start + int(lit.max())
         s.bar = (y0, y1)
         if o[y0 + 3].sum() > 300:
             s.focus = "rows"
@@ -1537,7 +1642,7 @@ def _checklist(a, s: Screen):
             s.boxes = [(int(xs.min()), int(xs.max()))]
             inside = [i for i, (x, y, w, h, _) in enumerate(boxes)
                       if y0 - 4 <= y + h // 2 <= y1 + 4 and xs.min() - 40 <= x <= xs.max()]
-            s.row = inside[0] if inside else None      # None: a radio sub-option row (DISP Set)
+            s.row = inside[0] if inside else None      # None: a radio sub-option row (DISP Set / Auto FTP Target)
         else:
             s.focus = "button"
     else:
@@ -1547,12 +1652,13 @@ def _checklist(a, s: Screen):
             if ring > 60:
                 s.focus, s.row, s.bar = "rows", i, (y - 7, y + h + 6)
                 break
+    states = [t for *_, t in boxes] + [t for *_, t in sub_rads]
     _sig(s, b"checklist", np.array([s.row if s.row is not None else -1, s.count]),
-                        np.array([t for *_, t in boxes]), np.array(s.bar or (0, 0)),
+                        np.array(states), np.array(s.bar or (0, 0)),
                         _binarize_small(g, (0, 0, 640, 52), (80, 6)),
                         _binarize_small(g, (0, *(s.bar or (0, 0))[:1], 640, (s.bar or (0, 40))[1] + 1), (64, 6), 150),
-                        # every visible row: a scrolled list can keep a similar cursor row (Rating Set)
-                        _binarize_small(np.where(o, 255, g), (0, 56, 640, 345), (80, 30), 150),
+                        # every visible row: a scrolled list can keep a similar cursor row (Rating Set / Auto FTP Target)
+                        _binarize_small(np.where(o, 255, g), (0, y_start, 640, 345), (80, 30), 150),
                         # the buttons (under the rows, at the right, or in the footer), orange as ink
                         _binarize_small(np.where(o, 255, g), (0, 340, 640, 480), (64, 14), 150))
 
@@ -1878,6 +1984,30 @@ def _form(a, s: Screen):
     _sig(s, b"form", np.array([1 if s.focus == "button" else 0, s.row if s.row is not None else -1, s.count]),
                         _binarize_small(g, (0, 0, 640, 52), (80, 6)),
                         _binarize_small(lit, (16, 54, 624, 424), (64, 40), 150))
+
+
+def _entry(a, s: Screen):
+    """Text-entry screen over right-aligned OK/Cancel buttons (Set File Name): focus is "input" or "button"."""
+    info = s.features["entry_screen"]
+    s.focus = info["focus"]
+    s.row = info["row"]
+    s.bar = info["bar"]
+    s.rows = list(info["buttons"])
+    s.count = len(info["buttons"])
+    s.boxes = [info["button_x"]] * len(info["buttons"])
+    g = _grey(a)
+    lit = np.where(_orange(a), 255, g)
+    _sig(s, b"entry", np.array([1 if s.focus == "button" else 0, s.row if s.row is not None else -1, s.count]),
+                        _binarize_small(g, (0, 0, 640, 52), (80, 6)),
+                        _binarize_small(lit, (12, 54, 630, 424), (64, 40), 150))
+
+
+def _info(a, s: Screen):
+    """Bright neutral QR/connection waiting info panel with MENU Back footer alone (Smartphone Connection)."""
+    g = _grey(a)
+    lit = np.where(_orange(a), 255, g)
+    _sig(s, b"info", _binarize_small(g, (0, 0, 500, 52), (64, 6)),
+                        _binarize_small(lit, (20, 56, 620, 420), (64, 36), 150))
 
 
 def _helppop(a, s: Screen):
@@ -2233,6 +2363,10 @@ def read(frame: Frame) -> Screen:
         _buttons(a, s)
     elif s.kind == "form":
         _form(a, s)
+    elif s.kind == "entry":
+        _entry(a, s)
+    elif s.kind == "info":
+        _info(a, s)
     else:
         # orange counts as ink: on a question notice the orange moves between OK and Cancel
         lit = np.where(_orange(a), 255, _grey(a))

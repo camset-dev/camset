@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, datafiles, definitions, paths  # noqa: E402
 from writer import hand_evidence, hand_tables  # noqa: E402
 
-TABLES = sorted((ROOT / "data").glob("*/hand_tables_*_fw*.json"))
+TABLES = sorted((ROOT / "data").glob("*/hand_tables_*_fw*.json"), key=lambda p: p.as_posix())
 # a day, a run's name, a run's folder (runs/, or runs\ as Windows writes it) or a download's or a frame's file name: the
 # evidence's, never a public table's
 DAY_OR_RUN = re.compile(r"\b20\d\d-\d\d-\d\d\b|kit2_|runs[/\\]|\.(?:DAT|png|jpg)\b")

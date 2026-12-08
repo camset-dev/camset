@@ -270,7 +270,7 @@ def camera_folders(data: Path = None) -> list:
     """Each camera's folder in `data` (default: the clone's data/), named <model>_fw<fw>."""
     from . import paths
     data = Path(data) if data is not None else CLONE_DATA
-    return sorted(d for d in data.iterdir() if d.is_dir() and paths.KEY.match(d.name)) if data.exists() else []
+    return sorted((d for d in data.iterdir() if d.is_dir() and paths.KEY.match(d.name)), key=lambda p: p.name) if data.exists() else []
 
 
 def evidence_in_public(p, text: str = None) -> list:

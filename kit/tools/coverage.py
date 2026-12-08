@@ -49,7 +49,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import coverage as ledger, definitions, paths  # noqa: E402
+from camkit import cli, coverage as ledger, definitions, paths  # noqa: E402
 
 
 def camera_or_exit() -> str:
@@ -185,7 +185,7 @@ def check(camera: str, led) -> None:
              else " (no looks file read, so the seen file is judged as it stands)"))
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--write", action="store_true", help="write the seen file (and the private form)")
     ap.add_argument("--public-only", action="store_true", help="from the public sources alone, as a fresh clone")
@@ -222,7 +222,7 @@ def main():
                     help="the shared lists (one row's settings listing the same values): their proofs, the values no "
                          "setting of a list is proved on, the settings whose own record shows no value")
     ap.add_argument("--leads", type=Path, help="the mining's leads file (leads.json's shape)")
-    a = ap.parse_args()
+    a = ap.parse_args(cli.normalize_value_argv(ap, list(sys.argv[1:] if argv is None else argv), ("--option",)))
     camera = camera_or_exit()
     if a.record:
         record(a, camera)

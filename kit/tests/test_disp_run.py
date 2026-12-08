@@ -88,3 +88,21 @@ def test_plan_sole_modes_orders_unticked_first_and_display_all_info_last():
     assert disp_run.plan_sole_modes([0, 1, 2], labels=labels) == [1, 2, 0]
     # Without labels, preserves input order
     assert disp_run.plan_sole_modes([2, 0, 1]) == [2, 0, 1]
+
+
+def test_dispmode_adr21_gate_and_non_a1ii_record_resolution(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+    import dispmode_run
+
+    monkeypatch.setattr(dispmode_run.models, "current", lambda root: "ILCE-7M4_fw6.02")
+    monkeypatch.setattr(dispmode_run, "Run", lambda name: SimpleNamespace(root=tmp_path, dir=tmp_path / name))
+    with pytest.raises(SystemExit, match="--confirm-display-key"):
+        dispmode_run.main(["--run", "kit2_disp_t"])
+
+    assert dispmode_run._resolve_disp_record({"settings": []}, "ILCE-7M4") is None
+    assert dispmode_run._resolve_disp_record({"settings": []}, "ILCE-1M2") == "global:0x04e5"
+    assert dispmode_run._resolve_disp_record(
+        {"settings": [{"key": "global:0x0abc", "name": "Monitor Display Mode", "note": "monitor"}]},
+        "ILCE-7M4",
+    ) == "global:0x0abc"

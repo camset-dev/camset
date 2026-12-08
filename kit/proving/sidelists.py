@@ -15,7 +15,7 @@ from camkit.frames import load
 from runner import changes_of
 
 from . import greyed
-from .base import Failed, frame_file
+from .base import Failed, frame_file, job_meta
 from .nav import after_download, move_to, to_row
 from .screens import later, option_key, place, refuse_or_fail, same_place, settled, vlm_option
 
@@ -270,7 +270,7 @@ def _prove_side_row(cam, link, run, job, base_path: Path, out, top, flags) -> Pa
                             lambda k=k: cam.read().kind == "sidelist" and side_index(cam, job) == k, flags=flags)
         if what == greyed.SKIP:
             reason = greyed.REASONS.get(name)
-            rec = greyed.line({"path": path, "kind": "sidelist", "index": k, "label": vals[k], "shown": side_text(cam),
+            rec = greyed.line({"path": path, **job_meta(job), "kind": "sidelist", "index": k, "label": vals[k], "shown": side_text(cam),
                                "chosen_frame": cam.frame.path.name, "vlm": settled(later(vlm_option, cam)),
                                "base": base_path.name, "sampled": job["plan"] != list(range(n))}, reason, what)
             out.write(json.dumps(rec) + "\n")
@@ -300,7 +300,7 @@ def _prove_side_row(cam, link, run, job, base_path: Path, out, top, flags) -> Pa
         dat = link.download(f"{path[-1]}-{k}")
         done = time.monotonic()
         changes = camset.diff(base, camset.read(dat))
-        rec = {"path": path, "kind": "sidelist", "index": k, "label": vals[k], "shown": shown, "chosen_frame": chosen, "vlm": settled(seen_vlm),
+        rec = {"path": path, **job_meta(job), "kind": "sidelist", "index": k, "label": vals[k], "shown": shown, "chosen_frame": chosen, "vlm": settled(seen_vlm),
                "row_frame": cam.frame.path.name, "dat": dat.name, "base": base_path.name, "notice": notice,
                # a refused choice changed nothing of its own: what differs from the base is another option's
                "changes": [] if refused else changes_of(changes),
