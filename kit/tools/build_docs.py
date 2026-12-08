@@ -44,6 +44,7 @@ generated file carries a date.
 """
 import argparse
 import collections
+import contextlib
 import hashlib
 import json
 import os
@@ -83,11 +84,21 @@ def first_sentence(t: str, n: int = 170) -> str:
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
-def state(s) -> str:
-    """proved; no_proof, a setting no proof can reach, with its reason (unproved_reason: not on this camera, a working
-    value the camera keeps, a network block, ...); or open, what is left to prove."""
+def _is_unverified(doc: dict | None, s: dict | None = None) -> bool:
+    doc_tier = ((doc or {}).get("provenance") or {}).get("evidence_tier")
+    if s is None:
+        return doc_tier == "unverified"
+    p = s.get("proved")
+    tier = (p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier
+    return bool(p) and tier == "unverified"
+
+
+def state(s, doc: dict | None = None) -> str:
+    """proved; draft (firmware-extracted unverified); no_proof, a setting no proof can reach, with its reason
+    (unproved_reason: not on this camera, a working value the camera keeps, a network block, ...); or open, what is
+    left to prove."""
     if s.get("proved"):
-        return "proved"
+        return "draft" if _is_unverified(doc, s) else "proved"
     return "no_proof" if s.get("unproved_reason") else "open"
 
 
@@ -96,6 +107,7 @@ class Records:
     records a registration copies, as the editor's schema.find does)."""
 
     def __init__(self, doc):
+        self.doc = doc
         self.live, self.set = collections.defaultdict(list), collections.defaultdict(list)
         for s in doc["settings"]:
             if s.get("area") == "global":
@@ -107,14 +119,14 @@ class Records:
         return (self.live if sec == 0 else self.set).get(rid, [])
 
     @staticmethod
-    def cls(settings) -> str:
+    def cls(settings, doc: dict | None = None) -> str:
         """A record's state: proved, partly, named (not proved), cant (no proof can reach it), none (not named)."""
         if not settings:
             return "none"
-        real = [s for s in settings if state(s) in ("proved", "open")]
+        real = [s for s in settings if state(s, doc) in ("proved", "open", "draft")]
         if not real:
             return "cant"
-        p = sum(state(s) == "proved" for s in real)
+        p = sum(state(s, doc) == "proved" for s in real)
         return "proved" if p == len(real) else "partly" if p else "named"
 
     def byte_counts(self, sec: int, rid: int, r) -> collections.Counter:
@@ -128,7 +140,7 @@ class Records:
                 if "@" in s["key"]:
                     off = int(s["key"].split("@")[1])
                     sz = s.get("field_size") or (s.get("size") if s.get("size") and s.get("size") < r.size else 2)
-                    c = Records.cls([s])
+                    c = Records.cls([s], self.doc)
                     for b in range(off, min(total_bytes, off + sz)):
                         byte_cls[b] = c
             return collections.Counter(byte_cls)
@@ -136,10 +148,10 @@ class Records:
             counts = collections.Counter()
             for i in range(r.count):
                 el_settings = [s for s in settings if s.get("index") == i]
-                counts[Records.cls(el_settings)] += r.size
+                counts[Records.cls(el_settings, self.doc)] += r.size
             return counts
         else:
-            return collections.Counter({Records.cls(settings): total_bytes})
+            return collections.Counter({Records.cls(settings, self.doc): total_bytes})
 
 
 CLS_NAME = {"proved": "proved", "partly": "partly proved", "named": "named, not proved",
@@ -149,24 +161,37 @@ CLS_NAME = {"proved": "proved", "partly": "partly proved", "named": "named, not 
 def status_md(doc, sample=None) -> str:
     sample = sample or definitions.sample(doc)
     settings = doc["settings"]
-    tabs = list(doc.get("tabs") or []) + sorted({s.get("tab") or "Other" for s in settings} - set(doc.get("tabs") or []))
+    tab_of = lambda s: s.get("row_tab") or s.get("tab") or "Other"  # noqa: E731
+    tabs = list(doc.get("tabs") or []) + sorted({tab_of(s) for s in settings} - set(doc.get("tabs") or []))
     by_tab = collections.defaultdict(collections.Counter)
     for s in settings:
-        by_tab[s.get("tab") or "Other"][state(s)] += 1
-    total = collections.Counter(state(s) for s in settings)
+        by_tab[tab_of(s)][state(s, doc)] += 1
+    total = collections.Counter(state(s, doc) for s in settings)
+    has_draft = total["draft"] > 0
     lay = (doc.get("layouts") or [{}])[0]
     L = [f"# Status: {lay.get('model', doc.get('model'))}, firmware {lay.get('firmware', '?')}", "",
-         HEAD.format(src=f"`editor/definitions/{definitions.key(doc)}.json` and the layout's reference file"), "",
-         "What the schema knows and how much of it the camera has proved. A setting is proved when the camera showed "
-         "the option and wrote the value (docs/REMAPPING_PLAYBOOK.md); \"no proof possible\" is a setting no proof "
-         "can reach on this body (not on its menus, a working value the camera keeps, a network block...), with its "
-         "reason; \"not proved\" is what is left to find.", "",
-         "## Settings", "", "| Tab | Settings | Proved | No proof possible | Not proved |", "|---|---|---|---|---|"]
-    for t in tabs:
-        c = by_tab.get(t)
-        if c:
-            L.append(f"| {esc(t)} | {sum(c.values())} | {c['proved']} | {c['no_proof']} | {c['open']} |")
-    L.append(f"| **All** | **{len(settings)}** | **{total['proved']}** | **{total['no_proof']}** | **{total['open']}** |")
+         HEAD.format(src=f"`editor/definitions/{definitions.key(doc)}.json` and the layout's reference file"), ""]
+    if has_draft:
+        L += ["> **Draft definition:** extracted from camera firmware and not yet proved on a physical camera.", ""]
+    L += ["What the schema knows and how much of it the camera has proved. A setting is proved when the camera showed "
+          "the option and wrote the value ([mapping playbook](REMAPPING_PLAYBOOK.md)); \"no proof possible\" is a setting no proof "
+          "can reach on this body (not on its menus, a working value the camera keeps, a network block...), with its "
+          "reason; \"not proved\" is what is left to find.", "",
+          "## Settings", ""]
+    if has_draft:
+        L += ["| Tab | Settings | Proved | Draft (unverified) | No proof possible | Not proved |", "|---|---|---|---|---|---|"]
+        for t in tabs:
+            c = by_tab.get(t)
+            if c:
+                L.append(f"| {esc(t)} | {sum(c.values())} | {c['proved']} | {c['draft']} | {c['no_proof']} | {c['open']} |")
+        L.append(f"| **All** | **{len(settings)}** | **{total['proved']}** | **{total['draft']}** | **{total['no_proof']}** | **{total['open']}** |")
+    else:
+        L += ["| Tab | Settings | Proved | No proof possible | Not proved |", "|---|---|---|---|---|"]
+        for t in tabs:
+            c = by_tab.get(t)
+            if c:
+                L.append(f"| {esc(t)} | {sum(c.values())} | {c['proved']} | {c['no_proof']} | {c['open']} |")
+        L.append(f"| **All** | **{len(settings)}** | **{total['proved']}** | **{total['no_proof']}** | **{total['open']}** |")
 
     if sample and sample.exists():
         cs, recs = camset.read(sample), Records(doc)
@@ -181,12 +206,18 @@ def status_md(doc, sample=None) -> str:
             tot = sum(n.values())
             L.append(f"| {label} | {len(cs.sections[sec])} | " + " | ".join(f"{100 * n[c] / tot:.1f}%" for c in CLS_NAME) + " |")
 
-    L += ["", "## Not proved", "", "| Record | Setting | Where | Known |", "|---|---|---|---|"]
-    for s in sorted((s for s in settings if state(s) == "open"), key=lambda s: s["key"]):
-        L.append(f"| `{s['key']}` | {esc(s['name'])} | {esc(s.get('tab') or '')} > {esc(s.get('group') or '')} | {esc(first_sentence(s.get('note')))} |")
+    open_settings = sorted((s for s in settings if state(s, doc) == "open"), key=lambda s: s["key"])
+    if has_draft and not open_settings:
+        L += ["", "## Not proved", "",
+              f"All {total['draft']} named settings in this Draft definition were extracted from firmware and have not "
+              "been proved on a physical camera yet."]
+    else:
+        L += ["", "## Not proved", "", "| Record | Setting | Where | Known |", "|---|---|---|---|"]
+        for s in open_settings:
+            L.append(f"| `{s['key']}` | {esc(s['name'])} | {esc(s.get('tab') or '')} > {esc(s.get('group') or '')} | {esc(first_sentence(s.get('note')))} |")
 
     why = collections.Counter((s["unproved_reason"]["kind"], s["unproved_reason"]["why"]) for s in settings
-                              if not s.get("proved") and s.get("unproved_reason"))
+                              if state(s, doc) == "no_proof" and s.get("unproved_reason"))
     if why:
         # the kind as the definition's schema names it (schemas/definition.schema.json, unproved_reason)
         L += ["", "## No proof possible", "", "| Settings | Kind | Why |", "|---|---|---|"]
@@ -195,7 +226,7 @@ def status_md(doc, sample=None) -> str:
 
     # no "values without a name" list: it was read off the old lists of the values camera files held (observed), the
     # owner's own settings among them (decision 16), which no definition carries now
-    L += ["", "See `docs/MEMORY_MAP.md` for every record of the file, and the proof viewer (`kit/tools/proof_viewer.py`) for the "
+    L += ["", "See [Memory map](MEMORY_MAP.md) for every record of the file, and the proof viewer (`kit/tools/proof_viewer.py`) for the "
           "camera's frames behind each proof."]
     return "\n".join(L) + "\n"
 
@@ -610,8 +641,15 @@ def mkdocs_nav(doc=None) -> str:
     text = p.read_text(encoding="utf-8")
     start = text.find(NAV_START)
     indent = text[text.rfind("\n", 0, start) + 1:start] if start >= 0 else ""
-    lines = "".join(f'{indent}- "{model}, firmware {fw}": {page}\n' for model, fw, page in model_pages())
-    return between(text, NAV_START, NAV_END, lines, "mkdocs.yml")
+    rows: list[str] = []
+    for model, fw, page in model_pages():
+        def_p = ROOT / "editor" / "definitions" / f"{model}_fw{fw}.json"
+        suffix = ""
+        if def_p.is_file():
+            with contextlib.suppress(OSError, ValueError):
+                suffix = " (Draft)" if _is_unverified(definitions.load_public(def_p)) else ""
+        rows.append(f'{indent}- "{model}, firmware {fw}{suffix}": {page}\n')
+    return between(text, NAV_START, NAV_END, "".join(rows), "mkdocs.yml")
 
 
 def record_name_files() -> dict:
@@ -727,7 +765,7 @@ def parsers():
         return
     spec, out = CONTAINER, READER
     r = subprocess.run([ksc, "--target", "python", "--python-package", "camkit.formats", "--outdir", str(out), str(spec)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         raise SystemExit(f"kaitai-struct-compiler could not compile {spec.relative_to(ROOT).as_posix()}:\n"
                          f"{(r.stderr or r.stdout).strip()}")
@@ -740,7 +778,7 @@ def stale() -> list:
     gives any more, then why the reader is stale (reader_stale), in words."""
     doc = reference()
     gone = [f"{p.relative_to(ROOT).as_posix()}: no definition gives it now: delete it"
-            for p in sorted(camset_ksy.FORMATS.glob(f"{camset_ksy.IDS_PREFIX}*.ksy")) if p not in GENERATED]
+            for p in sorted(camset_ksy.FORMATS.glob(f"{camset_ksy.IDS_PREFIX}*.ksy"), key=lambda p: p.name) if p not in GENERATED]
     return [p.relative_to(ROOT).as_posix() for p, make in GENERATED.items()
             if not p.exists() or p.read_text(encoding="utf-8") != make(doc)] + gone + reader_stale()
 
@@ -784,7 +822,7 @@ def main(argv=None):
         print(f"wrote {p.relative_to(ROOT).as_posix()}")
     parsers()
     if have_runs and not a.no_viewer:
-        r = subprocess.run([PY, str(ROOT / "kit" / "tools" / "proof_viewer.py")], capture_output=True, text=True,
+        r = subprocess.run([PY, str(ROOT / "kit" / "tools" / "proof_viewer.py")], capture_output=True, text=True, encoding="utf-8",
                            env={**os.environ, paths.ENV: root.name})
         if r.returncode == VIEWER_NO_RUNS:          # its camera's runs are not this definition's (no definition yet)
             print(f"proof viewer not built: {(r.stderr or '').strip()}")

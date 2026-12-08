@@ -136,6 +136,32 @@ def test_the_pages_render_per_definition_and_the_header_from_its_block():
     assert status.startswith("# Status: ILCE-1M2, firmware 4.00") and "editor/definitions/ILCE-1M2_fw4.00.DAT" in status
 
 
+def test_draft_status_md_and_ilce_7m5_tabs_and_model_appendix():
+    """Draft definitions show 0 proved and a Draft column in status_md/model_appendix; ILCE-7M5 aggregates by row_tab
+    without bogus submenu tabs and omits empty volatile section."""
+    from camkit import definitions
+    import model_appendix
+
+    fx3 = definitions.load_public("ILME-FX3_fw7.02")
+    s_fx3 = build_docs.status_md(fx3)
+    assert "> **Draft definition:** extracted from camera firmware" in s_fx3
+    assert "| Tab | Settings | Proved | Draft (unverified) | No proof possible | Not proved |" in s_fx3
+    assert "| **All** | **2210** | **0** | **2210** | **0** | **0** |" in s_fx3
+    assert "| Live settings | 1066 | 0.0% | 0.0% | 100.0% |" in s_fx3
+    assert "All 2210 named settings in this Draft definition" in s_fx3
+    m_fx3 = model_appendix.measured(fx3, fx3["layouts"][0])
+    assert "(Draft — extracted from firmware, 0 proved on a camera yet)" in m_fx3
+    assert "proved on the camera" not in m_fx3
+
+    m5 = definitions.load_public("ILCE-7M5_fw2.00")
+    s_m5 = build_docs.status_md(m5)
+    assert "| DISP (Screen Display) |" not in s_m5
+    for tab in ("Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "My Menu", "Other"):
+        assert f"| {tab} |" in s_m5
+    m_m5 = model_appendix.measured(m5, m5["layouts"][0])
+    assert "Ignored as volatile" not in m_m5
+
+
 # ---------------------------------------------------------------- one source per fact: the drift test
 
 def test_every_generated_file_is_current():

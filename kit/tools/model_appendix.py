@@ -20,7 +20,11 @@ START, END = "<!-- measured:start -->", "<!-- measured:end -->"
 
 def measured(schema: dict, layout: dict) -> str:
     settings = schema["settings"]
-    proved = [s for s in settings if s.get("proved")]
+    doc_tier = (schema.get("provenance") or {}).get("evidence_tier")
+    proved = [
+        s for s in settings
+        if s.get("proved") and (((s["proved"].get("evidence_tier") if isinstance(s["proved"], dict) else None) or doc_tier) != "unverified")
+    ]
     counts = (schema.get("camera") or {}).get("section_counts") or []
     names = {s["key"]: s["name"] for s in settings}
     lines = [START, "", "*Rendered from the definition when the docs are built (`kit/tools/model_appendix.py`); nothing to edit here.*", "",
@@ -29,12 +33,18 @@ def measured(schema: dict, layout: dict) -> str:
     if counts:
         lines.append(f"- **Records:** {counts[0]} live, {len(counts) - 1} memory sets of {counts[1] if len(counts) > 1 else '-'}")
     # the counts by tab and state live in docs/STATUS.md alone
-    lines += [f"- **Definition:** {len(settings)} entries, {len(proved)} proved on the camera; by tab and state in "
-              "[docs/STATUS.md](../STATUS.md)"]
-    lines += ["", "**Ignored as volatile** (the camera file's `volatile_records`):"]
-    lines += [f"- `{'global' if sec == 0 else f'set{sec}'}:0x{rid:04x}` "
-              f"{names.get(('global' if sec == 0 else 'set') + f':0x{rid:04x}', '')}"
-              for sec, rid in sorted(camset.volatile(schema["model"]))]
+    if doc_tier == "unverified" and not proved:
+        lines += [f"- **Definition:** {len(settings)} entries (Draft — extracted from firmware, 0 proved on a camera yet); by tab and state in "
+                  "[docs/STATUS.md](../STATUS.md)"]
+    else:
+        lines += [f"- **Definition:** {len(settings)} entries, {len(proved)} proved on the camera; by tab and state in "
+                  "[docs/STATUS.md](../STATUS.md)"]
+    vol = sorted(camset.volatile(schema["model"]))
+    if vol:
+        lines += ["", "**Ignored as volatile** (the camera file's `volatile_records`):"]
+        lines += [f"- `{'global' if sec == 0 else f'set{sec}'}:0x{rid:04x}` "
+                  f"{names.get(('global' if sec == 0 else 'set') + f':0x{rid:04x}', '')}"
+                  for sec, rid in vol]
     reset = ROOT / "data" / f"{layout.get('model')}_fw{layout.get('firmware')}" / f"settings_reset_{layout.get('model')}_fw{layout.get('firmware')}.json"
     if reset.exists():
         r = json.loads(reset.read_text(encoding="utf-8"))["records"]

@@ -1,6 +1,6 @@
 # Editing settings
 
-**In plain English:** Click any setting to see what it does, which modes share it, and which values are checked. Unsaved edits highlight in orange, and **Revert** puts any single setting back. Hover over most options for inline help (desktop).
+Click any setting to see what it does, which modes share it, and which values are checked. Unsaved edits highlight in orange, and **Revert** puts any single setting back. Hover over most options for inline help (desktop).
 
 ## Navigating menus
 
@@ -8,14 +8,14 @@
 - **All settings view:** Click **All settings** at the top of the left sidebar to see every tab and group in one continuous scrollable view.
 - **`Camera only` rows:** Groups show the camera's own rows at the top level, including `Camera only` items that do not live inside `CAMSET*.DAT`. Toggle **Show rows the file does not hold** in **Settings > Appearance** (or **Web UI Settings**) to show or hide them.
 - **As on the camera vs Flat list:** Switch any group between **As on the camera** (exact menu tree order and nested sub-rows) and **Flat list** right from the group header or **Settings > Appearance**.
-- **Nested options & multi-slot families:** Click any row with sub-pages or slots (`Picture Profile`, `Creative Look`, etc.) to open its detail editor. In **Operation Customize**, click **Compare across modes** to view Custom Key/Dial and Fn Menu slots across Stills, Movie, S&Q, and Playback together. Press **Esc** to step back, use **Expand ⤢** or **Compare all in table** to inspect slots side by side, and drag column dividers to resize tables (widths are saved).
+- **Nested options & multi-slot families:** Click any row with sub-pages or slots (`Picture Profile`, `Creative Look`, etc.) to open its detail editor. In **Operation Customize**, click **Compare across modes** to view Custom Key/Dial and Fn Menu slots across Stills, Movie, S&Q, and Playback together. Press **Esc** to step back, use **Compare all in table** to inspect slots side by side, and drag column dividers to resize tables (widths are saved).
 - **Shortcuts & resets:** View keyboard shortcuts (`F3` / `Shift+F3`, arrows, `Esc`) in **Settings > Appearance**. Use **Reset display & layout defaults…** to reset look and layout settings, or **Reset all preferences…** (desktop) to clear preferences without touching your files, backups, or camera logins.
 
 ## Changing values
 
 - **Checked vs view-only settings:** By default, Camset lets you edit settings checked on a real camera. Unchecked or Draft rows open **View only** (or behind **Edit draft anyway…**), with the reason shown underneath.
-- **Unnamed values:** A value labeled like `7 (no name yet)` means the file stores a code that no camera menu option wrote during mapping.
-- **Expert overrides:** Turn on **Expert mode** in **Settings > Editing & Compare** to unlock view-only rows, unchecked values (**Offer values…**), raw numbers, or unmapped records ([Expert mode & web page](advanced-and-web.md)).
+- **Unnamed values:** A value labeled like `7 (no name yet)` means the file stores a stored number that has not been matched to a camera menu label yet.
+- **Expert overrides:** Turn on **Expert mode** in **Settings > Editing & Compare** to unlock view-only rows, unchecked values (**Offer values not checked on the camera yet**), or unmapped records ([Expert mode & web page](advanced-and-web.md)). You can also toggle **Show raw values** directly in **Settings > Appearance**.
 
 ## Linked and constrained settings
 
@@ -39,4 +39,4 @@ Choosing **Save As…** or **⬆ Write…** opens a pre-flight review listing an
 Use **Revert** on individual items or **Revert all flagged** to keep only verified changes. **Save anyway** or **⬆ Write anyway** proceeds with flagged edits at your own risk.
 
 !!! note "Shared option lists"
-    Some settings share a common option list proved on another key or slot ([decision 25](../decisions/0025-a-proof-says-when-its-list-was-lent-by-another-setting.md)). When you edit one, the pre-flight check confirms the option comes from that shared proved list and names no refusal, while reminding you it was not individually tested on that control.
+    Some settings share a common option list proved on another key or slot ([decision 25](../decisions/0025-a-proof-says-when-its-list-was-lent-by-another-setting.md)). When you edit one, the pre-flight check confirms the option comes from that shared proved list and was not flagged as refused on the camera, while reminding you it was not individually tested on that control.

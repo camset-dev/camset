@@ -1,8 +1,8 @@
 # Camset
 
-**In plain English:** Camset opens Sony camera settings backup files (`CAMSET*.DAT`) so you can review every option by its camera menu name, compare slots and shooting modes, and save changes back to your card or directly to the camera.
+Camset opens Sony camera settings backup files (`CAMSET*.DAT`) so you can review every option by its camera menu name, compare slots and shooting modes, and save changes back to your card or directly to the camera.
 
-- **Photographers:** Start with the [Editor guide](editor/getting-started.md), or open a file immediately in your browser with the zero-install [definition viewer](viewer/) (nothing leaves your computer).
+- **Photographers:** Start with the [Editor guide](editor/getting-started.md), or open a file immediately in your browser with the zero-install [browser viewer](viewer/) (nothing leaves your computer).
 - **Camera mappers & contributors:** Follow the [Quick start](QUICKSTART.md) and [Mapping playbook](REMAPPING_PLAYBOOK.md), or inspect the [File format](formats/index.md) and [Data schemas](DATA_CONTRACTS.md).
 
 ![Camset Editor: the Main page of the built-in sample, its tiles and settings, with four edits marked in orange](images/editor-main.png)
@@ -17,13 +17,13 @@
 | --- | --- | --- |
 | ILCE-1M2 (α1 II) | 4.00 | **Verified** — 2,344 settings named (2,081 proved on camera). See [ILCE-1M2 notes](models/ILCE-1M2_fw4.00.md) and [Status](STATUS.md). |
 | ILCE-7M5 (α7 V) | 2.00 | **Verified** — 1,762 settings proved on camera. See [ILCE-7M5 notes](models/ILCE-7M5_fw2.00.md) and [Status](STATUS.md). |
-| 14 Draft models (`ILCE-1`, `ILCE-6700`, `ILCE-7CM2`, `ILCE-7CR`, `ILCE-7M4`, `ILCE-7RM5`, `ILCE-7SM3`, `ILCE-9M3`, `ILME-FX2`, `ILME-FX3`, `ILME-FX3A`, `ILME-FX30`, `ZV-E1`, `ZV-E10M2`) | Latest mapped | **Draft (unverified)** — bundled with scrubbed sample files; open view-only with an automatic popup and optional **Edit draft anyway…** unlock on Desktop and Web UI. See [Status](STATUS.md) for per-camera counts. |
+| 14 Draft models (`ILCE-1`, `ILCE-6700`, `ILCE-7CM2`, `ILCE-7CR`, `ILCE-7M4`, `ILCE-7RM5`, `ILCE-7SM3`, `ILCE-9M3`, `ILME-FX2`, `ILME-FX3`, `ILME-FX3A`, `ILME-FX30`, `ZV-E1`, `ZV-E10M2`) | Bundled draft firmware (see [Status](STATUS.md)) | **Draft (unverified)** — bundled with scrubbed sample files; open view-only with an automatic popup and optional **Edit draft anyway…** unlock on Desktop and Web UI. See [Status](STATUS.md) for per-camera counts. |
 
 To add another Sony body, check SDK compatibility in [Check the body](QUICKSTART.md#check-the-body) and follow the [Mapping playbook](REMAPPING_PLAYBOOK.md).
 
 ## Get started
 
-Download the editor from the [Releases page](https://github.com/camset-dev/camset/releases) (macOS Apple silicon `.dmg`, Linux `.tar.gz`, Windows 64-bit `.exe` installer and portable `.zip`, plus the offline [camset-viewer.html](https://github.com/camset-dev/camset/releases/latest/download/camset-viewer.html)). See [Use the editor](https://github.com/camset-dev/camset#use-the-editor) and [Check a download](https://github.com/camset-dev/camset#check-a-download) for installation and checksum/attestation verification steps.
+Download the editor from the [Releases page](https://github.com/camset-dev/camset/releases) (macOS Apple silicon `.dmg`, Linux `.tar.gz`, Windows 64-bit `.exe` installer and portable `.zip`, plus the offline [camset-viewer.html](https://github.com/camset-dev/camset/releases/latest/download/camset-viewer.html)). See [Installing the editor](editor/getting-started.md#installing-the-editor) for installation and checksum verification steps.
 
 1. **Save a backup on the camera:** `MENU > Setup > Reset/Save Settings > Save/Load Settings > Save` writes `CAMSET*.DAT` to `PRIVATE/SONY/CAMSET`. Keep an untouched copy on your computer.
 2. **Open and edit:** Compare files or memories, change settings, and **Save As…** under a new name (or use **Explore a sample** to try the editor first).

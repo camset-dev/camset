@@ -1,6 +1,6 @@
 # Quick start: from nothing to a first proved setting
 
-**In plain English (BLUF):** Go from a fresh computer to proving your first camera setting in about an hour, or launch a safe unattended mapping batch with `kit/tools/preflight.py` and `kit/tools/unattended.py` (which uses statistical reduced proving by default).
+Go from a fresh computer to proving your first camera setting in about an hour, or launch a safe unattended mapping batch with `kit/tools/preflight.py` and `kit/tools/unattended.py` (which uses statistical reduced proving by default).
 
 **Read the [playbook](REMAPPING_PLAYBOOK.md)'s section 1 (the rules) before step 4, the first command that opens the
 camera's link.** Mapping with an older clone?
@@ -15,11 +15,11 @@ The body check at the end of step 1 says, from Sony's SDK tables, what the kit c
   (on the PCs the kit's camera runs are not yet tried: [PORTING](PORTING.md)).
 - **Software:** Python 3.11 to 3.14 (macOS's own `python3` is older: `brew install python@3.14`), CMake, a C++
   compiler and git. Step 1 checks each and prints the command for what is missing.
-- **The camera,** with the 2021-and-later menu (a1 II, a7S III, a7 IV, a7R V, a7C II, a7CR, a9 III, FX3, FX30) set to
+- **The camera,** with the 2021-and-later menu (a1, a1 II, a7 IV, a7 V, a7S III, a7R V, a7C II, a7CR, a9 III, a6700, FX2, FX3, FX3A, FX30, ZV-E1, ZV-E10 II) set to
   English by the owner's hand (decision 8: the readers know no older menu and no other language), the lens cap on, two
   test cards in and mains power where there is a socket.
 - **A USB-C data cable,** with the camera's USB Connection Mode set to PC Remote. Wired LAN (Remote Shoot Function and
-  Access Authen. on, set up by the owner) can replace USB; the kit has no Wi-Fi mode yet.
+  Access Authen. on, set up by the owner) can replace USB; the kit's camera runs currently use USB or wired LAN (`body_check.py --link wifi` checks Sony SDK Wi-Fi capability ahead of time).
 - **Eyes,** how the kit sees the screen: the camera's own OSD image through the SDK (`"eyes": "osd"`), on bodies that
   have it (the body check says). **An HDMI capture dongle is optional** (Elgato Cam Link 4K, and a micro-to-full HDMI
   cable for micro-HDMI): faster, and needed only without the OSD image. Scan the menu with
@@ -135,15 +135,16 @@ each cached by frame, prompt and model. A hosted reader receives captures of the
 and network settings: prefer a local one. Cheapest first:
 
 1. **A model on your own computer or server:** an OpenAI-compatible server (Ollama, LM Studio, vLLM, omlx) running a
-   VLM, with `url` ending in `/v1`. This project used Qwen3.8 27B: `RedHatAI/Qwen3.8-27B-INT4` through vLLM on a GPU
-   server and `Qwen3.8-27B-4bit` through omlx on a Mac. Smaller models of the same family, Ollama and LM Studio are
-   untested here.
+   capable vision-language model (for example `Qwen/Qwen2.5-VL-32B-Instruct` through vLLM or
+   `mlx-community/Qwen2.5-VL-32B-Instruct-4bit` through omlx on a Mac, or an equivalent Gemma vision model). Smaller
+   local models, Ollama, and LM Studio also work via the same `/v1` interface.
 2. **Claude through the Anthropic API:** the `claude` entry, with `ANTHROPIC_API_KEY` or `ant auth login` (step 2).
    Every read not cached costs money.
 3. **Another hosted OpenAI-compatible service** (OpenAI, Gemini, others), untested here: the service's base URL (the
    kit adds `/chat/completions`) and `api_key_env`, the variable that holds your key, which the kit sends only in the
-   `Authorization: Bearer` header and never writes anywhere. Every read not cached costs money. The request carries
-   vLLM's `chat_template_kwargs`, `temperature` 0 and `max_tokens`, which a service may refuse.
+   `Authorization: Bearer` header and never writes anywhere. Every read not cached costs money. `chat_template_kwargs`
+   is sent automatically only to local OpenAI-compatible servers and omitted on hosted OpenAI/Gemini endpoints unless
+   explicitly configured (`temperature` 0 and `max_tokens` are sent as usual).
 
 Copy the entries you choose from `readers_examples` in `kit/config.example.json` into `readers`, with your own
 server's address in a local one's `url`.
@@ -227,7 +228,7 @@ HDMI ones should). If nothing needed changing, the owner's file is the start fil
 
 ```sh
 .venv/bin/python kit/tools/selftest.py           # MENU open and close only, with the configured eyes (--eyes hdmi|osd, --no-press)
-(cd kit && ../.venv/bin/python -m camkit.safety)  # review what the walker will never open
+PYTHONPATH=kit .venv/bin/python -m camkit.safety  # review what the walker will never open
 ```
 
 The self-test must read the shooting screen and a menu page. If it cannot, recalibrate the HDMI crop, or recut the

@@ -2,9 +2,9 @@
 render_macros: true
 ---
 
-# Sony a7 V (ILCE-7M5), firmware 2.00
+# ILCE-7M5 (α7 V), firmware 2.00
 
-Empirical reverse-engineering appendix for the Sony a7 V (`ILCE-7M5`), firmware `2.00`. Settings format details are verified against the camera over USB and HDMI in `runs/ILCE-7M5_fw2.00/` (local evidence) and distilled here as public facts (`docs/decisions/0016` — zero owner baseline values, serials, IPs, or credentials).
+Empirical reverse-engineering appendix for the Sony a7 V (`ILCE-7M5`), firmware `2.00`. Settings format details are verified against the camera over USB and HDMI in `runs/ILCE-7M5_fw2.00/` (local evidence) and distilled here as public facts ([decision 16](../decisions/0016-the-owner-s-values-never-reach-the-schema-or-the-docs.md) — zero owner baseline values, serials, IPs, or credentials).
 
 ## Measured layout and scope
 
@@ -14,7 +14,7 @@ Empirical reverse-engineering appendix for the Sony a7 V (`ILCE-7M5`), firmware 
 
 | Area | What was proved on `ILCE-7M5`, firmware `2.00` |
 |---|---|
-| Header and video system | `CAMSET` binary header stores firmware `2.00` (`02 00` at `0x36..0x37`) and video system byte at `0x38` (switching `NTSC`/`PAL` re-indexes 16 frame-rate and movie format settings, checked across 302 downloads, and flips live-only `global:0x0238` between `3` `PAL` and `4` `NTSC` — whereas `set:0x0238` is `Memory slot filled` — alongside unmapped video-system-linked records `global:0x01fe` `3`/`2` and `global:0x02af` `7`/`6`). |
+| Header and video system | `CAMSET` binary header stores firmware `2.00` (`02 00` at `0x36..0x37`) and video system byte at `0x38` (switching `NTSC`/`PAL` re-indexes 16 frame-rate and movie format settings, verified across NTSC and PAL settings downloads, and flips live-only `global:0x0238` between `3` `PAL` and `4` `NTSC` — whereas `set:0x0238` is `Memory slot filled` — alongside unmapped video-system-linked records `global:0x01fe` `3`/`2` and `global:0x02af` `7`/`6`). |
 | Shooting modes and copies | `Different Set for Still/Mv` splits `Stills` vs `Movie` / `S&Q` / `Time-lapse` (`COPY_MODES`): 193 live settings keep 386 per-mode copies, with separation confirmed for `ISO` (`0x0180`), `Picture Profile` (`0x0184`), and `Focus Mode` (`0x0185`). |
 | Picture Profile | Profiles `PP1`–`PP6`, `PP10`, and `PP11` exist on the menu (all 19 parameter families keeping live, stills, and movie copies, including percentage-scaled `Knee Auto Set Max Point` and `Knee Manual Set Point` stored x100). `PP7`–`PP9` are absent from the menu; `User1`–`User4` select user-imported LUTs. |
 | Creative Look | Look presets `0..17` map non-sequentially in the menu panels (`0..5` `ST..FL`, `16..17` `FL2..FL3`, `6..9` `IN..SE`, `10..15` `C1..C6`), with per-look numeric adjustment arrays (`Contrast`, `Highlights`, `Shadows`, `Fade`, `Saturation`, `Sharpness`, `Sharpness Range`, `Clarity`). |

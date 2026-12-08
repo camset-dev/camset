@@ -1,6 +1,6 @@
 # The camera link
 
-**In plain English:** Connect a Sony camera directly over USB or Wi-Fi/LAN using the local `camset_probe` helper so you can read, write, and check camera settings without moving memory cards.
+Connect a Sony camera directly over USB or Wi-Fi/LAN using the local camera link program (`camset_probe`) so you can read, write, and check camera settings without moving memory cards.
 
 ## Setting up the camera helper
 
@@ -20,7 +20,7 @@ Open **Connect to the camera** (the **📷** button):
 
 When **Network (wired LAN or Wi-Fi)** is selected and a camera IP address is entered, click **Check Wi-Fi / LAN** to test reachability without modifying any camera setting or sending credentials:
 
-- Sends a read-only 3-packet ICMP `ping` plus a non-destructive TCP connect probe on ports `15740` (Sony PTP/IP) and `22` (SSH).
+- Runs a quick, read-only network reachability check and tests whether Sony's camera control service is answering (ICMP `ping` and TCP connect checks on ports `15740` and `22`).
 - Also runs automatically if a network Search, Read, or Write fails so the editor can diagnose why.
 
 | Result | What it means |
@@ -34,9 +34,9 @@ When **Network (wired LAN or Wi-Fi)** is selected and a camera IP address is ent
 
 For network cameras using access authentication:
 
-- Enter the camera's user name and password under **Camera login** and click **Save**. Credentials are stored only in `network.json` ([Where the editor keeps files](backups-and-recovery.md#what-the-editor-keeps-on-this-computer)), never in settings files. On macOS and Linux, the helper refuses a `network.json` readable by other users (`chmod 600`).
-- **Login lookup order:** Looks up credentials by MAC address in order—the MAC reported by the SDK (`sdk_mac`), the MAC in your computer's ARP neighbour table (`neighbour_mac`), `CAMSET_MAC` if set—or falls back to the default pair.
-- **Fingerprint pinning (`known_cameras.json`):** On first successful login, the helper saves the camera's SSH host-key fingerprint by MAC and IP. If a different fingerprint appears later, login is refused and credentials are not sent. After a network reset on the camera, click **Forget** in **Known cameras** and reconnect to trust the new key.
+- Enter the camera's user name and password under **Camera login** and click **Save**. Credentials stay local in `network.json` ([Where the editor keeps files](backups-and-recovery.md#what-the-editor-keeps-on-this-computer)), never inside settings files. On macOS and Linux, the helper refuses a `network.json` file readable by other users (`chmod 600`).
+- **Login lookup order:** Looks up saved credentials by your camera's MAC address (detected over the camera link, your computer's network table, or `CAMSET_MAC`), or falls back to your default login pair.
+- **Trusted camera verification (`known_cameras.json`):** On first successful login, the helper saves the camera's security fingerprint (SSH host-key fingerprint) by MAC and IP. If a different fingerprint appears later, login is refused and credentials are not sent. After a network reset on the camera, click **Forget** in **Known cameras** and reconnect to trust the new key.
 
 ## Writing to the camera
 
@@ -52,6 +52,6 @@ Press **⬆ Write…** to send the open file to the camera:
 
 Open **File > 📡 FTP Settings (FTPSET.DAT)…** (or drag and drop an encrypted `FTPSET.DAT` file onto the window) to inspect and edit Sony FTP transfer profiles alongside `CAMSET*.DAT`:
 
-- **Disk files (`Open FTPSET.DAT…` / `Save Encrypted As…`):** Unlocks and saves password-encrypted Sony `CASE` FTP containers. Inside disk backups, camera-encrypted fields (`Host Name`, `User Name`, `Password`, `Fingerprint`) are marked read-only so plain text cannot overwrite camera-encrypted blobs.
+- **Disk files (`Open FTPSET.DAT…` / `Save Encrypted As…`):** Unlocks and saves password-encrypted Sony `FTPSET.DAT` files (`CASE` containers). Inside disk backups, camera-encrypted fields (`Host Name`, `User Name`, `Password`, `Fingerprint`) stay read-only so plain text cannot overwrite them.
 - **Live camera FTP (`⬇ Read FTP from camera` / `⬆ Write FTP to camera…`):** With `camset_probe` connected over USB or network, reads all 9 FTP server slots directly from camera memory (no file on the memory card needed) and writes edits back to the camera without rebooting.
 - **Server passwords:** When **Use Password** is **On**, the editor verifies that a password is entered before writing and keeps entered server passwords in memory only (never saved to disk, logs, or Web API JSON).

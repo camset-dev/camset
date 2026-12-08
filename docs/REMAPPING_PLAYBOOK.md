@@ -1,7 +1,7 @@
 # Remapping a Sony camera's settings file: playbook for an agent
 
-This is for an AI agent asked to map the CAMSET `.DAT` settings file of a Sony body other than the a1 II (ILCE-1M2,
-firmware 4.00) this project was built on. Read the rules that are never broken and section 1, the safety rules, twice
+This is for an AI agent asked to map the CAMSET `.DAT` settings file of a Sony body (building on the kit's verified
+ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00 mappings, plus any bundled Draft seed). Read the rules that are never broken and section 1, the safety rules, twice
 before the first command that opens the camera's link (QUICKSTART's step 4), and the other sections as the work
 reaches them. A mapping begun with an
 older clone is updated first
@@ -75,7 +75,7 @@ your owner, and the default is no.
    [decision 5](decisions/0005-settings-resets-for-proofs-the-narrowest-never-initialize.md)). A prover or tool that
    runs one opens its row only when the run names it with `--allow "ROW"`, your owner's word, and refuses to start
    without it or with any other (section 7's Phase 2 table; for a card row, `kit/tools/card_actions.py`). Add the new
-   body's names to `kit/camkit/safety.py`'s never-open list, a second check on a body nobody has seen beside the
+   body's names to `kit/camkit/safety/`'s never-open list, a second check on a body nobody has seen beside the
    first-open procedure, the Enter check and the blank cards. Camera Settings Reset and Picture Profile Resets require
    explicit permission with the owner's file restored after; Format, Delete, Reset Network Set., and SSID/PW Reset require
    a dated owner decision (`drive.py --owner --confirm`); Initialize never runs remotely.
@@ -226,10 +226,10 @@ axis is proved again from a start file the camera wrote holding the other value.
 Before calling a model done, check the evidence offline: each proof's frames against its label, and the report's rules
 against the proofs. Unattended runs go through `kit/tools/chain.py`, never a shell script. `kit/tools/unattended.py`
 plans safe unattended stages (`--plan`, `--plan --json`) starting with `preflight` (`kit/tools/preflight.py`), followed
-by `page_scan`, `crawl`, `axis_walk`, `pass2`, `disp`, `filter`, `shootmode`, `focus_last_left`, `focus_magnifier`,
-`enlarge_screen`, `afreg`, `framepos`, `boxsize`, `memreg`, `memreg_shutter`, `memreg_box_defaults`,
-`memreg_finder_rate`, `memreg_wb_custom`, `memreg_afreg`, `customshoot`, `mymenu`, `pp_reset`, `unlock_prove`,
-`grey_harvest`, `grey_sweep`, and `report`, generates and validates a `chain.py` TOML file (`--write-chain`, `--dry`),
+by `page_scan`, `crawl`, `axis_walk`, `table_walk`, `pass2`, `prove_tables`, `disp`, `filter`, `shootmode`,
+`focus_last_left`, `focus_magnifier`, `enlarge_screen`, `afreg`, `framepos`, `boxsize`, `memreg`, `memreg_shutter`,
+`memreg_box_defaults`, `memreg_finder_rate`, `memreg_wb_custom`, `memreg_afreg`, `customshoot`, `mymenu`, `pp_reset`,
+`unlock_prove`, `grey_harvest`, `grey_sweep`, `grey_sweep_modes`, and `report`, generates and validates a `chain.py` TOML file (`--write-chain`, `--dry`),
 and runs it through `kit/tools/chain.py` with optional `--status-file` output; it never auto-grants `--allow`, skips
 slot-dependent stages (`framepos`, `boxsize`, `memreg*`) unless a filled memory slot is detected, and places
 `unlock_prove` before `grey_harvest` so unblocked proofs feed grey discovery. A chain stops at its first step that
@@ -337,7 +337,7 @@ shown (section 1, rule 2).
 | My Menu's slots | `kit/provers/mymenu_run.py --allow "Add Item"` |
 | Bracket fields | `kit/provers/bracket_run.py --option "Cont. Bracket" --look`, then without `--look` |
 | Grey-out blocker sweeps & draft rules | `kit/tools/grey_harvest.py --write`, then `kit/provers/grey_sweep_run.py [--in Stills\|Movie\|S&Q] [--eyes osd] [--list]` |
-| Unattended batch pipeline (CLI) | `kit/tools/unattended.py --plan` / `--dry` / `--profile reduced|full` (plans up to 27 stages starting with `preflight`, ordering `axis_walk` before `pass2` and `unlock_prove` before `grey_harvest` -> `grey_sweep` -> `report`, validating and running via `kit/tools/chain.py`) |
+| Unattended batch pipeline (CLI) | `kit/tools/unattended.py --plan` / `--dry` / `--profile reduced|full` (plans up to 30 stages starting with `preflight`, ordering `axis_walk` before `pass2` and `unlock_prove` before `grey_harvest` -> `grey_sweep` -> `report`, validating and running via `kit/tools/chain.py`) |
 | Anything else | `kit/drive.py`, below |
 
 - **Ordinary rows** (lists, carousels, number fields, checklists, side lists):

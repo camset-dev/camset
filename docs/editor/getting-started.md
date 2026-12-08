@@ -1,12 +1,21 @@
 # Getting started with Camset Editor
 
-**In plain English:** Back up your camera settings to a memory card, edit them in Camset on your computer or phone, save a new `.DAT` file, and load it back onto the camera. Or open one of the built-in samples right away to explore.
+Back up your camera settings to a memory card, edit them in Camset on your computer or phone, save a new `.DAT` file, and load it back onto the camera. Or open one of the built-in samples right away to explore.
 
-To view a settings file directly in your browser with nothing to install, open the [definition viewer](../viewer/).
+To view a settings file directly in your browser with nothing to install, open the [browser viewer](../viewer/).
 
 !!! warning "At your own risk"
 
     --8<-- "README.md:warning"
+
+## Installing the editor
+
+Download the latest package from the [Releases page](https://github.com/camset-dev/camset/releases):
+
+- **macOS (Apple silicon):** Open the `.dmg` and drag **Camset Editor** into Applications. Because releases are not notarized yet, open **System Settings > Privacy & Security > Open Anyway** on first launch (macOS 14 and earlier: right-click > **Open**).
+- **Linux:** Unpack the tarball and run `sh install.sh` inside the folder for a per-user install without root.
+- **Windows (10 or 11, 64-bit):** Run the per-user installer `camset-editor-<version>-windows-x64-setup.exe` (no administrator rights needed; updates in place) or unpack the portable zip and run `camset_editor.exe`. Because binaries are not code-signed yet ([Code signing policy](../CODE_SIGNING_POLICY.md)), SmartScreen prompts on first run (**More info > Run anyway**).
+- **Verify a download:** Every release ships `SHA256SUMS` (`shasum -a 256 -c --ignore-missing SHA256SUMS` on macOS, `sha256sum -c --ignore-missing SHA256SUMS` on Linux) and supports `gh attestation verify <file> --repo camset-dev/camset --signer-workflow camset-dev/camset/.github/workflows/editor-release.yml`.
 
 ## From the card and back
 
@@ -18,7 +27,7 @@ Use the `.DAT` file your camera saves to its memory card — no cables or Sony s
 4. **Load on the camera:** Open `MENU > Setup > Reset/Save Settings > Save/Load Settings > Load` and choose your new file.
 
 !!! note "Card loads vs direct writes"
-    Project testing verified edited files with direct camera writes over the camera link. With `camset_probe` set up, **⬇ Read** and **⬆ Write…** transfer settings over USB or LAN ([Camera link](camera-link.md)). Always keep your untouched step-1 card backup before writing.
+    Project testing verified edited files with direct camera writes over the camera link. With the camera link program (`camset_probe`) set up, **⬇ Read** and **⬆ Write…** transfer settings over USB or LAN ([Camera link](camera-link.md)). Always keep your untouched step-1 card backup before writing.
 
 ## The welcome screen
 
@@ -33,8 +42,8 @@ On startup, pick one of three ways to start (both Desktop and Web UI include the
 **Draft cameras, unchecked firmware, and automatic warnings:**
 
 - **Draft models:** 14 bundled Sony models ship with preliminary Draft definitions that have not yet been verified option-by-option on hardware. They open **view-only** and show an automatic popup explaining what to double-check before clicking **Edit draft anyway…**.
-- **Unchecked firmware on a known model:** If your camera runs a newer or older firmware than the definition, Camset opens it **view-only** using the nearest layout and pops up a notice. Click **Describe for support…** to export a clean, value-free layout JSON, or **Edit anyway…** (after backing up your camera) to unlock settings that match at the same offsets.
-- **Unsupported models:** Models with no definition open **view-only** with raw inspection dimmed.
+- **Unchecked firmware on a known model:** If your camera runs a newer or older firmware than the definition, Camset opens it **view-only** using the nearest layout and pops up a notice. Click **Describe for support…** to export a clean layout summary file with no personal settings, or **Edit anyway…** (after backing up your camera) to unlock settings at matching positions.
+- **Unsupported models:** Models with no definition open **view-only** with raw byte editing disabled.
 
 ## Camera definitions
 

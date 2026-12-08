@@ -13,8 +13,9 @@ the repository is in [decision 18](decisions/0018-one-public-codebase-with-a-pri
    contributor downloads from Sony.
 3. **A definition per model and firmware** (`editor/definitions/<model>_fw<fw>.json`,
    [decision 19](decisions/0019-definitions-are-files-one-per-model-and-firmware.md)), the contract between the two,
-   written by `kit/schema_update.py --write`. Its sample is a download the camera wrote right after Initialize,
-   scrubbed by `kit/tools/make_sample.py`, whose notes say what the sample holds.
+   written by `kit/schema_update.py --write`. Its sample is downloaded right after Initialize or scrubbed from a
+   camera-written baseline with memory slots cleared, by `kit/tools/make_sample.py`, whose notes say what the sample
+   holds.
 
 ## Sony Camera Remote SDK terms
 

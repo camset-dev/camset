@@ -2,8 +2,7 @@
 
 Camset reads, compares and edits Sony camera settings files (`CAMSET*.DAT`): the Camset Editor (`editor/`) shows
 every setting in a file by name, and the mapping kit (`kit/`) proves on the camera what each record holds. The editor
-knows a camera through its definition, a file the kit writes once it has mapped it; the one it ships with so far is
-the ILCE-1M2 (a1 II)'s, firmware 4.00.
+knows a camera through its definition, a file the kit writes once it has mapped it; it ships with 16 camera definitions: 2 camera-verified (ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00) and 14 preliminary Draft definitions.
 
 ## What you will do
 
@@ -52,7 +51,7 @@ the default is no. When a rule and progress conflict, stop and ask the owner.
 
 The kit enforces most of them itself. On a body nobody has seen, what protects is the first-open procedure (a row not
 yet seen opened opens only on the owner's blank-cards statement, `RESTORE_BY_HAND.json` written before it, the settings
-checked after), the check that refuses to answer a question, and the blank cards; `kit/camkit/safety.py`'s never-open
+checked after), the check that refuses to answer a question, and the blank cards; `kit/camkit/safety/`'s never-open
 list and the look lap's own lists (what never opens, what acts as it opens, a format, delete or reset) are a second
 check, and its inputs never sent and confirmation check stay as they are: add the new body's names to its lists. `kit/drive.py` refuses Format,
 Delete, Enter on Initialize and C4 off its screens, the one row a dated owner decision gives a `--owner` run aside,
@@ -72,7 +71,7 @@ what to search for yourself).
 - Type credentials: the camera's user name and password into `~/.config/camset/network.json` ([decision 9](docs/decisions/0009-credentials-are-never-read-or-stored.md)), and a reader's API key into their own shell.
 - Physical actions: the mode dial and the Still/Movie/S&Q switch, a flash, cables, headphones, turning the camera; one action per message ([playbook, section 9](docs/REMAPPING_PLAYBOOK.md#9-working-with-the-owner)).
 - Put in cards that hold nothing they want kept, and answer `kit/tools/owner_statement.py cards` and `kit/tools/take_picture.py` in their own terminal; you never answer for them, nor write a statement yourself.
-- Choose the vision-language model (VLM) that reads the camera's screen, and pay for it if it costs money: one on their own computer or server first (Qwen3.8 27B is what this project used), a smaller local model next, then a paid service that offers one ([Choosing a reader](docs/QUICKSTART.md#choosing-a-reader)).
+- Choose the vision-language model (VLM) that reads the camera's screen, and pay for it if it costs money: one on their own computer or server first (for example, a capable local VLM served via vLLM, omlx, Ollama, or LM Studio), a smaller local model next, then a paid service that offers one ([Choosing a reader](docs/QUICKSTART.md#choosing-a-reader)).
 
 ## Session intake and run options
 

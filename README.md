@@ -6,7 +6,7 @@
 
 ![Camset Editor: the Main page of the built-in sample, its tiles and settings, with four edits marked in orange](docs/images/editor-main.png)
 
-To inspect a settings file in your browser with nothing to install, open the [definition viewer](https://camset-dev.github.io/camset/viewer/) (files stay local on your computer). Every release also includes an offline single-file copy, [camset-viewer.html](https://github.com/camset-dev/camset/releases/latest/download/camset-viewer.html).
+To inspect a settings file in your browser with nothing to install, open the [browser viewer](https://camset-dev.github.io/camset/viewer/) (files stay local on your computer). Every release also includes an offline single-file copy, [camset-viewer.html](https://github.com/camset-dev/camset/releases/latest/download/camset-viewer.html).
 
 ## Use the editor
 
@@ -54,11 +54,23 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
 ## What the editor does
 
 - Displays every setting by name under the camera's own tabs, mode menus, and sub-screens (`Camera only` rows included), with aligned aperture/shutter/ISO stop scales.
-- Manages registered **Memories** by shooting mode (Stills 1–3, Movie, S&Q, Time-lapse), including slot summary cards and side-by-side mode comparison.
-- Compares files **Side by Side** (File A, editable File B, optional Base, with 3-way merge) or across **Shooting Modes** (`Still | Movie | S&Q`) within a file.
+- Manages registered **Memories** by shooting mode (Stills 1–3, Movie, S&Q, Time-lapse), with `Mode-Dial Presets` cards (`Load into Live` / `Save Live Here`), a focused `Live` vs. slot inspector, and `Compare all slots in Compare ↗`.
+- Compares files, memory banks, and **Shooting Modes** (`Still | Movie | S&Q`) in one unified **Compare** matrix with 1-click **Presets**, editable File A and File B, and 3-way merge (`Base`).
 - Never overwrites opened files, keeps automatic originals and pre-write backups, and recovers unsaved edits after a crash.
-- Reads and writes cameras directly over USB or Wi-Fi/LAN through `camset_probe`, with read-only link health checks.
+- Reads and writes cameras directly over USB or Wi-Fi/LAN through the local camera link program (`camset_probe`), with read-only link health checks.
 - Serves an optional password-protected web UI for phones and tablets over the local network.
+
+## Supported cameras
+
+- **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit — currently
+  **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
+  records appear only in Expert mode).
+- **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-1** (4.00), **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
+  **ILCE-7M4** (6.02), **ILCE-7RM5** (4.00), **ILCE-7SM3** (5.01), **ILCE-9M3** (4.00), **ILME-FX2** (1.01),
+  **ILME-FX3** (7.02), **ILME-FX3A** (2.02), **ILME-FX30** (6.01), **ZV-E1** (2.02), and **ZV-E10M2** (1.02). Draft files open **view-only by default** and show an automatic explanation popup so you can review before clicking **Edit draft anyway…** (Desktop and Web UI).
+- **Self-mapped cameras:** Load immediately via **Add definition…**; contributed definitions ship in the next release.
+- **Other firmware or models:** Another firmware on a known model opens view-only using the nearest layout with an automatic popup (unlock matching fields via **Edit anyway…**); unknown models open view-only.
+- **Sample `.DAT` files:** Bundled as scrubbed camera-written sample files (file name prefix `DSC`, never synthetic) alongside all 16 camera definitions (`ILCE-1M2`, `ILCE-7M5`, and all 14 Draft cameras) so you can explore the editor right away (never load a sample file onto a real camera; see [decision 6](docs/decisions/0006-no-hand-made-settings-files.md) and `kit/tools/make_sample.py`).
 
 ## Map your camera
 
@@ -90,18 +102,6 @@ Linux requires windowing libraries: `sudo apt-get install libxkbcommon-dev libxc
 ## The camera helper
 
 Camset Editor opens, compares, and saves `.DAT` files without any Sony software. Talking to a camera directly uses `camset_probe` (`kit/probe/`), which you build locally after accepting Sony's terms and dropping Sony's [Camera Remote SDK](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) zip into `kit/sdk/` (`python3 kit/setup.py`). Release packages never bundle Sony's SDK ([Sony's terms](docs/RELEASING.md#sony-camera-remote-sdk-terms)). Note Sony's SDK terms regarding camera warranty outside listed regions.
-
-## Supported cameras
-
-- **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit — currently
-  **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
-  records appear only in Expert mode).
-- **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-1** (4.00), **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
-  **ILCE-7M4** (6.02), **ILCE-7RM5** (4.00), **ILCE-7SM3** (5.01), **ILCE-9M3** (4.00), **ILME-FX2** (1.01),
-  **ILME-FX3** (7.02), **ILME-FX3A** (2.02), **ILME-FX30** (6.01), **ZV-E1** (2.02), and **ZV-E10M2** (1.02). Draft files open **view-only by default** and show an automatic explanation popup so you can review before clicking **Edit draft anyway…** (Desktop and Web UI).
-- **Self-mapped cameras:** Load immediately via **Add definition…**; contributed definitions ship in the next release.
-- **Other firmware or models:** Another firmware on a known model opens view-only using the nearest layout with an automatic popup (unlock matching fields via **Edit anyway…**); unknown models open view-only.
-- **Sample `.DAT` files:** Synthetic or hand-generated `.DAT` files are never shipped or committed ([decision 6](docs/decisions/0006-no-hand-made-settings-files.md)). Scrubbed sample `.DAT` files (file name prefix `DSC`) are bundled alongside all 16 supported camera definitions (`ILCE-1M2`, `ILCE-7M5`, and all 14 Draft cameras) to explore in the editor; `ILCE-7M5_fw2.00.DAT` was scrubbed from a camera-written baseline with memory slots cleared and personal records wiped via `kit/tools/make_sample.py`.
 
 ## Repository layout
 

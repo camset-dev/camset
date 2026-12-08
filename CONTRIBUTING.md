@@ -10,7 +10,7 @@ A pull request here is one of two kinds:
   coverage file your branch still tracks in `data/` is no longer kept, so `git rm` it; the changelog's Read first says
   what else). A clone made before 2026-11-11 shares no history with this one: clone afresh, copy `private/`, `runs/`,
   `data/<model>_fw<fw>/` and your model page across, not your definition, and make again by hand any change you made
-  to a kit file (the never-open list in `kit/camkit/safety.py`). Then write the definition afresh:
+  to a kit file (the never-open list in `kit/camkit/safety/`). Then write the definition afresh:
   `kit/pass2_report.py --no-schema`, `kit/schema_update.py --write`, then both again without `--no-schema`.
 - **Code and docs:** the editor (`editor/`), the kit (`kit/`) and the docs site (`docs/`). The commands are in the
   README, [Develop](README.md#develop). The kit's tests that read the owner's frames, evidence and config skip in a
@@ -29,8 +29,8 @@ menus read-only, pass 2 proves each option and pass 3 the settings another one g
 [section 15](docs/REMAPPING_PLAYBOOK.md#15-what-done-looks-like) holds: among other things, `kit/pass2_report.py`
 shows no unexplained conflict or missing value.
 
-The docs use two levels. A camera **mapped and proved by the kit** (so far the ILCE-1M2, firmware 4.00) has files the
-editor can edit; any other camera is **not mapped yet**, and the README's
+The docs use two levels. A camera **mapped and proved by the kit** (currently ILCE-1M2, firmware 4.00, and ILCE-7M5,
+firmware 2.00) has files the editor can edit; any Draft or unmapped camera opens view-only by default, and the README's
 [Supported cameras](README.md#supported-cameras) says how far its files open.
 
 ## What the maintainer checks
