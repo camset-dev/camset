@@ -647,7 +647,11 @@ def mkdocs_nav(doc=None) -> str:
         suffix = ""
         if def_p.is_file():
             with contextlib.suppress(OSError, ValueError):
-                suffix = " (Draft)" if _is_unverified(definitions.load_public(def_p)) else ""
+                tier = (definitions.load_public(def_p).get("provenance") or {}).get("evidence_tier")
+                if tier == "unverified":
+                    suffix = " (Draft)"
+                elif tier == "mixed":
+                    suffix = " (Partly verified)"
         rows.append(f'{indent}- "{model}, firmware {fw}{suffix}": {page}\n')
     return between(text, NAV_START, NAV_END, "".join(rows), "mkdocs.yml")
 

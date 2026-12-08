@@ -41,7 +41,7 @@ On startup, pick one of three ways to start (both Desktop and Web UI include the
 
 **Draft cameras, unchecked firmware, and automatic warnings:**
 
-- **Draft models:** 14 bundled Sony models ship with preliminary Draft definitions that have not yet been verified option-by-option on hardware. They open **view-only** and show an automatic popup explaining what to double-check before clicking **Edit draft anyway…**.
+- **Draft & partly verified models:** 13 bundled Sony Draft models ship with preliminary definitions that have not yet been verified option-by-option on hardware; they open **view-only** and show an automatic popup explaining what to double-check before clicking **Edit draft anyway…** (`ILCE-7RM5` fw 4.00 is partly verified: its 231 camera-proved settings edit directly while its remaining Draft settings stay view-only outside Expert mode).
 - **Unchecked firmware on a known model:** If your camera runs a newer or older firmware than the definition, Camset opens it **view-only** using the nearest layout and pops up a notice. Click **Describe for support…** to export a clean layout summary file with no personal settings, or **Edit anyway…** (after backing up your camera) to unlock settings at matching positions.
 - **Unsupported models:** Models with no definition open **view-only** with raw byte editing disabled.
 

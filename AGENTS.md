@@ -2,7 +2,7 @@
 
 Camset reads, compares and edits Sony camera settings files (`CAMSET*.DAT`): the Camset Editor (`editor/`) shows
 every setting in a file by name, and the mapping kit (`kit/`) proves on the camera what each record holds. The editor
-knows a camera through its definition, a file the kit writes once it has mapped it; it ships with 16 camera definitions: 2 camera-verified (ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00) and 14 preliminary Draft definitions.
+knows a camera through its definition, a file the kit writes once it has mapped it; it ships with 16 camera definitions: 2 camera-verified (ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00), 1 partly verified (ILCE-7RM5 fw 4.00), and 13 preliminary Draft definitions.
 
 ## What you will do
 

@@ -75,7 +75,7 @@ nav:
       - "ILCE-7CR, firmware 2.01 (Draft)": models/ILCE-7CR_fw2.01.md
       - "ILCE-7M4, firmware 6.02 (Draft)": models/ILCE-7M4_fw6.02.md
       - "ILCE-7M5, firmware 2.00": models/ILCE-7M5_fw2.00.md
-      - "ILCE-7RM5, firmware 4.00 (Draft)": models/ILCE-7RM5_fw4.00.md
+      - "ILCE-7RM5, firmware 4.00 (Partly verified)": models/ILCE-7RM5_fw4.00.md
       - "ILCE-7SM3, firmware 5.01 (Draft)": models/ILCE-7SM3_fw5.01.md
       - "ILCE-9M3, firmware 4.00 (Draft)": models/ILCE-9M3_fw4.00.md
       - "ILME-FX2, firmware 1.01 (Draft)": models/ILME-FX2_fw1.01.md
