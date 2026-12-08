@@ -9,6554 +9,6619 @@ enums:
   setting:
     0x0018:
       id: audio_rec_level
-      doc: Audio Rec Level [Shooting > Audio Recording]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Audio Rec Level [Shooting > Audio Recording]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0050:
       id: power_save_start_time
-      doc: Power Save Start Time [Setup > Power Setting Option]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Power Save Start Time [Setup > Power Setting Option]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0051:
       id: volume_settings
-      doc: Volume Settings [Setup > Sound Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Volume Settings [Setup > Sound Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0052:
       id: monitor_brightness_brightness_setup_manual
       doc: 'Monitor Brightness Brightness Setup Manual [Setup > Finder/Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0053:
       id: picture_profile
-      doc: Picture Profile [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Picture Profile [Exposure/Color > Color/Tone]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0068:
       id: grid_line_display
-      doc: 'Grid Line Display [Shooting > Shooting Display]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Grid Line Display [Shooting > Shooting Display]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x006a:
       id: deleted_setting_grid_line_display_movie
       doc: 'Deleted Setting Grid Line Display Movie [Setup > Deprecated (DELETED_*)]: 0 On, 1 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x006c:
       id: grid_line_type
       doc: 'Grid Line Type [Shooting > Shooting Display]: 0 Rule of 3rds Grid, 1 Square Grid, 2 Diag. + Square Grid,
-        3 Golden Ratio Grid, 4 Custom 1, 5 Custom 2, 6 Custom 3, 7 Custom 4. live settings; 1 of 1 settings on it
-        proved on the camera.'
+        3 Golden Ratio Grid, 4 Custom 1, 5 Custom 2, 6 Custom 3, 7 Custom 4. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x006e:
       id: deleted_setting_grid_line_type_movie
       doc: 'Deleted Setting Grid Line Type Movie [Setup > Deprecated (DELETED_*)]: 0 Type Rule Of 3RD Grid, 1 Type
         Square Grid, 2 Type Diag Square Grid, 3 Type Golden Ratio Grid, 4 Type CUSTOM1, 5 Type CUSTOM2, 6 Type CUSTOM3,
-        7 Type CUSTOM4. live settings; 1 of 1 settings on it proved on the camera.'
+        7 Type CUSTOM4. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x007d:
       id: extern_setting_airplane_mode
       doc: 'Extern Setting Airplane Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode On, 1 Mode Off. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00c7:
       id: extern_menu_bt_setting
-      doc: 'Extern Menu BT Setting [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Extern Menu BT Setting [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x00ca:
       id: extern_menu_still_ee_hi_speed_frame_rate_mode
       doc: 'Extern Menu Still EE HI Speed Frame Rate Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode 60
-        50, 1 Mode 120 100, 2 Mode 240 200. memory sets; 1 of 1 settings on it proved on the camera.'
+        50, 1 Mode 120 100, 2 Mode 240 200. memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x00dd:
       id: extern_menu_exposure_mode_movie
-      doc: Extern Menu Exposure Mode Movie [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Exposure Mode Movie [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x00de:
       id: extern_menu_movie_rec_aspect_xavc
       doc: 'Extern Menu Movie Rec Aspect Xavc [Setup > External State Mirror (EXTERN_*)]: 0 4 3, 1 16 9, 2 15 9.
-        memory sets; 1 of 1 settings on it proved on the camera.'
+        memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x00e0:
       id: extern_menu_movie_rec_framerate_xavc
       doc: 'Extern Menu Movie Rec Framerate Xavc [Setup > External State Mirror (EXTERN_*)]: 0 6050P, 1 6050I, 2
-        3025P, 3 24P, 4 120100P, 5 240200P. live settings; 1 of 1 settings on it proved on the camera.'
+        3025P, 3 24P, 4 120100P, 5 240200P. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00e3:
       id: extern_menu_picture_effect_setting
       doc: 'Extern Menu Picture Effect Setting [Setup > External State Mirror (EXTERN_*)]: 0 Val Picture Effect
-        Off. memory sets; 1 of 1 settings on it proved on the camera.'
+        Off. memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x00e5:
       id: extern_menu_iso_speed_rate
-      doc: Extern Menu ISO Speed Rate [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu ISO Speed Rate [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x00e7:
       id: extern_menu_still_file_type
       doc: 'Extern Menu Still File Type [Setup > External State Mirror (EXTERN_*)]: 0 JPEG, 1 RAW, 2 RAW JPEG. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00e8:
       id: extern_menu_limitassist
-      doc: 'Extern Menu Limitassist [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On. memory sets; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Extern Menu Limitassist [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x00eb:
       id: extern_menu_aps_c_mode
       doc: 'Extern Menu APS C Mode [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On, 2 Auto. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x00ed:
       id: extern_menu_ev_step
       doc: 'Extern Menu EV Step [Setup > External State Mirror (EXTERN_*)]: 0 Step Invalid, 1 Step 1 4, 2 Step 1
-        3, 3 Step 1 2, 4 Step Auto. live settings; 1 of 1 settings on it proved on the camera.'
+        3, 3 Step 1 2, 4 Step Auto. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00ef:
       id: extern_menu_nd_filter
       doc: 'Extern Menu ND Filter [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On, 2 Auto, 3 Invalid. memory
-        sets; 1 of 1 settings on it proved on the camera.'
+        sets; 1 draft setting(s) (not yet proved on the camera).'
     0x00f1:
       id: extern_menu_focus_release_priority
       doc: 'Extern Menu Focus Release Priority [Setup > External State Mirror (EXTERN_*)]: 0 Focus Release Priority
-        Invalid, 1 Focus Priority, 2 Release Priority, 3 Balance Priority. live settings; 1 of 1 settings on it
-        proved on the camera.'
+        Invalid, 1 Focus Priority, 2 Release Priority, 3 Balance Priority. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x00f3:
       id: extern_menu_focus_release_priority_af_c
       doc: 'Extern Menu Focus Release Priority AF C [Setup > External State Mirror (EXTERN_*)]: 0 Focus Release
         Priority AF C Invalid, 1 Focus Priority AF C, 2 Release Priority AF C, 3 Balance Priority AF C. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x00f5:
       id: extern_menu_s1_af
       doc: 'Extern Menu S1 AF [Setup > External State Mirror (EXTERN_*)]: 0 Invalid, 1 On, 2 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x00f6:
       id: extern_menu_still_color_space
       doc: 'Extern Menu Still Color Space [Setup > External State Mirror (EXTERN_*)]: 0 Std, 1 Expanded. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x00f8:
       id: extern_menu_front_e_shutter_mode
       doc: 'Extern Menu Front E Shutter Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Invalid, 1 Mode
-        On, 2 Mode Off. live settings; 1 of 1 settings on it proved on the camera.'
+        On, 2 Mode Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00fa:
       id: extern_menu_af_light_mode
       doc: 'Extern Menu AF Light Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Auto, 1 Mode Off. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00fc:
       id: extern_menu_red_eye_reduction_mode
       doc: 'Extern Menu RED EYE Reduction Mode [Setup > External State Mirror (EXTERN_*)]: 0 Auto, 1 On, 2 Off.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x00fe:
       id: extern_menu_exposure_bias_step
       doc: 'Extern Menu Exposure Bias Step [Setup > External State Mirror (EXTERN_*)]: 0 Val Exposure Bias Step
-        Invalid, 1 4, 2 3, 3 2. live settings; 1 of 1 settings on it proved on the camera.'
+        Invalid, 1 4, 2 3, 3 2. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0100:
       id: extern_param_exp_comp_zero
-      doc: Extern Param EXP Comp Zero [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param EXP Comp Zero [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0102:
       id: extern_menu_ae_meter_mode
       doc: 'Extern Menu AE Meter Mode [Setup > External State Mirror (EXTERN_*)]: 0 Invalid, 1 Multi, 2 Center Weighted
         Average, 3 Center Weighted, 4 Center Spot, 5 Entire Screen Average, 6 Highlight Weighted. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0104:
       id: extern_menu_ae_meter_spot_size
       doc: 'Extern Menu AE Meter Spot Size [Setup > External State Mirror (EXTERN_*)]: 0 Invalid, 1 None, 2 Std,
-        3 3X. live settings; 1 of 1 settings on it proved on the camera.'
+        3 3X. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0106:
       id: extern_menu_dro_level
       doc: 'Extern Menu DRO Level [Setup > External State Mirror (EXTERN_*)]: 0 Level Off, 1 Level Auto, 2 Level
-        LV1, 3 Level LV2, 4 Level LV3, 5 Level LV4, 6 Level LV5, 7 Level Plus. live settings; 1 of 1 settings on
-        it proved on the camera.'
+        LV1, 3 Level LV2, 4 Level LV3, 5 Level LV4, 6 Level LV5, 7 Level Plus. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0108:
       id: extern_menu_hdr_level
       doc: 'Extern Menu HDR Level [Setup > External State Mirror (EXTERN_*)]: 0 Val HDR Level Off. memory sets;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x010a:
       id: extern_menu_wb_mode
-      doc: Extern Menu WB Mode [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Extern Menu WB Mode [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x010d:
       id: extern_menu_wb_adjust_lb
-      doc: Extern Menu WB Adjust LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern Menu WB Adjust LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x010e:
       id: extern_menu_wb_adjust_lb_decimal
-      doc: Extern Menu WB Adjust LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu WB Adjust LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x010f:
       id: extern_menu_wb_adjust_cc
-      doc: Extern Menu WB Adjust CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern Menu WB Adjust CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0110:
       id: extern_menu_wb_adjust_cc_decimal
-      doc: Extern Menu WB Adjust CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu WB Adjust CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0111:
       id: extern_menu_daylight_level
       doc: 'Extern Menu Daylight Level [Setup > External State Mirror (EXTERN_*)]: 0 Val Daylight Level Zero. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0112:
       id: extern_menu_wb_color_temp
-      doc: Extern Menu WB Color Temp [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu WB Color Temp [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0114:
       id: extern_menu_nr_high_iso
       doc: 'Extern Menu NR High ISO [Setup > External State Mirror (EXTERN_*)]: 0 High ISO Off, 1 High ISO Low,
-        2 High ISO Normal, 3 High ISO High. live settings; 1 of 1 settings on it proved on the camera.'
+        2 High ISO Normal, 3 High ISO High. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0116:
       id: extern_menu_liveview_display_reflect
       doc: 'Extern Menu Liveview Display Reflect [Setup > External State Mirror (EXTERN_*)]: 0 On, 1 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0118:
       id: extern_menu_still_size
       doc: 'Extern Menu Still Size [Setup > External State Mirror (EXTERN_*)]: 0 L, 1 M, 2 S, 3 Vga. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x011a:
       id: extern_menu_still_aspect
       doc: 'Extern Menu Still Aspect [Setup > External State Mirror (EXTERN_*)]: 0 4 3, 1 3 2, 2 16 9, 3 1 1. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x011c:
       id: extern_menu_still_quality
       doc: 'Extern Menu Still Quality [Setup > External State Mirror (EXTERN_*)]: 0 Std, 1 Fine, 2 Exfine, 3 Light.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x011e:
       id: extern_menu_still_raw_compress_mode
       doc: 'Extern Menu Still RAW Compress Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode On, 1 Mode Off,
-        2 Mode Lossless L, 3 Mode Lossless M, 4 Mode Lossless S. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        2 Mode Lossless L, 3 Mode Lossless M, 4 Mode Lossless S. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x011f:
       id: extern_menu_iso_speed_rate_max
-      doc: Extern Menu ISO Speed Rate MAX [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu ISO Speed Rate MAX [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0121:
       id: extern_menu_iso_speed_rate_min
-      doc: Extern Menu ISO Speed Rate MIN [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu ISO Speed Rate MIN [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0123:
       id: extern_menu_strobe_mode
       doc: 'Extern Menu Strobe Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Auto, 1 Mode Force On, 2
-        Mode Off, 3 Mode Slow Sync, 4 Mode Slow Rear Sync, 5 Mode Rear Sync, 6 Mode Wireless. live settings; 1 of
-        1 settings on it proved on the camera.'
+        Mode Off, 3 Mode Slow Sync, 4 Mode Slow Rear Sync, 5 Mode Rear Sync, 6 Mode Wireless. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0125:
       id: extern_menu_color_mode_type
-      doc: Extern Menu Color Mode Type [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Color Mode Type [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0127:
       id: extern_menu_contrast_level
-      doc: Extern Menu Contrast Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Contrast Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0128:
       id: extern_menu_saturation_level
-      doc: Extern Menu Saturation Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Saturation Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0129:
       id: extern_menu_sharpness_level
-      doc: Extern Menu Sharpness Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Sharpness Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x012a:
       id: extern_menu_highlight_level
-      doc: Extern Menu Highlight Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Highlight Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x012b:
       id: extern_menu_shadow_level
-      doc: Extern Menu Shadow Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern Menu Shadow Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x012c:
       id: extern_menu_fade_level
-      doc: Extern Menu Fade Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern Menu Fade Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x012d:
       id: extern_menu_fineness_level
-      doc: Extern Menu Fineness Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Fineness Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x012e:
       id: extern_menu_clarity_level
-      doc: Extern Menu Clarity Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Clarity Level [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x012f:
       id: extern_menu_focus_mode
       doc: 'Extern Menu Focus Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Invalid, 1 Mode Manual, 2
-        Mode Auto. live settings; 1 of 1 settings on it proved on the camera.'
+        Mode Auto. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0131:
       id: extern_menu_af_type
-      doc: Extern Menu AF Type [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Extern Menu AF Type [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0133:
       id: extern_menu_af_area_mode
-      doc: Extern Menu AF Area Mode [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern Menu AF Area Mode [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0136:
       id: extern_menu_af_area_mode_alt
       doc: 'Extern Menu AF Area Mode ALT [Setup > External State Mirror (EXTERN_*)]: 0 Val AF Area Mode Alt Wide.
-        memory sets; 1 of 1 settings on it proved on the camera.'
+        memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x0138:
       id: extern_menu_af_area_semiwide_num
       doc: 'Extern Menu AF Area Semiwide NUM [Setup > External State Mirror (EXTERN_*)]: 0 0, 1 1, 2 2, 3 3, 4 4,
-        5 5. memory sets; 1 of 1 settings on it proved on the camera.'
+        5 5. memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x013a:
       id: extern_menu_af_area_semi_multi_number
       doc: 'Extern Menu AF Area Semi Multi Number [Setup > External State Mirror (EXTERN_*)]: 0 0, 1 1. memory sets;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x013d:
       id: extern_menu_af_area_flexible_spot_size
       doc: 'Extern Menu AF Area Flexible Spot Size [Setup > External State Mirror (EXTERN_*)]: 0 S, 1 M, 2 L, 3
-        XS, 4 XL, 5 Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        XS, 4 XL, 5 Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x013e:
       id: extern_menu_af_local_number
-      doc: Extern Menu AF Local Number [Setup > External State Mirror (EXTERN_*)]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu AF Local Number [Setup > External State Mirror (EXTERN_*)]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0140:
       id: extern_menu_ezoom_mode
       doc: 'Extern Menu Ezoom Mode [Setup > External State Mirror (EXTERN_*)]: 0 Invalid, 1 Off, 2 Precision, 3
-        Smart, 4 Direct, 5 Smart Precision. live settings; 1 of 1 settings on it proved on the camera.'
+        Smart, 4 Direct, 5 Smart Precision. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0143:
       id: extern_menu_strobe_ev_step
       doc: 'Extern Menu Strobe EV Step [Setup > External State Mirror (EXTERN_*)]: 0 Step Invalid, 1 Step 1 4, 2
-        Step 1 3, 3 Step 1 2, 4 Step Auto. live settings; 1 of 1 settings on it proved on the camera.'
+        Step 1 3, 3 Step 1 2, 4 Step Auto. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0145:
       id: extern_menu_strobe_ev_shift
-      doc: Extern Menu Strobe EV Shift [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu Strobe EV Shift [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0147:
       id: extern_menu_gain_up_longflash
       doc: 'Extern Menu Gain UP Longflash [Setup > External State Mirror (EXTERN_*)]: 0 Invalid, 1 On, 2 Off. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0148:
       id: extern_menu_ev_shift_affect
       doc: 'Extern Menu EV Shift Affect [Setup > External State Mirror (EXTERN_*)]: 0 Auto, 1 Ambient, 2 Ambient
-        Flash. live settings; 1 of 1 settings on it proved on the camera.'
+        Flash. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x014a:
       id: extern_menu_hybrid_af
-      doc: 'Extern Menu Hybrid AF [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 Auto. memory sets; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Extern Menu Hybrid AF [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 Auto. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x014c:
       id: extern_menu_ring_zoom_direction_mode
       doc: 'Extern Menu Ring Zoom Direction Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Normal, 1 Mode
-        Reverse. live settings; 1 of 1 settings on it proved on the camera.'
+        Reverse. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x014d:
       id: extern_menu_shutter_type
       doc: 'Extern Menu Shutter Type [Setup > External State Mirror (EXTERN_*)]: 0 Type Auto, 1 Type Mecha, 2 Type
-        Elec. live settings; 1 of 1 settings on it proved on the camera.'
+        Elec. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0150:
       id: extern_menu_standard_exposure_shift_multi
       doc: Extern Menu Standard Exposure Shift Multi [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0152:
       id: extern_menu_standard_exposure_shift_center
       doc: Extern Menu Standard Exposure Shift Center [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0154:
       id: extern_menu_standard_exposure_shift_spot
       doc: Extern Menu Standard Exposure Shift Spot [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0156:
       id: extern_menu_standard_exposure_shift_highlight
       doc: Extern Menu Standard Exposure Shift Highlight [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0158:
       id: extern_menu_standard_exposure_shift_average
       doc: Extern Menu Standard Exposure Shift Average [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x015a:
       id: extern_menu_af_priority_iris_drive_mode
       doc: 'Extern Menu AF Priority Iris Drive Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Normal, 1
-        Mode AF Priority, 2 Mode Silent Priority, 3 Mode Invalid. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        Mode AF Priority, 2 Mode Silent Priority, 3 Mode Invalid. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x015c:
       id: extern_menu_mov_file_format
-      doc: Extern Menu MOV File Format [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Menu MOV File Format [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0160:
       id: extern_menu_movie_rec_hsize_xavc
       doc: 'Extern Menu Movie Rec Hsize Xavc [Setup > External State Mirror (EXTERN_*)]: 0 Na, 1 1920, 2 1440, 3
-        1280, 4 720, 5 640, 6 3840, 7 800. live settings; 1 of 1 settings on it proved on the camera.'
+        1280, 4 720, 5 640, 6 3840, 7 800. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0162:
       id: extern_menu_movie_rec_size_xavc
       doc: 'Extern Menu Movie Rec Size Xavc [Setup > External State Mirror (EXTERN_*)]: 0 Hd 1080, 1 Hd 720, 2 Sd,
-        3 Vga, 4 4K 2160, 5 Wvga, 6 Hvgaw, 7 8K 4320. live settings; 1 of 1 settings on it proved on the camera.'
+        3 Vga, 4 4K 2160, 5 Wvga, 6 Hvgaw, 7 8K 4320. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0165:
       id: extern_menu_trinity_shooting_mode
       doc: 'Extern Menu Trinity Shooting Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Invalid, 1 Mode
-        Off, 2 Mode On Burst Shoot. live settings; 1 of 1 settings on it proved on the camera.'
+        Off, 2 Mode On Burst Shoot. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0167:
       id: extern_menu_interval_mode
       doc: 'Extern Menu Interval Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Invalid, 1 Mode Off, 2
-        Mode On. live settings; 1 of 1 settings on it proved on the camera.'
+        Mode On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x016a:
       id: extern_menu_silent_shutter_mode
       doc: 'Extern Menu Silent Shutter Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Invalid, 1 Mode Off,
-        2 Mode On. live settings; 1 of 1 settings on it proved on the camera.'
+        2 Mode On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x016c:
       id: extern_cmn_movie_hfr_status
       doc: 'Extern CMN Movie HFR Status [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On. memory sets; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x016e:
       id: extern_cmn_movie_slowquick_status
       doc: 'Extern CMN Movie Slowquick Status [Setup > External State Mirror (EXTERN_*)]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0173:
       id: extern_menu_slowquick_image_framerate_setting
       doc: Extern Menu Slowquick Image Framerate Setting [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0175:
       id: extern_menu_drive_mode
-      doc: Extern Menu Drive Mode [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern Menu Drive Mode [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0177:
       id: extern_menu_pp_mode
       doc: 'Extern Menu PP Mode [Setup > External State Mirror (EXTERN_*)]: 0 PP Mode Off, 1 PP Mode On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x017e:
       id: aperture_block
-      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 3 of 3 settings
-        on it proved on the camera.
+      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 3 draft setting(s)
+        (not yet proved on the camera).
     0x0180:
       id: separate_movie_aperture
-      doc: 'Separate Movie Aperture [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Separate Movie Aperture [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0181:
       id: separate_movie_shutter_speed
-      doc: 'Separate Movie Shutter Speed [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Movie Shutter Speed [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0182:
       id: separate_movie_iso
-      doc: 'Separate Movie ISO [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Separate Movie ISO [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0183:
       id: separate_movie_exposure_comp
-      doc: 'Separate Movie Exposure Comp [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Movie Exposure Comp [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0184:
       id: separate_movie_metering_mode
-      doc: 'Separate Movie Metering Mode [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Movie Metering Mode [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0185:
       id: separate_movie_white_balance
-      doc: 'Separate Movie White Balance [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Movie White Balance [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0186:
       id: separate_movie_picture_profile
-      doc: 'Separate Movie Picture Profile [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Movie Picture Profile [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0187:
       id: separate_movie_focus_mode
-      doc: 'Separate Movie Focus Mode [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Movie Focus Mode [Setup > Operation Customize]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0188:
       id: save_load_settings_infra_data_size
-      doc: Save Load Settings Infra Data Size [Setup > System / Power / Save-Load Infra]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Save Load Settings Infra Data Size [Setup > System / Power / Save-Load Infra]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0189:
       id: save_load_settings_infra_data
-      doc: Save Load Settings Infra Data [Setup > System / Power / Save-Load Infra]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Save Load Settings Infra Data [Setup > System / Power / Save-Load Infra]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x018a:
       id: save_load_settings_infra_mr_data
-      doc: Save Load Settings Infra MR Data [Setup > System / Power / Save-Load Infra]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Save Load Settings Infra MR Data [Setup > System / Power / Save-Load Infra]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0198:
       id: autofocus_area_zone
-      doc: Autofocus Area Zone [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Autofocus Area Zone [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on the camera).
     0x019a:
       id: autofocus_area_spot_position_x
-      doc: Autofocus Area Spot Position X [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Spot Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x019c:
       id: autofocus_area_spot_position_y
-      doc: Autofocus Area Spot Position Y [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Spot Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x019e:
       id: focus_area_limit_wide
-      doc: 'Focus Area Limit Wide [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Area Limit Wide [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x01a0:
       id: focus_area_limit_zone
-      doc: 'Focus Area Limit Zone [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Area Limit Zone [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x01a2:
       id: focus_area_limit_center
-      doc: 'Focus Area Limit Center [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Area Limit Center [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x01a4:
       id: focus_area_limit_flexible_spot_s
-      doc: 'Focus Area Limit Flexible Spot S [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Flexible Spot S [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01a6:
       id: focus_area_limit_flexible_spot_m
-      doc: 'Focus Area Limit Flexible Spot M [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Flexible Spot M [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01a8:
       id: focus_area_limit_flexible_spot_l
-      doc: 'Focus Area Limit Flexible Spot L [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Flexible Spot L [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01aa:
       id: focus_area_limit_expanded_flexible_spot
       doc: 'Focus Area Limit Expanded Flexible Spot [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01ac:
       id: focus_area_limit_tracking_af_wide
-      doc: 'Focus Area Limit Tracking AF Wide [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Tracking AF Wide [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01ae:
       id: focus_area_limit_tracking_af_zone
-      doc: 'Focus Area Limit Tracking AF Zone [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Tracking AF Zone [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01b0:
       id: focus_area_limit_tracking_af_center
       doc: 'Focus Area Limit Tracking AF Center [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x01b2:
       id: focus_area_limit_tracking_af_flexible_spot_s
       doc: 'Focus Area Limit Tracking AF Flexible Spot S [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01b4:
       id: focus_area_limit_tracking_af_flexible_spot_m
       doc: 'Focus Area Limit Tracking AF Flexible Spot M [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01b6:
       id: focus_area_limit_tracking_af_flexible_spot_l
       doc: 'Focus Area Limit Tracking AF Flexible Spot L [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01b8:
       id: focus_area_limit_tracking_af_expanded_flexible_spot
       doc: 'Focus Area Limit Tracking AF Expanded Flexible Spot [Focus > Focus Area]: 0 Not limited, 1 Limited.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01bc:
       id: autofocus_area_spot_position_x_0_degrees
-      doc: Autofocus Area Spot Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Spot Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x01be:
       id: autofocus_area_spot_position_x_90_degrees
-      doc: Autofocus Area Spot Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Spot Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x01c0:
       id: autofocus_area_spot_position_x_270_degrees
-      doc: Autofocus Area Spot Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Spot Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x01c2:
       id: autofocus_area_spot_position_y_0_degrees
-      doc: Autofocus Area Spot Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Spot Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x01c4:
       id: autofocus_area_spot_position_y_90_degrees
-      doc: Autofocus Area Spot Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Spot Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x01c6:
       id: autofocus_area_spot_position_y_270_degrees
-      doc: Autofocus Area Spot Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Spot Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x01c8:
       id: registration_autofocus_area_spot_position_x_0_degrees
-      doc: Registration Autofocus Area Spot Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Spot Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x01ca:
       id: registration_autofocus_area_spot_position_x_90_degrees
-      doc: Registration Autofocus Area Spot Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Spot Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x01cc:
       id: registration_autofocus_area_spot_position_x_270_degrees
-      doc: Registration Autofocus Area Spot Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Spot Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x01ce:
       id: registration_autofocus_area_spot_position_y_0_degrees
-      doc: Registration Autofocus Area Spot Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Spot Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x01d0:
       id: registration_autofocus_area_spot_position_y_90_degrees
-      doc: Registration Autofocus Area Spot Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Spot Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x01d2:
       id: registration_autofocus_area_spot_position_y_270_degrees
-      doc: Registration Autofocus Area Spot Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Spot Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x01d5:
       id: display_from_my_menu
-      doc: 'Display From My Menu [My Menu > My Menu Setting]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Display From My Menu [My Menu > My Menu Setting]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x01d6:
       id: jpeg_heif_switch
       doc: 'JPEG/HEIF Switch [Shooting > Image Quality/Rec]: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01d8:
       id: file_format
       doc: 'File Format [Shooting > Image Quality/Rec]: 0 RAW, 1 RAW & JPEG, 2 RAW & HEIF, 3 JPEG, 4 HEIF. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01da:
       id: raw_file_type
       doc: 'RAW File Type [Shooting > Image Quality/Rec]: 0 Uncompressed, 1 Lossless Comp, 2 Lossless Comp (L),
         3 Lossless Comp (M), 4 Lossless Comp (S), 5 Compressed, 6 Compressed(HQ), 7 Compressed. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x01dc:
       id: jpeg_quality
       doc: 'JPEG Quality [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light, 4 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01de:
       id: heif_quality
       doc: 'HEIF Quality [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light, 4 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01e0:
       id: jpeg_image_size
-      doc: 'JPEG Image Size [Shooting > Image Quality/Rec]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'JPEG Image Size [Shooting > Image Quality/Rec]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x01e2:
       id: heif_image_size
-      doc: 'HEIF Image Size [Shooting > Image Quality/Rec]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'HEIF Image Size [Shooting > Image Quality/Rec]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x01e4:
       id: file_format_01e4
-      doc: 'File Format [Setup > Still Shooting / Exposure / Media]: 0 RAW, 1 JPEG, 2 HEIF. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'File Format [Setup > Still Shooting / Exposure / Media]: 0 RAW, 1 JPEG, 2 HEIF. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01e6:
       id: raw_file_type_01e6
       doc: 'RAW File Type [Setup > Still Shooting / Exposure / Media]: 0 Uncompressed, 1 Lossless Comp, 2 Lossless
         Comp (L), 3 Lossless Comp (M), 4 Lossless Comp (S), 5 Compressed, 6 Compressed(HQ), 7 Compressed. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01e8:
       id: jpeg_quality_01e8
       doc: 'JPEG Quality [Setup > Still Shooting / Exposure / Media]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light,
-        4 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01ea:
       id: heif_quality_01ea
       doc: 'HEIF Quality [Setup > Still Shooting / Exposure / Media]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light,
-        4 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01ec:
       id: jpeg_image_size_01ec
       doc: 'JPEG Image Size [Setup > Still Shooting / Exposure / Media]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x01ee:
       id: heif_image_size_01ee
       doc: 'HEIF Image Size [Setup > Still Shooting / Exposure / Media]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x01f0:
       id: file_format_01f0
-      doc: 'File Format [Setup > Still Shooting / Exposure / Media]: 0 RAW, 1 JPEG, 2 HEIF. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'File Format [Setup > Still Shooting / Exposure / Media]: 0 RAW, 1 JPEG, 2 HEIF. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x01f2:
       id: raw_file_type_01f2
       doc: 'RAW File Type [Setup > Still Shooting / Exposure / Media]: 0 Uncompressed, 1 Lossless Comp, 2 Lossless
         Comp (L), 3 Lossless Comp (M), 4 Lossless Comp (S), 5 Compressed, 6 Compressed(HQ), 7 Compressed. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x01f4:
       id: jpeg_quality_01f4
       doc: 'JPEG Quality [Setup > Still Shooting / Exposure / Media]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light,
-        4 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01f6:
       id: heif_quality_01f6
       doc: 'HEIF Quality [Setup > Still Shooting / Exposure / Media]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light,
-        4 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01f8:
       id: jpeg_image_size_01f8
       doc: 'JPEG Image Size [Setup > Still Shooting / Exposure / Media]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x01fa:
       id: heif_image_size_01fa
       doc: 'HEIF Image Size [Setup > Still Shooting / Exposure / Media]: 0 L, 1 M, 2 S, 3 VGA. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x01fc:
       id: aspect_ratio
-      doc: 'Aspect Ratio [Shooting > Image Quality/Rec]: 0 3:2, 1 4:3, 2 16:9, 3 1:1. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Aspect Ratio [Shooting > Image Quality/Rec]: 0 3:2, 1 4:3, 2 16:9, 3 1:1. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x01fe:
       id: movie_file_format
-      doc: Movie File Format [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Movie File Format [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0200:
       id: rec_frame_rate
-      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0202:
       id: rec_frame_rate_0202
-      doc: Rec Frame Rate (XAVC HS 4K Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate (XAVC HS 4K Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0204:
       id: rec_frame_rate_0204
-      doc: Rec Frame Rate (XAVC S 4K Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate (XAVC S 4K Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0206:
       id: rec_frame_rate_0206
-      doc: Rec Frame Rate (XAVC S HD Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate (XAVC S HD Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0208:
       id: rec_frame_rate_0208
-      doc: Rec Frame Rate (XAVC S-I 4K Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Rec Frame Rate (XAVC S-I 4K Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x020a:
       id: rec_frame_rate_020a
-      doc: Rec Frame Rate (XAVC S-I HD Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Rec Frame Rate (XAVC S-I HD Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x020c:
       id: record_setting
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x020e:
       id: record_setting_020e
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0210:
       id: record_setting_0210
-      doc: Record Setting (XAVC HS 4K 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC HS 4K 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0212:
       id: record_setting_0212
-      doc: Record Setting (XAVC HS 4K 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC HS 4K 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0214:
       id: record_setting_0214
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0216:
       id: record_setting_0216
-      doc: Record Setting (XAVC S 4K 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S 4K 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0218:
       id: record_setting_0218
-      doc: Record Setting (XAVC S 4K 30p/25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S 4K 30p/25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x021a:
       id: record_setting_021a
-      doc: Record Setting (XAVC S 4K 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S 4K 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x021c:
       id: record_setting_021c
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x021e:
       id: record_setting_021e
-      doc: Record Setting (XAVC S HD 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S HD 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0220:
       id: record_setting_0220
-      doc: Record Setting (XAVC S HD 30p/25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S HD 30p/25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0222:
       id: record_setting_0222
-      doc: Record Setting (XAVC S HD 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S HD 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0224:
       id: record_setting_0224
-      doc: Record Setting (XAVC S HD 120p/100p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S HD 120p/100p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0226:
       id: record_setting_0226
-      doc: Record Setting (XAVC S-I 4K 60p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 60p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0228:
       id: record_setting_0228
-      doc: Record Setting (XAVC S-I 4K 50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x022a:
       id: record_setting_022a
-      doc: Record Setting (XAVC S-I 4K 30p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 30p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x022c:
       id: record_setting_022c
-      doc: Record Setting (XAVC S-I 4K 25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x022e:
       id: record_setting_022e
-      doc: Record Setting (XAVC S-I 4K 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0230:
       id: record_setting_0230
-      doc: Record Setting (XAVC S-I HD 60p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I HD 60p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0232:
       id: record_setting_0232
-      doc: Record Setting (XAVC S-I HD 50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I HD 50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0234:
       id: record_setting_0234
-      doc: Record Setting (XAVC S-I HD 30p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I HD 30p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0236:
       id: record_setting_0236
-      doc: Record Setting (XAVC S-I HD 25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I HD 25p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0238:
       id: record_setting_0238
-      doc: Record Setting (XAVC S-I HD 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Record Setting (XAVC S-I HD 24p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x023a:
       id: rec_frame_rate_023a
-      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x023c:
       id: rec_frame_rate_023c
-      doc: Rec Frame Rate (XAVC HS 4K) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Rec Frame Rate (XAVC HS 4K) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x023e:
       id: rec_frame_rate_023e
-      doc: Rec Frame Rate (XAVC S 4K) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Rec Frame Rate (XAVC S 4K) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0240:
       id: rec_frame_rate_0240
-      doc: Rec Frame Rate (XAVC S HD) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Rec Frame Rate (XAVC S HD) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0242:
       id: rec_frame_rate_0242
-      doc: Rec Frame Rate (XAVC S-I 4K) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Rec Frame Rate (XAVC S-I 4K) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0244:
       id: rec_frame_rate_0244
-      doc: Rec Frame Rate (XAVC S-I HD) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Rec Frame Rate (XAVC S-I HD) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0246:
       id: frame_rate
-      doc: Frame Rate [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Frame Rate [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0248:
       id: record_setting_0248
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x024a:
       id: record_setting_024a
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x024c:
       id: record_setting_024c
-      doc: Record Setting (XAVC HS 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC HS 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x024e:
       id: record_setting_024e
-      doc: Record Setting (XAVC HS 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC HS 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0250:
       id: record_setting_0250
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0252:
       id: record_setting_0252
-      doc: Record Setting (XAVC S 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0254:
       id: record_setting_0254
-      doc: Record Setting (XAVC S 4K 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S 4K 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0256:
       id: record_setting_0256
-      doc: Record Setting (XAVC S 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Record Setting (XAVC S 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0258:
       id: record_setting_0258
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x025a:
       id: record_setting_025a
-      doc: Record Setting (XAVC S HD 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S HD 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x025c:
       id: record_setting_025c
-      doc: Record Setting (XAVC S HD 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S HD 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x025e:
       id: record_setting_025e
-      doc: Record Setting (XAVC S HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Record Setting (XAVC S HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0260:
       id: record_setting_0260
-      doc: Record Setting (XAVC S HD 120p/100p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S HD 120p/100p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0262:
       id: record_setting_0262
-      doc: Record Setting (XAVC S-I 4K 60p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 60p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0264:
       id: record_setting_0264
-      doc: Record Setting (XAVC S-I 4K 50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0266:
       id: record_setting_0266
-      doc: Record Setting (XAVC S-I 4K 30p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 30p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0268:
       id: record_setting_0268
-      doc: Record Setting (XAVC S-I 4K 25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x026a:
       id: record_setting_026a
-      doc: Record Setting (XAVC S-I 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x026c:
       id: record_setting_026c
-      doc: Record Setting (XAVC S-I HD 60p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 60p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x026e:
       id: record_setting_026e
-      doc: Record Setting (XAVC S-I HD 50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0270:
       id: record_setting_0270
-      doc: Record Setting (XAVC S-I HD 30p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 30p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0272:
       id: record_setting_0272
-      doc: Record Setting (XAVC S-I HD 25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0274:
       id: record_setting_0274
-      doc: Record Setting (XAVC S-I HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0276:
       id: record_setting_0276
       doc: 'Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p 50M, 1 50p 50M, 2 30p 50M, 3
-        25p 50M, 4 24p 50M, 5 30p 16M, 6 25p 16M, 7 24p 12M. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        25p 50M, 4 24p 50M, 5 30p 16M, 6 25p 16M, 7 24p 12M. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x0278:
       id: frame_rate_0278
       doc: 'Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 240fps, 1 250fps, 2 480fps, 3 500fps,
-        4 960fps, 5 1000fps. live settings; 1 of 1 settings on it proved on the camera.'
+        4 960fps, 5 1000fps. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x027a:
       id: priority_setting
       doc: 'Priority Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Quality Priority, 1 Shoot Time
-        Priority. live settings; 1 of 1 settings on it proved on the camera.'
+        Priority. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x027c:
       id: rec_timing
       doc: 'REC Timing [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Start Trigger, 1 End Trigger, 2 End Trigger
-        Half. live settings; 1 of 1 settings on it proved on the camera.'
+        Half. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x027e:
       id: proxy_recording
-      doc: 'Proxy Recording [Shooting > Image Quality/Rec]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Proxy Recording [Shooting > Image Quality/Rec]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0280:
       id: proxy_file_format
-      doc: 'Proxy File Format [Shooting > Image Quality/Rec]: 0 XAVC HS HD, 1 XAVC S HD, 2 -. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Proxy File Format [Shooting > Image Quality/Rec]: 0 XAVC HS HD, 1 XAVC S HD, 2 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0282:
       id: proxy_rec_settings
       doc: 'Proxy Rec. Settings [Shooting > Image Quality/Rec]: 0 16M 4:2:0 10bit, 1 9M 4:2:0 10bit, 2 Registering...,
-        3 6M 4:2:0 8bit, 4 -. live settings; 1 of 1 settings on it proved on the camera.'
+        3 6M 4:2:0 8bit, 4 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0284:
       id: aps_c_s35_shooting
-      doc: 'APS-C S35 Shooting [Shooting > Image Quality/Rec]: 0 On, 1 Auto, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'APS-C S35 Shooting [Shooting > Image Quality/Rec]: 0 On, 1 Auto, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0286:
       id: long_exposure_nr
-      doc: 'Long Exposure NR [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Long Exposure NR [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0288:
       id: high_iso_nr
-      doc: 'High ISO NR [Shooting > Image Quality/Rec]: 0 High, 1 Normal, 2 Low, 3 Off, 4 -. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'High ISO NR [Shooting > Image Quality/Rec]: 0 High, 1 Normal, 2 Low, 3 Off, 4 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x028a:
       id: hlg_still_image
-      doc: 'HLG Still Image [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'HLG Still Image [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x028c:
       id: color_space
-      doc: 'Color Space [Shooting > Image Quality/Rec]: 0 sRGB, 1 AdobeRGB, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Color Space [Shooting > Image Quality/Rec]: 0 sRGB, 1 AdobeRGB, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x028e:
       id: shading_comp
-      doc: 'Shading Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Low, 2 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Shading Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Low, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0290:
       id: chromatic_aberration_comp
-      doc: 'Chromatic Aberration Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Chromatic Aberration Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0292:
       id: distortion_comp
-      doc: 'Distortion Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Distortion Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0294:
       id: breathing_comp
-      doc: 'Breathing Comp. [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Breathing Comp. [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0296:
       id: recording_media
       doc: 'Recording Media [Setup > Still Shooting / Exposure / Media]: 0 Slot 1, 1 Slot 2, 2 Simult. Recording,
-        3 Sort Recording. live settings; 1 of 1 settings on it proved on the camera.'
+        3 Sort Recording. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0298:
       id: recording_media_0298
       doc: 'Recording Media [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Slot 1, 1 Slot 2, 2 Simult. Recording.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x029a:
       id: auto_switch_media_card
-      doc: 'Auto Switch Media Card [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Auto Switch Media Card [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x029c:
       id: file_number
-      doc: 'File Number [Shooting > File]: 0 Series, 1 Reset, 2 -. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'File Number [Shooting > File]: 0 Series, 1 Reset, 2 -. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x029d:
       id: folder_name
-      doc: 'Folder Name [Shooting > File]: 0 Standard Form, 1 Date Form, 2 -. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Folder Name [Shooting > File]: 0 Standard Form, 1 Date Form, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02a0:
       id: write_serial_number
-      doc: 'Write Serial Number [Shooting > File]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Write Serial Number [Shooting > File]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02a2:
       id: file_number_02a2
-      doc: 'File Number [Shooting > File]: 0 Series, 1 Reset. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'File Number [Shooting > File]: 0 Series, 1 Reset. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02a3:
       id: file_name_format
       doc: 'File Name Format [Shooting > File]: 0 Standard, 1 Cam ID + Reel#, 2 Title, 3 Date + Title, 4 Title +
-        Date. live settings; 1 of 1 settings on it proved on the camera.'
+        Date. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02a4:
       id: shoot_mode
-      doc: Shoot Mode [Shooting > Shooting Mode]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Shoot Mode [Shooting > Shooting Mode]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x02a6:
       id: auto_mode
-      doc: 'Auto Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Superior Auto. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Auto Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Superior Auto. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02a8:
       id: scene_selection
-      doc: Scene Selection [Shooting > Shooting Mode]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Scene Selection [Shooting > Shooting Mode]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x02aa:
       id: exposure_mode
       doc: 'Exposure Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority, 3
-        Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+        Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x02ab:
       id: exposure_mode_02ab
       doc: 'Exposure Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority, 3
-        Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+        Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x02ac:
       id: exposure_mode_02ac
       doc: 'Exposure Mode [Shooting > Shooting Mode]: 0 Program Auto, 1 Aperture Priority, 2 Shutter Priority, 3
-        Manual Exposure. live settings; 1 of 1 settings on it proved on the camera.'
+        Manual Exposure. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02ae:
       id: exposure_ctrl_type
       doc: 'Exposure Ctrl Type [Shooting > Shooting Mode]: 0 P/A/S/M Mode, 1 Flexible Exp. Mode, 2 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x02b0:
       id: memory_recall_media
-      doc: 'Memory/Recall Media [Shooting > Shooting Mode]: 0 Slot 1, 1 Slot 2. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Memory/Recall Media [Shooting > Shooting Mode]: 0 Slot 1, 1 Slot 2. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02b1:
       id: output_res_frame_rate
-      doc: Output Res/Frame Rate [Network > Streaming]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Output Res/Frame Rate [Network > Streaming]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x02b2:
       id: movie_rec_during_streaming
-      doc: 'Movie Rec During Streaming [Network > Streaming]: 0 Enable, 1 Disable. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Movie Rec During Streaming [Network > Streaming]: 0 Enable, 1 Disable. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02b3:
       id: drive_mode
-      doc: Drive Mode [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Drive Mode [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x02b5:
       id: hi
       doc: 'Hi [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 30 images/s, 1 20 images/s, 2 15 images/s, 3 10
-        images/s, 4 5 images/s. live settings; 1 of 1 settings on it proved on the camera.'
+        images/s, 4 5 images/s. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02b7:
       id: mid
       doc: 'Mid [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 30 images/s, 1 20 images/s, 2 15 images/s, 3
-        10 images/s, 4 5 images/s. live settings; 1 of 1 settings on it proved on the camera.'
+        10 images/s, 4 5 images/s. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02b9:
       id: lo
       doc: 'Lo [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 30 images/s, 1 20 images/s, 2 15 images/s, 3 10
-        images/s, 4 5 images/s. live settings; 1 of 1 settings on it proved on the camera.'
+        images/s, 4 5 images/s. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02bb:
       id: self_timer_type
       doc: 'Self-timer Type [Shooting > Drive Mode]: 0 Self-timer(Single), 1 Self-timer(Cont). live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x02bd:
       id: bracket_type
       doc: 'Bracket Type [Setup > Still Shooting / Exposure / Media]: 0 Cont. Bracket, 1 Single Bracket, 2 Focus
-        Bracket, 3 WB bracket, 4 DRO Bracket. live settings; 1 of 1 settings on it proved on the camera.'
+        Bracket, 3 WB bracket, 4 DRO Bracket. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02bf:
       id: selftimer_during_bracket
       doc: 'Selftimer during Bracket [Shooting > Drive Mode]: 0 Off, 1 2 Sec, 2 5 Sec, 3 10 Sec. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x02c1:
       id: bracket_order
-      doc: 'Bracket order [Shooting > Drive Mode]: 0 0→-→+, 1 -→0→+. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Bracket order [Shooting > Drive Mode]: 0 0→-→+, 1 -→0→+. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x02c3:
       id: interval_shooting
-      doc: 'Interval Shooting [Shooting > Drive Mode]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Interval Shooting [Shooting > Drive Mode]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02c5:
       id: ae_tracking_sensitivity
-      doc: 'AE Tracking Sensitivity [Shooting > Drive Mode]: 0 High, 1 Mid, 2 Low. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'AE Tracking Sensitivity [Shooting > Drive Mode]: 0 High, 1 Mid, 2 Low. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02c7:
       id: silent_shoot_in_interval
       doc: 'Silent Shoot. in Interval [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x02c9:
       id: shutter_type_in_interval
       doc: 'Shutter Type in Interval [Shooting > Drive Mode]: 0 Mechanical Shutter, 1 Electronic Shutter. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x02cb:
       id: shutter_type_in_interval_02cb
       doc: 'Shutter Type in Interval [Setup > Still Shooting / Exposure / Media]: 0 Mechanical Shutter, 1 Electronic
-        Shutter. live settings; 1 of 1 settings on it proved on the camera.'
+        Shutter. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02cd:
       id: shoot_interval_priority
-      doc: 'Shoot Interval Priority [Shooting > Drive Mode]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shoot Interval Priority [Shooting > Drive Mode]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x02cf:
       id: pixel_shift_multi_shoot
       doc: 'Pixel Shift Multi Shoot. [Shooting > Drive Mode]: 0 Off, 1 Shoot 4 Shots, 2 Shoot 16 Shots. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x02d1:
       id: silent_mode
-      doc: 'Silent Mode [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Silent Mode [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02d3:
       id: aperture_drive_in_af
       doc: 'Aperture Drive in AF [Shooting > Shutter/Silent]: 0 Not Target, 1 Standard, 2 Silent Priority. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02d5:
       id: shutter_when_pwr_off
-      doc: 'Shutter When Pwr OFF [Shooting > Shutter/Silent]: 0 Not Target, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Shutter When Pwr OFF [Shooting > Shutter/Silent]: 0 Not Target, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02d7:
       id: auto_pixel_mapping
-      doc: 'Auto Pixel Mapping [Shooting > Shutter/Silent]: 0 Not Target, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Auto Pixel Mapping [Shooting > Shutter/Silent]: 0 Not Target, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02d9:
       id: shutter_type
       doc: 'Shutter Type [Shooting > Shutter/Silent]: 0 Mechanical Shutter, 1 Electronic Shutter, 2 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x02db:
       id: shutter_type_02db
       doc: 'Shutter Type [Shooting > Shutter/Silent]: 0 Auto, 1 Mechanical Shutter, 2 Electronic Shutter, 3 -. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02dd:
       id: e_front_curtain_shut
-      doc: 'e-Front Curtain Shut. [Shooting > Shutter/Silent]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'e-Front Curtain Shut. [Shooting > Shutter/Silent]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02df:
       id: release_w_o_lens
-      doc: 'Release w/o Lens [Shooting > Shutter/Silent]: 0 Enable, 1 Disable. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Release w/o Lens [Shooting > Shutter/Silent]: 0 Enable, 1 Disable. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02e1:
       id: release_w_o_card
-      doc: 'Release w/o Card [Shooting > Shutter/Silent]: 0 Enable, 1 Disable. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Release w/o Card [Shooting > Shutter/Silent]: 0 Enable, 1 Disable. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02e3:
       id: anti_flicker_shoot
-      doc: 'Anti-flicker Shoot. [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Anti-flicker Shoot. [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x02e5:
       id: var_shutter
-      doc: 'Var. Shutter [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Var. Shutter [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02e7:
       id: audio_recording
-      doc: 'Audio Recording [Shooting > Audio Recording]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Audio Recording [Shooting > Audio Recording]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x02e9:
       id: audio_out_timing
-      doc: 'Audio Out Timing [Shooting > Audio Recording]: 0 Live, 1 Lip Sync. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Audio Out Timing [Shooting > Audio Recording]: 0 Live, 1 Lip Sync. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02eb:
       id: wind_noise_reduct
-      doc: 'Wind Noise Reduct. [Shooting > Audio Recording]: 0 Auto, 1 On, 2 On, 3 Off, 4 -. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Wind Noise Reduct. [Shooting > Audio Recording]: 0 Auto, 1 On, 2 On, 3 Off, 4 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x02ed:
       id: shoe_audio_set
       doc: 'Shoe Audio Set. [Shooting > Audio Recording]: 0 24-bit 4ch, 1 24-bit 2ch, 2 16-bit 2ch, 3 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x02ef:
       id: audio_level_display
-      doc: 'Audio Level Display [Shooting > Audio Recording]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Audio Level Display [Shooting > Audio Recording]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x02f1:
       id: time_code_format
-      doc: 'Time Code Format [Shooting > TC/UB]: 0 DF, 1 NDF, 2 -. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Time Code Format [Shooting > TC/UB]: 0 DF, 1 NDF, 2 -. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02f2:
       id: time_code_run
-      doc: 'Time Code Run [Shooting > TC/UB]: 0 Rec Run, 1 Free Run. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Time Code Run [Shooting > TC/UB]: 0 Rec Run, 1 Free Run. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x02f3:
       id: time_code_make
-      doc: 'Time Code Make [Shooting > TC/UB]: 0 Preset, 1 Regenerate, 2 Clock. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Time Code Make [Shooting > TC/UB]: 0 Preset, 1 Regenerate, 2 Clock. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02f4:
       id: user_bit_time_rec
-      doc: 'User Bit Time Rec [Shooting > TC/UB]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'User Bit Time Rec [Shooting > TC/UB]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x02f5:
       id: steadyshot
-      doc: 'SteadyShot [Shooting > Image Stabilization]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'SteadyShot [Shooting > Image Stabilization]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x02f7:
       id: steadyshot_02f7
       doc: 'SteadyShot [Shooting > Image Stabilization]: 0 On, 1 Dynamic active, 2 Active, 3 Standard, 4 Off, 5
-        -. live settings; 1 of 1 settings on it proved on the camera.'
+        -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02f9:
       id: steadyshot_adjust
-      doc: 'SteadyShot Adjust. [Shooting > Image Stabilization]: 0 Auto, 1 Manual, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'SteadyShot Adjust. [Shooting > Image Stabilization]: 0 Auto, 1 Manual, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x02fb:
       id: focal_length
-      doc: Focal Length [Shooting > Image Stabilization]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Focal Length [Shooting > Image Stabilization]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x02fd:
       id: zoom_range
       doc: 'Zoom Range [Shooting > Zoom]: 0 Optical zoom only, 1 Smart zoom only, 2 Clear Image Zoom, 3 Digital
-        Zoom. live settings; 1 of 1 settings on it proved on the camera.'
+        Zoom. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02ff:
       id: r_1st_zoom_spd
       doc: '1st Zoom Spd. [Setup > Preset Focus / Zoom / Lens]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0301:
       id: r_2nd_zoom_spd
       doc: '2nd Zoom Spd. [Setup > Preset Focus / Zoom / Lens]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0303:
       id: r_1st_zoom_spd_0303
       doc: '1st Zoom Spd. [Setup > Preset Focus / Zoom / Lens]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0305:
       id: r_2nd_zoom_spd_0305
       doc: '2nd Zoom Spd. [Setup > Preset Focus / Zoom / Lens]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0307:
       id: fixed_speed
       doc: 'Fixed Speed (Stby) [Shooting > Zoom]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast). live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0309:
       id: usb_connection_latest_selected_after_connection
       doc: 'USB Connection Latest Selected After Connection [Setup > Network / FTP / USB / Remote]: 0 USB Streaming,
-        1 Auto, 2 Mass Storage, 3 Mtp, 4 Remote Pc. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Auto, 2 Mass Storage, 3 Mtp, 4 Remote Pc. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x030b:
       id: fixed_speed_030b
       doc: 'Fixed Speed (Rec) [Shooting > Zoom]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast). live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x030d:
       id: speed_type
-      doc: 'Speed Type [Shooting > Zoom]: 0 Variable, 1 Fix. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Speed Type [Shooting > Zoom]: 0 Variable, 1 Fix. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x030f:
       id: variable_zoom_speed
-      doc: 'Variable Zoom Speed [Setup > Preset Focus / Zoom / Lens]: 0 Normal, 1 Fast. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Variable Zoom Speed [Setup > Preset Focus / Zoom / Lens]: 0 Normal, 1 Fast. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0310:
       id: fixed_speed_0310
       doc: 'Fixed Speed (Stby) [Shooting > Zoom]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast). live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0312:
       id: fixed_speed_0312
       doc: 'Fixed Speed (Rec) [Shooting > Zoom]: 0 1 (Slow), 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8 (Fast). live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0314:
       id: live_view_display
       doc: 'Live View Display [Shooting > Shooting Display]: 0 Setting Effect ON, 1 Setting Effect OFF. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0316:
       id: exposure_effect
       doc: 'Exposure Effect [Shooting > Shooting Display]: 0 Exposure Set. & flash, 1 Exposure Setting Only. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0318:
       id: frame_rate_low_limit
-      doc: 'Frame Rate Low Limit [Shooting > Shooting Display]: 0 On, 1 On, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Frame Rate Low Limit [Shooting > Shooting Display]: 0 On, 1 On, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x031a:
       id: flash_effect_dur_sht
       doc: 'Flash Effect dur Sht. [Setup > Still Shooting / Exposure / Media]: 0 Flash Effect ON, 1 Flash Effect
-        OFF. live settings; 1 of 1 settings on it proved on the camera.'
+        OFF. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x031c:
       id: monitor_off_dur_rec
-      doc: 'Monitor Off dur REC [Shooting > Shooting Display]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Monitor Off dur REC [Shooting > Shooting Display]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x031e:
       id: emphasized_rec_display
-      doc: 'Emphasized REC Display [Shooting > Shooting Display]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Emphasized REC Display [Shooting > Shooting Display]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0320:
       id: marker_display
-      doc: 'Marker Display [Shooting > Marker Display]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Marker Display [Shooting > Marker Display]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0322:
       id: center_marker
-      doc: 'Center Marker [Shooting > Marker Display]: 0 Off, 1 On, 2 1, 3 2, 4 3, 5 4. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Center Marker [Shooting > Marker Display]: 0 Off, 1 On, 2 1, 3 2, 4 3, 5 4. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0324:
       id: aspect_marker
-      doc: Aspect Marker [Shooting > Marker Display]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Aspect Marker [Shooting > Marker Display]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0326:
       id: safety_zone
-      doc: 'Safety Zone [Shooting > Marker Display]: 0 Off, 1 80%, 2 90%, 3 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Safety Zone [Shooting > Marker Display]: 0 Off, 1 80%, 2 90%, 3 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0328:
       id: guideframe
-      doc: 'Guideframe [Shooting > Marker Display]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Guideframe [Shooting > Marker Display]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x032a:
       id: product_sc_set
-      doc: 'Product SC Set [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Product SC Set [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x032c:
       id: self_portrait_timer
-      doc: 'Self-portrait/ -timer [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Self-portrait/ -timer [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x032e:
       id: shutter_speed
-      doc: Shutter Speed [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Shutter Speed [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0330:
       id: auto_slow_shutter
-      doc: 'Auto Slow Shutter [Exposure/Color > Exposure]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Auto Slow Shutter [Exposure/Color > Exposure]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0332:
       id: iso
-      doc: ISO [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: ISO [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0334:
       id: iso_auto_min_ss
-      doc: ISO AUTO Min. SS [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: ISO AUTO Min. SS [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0336:
       id: av_auto_manual_switch
-      doc: 'Av Auto/Manual Switch [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Av Auto/Manual Switch [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0338:
       id: tv_auto_manual_switch
-      doc: 'Tv Auto/Manual Switch [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Tv Auto/Manual Switch [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x033a:
       id: iso_auto_manual_set
-      doc: 'ISO Auto/Manual Set [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'ISO Auto/Manual Set [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x033c:
       id: nd_filter
-      doc: 'ND Filter [Exposure/Color > Exposure]: 0 Auto, 1 On, 2 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'ND Filter [Exposure/Color > Exposure]: 0 Auto, 1 On, 2 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x033e:
       id: exposure_comp
-      doc: Exposure Comp. [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Exposure Comp. [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0340:
       id: reset_ev_comp
-      doc: 'Reset EV Comp. [Exposure/Color > Exposure Comp.]: 0 Maintain, 1 Reset. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Reset EV Comp. [Exposure/Color > Exposure Comp.]: 0 Maintain, 1 Reset. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0342:
       id: exposure_step
-      doc: 'Exposure step [Exposure/Color > Exposure Comp.]: 0 0.5EV, 1 0.3EV. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Exposure step [Exposure/Color > Exposure Comp.]: 0 0.5EV, 1 0.3EV. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0344:
       id: multi
-      doc: Multi [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Multi [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0346:
       id: center
-      doc: Center [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Center [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0348:
       id: spot
-      doc: Spot [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Spot [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x034a:
       id: entire_screen_average
-      doc: Entire Screen Average [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Entire Screen Average [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x034c:
       id: highlight
-      doc: Highlight [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Highlight [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x034e:
       id: metering_mode
       doc: 'Metering Mode [Exposure/Color > Metering]: 0 Multi, 1 Center, 2 Spot, 3 Entire Screen Avg., 4 Highlight.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0350:
       id: face_priority_in_multi_metering
-      doc: 'Face Priority in Multi Metering [Exposure/Color > Metering]: 0 On, 1 Off, 2 -. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Face Priority in Multi Metering [Exposure/Color > Metering]: 0 On, 1 Off, 2 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0352:
       id: spot_metering_point
-      doc: 'Spot Metering Point [Exposure/Color > Metering]: 0 Center, 1 Focus Point Link. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Spot Metering Point [Exposure/Color > Metering]: 0 Center, 1 Focus Point Link. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0354:
       id: ael_w_shutter
-      doc: 'AEL w/ Shutter [Exposure/Color > Metering]: 0 Auto, 1 On, 2 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'AEL w/ Shutter [Exposure/Color > Metering]: 0 Auto, 1 On, 2 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0355:
       id: flash_mode
       doc: 'Flash Mode [Exposure/Color > Flash]: 0 Flash Off, 1 Autoflash, 2 Fill-flash, 3 Slow Sync., 4 Advanced
-        Flash, 5 Rear Sync., 6 Wireless. live settings; 1 of 1 settings on it proved on the camera.'
+        Flash, 5 Rear Sync., 6 Wireless. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0357:
       id: flash_comp
-      doc: Flash Comp. [Exposure/Color > Flash]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Flash Comp. [Exposure/Color > Flash]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0359:
       id: exp_comp_set
-      doc: 'Exp.comp.set [Exposure/Color > Flash]: 0 Ambient&flash, 1 Ambient only. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Exp.comp.set [Exposure/Color > Flash]: 0 Ambient&flash, 1 Ambient only. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x035b:
       id: wireless_flash
-      doc: 'Wireless Flash [Exposure/Color > Flash]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Wireless Flash [Exposure/Color > Flash]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x035d:
       id: flash_control
       doc: 'Flash control [Exposure/Color > Flash]: 0 ADI flash, 1 Pre-flash TTL, 2 Manual flash. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x035f:
       id: power_ratio
-      doc: 'Power ratio [Exposure/Color > Flash]: 0 1/1, 1 1/2, 2 1/4, 3 1/8, 4 1/16. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Power ratio [Exposure/Color > Flash]: 0 1/1, 1 1/2, 2 1/4, 3 1/8, 4 1/16. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0361:
       id: flash_sync_spd_prty
-      doc: 'Flash Sync Spd. Prty. [Exposure/Color > Flash]: 0 Auto, 1 On, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Flash Sync Spd. Prty. [Exposure/Color > Flash]: 0 Auto, 1 On, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0363:
       id: red_eye_reduction
-      doc: 'Red Eye Reduction [Exposure/Color > Flash]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Red Eye Reduction [Exposure/Color > Flash]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0365:
       id: white_balance
-      doc: White Balance [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: White Balance [Exposure/Color > White Balance]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0367:
       id: priority_set_in_awb
       doc: 'Priority Set in AWB [Exposure/Color > White Balance]: 0 Standard, 1 Ambience, 2 White. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0369:
       id: shutter_awb_lock
       doc: 'Shutter AWB Lock [Exposure/Color > White Balance]: 0 Shutter Half Press, 1 Cont. Shooting, 2 Off. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x036b:
       id: shockless_wb
       doc: 'Shockless WB [Exposure/Color > White Balance]: 0 Off, 1 1 (Fast), 2 2, 3 3 (Slow), 4 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x036d:
       id: d_range_optimizer
-      doc: 'D-Range Optimizer [Exposure/Color > Color/Tone]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'D-Range Optimizer [Exposure/Color > Color/Tone]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x036f:
       id: creative_look
-      doc: Creative Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Creative Look [Exposure/Color > Color/Tone]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0371:
       id: picture_effect
       doc: 'Picture Effect [Exposure/Color > Color/Tone]: 0 Off, 1 Toy Camera, 2 Pop Color, 3 Posterization, 4 Retro
-        Photo, 5 Soft High-key, 6 Partial Color, 7 High Contrast Mono.. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        Photo, 5 Soft High-key, 6 Partial Color, 7 High Contrast Mono.. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0373:
       id: soft_skin_effect
-      doc: 'Soft Skin Effect [Exposure/Color > Color/Tone]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Soft Skin Effect [Exposure/Color > Color/Tone]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0375:
       id: zebra_display
-      doc: 'Zebra Display [Exposure/Color > Zebra Display]: 0 Off, 1 On, 2 ZEBRA1, 3 ZEBRA2. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Zebra Display [Exposure/Color > Zebra Display]: 0 Off, 1 On, 2 ZEBRA1, 3 ZEBRA2. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0377:
       id: zebra_level
-      doc: Zebra Level [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Zebra Level [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0379:
       id: focus_mode
       doc: 'Focus Mode [Focus > AF/MF]: 0 Single-shot AF, 1 Automatic AF, 2 Continuous AF, 3 Preset Focus, 4 DMF,
-        5 Semi Manual, 6 Manual Focus. live settings; 1 of 1 settings on it proved on the camera.'
+        5 Semi Manual, 6 Manual Focus. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x037b:
       id: priority_set_in_af_s
-      doc: 'Priority Set in AF-S [Focus > AF/MF]: 0 AF, 1 Release, 2 Balanced Emphasis. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Priority Set in AF-S [Focus > AF/MF]: 0 AF, 1 Release, 2 Balanced Emphasis. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x037d:
       id: priority_set_in_af_c
-      doc: 'Priority Set in AF-C [Focus > AF/MF]: 0 AF, 1 Release, 2 Balanced Emphasis. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Priority Set in AF-C [Focus > AF/MF]: 0 AF, 1 Release, 2 Balanced Emphasis. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x037f:
       id: af_drive_speed
-      doc: 'AF drive speed [Focus > AF/MF]: 0 Fast, 1 Slow. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF drive speed [Focus > AF/MF]: 0 Fast, 1 Slow. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x0381:
       id: af_lvl_for_crossing
       doc: 'AF Lvl for Crossing [Focus > AF/MF]: 0 1(Locked on), 1 2, 2 3(Standard), 3 4, 4 5(Responsive), 5 -.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0383:
       id: af_illuminator
-      doc: 'AF Illuminator [Focus > AF/MF]: 0 Auto, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF Illuminator [Focus > AF/MF]: 0 Auto, 1 Off. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x0385:
       id: aperture_drive_in_af_0385
       doc: 'Aperture Drive in AF [Focus > AF/MF]: 0 Focus Priority, 1 Standard, 2 Silent Priority, 3 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0387:
       id: af_w_shutter
-      doc: 'AF w/ Shutter [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF w/ Shutter [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0388:
       id: pre_af
-      doc: 'Pre-AF [Focus > AF/MF]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Pre-AF [Focus > AF/MF]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x038a:
       id: af_transition_speed
-      doc: AF Transition Speed [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: AF Transition Speed [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x038c:
       id: af_subj_shift_sensitivity
       doc: 'AF Subj. Shift Sensitivity [Focus > AF/MF]: 0 1(Locked on), 1 2, 2 3, 3 4, 4 5(Responsive), 5 -. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x038e:
       id: af_assist
-      doc: 'AF Assist [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF Assist [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0390:
       id: focus_area
       doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot, 4 Expand Spot, 5 Custom, 6 Tracking.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0392:
       id: switch_v_h_af_area
       doc: 'Switch V/H AF Area [Focus > Focus Area]: 0 Off, 1 AF Point Only, 2 AF Point + AF Area. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0394:
       id: focus_area_color
-      doc: 'Focus Area Color [Focus > Focus Area]: 0 White, 1 Red. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Focus Area Color [Focus > Focus Area]: 0 White, 1 Red. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0396:
       id: af_area_registration
-      doc: 'AF Area Registration [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'AF Area Registration [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0397:
       id: af_area_auto_clear
-      doc: 'AF Area Auto Clear [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'AF Area Auto Clear [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0399:
       id: area_disp_dur_tracking
-      doc: 'Area Disp. dur Tracking [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Area Disp. dur Tracking [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x039b:
       id: af_c_area_display
-      doc: 'AF-C Area Display [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'AF-C Area Display [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x039d:
       id: phase_detect_area
-      doc: 'Phase Detect. Area [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Phase Detect. Area [Focus > Focus Area]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x039f:
       id: circ_of_focus_point
-      doc: 'Circ. of Focus Point [Focus > Focus Area]: 0 Does Not Circulate, 1 Circulate. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Circ. of Focus Point [Focus > Focus Area]: 0 Does Not Circulate, 1 Circulate. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x03a1:
       id: af_frame_move_amt
-      doc: 'AF Frame Move Amt [Focus > Focus Area]: 0 Standard, 1 Large. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'AF Frame Move Amt [Focus > Focus Area]: 0 Standard, 1 Large. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03a3:
       id: subject_recog_in_af
-      doc: 'Subject Recog in AF [Focus > Subject Recognition]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Subject Recog in AF [Focus > Subject Recognition]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03a5:
       id: recognition_target
       doc: 'Recognition Target [Focus > Subject Recognition]: 0 Human, 1 Animal/Bird, 2 Animal, 3 Bird, 4 Insect,
-        5 Car/Train, 6 Airplane, 7 Auto. live settings; 1 of 1 settings on it proved on the camera.'
+        5 Car/Train, 6 Airplane, 7 Auto. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03a7:
       id: right_left_eye_select
       doc: 'Right/Left Eye Select [Focus > Subject Recognition]: 0 Auto, 1 Right Eye, 2 Left Eye. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03a9:
       id: sbj_recog_frm_disp
-      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03ab:
       id: regist_faces_priority
-      doc: 'Regist. Faces Priority [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Regist. Faces Priority [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03ad:
       id: focus_map
-      doc: 'Focus Map [Focus > Focus Assistant]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Focus Map [Focus > Focus Assistant]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x03af:
       id: auto_magnifier_in_mf
-      doc: 'Auto Magnifier in MF [Focus > Focus Assistant]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Auto Magnifier in MF [Focus > Focus Assistant]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03b1:
       id: focus_magnif_time
-      doc: 'Focus Magnif. Time [Focus > Focus Assistant]: 0 2 Sec, 1 5 Sec, 2 No Limit. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Magnif. Time [Focus > Focus Assistant]: 0 2 Sec, 1 5 Sec, 2 No Limit. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03b3:
       id: initial_focus_mag
       doc: 'Initial Focus Mag. [Focus > Focus Assistant]: 0 x1.0, 1 x1.5, 2 Twice Of Pixel By Pixel. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03b5:
       id: af_in_focus_mag
-      doc: 'AF in Focus Mag. [Focus > Focus Assistant]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'AF in Focus Mag. [Focus > Focus Assistant]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x03b7:
       id: initial_focus_mag_03b7
-      doc: 'Initial Focus Mag. [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Initial Focus Mag. [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03b9:
       id: peaking_display
-      doc: 'Peaking Display [Focus > Peaking Display]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Peaking Display [Focus > Peaking Display]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x03bb:
       id: peaking_level
-      doc: 'Peaking Level [Focus > Peaking Display]: 0 High, 1 Mid, 2 Low. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Peaking Level [Focus > Peaking Display]: 0 High, 1 Mid, 2 Low. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03bd:
       id: peaking_color
-      doc: 'Peaking Color [Focus > Peaking Display]: 0 Red, 1 Yellow, 2 Blue, 3 White, 4 B W. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Peaking Color [Focus > Peaking Display]: 0 Red, 1 Yellow, 2 Blue, 3 White, 4 B W. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x03bf:
       id: view_mode
       doc: 'View Mode [Playback > Playback Target]: 0 Date View, 1 Folder View(Still), 2 XAVC S View, 3 XAVC S HD
-        View, 4 XAVC S 4K View, 5 Movie View. live settings; 1 of 1 settings on it proved on the camera.'
+        View, 4 XAVC S 4K View, 5 Movie View. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03c0:
       id: enlarge_initial_mag
       doc: 'Enlarge Initial Mag. [Playback > Magnification]: 0 Standard. Mag., 1 Previous Mag.. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x03c1:
       id: enlarge_initial_position
       doc: 'Enlarge Initial Position [Playback > Magnification]: 0 Focused Position, 1 Center. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x03c2:
       id: voice_memo_play_vol
-      doc: Voice Memo Play Vol. [Playback > Selection/Memo]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Voice Memo Play Vol. [Playback > Selection/Memo]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x03c3:
       id: delete_pressing_twice
-      doc: 'Delete pressing twice [Playback > Delete]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Delete pressing twice [Playback > Delete]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x03c4:
       id: delete_confirm
-      doc: 'Delete confirm. [Playback > Delete]: 0 "Delete" first, 1 "Cancel" first. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Delete confirm. [Playback > Delete]: 0 "Delete" first, 1 "Cancel" first. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03c5:
       id: jpeg_heif_switch_03c5
-      doc: 'JPEG/HEIF Switch [Playback > Edit]: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'JPEG/HEIF Switch [Playback > Edit]: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03c6:
       id: play_speed_for_interval
-      doc: Play Speed for Interval [Playback > Viewing]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Play Speed for Interval [Playback > Viewing]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x03c7:
       id: repeat
-      doc: 'Repeat [Playback > Viewing]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Repeat [Playback > Viewing]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03c8:
       id: interval
-      doc: 'Interval [Playback > Viewing]: 0 1 Sec, 1 3 Sec, 2 5 Sec, 3 10 Sec, 4 30 Sec. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Interval [Playback > Viewing]: 0 1 Sec, 1 3 Sec, 2 5 Sec, 3 10 Sec, 4 30 Sec. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x03c9:
       id: image_index
       doc: 'Image Index [Playback > Playback Option]: 0 9 Images, 1 25 Images, 2 12 Images, 3 30 Images. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03ca:
       id: display_as_group
-      doc: 'Display as Group [Playback > Playback Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Display as Group [Playback > Playback Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x03cb:
       id: display_rotation
-      doc: 'Display Rotation [Playback > Playback Option]: 0 Auto, 1 Manual, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Display Rotation [Playback > Playback Option]: 0 Auto, 1 Manual, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03cc:
       id: focus_frame_display
-      doc: 'Focus Frame Display [Playback > Playback Option]: 0 Off, 1 On. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Focus Frame Display [Playback > Playback Option]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03cd:
       id: select_image_jump_dial
       doc: 'Select Image Jump Dial [Playback > Playback Option]: 0 Front dial, 1 Rear dial, 2 Dial, 3 Control Wheel.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03ce:
       id: image_jump_method
-      doc: Image Jump Method [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Image Jump Method [Playback > Playback Option]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x03cf:
       id: front_dial
-      doc: Front dial [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Front dial [Playback > Playback Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x03d0:
       id: rear_dial_l
-      doc: Rear Dial L [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Rear Dial L [Playback > Playback Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x03d1:
       id: rear_dial_r
-      doc: Rear Dial R [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Rear Dial R [Playback > Playback Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x03d2:
       id: size_of_sending_image
-      doc: 'Size of Sending Image [Network > Cnct./Remote Sht.]: 0 Original, 1 2M. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Size of Sending Image [Network > Cnct./Remote Sht.]: 0 Original, 1 2M. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03d3:
       id: raw_j_h_send_target
       doc: 'RAW+J/H Send Target [Network > Cnct./Remote Sht.]: 0 JPEG & HEIF, 1 RAW, 2 RAW+J & RAW+H. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03d4:
       id: sending_target
       doc: 'Sending Target [Network > Cnct./Remote Sht.]: 0 Proxy Only, 1 Original Only, 2 Proxy & Original. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03d5:
       id: cnct_during_power_off
-      doc: 'Cnct. during Power OFF [Network > Transfer/Remote]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Cnct. during Power OFF [Network > Transfer/Remote]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03d6:
       id: still_img_save_dest
       doc: 'Still Img. Save Dest. [Network > Smartphone Connect]: 0 Smartphone Only, 1 Smartphone+Cam., 2 Camera
-        Only. live settings; 1 of 1 settings on it proved on the camera.'
+        Only. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03d7:
       id: save_image_size
-      doc: 'Save Image Size [Network > Smartphone Connect]: 0 Original, 1 2M. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Save Image Size [Network > Smartphone Connect]: 0 Original, 1 2M. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03d8:
       id: raw_j_save_image
       doc: 'RAW+J Save Image [Network > Smartphone Connect]: 0 RAW & JPEG, 1 JPEG Only, 2 RAW Only, 3 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03d9:
       id: raw_h_save_image
       doc: 'RAW+H Save Image [Network > Smartphone Connect]: 0 RAW & HEIF, 1 HEIF Only, 2 RAW Only, 3 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03da:
       id: save_jpeg_size
       doc: 'Save JPEG Size [Setup > Network / FTP / USB / Remote]: 0 Large Size, 1 Small Size. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x03db:
       id: save_heif_size
       doc: 'Save HEIF Size [Setup > Network / FTP / USB / Remote]: 0 Large Size, 1 Small Size. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x03dc:
       id: always_connected
-      doc: 'Always Connected [Network > Smartphone Connect]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Always Connected [Network > Smartphone Connect]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03dd:
       id: ctrl_w_smartphone
-      doc: 'Ctrl w/ Smartphone [Setup > Network / FTP / USB / Remote]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Ctrl w/ Smartphone [Setup > Network / FTP / USB / Remote]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03de:
       id: always_connected_03de
-      doc: 'Always Connected [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Always Connected [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x03df:
       id: sending_target_03df
       doc: 'Sending Target [Network > Transfer/Remote]: 0 Proxy Only, 1 Original Only, 2 Proxy & Original. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03ee:
       id: pc_remote
-      doc: 'PC Remote [Network > Transfer/Remote]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'PC Remote [Network > Transfer/Remote]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x03ef:
       id: pc_remote_cnct_method
       doc: 'PC Remote Cnct Method [Setup > Other Settings & State]: 0 USB, 1 Wired LAN, 2 WireLAN(USB-LAN), 3 Wi-Fi
-        Direct, 4 Wi-Fi Access Point. live settings; 1 of 1 settings on it proved on the camera.'
+        Direct, 4 Wi-Fi Access Point. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03f1:
       id: still_img_save_dest_03f1
       doc: 'Still Img. Save Dest. [Setup > Other Settings & State]: 0 PC Only, 1 PC+Camera, 2 Camera Only. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03f2:
       id: pc_save_image_size
-      doc: 'PC Save Image Size [Setup > Other Settings & State]: 0 Original, 1 2M. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'PC Save Image Size [Setup > Other Settings & State]: 0 Original, 1 2M. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03f3:
       id: raw_j_pc_save_img
       doc: 'RAW+J PC Save Img [Setup > Still Shooting / Exposure / Media]: 0 RAW & JPEG, 1 JPEG Only, 2 RAW Only,
-        3 -. live settings; 1 of 1 settings on it proved on the camera.'
+        3 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03f4:
       id: raw_h_pc_save_image
       doc: 'RAW+H PC Save Image [Setup > Still Shooting / Exposure / Media]: 0 RAW & HEIF, 1 HEIF Only, 2 RAW Only,
-        3 -. live settings; 1 of 1 settings on it proved on the camera.'
+        3 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x03f5:
       id: pc_save_jpeg_size
       doc: 'PC Save JPEG Size [Setup > Still Shooting / Exposure / Media]: 0 Large Size, 1 Small Size. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03f6:
       id: pc_save_heif_size
       doc: 'PC Save HEIF Size [Setup > Still Shooting / Exposure / Media]: 0 Large Size, 1 Small Size. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x03f7:
       id: bluetooth_rmt_ctrl
-      doc: 'Bluetooth Rmt Ctrl [Network > Bluetooth]: 0 On, 1 Off, 2 On, 3 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Bluetooth Rmt Ctrl [Network > Bluetooth]: 0 On, 1 Off, 2 On, 3 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03f8:
       id: location_info_link
-      doc: 'Location Info Link [Network > Location Information]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Location Info Link [Network > Location Information]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03f9:
       id: auto_time_correction
-      doc: 'Auto Time Correction [Network > Location Information]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Auto Time Correction [Network > Location Information]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03fa:
       id: auto_area_adjustment
-      doc: 'Auto Area Adjustment [Network > Location Information]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Auto Area Adjustment [Network > Location Information]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03ff:
       id: bluetooth_function
-      doc: 'Bluetooth Function [Network > Bluetooth]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Bluetooth Function [Network > Bluetooth]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0400:
       id: airplane_mode
-      doc: 'Airplane Mode [Network > Network Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Airplane Mode [Network > Network Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0404:
       id: control_ring
-      doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0405:
       id: custom_key
-      doc: 'Custom Key (Still): Front dial (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Front dial (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0406:
       id: custom_key_0406
-      doc: 'Custom Key (Still): Front dial (other modes) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Front dial (other modes) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0407:
       id: custom_key_0407
-      doc: 'Custom Key (Still): Rear Dial L (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Rear Dial L (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0408:
       id: custom_key_0408
-      doc: 'Custom Key (Still): Rear Dial L (other modes) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Rear Dial L (other modes) [Setup > Operation Customize]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0409:
       id: custom_key_0409
-      doc: 'Custom Key (Still): Rear Dial R (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Rear Dial R (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x040a:
       id: custom_key_040a
-      doc: 'Custom Key (Still): Rear Dial R (other modes) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Rear Dial R (other modes) [Setup > Operation Customize]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x040b:
       id: custom_key_040b
-      doc: 'Custom Key (Still): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x040c:
       id: custom_key_040c
-      doc: 'Custom Key (Still): Control Wheel (other modes) [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Custom Key (Still): Control Wheel (other modes) [Setup > Operation Customize]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x040d:
       id: custom_key_still_custom_button_1
-      doc: 'Custom Key (Still): Custom Button 1 [Setup > Operation Customize]. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Still): Custom Button 1 [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x040e:
       id: custom_key_still_custom_button_2
-      doc: 'Custom Key (Still): Custom Button 2 [Setup > Operation Customize]. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Still): Custom Button 2 [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x040f:
       id: custom_button_3
-      doc: Custom Button 3 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 3 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0410:
       id: custom_button_4
-      doc: Custom Button 4 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 4 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0411:
       id: custom_button_5
-      doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0412:
       id: custom_button_6
-      doc: Custom Button 6 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 6 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0413:
       id: c_button
-      doc: C Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: C Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0414:
       id: center_button
-      doc: Center Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Center Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0415:
       id: multi_slc_center_btn
-      doc: Multi-Slc Center Btn [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Multi-Slc Center Btn [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0416:
       id: custom_key_still_center_button
-      doc: 'Custom Key (Still): Center Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Center Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0417:
       id: custom_key_still_left_button
-      doc: 'Custom Key (Still): Left Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Left Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0418:
       id: custom_key_still_right_button
-      doc: 'Custom Key (Still): Right Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Right Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0419:
       id: custom_key_still_down_button
-      doc: 'Custom Key (Still): Down Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Down Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x041a:
       id: ael_button
-      doc: AEL Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AEL Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x041b:
       id: custom_key_still_af_on_button
-      doc: 'Custom Key (Still): AF-ON Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): AF-ON Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x041c:
       id: custom_key_still_movie_button
-      doc: 'Custom Key (Still): MOVIE Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): MOVIE Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x041d:
       id: custom_key_still_focus_hold_button
-      doc: 'Custom Key (Still): Focus Hold Button [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Focus Hold Button [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x041e:
       id: control_ring_041e
-      doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x041f:
       id: custom_key_041f
-      doc: 'Custom Key (Movie): Front dial (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Front dial (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0420:
       id: custom_key_0420
-      doc: 'Custom Key (Movie): Front dial (other modes) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Front dial (other modes) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0421:
       id: custom_key_0421
-      doc: 'Custom Key (Movie): Rear Dial L (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Rear Dial L (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0422:
       id: custom_key_0422
-      doc: 'Custom Key (Movie): Rear Dial L (other modes) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Rear Dial L (other modes) [Setup > Operation Customize]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0423:
       id: custom_key_0423
-      doc: 'Custom Key (Movie): Rear Dial R (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Rear Dial R (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0424:
       id: custom_key_0424
-      doc: 'Custom Key (Movie): Rear Dial R (other modes) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Rear Dial R (other modes) [Setup > Operation Customize]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0425:
       id: custom_key_0425
-      doc: 'Custom Key (Movie): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0426:
       id: custom_key_0426
-      doc: 'Custom Key (Movie): Control Wheel (other modes) [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Custom Key (Movie): Control Wheel (other modes) [Setup > Operation Customize]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0427:
       id: custom_key_movie_custom_button_1
-      doc: 'Custom Key (Movie): Custom Button 1 [Setup > Operation Customize]. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Movie): Custom Button 1 [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0428:
       id: custom_key_movie_custom_button_2
-      doc: 'Custom Key (Movie): Custom Button 2 [Setup > Operation Customize]. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Movie): Custom Button 2 [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0429:
       id: custom_button_3_0429
-      doc: Custom Button 3 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 3 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x042a:
       id: custom_button_4_042a
-      doc: Custom Button 4 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 4 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x042b:
       id: custom_button_5_042b
-      doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x042c:
       id: custom_button_6_042c
-      doc: Custom Button 6 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 6 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x042d:
       id: c_button_042d
-      doc: C Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: C Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x042e:
       id: center_button_042e
-      doc: Center Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Center Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x042f:
       id: multi_slc_center_btn_042f
-      doc: Multi-Slc Center Btn [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Multi-Slc Center Btn [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0430:
       id: custom_key_movie_center_button
-      doc: 'Custom Key (Movie): Center Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Movie): Center Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0431:
       id: custom_key_movie_left_button
-      doc: 'Custom Key (Movie): Left Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Movie): Left Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0432:
       id: custom_key_movie_right_button
-      doc: 'Custom Key (Movie): Right Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Movie): Right Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0433:
       id: custom_key_movie_down_button
-      doc: 'Custom Key (Movie): Down Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Movie): Down Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0434:
       id: ael_button_0434
-      doc: AEL Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AEL Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0435:
       id: custom_key_movie_af_on_button
-      doc: 'Custom Key (Movie): AF-ON Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Movie): AF-ON Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0436:
       id: custom_key_movie_movie_button
-      doc: 'Custom Key (Movie): MOVIE Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Movie): MOVIE Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0437:
       id: custom_key_movie_focus_hold_button
-      doc: 'Custom Key (Movie): Focus Hold Button [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Movie): Focus Hold Button [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0438:
       id: custom_key_playback_custom_button_1
-      doc: 'Custom Key (Playback): Custom Button 1 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Playback): Custom Button 1 [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0439:
       id: custom_key_playback_custom_button_2
-      doc: 'Custom Key (Playback): Custom Button 2 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Playback): Custom Button 2 [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x043a:
       id: custom_button_3_043a
-      doc: Custom Button 3 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 3 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x043b:
       id: custom_button_4_043b
-      doc: Custom Button 4 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 4 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x043c:
       id: custom_button_5_043c
-      doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x043d:
       id: custom_button_6_043d
-      doc: Custom Button 6 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 6 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x043e:
       id: c_button_043e
-      doc: C Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: C Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x043f:
       id: ael_button_043f
-      doc: AEL Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AEL Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0440:
       id: custom_key_playback_movie_button
-      doc: 'Custom Key (Playback): MOVIE Button [Setup > Operation Customize]. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Playback): MOVIE Button [Setup > Operation Customize]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0441:
       id: custom_key_playback_fn_button
-      doc: 'Custom Key (Playback): Fn Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Playback): Fn Button [Setup > Operation Customize]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0442:
       id: fn_button
-      doc: Fn Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Fn Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0443:
       id: fn_menu_still_upper_1_array
-      doc: 'Fn Menu (Still): Upper 1 [Setup > Fn Menu]. live settings; 12 of 12 settings on it proved on the camera.'
+      doc: 'Fn Menu (Still): Upper 1 [Setup > Fn Menu]. live settings; 12 draft setting(s) (not yet proved on the
+        camera).'
     0x044f:
       id: fn_menu_movie_upper_1_array
-      doc: 'Fn Menu (Movie): Upper 1 [Setup > Fn Menu]. live settings; 12 of 12 settings on it proved on the camera.'
+      doc: 'Fn Menu (Movie): Upper 1 [Setup > Fn Menu]. live settings; 12 draft setting(s) (not yet proved on the
+        camera).'
     0x045b:
       id: rec_w_shutter
-      doc: 'REC w/ Shutter [Setup > Operation Customize]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'REC w/ Shutter [Setup > Operation Customize]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x045c:
       id: zoom_ring_rotate
       doc: 'Zoom Ring Rotate [Setup > Operation Customize]: 0 Left(W)/Right(T), 1 Right(W)/Left(T), 2 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x045d:
       id: my_dial_1_front_dial_array
-      doc: 'My Dial 1: Front dial [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved on the camera.'
+      doc: 'My Dial 1: Front dial [Setup > Dial Customize]. live settings; 3 draft setting(s) (not yet proved on
+        the camera).'
     0x0460:
       id: my_dial_1_rear_dial_l_array
-      doc: 'My Dial 1: Rear Dial L [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved on the
-        camera.'
+      doc: 'My Dial 1: Rear Dial L [Setup > Dial Customize]. live settings; 3 draft setting(s) (not yet proved on
+        the camera).'
     0x0463:
       id: my_dial_1_rear_dial_r_array
-      doc: 'My Dial 1: Rear Dial R [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved on the
-        camera.'
+      doc: 'My Dial 1: Rear Dial R [Setup > Dial Customize]. live settings; 3 draft setting(s) (not yet proved on
+        the camera).'
     0x0466:
       id: my_dial_1_control_wheel_array
-      doc: 'My Dial 1: Control Wheel [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved on the
-        camera.'
+      doc: 'My Dial 1: Control Wheel [Setup > Dial Customize]. live settings; 3 draft setting(s) (not yet proved
+        on the camera).'
     0x0469:
       id: dial_setup
-      doc: 'Dial Setup [Setup > Dial Customize]: 0 Tv Av, 1 Av Tv, 2 Tv Av, 3 Av Tv. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Dial Setup [Setup > Dial Customize]: 0 Tv Av, 1 Av Tv, 2 Tv Av, 3 Av Tv. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x046a:
       id: av_tv_rotate
-      doc: 'Av/Tv Rotate [Setup > Dial Customize]: 0 Normal, 1 Reverse. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Av/Tv Rotate [Setup > Dial Customize]: 0 Normal, 1 Reverse. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x046b:
       id: dial_ev_comp
-      doc: 'Dial Ev Comp [Setup > Dial Customize]: 0 Off, 1 Front dial, 2 Rear dial. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Dial Ev Comp [Setup > Dial Customize]: 0 Off, 1 Front dial, 2 Rear dial. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x046c:
       id: function_ring
       doc: 'Function Ring(Lens) [Setup > Dial Customize]: 0 Power Focus, 1 /Full Frame, 2 Preset Focus, 3 -. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x046d:
       id: dial_wheel_lock
       doc: 'Dial / Wheel Lock [Setup > Dial Customize]: 0 Off, 1 Multi-Selector Only, 2 Dial + Wheel, 3 All. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x046e:
       id: touch_operation
-      doc: 'Touch Operation [Setup > Touch Operation]: 0 On, 1 On: Playback Only, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Touch Operation [Setup > Touch Operation]: 0 On, 1 On: Playback Only, 2 Off. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x046f:
       id: touch_sensitivity
-      doc: 'Touch Sensitivity [Setup > Touch Operation]: 0 Sensitive, 1 Standard. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Touch Sensitivity [Setup > Touch Operation]: 0 Sensitive, 1 Standard. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0470:
       id: touch_panel_pad
       doc: 'Touch Panel/Pad [Setup > Touch Operation]: 0 Both Valid, 1 Touch Panel Only, 2 Touch Pad Only. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0471:
       id: operation_in_vertical_orientation
-      doc: 'Operation in Vertical Orientation [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Operation in Vertical Orientation [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0472:
       id: touch_position_mode
       doc: 'Touch Position Mode [Setup > Touch Operation]: 0 Absolute Position, 1 Relative Position. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0473:
       id: operation_area
-      doc: Operation Area [Setup > Touch Operation]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Operation Area [Setup > Touch Operation]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0474:
       id: touch_func_in_shooting
       doc: 'Touch Func. in Shooting [Setup > Touch Operation]: 0 Touch Focus, 1 Touch Tracking, 2 Touch Shutter,
-        3 Touch AE, 4 Off, 5 -. live settings; 1 of 1 settings on it proved on the camera.'
+        3 Touch AE, 4 Off, 5 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0475:
       id: screen_reader
-      doc: 'Screen Reader [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Screen Reader [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0476:
       id: speed
       doc: 'Speed [Setup > Accessibility]: 0 Fast 4, 1 Fast 3, 2 Fast 2, 3 Fast 1, 4 Standard, 5 Slow 1, 6 Slow
-        2. live settings; 1 of 1 settings on it proved on the camera.'
+        2. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0477:
       id: volume
-      doc: Volume [Setup > Accessibility]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Volume [Setup > Accessibility]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0478:
       id: select_finder_monitor
       doc: 'Select Finder/Monitor [Setup > Finder/Monitor]: 0 Auto, 1 Auto: 1, 2 Auto: 2, 3 Manual, 4 Viewfinder,
-        5 Monitor, 6 VF(Manual), 7 Monitor(Manual). live settings; 1 of 1 settings on it proved on the camera.'
+        5 Monitor, 6 VF(Manual), 7 Monitor(Manual). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0479:
       id: brightness_setup
       doc: 'Brightness Setup [Setup > Finder/Monitor]: 0 Auto, 1 Manual, 2 Sunny Weather, 3 Normal, 4 Bright, 5
-        -. live settings; 1 of 1 settings on it proved on the camera.'
+        -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x047a:
       id: brightness_setup_047a
-      doc: 'Brightness Setup [Setup > Finder/Monitor]: 0 Auto, 1 Manual. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Brightness Setup [Setup > Finder/Monitor]: 0 Auto, 1 Manual. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x047b:
       id: finder_color_temp
-      doc: 'Finder Color Temp. [Setup > Finder/Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2, 5 -. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Finder Color Temp. [Setup > Finder/Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2, 5 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x047c:
       id: viewfinder_magnifi
-      doc: 'Viewfinder Magnifi. [Setup > Finder/Monitor]: 0 Standard, 1 Zoom Out. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Viewfinder Magnifi. [Setup > Finder/Monitor]: 0 Standard, 1 Zoom Out. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x047d:
       id: display_quality
-      doc: 'Display Quality [Setup > Finder/Monitor]: 0 High, 1 Standard, 2 -. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Display Quality [Setup > Finder/Monitor]: 0 High, 1 Standard, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x047e:
       id: finder_frame_rate
-      doc: 'Finder Frame Rate [Setup > Finder/Monitor]: 0 Standard, 1 High, 2 Higher. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Finder Frame Rate [Setup > Finder/Monitor]: 0 Standard, 1 High, 2 Higher. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x047f:
       id: tc_ub_disp_setting
-      doc: 'TC/UB Disp. Setting [Setup > Display Option]: 0 Counter, 1 TC, 2 U-Bit. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'TC/UB Disp. Setting [Setup > Display Option]: 0 Counter, 1 TC, 2 U-Bit. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0480:
       id: gamma_display_assist
-      doc: 'Gamma Display Assist [Setup > Display Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Gamma Display Assist [Setup > Display Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0481:
       id: gamma_disp_assist_typ
       doc: 'Gamma Disp. Assist Typ. [Setup > Display Option]: 0 Auto, 1 Type SLOG2, 2 Type SLOG3, 3 HLG(BT.2020),
-        4 HLG(709). live settings; 1 of 1 settings on it proved on the camera.'
+        4 HLG(709). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0482:
       id: shoot_start_display
-      doc: 'Shoot. Start Display [Setup > Display Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shoot. Start Display [Setup > Display Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0483:
       id: shoot_timing_display
       doc: 'Shoot. Timing Display [Setup > Display Option]: 0 On: Type1, 1 On: Type2, 2 On: Type3, 3 On: Type4,
-        4 On: Type5, 5 On: Type6, 6 Off. live settings; 1 of 1 settings on it proved on the camera.'
+        4 On: Type5, 5 On: Type6, 6 Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0484:
       id: remain_shoot_display
       doc: 'Remain Shoot Display [Setup > Display Option]: 0 Always Display, 1 Shoot-Only Display, 2 Not Displayed.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0485:
       id: auto_review
-      doc: 'Auto Review [Setup > Display Option]: 0 10 Sec, 1 5 Sec, 2 2 Sec, 3 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Auto Review [Setup > Display Option]: 0 10 Sec, 1 5 Sec, 2 2 Sec, 3 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0486:
       id: mode_dial_guide
-      doc: 'Mode Dial Guide [Setup > Display Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Mode Dial Guide [Setup > Display Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0487:
       id: auto_monitor_off
-      doc: Auto Monitor OFF [Setup > Power Setting Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Auto Monitor OFF [Setup > Power Setting Option]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0488:
       id: power_save_by_monitor
       doc: 'Power Save by Monitor [Setup > Power Setting Option]: 0 Both Linked, 1 Open: Return, 2 Close: Power
-        Save, 3 Does Not Link. live settings; 1 of 1 settings on it proved on the camera.'
+        Save, 3 Does Not Link. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0489:
       id: auto_power_off_temp
-      doc: 'Auto Power OFF Temp. [Setup > Power Setting Option]: 0 Standard, 1 High. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Auto Power OFF Temp. [Setup > Power Setting Option]: 0 Standard, 1 High. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x048a:
       id: r_4ch_audio_monitoring
       doc: '4ch Audio Monitoring [Setup > Sound Option]: 0 CH1/CH2, 1 CH3/CH4, 2 CH1+3/CH2+4, 3 CH1/CH1, 4 CH2/CH2,
-        5 Ch 3ch, 6 Ch 4ch. live settings; 1 of 1 settings on it proved on the camera.'
+        5 Ch 3ch, 6 Ch 4ch. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x048b:
       id: audio_signal
       doc: 'Audio Signal(Shooting) [Setup > Sound Option]: 0 On, 1 On:w/o shutter, 2 On:shutter only, 3 Off. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x048c:
       id: usb_connection_mode
       doc: 'USB Connection Mode [Setup > USB]: 0 Sel. When Connect, 1 USB Streaming, 2 Auto MSC/MTP, 3 MassStorage(MSC),
-        4 MTP, 5 Remote Shooting, 6 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 MTP, 5 Remote Shooting, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x048d:
       id: usb_lun_setting
-      doc: 'USB LUN Setting [Setup > USB]: 0 Multi, 1 Single. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'USB LUN Setting [Setup > USB]: 0 Multi, 1 Single. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x048e:
       id: usb_power_supply
-      doc: 'USB Power Supply [Setup > USB]: 0 On, 1 Off, 2 Auto, 3 PORT1, 4 PORT2. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'USB Power Supply [Setup > USB]: 0 On, 1 Off, 2 Auto, 3 PORT1, 4 PORT2. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x048f:
       id: hdmi_resolution
-      doc: HDMI Resolution [Setup > External Output]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: HDMI Resolution [Setup > External Output]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0490:
       id: rec_media_dur_hdmi_output
       doc: 'Rec. Media dur HDMI Output [Setup > External Output]: 0 On, 1 Off(HDMI Only), 2 -. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x0491:
       id: output_resolution
-      doc: Output Resolution [Setup > External Output]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Output Resolution [Setup > External Output]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0492:
       id: r_4k_output_set
       doc: '4K Output Set.(HDMI Only) [Setup > External Output]: 0 60p 10bit, 1 50p 10bit, 2 30p 10bit, 3 25p 10bit,
-        4 24p 10bit, 5 24.00p 10bit, 6 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 24p 10bit, 5 24.00p 10bit, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0493:
       id: raw_output
-      doc: 'RAW Output [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'RAW Output [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0494:
       id: raw_output_setting
       doc: 'RAW Output Setting [Setup > Still Shooting / Exposure / Media]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5
-        24.00p, 6 -. live settings; 1 of 1 settings on it proved on the camera.'
+        24.00p, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0495:
       id: color_gamut_for_raw_output
       doc: 'Color Gamut for RAW Output [Setup > Still Shooting / Exposure / Media]: 0 GAMUT3 Cine, 1 GAMUT3, 2 -.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0496:
       id: time_code_output
-      doc: 'Time Code Output [Setup > External Output]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Time Code Output [Setup > External Output]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0497:
       id: rec_control
-      doc: 'REC Control [Setup > External Output]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'REC Control [Setup > External Output]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0498:
       id: audio_output
-      doc: 'Audio Output [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Audio Output [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0499:
       id: r_4ch_audio_output
-      doc: '4ch Audio Output [Setup > External Output]: 0 CH1/CH2, 1 CH3/CH4. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: '4ch Audio Output [Setup > External Output]: 0 CH1/CH2, 1 CH3/CH4. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x049a:
       id: hdmi_info_display
-      doc: 'HDMI Info. Display [Setup > External Output]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'HDMI Info. Display [Setup > External Output]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x049b:
       id: ctrl_for_hdmi
-      doc: 'CTRL FOR HDMI [Setup > External Output]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'CTRL FOR HDMI [Setup > External Output]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x049c:
       id: video_light_mode
       doc: 'Video Light Mode [Setup > Setup Option]: 0 Power Link, 1 REC Link, 2 REC Link&STBY, 3 Auto. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x049d:
       id: rec_lamp
       doc: 'REC Lamp [Setup > Setup Option]: 0 On, 1 Off, 2 All On, 3 Only Rear Lamp On, 4 Only Front Off, 5 All
-        Off. live settings; 1 of 1 settings on it proved on the camera.'
+        Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x049e:
       id: fan_control
       doc: 'Fan Control [Setup > Setup Option]: 0 Auto, 1 Minimum, 2 Off in Rec, 3 Always Off. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x049f:
       id: ir_remote_ctrl
-      doc: 'IR Remote Ctrl [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'IR Remote Ctrl [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x04a0:
       id: shutter_when_pwr_off_04a0
-      doc: 'Shutter When Pwr OFF [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shutter When Pwr OFF [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x04a1:
       id: auto_pixel_mapping_04a1
-      doc: 'Auto Pixel Mapping [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Auto Pixel Mapping [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x04a6:
       id: target_group
       doc: 'Target Group [Setup > Setup Option]: 0 This Date, 1 This Media, 2 All Filtered, 3 All Media. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x04a7:
       id: still_images_movies
       doc: 'Still Images/Movies [Setup > Setup Option]: 0 All, 1 Only Still Images, 2 Only Movies. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x04a8:
       id: target_movie
-      doc: 'Target Movie [Setup > Setup Option]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Target Movie [Setup > Setup Option]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x04a9:
       id: target_img
-      doc: 'Target Img (Protect) [Setup > Setup Option]: 0 All, 1 Only Protected Img.. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Target Img (Protect) [Setup > Setup Option]: 0 All, 1 Only Protected Img.. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x04aa:
       id: transfer_status
-      doc: 'Transfer Status [Setup > Setup Option]: 0 All, 1 Only Non-transfer. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Transfer Status [Setup > Setup Option]: 0 All, 1 Only Non-transfer. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x04ab:
       id: shooting_mode_auto
       doc: 'Shooting Mode Auto [Setup > Still Shooting / Exposure / Media]: 0 Intelligent Auto, 1 Superior Auto.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04ad:
       id: shooting_mode_mr
       doc: 'Shooting Mode MR [Setup > Still Shooting / Exposure / Media]: 0 Cam.Set1, 1 Cam.Set2, 2 Cam.Set3, 3
-        Cam.Set M1, 4 Cam.Set M2, 5 Cam.Set M3, 6 Cam.Set M4. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        Cam.Set M1, 4 Cam.Set M2, 5 Cam.Set M3, 6 Cam.Set M4. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x04ae:
       id: shooting_mode_movie
-      doc: Shooting Mode Movie [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Shooting Mode Movie [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x04b0:
       id: shooting_mode_s_q_superslow
       doc: 'Shooting Mode S&Q Superslow [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Program Auto, 1 Aperture
         Priority, 2 Shutter Priority, 3 Manual Exposure, 4 Program Auto, 5 Aperture Priority, 6 Shutter Priority,
-        7 Manual Exposure. live settings; 1 of 1 settings on it proved on the camera.'
+        7 Manual Exposure. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04b2:
       id: shooting_mode_high_frame_rate
       doc: 'Shooting Mode High Frame Rate [Setup > Still Shooting / Exposure / Media]: 0 Program Auto, 1 Aperture
-        Priority, 2 Shutter Priority, 3 Manual Exposure. live settings; 1 of 1 settings on it proved on the camera.'
+        Priority, 2 Shutter Priority, 3 Manual Exposure. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x04b4:
       id: shooting_mode_slow_quick_motion
       doc: 'Shooting Mode Slow Quick Motion [Setup > Still Shooting / Exposure / Media]: 0 Program Auto, 1 Aperture
-        Priority, 2 Shutter Priority, 3 Manual Exposure. live settings; 1 of 1 settings on it proved on the camera.'
+        Priority, 2 Shutter Priority, 3 Manual Exposure. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x04b6:
       id: shooting_mode_scn
-      doc: Shooting Mode SCN [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Shooting Mode SCN [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x04b8:
       id: drive_mode_cont_shooting
       doc: 'Drive Mode Cont. Shooting [Shooting > Drive Mode]: 0 Continuous Shooting: Hi+, 1 Continuous Shooting:
-        Hi, 2 Continuous Shooting: Mid, 3 Continuous Shooting: Lo. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        Hi, 2 Continuous Shooting: Mid, 3 Continuous Shooting: Lo. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x04ba:
       id: drive_mode_cont_shooting_limited
       doc: 'Drive Mode Cont. Shooting Limited [Shooting > Drive Mode]: 0 Continuous Shooting: Hi, 1 Continuous Shooting:
-        Mid, 2 Continuous Shooting: Lo. live settings; 1 of 1 settings on it proved on the camera.'
+        Mid, 2 Continuous Shooting: Lo. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04bc:
       id: drive_mode_single_burst_shooting
       doc: 'Drive Mode Single Burst Shooting [Shooting > Drive Mode]: 0 Single Burst Shooting: Hi, 1 Single Burst
-        Shooting: Mid, 2 Single Burst Shooting: Lo. live settings; 1 of 1 settings on it proved on the camera.'
+        Shooting: Mid, 2 Single Burst Shooting: Lo. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04be:
       id: drive_mode_self_timer
       doc: 'Drive Mode Self Timer [Shooting > Drive Mode]: 0 Self-timer(Single): 10 sec, 1 Self-timer(Single): 5
-        sec, 2 Self-timer(Single): 2 sec. live settings; 1 of 1 settings on it proved on the camera.'
+        sec, 2 Self-timer(Single): 2 sec. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04c0:
       id: drive_mode_self_portrait
       doc: 'Drive Mode Self Portrait [Shooting > Drive Mode]: 0 Self-portrait: One Person, 1 Self-portrait: Two
-        People. live settings; 1 of 1 settings on it proved on the camera.'
+        People. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04c2:
       id: drive_mode_cont_self_timer
       doc: 'Drive Mode Cont. Self Timer [Shooting > Drive Mode]: 0 Self-timer(Cont.): 10 Sec. 3 Img., 1 Self-timer(Cont.):
         10 Sec. 5 Img., 2 Shoots 10 cont. shots 10 sec. after shutter button is pressed., 3 Self-timer(Cont.): 5
         Sec. 3 Img., 4 Self-timer(Cont.): 5 Sec. 5 Img., 5 Self-timer(Cont.): 2 Sec. 3 Img., 6 Self-timer(Cont.):
-        2 Sec. 5 Img.. live settings; 1 of 1 settings on it proved on the camera.'
+        2 Sec. 5 Img.. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04c4:
       id: drive_mode_cont_bracket
-      doc: Drive Mode Cont. Bracket [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Drive Mode Cont. Bracket [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x04c6:
       id: drive_mode_bracket_single
-      doc: Drive Mode Bracket Single [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Drive Mode Bracket Single [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x04c8:
       id: drive_mode_white_balance_bracket
       doc: 'Drive Mode White Balance Bracket [Shooting > Drive Mode]: 0 White Balance Bracket: Hi, 1 White Balance
-        Bracket: Lo, 2 WB bracket. live settings; 1 of 1 settings on it proved on the camera.'
+        Bracket: Lo, 2 WB bracket. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04ca:
       id: drive_mode_dro_adv_bracket
       doc: 'Drive Mode DRO ADV Bracket [Shooting > Drive Mode]: 0 DRO Bracket: Hi, 1 DRO Bracket: Lo. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x04cc:
       id: px_shift_multi_shoot_4_images_shooting
       doc: PX Shift Multi Shoot 4 Images Shooting [Setup > Still Shooting / Exposure / Media]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x04ce:
       id: px_shift_multi_shoot_16_images_shooting
       doc: PX Shift Multi Shoot 16 Images Shooting [Setup > Still Shooting / Exposure / Media]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x04d0:
       id: iso_auto_min_ss_automatic_speed
       doc: 'ISO AUTO Min. SS: automatic speed [Exposure/Color > Exposure]: 0 Slower, 1 Slow, 2 Standard, 3 Fast,
-        4 Faster. live settings; 1 of 1 settings on it proved on the camera.'
+        4 Faster. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04d2:
       id: metering_mode_spot
       doc: 'Metering Mode Spot [Setup > Still Shooting / Exposure / Media]: 0 Spot: Standard, 1 Spot: Large. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04d4:
       id: dro_d_range_optimizer
       doc: 'DRO D Range Optimizer [Setup > Other Settings & State]: 0 D-Range Optimizer: Auto, 1 D-Range Optimizer:
         Lv1, 2 D-Range Optimizer: Lv2, 3 D-Range Optimizer: Lv3, 4 D-Range Optimizer: Lv4, 5 D-Range Optimizer:
-        Lv5. live settings; 1 of 1 settings on it proved on the camera.'
+        Lv5. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04d6:
       id: picture_effect_toy_camera
       doc: 'Picture Effect TOY Camera [Setup > Other Settings & State]: 0 Toy Camera: Normal, 1 Toy Camera: Cool,
-        2 Toy Camera: Warm, 3 Toy Camera: Green, 4 Toy Camera: Magenta. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        2 Toy Camera: Warm, 3 Toy Camera: Green, 4 Toy Camera: Magenta. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x04d8:
       id: picture_effect_posterization
       doc: 'Picture Effect Posterization [Setup > Other Settings & State]: 0 Posterization: B/W, 1 Posterization:
-        Color. live settings; 1 of 1 settings on it proved on the camera.'
+        Color. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04da:
       id: picture_effect_part_color
       doc: 'Picture Effect Part Color [Setup > Other Settings & State]: 0 Partial Color: Red, 1 Partial Color: Green,
-        2 Partial Color: Blue, 3 Partial Color: Yellow. live settings; 1 of 1 settings on it proved on the camera.'
+        2 Partial Color: Blue, 3 Partial Color: Yellow. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x04dc:
       id: soft_skin_effect_on
       doc: 'Soft Skin Effect ON [Setup > Other Settings & State]: 0 On: High, 1 On: Mid, 2 On: Low. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x04de:
       id: autofocus_area_contrast_detect_af_flexible_spot
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot:
-        L, 3 Spot: XL, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
+        L, 3 Spot: XL, 4 Spot: XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04e0:
       id: autofocus_area_contrast_detect_af_tracking_af
-      doc: Autofocus Area Contrast Detect AF Tracking AF [Focus > Focus Area]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF Tracking AF [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x04e3:
       id: disp_mode_shoot_monitor
       doc: 'DISP Mode Shoot Monitor [Setup > Operation Customize]: 0 All Info, 1 No Info, 2 Histogram, 3 Level,
-        4 For Viewfinder, 5 Monitor Off. live settings; 1 of 1 settings on it proved on the camera.'
+        4 For Viewfinder, 5 Monitor Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04e4:
       id: disp_mode_shoot_finder
       doc: 'DISP Mode Shoot Finder [Setup > Operation Customize]: 0 All Info, 1 No Info, 2 Histogram, 3 Level. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04e5:
       id: disp_mode_play
       doc: 'DISP Mode Play [Setup > Display / Finder / Operation / UI]: 0 Info On, 1 Info Off, 2 Histogram. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04e7:
       id: black_level_array
-      doc: Black Level [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on
-        the camera.
+      doc: Black Level [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x04fd:
       id: black_level_array_04fd
-      doc: Black Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Black Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0513:
       id: black_level_array_0513
-      doc: Black Level (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Black Level (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0529:
       id: gamma_array
-      doc: Gamma [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on the camera.
+      doc: Gamma [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved on the
+        camera).
     0x053f:
       id: gamma_array_053f
-      doc: Gamma (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Gamma (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x0555:
       id: gamma_array_0555
-      doc: Gamma (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on
-        the camera.
+      doc: Gamma (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x056b:
       id: black_gamma_range_array
-      doc: Black Gamma Range [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Black Gamma Range [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0581:
       id: black_gamma_range_array_0581
-      doc: Black Gamma Range (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Black Gamma Range (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0597:
       id: black_gamma_range_array_0597
-      doc: Black Gamma Range (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Black Gamma Range (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x05ad:
       id: black_gamma_level_array
-      doc: Black Gamma Level [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Black Gamma Level [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x05c3:
       id: black_gamma_level_array_05c3
-      doc: Black Gamma Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Black Gamma Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x05d9:
       id: black_gamma_level_array_05d9
-      doc: Black Gamma Level (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Black Gamma Level (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x05ef:
       id: knee_mode_array
-      doc: Knee Mode [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on the
-        camera.
+      doc: Knee Mode [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x0605:
       id: knee_mode_array_0605
-      doc: Knee Mode (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Knee Mode (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x061b:
       id: knee_mode_array_061b
-      doc: Knee Mode (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Knee Mode (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0631:
       id: knee_auto_set_max_point_array
-      doc: Knee Auto Set Max Point [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it
-        proved on the camera.
+      doc: Knee Auto Set Max Point [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0647:
       id: knee_auto_set_max_point_array_0647
-      doc: Knee Auto Set Max Point (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Auto Set Max Point (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x065d:
       id: knee_auto_set_max_point_array_065d
-      doc: Knee Auto Set Max Point (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Auto Set Max Point (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0673:
       id: knee_auto_set_sensitivity_array
-      doc: Knee Auto Set Sensitivity [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Knee Auto Set Sensitivity [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0689:
       id: knee_auto_set_sensitivity_array_0689
-      doc: Knee Auto Set Sensitivity (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Auto Set Sensitivity (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x069f:
       id: knee_auto_set_sensitivity_array_069f
-      doc: Knee Auto Set Sensitivity (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Auto Set Sensitivity (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x06b5:
       id: knee_manual_set_point_array
-      doc: Knee Manual Set Point [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it
-        proved on the camera.
+      doc: Knee Manual Set Point [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x06cb:
       id: knee_manual_set_point_array_06cb
-      doc: Knee Manual Set Point (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Manual Set Point (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x06e1:
       id: knee_manual_set_point_array_06e1
-      doc: Knee Manual Set Point (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Manual Set Point (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x06f7:
       id: knee_manual_set_slope_array
-      doc: Knee Manual Set Slope [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it
-        proved on the camera.
+      doc: Knee Manual Set Slope [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x070d:
       id: knee_manual_set_slope_array_070d
-      doc: Knee Manual Set Slope (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Manual Set Slope (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0723:
       id: knee_manual_set_slope_array_0723
-      doc: Knee Manual Set Slope (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Knee Manual Set Slope (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0739:
       id: color_mode_array
-      doc: Color Mode [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on the
-        camera.
+      doc: Color Mode [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x074f:
       id: color_mode_array_074f
-      doc: Color Mode (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Mode (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0765:
       id: color_mode_array_0765
-      doc: Color Mode (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Mode (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x077b:
       id: saturation_array
-      doc: Saturation [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on the
-        camera.
+      doc: Saturation [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x0791:
       id: saturation_array_0791
-      doc: Saturation (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Saturation (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x07a7:
       id: saturation_array_07a7
-      doc: Saturation (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Saturation (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x07bd:
       id: color_phase_array
-      doc: Color Phase [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on
-        the camera.
+      doc: Color Phase [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x07d3:
       id: color_phase_array_07d3
-      doc: Color Phase (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Phase (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x07e9:
       id: color_phase_array_07e9
-      doc: Color Phase (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Phase (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x07ff:
       id: color_depth_red_array
-      doc: Color Depth Red [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Depth Red [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x0815:
       id: color_depth_red_array_0815
-      doc: Color Depth Red (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Red (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x082b:
       id: color_depth_red_array_082b
-      doc: Color Depth Red (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it
-        proved on the camera.
+      doc: Color Depth Red (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0841:
       id: color_depth_green_array
-      doc: Color Depth Green [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Depth Green [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0857:
       id: color_depth_green_array_0857
-      doc: Color Depth Green (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Green (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x086d:
       id: color_depth_green_array_086d
-      doc: Color Depth Green (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Green (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0883:
       id: color_depth_blue_array
-      doc: Color Depth Blue [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Depth Blue [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0899:
       id: color_depth_blue_array_0899
-      doc: Color Depth Blue (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Blue (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x08af:
       id: color_depth_blue_array_08af
-      doc: Color Depth Blue (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Blue (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x08c5:
       id: color_depth_cyan_array
-      doc: Color Depth Cyan [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Depth Cyan [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x08db:
       id: color_depth_cyan_array_08db
-      doc: Color Depth Cyan (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Cyan (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x08f1:
       id: color_depth_cyan_array_08f1
-      doc: Color Depth Cyan (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Cyan (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0907:
       id: color_depth_magenta_array
-      doc: Color Depth Magenta [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Depth Magenta [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x091d:
       id: color_depth_magenta_array_091d
-      doc: Color Depth Magenta (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Color Depth Magenta (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0933:
       id: color_depth_magenta_array_0933
-      doc: Color Depth Magenta (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Color Depth Magenta (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0949:
       id: color_depth_yellow_array
-      doc: Color Depth Yellow [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Color Depth Yellow [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x095f:
       id: color_depth_yellow_array_095f
-      doc: Color Depth Yellow (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Color Depth Yellow (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0975:
       id: color_depth_yellow_array_0975
-      doc: Color Depth Yellow (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Yellow (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x098b:
       id: detail_level_array
-      doc: Detail Level [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on
-        the camera.
+      doc: Detail Level [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet proved
+        on the camera).
     0x09a1:
       id: detail_level_array_09a1
-      doc: Detail Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it
-        proved on the camera.
+      doc: Detail Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x09b7:
       id: detail_level_array_09b7
-      doc: Detail Level (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Detail Level (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x09cd:
       id: detail_adjust_mode_array
-      doc: Detail Adjust Mode [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Detail Adjust Mode [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x09e3:
       id: detail_adjust_mode_array_09e3
-      doc: Detail Adjust Mode (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust Mode (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x09f9:
       id: detail_adjust_mode_array_09f9
-      doc: Detail Adjust Mode (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Detail Adjust Mode (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0a0f:
       id: detail_adjust_vh_balance_array
-      doc: Detail Adjust VH Balance [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Detail Adjust VH Balance [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0a25:
       id: detail_adjust_vh_balance_array_0a25
-      doc: Detail Adjust VH Balance (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust VH Balance (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0a3b:
       id: detail_adjust_vh_balance_array_0a3b
-      doc: Detail Adjust VH Balance (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust VH Balance (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0a51:
       id: detail_adjust_bw_balance_array
-      doc: Detail Adjust BW Balance [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Detail Adjust BW Balance [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0a67:
       id: detail_adjust_bw_balance_array_0a67
-      doc: Detail Adjust BW Balance (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust BW Balance (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0a7d:
       id: detail_adjust_bw_balance_array_0a7d
-      doc: Detail Adjust BW Balance (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust BW Balance (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0a93:
       id: detail_adjust_limit_array
-      doc: Detail Adjust Limit [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
-        on the camera.
+      doc: Detail Adjust Limit [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not yet
+        proved on the camera).
     0x0aa9:
       id: detail_adjust_limit_array_0aa9
-      doc: Detail Adjust Limit (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust Limit (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0abf:
       id: detail_adjust_limit_array_0abf
-      doc: Detail Adjust Limit (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust Limit (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0ad5:
       id: detail_adjust_crispening_array
-      doc: Detail Adjust Crispening [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
-        it proved on the camera.
+      doc: Detail Adjust Crispening [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s) (not
+        yet proved on the camera).
     0x0aeb:
       id: detail_adjust_crispening_array_0aeb
-      doc: Detail Adjust Crispening (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust Crispening (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0b01:
       id: detail_adjust_crispening_array_0b01
-      doc: Detail Adjust Crispening (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust Crispening (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0b17:
       id: detail_adjust_hi_light_detail_array
-      doc: Detail Adjust Hi Light Detail [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
-        on it proved on the camera.
+      doc: Detail Adjust Hi Light Detail [Exposure/Color > Picture Profile PP1]. live settings; 11 draft setting(s)
+        (not yet proved on the camera).
     0x0b2d:
       id: detail_adjust_hi_light_detail_array_0b2d
-      doc: Detail Adjust Hi Light Detail (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11
-        settings on it proved on the camera.
+      doc: Detail Adjust Hi Light Detail (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft
+        setting(s) (not yet proved on the camera).
     0x0b43:
       id: detail_adjust_hi_light_detail_array_0b43
-      doc: Detail Adjust Hi Light Detail (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11
-        settings on it proved on the camera.
+      doc: Detail Adjust Hi Light Detail (movie) [Exposure/Color > Picture Profile PP1]. live settings; 11 draft
+        setting(s) (not yet proved on the camera).
     0x0b59:
       id: file_name
-      doc: File Name (prefix) [Shooting > File]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: File Name (prefix) [Shooting > File]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0b5a:
       id: title_name
-      doc: Title Name [Shooting > File]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Title Name [Shooting > File]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0b5b:
       id: exposure_step_0b5b
-      doc: 'Exposure step (stills) [Exposure/Color > Exposure Comp.]: 0 5 EV, 1 3 EV. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Exposure step (stills) [Exposure/Color > Exposure Comp.]: 0 5 EV, 1 3 EV. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0b5d:
       id: exposure_step_0b5d
-      doc: 'Exposure step (movie) [Exposure/Color > Exposure Comp.]: 0 5 EV, 1 3 EV. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Exposure step (movie) [Exposure/Color > Exposure Comp.]: 0 5 EV, 1 3 EV. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0b5f:
       id: focus_magnification_time_still
       doc: 'Focus Magnification Time Still [Setup > Autofocus / Subject Detection]: 0 2 Sec, 1 5 Sec, 2 No Limit.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0b61:
       id: iso_range_limit
-      doc: ISO Range Limit (upper) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ISO Range Limit (upper) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0b63:
       id: iso_range_limit_0b63
-      doc: ISO Range Limit (lower) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ISO Range Limit (lower) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0b65:
       id: iso_range_limit_max
-      doc: ISO Range Limit MAX (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: ISO Range Limit MAX (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0b67:
       id: iso_range_limit_min
-      doc: ISO Range Limit MIN (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: ISO Range Limit MIN (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0b69:
       id: iso_range_limit_max_0b69
-      doc: ISO Range Limit MAX (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: ISO Range Limit MAX (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0b6b:
       id: iso_range_limit_min_0b6b
-      doc: ISO Range Limit MIN (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: ISO Range Limit MIN (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0b73:
       id: preset_focus_zoom_enable
-      doc: 'Preset Focus Zoom Enable [Focus > AF/MF]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Preset Focus Zoom Enable [Focus > AF/MF]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0b8b:
       id: exposure_mode_last_registered_to_a_memory_slot
       doc: Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0b8f:
       id: white_balance_color_temperature_color_temp_color_filter
       doc: White Balance Color Temperature Color Temp Color Filter [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0b91:
       id: white_balance_color_temperature_color_temp_color_filter_0b91
       doc: White Balance Color Temperature Color Temp Color Filter (stills) [Exposure/Color > White Balance]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0b93:
       id: white_balance_color_temperature_color_temp_color_filter_0b93
       doc: White Balance Color Temperature Color Temp Color Filter (movie) [Exposure/Color > White Balance]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0bcf:
       id: shoot_mode_registered_array
-      doc: 'Shoot Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Shoot Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).'
     0x0bd3:
       id: shoot_mode_array
-      doc: Shoot Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Shoot Mode [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x0bd7:
       id: aperture_registered_array
-      doc: 'Aperture: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Aperture: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved
+        on the camera).'
     0x0bdb:
       id: aperture_array
-      doc: Aperture [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Aperture [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x0bdf:
       id: shutter_speed_registered_array
-      doc: 'Shutter Speed: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Shutter Speed: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not
+        yet proved on the camera).'
     0x0be3:
       id: shutter_speed_array
-      doc: Shutter Speed [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Shutter Speed [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on
+        the camera).
     0x0be7:
       id: drive_mode_registered_array
-      doc: 'Drive Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Drive Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).'
     0x0beb:
       id: drive_mode_array
-      doc: Drive Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Drive Mode [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x0bef:
       id: continuous_speed_array
-      doc: Continuous speed (remembered) [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it
-        proved on the camera.
+      doc: Continuous speed (remembered) [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not
+        yet proved on the camera).
     0x0bf3:
       id: exposure_comp_registered_array
-      doc: 'Exposure Comp.: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Exposure Comp.: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not
+        yet proved on the camera).'
     0x0bf7:
       id: exposure_comp_array
-      doc: Exposure Comp. [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the
-        camera.
+      doc: Exposure Comp. [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on
+        the camera).
     0x0bfb:
       id: iso_registered_array
-      doc: 'ISO: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the
-        camera.'
+      doc: 'ISO: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved
+        on the camera).'
     0x0bff:
       id: iso_array
-      doc: ISO [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: ISO [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the camera).
     0x0c03:
       id: iso_auto_minimum_array
-      doc: ISO AUTO Minimum [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the
-        camera.
+      doc: ISO AUTO Minimum [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved
+        on the camera).
     0x0c07:
       id: iso_auto_maximum_array
-      doc: ISO AUTO Maximum [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the
-        camera.
+      doc: ISO AUTO Maximum [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved
+        on the camera).
     0x0c0b:
       id: metering_mode_registered_array
-      doc: 'Metering Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Metering Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not
+        yet proved on the camera).'
     0x0c0f:
       id: metering_mode_array
-      doc: Metering Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Metering Mode [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on
+        the camera).
     0x0c13:
       id: spot_size_array
-      doc: Spot size [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Spot size [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x0c17:
       id: focus_mode_registered_array
-      doc: 'Focus Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Focus Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).'
     0x0c1b:
       id: focus_mode_array
-      doc: Focus Mode [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Focus Mode [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x0c1f:
       id: focus_area_registered_array
-      doc: 'Focus Area: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Focus Area: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).'
     0x0c23:
       id: focus_area_array
-      doc: Focus Area [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Focus Area [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x0c27:
       id: af_track_sens_crossing_registered_array
-      doc: 'AF Track Sens (Crossing): registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings
-        on it proved on the camera.'
+      doc: 'AF Track Sens (Crossing): registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s)
+        (not yet proved on the camera).'
     0x0c2b:
       id: af_track_sens_array
-      doc: AF Track Sens (Crossing) [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.
+      doc: AF Track Sens (Crossing) [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).
     0x0c2f:
       id: af_on_registered_array
-      doc: 'AF On: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on
-        the camera.'
+      doc: 'AF On: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved
+        on the camera).'
     0x0c33:
       id: af_on_array
-      doc: AF On [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: AF On [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the camera).
     0x0c37:
       id: exposure_step_array
-      doc: Exposure Step [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Exposure Step [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on
+        the camera).
     0x0c3b:
       id: interval_rec_shooting_interval
-      doc: Interval Rec Shooting Interval [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Interval Rec Shooting Interval [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c3d:
       id: interval_rec_number_of_shots
-      doc: Interval Rec Number OF Shots [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Interval Rec Number OF Shots [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0c3f:
       id: interval_rec_shooting_start_time
-      doc: Interval Rec Shooting Start Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Interval Rec Shooting Start Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0c42:
       id: select_playback_media
-      doc: 'Select Playback Media [Playback > Playback Target]: 0 SLOT1, 1 SLOT2. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Select Playback Media [Playback > Playback Target]: 0 SLOT1, 1 SLOT2. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0c46:
       id: time_code_preset_hours
-      doc: 'Time Code Preset: hours [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Time Code Preset: hours [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0c47:
       id: time_code_preset_minutes
-      doc: 'Time Code Preset: minutes [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Time Code Preset: minutes [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0c48:
       id: time_code_preset_seconds
-      doc: 'Time Code Preset: seconds [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Time Code Preset: seconds [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0c49:
       id: time_code_preset_frames
-      doc: 'Time Code Preset: frames [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Time Code Preset: frames [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0c4a:
       id: is_locked_operation_parts
-      doc: 'IS Locked Operation Parts [Setup > Runtime Status Flags (IS_*)]: 0 Off, 1 On. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'IS Locked Operation Parts [Setup > Runtime Status Flags (IS_*)]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0c4b:
       id: white_balance_adjustment_a_b_auto
-      doc: White Balance Adjustment A-B Auto [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: White Balance Adjustment A-B Auto [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c4d:
       id: white_balance_adjustment_a_b_daylight
-      doc: White Balance Adjustment A-B Daylight [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Daylight [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c4f:
       id: white_balance_adjustment_a_b_shade
-      doc: White Balance Adjustment A-B Shade [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: White Balance Adjustment A-B Shade [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c51:
       id: white_balance_adjustment_a_b_cloudy
-      doc: White Balance Adjustment A-B Cloudy [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Cloudy [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c53:
       id: white_balance_adjustment_a_b_incandescent
-      doc: White Balance Adjustment A-B Incandescent [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Incandescent [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c55:
       id: white_balance_adjustment_a_b_fluorescent_warm_white
       doc: White Balance Adjustment A-B Fluorescent Warm White [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0c57:
       id: white_balance_adjustment_a_b_fluorescent_cool_white
       doc: White Balance Adjustment A-B Fluorescent Cool White [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0c59:
       id: white_balance_adjustment_a_b_fluorescent_day_white
       doc: White Balance Adjustment A-B Fluorescent DAY White [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0c5b:
       id: white_balance_adjustment_a_b_fluorescent_daylight
       doc: White Balance Adjustment A-B Fluorescent Daylight [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0c5d:
       id: white_balance_adjustment_a_b_flash
-      doc: White Balance Adjustment A-B Flash [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: White Balance Adjustment A-B Flash [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c5f:
       id: white_balance_adjustment_a_b_underwater_auto
-      doc: White Balance Adjustment A-B Underwater Auto [Exposure/Color > White Balance]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Underwater Auto [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0c61:
       id: white_balance_adjustment_a_b_color_temp_color_filter
       doc: White Balance Adjustment A-B Color Temp Color Filter [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0c63:
       id: white_balance_adjustment_a_b_custom_1
-      doc: White Balance Adjustment A-B Custom 1 [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 1 [Exposure/Color > White Balance]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c65:
       id: white_balance_adjustment_a_b_custom_2
-      doc: White Balance Adjustment A-B Custom 2 [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 2 [Exposure/Color > White Balance]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c67:
       id: white_balance_adjustment_a_b_custom_3
-      doc: White Balance Adjustment A-B Custom 3 [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 3 [Exposure/Color > White Balance]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c69:
       id: white_balance_adjustment_g_m_auto
-      doc: White Balance Adjustment G-M Auto [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: White Balance Adjustment G-M Auto [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c6b:
       id: white_balance_adjustment_g_m_daylight
-      doc: White Balance Adjustment G-M Daylight [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Daylight [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c6d:
       id: white_balance_adjustment_g_m_shade
-      doc: White Balance Adjustment G-M Shade [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: White Balance Adjustment G-M Shade [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c6f:
       id: white_balance_adjustment_g_m_cloudy
-      doc: White Balance Adjustment G-M Cloudy [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Cloudy [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c71:
       id: white_balance_adjustment_g_m_incandescent
-      doc: White Balance Adjustment G-M Incandescent [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Incandescent [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c73:
       id: white_balance_adjustment_g_m_fluorescent_warm_white
       doc: White Balance Adjustment G-M Fluorescent Warm White [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0c75:
       id: white_balance_adjustment_g_m_fluorescent_cool_white
       doc: White Balance Adjustment G-M Fluorescent Cool White [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0c77:
       id: white_balance_adjustment_g_m_fluorescent_day_white
       doc: White Balance Adjustment G-M Fluorescent DAY White [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0c79:
       id: white_balance_adjustment_g_m_fluorescent_daylight
       doc: White Balance Adjustment G-M Fluorescent Daylight [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0c7b:
       id: white_balance_adjustment_g_m_flash
-      doc: White Balance Adjustment G-M Flash [Exposure/Color > White Balance]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: White Balance Adjustment G-M Flash [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c7d:
       id: white_balance_adjustment_g_m_underwater_auto
-      doc: White Balance Adjustment G-M Underwater Auto [Exposure/Color > White Balance]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Underwater Auto [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0c7f:
       id: white_balance_adjustment_g_m_color_temp_color_filter
       doc: White Balance Adjustment G-M Color Temp Color Filter [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0c81:
       id: white_balance_adjustment_g_m_custom_1
-      doc: White Balance Adjustment G-M Custom 1 [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 1 [Exposure/Color > White Balance]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c83:
       id: white_balance_adjustment_g_m_custom_2
-      doc: White Balance Adjustment G-M Custom 2 [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 2 [Exposure/Color > White Balance]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c85:
       id: white_balance_adjustment_g_m_custom_3
-      doc: White Balance Adjustment G-M Custom 3 [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 3 [Exposure/Color > White Balance]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0c87:
       id: viewfinder_brightness_manual_value
       doc: 'Viewfinder Brightness Manual Value [Setup > Finder/Monitor]: 0 Minus 2, 1 Minus 1, 2 0, 3 Plus 1, 4
-        Plus 2. live settings; 1 of 1 settings on it proved on the camera.'
+        Plus 2. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0c88:
       id: my_menu_1_item_1_array
-      doc: 'My Menu 1: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
+      doc: 'My Menu 1: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
     0x0c8f:
       id: my_menu_2_item_1_array
-      doc: 'My Menu 2: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
+      doc: 'My Menu 2: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
     0x0c96:
       id: my_menu_3_item_1_array
-      doc: 'My Menu 3: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
+      doc: 'My Menu 3: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
     0x0c9d:
       id: my_menu_4_item_1_array
-      doc: 'My Menu 4: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
+      doc: 'My Menu 4: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
     0x0ca4:
       id: my_menu_5_item_1_array
-      doc: 'My Menu 5: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
+      doc: 'My Menu 5: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
     0x0cab:
       id: my_menu_6_item_1_array
-      doc: 'My Menu 6: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
+      doc: 'My Menu 6: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
     0x0cb2:
       id: valid_disp_mode_shoot_monitor_all_info
       doc: 'Valid DISP Mode Shoot Monitor ALL Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cb3:
       id: valid_disp_mode_shoot_monitor_no_info
       doc: 'Valid DISP Mode Shoot Monitor NO Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cb4:
       id: valid_disp_mode_shoot_monitor_histogram
       doc: 'Valid DISP Mode Shoot Monitor Histogram [Setup > Operation Customize]: 0 Histgram Valid, 1 Histgram
-        Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0cb5:
       id: valid_disp_mode_shoot_monitor_level
       doc: 'Valid DISP Mode Shoot Monitor Level [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cb6:
       id: valid_disp_mode_shoot_monitor_for_viewfinder
       doc: 'Valid DISP Mode Shoot Monitor FOR Viewfinder [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0cb7:
       id: valid_disp_mode_shoot_monitor_monitor_off
       doc: 'Valid DISP Mode Shoot Monitor Monitor OFF [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cb8:
       id: valid_disp_mode_shoot_finder_all_info
       doc: 'Valid DISP Mode Shoot Finder ALL Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cb9:
       id: valid_disp_mode_shoot_finder_no_info
       doc: 'Valid DISP Mode Shoot Finder NO Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cba:
       id: valid_disp_mode_shoot_finder_histogram
       doc: 'Valid DISP Mode Shoot Finder Histogram [Setup > Operation Customize]: 0 Histgram Valid, 1 Histgram Invalid.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0cbb:
       id: valid_disp_mode_shoot_finder_level
       doc: 'Valid DISP Mode Shoot Finder Level [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0cbc:
       id: base_look_array
-      doc: Base Look [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+      doc: Base Look [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on
+        the camera).
     0x0cdc:
       id: contrast_array
-      doc: Contrast [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+      doc: Contrast [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on the
+        camera).
     0x0cfc:
       id: highlights_array
-      doc: Highlights [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the
-        camera.
+      doc: Highlights [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on
+        the camera).
     0x0d1c:
       id: shadows_array
-      doc: Shadows [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+      doc: Shadows [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on the
+        camera).
     0x0d3c:
       id: fade_array
-      doc: Fade [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+      doc: Fade [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on the camera).
     0x0d5c:
       id: saturation_array_0d5c
-      doc: Saturation [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the
-        camera.
+      doc: Saturation [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on
+        the camera).
     0x0d7c:
       id: sharpness_array
-      doc: Sharpness [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+      doc: Sharpness [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on
+        the camera).
     0x0d9c:
       id: sharpness_range_array
-      doc: Sharpness Range [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on
-        the camera.
+      doc: Sharpness Range [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved
+        on the camera).
     0x0dbc:
       id: clarity_array
-      doc: Clarity [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+      doc: Clarity [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved on the
+        camera).
     0x0ddc:
       id: zebra_level_custom_1_type
       doc: 'Zebra Level Custom 1 Type [Exposure/Color > Zebra Display]: 0 Level Custom Type Standard Range, 1 Level
-        Custom Type Lower Limit. live settings; 1 of 1 settings on it proved on the camera.'
+        Custom Type Lower Limit. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0dde:
       id: zebra_level_custom_1_lower_limit
-      doc: Zebra Level Custom 1 Lower Limit [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Zebra Level Custom 1 Lower Limit [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0de0:
       id: zebra_level_custom_1_standard
-      doc: Zebra Level Custom 1 Standard [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Zebra Level Custom 1 Standard [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0de2:
       id: zebra_level_custom_1_range
-      doc: Zebra Level Custom 1 Range [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Zebra Level Custom 1 Range [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0de4:
       id: zebra_level_custom_2_type
       doc: 'Zebra Level Custom 2 Type [Exposure/Color > Zebra Display]: 0 Level Custom Type Standard Range, 1 Level
-        Custom Type Lower Limit. live settings; 1 of 1 settings on it proved on the camera.'
+        Custom Type Lower Limit. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0de6:
       id: zebra_level_custom_2_lower_limit
-      doc: Zebra Level Custom 2 Lower Limit [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Zebra Level Custom 2 Lower Limit [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0de8:
       id: zebra_level_custom_2_standard
-      doc: Zebra Level Custom 2 Standard [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Zebra Level Custom 2 Standard [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0dea:
       id: zebra_level_custom_2_range
-      doc: Zebra Level Custom 2 Range [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Zebra Level Custom 2 Range [Exposure/Color > Zebra Display]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0dec:
       id: user_bit_preset_byte_1
-      doc: 'User Bit Preset: byte 1 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'User Bit Preset: byte 1 [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0ded:
       id: user_bit_preset_byte_2
-      doc: 'User Bit Preset: byte 2 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'User Bit Preset: byte 2 [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0dee:
       id: user_bit_preset_byte_3
-      doc: 'User Bit Preset: byte 3 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'User Bit Preset: byte 3 [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0def:
       id: user_bit_preset_byte_4
-      doc: 'User Bit Preset: byte 4 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'User Bit Preset: byte 4 [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0df0:
       id: iso_0df0
-      doc: ISO (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: ISO (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0df2:
       id: iso_0df2
-      doc: ISO (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: ISO (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0df4:
       id: focus_mode_0df4
       doc: 'Focus Mode (stills) [Focus > AF/MF]: 0 AF S, 1 AF A, 2 AF C, 3 Pf, 4 Dmf, 5 Semi Manual, 6 MF. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0df6:
       id: focus_mode_0df6
       doc: 'Focus Mode (movie) [Focus > AF/MF]: 0 AF S, 1 AF A, 2 AF C, 3 Pf, 4 Dmf, 5 Semi Manual, 6 MF. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0df8:
       id: iso_auto_range_limit_min
-      doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0dfa:
       id: iso_auto_min
-      doc: ISO Auto MIN (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ISO Auto MIN (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0dfc:
       id: iso_auto_min_0dfc
-      doc: ISO Auto MIN (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ISO Auto MIN (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0dfe:
       id: iso_auto_max
-      doc: ISO AUTO Max [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: ISO AUTO Max [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0e00:
       id: iso_auto_max_0e00
-      doc: ISO Auto MAX (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ISO Auto MAX (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e02:
       id: iso_auto_max_0e02
-      doc: ISO Auto MAX (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ISO Auto MAX (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0e04:
       id: metering_mode_0e04
       doc: 'Metering Mode (stills) [Exposure/Color > Metering]: 0 Mode Multi, 1 Mode Center, 2 Mode Spot, 3 Mode
-        Average, 4 Mode Highlight. live settings; 1 of 1 settings on it proved on the camera.'
+        Average, 4 Mode Highlight. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e06:
       id: metering_mode_0e06
       doc: 'Metering Mode (movie) [Exposure/Color > Metering]: 0 Mode Multi, 1 Mode Center, 2 Mode Spot, 3 Mode
-        Average, 4 Mode Highlight. live settings; 1 of 1 settings on it proved on the camera.'
+        Average, 4 Mode Highlight. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e08:
       id: metering_mode_spot_0e08
       doc: 'Metering Mode Spot (stills) [Setup > Still Shooting / Exposure / Media]: 0 Standard, 1 Large. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0e0a:
       id: metering_mode_spot_0e0a
       doc: 'Metering Mode Spot (movie) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Standard, 1 Large. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e0c:
       id: white_balance_0e0c
-      doc: White Balance (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: White Balance (stills) [Exposure/Color > White Balance]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e0e:
       id: white_balance_0e0e
-      doc: White Balance (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: White Balance (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e10:
       id: picture_profile_0e10
-      doc: Picture Profile (stills) [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Picture Profile (stills) [Exposure/Color > Color/Tone]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e12:
       id: picture_profile_0e12
-      doc: Picture Profile (movie) [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Picture Profile (movie) [Exposure/Color > Color/Tone]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e14:
       id: exposure_comp_0e14
-      doc: Exposure Comp. (stills) [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Exposure Comp. (stills) [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0e16:
       id: exposure_comp_0e16
-      doc: Exposure Comp. (movie) [Exposure/Color > Exposure Comp.]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Exposure Comp. (movie) [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0e27:
       id: is_dial_custom_separated_for_still
       doc: 'IS Dial Custom Separated FOR Still [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 Off, 1 On. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e28:
       id: is_dial_custom_separated_for_movie
       doc: 'IS Dial Custom Separated FOR Movie [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 Off, 1 On. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e2f:
       id: is_valid_send_to_smartphone_target_image_rating_1
       doc: 'IS Valid Send TO Smartphone Target Image Rating 1 [Setup > UI Validity / Availability Flags (VALID_*
-        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e30:
       id: is_valid_send_to_smartphone_target_image_rating_2
       doc: 'IS Valid Send TO Smartphone Target Image Rating 2 [Setup > UI Validity / Availability Flags (VALID_*
-        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e31:
       id: is_valid_send_to_smartphone_target_image_rating_3
       doc: 'IS Valid Send TO Smartphone Target Image Rating 3 [Setup > UI Validity / Availability Flags (VALID_*
-        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e32:
       id: is_valid_send_to_smartphone_target_image_rating_4
       doc: 'IS Valid Send TO Smartphone Target Image Rating 4 [Setup > UI Validity / Availability Flags (VALID_*
-        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e33:
       id: is_valid_send_to_smartphone_target_image_rating_5
       doc: 'IS Valid Send TO Smartphone Target Image Rating 5 [Setup > UI Validity / Availability Flags (VALID_*
-        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e34:
       id: is_valid_send_to_smartphone_target_image_rating_off
       doc: 'IS Valid Send TO Smartphone Target Image Rating OFF [Setup > UI Validity / Availability Flags (VALID_*
-        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        / IS_VALID_*)]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e35:
       id: actual_screen_reader_speed
       doc: 'Actual Screen Reader Speed [Setup > Display / Finder / Operation / UI]: 0 Fast 4, 1 Fast 3, 2 Fast 2,
-        3 Fast 1, 4 Normal, 5 Slow 1, 6 Slow 2. live settings; 1 of 1 settings on it proved on the camera.'
+        3 Fast 1, 4 Normal, 5 Slow 1, 6 Slow 2. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e5a:
       id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e5c:
       id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e5e:
       id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e60:
       id: autofocus_area_contrast_detect_af_tracking_af_0_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees [Focus > Focus Area]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0e62:
       id: autofocus_area_contrast_detect_af_tracking_af_90_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees [Focus > Focus Area]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0e64:
       id: autofocus_area_contrast_detect_af_tracking_af_270_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees [Focus > Focus Area]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0e66:
       id: autofocus_area_contrast_detect_af_0_degrees
       doc: 'Autofocus Area Contrast Detect AF 0 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
-        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0e68:
       id: autofocus_area_contrast_detect_af_90_degrees
       doc: 'Autofocus Area Contrast Detect AF 90 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
-        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0e6a:
       id: autofocus_area_contrast_detect_af_270_degrees
       doc: 'Autofocus Area Contrast Detect AF 270 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
-        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0e6c:
       id: registration_autofocus_area_contrast_detect_af_flexible_spot
       doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e6e:
       id: registration_autofocus_area_contrast_detect_af_flexible_spot_0e6e
       doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e70:
       id: registration_autofocus_area_contrast_detect_af_flexible_spot_0e70
       doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees [Focus > Focus Area]: 0 S,
-        1 M, 2 L, 3 XL, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        1 M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e72:
       id: registration_autofocus_area_contrast_detect_af_tracking_af_0
       doc: Registration Autofocus Area Contrast Detect AF Tracking AF 0 Degrees [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0e74:
       id: registration_autofocus_area_contrast_detect_af_tracking_af_9
       doc: Registration Autofocus Area Contrast Detect AF Tracking AF 90 Degrees [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0e76:
       id: registration_autofocus_area_contrast_detect_af_tracking_af_2
       doc: Registration Autofocus Area Contrast Detect AF Tracking AF 270 Degrees [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0e78:
       id: registration_autofocus_area_contrast_detect_af_0_degrees
       doc: 'Registration Autofocus Area Contrast Detect AF 0 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center,
-        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 of 1 settings on it
-        proved on the camera.'
+        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0e7a:
       id: registration_autofocus_area_contrast_detect_af_90_degrees
       doc: 'Registration Autofocus Area Contrast Detect AF 90 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center,
-        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 of 1 settings on it
-        proved on the camera.'
+        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0e7c:
       id: registration_autofocus_area_contrast_detect_af_270_degrees
       doc: 'Registration Autofocus Area Contrast Detect AF 270 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center,
-        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 of 1 settings on it
-        proved on the camera.'
+        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x0e7e:
       id: drive_mode_bracket_multi_array
-      doc: Drive Mode Bracket Multi [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.
+      doc: Drive Mode Bracket Multi [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).
     0x0e82:
       id: drive_mode_bracket_single_array
-      doc: Drive Mode Bracket Single [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.
+      doc: Drive Mode Bracket Single [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).
     0x0e86:
       id: drive_mode_bracket_white_balance_array
-      doc: Drive Mode Bracket White Balance [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on
-        it proved on the camera.
+      doc: Drive Mode Bracket White Balance [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s)
+        (not yet proved on the camera).
     0x0e8a:
       id: drive_mode_bracket_dro_array
-      doc: Drive Mode Bracket DRO [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.
+      doc: Drive Mode Bracket DRO [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).
     0x0e8e:
       id: drive_mode_bracket_order_array
-      doc: Drive Mode Bracket Order [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.
+      doc: Drive Mode Bracket Order [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).
     0x0e93:
       id: nd_filter_0e93
-      doc: 'ND Filter (stills) [Setup > Other Settings & State]: 0 Auto, 1 On, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'ND Filter (stills) [Setup > Other Settings & State]: 0 Auto, 1 On, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0e95:
       id: nd_filter_0e95
       doc: 'ND Filter (movie) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Auto, 1 On, 2 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0e97:
       id: white_balance_adjustment_a_b_auto_0e97
-      doc: White Balance Adjustment A-B Auto (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Auto (stills) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0e99:
       id: white_balance_adjustment_a_b_auto_0e99
-      doc: White Balance Adjustment A-B Auto (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Auto (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0e9b:
       id: white_balance_adjustment_a_b_daylight_0e9b
-      doc: White Balance Adjustment A-B Daylight (stills) [Exposure/Color > White Balance]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Daylight (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0e9d:
       id: white_balance_adjustment_a_b_daylight_0e9d
-      doc: White Balance Adjustment A-B Daylight (movie) [Exposure/Color > White Balance]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Daylight (movie) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0e9f:
       id: white_balance_adjustment_a_b_shade_0e9f
-      doc: White Balance Adjustment A-B Shade (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Shade (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ea1:
       id: white_balance_adjustment_a_b_shade_0ea1
-      doc: White Balance Adjustment A-B Shade (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Shade (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0ea3:
       id: white_balance_adjustment_a_b_cloudy_0ea3
-      doc: White Balance Adjustment A-B Cloudy (stills) [Exposure/Color > White Balance]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Cloudy (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ea5:
       id: white_balance_adjustment_a_b_cloudy_0ea5
-      doc: White Balance Adjustment A-B Cloudy (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Cloudy (movie) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ea7:
       id: white_balance_adjustment_a_b_incandescent_0ea7
       doc: White Balance Adjustment A-B Incandescent (stills) [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0ea9:
       id: white_balance_adjustment_a_b_incandescent_0ea9
       doc: White Balance Adjustment A-B Incandescent (movie) [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0eab:
       id: white_balance_adjustment_a_b_fluorescent_warm_white_0eab
       doc: White Balance Adjustment A-B Fluorescent Warm White (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ead:
       id: white_balance_adjustment_a_b_fluorescent_warm_white_0ead
       doc: White Balance Adjustment A-B Fluorescent Warm White (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eaf:
       id: white_balance_adjustment_a_b_fluorescent_cool_white_0eaf
       doc: White Balance Adjustment A-B Fluorescent Cool White (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eb1:
       id: white_balance_adjustment_a_b_fluorescent_cool_white_0eb1
       doc: White Balance Adjustment A-B Fluorescent Cool White (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eb3:
       id: white_balance_adjustment_a_b_fluorescent_day_white_0eb3
       doc: White Balance Adjustment A-B Fluorescent DAY White (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eb5:
       id: white_balance_adjustment_a_b_fluorescent_day_white_0eb5
       doc: White Balance Adjustment A-B Fluorescent DAY White (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eb7:
       id: white_balance_adjustment_a_b_fluorescent_daylight_0eb7
       doc: White Balance Adjustment A-B Fluorescent Daylight (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eb9:
       id: white_balance_adjustment_a_b_fluorescent_daylight_0eb9
       doc: White Balance Adjustment A-B Fluorescent Daylight (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ebb:
       id: white_balance_adjustment_a_b_underwater_auto_0ebb
       doc: White Balance Adjustment A-B Underwater Auto (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ebd:
       id: white_balance_adjustment_a_b_underwater_auto_0ebd
       doc: White Balance Adjustment A-B Underwater Auto (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ebf:
       id: white_balance_adjustment_a_b_color_temp_color_filter_0ebf
       doc: White Balance Adjustment A-B Color Temp Color Filter (stills) [Exposure/Color > White Balance]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0ec1:
       id: white_balance_adjustment_a_b_color_temp_color_filter_0ec1
       doc: White Balance Adjustment A-B Color Temp Color Filter (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ec3:
       id: white_balance_adjustment_a_b_custom_1_0ec3
-      doc: White Balance Adjustment A-B Custom 1 (stills) [Exposure/Color > White Balance]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 1 (stills) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ec5:
       id: white_balance_adjustment_a_b_custom_1_0ec5
-      doc: White Balance Adjustment A-B Custom 1 (movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 1 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ec7:
       id: white_balance_adjustment_a_b_custom_2_0ec7
-      doc: White Balance Adjustment A-B Custom 2 (stills) [Exposure/Color > White Balance]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 2 (stills) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ec9:
       id: white_balance_adjustment_a_b_custom_2_0ec9
-      doc: White Balance Adjustment A-B Custom 2 (movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 2 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ecb:
       id: white_balance_adjustment_a_b_custom_3_0ecb
-      doc: White Balance Adjustment A-B Custom 3 (stills) [Exposure/Color > White Balance]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 3 (stills) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ecd:
       id: white_balance_adjustment_a_b_custom_3_0ecd
-      doc: White Balance Adjustment A-B Custom 3 (movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Custom 3 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ecf:
       id: white_balance_adjustment_g_m_auto_0ecf
-      doc: White Balance Adjustment G-M Auto (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Auto (stills) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0ed1:
       id: white_balance_adjustment_g_m_auto_0ed1
-      doc: White Balance Adjustment G-M Auto (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Auto (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0ed3:
       id: white_balance_adjustment_g_m_daylight_0ed3
-      doc: White Balance Adjustment G-M Daylight (stills) [Exposure/Color > White Balance]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Daylight (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ed5:
       id: white_balance_adjustment_g_m_daylight_0ed5
-      doc: White Balance Adjustment G-M Daylight (movie) [Exposure/Color > White Balance]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Daylight (movie) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ed7:
       id: white_balance_adjustment_g_m_shade_0ed7
-      doc: White Balance Adjustment G-M Shade (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Shade (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ed9:
       id: white_balance_adjustment_g_m_shade_0ed9
-      doc: White Balance Adjustment G-M Shade (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Shade (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0edb:
       id: white_balance_adjustment_g_m_cloudy_0edb
-      doc: White Balance Adjustment G-M Cloudy (stills) [Exposure/Color > White Balance]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Cloudy (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0edd:
       id: white_balance_adjustment_g_m_cloudy_0edd
-      doc: White Balance Adjustment G-M Cloudy (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Cloudy (movie) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0edf:
       id: white_balance_adjustment_g_m_incandescent_0edf
       doc: White Balance Adjustment G-M Incandescent (stills) [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0ee1:
       id: white_balance_adjustment_g_m_incandescent_0ee1
       doc: White Balance Adjustment G-M Incandescent (movie) [Exposure/Color > White Balance]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0ee3:
       id: white_balance_adjustment_g_m_fluorescent_warm_white_0ee3
       doc: White Balance Adjustment G-M Fluorescent Warm White (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ee5:
       id: white_balance_adjustment_g_m_fluorescent_warm_white_0ee5
       doc: White Balance Adjustment G-M Fluorescent Warm White (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ee7:
       id: white_balance_adjustment_g_m_fluorescent_cool_white_0ee7
       doc: White Balance Adjustment G-M Fluorescent Cool White (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ee9:
       id: white_balance_adjustment_g_m_fluorescent_cool_white_0ee9
       doc: White Balance Adjustment G-M Fluorescent Cool White (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eeb:
       id: white_balance_adjustment_g_m_fluorescent_day_white_0eeb
       doc: White Balance Adjustment G-M Fluorescent DAY White (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eed:
       id: white_balance_adjustment_g_m_fluorescent_day_white_0eed
       doc: White Balance Adjustment G-M Fluorescent DAY White (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0eef:
       id: white_balance_adjustment_g_m_fluorescent_daylight_0eef
       doc: White Balance Adjustment G-M Fluorescent Daylight (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ef1:
       id: white_balance_adjustment_g_m_fluorescent_daylight_0ef1
       doc: White Balance Adjustment G-M Fluorescent Daylight (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ef3:
       id: white_balance_adjustment_g_m_underwater_auto_0ef3
       doc: White Balance Adjustment G-M Underwater Auto (stills) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ef5:
       id: white_balance_adjustment_g_m_underwater_auto_0ef5
       doc: White Balance Adjustment G-M Underwater Auto (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ef7:
       id: white_balance_adjustment_g_m_color_temp_color_filter_0ef7
       doc: White Balance Adjustment G-M Color Temp Color Filter (stills) [Exposure/Color > White Balance]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0ef9:
       id: white_balance_adjustment_g_m_color_temp_color_filter_0ef9
       doc: White Balance Adjustment G-M Color Temp Color Filter (movie) [Exposure/Color > White Balance]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0efb:
       id: white_balance_adjustment_g_m_custom_1_0efb
-      doc: White Balance Adjustment G-M Custom 1 (stills) [Exposure/Color > White Balance]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 1 (stills) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0efd:
       id: white_balance_adjustment_g_m_custom_1_0efd
-      doc: White Balance Adjustment G-M Custom 1 (movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 1 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0eff:
       id: white_balance_adjustment_g_m_custom_2_0eff
-      doc: White Balance Adjustment G-M Custom 2 (stills) [Exposure/Color > White Balance]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 2 (stills) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f01:
       id: white_balance_adjustment_g_m_custom_2_0f01
-      doc: White Balance Adjustment G-M Custom 2 (movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 2 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f03:
       id: white_balance_adjustment_g_m_custom_3_0f03
-      doc: White Balance Adjustment G-M Custom 3 (stills) [Exposure/Color > White Balance]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 3 (stills) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f05:
       id: white_balance_adjustment_g_m_custom_3_0f05
-      doc: White Balance Adjustment G-M Custom 3 (movie) [Exposure/Color > White Balance]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Custom 3 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f09:
       id: autofocus_area_zone_0f09
-      doc: Autofocus Area Zone (stills) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Autofocus Area Zone (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0f0b:
       id: autofocus_area_zone_0f0b
-      doc: Autofocus Area Zone (movie) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Autofocus Area Zone (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0f0e:
       id: recall_camera_setting
       doc: 'Recall Camera Setting [Shooting > Shooting Mode]: 0 Cam.Set1, 1 Cam.Set2, 2 Cam.Set3, 3 Cam.Set M1,
-        4 Cam.Set M2, 5 Cam.Set M3, 6 Cam.Set M4, 7 -. live settings; 1 of 1 settings on it proved on the camera.'
+        4 Cam.Set M2, 5 Cam.Set M3, 6 Cam.Set M4, 7 -. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x0f15:
       id: valid_subject_detection_switch_human
       doc: 'Valid Subject Detection Switch Human [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]:
-        0 Valid, 1 Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        0 Valid, 1 Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f17:
       id: valid_subject_detection_switch_animal
       doc: 'Valid Subject Detection Switch Animal [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]:
-        0 Valid, 1 Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        0 Valid, 1 Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f19:
       id: valid_subject_detection_switch_bird
       doc: 'Valid Subject Detection Switch Bird [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]:
-        0 Valid, 1 Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        0 Valid, 1 Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f1c:
       id: previous_registration_autofocus_area_contrast_detect_af_0_de
       doc: Previous Registration Autofocus Area Contrast Detect AF 0 Degrees [Setup > Autofocus / Subject Detection].
-        live settings; 1 of 1 settings on it proved on the camera.
+        live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0f1e:
       id: previous_registration_autofocus_area_contrast_detect_af_90_d
       doc: Previous Registration Autofocus Area Contrast Detect AF 90 Degrees [Setup > Autofocus / Subject Detection].
-        live settings; 1 of 1 settings on it proved on the camera.
+        live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0f20:
       id: previous_registration_autofocus_area_contrast_detect_af_270
       doc: Previous Registration Autofocus Area Contrast Detect AF 270 Degrees [Setup > Autofocus / Subject Detection].
-        live settings; 1 of 1 settings on it proved on the camera.
+        live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0f22:
       id: focus_magnification_area_center_x
-      doc: Focus Magnification Area Center X [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Focus Magnification Area Center X [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f24:
       id: focus_magnification_area_center_y
-      doc: Focus Magnification Area Center Y [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Focus Magnification Area Center Y [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f26:
       id: focus_magnification_area_center_x_on_position
       doc: Focus Magnification Area Center X ON Position [Setup > Autofocus / Subject Detection]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f28:
       id: focus_magnification_area_center_y_on_position
       doc: Focus Magnification Area Center Y ON Position [Setup > Autofocus / Subject Detection]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f2a:
       id: autofocus_area_zone_0_degrees
-      doc: Autofocus Area Zone 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Zone 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
+        the camera).
     0x0f2c:
       id: autofocus_area_zone_0_degrees_0f2c
-      doc: Autofocus Area Zone 0 Degrees (stills) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Zone 0 Degrees (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f2e:
       id: autofocus_area_zone_0_degrees_0f2e
-      doc: Autofocus Area Zone 0 Degrees (movie) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Zone 0 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f30:
       id: autofocus_area_zone_90_degrees
-      doc: Autofocus Area Zone 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Zone 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0f32:
       id: autofocus_area_zone_90_degrees_0f32
-      doc: Autofocus Area Zone 90 Degrees (stills) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Zone 90 Degrees (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f34:
       id: autofocus_area_zone_90_degrees_0f34
-      doc: Autofocus Area Zone 90 Degrees (movie) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Zone 90 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f36:
       id: autofocus_area_zone_270_degrees
-      doc: Autofocus Area Zone 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Zone 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0f38:
       id: autofocus_area_zone_270_degrees_0f38
-      doc: Autofocus Area Zone 270 Degrees (stills) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Zone 270 Degrees (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f3a:
       id: autofocus_area_zone_270_degrees_0f3a
-      doc: Autofocus Area Zone 270 Degrees (movie) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Zone 270 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f3c:
       id: registration_autofocus_area_zone_0_degrees
-      doc: Registration Autofocus Area Zone 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Registration Autofocus Area Zone 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f3e:
       id: registration_autofocus_area_zone_90_degrees
-      doc: Registration Autofocus Area Zone 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Registration Autofocus Area Zone 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f40:
       id: registration_autofocus_area_zone_270_degrees
-      doc: Registration Autofocus Area Zone 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Registration Autofocus Area Zone 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f42:
       id: autofocus_area_contrast_detect_af_set
-      doc: Autofocus Area Contrast Detect AF SET [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Contrast Detect AF SET [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f44:
       id: focus_area_memory
-      doc: Focus Area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Focus Area memory (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0f46:
       id: autofocus_area_contrast_detect_af_0_degrees_set
-      doc: Autofocus Area Contrast Detect AF 0 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF 0 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f48:
       id: autofocus_area_contrast_detect_af_0_degrees_set_0f48
-      doc: Autofocus Area Contrast Detect AF 0 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF 0 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f4a:
       id: focus_area_memory_0f4a
-      doc: Focus Area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Focus Area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f4c:
       id: autofocus_area_contrast_detect_af_90_degrees_set
-      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f4e:
       id: autofocus_area_contrast_detect_af_90_degrees_set_0f4e
-      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f50:
       id: focus_area_memory_0f50
-      doc: Focus Area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Focus Area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f52:
       id: autofocus_area_contrast_detect_af_270_degrees_set
-      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f54:
       id: autofocus_area_contrast_detect_af_270_degrees_set_0f54
-      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f56:
       id: autofocus_area_contrast_detect_af_flexible_spot_set
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot SET [Focus > Focus Area]: 0 XL, 1 L, 2 M, 3 S, 4 XS.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f58:
       id: spot_size_memory
-      doc: 'Spot size memory (horizontal) [Focus > Focus Area]: 0 XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Spot size memory (horizontal) [Focus > Focus Area]: 0 XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0f5a:
       id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET (stills) [Focus > Focus Area]: 0 XL, 1
-        L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f5c:
       id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se_0f5c
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET (movie) [Focus > Focus Area]: 0 XL, 1
-        L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f5e:
       id: spot_size_memory_0f5e
       doc: 'Spot size memory (vertical, grip down) [Focus > Focus Area]: 0 XL, 1 L, 2 M, 3 S, 4 XS. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0f60:
       id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET (stills) [Focus > Focus Area]: 0 XL,
-        1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f62:
       id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_0f62
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET (movie) [Focus > Focus Area]: 0 XL, 1
-        L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f64:
       id: spot_size_memory_0f64
       doc: 'Spot size memory (vertical, grip up) [Focus > Focus Area]: 0 XL, 1 L, 2 M, 3 S, 4 XS. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0f66:
       id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees_0f66
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (stills) [Focus > Focus Area]: 0 XL,
-        1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f68:
       id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees_0f68
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (movie) [Focus > Focus Area]: 0 XL,
-        1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f6a:
       id: autofocus_area_contrast_detect_af_tracking_af_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF SET [Focus > Focus Area]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF Tracking AF SET [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f6c:
       id: tracking_start_area_memory
-      doc: Tracking start area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Tracking start area memory (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f6e:
       id: autofocus_area_contrast_detect_af_tracking_af_0_degrees_set
       doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f70:
       id: autofocus_area_contrast_detect_af_tracking_af_0_degrees_set_0f70
       doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f72:
       id: tracking_start_area_memory_0f72
-      doc: Tracking start area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Tracking start area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f74:
       id: autofocus_area_contrast_detect_af_tracking_af_90_degrees_set
       doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f76:
       id: autofocus_area_contrast_detect_af_tracking_af_90_degrees_set_0f76
       doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f78:
       id: tracking_start_area_memory_0f78
-      doc: Tracking start area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Tracking start area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f7a:
       id: autofocus_area_contrast_detect_af_tracking_af_270_degrees_se
       doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f7c:
       id: autofocus_area_contrast_detect_af_tracking_af_270_degrees_se_0f7c
       doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f7e:
       id: registration_autofocus_area_contrast_detect_af_0_degrees_set
-      doc: Registration Autofocus Area Contrast Detect AF 0 Degrees SET [Focus > Focus Area]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Registration Autofocus Area Contrast Detect AF 0 Degrees SET [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0f80:
       id: registration_autofocus_area_contrast_detect_af_90_degrees_se
       doc: Registration Autofocus Area Contrast Detect AF 90 Degrees SET [Focus > Focus Area]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0f82:
       id: registration_autofocus_area_contrast_detect_af_270_degrees_s
       doc: Registration Autofocus Area Contrast Detect AF 270 Degrees SET [Focus > Focus Area]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x0f84:
       id: registration_autofocus_area_contrast_detect_af_flexible_spot_0f84
       doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET [Focus > Focus Area]: 0 XL,
-        1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f86:
       id: registration_autofocus_area_contrast_detect_af_flexible_spot_0f86
       doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET [Focus > Focus Area]: 0
-        XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f88:
       id: registration_autofocus_area_contrast_detect_af_flexible_spot_0f88
       doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET [Focus > Focus Area]: 0
-        XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
+        XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f8a:
       id: registration_autofocus_area_contrast_detect_af_tracking_af_0_0f8a
       doc: Registration Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET [Focus > Focus Area]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0f8c:
       id: registration_autofocus_area_contrast_detect_af_tracking_af_9_0f8c
       doc: Registration Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET [Focus > Focus Area]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0f8e:
       id: registration_autofocus_area_contrast_detect_af_tracking_af_2_0f8e
       doc: Registration Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET [Focus > Focus Area]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0f90:
       id: touch_operation_last_selecting_value_on
       doc: 'Touch Operation Last Selecting Value ON [Setup > Display / Finder / Operation / UI]: 0 On, 1 On Playback
-        Only, 2 Off. live settings; 1 of 1 settings on it proved on the camera.'
+        Only, 2 Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f94:
       id: rating_set_custom_key
-      doc: 'Rating Set(Custom Key): ★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Rating Set(Custom Key): ★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f95:
       id: rating_set_custom_key_0f95
-      doc: 'Rating Set(Custom Key): ★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Rating Set(Custom Key): ★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f96:
       id: rating_set_custom_key_0f96
-      doc: 'Rating Set(Custom Key): ★★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Rating Set(Custom Key): ★★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0f97:
       id: rating_set_custom_key_0f97
-      doc: 'Rating Set(Custom Key): ★★★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Rating Set(Custom Key): ★★★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0f98:
       id: rating_set_custom_key_0f98
-      doc: 'Rating Set(Custom Key): ★★★★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Rating Set(Custom Key): ★★★★★ [Playback > Selection/Memo]: 0 Valid, 1 Invalid. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0f99:
       id: base_look_array_0f99
-      doc: Base Look (stills) [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved
-        on the camera.
+      doc: Base Look (stills) [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved
+        on the camera).
     0x0fb9:
       id: base_look_array_0fb9
-      doc: Base Look (movie) [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved
-        on the camera.
+      doc: Base Look (movie) [Exposure/Color > Creative Look ST]. live settings; 18 draft setting(s) (not yet proved
+        on the camera).
     0x0fda:
       id: disp_mode_shoot_monitor_no_info_option
       doc: 'DISP Mode Shoot Monitor NO Info Option [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x0fdc:
       id: act_iso_sensitivity
-      doc: ACT ISO Sensitivity [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: ACT ISO Sensitivity [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0fde:
       id: act_iso_sensitivity_except_movie_iauto
       doc: ACT ISO Sensitivity Except Movie Iauto [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0fe0:
       id: register_the_af_frame_registered_0_degrees
       doc: 'Register THE AF Frame Registered 0 Degrees [Setup > Autofocus / Subject Detection]: 0 Valid, 1 Nonvalid.
-        memory sets; 1 of 1 settings on it proved on the camera.'
+        memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x0fe2:
       id: register_the_af_frame_registered_90_degrees
       doc: 'Register THE AF Frame Registered 90 Degrees [Setup > Autofocus / Subject Detection]: 0 Valid, 1 Nonvalid.
-        memory sets; 1 of 1 settings on it proved on the camera.'
+        memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x0fe4:
       id: register_the_af_frame_registered_270_degrees
       doc: 'Register THE AF Frame Registered 270 Degrees [Setup > Autofocus / Subject Detection]: 0 Valid, 1 Nonvalid.
-        memory sets; 1 of 1 settings on it proved on the camera.'
+        memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x0fe6:
       id: autofocus_area_contrast_detect_af_act
-      doc: Autofocus Area Contrast Detect AF ACT [Setup > Autofocus / Subject Detection]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Autofocus Area Contrast Detect AF ACT [Setup > Autofocus / Subject Detection]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0fe8:
       id: autofocus_area_contrast_detect_af_0_degrees_act
       doc: Autofocus Area Contrast Detect AF 0 Degrees ACT [Setup > Autofocus / Subject Detection]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0fea:
       id: autofocus_area_contrast_detect_af_0_degrees_act_0fea
       doc: Autofocus Area Contrast Detect AF 0 Degrees ACT (stills) [Setup > Autofocus / Subject Detection]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0fec:
       id: autofocus_area_contrast_detect_af_0_degrees_act_0fec
       doc: Autofocus Area Contrast Detect AF 0 Degrees ACT (movie) [Setup > Autofocus / Subject Detection]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0fee:
       id: autofocus_area_contrast_detect_af_90_degrees_act
       doc: Autofocus Area Contrast Detect AF 90 Degrees ACT [Setup > Autofocus / Subject Detection]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ff0:
       id: autofocus_area_contrast_detect_af_90_degrees_act_0ff0
       doc: Autofocus Area Contrast Detect AF 90 Degrees ACT (stills) [Setup > Autofocus / Subject Detection]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0ff2:
       id: autofocus_area_contrast_detect_af_90_degrees_act_0ff2
       doc: Autofocus Area Contrast Detect AF 90 Degrees ACT (movie) [Setup > Autofocus / Subject Detection]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0ff4:
       id: autofocus_area_contrast_detect_af_270_degrees_act
       doc: Autofocus Area Contrast Detect AF 270 Degrees ACT [Setup > Autofocus / Subject Detection]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x0ff6:
       id: autofocus_area_contrast_detect_af_270_degrees_act_0ff6
       doc: Autofocus Area Contrast Detect AF 270 Degrees ACT (stills) [Setup > Autofocus / Subject Detection]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0ff8:
       id: autofocus_area_contrast_detect_af_270_degrees_act_0ff8
       doc: Autofocus Area Contrast Detect AF 270 Degrees ACT (movie) [Setup > Autofocus / Subject Detection]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x0ffa:
       id: white_balance_adjustment_a_b_flash_0ffa
-      doc: White Balance Adjustment A-B Flash (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Flash (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0ffc:
       id: white_balance_adjustment_a_b_flash_0ffc
-      doc: White Balance Adjustment A-B Flash (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment A-B Flash (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0ffe:
       id: white_balance_adjustment_g_m_flash_0ffe
-      doc: White Balance Adjustment G-M Flash (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Flash (stills) [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1000:
       id: white_balance_adjustment_g_m_flash_1000
-      doc: White Balance Adjustment G-M Flash (movie) [Exposure/Color > White Balance]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: White Balance Adjustment G-M Flash (movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1004:
       id: preserved_white_balance_adjustment_g_m_custom_1
-      doc: Preserved White Balance Adjustment G-M Custom 1 [Exposure/Color > White Balance]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Preserved White Balance Adjustment G-M Custom 1 [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1006:
       id: preserved_white_balance_adjustment_g_m_custom_2
-      doc: Preserved White Balance Adjustment G-M Custom 2 [Exposure/Color > White Balance]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Preserved White Balance Adjustment G-M Custom 2 [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1008:
       id: preserved_white_balance_adjustment_g_m_custom_3
-      doc: Preserved White Balance Adjustment G-M Custom 3 [Exposure/Color > White Balance]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Preserved White Balance Adjustment G-M Custom 3 [Exposure/Color > White Balance]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x100b:
       id: shoot_mode_100b
       doc: 'Shoot Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority, 3 Shutter
-        Priority, 4 Manual Exposure, 5 Memory recall, 6 Scene Selection. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        Priority, 4 Manual Exposure, 5 Memory recall, 6 Scene Selection. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x100c:
       id: zoom_speed
-      doc: 'Zoom Speed [Shooting > Zoom]: 0 Slow, 1 Normal, 2 Fast. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Zoom Speed [Shooting > Zoom]: 0 Slow, 1 Normal, 2 Fast. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1010:
       id: self_timer
-      doc: 'Self-timer [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Self-timer [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1012:
       id: movie_with_shot_mark
       doc: 'Movie with Shot Mark [Network > Cnct./Remote Sht.]: 0 Cut to 60 seconds, 1 Cut to 30 seconds, 2 Cut
-        to 15 seconds, 3 Don''t Cut. live settings; 1 of 1 settings on it proved on the camera.'
+        to 15 seconds, 3 Don''t Cut. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1013:
       id: button
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1014:
       id: button_1014
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1015:
       id: icon_touch_function
-      doc: 'Icon Touch Function [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Icon Touch Function [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1016:
       id: swipe_up
-      doc: 'Swipe Up [Setup > Touch Operation]: 0 Open the Fn Menu, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Swipe Up [Setup > Touch Operation]: 0 Open the Fn Menu, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1017:
       id: power_off_w_monitor
       doc: 'Power OFF w/ monitor [Setup > Power Setting Option]: 0 Power OFF, 1 Not Power OFF. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x1018:
       id: audio_signal_1018
-      doc: 'Audio Signal(Start/End) [Setup > Sound Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Audio Signal(Start/End) [Setup > Sound Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1019:
       id: shoot_mode_1019
-      doc: Shoot Mode [Setup > Setup Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Shoot Mode [Setup > Setup Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x101b:
       id: write_serial_number_101b
-      doc: 'Write Serial Number [Shooting > File]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Write Serial Number [Shooting > File]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x101c:
       id: monitor_flip_direction
       doc: 'Monitor Flip Direction [Setup > Finder/Monitor]: 0 Auto, 1 Horizontal Flip, 2 180 Degree Flip, 3 No
-        Flip, 4 Mirror Flip, 5 180 Degree Flip, 6 No Flip. live settings; 1 of 1 settings on it proved on the camera.'
+        Flip, 4 Mirror Flip, 5 180 Degree Flip, 6 No Flip. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x101d:
       id: log_shooting
       doc: 'Log Shooting [Shooting > Image Quality/Rec]: 0 Off, 1 On (Flexible ISO), 2 Cine EI Quick, 3 Cine EI.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x101f:
       id: color_gamut
-      doc: 'Color Gamut [Shooting > Image Quality/Rec]: 0 Cine S LOG3, 1 S LOG3, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Color Gamut [Shooting > Image Quality/Rec]: 0 Cine S LOG3, 1 S LOG3, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1021:
       id: embed_lut_file
-      doc: 'Embed LUT File [Shooting > Image Quality/Rec]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Embed LUT File [Shooting > Image Quality/Rec]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1023:
       id: base_iso
-      doc: 'Base ISO [Exposure/Color > Exposure]: 0 ISO 800, 1 ISO 2500, 2 -. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Base ISO [Exposure/Color > Exposure]: 0 ISO 800, 1 ISO 2500, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1025:
       id: base_iso_switch_ei
-      doc: Base ISO Switch EI [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Base ISO Switch EI [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x1027:
       id: exposure_index
-      doc: Exposure Index [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Exposure Index [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x1029:
       id: exposure_index_1029
-      doc: Exposure Index [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Exposure Index [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x102b:
       id: exposure_index_102b
-      doc: Exposure Index [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Exposure Index [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x102d:
       id: select_lut
-      doc: Select LUT [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Select LUT [Exposure/Color > Color/Tone]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x102f:
       id: stby_rec_touch_icon
-      doc: 'STBY/REC Touch Icon [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'STBY/REC Touch Icon [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1030:
       id: display_lut
-      doc: 'Display LUT [Setup > Display Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Display LUT [Setup > Display Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1031:
       id: pixel_map_notification
-      doc: 'Pixel Map. Notification [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Pixel Map. Notification [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1032:
       id: bulb_timer
-      doc: 'BULB Timer [Exposure/Color > Exposure]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'BULB Timer [Exposure/Color > Exposure]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1034:
       id: full_time_dmf
-      doc: 'Full Time DMF [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Full Time DMF [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x1036:
       id: regist_face_priority
-      doc: 'Regist. Face Priority [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Regist. Face Priority [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1038:
       id: tracking_shift_range
       doc: 'Tracking Shift Range (Human) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x103a:
       id: recognition_priority_set
       doc: 'Recognition Priority Set. [Setup > Setup Option]: 0 Auto, 1 Priority on Animals, 2 Priority on Birds.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x103c:
       id: tracking_shift_range_103c
       doc: 'Tracking Shift Range (Animal) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x103e:
       id: tracking_persistence_lvl
       doc: 'Tracking Persistence Lvl (Animal) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3
-        4, 4 5(Locked On). live settings; 1 of 1 settings on it proved on the camera.'
+        4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1040:
       id: recognition_sensitivity
       doc: 'Recognition Sensitivity (Animal) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1042:
       id: recognition_part
       doc: 'Recognition Part (Individual Animal) [Setup > Setup Option]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1044:
       id: tracking_shift_range_1044
       doc: 'Tracking Shift Range (Bird) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1046:
       id: tracking_persistence_lvl_1046
       doc: 'Tracking Persistence Lvl (Bird) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3 4,
-        4 5(Locked On). live settings; 1 of 1 settings on it proved on the camera.'
+        4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1048:
       id: recognition_sensitivity_1048
       doc: 'Recognition Sensitivity (Bird) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x104a:
       id: recognition_part_104a
       doc: 'Recognition Part (Individual Bird) [Setup > Setup Option]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x108d:
       id: pplut1_link_uset_lut
-      doc: Pplut1 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Pplut1 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x108f:
       id: pplut2_link_uset_lut
-      doc: Pplut2 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Pplut2 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1091:
       id: pplut3_link_uset_lut
-      doc: Pplut3 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Pplut3 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1093:
       id: pplut4_link_uset_lut
-      doc: Pplut4 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Pplut4 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x109d:
       id: reg_flash_shooting_set_iso
-      doc: 'Reg. Flash Shooting Set: ISO [Exposure/Color > Flash]. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Reg. Flash Shooting Set: ISO [Exposure/Color > Flash]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x10a0:
       id: focus_bracket_order
-      doc: 'Focus Bracket Order [Shooting > Drive Mode]: 0 0→+, 1 0→-→+. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Focus Bracket Order [Shooting > Drive Mode]: 0 0→+, 1 0→-→+. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x10a2:
       id: exposure_smoothing
-      doc: 'Exposure Smoothing [Shooting > Drive Mode]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Exposure Smoothing [Shooting > Drive Mode]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x10a4:
       id: shooting_interval
       doc: 'Shooting Interval [Shooting > Drive Mode]: 0 Shortest, 1 1 Sec, 2 2 Sec, 3 3 Sec, 4 5 Sec, 5 10 Sec,
-        6 15 sec, 7 30 Sec. live settings; 1 of 1 settings on it proved on the camera.'
+        6 15 sec, 7 30 Sec. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10a6:
       id: focus_brckt_saving_dest
-      doc: 'Focus Brckt Saving Dest [Shooting > Drive Mode]: 0 Current Folder, 1 New Folder. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Brckt Saving Dest [Shooting > Drive Mode]: 0 Current Folder, 1 New Folder. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x10a8:
       id: focus_bracket_number_of_shots
-      doc: Focus Bracket Number OF Shots [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Focus Bracket Number OF Shots [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x10aa:
       id: focus_bracket_depth
-      doc: Focus Bracket Depth [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Focus Bracket Depth [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x10b4:
       id: shoot_mode_dial_position
-      doc: Shoot Mode Dial Position [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Shoot Mode Dial Position [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x10b5:
       id: shoot_mode_switch_position
       doc: 'Shoot Mode Switch Position [Setup > Still Shooting / Exposure / Media]: 0 Still, 1 Movie, 2 S And Q.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10b7:
       id: ss_range_flash_shooting_min
-      doc: SS Range Flash Shooting MIN [Exposure/Color > Flash]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: SS Range Flash Shooting MIN [Exposure/Color > Flash]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x10b9:
       id: ss_range_flash_shooting_max
-      doc: SS Range Flash Shooting MAX [Exposure/Color > Flash]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: SS Range Flash Shooting MAX [Exposure/Color > Flash]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x10bb:
       id: reg_flash_shooting_set_iso_auto_min
-      doc: 'Reg. Flash Shooting Set: ISO AUTO Min [Exposure/Color > Flash]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Reg. Flash Shooting Set: ISO AUTO Min [Exposure/Color > Flash]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x10bd:
       id: reg_flash_shooting_set_iso_auto_max
-      doc: 'Reg. Flash Shooting Set: ISO AUTO Max [Exposure/Color > Flash]. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Reg. Flash Shooting Set: ISO AUTO Max [Exposure/Color > Flash]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x10bf:
       id: latitude_auto
-      doc: Latitude Auto [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Latitude Auto [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x10c1:
       id: latitude_low
-      doc: Latitude LOW [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Latitude LOW [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x10c3:
       id: latitude_high
-      doc: Latitude High [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Latitude High [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x10c5:
       id: separate_flash_shooting_ss_range
-      doc: 'Separate Flash Shooting SS Range [Exposure/Color > Flash]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Flash Shooting SS Range [Exposure/Color > Flash]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x10c7:
       id: separate_flash_shooting_iso
-      doc: 'Separate Flash Shooting ISO [Exposure/Color > Flash]: 0 ISO Off, 1 ISO On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Separate Flash Shooting ISO [Exposure/Color > Flash]: 0 ISO Off, 1 ISO On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x10ca:
       id: bulb_exposure_time
-      doc: Bulb Exposure Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Bulb Exposure Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x10cd:
       id: recognition_target_auto_animal_recog_part_sel_settings_eye_h
       doc: 'Recognition Target > Auto > Animal > Recog. Part Sel. Settings: Eye/Head/Body [Focus > Recognition Target].
-        live settings; 3 of 3 settings on it proved on the camera.'
+        live settings; 3 draft setting(s) (not yet proved on the camera).'
     0x10d3:
       id: recognition_target_animal_bird_recog_part_sel_settings_eye_h
       doc: 'Recognition Target > Animal/Bird > Recog. Part Sel. Settings: Eye/Head/Body [Focus > Recognition Target].
-        live settings; 4 of 4 settings on it proved on the camera.'
+        live settings; 4 draft setting(s) (not yet proved on the camera).'
     0x10db:
       id: recognition_target_auto_bird_recog_part_sel_settings_eye_hea
       doc: 'Recognition Target > Auto > Bird > Recog. Part Sel. Settings: Eye/Head/Body [Focus > Recognition Target].
-        live settings; 3 of 3 settings on it proved on the camera.'
+        live settings; 3 draft setting(s) (not yet proved on the camera).'
     0x10e1:
       id: recognition_part_10e1
       doc: 'Recognition Part (Animal Bird) [Setup > Setup Option]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye, 3 Follow
-        Individ. Set.. live settings; 1 of 1 settings on it proved on the camera.'
+        Individ. Set.. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10e3:
       id: tracking_shift_range_10e3
       doc: 'Tracking Shift Range (Insect) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10e5:
       id: tracking_persistence_lvl_10e5
       doc: 'Tracking Persistence Lvl (Insect) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3
-        4, 4 5(Locked On). live settings; 1 of 1 settings on it proved on the camera.'
+        4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10e7:
       id: recognition_sensitivity_10e7
       doc: 'Recognition Sensitivity (Insect) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10e9:
       id: tracking_shift_range_10e9
       doc: 'Tracking Shift Range (CAR Train) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10eb:
       id: tracking_persistence_lvl_10eb
       doc: 'Tracking Persistence Lvl (CAR Train) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard),
-        3 4, 4 5(Locked On). live settings; 1 of 1 settings on it proved on the camera.'
+        3 4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10ed:
       id: recognition_sensitivity_10ed
       doc: 'Recognition Sensitivity (CAR Train) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10ef:
       id: tracking_shift_range_10ef
       doc: 'Tracking Shift Range (Plane) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10f1:
       id: tracking_persistence_lvl_10f1
       doc: 'Tracking Persistence Lvl (Plane) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3 4,
-        4 5(Locked On). live settings; 1 of 1 settings on it proved on the camera.'
+        4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10f3:
       id: recognition_sensitivity_10f3
       doc: 'Recognition Sensitivity (Plane) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10f6:
       id: exposure_index_10f6
-      doc: Exposure Index [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Exposure Index [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x10f8:
       id: base_sensitivity
-      doc: 'Base Sensitivity [Setup > Other Settings & State]: 0 Auto, 1 Low, 2 High. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Base Sensitivity [Setup > Other Settings & State]: 0 Auto, 1 Low, 2 High. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x10fb:
       id: movie_self_timer_countdown_time
       doc: 'Movie Self Timer Countdown Time [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 0, 1 3, 2 5, 3 10.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10fd:
       id: movie_self_timer_repeat
       doc: 'Movie Self Timer Repeat [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1101:
       id: step_zoom_mag_1_selecting
       doc: 'Step Zoom MAG 1 Selecting [Setup > Preset Focus / Zoom / Lens]: 0 Valid, 1 Invalid. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x1103:
       id: step_zoom_mag_15_selecting
       doc: 'Step Zoom MAG 15 Selecting [Setup > Preset Focus / Zoom / Lens]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1105:
       id: step_zoom_mag_2_selecting
       doc: 'Step Zoom MAG 2 Selecting [Setup > Preset Focus / Zoom / Lens]: 0 Valid, 1 Invalid. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x1107:
       id: recog_trgt_select_auto_array
-      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved on
-        the camera.'
+      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
+        on the camera).'
     0x1118:
       id: step_zoom_mag_4_selecting
       doc: 'Step Zoom MAG 4 Selecting [Setup > Preset Focus / Zoom / Lens]: 0 Valid, 1 Invalid. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x1120:
       id: extern_exposure_mode_defocus_priority_auto
       doc: 'Extern Exposure Mode Defocus Priority Auto [Setup > External State Mirror (EXTERN_*)]: 0 Auto Off, 1
-        Auto On. memory sets; 1 of 1 settings on it proved on the camera.'
+        Auto On. memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x1122:
       id: raw_j_trans_trgt
       doc: 'RAW+J Trans. Trgt. [Setup > Network / FTP / USB / Remote]: 0 JPEG Only, 1 RAW Only, 2 RAW & JPEG. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1125:
       id: recalled_memory_exposure_mode
       doc: 'Recalled memory exposure mode [Shooting > Shooting Mode]: 0 Memory recall, 1 Cam.Set1, 2 Cam.Set2, 3
-        Cam.Set3, 4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        Cam.Set3, 4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1126:
       id: still_exposure_mode_scn
       doc: 'Still Exposure Mode SCN [Setup > Still Shooting / Exposure / Media]: 0 Portrait, 1 Sports Action, 2
-        Macro, 3 Landscape, 4 Sunset, 5 Night Scene, 6 Night Portrait. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        Macro, 3 Landscape, 4 Sunset, 5 Night Scene, 6 Night Portrait. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1127:
       id: movie_exposure_mode_mr
       doc: 'Movie Exposure Mode MR [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Memory recall, 1 Cam.Set1,
-        2 Cam.Set2, 3 Cam.Set3, 4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 of 1 settings
-        on it proved on the camera.'
+        2 Cam.Set2, 3 Cam.Set3, 4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1128:
       id: s_q_exposure_mode_mr
       doc: 'S Q Exposure Mode MR [Setup > Still Shooting / Exposure / Media]: 0 Memory recall, 1 Cam.Set1, 2 Cam.Set2,
-        3 Cam.Set3, 4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 of 1 settings on it
-        proved on the camera.'
+        3 Cam.Set3, 4 Cam.Set M1, 5 Cam.Set M2, 6 Cam.Set M3, 7 Cam.Set M4. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1130:
       id: background_defocus_current_amount
-      doc: Background Defocus Current Amount [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Background Defocus Current Amount [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1132:
       id: subject_detection_for_aidic
-      doc: Subject Detection FOR Aidic [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Subject Detection FOR Aidic [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1134:
       id: rec_frame_rate_1134
       doc: 'Rec Frame Rate (XAVC HS 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30P, 3 25P, 4 24p, 5 -,
-        6 24 00P. live settings; 1 of 1 settings on it proved on the camera.'
+        6 24 00P. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1136:
       id: rec_frame_rate_1136
       doc: 'Rec Frame Rate (XAVC S 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5 -, 6
-        24 00P. live settings; 1 of 1 settings on it proved on the camera.'
+        24 00P. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1138:
       id: rec_frame_rate_1138
       doc: 'Rec Frame Rate (XAVC S HD) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5 -, 6
-        24 00P. live settings; 1 of 1 settings on it proved on the camera.'
+        24 00P. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x113a:
       id: rec_frame_rate_113a
       doc: 'Rec Frame Rate (XAVC S-I 4K) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5 -,
-        6 24 00P. live settings; 1 of 1 settings on it proved on the camera.'
+        6 24 00P. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x113c:
       id: rec_frame_rate_113c
       doc: 'Rec Frame Rate (XAVC S-I HD) [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5 -,
-        6 24 00P. live settings; 1 of 1 settings on it proved on the camera.'
+        6 24 00P. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x113e:
       id: interval_time
-      doc: Interval Time [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Interval Time [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x1140:
       id: record_setting_1140
-      doc: Record Setting (XAVC HS 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC HS 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1142:
       id: record_setting_1142
-      doc: Record Setting (XAVC HS 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC HS 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1144:
       id: record_setting_1144
-      doc: Record Setting (XAVC S 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1146:
       id: record_setting_1146
-      doc: Record Setting (XAVC S 4K 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S 4K 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1148:
       id: record_setting_1148
-      doc: Record Setting (XAVC S 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Record Setting (XAVC S 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x114a:
       id: record_setting_114a
-      doc: Record Setting (XAVC S HD 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S HD 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x114c:
       id: record_setting_114c
-      doc: Record Setting (XAVC S HD 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Record Setting (XAVC S HD 30p/25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x114e:
       id: record_setting_114e
-      doc: Record Setting (XAVC S HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Record Setting (XAVC S HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1150:
       id: record_setting_1150
-      doc: Record Setting (XAVC S-I 4K 60p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 60p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1152:
       id: record_setting_1152
-      doc: Record Setting (XAVC S-I 4K 50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1154:
       id: record_setting_1154
-      doc: Record Setting (XAVC S-I 4K 30p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 30p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1156:
       id: record_setting_1156
-      doc: Record Setting (XAVC S-I 4K 25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1158:
       id: record_setting_1158
-      doc: Record Setting (XAVC S-I 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I 4K 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x115a:
       id: record_setting_115a
-      doc: Record Setting (XAVC S-I HD 60p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 60p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x115c:
       id: record_setting_115c
-      doc: Record Setting (XAVC S-I HD 50p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x115e:
       id: record_setting_115e
-      doc: Record Setting (XAVC S-I HD 30p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 30p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1160:
       id: record_setting_1160
-      doc: Record Setting (XAVC S-I HD 25p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 25p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1162:
       id: record_setting_1162
-      doc: Record Setting (XAVC S-I HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting (XAVC S-I HD 24p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1164:
       id: video_light_setting
       doc: 'Video Light Setting [Shooting > Image Quality/Rec]: 0 Off, 1 2 Sec, 2 5 Sec, 3 10 Sec. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1166:
       id: auto_scene_selection
       doc: 'Auto/Scene Selection [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Scene Selection, 2 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1167:
       id: microphone_directivity
       doc: 'Microphone Directivity [Shooting > Audio Recording]: 0 Auto, 1 Front, 2 All Directions, 3 Rear. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1169:
       id: framing_stabilizer
-      doc: 'Framing Stabilizer [Shooting > Image Stabilization]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Framing Stabilizer [Shooting > Image Stabilization]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x116b:
       id: cinematic_vlog_set
-      doc: 'Cinematic Vlog Set. [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Cinematic Vlog Set. [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x116d:
       id: auto_framing
-      doc: 'Auto Framing [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Auto Framing [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x116f:
       id: crop_level
       doc: 'Crop Level [Shooting > Shooting Option]: 0 Large crop level, 1 Medium crop level, 2 Small crop level.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1171:
       id: framing_oper_mode
       doc: 'Framing Oper. Mode [Shooting > Shooting Option]: 0 Start When Tracking, 1 Auto Start, 2 Auto Start(15s
-        swtc), 3 Auto Start(30s swtc). live settings; 1 of 1 settings on it proved on the camera.'
+        swtc), 3 Auto Start(30s swtc). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1173:
       id: framing_tracking_speed
-      doc: 'Framing Tracking Speed [Shooting > Shooting Option]: 0 1, 1 2, 2 3, 3 4, 4 5. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Framing Tracking Speed [Shooting > Shooting Option]: 0 1, 1 2, 2 3, 3 4, 4 5. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1175:
       id: movie_rec_streaming
-      doc: 'Movie Rec/Streaming [Shooting > Shooting Option]: 0 Crop, 1 Do not crop. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Movie Rec/Streaming [Shooting > Shooting Option]: 0 Crop, 1 Do not crop. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1177:
       id: hdmi_output
-      doc: 'HDMI Output [Shooting > Shooting Option]: 0 Crop, 1 Do not crop. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'HDMI Output [Shooting > Shooting Option]: 0 Crop, 1 Do not crop. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1179:
       id: sbj_recog_frm_disp_1179
-      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x117b:
       id: sbj_recog_frm_disp_117b
-      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Sbj Recog Frm Disp. [Focus > Subject Recognition]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x117e:
       id: shoot_mode_sel_screen
-      doc: 'Shoot Mode Sel. Screen [Setup > Display Option]: 0 Display, 1 Not Displayed. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Shoot Mode Sel. Screen [Setup > Display Option]: 0 Display, 1 Not Displayed. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x117f:
       id: look
-      doc: Look [Setup > Setup Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Look [Setup > Setup Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1181:
       id: mood
-      doc: 'Mood [Setup > Setup Option]: 0 Normal, 1 Sunflower, 2 Ocean, 3 Forest, 4 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Mood [Setup > Setup Option]: 0 Normal, 1 Sunflower, 2 Ocean, 3 Forest, 4 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1183:
       id: af_transition_speed_1183
-      doc: 'AF Transition Speed [Setup > Setup Option]: 0 High, 1 Middle, 2 Low, 3 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'AF Transition Speed [Setup > Setup Option]: 0 High, 1 Middle, 2 Low, 3 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1185:
       id: s_q_tl_shoot_mode_mode_toggle_slow_quick_motion
       doc: S Q TL Shoot Mode Mode Toggle Slow Quick Motion [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x1186:
       id: s_q_tl_shoot_mode_mode_toggle_time_lapse_movie
       doc: S Q TL Shoot Mode Mode Toggle Time Lapse Movie [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x1187:
       id: object_follow_assist_on
       doc: 'Object Follow Assist ON [Setup > Other Settings & State]: 0 On: Center, 1 On: Manual. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x118a:
       id: s_q_time_lapse_shoot_mode
-      doc: 'S&Q/Time-lapse Shoot Mode [Shooting > Shooting Mode]: 0 S&Q Motion, 1 Time-lapse. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'S&Q/Time-lapse Shoot Mode [Shooting > Shooting Mode]: 0 S&Q Motion, 1 Time-lapse. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x118b:
       id: valid_mic_directivity
       doc: 'Valid MIC Directivity [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]: 0 Off, 1 On.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1194:
       id: shooting_touch_function_touch_focus
       doc: 'Shooting Touch Function Touch Focus [Setup > Touch Operation]: 0 Touch Focus, 1 Touch Focus+AE. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1195:
       id: shooting_touch_function_touch_tracking
       doc: 'Shooting Touch Function Touch Tracking [Setup > Touch Operation]: 0 Touch Tracking, 1 TouchTracking+AE.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1196:
       id: shooting_touch_function_touch_shutter
       doc: 'Shooting Touch Function Touch Shutter [Setup > Touch Operation]: 0 Touch Shutter, 1 Touch Shutter+AE.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1197:
       id: extern_cinematic_mode
       doc: 'Extern Cinematic Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Off, 1 Mode On. memory sets;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x119e:
       id: extern_dci_4k_rec_frame_rate
-      doc: Extern DCI 4K Rec Frame Rate [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern DCI 4K Rec Frame Rate [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x119f:
       id: shooting_screen
-      doc: 'Shooting Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shooting Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x11a0:
       id: footer_icon_touch
-      doc: 'Footer Icon Touch [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Footer Icon Touch [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x11a1:
       id: swipe_right
       doc: 'Swipe Right [Setup > Touch Operation]: 0 Icon Display: Left, 1 Icon Display: L&R, 2 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x11a2:
       id: swipe_left
       doc: 'Swipe Left [Setup > Touch Operation]: 0 Icon Display: Right, 1 Icon Display: L&R, 2 Off. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x11a3:
       id: icon_when_monitor_flipped
-      doc: 'Icon When Monitor Flipped [Setup > Touch Operation]: 0 Flip, 1 Do Not Flip. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Icon When Monitor Flipped [Setup > Touch Operation]: 0 Flip, 1 Do Not Flip. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x11a4:
       id: playback_screen
-      doc: 'Playback Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Playback Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x11a5:
       id: menu_screen
-      doc: 'Menu Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Menu Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x11aa:
       id: memory_slot_registration_family
       doc: 'Memory slot registration family [Shooting > Shooting Mode]: 0 Still, 1 Movie, 2 Pano, 3 3D, 4 Hfr. memory
-        sets; 1 of 1 settings on it proved on the camera.'
+        sets; 1 draft setting(s) (not yet proved on the camera).'
     0x11ac:
       id: memory_slot_exposure_mode
-      doc: Memory slot exposure mode (stills registration) [Shooting > Shooting Mode]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Memory slot exposure mode (stills registration) [Shooting > Shooting Mode]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11ae:
       id: extern_settingsave_param_orientation_horizontal_flexiblespot
       doc: Extern Settingsave Param Orientation Horizontal Flexiblespot X [Setup > External State Mirror (EXTERN_*)].
-        memory sets; 1 of 1 settings on it proved on the camera.
+        memory sets; 1 draft setting(s) (not yet proved on the camera).
     0x11b0:
       id: extern_settingsave_param_orientation_horizontal_flexiblespot_11b0
       doc: Extern Settingsave Param Orientation Horizontal Flexiblespot Y [Setup > External State Mirror (EXTERN_*)].
-        memory sets; 1 of 1 settings on it proved on the camera.
+        memory sets; 1 draft setting(s) (not yet proved on the camera).
     0x11b4:
       id: extern_param_wb_adjust_auto_lb
-      doc: Extern Param WB Adjust Auto LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Auto LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11b6:
       id: extern_param_wb_adjust_daylight_lb
-      doc: Extern Param WB Adjust Daylight LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Extern Param WB Adjust Daylight LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11b8:
       id: extern_param_wb_adjust_cloudy_lb
-      doc: Extern Param WB Adjust Cloudy LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Cloudy LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11ba:
       id: extern_param_wb_adjust_shade_lb
-      doc: Extern Param WB Adjust Shade LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Shade LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11bc:
       id: extern_param_wb_adjust_fluorescent2_lb
-      doc: Extern Param WB Adjust Fluorescent2 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent2 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11be:
       id: extern_param_wb_adjust_fluorescent3_lb
-      doc: Extern Param WB Adjust Fluorescent3 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent3 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11c0:
       id: extern_param_wb_adjust_fluorescent4_lb
-      doc: Extern Param WB Adjust Fluorescent4 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent4 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11c2:
       id: extern_param_wb_adjust_fluorescent1_lb
-      doc: Extern Param WB Adjust Fluorescent1 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent1 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11c4:
       id: extern_param_wb_adjust_incandescent_lb
-      doc: Extern Param WB Adjust Incandescent LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Incandescent LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11c6:
       id: extern_param_wb_adjust_flash_lb
-      doc: Extern Param WB Adjust Flash LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Flash LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11c8:
       id: extern_param_wb_adjust_custom1_lb
-      doc: Extern Param WB Adjust Custom1 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Custom1 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11ca:
       id: extern_param_wb_adjust_custom2_lb
-      doc: Extern Param WB Adjust Custom2 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Custom2 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11cc:
       id: extern_param_wb_adjust_custom3_lb
-      doc: Extern Param WB Adjust Custom3 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Custom3 LB [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11ce:
       id: extern_param_wb_adjust_color_temperature_lb
       doc: Extern Param WB Adjust Color Temperature LB [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11d0:
       id: extern_param_wb_adjust_underwater_auto_lb
       doc: Extern Param WB Adjust Underwater Auto LB [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11d2:
       id: extern_param_wb_adjust_auto_cc
-      doc: Extern Param WB Adjust Auto CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Auto CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11d4:
       id: extern_param_wb_adjust_daylight_cc
-      doc: Extern Param WB Adjust Daylight CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Extern Param WB Adjust Daylight CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11d6:
       id: extern_param_wb_adjust_cloudy_cc
-      doc: Extern Param WB Adjust Cloudy CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Cloudy CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11d8:
       id: extern_param_wb_adjust_shade_cc
-      doc: Extern Param WB Adjust Shade CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Shade CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11da:
       id: extern_param_wb_adjust_fluorescent2_cc
-      doc: Extern Param WB Adjust Fluorescent2 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent2 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11dc:
       id: extern_param_wb_adjust_fluorescent3_cc
-      doc: Extern Param WB Adjust Fluorescent3 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent3 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11de:
       id: extern_param_wb_adjust_fluorescent4_cc
-      doc: Extern Param WB Adjust Fluorescent4 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent4 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11e0:
       id: extern_param_wb_adjust_fluorescent1_cc
-      doc: Extern Param WB Adjust Fluorescent1 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Fluorescent1 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11e2:
       id: extern_param_wb_adjust_incandescent_cc
-      doc: Extern Param WB Adjust Incandescent CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Incandescent CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11e4:
       id: extern_param_wb_adjust_flash_cc
-      doc: Extern Param WB Adjust Flash CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Flash CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x11e6:
       id: extern_param_wb_adjust_custom1_cc
-      doc: Extern Param WB Adjust Custom1 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Custom1 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11e8:
       id: extern_param_wb_adjust_custom2_cc
-      doc: Extern Param WB Adjust Custom2 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Custom2 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11ea:
       id: extern_param_wb_adjust_custom3_cc
-      doc: Extern Param WB Adjust Custom3 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Param WB Adjust Custom3 CC [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11ec:
       id: extern_param_wb_adjust_color_temperature_cc
       doc: Extern Param WB Adjust Color Temperature CC [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11ee:
       id: extern_param_wb_adjust_underwater_auto_cc
       doc: Extern Param WB Adjust Underwater Auto CC [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11f0:
       id: extern_param_wb_adjust_auto_lb_decimal
-      doc: Extern Param WB Adjust Auto LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Auto LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x11f2:
       id: extern_param_wb_adjust_daylight_lb_decimal
       doc: Extern Param WB Adjust Daylight LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11f4:
       id: extern_param_wb_adjust_cloudy_lb_decimal
       doc: Extern Param WB Adjust Cloudy LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x11f6:
       id: extern_param_wb_adjust_shade_lb_decimal
       doc: Extern Param WB Adjust Shade LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x11f8:
       id: extern_param_wb_adjust_fluorescent2_lb_decimal
       doc: Extern Param WB Adjust Fluorescent2 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11fa:
       id: extern_param_wb_adjust_fluorescent3_lb_decimal
       doc: Extern Param WB Adjust Fluorescent3 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11fc:
       id: extern_param_wb_adjust_fluorescent4_lb_decimal
       doc: Extern Param WB Adjust Fluorescent4 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x11fe:
       id: extern_param_wb_adjust_fluorescent1_lb_decimal
       doc: Extern Param WB Adjust Fluorescent1 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1200:
       id: extern_param_wb_adjust_incandescent_lb_decimal
       doc: Extern Param WB Adjust Incandescent LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1202:
       id: extern_param_wb_adjust_flash_lb_decimal
       doc: Extern Param WB Adjust Flash LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x1204:
       id: extern_param_wb_adjust_custom1_lb_decimal
       doc: Extern Param WB Adjust Custom1 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1206:
       id: extern_param_wb_adjust_custom2_lb_decimal
       doc: Extern Param WB Adjust Custom2 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1208:
       id: extern_param_wb_adjust_custom3_lb_decimal
       doc: Extern Param WB Adjust Custom3 LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x120a:
       id: extern_param_wb_adjust_color_temperature_lb_decimal
       doc: Extern Param WB Adjust Color Temperature LB Decimal [Setup > External State Mirror (EXTERN_*)]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x120c:
       id: extern_param_wb_adjust_underwater_auto_lb_decimal
       doc: Extern Param WB Adjust Underwater Auto LB Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x120e:
       id: extern_param_wb_adjust_auto_cc_decimal
-      doc: Extern Param WB Adjust Auto CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Param WB Adjust Auto CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1210:
       id: extern_param_wb_adjust_daylight_cc_decimal
       doc: Extern Param WB Adjust Daylight CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1212:
       id: extern_param_wb_adjust_cloudy_cc_decimal
       doc: Extern Param WB Adjust Cloudy CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x1214:
       id: extern_param_wb_adjust_shade_cc_decimal
       doc: Extern Param WB Adjust Shade CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x1216:
       id: extern_param_wb_adjust_fluorescent2_cc_decimal
       doc: Extern Param WB Adjust Fluorescent2 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1218:
       id: extern_param_wb_adjust_fluorescent3_cc_decimal
       doc: Extern Param WB Adjust Fluorescent3 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x121a:
       id: extern_param_wb_adjust_fluorescent4_cc_decimal
       doc: Extern Param WB Adjust Fluorescent4 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x121c:
       id: extern_param_wb_adjust_fluorescent1_cc_decimal
       doc: Extern Param WB Adjust Fluorescent1 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x121e:
       id: extern_param_wb_adjust_incandescent_cc_decimal
       doc: Extern Param WB Adjust Incandescent CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1220:
       id: extern_param_wb_adjust_flash_cc_decimal
       doc: Extern Param WB Adjust Flash CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x1222:
       id: extern_param_wb_adjust_custom1_cc_decimal
       doc: Extern Param WB Adjust Custom1 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1224:
       id: extern_param_wb_adjust_custom2_cc_decimal
       doc: Extern Param WB Adjust Custom2 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1226:
       id: extern_param_wb_adjust_custom3_cc_decimal
       doc: Extern Param WB Adjust Custom3 CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1228:
       id: extern_param_wb_adjust_color_temperature_cc_decimal
       doc: Extern Param WB Adjust Color Temperature CC Decimal [Setup > External State Mirror (EXTERN_*)]. live
-        settings; 1 of 1 settings on it proved on the camera.
+        settings; 1 draft setting(s) (not yet proved on the camera).
     0x122a:
       id: extern_param_wb_adjust_underwater_auto_cc_decimal
       doc: Extern Param WB Adjust Underwater Auto CC Decimal [Setup > External State Mirror (EXTERN_*)]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x122d:
       id: wi_fi_connect
-      doc: 'Wi-Fi Connect [Network > Wi-Fi]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Wi-Fi Connect [Network > Wi-Fi]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved on the
+        camera).'
     0x122e:
       id: wired_lan_connect
-      doc: 'Wired LAN Connect [Network > Wired LAN]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Wired LAN Connect [Network > Wired LAN]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1242:
       id: display_file_name
-      doc: 'Display File Name [Setup > Display Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Display File Name [Setup > Display Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1243:
       id: af_on_button
-      doc: AF-ON Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF-ON Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x124c:
       id: extern_cinematic_wb_mode
       doc: 'Extern Cinematic WB Mode [Setup > External State Mirror (EXTERN_*)]: 0 Val Cinematic WB Auto. memory
-        sets; 1 of 1 settings on it proved on the camera.'
+        sets; 1 draft setting(s) (not yet proved on the camera).'
     0x124e:
       id: extern_cinematic_mode_look
       doc: 'Extern Cinematic Mode Look [Setup > External State Mirror (EXTERN_*)]: 0 Classic, 1 S Cinetone, 2 Clean,
-        3 Misty, 4 Mellow, 5 Monochrome. memory sets; 1 of 1 settings on it proved on the camera.'
+        3 Misty, 4 Mellow, 5 Monochrome. memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x1250:
       id: extern_cinematic_mode_mood
       doc: 'Extern Cinematic Mode Mood [Setup > External State Mirror (EXTERN_*)]: 0 Normal, 1 Sunflower, 2 Ocean,
-        3 Forest, 4 Invalid. memory sets; 1 of 1 settings on it proved on the camera.'
+        3 Forest, 4 Invalid. memory sets; 1 draft setting(s) (not yet proved on the camera).'
     0x1252:
       id: extern_cinematic_mode_mood_wb_adjust_lb
-      doc: Extern Cinematic Mode Mood WB Adjust LB [Setup > External State Mirror (EXTERN_*)]. memory sets; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Cinematic Mode Mood WB Adjust LB [Setup > External State Mirror (EXTERN_*)]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1254:
       id: extern_cinematic_mode_mood_wb_adjust_lb_decimal
       doc: Extern Cinematic Mode Mood WB Adjust LB Decimal [Setup > External State Mirror (EXTERN_*)]. memory sets;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1256:
       id: extern_cinematic_mode_mood_wb_adjust_cc
-      doc: Extern Cinematic Mode Mood WB Adjust CC [Setup > External State Mirror (EXTERN_*)]. memory sets; 1 of
-        1 settings on it proved on the camera.
+      doc: Extern Cinematic Mode Mood WB Adjust CC [Setup > External State Mirror (EXTERN_*)]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1258:
       id: extern_cinematic_mode_mood_wb_adjust_cc_decimal
       doc: Extern Cinematic Mode Mood WB Adjust CC Decimal [Setup > External State Mirror (EXTERN_*)]. memory sets;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x1281:
       id: is_valid_playback_filter_target_image_rating_1
       doc: 'IS Valid Playback Filter Target Image Rating 1 [Playback > Playback Target]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1282:
       id: is_valid_playback_filter_target_image_rating_2
       doc: 'IS Valid Playback Filter Target Image Rating 2 [Playback > Playback Target]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1283:
       id: is_valid_playback_filter_target_image_rating_3
       doc: 'IS Valid Playback Filter Target Image Rating 3 [Playback > Playback Target]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1284:
       id: is_valid_playback_filter_target_image_rating_4
       doc: 'IS Valid Playback Filter Target Image Rating 4 [Playback > Playback Target]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1285:
       id: is_valid_playback_filter_target_image_rating_5
       doc: 'IS Valid Playback Filter Target Image Rating 5 [Playback > Playback Target]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1286:
       id: is_valid_playback_filter_target_image_rating_off
       doc: 'IS Valid Playback Filter Target Image Rating OFF [Playback > Playback Target]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x128d:
       id: is_valid_playback_filter_date
-      doc: 'IS Valid Playback Filter Date [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Date [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x128e:
       id: is_valid_playback_filter_folder
-      doc: 'IS Valid Playback Filter Folder [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Folder [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x128f:
       id: is_valid_playback_filter_contents_type
-      doc: 'IS Valid Playback Filter Contents Type [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Contents Type [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1290:
       id: is_valid_playback_filter_still_format
-      doc: 'IS Valid Playback Filter Still Format [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Still Format [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1291:
       id: is_valid_playback_filter_movie_format
-      doc: 'IS Valid Playback Filter Movie Format [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Movie Format [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1292:
       id: is_valid_playback_filter_shotmark
-      doc: 'IS Valid Playback Filter Shotmark [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Shotmark [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1293:
       id: is_valid_playback_filter_protect
-      doc: 'IS Valid Playback Filter Protect [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Protect [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1294:
       id: is_valid_playback_filter_raiting
-      doc: 'IS Valid Playback Filter Raiting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Raiting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1295:
       id: is_valid_playback_filter_ftp_transfer
-      doc: 'IS Valid Playback Filter FTP Transfer [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'IS Valid Playback Filter FTP Transfer [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1296:
       id: is_valid_playback_filter_smf_transfer
-      doc: 'IS Valid Playback Filter SMF Transfer [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'IS Valid Playback Filter SMF Transfer [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1297:
       id: is_valid_playback_filter_voice_memo
-      doc: 'IS Valid Playback Filter Voice Memo [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'IS Valid Playback Filter Voice Memo [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1298:
       id: is_valid_copy_target_image_rating_1
-      doc: 'IS Valid Copy Target Image Rating 1 [Playback > Edit]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'IS Valid Copy Target Image Rating 1 [Playback > Edit]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1299:
       id: is_valid_copy_target_image_rating_2
-      doc: 'IS Valid Copy Target Image Rating 2 [Playback > Edit]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'IS Valid Copy Target Image Rating 2 [Playback > Edit]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x129a:
       id: is_valid_copy_target_image_rating_3
-      doc: 'IS Valid Copy Target Image Rating 3 [Playback > Edit]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'IS Valid Copy Target Image Rating 3 [Playback > Edit]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x129b:
       id: is_valid_copy_target_image_rating_4
-      doc: 'IS Valid Copy Target Image Rating 4 [Playback > Edit]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'IS Valid Copy Target Image Rating 4 [Playback > Edit]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x129c:
       id: is_valid_copy_target_image_rating_5
-      doc: 'IS Valid Copy Target Image Rating 5 [Playback > Edit]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'IS Valid Copy Target Image Rating 5 [Playback > Edit]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x129d:
       id: is_valid_copy_target_image_rating_off
-      doc: 'IS Valid Copy Target Image Rating OFF [Playback > Edit]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Copy Target Image Rating OFF [Playback > Edit]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12ab:
       id: still_images_movies_12ab
-      doc: 'Still Images/Movies [Playback > Playback Target]: 0 Still Image, 1 Movie. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Still Images/Movies [Playback > Playback Target]: 0 Still Image, 1 Movie. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12ac:
       id: file_format_12ac
       doc: 'File Format (Stills) [Playback > Playback Target]: 0 RAW, 1 JPEG, 2 HEIF, 3 RAW & JPEG, 4 RAW & HEIF,
-        5 RAW/RAW & JPEG, 6 RAW/RAW & HEIF, 7 Images Incl RAW. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        5 RAW/RAW & JPEG, 6 RAW/RAW & HEIF, 7 Images Incl RAW. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x12ad:
       id: file_format_12ad
       doc: 'File Format (Movie) [Playback > Playback Target]: 0 XAVC HS 8K, 1 XAVC HS 4K, 2 XAVC S 4K, 3 XAVC S
-        HD, 4 XAVC S-I 4K, 5 XAVC S-I HD, 6 XAVC S-I DCI 4K. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        HD, 4 XAVC S-I 4K, 5 XAVC S-I HD, 6 XAVC S-I DCI 4K. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x12ae:
       id: shot_mark
       doc: 'Shot Mark [Playback > Playback Target]: 0 Yes, 1 Shot Mark1 Only, 2 Shot Mark2 Only, 3 No. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x12af:
       id: protect
-      doc: 'Protect [Playback > Playback Target]: 0 Yes, 1 No. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'Protect [Playback > Playback Target]: 0 Yes, 1 No. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x12b0:
       id: voice_memo
-      doc: 'Voice Memo [Setup > Other Settings & State]: 0 Yes, 1 No. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Voice Memo [Setup > Other Settings & State]: 0 Yes, 1 No. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x12b2:
       id: image_order
-      doc: 'Image Order [Playback > Playback Target]: 0 Date Order, 1 Folder Order. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Image Order [Playback > Playback Target]: 0 Date Order, 1 Folder Order. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12b3:
       id: is_playback_filter_date_not_set
-      doc: 'IS Playback Filter Date NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Playback Filter Date NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12b4:
       id: is_playback_filter_folder_not_set
-      doc: 'IS Playback Filter Folder NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Playback Filter Folder NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12b5:
       id: is_playback_filter_content_type_not_set
       doc: 'IS Playback Filter Content Type NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x12b6:
       id: is_playback_filter_still_format_not_set
       doc: 'IS Playback Filter Still Format NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x12b7:
       id: is_playback_filter_movie_format_not_set
       doc: 'IS Playback Filter Movie Format NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x12b8:
       id: is_playback_filter_shotmark_not_set
-      doc: 'IS Playback Filter Shotmark NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'IS Playback Filter Shotmark NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12b9:
       id: is_playback_filter_protect_not_set
-      doc: 'IS Playback Filter Protect NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'IS Playback Filter Protect NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12ba:
       id: is_playback_filter_rating_not_set
-      doc: 'IS Playback Filter Rating NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Playback Filter Rating NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12bb:
       id: is_playback_filter_ftp_transfer_not_set
       doc: 'IS Playback Filter FTP Transfer NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x12bc:
       id: is_playback_filter_smf_transfer_not_set
       doc: 'IS Playback Filter SMF Transfer NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x12bd:
       id: is_playback_filter_voice_memo_not_set
-      doc: 'IS Playback Filter Voice Memo NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'IS Playback Filter Voice Memo NOT SET [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12bf:
       id: target_group_12bf
       doc: 'Target Group [Setup > Other Settings & State]: 0 This Date, 1 This Folder, 2 This Media, 3 All Filtered,
-        4 All Media. live settings; 1 of 1 settings on it proved on the camera.'
+        4 All Media. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12c0:
       id: still_images_movies_12c0
       doc: 'Still Images/Movies [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 All, 1 Only Still Images, 2
-        Only Movies. live settings; 1 of 1 settings on it proved on the camera.'
+        Only Movies. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12c1:
       id: target_movie_12c1
-      doc: 'Target Movie [Setup > Other Settings & State]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Target Movie [Setup > Other Settings & State]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12c2:
       id: target_img_12c2
       doc: 'Target Img (Protect) [Setup > Other Settings & State]: 0 All, 1 Only Protected Img.. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x12c3:
       id: audio_signal_volume
-      doc: 'Audio Signal Volume [Setup > Sound Option]: 0 5, 1 4, 2 3, 3 2, 4 1, 5 0. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Audio Signal Volume [Setup > Sound Option]: 0 5, 1 4, 2 3, 3 2, 4 1, 5 0. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12c4:
       id: ftp_transfer_status
       doc: 'FTP Transfer Status [Playback > Playback Target]: 0 Non-transferred, 1 Failed Transfer Img., 2 Success.
-        Trans. Img.. live settings; 1 of 1 settings on it proved on the camera.'
+        Trans. Img.. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12c5:
       id: smartphone_trans_state
       doc: 'Smartphone Trans State [Playback > Playback Target]: 0 Non-transferred, 1 Success. Trans. Img.. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12c6:
       id: nd_filter_position
-      doc: ND Filter Position [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: ND Filter Position [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x12c7:
       id: flash_timing_setting
-      doc: 'Flash Timing Setting [Exposure/Color > Flash]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Flash Timing Setting [Exposure/Color > Flash]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x12c9:
       id: shift_flash_firing_timing_on
-      doc: Shift Flash Firing Timing ON [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Shift Flash Firing Timing ON [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x12cb:
       id: top_image
       doc: 'Top Image [Setup > Other Settings & State]: 0 Off, 1 Rating, 2 Rating, 3 Rating, 4 Rating, 5 Rating,
-        6 Divider Frame. live settings; 1 of 1 settings on it proved on the camera.'
+        6 Divider Frame. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12cd:
       id: pre_capture_shutter_rel
       doc: 'Pre-Capture Shutter Rel [Setup > Other Settings & State]: 0 Off, 1 Rating, 2 Rating, 3 Rating, 4 Rating,
-        5 Rating. live settings; 1 of 1 settings on it proved on the camera.'
+        5 Rating. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12d0:
       id: hi_12d0
       doc: 'Hi+ [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 120 images/s, 1 60 images/s, 2 30 images/s, 3
-        20 images/s, 4 15 images/s, 5 10 images/s, 6 5 images/s. live settings; 1 of 1 settings on it proved on
-        the camera.'
+        20 images/s, 4 15 images/s, 5 10 images/s, 6 5 images/s. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x12d2:
       id: pre_capture
-      doc: 'Pre-Capture [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Pre-Capture [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x12d4:
       id: pre_capture_rec_time
-      doc: Pre-Capture Rec Time [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Pre-Capture Rec Time [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x12d6:
       id: pre_captr_start_trigger
       doc: 'Pre-Captr. Start Trigger [Setup > Other Settings & State]: 0 Both Valid, 1 Shutter Half Press, 2 AF
-        Assign Btn. live settings; 1 of 1 settings on it proved on the camera.'
+        Assign Btn. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12d8:
       id: cnt_sht_spd_bst_settings
       doc: 'Cnt Sht Spd Bst Settings [Shooting > Drive Mode]: 0 120 images/s, 1 60 images/s, 2 30 images/s, 3 20
-        images/s, 4 15 images/s, 5 10 images/s, 6 5 images/s. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        images/s, 4 15 images/s, 5 10 images/s, 6 5 images/s. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x12da:
       id: sync_terminal_settings
-      doc: 'Sync Terminal Settings [Exposure/Color > Flash]: 0 Auto, 1 Always. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Sync Terminal Settings [Exposure/Color > Flash]: 0 Auto, 1 Always. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12dc:
       id: autofocus_area_contrast_detect_af_custom
       doc: 'Autofocus Area Contrast Detect AF Custom [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x12df:
       id: auto_nd_filter
-      doc: 'Auto ND Filter [Setup > Other Settings & State]: 0 ND Auto Off, 1 ND Auto On. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Auto ND Filter [Setup > Other Settings & State]: 0 ND Auto Off, 1 ND Auto On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12e0:
       id: clear_nd_filter
-      doc: 'Clear ND Filter [Setup > Other Settings & State]: 0 ND Clear, 1 ND Other. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Clear ND Filter [Setup > Other Settings & State]: 0 ND Clear, 1 ND Other. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x12e1:
       id: variable_nd_cont
-      doc: Variable ND Cont. [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Variable ND Cont. [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x12e2:
       id: fn_menu_playback_upper_1_array
-      doc: 'Fn Menu (Playback): Upper 1 [Setup > Fn Menu]. live settings; 12 of 12 settings on it proved on the
-        camera.'
+      doc: 'Fn Menu (Playback): Upper 1 [Setup > Fn Menu]. live settings; 12 draft setting(s) (not yet proved on
+        the camera).'
     0x12f0:
       id: spot_boost_array
-      doc: Spot Boost [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Spot Boost [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on the
+        camera).
     0x12f4:
       id: spot_boost_registered_array
-      doc: 'Spot Boost: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Spot Boost: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).'
     0x12fa:
       id: focus_area_limit_flexible_spot_xs
-      doc: 'Focus Area Limit Flexible Spot XS [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Flexible Spot XS [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12fc:
       id: focus_area_limit_flexible_spot_xl
-      doc: 'Focus Area Limit Flexible Spot XL [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Focus Area Limit Flexible Spot XL [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x12fe:
       id: focus_area_limit_custom_1
-      doc: 'Focus Area Limit Custom 1 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Area Limit Custom 1 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1300:
       id: focus_area_limit_custom_2
-      doc: 'Focus Area Limit Custom 2 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Area Limit Custom 2 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1302:
       id: focus_area_limit_custom_3
-      doc: 'Focus Area Limit Custom 3 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Area Limit Custom 3 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1304:
       id: focus_area_limit_tracking_af_flexible_spot_xs
       doc: 'Focus Area Limit Tracking AF Flexible Spot XS [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1306:
       id: focus_area_limit_tracking_af_flexible_spot_xl
       doc: 'Focus Area Limit Tracking AF Flexible Spot XL [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1308:
       id: focus_area_limit_tracking_af_custom_1
       doc: 'Focus Area Limit Tracking AF Custom 1 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x130a:
       id: focus_area_limit_tracking_af_custom_2
       doc: 'Focus Area Limit Tracking AF Custom 2 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x130c:
       id: focus_area_limit_tracking_af_custom_3
       doc: 'Focus Area Limit Tracking AF Custom 3 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x130e:
       id: autofocus_area_contrast_detect_af_custom_set
-      doc: 'Autofocus Area Contrast Detect AF Custom SET [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Autofocus Area Contrast Detect AF Custom SET [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1310:
       id: custom_area_remembered
-      doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1312:
       id: autofocus_area_contrast_detect_af_custom_0_degrees_set
       doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1314:
       id: autofocus_area_contrast_detect_af_custom_0_degrees_set_1314
       doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1316:
       id: custom_area_remembered_1316
-      doc: 'Custom area remembered (vertical, grip down) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Custom area remembered (vertical, grip down) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1318:
       id: autofocus_area_contrast_detect_af_custom_90_degrees_set
       doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x131a:
       id: autofocus_area_contrast_detect_af_custom_90_degrees_set_131a
       doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x131c:
       id: custom_area_remembered_131c
-      doc: 'Custom area remembered (vertical, grip up) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Custom area remembered (vertical, grip up) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x131e:
       id: autofocus_area_contrast_detect_af_custom_270_degrees_set
       doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2
-        3. live settings; 1 of 1 settings on it proved on the camera.'
+        3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1320:
       id: autofocus_area_contrast_detect_af_custom_270_degrees_set_1320
       doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1322:
       id: autofocus_area_custom_position_x
-      doc: Autofocus Area Custom Position X [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Custom Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1324:
       id: autofocus_area_custom_position_y
-      doc: Autofocus Area Custom Position Y [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Custom Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1328:
       id: registration_autofocus_area_contrast_detect_af_custom_0_degr
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 0 Degrees SET [Focus > Focus Area]: 0 1, 1 2,
-        2 3. live settings; 1 of 1 settings on it proved on the camera.'
+        2 3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x132a:
       id: registration_autofocus_area_contrast_detect_af_custom_90_deg
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 90 Degrees SET [Focus > Focus Area]: 0 1, 1 2,
-        2 3. live settings; 1 of 1 settings on it proved on the camera.'
+        2 3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x132c:
       id: registration_autofocus_area_contrast_detect_af_custom_270_de
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 270 Degrees SET [Focus > Focus Area]: 0 1, 1 2,
-        2 3. live settings; 1 of 1 settings on it proved on the camera.'
+        2 3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x132e:
       id: autofocus_area_custom_1_position_x_0_degrees
-      doc: Autofocus Area Custom 1 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 1 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1330:
       id: autofocus_area_custom_1_position_x_90_degrees
-      doc: Autofocus Area Custom 1 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 1 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1332:
       id: autofocus_area_custom_1_position_x_270_degrees
-      doc: Autofocus Area Custom 1 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 1 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1334:
       id: autofocus_area_custom_1_position_y_0_degrees
-      doc: Autofocus Area Custom 1 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 1 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1336:
       id: autofocus_area_custom_1_position_y_90_degrees
-      doc: Autofocus Area Custom 1 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 1 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1338:
       id: autofocus_area_custom_1_position_y_270_degrees
-      doc: Autofocus Area Custom 1 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 1 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x133a:
       id: autofocus_area_custom_2_position_x_0_degrees
-      doc: Autofocus Area Custom 2 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 2 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x133c:
       id: autofocus_area_custom_2_position_x_90_degrees
-      doc: Autofocus Area Custom 2 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 2 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x133e:
       id: autofocus_area_custom_2_position_x_270_degrees
-      doc: Autofocus Area Custom 2 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 2 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1340:
       id: autofocus_area_custom_2_position_y_0_degrees
-      doc: Autofocus Area Custom 2 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 2 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1342:
       id: autofocus_area_custom_2_position_y_90_degrees
-      doc: Autofocus Area Custom 2 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 2 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1344:
       id: autofocus_area_custom_2_position_y_270_degrees
-      doc: Autofocus Area Custom 2 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 2 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1346:
       id: autofocus_area_custom_3_position_x_0_degrees
-      doc: Autofocus Area Custom 3 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 3 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1348:
       id: autofocus_area_custom_3_position_x_90_degrees
-      doc: Autofocus Area Custom 3 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 3 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x134a:
       id: autofocus_area_custom_3_position_x_270_degrees
-      doc: Autofocus Area Custom 3 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 3 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x134c:
       id: autofocus_area_custom_3_position_y_0_degrees
-      doc: Autofocus Area Custom 3 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 3 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x134e:
       id: autofocus_area_custom_3_position_y_90_degrees
-      doc: Autofocus Area Custom 3 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 3 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1350:
       id: autofocus_area_custom_3_position_y_270_degrees
-      doc: Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x135e:
       id: registration_autofocus_area_custom_1_position_x_0_degrees
-      doc: Registration Autofocus Area Custom 1 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1360:
       id: registration_autofocus_area_custom_1_position_x_90_degrees
-      doc: Registration Autofocus Area Custom 1 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1362:
       id: registration_autofocus_area_custom_1_position_x_270_degrees
-      doc: Registration Autofocus Area Custom 1 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1364:
       id: registration_autofocus_area_custom_1_position_y_0_degrees
-      doc: Registration Autofocus Area Custom 1 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1366:
       id: registration_autofocus_area_custom_1_position_y_90_degrees
-      doc: Registration Autofocus Area Custom 1 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1368:
       id: registration_autofocus_area_custom_1_position_y_270_degrees
-      doc: Registration Autofocus Area Custom 1 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x136a:
       id: registration_autofocus_area_custom_2_position_x_0_degrees
-      doc: Registration Autofocus Area Custom 2 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x136c:
       id: registration_autofocus_area_custom_2_position_x_90_degrees
-      doc: Registration Autofocus Area Custom 2 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x136e:
       id: registration_autofocus_area_custom_2_position_x_270_degrees
-      doc: Registration Autofocus Area Custom 2 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1370:
       id: registration_autofocus_area_custom_2_position_y_0_degrees
-      doc: Registration Autofocus Area Custom 2 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1372:
       id: registration_autofocus_area_custom_2_position_y_90_degrees
-      doc: Registration Autofocus Area Custom 2 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1374:
       id: registration_autofocus_area_custom_2_position_y_270_degrees
-      doc: Registration Autofocus Area Custom 2 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1376:
       id: registration_autofocus_area_custom_3_position_x_0_degrees
-      doc: Registration Autofocus Area Custom 3 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1378:
       id: registration_autofocus_area_custom_3_position_x_90_degrees
-      doc: Registration Autofocus Area Custom 3 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x137a:
       id: registration_autofocus_area_custom_3_position_x_270_degrees
-      doc: Registration Autofocus Area Custom 3 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x137c:
       id: registration_autofocus_area_custom_3_position_y_0_degrees
-      doc: Registration Autofocus Area Custom 3 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 of 1 settings
-        on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x137e:
       id: registration_autofocus_area_custom_3_position_y_90_degrees
-      doc: Registration Autofocus Area Custom 3 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1380:
       id: registration_autofocus_area_custom_3_position_y_270_degrees
-      doc: Registration Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x138e:
       id: autofocus_area_contrast_detect_af_custom_0_degrees
       doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1390:
       id: autofocus_area_contrast_detect_af_custom_90_degrees
       doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1392:
       id: autofocus_area_contrast_detect_af_custom_270_degrees
       doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1394:
       id: registration_autofocus_area_contrast_detect_af_custom_0_degr_1394
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2,
-        2 CUSTOM3. live settings; 1 of 1 settings on it proved on the camera.'
+        2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1396:
       id: registration_autofocus_area_contrast_detect_af_custom_90_deg_1396
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 90 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1
-        CUSTOM2, 2 CUSTOM3. live settings; 1 of 1 settings on it proved on the camera.'
+        CUSTOM2, 2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1398:
       id: registration_autofocus_area_contrast_detect_af_custom_270_de_1398
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 270 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1
-        CUSTOM2, 2 CUSTOM3. live settings; 1 of 1 settings on it proved on the camera.'
+        CUSTOM2, 2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x139a:
       id: autofocus_area_custom_1_position_x
-      doc: Autofocus Area Custom 1 Position X [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
-        the camera.
+      doc: Autofocus Area Custom 1 Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x139c:
       id: autofocus_area_custom_1_position_y
-      doc: Autofocus Area Custom 1 Position Y [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
-        the camera.
+      doc: Autofocus Area Custom 1 Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x139e:
       id: autofocus_area_custom_2_position_x
-      doc: Autofocus Area Custom 2 Position X [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
-        the camera.
+      doc: Autofocus Area Custom 2 Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x13a0:
       id: autofocus_area_custom_2_position_y
-      doc: Autofocus Area Custom 2 Position Y [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
-        the camera.
+      doc: Autofocus Area Custom 2 Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x13a2:
       id: autofocus_area_custom_3_position_x
-      doc: Autofocus Area Custom 3 Position X [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
-        the camera.
+      doc: Autofocus Area Custom 3 Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x13a4:
       id: autofocus_area_custom_3_position_y
-      doc: Autofocus Area Custom 3 Position Y [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
-        the camera.
+      doc: Autofocus Area Custom 3 Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x13b0:
       id: auto_tracking_white_balance_mode
       doc: 'Auto Tracking White Balance Mode [Setup > Network / FTP / USB / Remote]: 0 Mode Off, 1 Mode On. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13b1:
       id: clip_number
-      doc: Clip Number [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Clip Number [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x13b8:
       id: release_lag_start_disp
       doc: 'Release Lag/Start Disp. [Shooting > Shutter/Silent]: 0 Fastest Release/On, 1 Stable Release/On, 2 Auto/Off.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13bb:
       id: clip_number_slotb
-      doc: Clip Number Slotb [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Clip Number Slotb [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x13bf:
       id: s_q_proxy_recording_re_throwing
       doc: 'S&Q Proxy Recording RE Throwing [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 On, 1 Off, 2 Invalid.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13c3:
       id: steadyshot_13c3
-      doc: 'SteadyShot [Shooting > Image Stabilization]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'SteadyShot [Shooting > Image Stabilization]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x13c5:
       id: long_press_to_switch
-      doc: 'Long Press to Switch [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Long Press to Switch [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x13e9:
       id: wb_capt_frame_size
-      doc: 'WB Capt. Frame Size [Exposure/Color > White Balance]: 0 Large, 1 Medium, 2 Small. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'WB Capt. Frame Size [Exposure/Color > White Balance]: 0 Large, 1 Medium, 2 Small. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x13ea:
       id: drive_mode_self_timer_for_hw_position
       doc: 'Drive Mode Self Timer FOR HW Position [Setup > Still Shooting / Exposure / Media]: 0 Self-timer(Single):
-        10 sec, 1 Self-timer(Single): 5 sec, 2 Self-timer(Single): 2 sec. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        10 sec, 1 Self-timer(Single): 5 sec, 2 Self-timer(Single): 2 sec. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x13ec:
       id: drive_mode_cont_self_timer_for_hw_position
       doc: 'Drive Mode Cont. Self Timer FOR HW Position [Setup > Still Shooting / Exposure / Media]: 0 Self-timer(Cont.):
         10 Sec. 3 Img., 1 Self-timer(Cont.): 10 Sec. 5 Img., 2 Self-timer(Cont.): 5 Sec. 3 Img., 3 Self-timer(Cont.):
         5 Sec. 5 Img., 4 Self-timer(Cont.): 2 Sec. 3 Img., 5 Self-timer(Cont.): 2 Sec. 5 Img.. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x13ee:
       id: drive_mode_white_balance_bracket_for_hw_position
       doc: 'Drive Mode White Balance Bracket FOR HW Position [Setup > Network / FTP / USB / Remote]: 0 White Balance
-        Bracket: Hi, 1 White Balance Bracket: Lo. live settings; 1 of 1 settings on it proved on the camera.'
+        Bracket: Hi, 1 White Balance Bracket: Lo. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13f0:
       id: drive_mode_dro_adv_bracket_for_hw_position
       doc: 'Drive Mode DRO ADV Bracket FOR HW Position [Setup > Still Shooting / Exposure / Media]: 0 DRO Bracket:
-        Hi, 1 DRO Bracket: Lo. live settings; 1 of 1 settings on it proved on the camera.'
+        Hi, 1 DRO Bracket: Lo. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13f2:
       id: drive_mode_bracket_single_for_hw_position
       doc: Drive Mode Bracket Single FOR HW Position [Setup > Still Shooting / Exposure / Media]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x13f4:
       id: drive_mode_cont_bracket_for_hw_position
       doc: Drive Mode Cont. Bracket FOR HW Position [Setup > Still Shooting / Exposure / Media]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x13f8:
       id: drive_mode_limit_1_image_shooting
       doc: 'Drive Mode Limit 1 Image Shooting [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13fa:
       id: drive_mode_limit_cont_shooting_hi_plus
       doc: 'Drive Mode Limit Cont. Shooting HI Plus [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13fc:
       id: drive_mode_limit_cont_shooting_hi
       doc: 'Drive Mode Limit Cont. Shooting HI [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13fe:
       id: drive_mode_limit_cont_shooting_mid
       doc: 'Drive Mode Limit Cont. Shooting MID [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1400:
       id: drive_mode_limit_cont_shooting_lo
       doc: 'Drive Mode Limit Cont. Shooting LO [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1402:
       id: drive_mode_limit_self_timer
       doc: 'Drive Mode Limit Self Timer [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1404:
       id: drive_mode_limit_cont_self_timer
       doc: 'Drive Mode Limit Cont. Self Timer [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1406:
       id: drive_mode_limit_cont_bracket
       doc: 'Drive Mode Limit Cont. Bracket [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1408:
       id: drive_mode_limit_bracket_single
       doc: 'Drive Mode Limit Bracket Single [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x140a:
       id: drive_mode_limit_focus_bracket
       doc: 'Drive Mode Limit Focus Bracket [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x140c:
       id: drive_mode_limit_white_balance_bracket
       doc: 'Drive Mode Limit White Balance Bracket [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x140e:
       id: drive_mode_limit_dro_adv_bracket
       doc: 'Drive Mode Limit DRO ADV Bracket [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1460:
       id: enlarge_menu_scrn
       doc: 'Enlarge Menu Scrn [Setup > Accessibility]: 0 Off, 1 On (Custom Btn 1), 2 On (Custom Btn 2), 3 On (AF-ON
-        Button). live settings; 1 of 1 settings on it proved on the camera.'
+        Button). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x146d:
       id: aspect_marker_146d
-      doc: 'Aspect Marker [Shooting > Marker Display]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Aspect Marker [Shooting > Marker Display]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x146f:
       id: aspect_marker_type
       doc: 'Aspect Marker Type [Shooting > Marker Display]: 0 1:1, 1 5:4, 2 4:3, 3 16:9, 4 1.91:1, 5 2.35:1. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1471:
       id: aspect_marker_level
-      doc: Aspect Marker Level [Shooting > Marker Display]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Aspect Marker Level [Shooting > Marker Display]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x1473:
       id: aspect_marker_disp
-      doc: 'Aspect Marker Disp. [Playback > Playback Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Aspect Marker Disp. [Playback > Playback Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1474:
       id: aspect_marker_level_1474
-      doc: Aspect Marker Level [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Aspect Marker Level [Playback > Playback Option]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x1477:
       id: separate_magnification_x1_5
-      doc: 'Separate Magnification X1 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Separate Magnification X1 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1478:
       id: separate_magnification_x2_0
-      doc: 'Separate Magnification X2 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Separate Magnification X2 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1479:
       id: separate_magnification_x2_5
-      doc: 'Separate Magnification X2 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Separate Magnification X2 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x147a:
       id: current_magnification_setting
-      doc: Current Magnification Setting [Setup > Other Settings & State]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Current Magnification Setting [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1480:
       id: drive_mode_1480
-      doc: Drive Mode [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Drive Mode [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1482:
       id: autofocus_area_custom_osd_height
-      doc: Autofocus Area Custom OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Custom OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1484:
       id: autofocus_area_custom_osd_width
-      doc: Autofocus Area Custom OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
-        camera.
+      doc: Autofocus Area Custom OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1486:
       id: autofocus_area_custom_1_for_restore_osd_height
-      doc: Autofocus Area Custom 1 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 1 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1488:
       id: autofocus_area_custom_1_for_restore_osd_width
-      doc: Autofocus Area Custom 1 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 1 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x148a:
       id: autofocus_area_custom_2_for_restore_osd_height
-      doc: Autofocus Area Custom 2 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 2 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x148c:
       id: autofocus_area_custom_2_for_restore_osd_width
-      doc: Autofocus Area Custom 2 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 2 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x148e:
       id: autofocus_area_custom_3_for_restore_osd_height
-      doc: Autofocus Area Custom 3 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 3 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1490:
       id: autofocus_area_custom_3_for_restore_osd_width
-      doc: Autofocus Area Custom 3 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it
-        proved on the camera.
+      doc: Autofocus Area Custom 3 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1492:
       id: registration_autofocus_area_custom_1_osd_height
-      doc: Registration Autofocus Area Custom 1 OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1494:
       id: registration_autofocus_area_custom_1_osd_width
-      doc: Registration Autofocus Area Custom 1 OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1496:
       id: registration_autofocus_area_custom_2_osd_height
-      doc: Registration Autofocus Area Custom 2 OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1498:
       id: registration_autofocus_area_custom_2_osd_width
-      doc: Registration Autofocus Area Custom 2 OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x149a:
       id: registration_autofocus_area_custom_3_osd_height
-      doc: Registration Autofocus Area Custom 3 OSD Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x149c:
       id: registration_autofocus_area_custom_3_osd_width
-      doc: Registration Autofocus Area Custom 3 OSD Width [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x149e:
       id: registration_autofocus_area_custom_1_for_restore_osd_height
-      doc: Registration Autofocus Area Custom 1 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x14a0:
       id: registration_autofocus_area_custom_1_for_restore_osd_width
-      doc: Registration Autofocus Area Custom 1 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 1 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x14a2:
       id: registration_autofocus_area_custom_2_for_restore_osd_height
-      doc: Registration Autofocus Area Custom 2 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x14a4:
       id: registration_autofocus_area_custom_2_for_restore_osd_width
-      doc: Registration Autofocus Area Custom 2 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 2 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x14a6:
       id: registration_autofocus_area_custom_3_for_restore_osd_height
-      doc: Registration Autofocus Area Custom 3 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x14a8:
       id: registration_autofocus_area_custom_3_for_restore_osd_width
-      doc: Registration Autofocus Area Custom 3 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 of 1
-        settings on it proved on the camera.
+      doc: Registration Autofocus Area Custom 3 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft
+        setting(s) (not yet proved on the camera).
     0x14aa:
       id: autofocus_area_custom_position_height
-      doc: Autofocus Area Custom Position Height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom Position Height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14ac:
       id: autofocus_area_custom_position_width
-      doc: Autofocus Area Custom Position Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom Position Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x14ae:
       id: autofocus_area_custom_1_position_height
-      doc: Autofocus Area Custom 1 Position Height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom 1 Position Height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14b0:
       id: autofocus_area_custom_1_position_width
-      doc: Autofocus Area Custom 1 Position Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom 1 Position Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14b2:
       id: autofocus_area_custom_2_position_height
-      doc: Autofocus Area Custom 2 Position Height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom 2 Position Height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14b4:
       id: autofocus_area_custom_2_position_width
-      doc: Autofocus Area Custom 2 Position Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom 2 Position Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14b6:
       id: autofocus_area_custom_3_position_height
-      doc: Autofocus Area Custom 3 Position Height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom 3 Position Height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14b8:
       id: autofocus_area_custom_3_position_width
-      doc: Autofocus Area Custom 3 Position Width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
-        on the camera.
+      doc: Autofocus Area Custom 3 Position Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x14ba:
       id: autofocus_area_custom_1_position_default_height
-      doc: Autofocus Area Custom 1 Position Default Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 1 Position Default Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x14bc:
       id: autofocus_area_custom_1_position_default_width
-      doc: Autofocus Area Custom 1 Position Default Width [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 1 Position Default Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x14be:
       id: autofocus_area_custom_2_position_default_height
-      doc: Autofocus Area Custom 2 Position Default Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 2 Position Default Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x14c0:
       id: autofocus_area_custom_2_position_default_width
-      doc: Autofocus Area Custom 2 Position Default Width [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 2 Position Default Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x14c2:
       id: autofocus_area_custom_3_position_default_height
-      doc: Autofocus Area Custom 3 Position Default Height [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 3 Position Default Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x14c4:
       id: autofocus_area_custom_3_position_default_width
-      doc: Autofocus Area Custom 3 Position Default Width [Focus > Focus Area]. memory sets; 1 of 1 settings on
-        it proved on the camera.
+      doc: Autofocus Area Custom 3 Position Default Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x14c6:
       id: nr_shooting
-      doc: 'NR Shooting [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'NR Shooting [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14c8:
       id: raw_file_type_14c8
       doc: 'RAW File Type [Setup > Still Shooting / Exposure / Media]: 0 Uncompressed, 1 Lossless Comp, 2 Compressed,
-        3 Compressed(HQ), 4 Compressed. live settings; 1 of 1 settings on it proved on the camera.'
+        3 Compressed(HQ), 4 Compressed. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x14ca:
       id: number_of_shots
       doc: 'Number of Shots [Setup > Still Shooting / Exposure / Media]: 0 4 shots, 1 8 shots, 2 16 shots, 3 32
-        shots. live settings; 1 of 1 settings on it proved on the camera.'
+        shots. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x14cc:
       id: playback_filter_date
-      doc: Playback Filter Date [Playback > Playback Target]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Playback Filter Date [Playback > Playback Target]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1530:
       id: playback_filter_folder
-      doc: Playback Filter Folder [Playback > Playback Target]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Playback Filter Folder [Playback > Playback Target]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1669:
       id: usb_lan_cnct_launch
-      doc: 'USB-LAN Cnct. Launch [Network > USB-LAN/Tethering]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'USB-LAN Cnct. Launch [Network > USB-LAN/Tethering]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x166a:
       id: play_set_of_multi_media
-      doc: 'Play Set of Multi. Media [Playback > Playback Target]: 0 SLOT1, 1 SLOT2. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Play Set of Multi. Media [Playback > Playback Target]: 0 SLOT1, 1 SLOT2. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1674:
       id: preset_lens_name
-      doc: Preset Lens Name [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Preset Lens Name [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x167a:
       id: preset_normalized_focus_position
-      doc: Preset Normalized Focus Position [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Preset Normalized Focus Position [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x1680:
       id: preset_focus_position
-      doc: Preset Focus Position [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Preset Focus Position [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1686:
       id: preset_normalized_zoom_position
-      doc: Preset Normalized Zoom Position [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Preset Normalized Zoom Position [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x168c:
       id: preset_zoom_focal_length
-      doc: Preset Zoom Focal Length [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Preset Zoom Focal Length [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1693:
       id: is_preset_execute_only_zoom
-      doc: 'IS Preset Execute Only Zoom [Setup > Preset Focus / Zoom / Lens]: 0 Off, 1 On. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'IS Preset Execute Only Zoom [Setup > Preset Focus / Zoom / Lens]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1699:
       id: preset_lens_serial_number
-      doc: Preset Lens Serial Number [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Preset Lens Serial Number [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x16a0:
       id: focus_area_af_s_spot_position_x
-      doc: Focus Area AF S Spot Position X [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Focus Area AF S Spot Position X [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x16a1:
       id: focus_area_af_s_spot_position_y
-      doc: Focus Area AF S Spot Position Y [Setup > Autofocus / Subject Detection]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Focus Area AF S Spot Position Y [Setup > Autofocus / Subject Detection]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x16a3:
       id: af_trk_for_spd_chng
-      doc: 'AF Trk for Spd Chng [Focus > AF/MF]: 0 Stable, 1 Standard, 2 Responsive. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'AF Trk for Spd Chng [Focus > AF/MF]: 0 Stable, 1 Standard, 2 Responsive. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16ae:
       id: is_valid_rating_1_selecting
-      doc: 'IS Valid Rating 1 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Rating 1 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16af:
       id: is_valid_rating_2_selecting
-      doc: 'IS Valid Rating 2 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Rating 2 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16b0:
       id: is_valid_rating_3_selecting
-      doc: 'IS Valid Rating 3 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Rating 3 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16b1:
       id: is_valid_rating_4_selecting
-      doc: 'IS Valid Rating 4 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Rating 4 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16b2:
       id: is_valid_rating_5_selecting
-      doc: 'IS Valid Rating 5 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Rating 5 Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16b3:
       id: is_valid_rating_off_selecting
-      doc: 'IS Valid Rating OFF Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'IS Valid Rating OFF Selecting [Playback > Playback Target]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x16b5:
       id: rec_frame_rate_16b5
-      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16b7:
       id: record_setting_16b7
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16b9:
       id: record_setting_16b9
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16bb:
       id: record_setting_16bb
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16bd:
       id: record_setting_16bd
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16bf:
       id: record_setting_16bf
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16c1:
       id: record_setting_16c1
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16c3:
       id: rec_frame_rate_16c3
-      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16c5:
       id: frame_rate_16c5
       doc: 'Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 48fps, 1 24fps, 2 12fps, 3 6fps, 4 3fps,
-        5 2fps, 6 1fps, 7 -. live settings; 1 of 1 settings on it proved on the camera.'
+        5 2fps, 6 1fps, 7 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x16c7:
       id: record_setting_16c7
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16c9:
       id: record_setting_16c9
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16cb:
       id: record_setting_16cb
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16cd:
       id: record_setting_16cd
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16cf:
       id: record_setting_16cf
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16d1:
       id: record_setting_16d1
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x16d3:
       id: camera_id
-      doc: Camera ID [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Camera ID [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x16d4:
       id: camera_position
-      doc: 'Camera Position [Setup > Still Shooting / Exposure / Media]: 0 C, 1 L, 2 R. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Camera Position [Setup > Still Shooting / Exposure / Media]: 0 C, 1 L, 2 R. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1700:
       id: shutter_mode
-      doc: 'Shutter Mode [Exposure/Color > Exposure]: 0 Speed, 1 Angle. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shutter Mode [Exposure/Color > Exposure]: 0 Speed, 1 Angle. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1702:
       id: angle
-      doc: Angle [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Angle [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x178e:
       id: extern_monitor_color_mode
       doc: 'Extern Monitor Color Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Color, 1 Mode Black And
-        White. live settings; 1 of 1 settings on it proved on the camera.'
+        White. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x178f:
       id: extern_timecode_df_ndf
-      doc: 'Extern Timecode DF NDF [Shooting > TC/UB]: 0 DF, 1 NDF. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Extern Timecode DF NDF [Shooting > TC/UB]: 0 DF, 1 NDF. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1791:
       id: extern_timecode_tc_mode
       doc: 'Extern Timecode TC Mode [Shooting > TC/UB]: 0 Mode Preset, 1 Mode Regen, 2 Mode Clock. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1792:
       id: extern_timecode_tc_run
-      doc: 'Extern Timecode TC RUN [Shooting > TC/UB]: 0 Recrun, 1 Freerun. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Extern Timecode TC RUN [Shooting > TC/UB]: 0 Recrun, 1 Freerun. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1793:
       id: extern_ub_mode
       doc: 'Extern UB Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Preset Fix, 1 Mode Clk Time. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1795:
       id: extern_video_format_procam
-      doc: Extern Video Format Procam [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Extern Video Format Procam [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1799:
       id: rec_frame_rate_1799
       doc: 'Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p,
-        5 -, 6 24.00p. live settings; 1 of 1 settings on it proved on the camera.'
+        5 -, 6 24.00p. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x179b:
       id: record_setting_179b
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x179d:
       id: record_setting_179d
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x179f:
       id: record_setting_179f
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x17a1:
       id: record_setting_17a1
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x17a3:
       id: record_setting_17a3
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x17a5:
       id: record_setting_17a5
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x17a7:
       id: preset_lens_zoom_support
       doc: 'Preset Lens Zoom Support [Focus > AF/MF]: 0 Power Zoom Support, 1 Power Zoom Sw Support, 2 Manual Zoom
-        Support, 3 Zoom Na. live settings; 1 of 1 settings on it proved on the camera.'
+        Support, 3 Zoom Na. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x17bf:
       id: grid_line_display_17bf
-      doc: 'Grid Line Display [Playback > Playback Option]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Grid Line Display [Playback > Playback Option]: 0 Off, 1 On. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x17c0:
       id: disp_set_of_multi_media
       doc: 'Disp Set of Multi Media [Playback > Playback Target]: 0 All Slots, 1 Follow PB Settings. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x17cc:
       id: autocreatestillimage
-      doc: 'AutoCreateStillImage [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'AutoCreateStillImage [Shooting > Shooting Option]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x17ce:
       id: after_still_img_crt
-      doc: 'after still img crt [Shooting > Shooting Option]: 0 Auto Delete, 1 Maintain. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'after still img crt [Shooting > Shooting Option]: 0 Auto Delete, 1 Maintain. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x17d0:
       id: after_still_img_crt_17d0
-      doc: 'after still img crt [Playback > Edit]: 0 Auto Delete, 1 Maintain. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'after still img crt [Playback > Edit]: 0 Auto Delete, 1 Maintain. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x17d1:
       id: with_shutter_button
       doc: 'with Shutter Button [Setup > Operation Customize]: 0 Add Shot Mark1, 1 Add Shot Mark2, 2 Do not add.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x17d2:
       id: wake_on_lan
-      doc: 'Wake On LAN [Network > Cnct./Remote Sht.]: 0 Enable, 1 Disable. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Wake On LAN [Network > Cnct./Remote Sht.]: 0 Enable, 1 Disable. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x17d4:
       id: af_track_for_speed_change_array
-      doc: AF Track for Speed Change [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.
+      doc: AF Track for Speed Change [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).
     0x17d8:
       id: af_track_for_speed_change_registered_array
-      doc: 'AF Track for Speed Change: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings
-        on it proved on the camera.'
+      doc: 'AF Track for Speed Change: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s)
+        (not yet proved on the camera).'
     0x17dc:
       id: preset_zoom_focal_length_denominator
-      doc: Preset Zoom Focal Length Denominator [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Preset Zoom Focal Length Denominator [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x17e2:
       id: preset_zoom_focal_length_numerator
-      doc: Preset Zoom Focal Length Numerator [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Preset Zoom Focal Length Numerator [Focus > AF/MF]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x17e8:
       id: button_17e8
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x17e9:
       id: button_17e9
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x17ea:
       id: button_17ea
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x17ff:
       id: lens_afassit_inhtype
-      doc: 'Lens Afassit Inhtype [Setup > Other Settings & State]: 0 Inhibit None, 1 Inhibit. live settings; 1 of
-        1 settings on it proved on the camera.'
+      doc: 'Lens Afassit Inhtype [Setup > Other Settings & State]: 0 Inhibit None, 1 Inhibit. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1801:
       id: is_valid_playback_filter_ftp_transfer_for_exclusion
       doc: 'IS Valid Playback Filter FTP Transfer FOR Exclusion [Playback > Playback Target]: 0 Playback Filter
-        FTP Transfer Invalid, 1 Playback Filter FTP Transfer Valid. live settings; 1 of 1 settings on it proved
-        on the camera.'
+        FTP Transfer Invalid, 1 Playback Filter FTP Transfer Valid. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1807:
       id: parent_child_camera_kind
       doc: 'Parent Child Camera Kind [Setup > Other Settings & State]: 0 None, 1 Parent, 2 Child. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1808:
       id: parent_child_server_camera_num
-      doc: Parent Child Server Camera NUM [Setup > Other Settings & State]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Parent Child Server Camera NUM [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1809:
       id: parent_child_server_camera_mac_address_high
-      doc: Parent Child Server Camera MAC Address High [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Server Camera MAC Address High [Setup > Other Settings & State]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x181c:
       id: parent_child_server_camera_mac_address_low
-      doc: Parent Child Server Camera MAC Address LOW [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Server Camera MAC Address LOW [Setup > Other Settings & State]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x182f:
       id: parent_child_server_camera_ip_address
-      doc: Parent Child Server Camera IP Address [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Server Camera IP Address [Setup > Other Settings & State]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x184a:
       id: parent_child_server_camera_ssh_mode
       doc: 'Parent Child Server Camera SSH Mode [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x185d:
       id: parent_child_server_camera_ssh_info
       doc: 'Parent Child Server Camera SSH Info [Setup > Other Settings & State]: 0 Disable, 1 Enable. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1870:
       id: parent_child_server_camera_pairing_mode
       doc: 'Parent Child Server Camera Pairing Mode [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1896:
       id: parent_child_server_camera_group_id
       doc: 'Parent Child Server Camera Group ID [Setup > Other Settings & State]: 0 Group None, 1 Group 1, 2 Group
-        2, 3 Group 3, 4 Group 4, 5 Group 5. live settings; 1 of 1 settings on it proved on the camera.'
+        2, 3 Group 3, 4 Group 4, 5 Group 5. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x18a9:
       id: parent_child_server_camera_ssh_username
-      doc: Parent Child Server Camera SSH Username [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Server Camera SSH Username [Setup > Other Settings & State]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x18bc:
       id: parent_child_server_camera_ssh_password
-      doc: Parent Child Server Camera SSH Password [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Server Camera SSH Password [Setup > Other Settings & State]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x18cf:
       id: parent_child_server_camera_ssh_finger_print_first_half
       doc: Parent Child Server Camera SSH Finger Print First Half [Setup > Other Settings & State]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x18e2:
       id: parent_child_server_camera_ssh_finger_print_last_half
       doc: Parent Child Server Camera SSH Finger Print Last Half [Setup > Other Settings & State]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x18f5:
       id: parent_child_client_camera_num
-      doc: Parent Child Client Camera NUM [Setup > Other Settings & State]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Parent Child Client Camera NUM [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x18f6:
       id: parent_child_client_camera_mac_address_high
-      doc: Parent Child Client Camera MAC Address High [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Client Camera MAC Address High [Setup > Other Settings & State]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x18f7:
       id: parent_child_client_camera_mac_address_low
-      doc: Parent Child Client Camera MAC Address LOW [Setup > Other Settings & State]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Parent Child Client Camera MAC Address LOW [Setup > Other Settings & State]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x18f9:
       id: release_setting_parent_normal
-      doc: 'Release Setting Parent Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Release Setting Parent Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x18fa:
       id: release_setting_parent_while_pressing
       doc: 'Release Setting Parent While Pressing [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x18fb:
       id: release_setting_group1_normal
-      doc: 'Release Setting Group1 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Release Setting Group1 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x18fc:
       id: release_setting_group1_while_pressing
       doc: 'Release Setting Group1 While Pressing [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x18fd:
       id: release_setting_group2_normal
-      doc: 'Release Setting Group2 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Release Setting Group2 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x18fe:
       id: release_setting_group2_while_pressing
       doc: 'Release Setting Group2 While Pressing [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x18ff:
       id: release_setting_group3_normal
-      doc: 'Release Setting Group3 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Release Setting Group3 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1900:
       id: release_setting_group3_while_pressing
       doc: 'Release Setting Group3 While Pressing [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1901:
       id: release_setting_group4_normal
-      doc: 'Release Setting Group4 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Release Setting Group4 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1902:
       id: release_setting_group4_while_pressing
       doc: 'Release Setting Group4 While Pressing [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1903:
       id: release_setting_group5_normal
-      doc: 'Release Setting Group5 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Release Setting Group5 Normal [Setup > Other Settings & State]: 0 Off, 1 On. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1904:
       id: release_setting_group5_while_pressing
       doc: 'Release Setting Group5 While Pressing [Setup > Other Settings & State]: 0 Off, 1 On. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1905:
       id: panel_evf_switch_state
       doc: 'Panel EVF Switch State [Setup > Other Settings & State]: 0 Monitor Panel, 1 Auto, 2 Monitor Always.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1906:
       id: vertical_display
-      doc: 'Vertical Display [Setup > Finder/Monitor]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Vertical Display [Setup > Finder/Monitor]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1907:
       id: extern_evf_color_mode
       doc: 'Extern EVF Color Mode [Setup > External State Mirror (EXTERN_*)]: 0 Mode Color, 1 Mode Black And White.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1908:
       id: extern_panel_evf_switch_state
       doc: 'Extern Panel EVF Switch State [Setup > External State Mirror (EXTERN_*)]: 0 Monitor Panel, 1 Auto, 2
-        Monitor Always. live settings; 1 of 1 settings on it proved on the camera.'
+        Monitor Always. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x190a:
       id: parent_child_synchronized_release_operation_request_status
       doc: Parent Child Synchronized Release Operation Request Status [Setup > Other Settings & State]. live settings;
-        1 of 1 settings on it proved on the camera.
+        1 draft setting(s) (not yet proved on the camera).
     0x190f:
       id: valid_auto_detection_target_switch
       doc: 'Valid Auto Detection Target Switch [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]:
-        0 Off, 1 On. live settings; 1 of 1 settings on it proved on the camera.'
+        0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x191b:
       id: separate_magnification_x3_0
-      doc: 'Separate Magnification X3 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Separate Magnification X3 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1920:
       id: recog_trgt_select_airplane
-      doc: 'Recog Trgt Select: Airplane [Focus > Subject Recognition]: 0 Off, 1 On. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Recog Trgt Select: Airplane [Focus > Subject Recognition]: 0 Off, 1 On. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1923:
       id: shutter_type_array
-      doc: Shutter Type [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on the camera.
+      doc: Shutter Type [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved on
+        the camera).
     0x1927:
       id: shutter_type_registered_array
-      doc: 'Shutter Type: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
-        on the camera.'
+      doc: 'Shutter Type: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
+        proved on the camera).'
     0x192c:
       id: monitor_low_bright
-      doc: Monitor Low Bright [Setup > Power Setting Option]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: Monitor Low Bright [Setup > Power Setting Option]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x192d:
       id: white_switch_position
       doc: 'White Switch Position [Setup > Other Settings & State]: 0 Invalid, 1 Preset, 2 B, 3 A. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x192f:
       id: usb_connection_mode_192f
       doc: 'USB Connection Mode (PORT1) [Setup > Network / FTP / USB / Remote]: 0 Sel. When Connect, 1 Live Stream(USB
         Streaming), 2 Image Transfer (MSC), 3 Image Transfer (MTP), 4 Remote Shoot (PC Remote), 5 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1930:
       id: usb_connection_mode_1930
       doc: 'USB Connection Mode (PORT2) [Setup > Network / FTP / USB / Remote]: 0 Sel. When Connect, 1 Live Stream(USB
         Streaming), 2 Image Transfer (MSC), 3 Image Transfer (MTP), 4 Remote Shoot (PC Remote), 5 -. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1931:
       id: usb_lan_teth_cnct
-      doc: 'USB LAN/Teth Cnct [Setup > Other Settings & State]: 0 PORT1, 1 PORT2. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'USB LAN/Teth Cnct [Setup > Other Settings & State]: 0 PORT1, 1 PORT2. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1932:
       id: wind_nr_int_mic
-      doc: 'Wind NR: Int Mic [Setup > Other Settings & State]: 0 Auto, 1 On, 2 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Wind NR: Int Mic [Setup > Other Settings & State]: 0 Auto, 1 On, 2 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1934:
       id: wind_nr_ext_mic
-      doc: 'Wind NR: Ext Mic [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Wind NR: Ext Mic [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1936:
       id: noise_cut_int_mic
-      doc: 'Noise Cut: Int Mic [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Noise Cut: Int Mic [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1938:
       id: noise_cut_ext_mic
-      doc: 'Noise Cut: Ext Mic [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Noise Cut: Ext Mic [Setup > Other Settings & State]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x193a:
       id: extern_video_light_set
       doc: 'Extern Video Light SET [Setup > External State Mirror (EXTERN_*)]: 0 Power Link, 1 Rec Link, 2 Rec Link
-        W Light, 3 Auto Low Light. live settings; 1 of 1 settings on it proved on the camera.'
+        W Light, 3 Auto Low Light. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1940:
       id: focus_ring_rotate
-      doc: 'Focus Ring Rotate [Setup > Operation Customize]: 0 Left /Right, 1 Right /Left. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Focus Ring Rotate [Setup > Operation Customize]: 0 Left /Right, 1 Right /Left. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1941:
       id: step_crop_shooting
       doc: 'Step Crop Shooting [Setup > Still Shooting / Exposure / Media]: 0 35mm(Off), 1 50mm, 2 70mm. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1944:
       id: xavcs_file_name_reel_number
-      doc: Xavcs File Name Reel Number [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Xavcs File Name Reel Number [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1951:
       id: shooting_for_hdr
-      doc: 'Shooting for HDR [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Shooting for HDR [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1953:
       id: raw_file_type_1953
       doc: 'RAW File Type [Setup > Still Shooting / Exposure / Media]: 0 Lossless Comp, 1 Compressed X Ocx Hq, 2
-        Compressed. live settings; 1 of 1 settings on it proved on the camera.'
+        Compressed. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1955:
       id: d_range
       doc: 'D-Range [Setup > Still Shooting / Exposure / Media]: 0 Registering..., 1 Level 1, 2 Level 2, 3 Level
-        3, 4 Level 4, 5 Level 5. live settings; 1 of 1 settings on it proved on the camera.'
+        3, 4 Level 4, 5 Level 5. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1957:
       id: exposure_comp_1957
-      doc: Exposure Comp. [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: Exposure Comp. [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x1959:
       id: disp_mode_shoot_finder_no_info_option
       doc: 'DISP Mode Shoot Finder NO Info Option [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x195a:
       id: disp_mode_shoot_finder_histogram_option
       doc: 'DISP Mode Shoot Finder Histogram Option [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x195b:
       id: disp_mode_shoot_finder_level_option
       doc: 'DISP Mode Shoot Finder Level Option [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x195c:
       id: r_4k_angle_of_view_priority
-      doc: '4K angle of view Priority [Shooting > Image Quality/Rec]: 0 On, 1 Off, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: '4K angle of view Priority [Shooting > Image Quality/Rec]: 0 On, 1 Off, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x195e:
       id: custom_button_7
-      doc: Custom Button 7 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 7 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x195f:
       id: custom_button_7_195f
-      doc: Custom Button 7 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 7 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1960:
       id: custom_button_7_1960
-      doc: Custom Button 7 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 of 1 settings on it
-        proved on the camera.
+      doc: Custom Button 7 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1961:
       id: de_squeeze_display
-      doc: 'De-Squeeze Display [Setup > Display Option]: 0 Off, 1 1.3x, 2 2.0x. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'De-Squeeze Display [Setup > Display Option]: 0 Off, 1 1.3x, 2 2.0x. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1962:
       id: extern_system_frequency
-      doc: Extern System Frequency [Setup > External State Mirror (EXTERN_*)]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Extern System Frequency [Setup > External State Mirror (EXTERN_*)]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1965:
       id: wi_fi_direct_settings
-      doc: 'Wi-Fi Direct Settings [Network > Network Option]: 0 Type1 (Standard), 1 Type2. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Wi-Fi Direct Settings [Network > Network Option]: 0 Type1 (Standard), 1 Type2. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1966:
       id: crop_shooting_limit_35mm
       doc: 'Crop Shooting Limit 35Mm [Setup > Still Shooting / Exposure / Media]: 0 Not limited, 1 Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1968:
       id: crop_shooting_limit_50mm
       doc: 'Crop Shooting Limit 50Mm [Setup > Still Shooting / Exposure / Media]: 0 Not limited, 1 Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x196a:
       id: crop_shooting_limit_70mm
       doc: 'Crop Shooting Limit 70Mm [Setup > Still Shooting / Exposure / Media]: 0 Not limited, 1 Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x196c:
       id: nd_filter_196c
-      doc: ND Filter [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: ND Filter [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x196d:
       id: swipe_down
       doc: 'Swipe Down [Setup > Still Shooting / Exposure / Media]: 0 Open Home Screen, 1 Off. live settings; 1
-        of 1 settings on it proved on the camera.'
+        draft setting(s) (not yet proved on the camera).'
     0x19de:
       id: drive_mode_limit_cont_shooting
       doc: 'Drive Mode Limit Cont. Shooting [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x19e0:
       id: drive_mode_limit_spd_priority_cont
       doc: 'Drive Mode Limit SPD Priority Cont. [Shooting > Drive Mode]: 0 Mode Not limited, 1 Mode Limited. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x19e4:
       id: evolved_spot_boost_array
-      doc: Evolved Spot Boost [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved on
-        the camera.
+      doc: Evolved Spot Boost [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet proved
+        on the camera).
     0x19e8:
       id: evolved_spot_boost_registered_array
-      doc: 'Evolved Spot Boost: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on
-        it proved on the camera.'
+      doc: 'Evolved Spot Boost: registered [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s)
+        (not yet proved on the camera).'
     0x19ec:
       id: registering
-      doc: 'Registering... [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Registering... [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x19ee:
       id: s_q_time_lapse
       doc: 'S&Q/Time-lapse [Shooting > Image Quality/Rec]: 0 Off, 1 S&Q Motion, 2 Time-lapse Settings. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x19f0:
       id: log_shooting_19f0
       doc: 'Log Shooting [Setup > Still Shooting / Exposure / Media]: 0 Off, 1 Flexible ISO, 2 Cine Ei Quick, 3
-        Cine Ei. live settings; 1 of 1 settings on it proved on the camera.'
+        Cine Ei. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x19f2:
       id: color_gamut_19f2
-      doc: 'Color Gamut [Setup > Other Settings & State]: 0 Cine S LOG3, 1 S LOG3, 2 -. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Color Gamut [Setup > Other Settings & State]: 0 Cine S LOG3, 1 S LOG3, 2 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x19f5:
       id: number_of_shots_19f5
       doc: 'Number of Shots [Setup > Still Shooting / Exposure / Media]: 0 4 Images, 1 8 Images, 2 16 Images, 3
-        32 Images. live settings; 1 of 1 settings on it proved on the camera.'
+        32 Images. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a01:
       id: ip_address_setting_wired_lan_re_arch
       doc: 'IP Address Setting Wired LAN RE Arch [Setup > Network / FTP / USB / Remote]: 0 Auto, 1 Manual. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a02:
       id: wired_lan_ip_address_re_arch
-      doc: Wired LAN IP Address RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 of 1 settings on
-        it proved on the camera.
+      doc: Wired LAN IP Address RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1a03:
       id: wired_lan_subnet_mask_re_arch
-      doc: Wired LAN Subnet Mask RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Wired LAN Subnet Mask RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1a04:
       id: wired_lan_default_gateway_re_arch
-      doc: Wired LAN Default Gateway RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Wired LAN Default Gateway RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1a05:
       id: wired_lan_dns_preferred_re_arch
-      doc: Wired LAN DNS Preferred RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Wired LAN DNS Preferred RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1a06:
       id: wired_lan_dns_alternate_re_arch
-      doc: Wired LAN DNS Alternate RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Wired LAN DNS Alternate RE Arch [Setup > Network / FTP / USB / Remote]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1a08:
       id: shoot_start_display_1a08
-      doc: 'Shoot. Start Display [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 of 1 settings on it
-        proved on the camera.'
+      doc: 'Shoot. Start Display [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1a1e:
       id: home
-      doc: 'Home (Lower Left) [Setup > Operation Customize]: 0 ND Filter, 1 Aperture. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Home (Lower Left) [Setup > Operation Customize]: 0 ND Filter, 1 Aperture. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1a1f:
       id: fixed_variable_select
-      doc: 'Fixed/Variable Select [Setup > Other Settings & State]: 0 Fixed, 1 Variable. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Fixed/Variable Select [Setup > Other Settings & State]: 0 Fixed, 1 Variable. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1a45:
       id: disp_mode_still_shoot_monitor
       doc: 'DISP Mode Still Shoot Monitor [Setup > Still Shooting / Exposure / Media]: 0 All Info, 1 No Info, 2
-        Histogram, 3 Level, 4 Histogram Level, 5 For Viewfinder, 6 Monitor Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+        Histogram, 3 Level, 4 Histogram Level, 5 For Viewfinder, 6 Monitor Off. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1a46:
       id: disp_mode_movie_shoot_monitor
       doc: 'DISP Mode Movie Shoot Monitor [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 All Info, 1 No Info,
-        2 Histogram, 3 Level, 4 Histogram Level, 5 Monitor Off. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        2 Histogram, 3 Level, 4 Histogram Level, 5 Monitor Off. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1a47:
       id: disp_mode_still_shoot_finder
       doc: 'DISP Mode Still Shoot Finder [Setup > Still Shooting / Exposure / Media]: 0 All Info, 1 No Info, 2 Histogram,
-        3 Level, 4 Histogram Level, 5 CUSTOMIZE1, 6 CUSTOMIZE2, 7 CUSTOMIZE3. live settings; 1 of 1 settings on
-        it proved on the camera.'
+        3 Level, 4 Histogram Level, 5 CUSTOMIZE1, 6 CUSTOMIZE2, 7 CUSTOMIZE3. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1a48:
       id: disp_mode_movie_shoot_finder
       doc: 'DISP Mode Movie Shoot Finder [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 All Info, 1 No Info,
-        2 Histogram, 3 Level, 4 Histogram Level. live settings; 1 of 1 settings on it proved on the camera.'
+        2 Histogram, 3 Level, 4 Histogram Level. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a49:
       id: valid_disp_mode_still_shoot_monitor_all_info
       doc: 'Valid DISP Mode Still Shoot Monitor ALL Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a4a:
       id: valid_disp_mode_still_shoot_monitor_no_info
       doc: 'Valid DISP Mode Still Shoot Monitor NO Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a4b:
       id: valid_disp_mode_still_shoot_monitor_histogram
       doc: 'Valid DISP Mode Still Shoot Monitor Histogram [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a4c:
       id: valid_disp_mode_still_shoot_monitor_level
       doc: 'Valid DISP Mode Still Shoot Monitor Level [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a4d:
       id: valid_disp_mode_still_shoot_monitor_histogram_level
       doc: 'Valid DISP Mode Still Shoot Monitor Histogram Level [Setup > Operation Customize]: 0 Valid, 1 Invalid.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a4e:
       id: valid_disp_mode_still_shoot_monitor_monitor_off
       doc: 'Valid DISP Mode Still Shoot Monitor Monitor OFF [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a4f:
       id: valid_disp_mode_movie_shoot_monitor_all_info
       doc: 'Valid DISP Mode Movie Shoot Monitor ALL Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a50:
       id: valid_disp_mode_movie_shoot_monitor_no_info
       doc: 'Valid DISP Mode Movie Shoot Monitor NO Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a51:
       id: valid_disp_mode_movie_shoot_monitor_histogram
       doc: 'Valid DISP Mode Movie Shoot Monitor Histogram [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a52:
       id: valid_disp_mode_movie_shoot_monitor_level
       doc: 'Valid DISP Mode Movie Shoot Monitor Level [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a53:
       id: valid_disp_mode_movie_shoot_monitor_histogram_level
       doc: 'Valid DISP Mode Movie Shoot Monitor Histogram Level [Setup > Operation Customize]: 0 Valid, 1 Invalid.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a54:
       id: valid_disp_mode_movie_shoot_monitor_monitor_off
       doc: 'Valid DISP Mode Movie Shoot Monitor Monitor OFF [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a55:
       id: valid_disp_mode_still_shoot_finder_all_info
       doc: 'Valid DISP Mode Still Shoot Finder ALL Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a56:
       id: valid_disp_mode_still_shoot_finder_no_info
       doc: 'Valid DISP Mode Still Shoot Finder NO Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a57:
       id: valid_disp_mode_still_shoot_finder_histogram
       doc: 'Valid DISP Mode Still Shoot Finder Histogram [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a58:
       id: valid_disp_mode_still_shoot_finder_level
       doc: 'Valid DISP Mode Still Shoot Finder Level [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a59:
       id: valid_disp_mode_still_shoot_finder_histogram_level
       doc: 'Valid DISP Mode Still Shoot Finder Histogram Level [Setup > Operation Customize]: 0 Valid, 1 Invalid.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a5a:
       id: valid_disp_mode_still_shoot_finder_customize1
       doc: 'Valid DISP Mode Still Shoot Finder Customize1 [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a5b:
       id: valid_disp_mode_still_shoot_finder_customize2
       doc: 'Valid DISP Mode Still Shoot Finder Customize2 [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a5c:
       id: valid_disp_mode_still_shoot_finder_customize3
       doc: 'Valid DISP Mode Still Shoot Finder Customize3 [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a5d:
       id: valid_disp_mode_movie_shoot_finder_all_info
       doc: 'Valid DISP Mode Movie Shoot Finder ALL Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a5e:
       id: valid_disp_mode_movie_shoot_finder_no_info
       doc: 'Valid DISP Mode Movie Shoot Finder NO Info [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a5f:
       id: valid_disp_mode_movie_shoot_finder_histogram
       doc: 'Valid DISP Mode Movie Shoot Finder Histogram [Setup > Operation Customize]: 0 Valid, 1 Invalid. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a60:
       id: valid_disp_mode_movie_shoot_finder_level
       doc: 'Valid DISP Mode Movie Shoot Finder Level [Setup > Operation Customize]: 0 Valid, 1 Invalid. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a61:
       id: valid_disp_mode_movie_shoot_finder_histogram_level
       doc: 'Valid DISP Mode Movie Shoot Finder Histogram Level [Setup > Operation Customize]: 0 Valid, 1 Invalid.
-        live settings; 1 of 1 settings on it proved on the camera.'
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a62:
       id: disp_mode_still_shoot_monitor_no_info_option
       doc: 'DISP Mode Still Shoot Monitor NO Info Option [Setup > Still Shooting / Exposure / Media]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a63:
       id: disp_mode_movie_shoot_monitor_no_info_option
       doc: 'DISP Mode Movie Shoot Monitor NO Info Option [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a64:
       id: disp_mode_still_shoot_finder_no_info_option
       doc: 'DISP Mode Still Shoot Finder NO Info Option [Setup > Still Shooting / Exposure / Media]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a65:
       id: disp_mode_still_shoot_finder_histogram_option
       doc: 'DISP Mode Still Shoot Finder Histogram Option [Setup > Still Shooting / Exposure / Media]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a66:
       id: disp_mode_still_shoot_finder_level_option
       doc: 'DISP Mode Still Shoot Finder Level Option [Setup > Still Shooting / Exposure / Media]: 0 Allways, 1
-        Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a67:
       id: disp_mode_still_shoot_finder_histogram_level_option
       doc: 'DISP Mode Still Shoot Finder Histogram Level Option [Setup > Still Shooting / Exposure / Media]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a68:
       id: disp_mode_movie_shoot_finder_no_info_option
       doc: 'DISP Mode Movie Shoot Finder NO Info Option [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a69:
       id: disp_mode_movie_shoot_finder_histogram_option
       doc: 'DISP Mode Movie Shoot Finder Histogram Option [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a6a:
       id: disp_mode_movie_shoot_finder_level_option
       doc: 'DISP Mode Movie Shoot Finder Level Option [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Allways,
-        1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a6b:
       id: disp_mode_movie_shoot_finder_histogram_level_option
       doc: 'DISP Mode Movie Shoot Finder Histogram Level Option [Setup > Movie / S&Q / HFR / Time-lapse / Audio]:
-        0 Allways, 1 Timeout. live settings; 1 of 1 settings on it proved on the camera.'
+        0 Allways, 1 Timeout. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a6c:
       id: disp_mode_shoot_finder_custom1_still
       doc: 'DISP Mode Shoot Finder Custom1 Still [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a6d:
       id: valid_disp_mode_shoot_finder_custom1_histogram_still
       doc: 'Valid DISP Mode Shoot Finder Custom1 Histogram Still [Setup > Operation Customize]: 0 Still Histgram
-        Valid, 1 Still Histgram Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        Valid, 1 Still Histgram Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a6e:
       id: valid_disp_mode_shoot_finder_custom1_level_still
       doc: 'Valid DISP Mode Shoot Finder Custom1 Level Still [Setup > Operation Customize]: 0 Still Level Valid,
-        1 Still Level Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Still Level Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a6f:
       id: disp_mode_shoot_finder_custom2_still
       doc: 'DISP Mode Shoot Finder Custom2 Still [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a70:
       id: valid_disp_mode_shoot_finder_custom2_histogram_still
       doc: 'Valid DISP Mode Shoot Finder Custom2 Histogram Still [Setup > Operation Customize]: 0 Still Histgram
-        Valid, 1 Still Histgram Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        Valid, 1 Still Histgram Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a71:
       id: valid_disp_mode_shoot_finder_custom2_level_still
       doc: 'Valid DISP Mode Shoot Finder Custom2 Level Still [Setup > Operation Customize]: 0 Still Level Valid,
-        1 Still Level Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Still Level Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a72:
       id: disp_mode_shoot_finder_custom3_still
       doc: 'DISP Mode Shoot Finder Custom3 Still [Setup > Operation Customize]: 0 Allways, 1 Timeout. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a73:
       id: valid_disp_mode_shoot_finder_custom3_histogram_still
       doc: 'Valid DISP Mode Shoot Finder Custom3 Histogram Still [Setup > Operation Customize]: 0 Still Histgram
-        Valid, 1 Still Histgram Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        Valid, 1 Still Histgram Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a74:
       id: valid_disp_mode_shoot_finder_custom3_level_still
       doc: 'Valid DISP Mode Shoot Finder Custom3 Level Still [Setup > Operation Customize]: 0 Still Level Valid,
-        1 Still Level Invalid. live settings; 1 of 1 settings on it proved on the camera.'
+        1 Still Level Invalid. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a75:
       id: double_tap_during_af
-      doc: 'Double Tap During AF [Setup > Touch Operation]: 0 Focus Position Reset, 1 Off. live settings; 1 of 1
-        settings on it proved on the camera.'
+      doc: 'Double Tap During AF [Setup > Touch Operation]: 0 Focus Position Reset, 1 Off. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1a76:
       id: shooting_mode_dial
       doc: 'Shooting Mode Dial [Setup > Still Shooting / Exposure / Media]: 0 Set with Dial, 1 Set with Menu. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a77:
       id: drive_mode_dial
       doc: 'Drive Mode Dial [Setup > Still Shooting / Exposure / Media]: 0 Set with Dial, 1 Set with Menu. live
-        settings; 1 of 1 settings on it proved on the camera.'
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a78:
       id: focus_mode_dial
       doc: 'Focus Mode Dial [Setup > Autofocus / Subject Detection]: 0 Set with Dial, 1 Set with Menu. live settings;
-        1 of 1 settings on it proved on the camera.'
+        1 draft setting(s) (not yet proved on the camera).'
     0x1a79:
       id: shoot_finder_custom1_still_setting
-      doc: Shoot Finder Custom1 Still Setting [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Shoot Finder Custom1 Still Setting [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1a7e:
       id: shoot_finder_custom2_still_setting
-      doc: Shoot Finder Custom2 Still Setting [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Shoot Finder Custom2 Still Setting [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1a83:
       id: shoot_finder_custom3_still_setting
-      doc: Shoot Finder Custom3 Still Setting [Setup > Still Shooting / Exposure / Media]. live settings; 1 of 1
-        settings on it proved on the camera.
+      doc: Shoot Finder Custom3 Still Setting [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x1a88:
       id: black_belt_list_resid
-      doc: Black Belt List Resid [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Black Belt List Resid [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1a9d:
       id: black_belt_list_strid
-      doc: Black Belt List Strid [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Black Belt List Strid [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1ab2:
       id: black_belt_list_size
-      doc: Black Belt List Size [Setup > Other Settings & State]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      doc: Black Belt List Size [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1ac7:
       id: shoot_finder_custom1_still_setting_size
       doc: Shoot Finder Custom1 Still Setting Size [Setup > Still Shooting / Exposure / Media]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x1acc:
       id: shoot_finder_custom2_still_setting_size
       doc: Shoot Finder Custom2 Still Setting Size [Setup > Still Shooting / Exposure / Media]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).
     0x1ad1:
       id: shoot_finder_custom3_still_setting_size
       doc: Shoot Finder Custom3 Still Setting Size [Setup > Still Shooting / Exposure / Media]. live settings; 1
-        of 1 settings on it proved on the camera.
+        draft setting(s) (not yet proved on the camera).

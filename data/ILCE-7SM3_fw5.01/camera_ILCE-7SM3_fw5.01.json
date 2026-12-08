@@ -712,6 +712,20 @@
           "0x16e9",
           "0x0b77"
         ]
+      },
+      {
+        "what": "Parent-Child synchronized release peer MAC/IP addresses and SSH credentials/fingerprints",
+        "records": [
+          "0x178f",
+          "0x17a2",
+          "0x17b5",
+          "0x1847",
+          "0x185a",
+          "0x186d",
+          "0x1880",
+          "0x1895",
+          "0x1896"
+        ]
       }
     ],
     "defaults": [
@@ -743,7 +757,7 @@
     },
     "0x019b": {
       "name": "FTP settings data block",
-      "kind": "text",
+      "kind": "bytes",
       "sensitive": false,
       "values": {}
     },

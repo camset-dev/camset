@@ -185,15 +185,23 @@ def record_names(doc, kept: dict | None = None, retired: dict | None = None) -> 
         elif back:
             stays[rid] = back[0]
     out, used = {}, set(kept.values()) | set(retired)
+    doc_tier = (doc.get("provenance") or {}).get("evidence_tier")
     for rid in sorted(first):
         area, s, _ = first[rid]
         all_ = every[rid]
-        proved = sum(1 for x in all_ if x.get("proved"))
+        proved = sum(
+            1 for x in all_
+            if x.get("proved") and (((x["proved"].get("evidence_tier") if isinstance(x["proved"], dict) else None) or doc_tier) != "unverified")
+        )
         vals = s.get("values") or []
         line = f"{s.get('name')}" + (f" [{s.get('tab')} > {s.get('group')}]" if s.get("tab") else "")
         if 0 < len(vals) <= 8 and not s["key"].endswith("]"):
             line += ": " + ", ".join(f"{v} {lab}" for v, lab in vals)
-        line += f". {'memory sets' if area == 'set' else 'live settings'}; {proved} of {len(all_)} settings on it proved on the camera."
+        area_word = "memory sets" if area == "set" else "live settings"
+        if doc_tier == "unverified" and proved == 0:
+            line += f". {area_word}; {len(all_)} draft setting(s) (not yet proved on the camera)."
+        else:
+            line += f". {area_word}; {proved} of {len(all_)} settings on it proved on the camera."
         out[rid] = (stays.get(rid) or ident(names[rid], used, rid), line)
     return out
 

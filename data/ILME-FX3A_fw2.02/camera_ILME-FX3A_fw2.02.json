@@ -752,7 +752,7 @@
       "kind": "flag",
       "sensitive": false,
       "values": {
-        "0": "Ftp Transfer Target Group Option This Date",
+        "0": "This Date",
         "1": "This Folder",
         "2": "This Media"
       }
@@ -782,7 +782,7 @@
       "sensitive": false,
       "values": {
         "0": "All",
-        "1": "Ftp Transfer Target Image Option Only Protected Img"
+        "1": "Only Protected Img."
       }
     },
     "0x03e2": {
@@ -809,7 +809,7 @@
       "kind": "flag",
       "sensitive": false,
       "values": {
-        "0": "Raw Jh Trans Trgt Jpeg Heif",
+        "0": "JPEG & HEIF",
         "1": "RAW",
         "2": "RAW+J & RAW+H"
       }
@@ -837,7 +837,7 @@
       "kind": "flag",
       "sensitive": false,
       "values": {
-        "0": "Transfer Target Proxy Only",
+        "0": "Proxy Only",
         "1": "Original Only",
         "2": "Proxy & Original"
       }

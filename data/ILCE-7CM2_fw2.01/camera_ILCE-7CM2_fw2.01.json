@@ -788,6 +788,30 @@
           "0x17a7",
           "0x0b73"
         ]
+      },
+      {
+        "what": "Parent-Child synchronized release peer MAC/IP addresses and SSH credentials/fingerprints",
+        "records": [
+          "0x1809",
+          "0x181c",
+          "0x182f",
+          "0x18a9",
+          "0x18bc",
+          "0x18cf",
+          "0x18e2",
+          "0x18f6",
+          "0x18f7"
+        ]
+      },
+      {
+        "what": "Wired LAN static IP address, subnet mask, gateway and DNS settings",
+        "records": [
+          "0x1a02",
+          "0x1a03",
+          "0x1a04",
+          "0x1a05",
+          "0x1a06"
+        ]
       }
     ],
     "defaults": [
@@ -819,7 +843,7 @@
     },
     "0x0197": {
       "name": "FTP settings data block",
-      "kind": "text",
+      "kind": "bytes",
       "sensitive": false,
       "values": {}
     },

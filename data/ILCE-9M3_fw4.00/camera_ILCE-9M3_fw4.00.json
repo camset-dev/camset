@@ -820,7 +820,7 @@
     },
     "0x019b": {
       "name": "FTP settings data block",
-      "kind": "text",
+      "kind": "bytes",
       "sensitive": false,
       "values": {}
     },
