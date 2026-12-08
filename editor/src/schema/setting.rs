@@ -686,21 +686,20 @@ impl Setting {
         if hi < lo || self.values.len() < 2 {
             return false;
         }
-        let step = self.step.unwrap_or(1).max(1);
-        if ((hi - lo) / step) + 1 > 256 {
+        let step = self.step.unwrap_or(1).max(1) as i128;
+        let (lo128, hi128) = (lo as i128, hi as i128);
+        if ((hi128 - lo128) / step) + 1 > 256 {
             return false;
         }
         let mut has_non_numeric = false;
-        let mut v = lo;
-        loop {
-            let Some(lab) = self.label_for(v) else {
+        let mut v = lo128;
+        while v <= hi128 {
+            let vi = v as i64;
+            let Some(lab) = self.label_for(vi) else {
                 return false;
             };
-            if lab != v.to_string() && lab != self.shown_number(v) {
+            if lab != vi.to_string() && lab != self.shown_number(vi) {
                 has_non_numeric = true;
-            }
-            if v > hi - step {
-                break;
             }
             v += step;
         }

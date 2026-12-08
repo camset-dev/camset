@@ -1384,3 +1384,40 @@ fn support_summary_and_entries_split_verified_and_draft_definitions() {
     let _ = std::fs::remove_dir_all(&ship);
     let _ = std::fs::remove_dir_all(&user);
 }
+
+#[test]
+fn extreme_i64_ranges_and_apply_help_traversal_do_not_panic_or_escape() {
+    let schema = embedded();
+    let mut s = schema.settings.iter().find(|s| s.key == "global:0x0de4").unwrap().clone();
+    s.range = Some((i64::MIN, i64::MAX));
+    assert!(!s.prefers_named_values());
+
+    let extreme = a1_with(|v| {
+        for item in v["settings"].as_array_mut().unwrap() {
+            if item["key"] == "global:0x04e9[0]" {
+                item["range"] = serde_json::json!([i64::MIN, i64::MAX]);
+            }
+            if item["key"] == "global:0x0187" {
+                item["keeps_apart"] = serde_json::json!([{ "setting": "global:0x04e9[0]", "apart": [1], "untick_sets": 0 }]);
+            }
+        }
+    });
+    // i64::MIN..=i64::MAX range must not overflow `(v - lo) % step`; off-grid 0 vs i64::MIN is rejected without panic
+    let res = Schema::from_text(&extreme);
+    assert!(res.is_ok() || res.unwrap_err().contains("keeps"));
+
+    let outside = scratch("help_escape");
+    let dir = outside.join("nested");
+    std::fs::create_dir_all(&dir).unwrap();
+    let evil = serde_json::json!({"model": "..", "firmware": "x", "source": "t", "settings": {}}).to_string();
+    std::fs::write(outside.join("help_.._fwx.json"), evil).unwrap();
+
+    let mut bad = schema.clone();
+    bad.model = "..".into();
+    if let Some(l) = bad.layouts.first_mut() {
+        l.firmware = "x".into();
+    }
+    bad.apply_help(std::slice::from_ref(&dir));
+    assert!(bad.help_refused.is_empty());
+    let _ = std::fs::remove_dir_all(&outside);
+}

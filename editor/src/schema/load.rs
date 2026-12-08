@@ -632,7 +632,7 @@ impl Schema {
     fn check_keeps_apart(&self) -> Result<(), String> {
         let by_key: std::collections::HashMap<&str, &Setting> = self.settings.iter().map(|s| (s.key.as_str(), s)).collect();
         let holds = |s: &Setting, v: i64| s.values.iter().any(|(x, _)| *x == v)
-            || s.range.is_some_and(|(lo, hi)| (lo..=hi).contains(&v) && (v - lo) % s.step.unwrap_or(1).max(1) == 0);
+            || s.range.is_some_and(|(lo, hi)| (lo..=hi).contains(&v) && (v as i128 - lo as i128) % (s.step.unwrap_or(1).max(1) as i128) == 0);
         for sw in self.settings.iter().filter(|s| !s.keeps_apart.is_empty()) {
             for k in &sw.keeps_apart {
                 let why = |w: String| Err(format!("{} keeps {} apart, but {w}", sw.name, k.setting));
@@ -736,6 +736,9 @@ impl Schema {
     /// `help_refused`, with why, and the next folder is looked in.
     pub fn apply_help(&mut self, dirs: &[PathBuf]) {
         self.help_refused.clear();
+        if !safe_file_part(&self.model) || !safe_file_part(self.firmware()) {
+            return;
+        }
         for d in dirs {
             let p = d.join(self.help_file_name());
             let Ok(text) = std::fs::read_to_string(&p) else { continue };
@@ -832,4 +835,9 @@ impl Schema {
             self.settings.iter().find(|s| s.area == "global" && s.id == id)
         }
     }
+}
+
+/// Safe single path component for camera model / firmware definition and help filenames.
+pub fn safe_file_part(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('.') && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }

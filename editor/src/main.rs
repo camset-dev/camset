@@ -87,7 +87,7 @@ fn install_headless_signal_handlers() {
 
 fn cli_usage() -> String {
     format!(
-        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 0.0.0.0)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (implies --web; stop with Ctrl-C)\n  --web-local          Like --web, but listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  -h, --help           Show this help message\n",
+        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 127.0.0.1; use --web-bind all for LAN)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (listens on 127.0.0.1; use --web-bind all for LAN; stop with Ctrl-C)\n  --web-local          Like --web, explicitly listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  -h, --help           Show this help message\n",
         version_short()
     )
 }
@@ -809,7 +809,7 @@ impl App {
             web_error: String::new(),
             web_start_pending: false,
             web_cli: cli.web.then(|| WebCliStart {
-                bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))),
+                bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))),
                 port: cli.web_port,
                 print_link: true,
             }),
@@ -1595,7 +1595,7 @@ mod cli_tests {
         assert_eq!(
             app.web_cli,
             Some(WebCliStart {
-                bind: web::WebBind::Addr(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)),
+                bind: web::WebBind::Addr(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
                 port: None,
                 print_link: true,
             })

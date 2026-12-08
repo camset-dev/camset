@@ -144,8 +144,7 @@ impl App {
                 return;
             }
         };
-        let safe = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) && !t.starts_with('.');
-        if !safe(&s.model) || !safe(s.firmware()) {
+        if !camset_editor::schema::safe_file_part(&s.model) || !camset_editor::schema::safe_file_part(s.firmware()) {
             self.status = format!("{shown} was not added: its model or firmware holds characters a file name cannot hold.");
             return;
         }

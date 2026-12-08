@@ -1,6 +1,7 @@
 """Public definition viewer (--public) exporters for kit/tools/proof_viewer.py."""
 import base64
 import collections
+import json
 import os
 import re
 import sys
@@ -13,6 +14,17 @@ from viewer_pack import page_json, size_text
 VIEWER_GLOBAL = "CAMSET_VIEWER_DATA"          # what each camera's data script fills: window[VIEWER_GLOBAL][<model>_fw<fw>]
 VIEWER_DATA = "data/"                         # the cameras' data scripts, beside the page (data/<model>_fw<fw>.js)
 SINGLE_NAME = "camset-viewer.html"            # what --single is called in the help and the docs
+
+
+def _read_umask() -> int:
+    if os.name == "nt":
+        return 0
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+_UMASK = _read_umask()
 
 
 def _pv():
@@ -29,21 +41,56 @@ def only(d, keys) -> dict | None:
     return {k: d[k] for k in keys if k in d} if isinstance(d, dict) else None
 
 
+def _is_unverified(doc: dict, s: dict | None = None) -> bool:
+    """Whether `doc` (or setting `s`'s proof within `doc`) is firmware-extracted unverified (`Draft`)."""
+    doc_tier = (doc.get("provenance") or {}).get("evidence_tier")
+    if s is None:
+        return doc_tier == "unverified"
+    p = s.get("proved")
+    tier = (p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier
+    return bool(p) and tier == "unverified"
+
+
 def public_records(doc) -> list:
     """Each setting of the public definition as the page's records: its name, group and values; its proof as the lean
     definition says it (which values a proof checked, or that a sampled scale lies on one line: never a run, a day or a
     menu path, docs/decisions/0016); why no proof can reach it (kind and words, no date); its note; the project's own
     help words, the definition's help fields (never the camera's In-Camera Guide, decision 13). No value of anyone's
-    camera (no "cur"), no evidence ("ev" empty), and only the fields the page reads."""
+    camera (no "cur"), no evidence ("ev" empty/omitted), and only non-empty fields the page reads."""
+    doc_unverified = _is_unverified(doc)
     out = []
     for s in doc["settings"]:
         p = s.get("proved") or {}
-        r = {"k": s["key"], "n": s.get("name") or "", "g": s.get("group") or "", "vals": s.get("values") or [],
-             "pv": p.get("values"), "menu": [], "sampled": bool(p.get("sampled")), "proved": bool(p),
-             "why": only(s.get("unproved_reason"), ("kind", "why")), "us": only(s.get("unproved_sets"), ("kind", "why", "sets")),
-             "is": bool(s.get("in_sets")), "note": s.get("note") or "", "ev": [], "help": s.get("help") or ""}
-        if r["help"]:
-            r["hs"], r["hg"] = "own", []
+        unverified = _is_unverified(doc, s)
+        is_proved = bool(p) and not unverified
+        r = {"k": s["key"]}
+        if name := s.get("name"):
+            r["n"] = name
+        if group := s.get("group"):
+            r["g"] = group
+        vals = s.get("values") or []
+        if vals:
+            r["vals"] = vals
+        if is_proved:
+            r["proved"] = True
+            pv = p.get("values")
+            if pv is not None:
+                r["pv"] = True if vals and pv == [v for v, _ in vals] else pv
+            if p.get("sampled"):
+                r["sampled"] = True
+        elif unverified and not doc_unverified:
+            r["draft"] = True
+        if why := only(s.get("unproved_reason"), ("kind", "why")):
+            r["why"] = why
+        if us := only(s.get("unproved_sets"), ("kind", "why", "sets")):
+            r["us"] = us
+        if s.get("in_sets"):
+            r["is"] = True
+        if note := s.get("note"):
+            r["note"] = note
+        if help_text := s.get("help"):
+            r["help"] = help_text
+            r["hs"] = "own"
         opts = {v: t for v, t in s.get("option_help") or [] if t}
         if opts:
             r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
@@ -58,7 +105,7 @@ def public_records(doc) -> list:
         if s.get("text"):
             r["txt"] = True
         if s.get("expert"):
-            r["x"] = True          # the definition's own mark: Expert mode's in the editor (a working copy, a flag, ...)
+            r["x"] = True          # internal/hidden by default (a working copy, a flag, an alternate numbering)
         out.append(r)
     return out
 
@@ -100,13 +147,20 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
     lines, each a record-less node badged "Camera only"), as the editor's golden Menu, the parity tests'
     reference, lays them out (decision 28)."""
     menu, n = menu_rows.Menu(doc), [0]
-    first = None if expert else (cam_menu or first_menu(doc))
-    if first is None:
-        listed, in_menu = menu_rows.shown(doc, expert), False
-    else:
-        listed = [s for s in menu.listed(first["name"], live_mode(doc)) if s.get("area") == "global"
-                  and not s.get("expert")]
+    if cam_menu is not None:
+        raw = menu.listed(cam_menu["name"], live_mode(doc))
+        listed = raw if expert else [s for s in raw if s.get("area") == "global" and not s.get("expert")]
         in_menu = True
+    elif expert:
+        listed, in_menu = menu_rows.shown(doc, True), False
+    else:
+        first = first_menu(doc)
+        if first is None:
+            listed, in_menu = menu_rows.shown(doc, False), False
+        else:
+            listed = [s for s in menu.listed(first["name"], live_mode(doc)) if s.get("area") == "global"
+                      and not s.get("expert")]
+            in_menu = True
     near = collections.defaultdict(list)          # (tab as shown, camera group) -> the settings listed there: beside()'s
     near_row = collections.defaultdict(list)
     near_key = collections.defaultdict(list)
@@ -243,36 +297,52 @@ def public_data(doc, where: Path) -> dict:
     definitions.load_public) and its sample, when the definition names one beside it (a file the camera wrote after
     Initialize, its personal text removed: make_sample.py; the only settings file check_public.py lets be published):
     the page shows the sample's values until a file is opened, one row set per camera menu where the definition lists
-    them ("menus", the page's switcher, decision 28) and the first of them as the set it starts on ("menu"). Nothing of
-    a camera's runs, the mapper's evidence, the help read off the camera or private/ (docs/decisions/0013, 0016,
-    0018)."""
+    them ("menus", the page's switcher, decision 28) plus "menu_expert" for the All view, or "menu" when the body
+    lists fewer than two menus. Shared option lists are pooled into "val_pool". Nothing of a camera's runs, the
+    mapper's evidence, the help read off the camera or private/ (docs/decisions/0013, 0016, 0018)."""
     pv = _pv()
     if pv is not None:
         pv.RUN_ROOT = None          # no camera's runs: My Menu and the Main page from the definition alone
     recs = public_records(doc)
+    # Pool identical value lists shared by >= 2 settings to shrink the public JSON bundle without data loss.
+    val_sigs = [json.dumps(r["vals"], ensure_ascii=False, separators=(",", ":")) if r.get("vals") else None for r in recs]
+    pool_counts = collections.Counter(sig for sig in val_sigs if sig is not None)
+    val_pool, pool_idx = [], {}
+    for r, sig in zip(recs, val_sigs, strict=True):
+        if sig is not None and pool_counts[sig] >= 2:
+            if sig not in pool_idx:
+                pool_idx[sig] = len(val_pool)
+                val_pool.append(r["vals"])
+            r["vals"] = pool_idx[sig]
     cam = doc.get("camera") or {}
     sample = public_sample(doc, where)
     main = pv.main_page(doc, where.parent) if pv is not None else None
     for m in (main or {}).get("modes") or []:
         m.pop("run", None)          # no page scan's run: a mode's frames stay empty
-    helps = sum(1 for r in recs if r["help"])
+    helps = sum(1 for r in recs if r.get("help"))
     menu_block = pv.menu_block if pv is not None else (lambda m, t: {"name": m["name"], "tabs": t})
-    # one row set per camera menu where the definition lists them, the first of them the set the page starts on
-    menus = [menu_block(m, public_menu(doc, cam_menu=m)) for m in menu_rows.menu_list(doc)]
+    # One row set per camera menu (including hidden/internal items so "Show hidden (+N)" reveals them in place),
+    # plus "menu_expert" for All; omit duplicate "menu" when "menus" is present.
+    menus = [menu_block(m, public_menu(doc, expert=True, cam_menu=m)) for m in menu_rows.menu_list(doc)]
     data = {"public": True, "model": doc.get("model"), "camera": public_key(doc, where), "pictures": 0,
             "file": {"name": sample.name, "b64": base64.b64encode(sample.read_bytes()).decode()} if sample else None,
             "values": sample.name if sample else "",
             "colors": cam.get("tab_colors") or {}, "format": cam.get("file"),
             "memory_names": (cam.get("memory_sets") or {}).get("names") or {},
             "memory_modes": (cam.get("memory_sets") or {}).get("modes") or {},
-            "menu": menus[0]["tabs"] if menus else public_menu(doc),
-            "menu_expert": public_menu(doc, expert=True), "records": {r["k"]: r for r in recs},
-            # the camera menu the default Menu is (the first), and every menu's name, which the page says
+            "records": {r["k"]: r for r in recs},
             "menu_name": (first_menu(doc) or {}).get("name"), "menu_names": [m["name"] for m in menu_rows.menu_list(doc)],
             "my_menu": pv.my_menu(doc, where.parent) if pv is not None else None,
             "main": main, "guides": [], "help_source": {"own": helps} if helps else {}}
+    if val_pool:
+        data["val_pool"] = val_pool
+    if _is_unverified(doc):
+        data["draft"] = True
     if menus:
         data["menus"] = menus          # the page's switcher over the camera's menus (decision 28)
+        data["menu_expert"] = public_menu(doc, expert=True)
+    else:
+        data["menu"] = public_menu(doc, expert=True)
     if cam.get("live_mode"):
         lm = dict(cam["live_mode"])
         if default := live_mode(doc):
@@ -312,7 +382,7 @@ def viewer_camera(doc, data) -> dict:
     model = doc.get("model") or ""
     return {"key": data["camera"], "model": model, "firmware": ((doc.get("layouts") or [{}])[0]).get("firmware") or "",
             "name": f"{model} · {cam['display_name']}" if cam.get("display_name") else model,
-            "file": cam.get("file"), "sample": bool(data["file"])}
+            "file": cam.get("file"), "sample": bool(data["file"]), "draft": bool(data.get("draft"))}
 
 
 def site_url() -> str:
@@ -350,9 +420,8 @@ def write_new(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        mask = os.umask(0)
-        os.umask(mask)
-        os.chmod(tmp, 0o666 & ~mask)          # as a file written the usual way (mkstemp's is the owner's alone): a site serves it
+        if os.name != "nt":
+            os.chmod(tmp, 0o666 & ~_UMASK)          # as a file written the usual way (mkstemp's is the owner's alone): a site serves it
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -459,8 +528,12 @@ def public_main(out: str, single: bool) -> None:
     table_rows = []
     for c in cams:
         recs = list(datas[c["key"]]["records"].values())
-        extra = ("sample" if c["sample"] else "no sample") + (f", data {size_text(sizes[c['key']])}" if c["key"] in sizes else "")
-        table_rows.append((f"{sum(1 for r in recs if r['proved']):,}", f"{len(recs):,}", f"{c['key']} ({extra})"))
+        parts = ["sample" if c["sample"] else "no sample"]
+        if c.get("draft"):
+            parts.append("draft")
+        if c["key"] in sizes:
+            parts.append(f"data {size_text(sizes[c['key']])}")
+        table_rows.append((f"{sum(1 for r in recs if r.get('proved')):,}", f"{len(recs):,}", f"{c['key']} ({', '.join(parts)})"))
     format_table = _attr("format_table", _default_format_table)
     print(f"Definition viewer: {len(cams)} camera(s), page {size_text(page.stat().st_size)}")
     print(format_table(("Proved", "Total", "Camera"), table_rows))

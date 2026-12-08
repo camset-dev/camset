@@ -302,45 +302,10 @@ fn lan_address() -> Option<std::net::IpAddr> {
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
-/// `N` bytes from the system's random source (/dev/urandom on Unix and macOS, BCryptGenRandom on Windows);
-/// elsewhere, or when it cannot be read, from hashers the standard library keys from it.
-fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut out = [0u8; N];
-    #[cfg(unix)]
-    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut out)).is_ok() {
-        return out;
-    }
-    #[cfg(windows)]
-    {
-        #[link(name = "bcrypt")]
-        unsafe extern "system" {
-            fn BCryptGenRandom(alg: *mut core::ffi::c_void, buf: *mut u8, len: u32, flags: u32) -> i32;
-        }
-        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
-        if let Ok(len) = u32::try_from(out.len()) {
-            // SAFETY: `out` is a writable stack buffer of `len` bytes.
-            if unsafe { BCryptGenRandom(core::ptr::null_mut(), out.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } == 0 {
-                return out;
-            }
-        }
-    }
-    use std::hash::{BuildHasher, Hasher};
-    static DRAWN: AtomicUsize = AtomicUsize::new(0);
-    for (i, chunk) in out.chunks_mut(8).enumerate() {
-        // RandomState is keyed from the system's random source
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
-        h.write_usize(DRAWN.fetch_add(1, Ordering::Relaxed));
-        h.write_usize(i);
-        chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
-    }
-    out
-}
-
 /// A new access code: eight letters and digits that cannot be mistaken for each other, as ABCD-EFGH.
 pub(crate) fn new_code() -> String {
     const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let mut x = random_bytes::<8>().iter().fold(0u64, |a, &b| a << 8 | u64::from(b));
+    let mut x = camset_editor::ftpset::random_bytes::<8>().iter().fold(0u64, |a, &b| a << 8 | u64::from(b));
     let mut out = String::new();
     for i in 0..8 {
         if i == 4 {
@@ -354,7 +319,7 @@ pub(crate) fn new_code() -> String {
 
 /// A session token: 128 bits as hex.
 fn new_token() -> String {
-    random_bytes::<16>().iter().map(|b| format!("{b:02x}")).collect()
+    camset_editor::ftpset::random_bytes::<16>().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// This computer's own names, as a browser on the network may reach it ("studio", "studio.local"), lower case.
@@ -422,7 +387,7 @@ impl Gate {
     /// The request was sent to this server: to a loopback name or address (any port: an SSH tunnel may forward
     /// another), or with this server's port to this server's bound/local address or this computer's name. A site that
     /// has its own name point at this computer (DNS rebinding) sends its own name, and a public IP is refused.
-    fn host_ok(&self, host: &str) -> bool {
+    fn host_ok(&self, host: &str, peer: IpAddr) -> bool {
         let host = host.trim().to_ascii_lowercase();
         let (name, port) = match host.rsplit_once(':') {
             Some((n, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && (n.starts_with('[') || !n.contains(':')) => (n, p.parse::<u16>().ok()),
@@ -431,7 +396,7 @@ impl Gate {
         let bare = name.trim_start_matches('[').trim_end_matches(']');
         let ip = bare.parse::<IpAddr>().ok().map(Self::normal_ip);
         if bare == "localhost" || ip.is_some_and(|ip| ip.is_loopback()) {
-            return true;
+            return Self::normal_ip(peer).is_loopback();
         }
         if self.bound.is_some_and(|b| Self::normal_ip(b).is_loopback()) {
             return false;
@@ -682,7 +647,7 @@ enum Ready {
 /// reading a request body.
 fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> Ready {
     let host = req.header("host");
-    if !gate.host_ok(host) {
+    if !gate.host_ok(host, peer.ip()) {
         return Ready::Reply(WebReply::error(403, "Open the page at the address the editor shows."));
     }
     let origin = req.header("origin");
@@ -889,25 +854,35 @@ mod tests {
     /// request for the editor from another site's page.
     #[test]
     fn host_and_origin() {
+        let lo_peer: IpAddr = "127.0.0.1".parse().unwrap();
+        let lan_peer: IpAddr = "192.168.1.77".parse().unwrap();
         let mut gate = Gate::new("ABCD-EFGH", 8642);
         gate.names = vec!["studio".into(), "studio.local".into()];
-        for ok in ["192.168.1.20:8642", "studio.local:8642", "STUDIO:8642", "[fe80::1]:8642", "localhost:9000", "127.0.0.1:1234", "[::1]:8642", "localhost"] {
-            assert!(gate.host_ok(ok), "{ok}");
+        for ok in ["192.168.1.20:8642", "studio.local:8642", "STUDIO:8642", "[fe80::1]:8642"] {
+            assert!(gate.host_ok(ok, lan_peer), "{ok}");
+        }
+        for ok in ["localhost:9000", "127.0.0.1:1234", "[::1]:8642", "localhost"] {
+            assert!(gate.host_ok(ok, lo_peer), "{ok}");
+            assert!(!gate.host_ok(ok, lan_peer), "remote peer must not spoof loopback {ok}");
         }
         for bad in ["", "evil.example:8642", "studio.local:8000", "192.168.1.20:80", "192.168.1.20", "studio.local", "localhost.evil.example:8642", "8.8.8.8:8642", "[2001:4860:4860::8888]:8642"] {
-            assert!(!gate.host_ok(bad), "{bad}");
+            assert!(!gate.host_ok(bad, lan_peer), "{bad}");
         }
         let loop_gate = Gate::new_on("ABCD-EFGH", "127.0.0.1".parse().unwrap(), 8642);
-        assert!(loop_gate.host_ok("127.0.0.1:8642") && loop_gate.host_ok("localhost:9000"));
-        assert!(!loop_gate.host_ok("192.168.1.20:8642") && !loop_gate.host_ok("8.8.8.8:8642"));
+        assert!(loop_gate.host_ok("127.0.0.1:8642", lo_peer) && loop_gate.host_ok("localhost:9000", lo_peer));
+        assert!(!loop_gate.host_ok("localhost:9000", lan_peer));
+        assert!(!loop_gate.host_ok("192.168.1.20:8642", lan_peer) && !loop_gate.host_ok("8.8.8.8:8642", lan_peer));
         let mut lan_gate = Gate::new_on("ABCD-EFGH", "192.168.1.20".parse().unwrap(), 8642);
         lan_gate.names = vec!["studio.local".into()];
-        assert!(lan_gate.host_ok("192.168.1.20:8642") && lan_gate.host_ok("[::ffff:192.168.1.20]:8642") && lan_gate.host_ok("studio.local:8642"));
-        assert!(!lan_gate.host_ok("192.168.1.77:8642") && !lan_gate.host_ok("8.8.8.8:8642"));
+        assert!(lan_gate.host_ok("192.168.1.20:8642", lan_peer) && lan_gate.host_ok("[::ffff:192.168.1.20]:8642", lan_peer) && lan_gate.host_ok("studio.local:8642", lan_peer));
+        assert!(!lan_gate.host_ok("192.168.1.77:8642", lan_peer) && !lan_gate.host_ok("8.8.8.8:8642", lan_peer));
         let all_gate = Gate::new_on("ABCD-EFGH", "0.0.0.0".parse().unwrap(), 8642);
-        assert!(all_gate.host_ok("127.0.0.1:8642") && all_gate.host_ok("localhost:9999"));
-        assert!(all_gate.host_ok("192.168.1.20:8642") && all_gate.host_ok("192.168.1.77:8642"));
-        assert!(!all_gate.host_ok("evil.example:8642") && !all_gate.host_ok("8.8.8.8:8642"));
+        assert!(all_gate.host_ok("127.0.0.1:8642", lo_peer) && all_gate.host_ok("localhost:9999", lo_peer));
+        assert!(!all_gate.host_ok("localhost:9999", lan_peer) && !all_gate.host_ok("127.0.0.1:8642", lan_peer));
+        assert!(all_gate.host_ok("192.168.1.20:8642", lan_peer) && all_gate.host_ok("192.168.1.77:8642", lan_peer));
+        assert!(!all_gate.host_ok("evil.example:8642", lan_peer) && !all_gate.host_ok("8.8.8.8:8642", lan_peer));
+        assert_eq!(post(&all_gate, "192.168.1.77", "/api/state", &[("host", "localhost:8642"), ("x-camset-code", "ABCD-EFGH")]).status, 403);
+        assert_eq!(post(&all_gate, "192.168.1.77", "/api/state", &[("host", "127.0.0.1:8642"), ("x-camset-code", "ABCD-EFGH")]).status, 403);
         assert_eq!(post(&gate, "192.168.1.77", "/api/state", &[("host", "evil.example:8642"), ("x-camset-code", "ABCD-EFGH")]).status, 403);
         let cross = post(&gate, "192.168.1.77", "/api/login", &[("origin", "http://evil.example"), ("x-camset-code", "ABCD-EFGH")]);
         assert_eq!(cross.status, 403);

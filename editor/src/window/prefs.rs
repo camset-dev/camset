@@ -151,7 +151,7 @@ pub(crate) struct Prefs {
     /// each time it is turned on and kept in memory only (a "web_code" an older version wrote is ignored).
     #[serde(default)]
     pub(crate) web_port: Option<u16>,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub(crate) web_local_only: bool,
     #[serde(default)]
     pub(crate) web_at_start: bool,
@@ -205,7 +205,7 @@ impl Default for Prefs {
             cameras: Vec::new(),
             read_times: Default::default(),
             web_port: None,
-            web_local_only: false,
+            web_local_only: true,
             web_at_start: false,
         }
     }

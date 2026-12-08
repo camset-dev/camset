@@ -289,7 +289,7 @@ def the_runs() -> list:
     it, or when the page reads no camera's runs."""
     if RUN_ROOT is None or not RUN_ROOT.is_dir():
         return []
-    return sorted(p for p in RUN_ROOT.iterdir() if p.is_dir() and p.name.startswith("kit2_"))
+    return sorted((p for p in RUN_ROOT.iterdir() if p.is_dir() and p.name.startswith("kit2_")), key=lambda p: p.name)
 
 
 def definition_key(doc) -> str:

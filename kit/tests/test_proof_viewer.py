@@ -1051,20 +1051,19 @@ BLOCK = camset.Block.parse(definitions.load_public(A1)["camera"]["file"])
 # every key the definition viewer's data may hold, at every level (decision 16: anything else is not public until
 # shown to be): an exact set where a key is always there, an allowed set and the ones always there where some may not be
 TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors", "format", "memory_names", "memory_modes",
-            "menu", "menu_expert", "records", "my_menu", "main", "guides", "help_source",
-            "menu_name", "menu_names"}          # the camera menu the default Menu is, and the camera's menus (public)
-# and the one key that may be there: one row set per camera menu for the switcher (decision 28), the editor's own key
-# for it (editor/src/web/mod.rs's out["menus"]). A may, not an always: a definition listing fewer than two menus has
-# no switcher, so nothing to send. Either way nothing outside these reaches the public page (decision 16).
-TOP_MAY = TOP_KEYS | {"menus", "live_mode"}
-RECORD_KEYS = {"k", "n", "g", "vals", "pv", "menu", "sampled", "proved", "why", "us", "is", "note", "ev", "help"}
-RECORD_MAY = RECORD_KEYS | {"hs", "hg", "oh", "rg", "u", "x", "txt", "sa", "vsv"}
+            "records", "my_menu", "main", "guides", "help_source", "menu_name", "menu_names"}
+# Plus optional per-camera fields: menus + menu_expert (when body defines camera.menus) or menu (otherwise),
+# live_mode, val_pool (shared option lists), and draft (when unverified firmware extraction).
+TOP_MAY = TOP_KEYS | {"menu", "menu_expert", "menus", "live_mode", "val_pool", "draft"}
+RECORD_KEYS = {"k"}
+RECORD_MAY = RECORD_KEYS | {"n", "g", "vals", "pv", "sampled", "proved", "draft", "why", "us", "is", "note",
+                            "help", "hs", "hg", "oh", "rg", "u", "x", "txt", "sa", "vsv", "menu", "ev"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
 # which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
 # is the index the editor's own layout gave a two-pane screen's row (menu_rows.lay_out), which only a definition that
 # places one has; "single" marks a row holding a single setting whose children sit beneath it
 NODE_KEYS, NODE_MAY = {"id", "l"}, {"id", "l", "recs", "kids", "subs", "mode", "icon", "screen", "single"}
-CAMERA_KEYS = {"key", "model", "firmware", "name", "file", "sample"}
+CAMERA_KEYS = {"key", "model", "firmware", "name", "file", "sample", "draft"}
 
 
 def made_file(model: str | bytes = None, fw: tuple = None, d: bytes = None) -> bytes:
@@ -1147,7 +1146,7 @@ def data_scripts(text: str) -> dict:
 
 
 def outputs(folder: Path) -> dict:
-    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*"), key=lambda p: p.as_posix()) if p.is_file()}
 
 
 def test_the_viewer_lists_every_definition_each_with_its_own_data(viewer):
@@ -1159,7 +1158,8 @@ def test_the_viewer_lists_every_definition_each_with_its_own_data(viewer):
     v = page_data_of(page)["viewer"]
     a1 = definitions.load_public(A1)
     assert set(v) == {"cameras", "docs", "global", "data"} and all(set(c) == CAMERA_KEYS for c in v["cameras"])
-    assert [(c["key"], c["model"], c["firmware"], c["sample"]) for c in v["cameras"]] == [(A1, "ILCE-1M2", "4.00", True), (OTHER, "ILCE-7M4", "3.00", True)]
+    assert [(c["key"], c["model"], c["firmware"], c["sample"], c["draft"]) for c in v["cameras"]] == [
+        (A1, "ILCE-1M2", "4.00", True, False), (OTHER, "ILCE-7M4", "3.00", True, False)]
     assert all(c["file"] == a1["camera"]["file"] for c in v["cameras"]) and v["cameras"][1]["name"] == "ILCE-7M4 · made up"
     assert v["docs"] == pv.site_url() and v["docs"].startswith("https://") and (v["global"], v["data"]) == ("CAMSET_VIEWER_DATA", "data/")
     assert "<title>Definition viewer</title>" in html and "<h1>Definition viewer</h1>" in html and "Proof Viewer:" not in html
@@ -1175,18 +1175,42 @@ def test_the_viewer_lists_every_definition_each_with_its_own_data(viewer):
     assert len(each[A1]["records"]) == len(a1["settings"]) and each[OTHER]["model"] == "ILCE-7M4"
 
 
-def projection(s: dict) -> dict:
-    """What the viewer's record of a setting must be, from the public definition alone: its key, name, group, values
-    in the definition's order, its lean proof, why no proof reaches it (kind and words), its note, its own help words,
-    its unit, its Expert mark; nothing else."""
+def projection(s: dict, doc_unverified: bool = False) -> dict:
+    """What the viewer's compact public record of a setting must be, from the public definition alone: its non-empty
+    name, group, values, lean/honest proof (Draft settings with evidence_tier=='unverified' are never marked proved),
+    why no proof reaches it (kind and words), its note, its own help words, its unit, its internal mark; nothing else."""
     p = s.get("proved") or {}
-    r = {"k": s["key"], "n": s.get("name") or "", "g": s.get("group") or "", "vals": s.get("values") or [], "pv": p.get("values"),
-         "menu": [], "sampled": bool(p.get("sampled")), "proved": bool(p),
-         "why": {f: s["unproved_reason"][f] for f in ("kind", "why")} if s.get("unproved_reason") else None,
-         "us": {f: s["unproved_sets"][f] for f in ("kind", "why", "sets")} if s.get("unproved_sets") else None,
-         "is": bool(s.get("in_sets")), "note": s.get("note") or "", "ev": [], "help": s.get("help") or ""}
-    if r["help"]:
-        r.update(hs="own", hg=[])
+    tier = (p.get("evidence_tier") if isinstance(p, dict) else None) or ("unverified" if doc_unverified else None)
+    unverified = bool(p) and tier == "unverified"
+    is_proved = bool(p) and not unverified
+    r = {"k": s["key"]}
+    if name := s.get("name"):
+        r["n"] = name
+    if group := s.get("group"):
+        r["g"] = group
+    vals = s.get("values") or []
+    if vals:
+        r["vals"] = vals
+    if is_proved:
+        r["proved"] = True
+        pv_vals = p.get("values")
+        if pv_vals is not None:
+            r["pv"] = True if vals and pv_vals == [v for v, _ in vals] else pv_vals
+        if p.get("sampled"):
+            r["sampled"] = True
+    elif unverified and not doc_unverified:
+        r["draft"] = True
+    if s.get("unproved_reason"):
+        r["why"] = {f: s["unproved_reason"][f] for f in ("kind", "why")}
+    if s.get("unproved_sets"):
+        r["us"] = {f: s["unproved_sets"][f] for f in ("kind", "why", "sets")}
+    if s.get("in_sets"):
+        r["is"] = True
+    if note := s.get("note"):
+        r["note"] = note
+    if help_text := s.get("help"):
+        r["help"] = help_text
+        r["hs"] = "own"
     opts = {v: t for v, t in s.get("option_help") or [] if t}
     if opts:
         r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
@@ -1269,47 +1293,57 @@ def test_every_cameras_data_holds_nothing_but_its_public_definition_and_sample(v
         names = [m["name"] for m in menu_rows.menu_list(doc)]
         assert data["menu_names"] == names and data["menu_name"] == (names[0] if names else None)
         recs = data["records"]
+        pool = data.get("val_pool") or []
+        hydrated = {
+            k: ({**r, "vals": pool[r["vals"]]} if isinstance(r.get("vals"), int) else r)
+            for k, r in recs.items()
+        }
+        doc_unverified = (doc.get("provenance") or {}).get("evidence_tier") == "unverified"
         assert set(recs) == set(by)
         assert data["colors"] == doc["camera"]["tab_colors"] and data["values"] == doc["camera"]["sample"]
-        assert recs == {k: projection(s) for k, s in by.items()}, "each record its setting's own words and values"
-        for k, r in recs.items():
+        assert hydrated == {k: projection(s, doc_unverified) for k, s in by.items()}, "each record its setting's own words and values"
+        for k, r in hydrated.items():
             assert RECORD_KEYS <= set(r) <= RECORD_MAY, (k, set(r))
-            assert r["ev"] == [] and r["menu"] == [] and r.get("x", False) == bool(by[k].get("expert"))
-            assert r["why"] == ({f: by[k]["unproved_reason"][f] for f in ("kind", "why")} if by[k].get("unproved_reason") else None)
-            assert r["us"] == ({f: by[k]["unproved_sets"][f] for f in ("kind", "why", "sets")} if by[k].get("unproved_sets") else None)
-            assert r["pv"] == (by[k].get("proved") or {}).get("values") and r["proved"] == bool(by[k].get("proved"))
-        assert {k: r["help"] for k, r in recs.items() if r["help"]} == {k: s["help"] for k, s in by.items() if s.get("help")}
-        assert all(r["hs"] == "own" and r["hg"] == [] for r in recs.values() if r["help"]) and data["help_source"] == {"own": sum(1 for s in by.values() if s.get("help"))}
+            assert "ev" not in r and "menu" not in r and r.get("x", False) == bool(by[k].get("expert"))
+            assert r.get("why") == ({f: by[k]["unproved_reason"][f] for f in ("kind", "why")} if by[k].get("unproved_reason") else None)
+            assert r.get("us") == ({f: by[k]["unproved_sets"][f] for f in ("kind", "why", "sets")} if by[k].get("unproved_sets") else None)
+            want_pv = (by[k].get("proved") or {}).get("values") if not doc_unverified else None
+            got_pv = [v for v, _ in (r.get("vals") or [])] if r.get("pv") is True else r.get("pv")
+            assert got_pv == want_pv and bool(r.get("proved")) == (bool(by[k].get("proved")) and not doc_unverified)
+        assert {k: r.get("help", "") for k, r in recs.items() if r.get("help")} == {k: s["help"] for k, s in by.items() if s.get("help")}
+        assert all(r["hs"] == "own" and "hg" not in r for r in recs.values() if r.get("help")) and data["help_source"] == {"own": sum(1 for s in by.values() if s.get("help"))}
         assert all(len(o) == 4 and o[3] == "own" and o[2] == [] for r in recs.values() for o in r.get("oh") or [])
         mm = data["my_menu"]
         assert set(mm) == {"title", "records", "empty", "max_items", "packed", "names", "opens", "read"} and mm["read"] == []
         assert all(len(x) == 2 for x in mm["names"]) and all(set(v) <= set(recs) for v in mm["opens"].values())
         assert set(data["main"]) == {"title", "modes"} and all(set(m) == {"name", "tiles", "frames"} and m["frames"] == [] for m in data["main"]["modes"])
         assert all(t in doc["camera"]["main_tiles"][i]["tiles"] for i, m in enumerate(data["main"]["modes"]) for t in m["tiles"])
-        # the default menu: where the definition lists the camera's menus, what the first lists (the live settings saved
-        # in its first mode, without the Expert ones), else the editor's default Menu; the Expert menu every setting
-        first = (menu_rows.menu_list(doc) or [None])[0]
-        default = ({s["key"] for s in menu_rows.Menu(doc).listed(first["name"], first["modes"][0])
-                    if s.get("area") == "global" and not s.get("expert")} if first else {s["key"] for s in menu_rows.shown(doc)})
-        for menu, listed in ((data["menu"], default), (data["menu_expert"], set(recs))):
-            for t in menu:
-                assert set(t) == {"tab", "groups", "others"} and t["others"] == []
-                for g in t["groups"]:
-                    assert set(g) == {"name", "num", "rows", "extra"} and g["num"] == "" and set(g["extra"]) <= listed
-                    check_nodes(g["rows"], listed)
-            nodes = [x for x, _ in pv.menu_nodes(menu)]
-            held = {k for x in nodes for k in x.get("recs", []) + [k for s in x.get("subs", []) for k in s["keys"]]} | {k for t in menu for g in t["groups"] for k in g["extra"]}
-            assert held == listed, "every record the menu lists on a row, and no other"
-        # the per-menu row sets the switcher offers: the same bounds, block and node, as the default menu above
+        menus = menu_rows.menu_list(doc)
+        assert ("menus" in data and "menu_expert" in data and "menu" not in data) if menus else (
+            "menu" in data and "menus" not in data and "menu_expert" not in data)
+        first = (menus or [None])[0]
+        all_tabs = data["menu_expert"] if menus else data["menu"]
+        for t in all_tabs:
+            assert set(t) == {"tab", "groups", "others"} and t["others"] == []
+            for g in t["groups"]:
+                assert set(g) == {"name", "num", "rows", "extra"} and g["num"] == "" and set(g["extra"]) <= set(recs)
+                check_nodes(g["rows"], set(recs))
+        nodes = [x for x, _ in pv.menu_nodes(all_tabs)]
+        held = {k for x in nodes for k in x.get("recs", []) + [k for s in x.get("subs", []) for k in s["keys"]]} | {k for t in all_tabs for g in t["groups"] for k in g["extra"]}
+        assert held == set(recs), "every record the All menu lists on a row, and no other"
+        # the per-menu row sets the switcher offers include hidden items in place for Show hidden (+N)
         for b in data.get("menus", []):
             assert set(b) == {"name", "title", "tabs"}
-            listed_b = ({s["key"] for s in menu_rows.Menu(doc).listed(b["name"], first["modes"][0])
-                         if s.get("area") == "global" and not s.get("expert")} if first else set(recs))
+            listed_b = ({s["key"] for s in menu_rows.Menu(doc).listed(b["name"], first["modes"][0])}
+                         if first else set(recs))
             for t in b["tabs"]:
                 assert set(t) == {"tab", "groups", "others"} and t["others"] == []
                 for g in t["groups"]:
                     assert set(g) == {"name", "num", "rows", "extra"} and g["num"] == "" and set(g["extra"]) <= listed_b
                     check_nodes(g["rows"], listed_b)
+            bnodes = [x for x, _ in pv.menu_nodes(b["tabs"])]
+            bheld = {k for x in bnodes for k in x.get("recs", []) + [k for s in x.get("subs", []) for k in s["keys"]]} | {k for t in b["tabs"] for g in t["groups"] for k in g["extra"]}
+            assert bheld == listed_b
 
 
 def private_canaries(tmp_path, monkeypatch, defs: Path) -> list:
@@ -1610,15 +1644,61 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
     setting; a definition that places none has no entry for what the menus do not hold, as in the editor."""
     data = data_scripts((viewer / "camset-viewer.html").read_text(encoding="utf-8"))[A1]
     doc = definitions.load_public(A1)
+    by = {s["key"]: s for s in doc["settings"]}
+    is_hidden = lambda k: bool(by[k].get("expert") or by[k].get("area") != "global")
     golden = json.loads((ROOT / "editor" / "tests" / "data" / f"menu_{A1}.json").read_text(encoding="utf-8"))
     blocks = golden["menus"] if "menus" in golden else [{"menu": None, "mode": None, "entries": golden["entries"]}]
     assert data["menu_name"] == blocks[0]["menu"]
     assert data["menu_names"] == [b["menu"] for b in golden.get("menus") or []]
     menus = menu_rows.menu_list(doc)
-    sets = menu_sets_of(data.get("menus", data["menu"]), menus) if menus else {None: data["menu"]}
+    # Default expert=False public_menu matches golden verbatim; data["menus"] includes hidden records in place and
+    # matches golden once hidden records (expert / set:) are stripped.
+    def strip_hidden_tabs(tabs: list) -> list:
+        def strip_nodes(nodes: list) -> list:
+            out = []
+            for x in nodes:
+                recs = [k for k in x.get("recs", []) if not is_hidden(k)]
+                subs = [{"name": s["name"], "keys": ks}
+                        for s in x.get("subs", []) if (ks := [k for k in s["keys"] if not is_hidden(k)])]
+                kids = strip_nodes(x.get("kids", []))
+                had_any = bool(x.get("recs") or x.get("subs") or x.get("kids"))
+                if had_any and not (recs or subs or kids):
+                    continue
+                y = {k: v for k, v in x.items() if k != "id"}
+                if y.get("l", "").startswith(menu_rows.ALSO_KEPT) and kids:
+                    y["l"] = f"{menu_rows.ALSO_KEPT} ({len(kids)})"
+                if recs:
+                    y["recs"] = recs
+                else:
+                    y.pop("recs", None)
+                if subs:
+                    y["subs"] = subs
+                else:
+                    y.pop("subs", None)
+                if kids:
+                    y["kids"] = kids
+                else:
+                    y.pop("kids", None)
+                out.append(y)
+            return out
+        out = []
+        for t in tabs:
+            gs = []
+            for g in t["groups"]:
+                rows = strip_nodes(g["rows"])
+                extra = [k for k in g.get("extra", []) if not is_hidden(k)]
+                if rows or extra:
+                    gs.append({**g, "rows": rows, "extra": extra})
+            if gs:
+                out.append({**t, "groups": gs})
+        return out
+
+    sets = menu_sets_of([{"name": b["name"], "tabs": strip_hidden_tabs(b["tabs"])} for b in data["menus"]], menus) if menus else {None: data["menu"]}
+    default_sets = {m["name"]: strip_hidden_tabs(pv.public_menu(doc, cam_menu=m)) for m in menus} if menus else {None: strip_hidden_tabs(pv.public_menu(doc))}
     names = {s["key"]: s["name"] for s in doc["settings"]}
     menu, expert_tabs = menu_rows.Menu(doc), {x["tab"] for x in data["menu_expert"]}
     for blk in blocks:
+        assert sets[blk["menu"]] == default_sets[blk["menu"]], blk["menu"]
         tabs, entries, where = sets[blk["menu"]], blk["entries"], blk["menu"] or "the one Menu"
         listed = ([s for s in menu.listed(blk["menu"], blk["mode"]) if s.get("area") == "global" and not s.get("expert")]
                   if blk["menu"] else menu_rows.shown(doc))
@@ -1749,14 +1829,35 @@ document.head = { append(s) { setTimeout(() => { window.__loaded.push(s.src); if
 # what the page shows once drawn, and what it does with each file opened then
 VIEWER_LOOK = """
 const bytes = (k) => { const s = atob(FILES[k]); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
-const look = () => ({ camera: DATA.camera, foreign: !!DATA.foreign, file: $("file").textContent, title: $("file").title, notice: $("notice").textContent,
+const look = () => ({ camera: DATA.camera, foreign: !!DATA.foreign, draft: !!DATA.draft, file: $("file").textContent, title: $("file").title, notice: $("notice").textContent,
   intro: $("notice").classList.contains("intro"), msg: $("mainmsg").textContent, cams: $("camera").children.map((o) => o.textContent),
   tabs: $("tabs").children.map((li) => li.textContent), detail: $("dbody").textContent, records: Object.keys(R).length, open: $("openfile").textContent,
-  privacy: $("privacy").textContent, ready: !$("mainfile").disabled, expert: $("expert").getAttribute("aria-pressed"), loaded: [...window.__loaded],
+  privacy: $("privacy").textContent, ready: !$("mainfile").disabled, expert: $("expert").getAttribute("aria-pressed"), expert_text: $("expert").textContent,
+  menu_btns: [...$("menus").querySelectorAll("button")].map((b) => b.textContent), menus_hidden: $("menus").hidden, loaded: [...window.__loaded],
   mtitle: $("mtitle").textContent, mnote: $("mnote").hidden ? "" : $("mnote").textContent });
 const out = look();
-out.expert_on = (() => { $("expert").click(); const n = $("tabs").children.map((li) => li.textContent); $("expert").click(); return n; })();
-out.mnote_expert = (() => { $("expert").click(); const n = $("mnote").hidden ? "" : $("mnote").textContent; $("expert").click(); return n; })();
+out.hidden_on = (() => {
+  $("expert").click();
+  const res = {
+    pressed: $("expert").getAttribute("aria-pressed"),
+    tabs: $("tabs").children.map((li) => li.textContent),
+    menu_btns: [...$("menus").querySelectorAll("button")].map((b) => b.textContent),
+    menus_hidden: $("menus").hidden,
+    mtitle: $("mtitle").textContent,
+    mnote: $("mnote").hidden ? "" : $("mnote").textContent,
+    badges: $("ilist").querySelectorAll(".rowbadge").map((b) => b.textContent),
+  };
+  const expKey = Object.keys(R).find((k) => R[k].x);
+  if (expKey) {
+    openInMenu(expKey);
+    res.internal_badges = $("ilist").querySelectorAll(".rowbadge").map((b) => b.textContent);
+    res.internal_detail = $("dbody").textContent;
+  }
+  const allBtn = $("menus").querySelector('button[data-menu="All"]');
+  if (allBtn) { allBtn.click(); res.all_mtitle = $("mtitle").textContent; $("menus").querySelector('button[data-menu="Still"]')?.click(); }
+  $("expert").click();
+  return res;
+})();
 setMode("layout");
 out.layout = $("tree").textContent + $("cmp-show").textContent + $("cmp-with").textContent;
 out.about = $("hbody").textContent;
@@ -1783,7 +1884,7 @@ def viewer_look(page: Path, files: dict, carried: str = None, open_: tuple = (),
     start = html.index('<script type="module">') + len('<script type="module">')
     run = Path(tempfile.mkdtemp(prefix="node_", dir=page.parent))
     inline = "".join(m.group(1) for m in re.finditer(r"<script>\n(.*?)</script>", html, re.S))
-    scripts = {f"data/{p.name}": p.read_text(encoding="utf-8") for p in sorted((page.parent / "data").glob("*.js"))} if data and (page.parent / "data").is_dir() else {}
+    scripts = {f"data/{p.name}": p.read_text(encoding="utf-8") for p in sorted((page.parent / "data").glob("*.js"), key=lambda p: p.name)} if data and (page.parent / "data").is_dir() else {}
     keep = (f"sessionStorage.setItem('camset-viewer-file', JSON.stringify({{ name: '{carried}.DAT', b64: FILES['{carried}'] }}));\n" if carried else "")
     (run / "index.html").write_text(html, encoding="utf-8")          # the harness gives each element its tag from it
     (run / "app.js").write_text(f"const STORAGE = {json.dumps(storage)}, DATA_SCRIPTS = {json.dumps(scripts)}, OPEN = {json.dumps(list(open_))};\n"
@@ -1818,13 +1919,16 @@ def test_the_viewer_starts_on_the_first_camera_with_its_sample_and_the_editors_m
     golden = json.loads((ROOT / "editor" / "tests" / "data" / f"menu_{A1}.json").read_text(encoding="utf-8"))
     entries = golden["menus"][0]["entries"] if "menus" in golden else golden["entries"]          # the first camera menu's
     assert [t.split("(")[0] for t in first["tabs"][1:len(entries) + 1]] == [e["entry"] for e in entries]
-    assert first["expert"] == "false" and first["expert_on"] != first["tabs"]
-    # the camera menu the default Menu is, said where it is seen: the other menus' own settings are under Expert
+    assert first["expert"] == "false" and first["expert_text"].startswith("Show hidden (+")
+    assert first["menu_btns"] == ["Still", "Movie", "S&Q", "All"] and not first["menus_hidden"]
+    hon = first["hidden_on"]
+    assert hon["pressed"] == "true" and hon["tabs"] != first["tabs"]
+    assert hon["menu_btns"] == ["Still", "Movie", "S&Q", "All"] and not hon["menus_hidden"]
+    assert "Internal" in hon["internal_badges"] and "Internal record (hidden by default)" in hon["internal_detail"]
+    assert hon["all_mtitle"] == "All menus" and hon["mnote"] == ""
     menus = [m["menu"] for m in golden.get("menus") or []]
     if menus:
-        assert first["mtitle"] == f"{menus[0]} menu" and first["mnote"] == (
-            "" if len(menus) >= 2 else f"The camera's {menus[0]} menu. Settings only its {' and '.join(menus[1:])} menus list are under Expert.")
-        assert first["mnote_expert"] == ""
+        assert first["mtitle"] == f"{menus[0]} menu" and first["mnote"] == ""
     else:
         assert first["mtitle"] == "Menu" and first["mnote"] == ""
     assert "exist only for whoever mapped the camera with Camset's kit" in first["detail"]
@@ -1832,6 +1936,43 @@ def test_the_viewer_starts_on_the_first_camera_with_its_sample_and_the_editors_m
                                                 "those of the cameras it knows (ILCE-1M2 · α1 II, firmware 4.00; ILCE-7M4 · made up, firmware 3.00).")
     assert first["tries"]["damaged"]["msg"].endswith("Copy it from the card again.") and "0x" not in first["tries"]["damaged"]["msg"]
     assert first["tries"]["other"]["went"] == [f"?camera={OTHER}"] and first["tries"]["other"]["kept"]
+
+
+@needs_node
+def test_draft_definition_viewer_shows_draft_status_and_never_claims_proved(tmp_path, monkeypatch):
+    """Firmware-extracted unverified Draft definitions (provenance.evidence_tier == 'unverified') never claim
+    'Proved on the camera' in the definition viewer, and show Draft badges and notices everywhere."""
+    defs = tmp_path / "definitions"
+    defs.mkdir()
+    doc = definitions.load_public(A1)
+    doc["provenance"] = {"evidence_tier": "unverified", "method": "firmware_extraction"}
+    for s in doc["settings"]:
+        if s.get("proved"):
+            s["proved"] = {**s["proved"], "evidence_tier": "unverified"}
+    (defs / f"{A1}.json").write_text(json.dumps(doc), encoding="utf-8")
+    shutil.copy(SAMPLE, defs / SAMPLE.name)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(definitions, "DIR", defs)
+        mp.setattr(pv, "RUN_ROOT", None)
+        data = pv.public_data(definitions.load_public(A1), defs / f"{A1}.json")
+        cam = pv.viewer_camera(definitions.load_public(A1), data)
+        assert data["draft"] is True and cam["draft"] is True
+        assert sum(1 for r in data["records"].values() if r.get("proved")) == 0
+        assert all("pv" not in r for r in data["records"].values())
+        public_build(tmp_path / "site")
+
+    got = viewer_look(tmp_path / "site" / "index.html", {"sample": SAMPLE.read_bytes()}, open_=("sample",))
+    assert got["draft"] is True
+    assert "Draft" in got["file"] and got["cams"] == ["ILCE-1M2 · α1 II, firmware 4.00 (Draft)"]
+    assert not got["intro"] and got["notice"].startswith("Draft definition: extracted from camera firmware")
+    assert "Draft (extracted from firmware, not proved on a camera)" in got["detail"]
+    assert "Proved on the camera" not in got["detail"]
+    assert "✓ proved" not in got["detail"]
+    assert "exist only for whoever mapped the camera" not in got["detail"]
+    after_open = got["tries"]["sample"]["after"]
+    assert "Draft definition: extracted from firmware" in after_open["notice"]
+    assert "Proved on the camera" not in after_open["detail"]
 
 
 @needs_node
@@ -2591,7 +2732,10 @@ const DATA = { colors: { Good: [10, 20, 30], BadLen: [10, 20], BadRange: [0, 256
                live_mode: { key: "global:0x0001", default: "Still", modes: { "0": "Stills", "1": "Movie" } } };
 const VIEWER = { docs: "https://example.test/" };
 const DEF_FW = "";
-let MENU_NAMES = ["Still", "Movie"], MENU_NOW = "Still", EXPERT_SET = true;
+const ALL_MENU = "All";
+const MENU_SETS = [{ name: "Still" }, { name: "Movie" }];
+const SETS = { Still: [], Movie: [], All: [] };
+let MENU_NAMES = ["Still", "Movie", "All"], MENU_NOW = "Still";
 const firmware = () => "4.00";
 const cameraWords = (m, f) => `${m} ${f}`;
 let modeCode = 1;
@@ -2643,7 +2787,7 @@ const scrWrap = screenEl({ split: { node: screenNode, panes: railOf(screenNode).
 const railUl = scrWrap.children.find((c) => c.tag === "ul");
 railUl.children[0].children[0].props.onclick();
 
-// fileNotice mode mismatch warning vs Stills/Still equivalence + menuTitle #mnote
+// fileNotice mode mismatch warning vs Stills/Still equivalence + menuTitle
 fileNotice({ model: "ILCE-1M2", firmware: "4.00" }, "clip.DAT");
 const msgMovie = JSON.stringify($("notice").children);
 const noticeShownMovie = !$("notice").hidden;
@@ -2651,11 +2795,12 @@ modeCode = 0;
 fileNotice({ model: "ILCE-1M2", firmware: "4.00" }, "stills.DAT");
 const noticeHiddenStills = $("notice").hidden;
 
-menuTitle(false);
-const mnoteWithSwitcher = $("mnote").textContent;
-MENU_NAMES = [];
-menuTitle(false);
-const mnoteNoSwitcher = $("mnote").textContent;
+menuTitle();
+const mtitleStill = $("mtitle").textContent, mnoteStill = $("mnote").textContent;
+MENU_NOW = "All";
+menuTitle();
+const mtitleAll = $("mtitle").textContent;
+MENU_NOW = "Still";
 
 // showInLayout tolerating SecurityError from history.replaceState/pushState
 const history = {
@@ -2679,7 +2824,7 @@ console.log(JSON.stringify({
   railPaneState: [state.pane.scr, state.item, showedDetail],
   movieWarn: msgMovie.includes("Movie") && noticeShownMovie,
   noticeHiddenStills,
-  mnoteWithSwitcher, mnoteNoSwitcher,
+  mnoteStill, mtitleStill, mtitleAll,
   modeSetAfterSecErr: modeSet,
 }));
 """
@@ -2695,7 +2840,7 @@ console.log(JSON.stringify({
     assert got["singleCheck"] == [True, False]
     assert got["railPaneState"] == ["Wide", "scr", False]
     assert got["movieWarn"] is True and got["noticeHiddenStills"] is True
-    assert got["mnoteWithSwitcher"] == "" and "Movie" in got["mnoteNoSwitcher"]
+    assert got["mnoteStill"] == "" and got["mtitleStill"] == "Still menu" and got["mtitleAll"] == "All menus"
     assert got["modeSetAfterSecErr"] == "layout"
 
     # Full-page node check via viewer_look: screen rail click stays in menu mode, #other without L.f errors cleanly, #other bad checksum resets input

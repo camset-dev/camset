@@ -4473,6 +4473,46 @@ api = async (name, body) => {
     assert got["onlyTabs"] == ["Shoot"]
 
 
+@needs_node
+def test_missing_main_sets_hides_main_sidebar_and_redirects(tmp_path):
+    """Bodies without camera.main_tiles (such as ILCE-7M5) send main_sets: [], so Web Edit hides Main from the
+    sidebar and keepViewValid redirects view.page = 'main' to the first tab (or 'all' when no tabs exist)."""
+    got = run(tmp_path, """
+drawSide = pageDrawSide;
+state = {
+  rev: 1,
+  file: { editable: true },
+  prefs: {},
+  targets: [[0, "Live"]],
+  all_settings: { count: 2, edited: 0 },
+  main_sets: [],
+  tabs: ["Shoot", "Setup"],
+  tab_info: [{ name: "Shoot", color: "#c0392b", count: 2, edited: 0 }],
+  routes: {},
+  row_hovers: {},
+  menus: [],
+};
+view.page = "main";
+keepViewValid(state);
+const pageAfterTab = view.page, tabAfter = view.tab;
+drawSide();
+const sideWithEmptyMainSets = [...$("side").querySelectorAll(".mi button")].map((b) => b.dataset.ctl);
+
+state.tabs = [];
+state.tab_info = [];
+view.page = "main";
+keepViewValid(state);
+const pageWithNoTabs = view.page;
+
+console.log(JSON.stringify({ pageAfterTab, tabAfter, pageWithNoTabs, sideWithEmptyMainSets }));
+""")
+    assert got["pageAfterTab"] == "tab" and got["tabAfter"] == "Shoot"
+    assert got["pageWithNoTabs"] == "all"
+    assert "page:main" not in got["sideWithEmptyMainSets"]
+    assert got["sideWithEmptyMainSets"][:2] == ["page:all", "tab:Shoot"]
+
+
+
 
 
 

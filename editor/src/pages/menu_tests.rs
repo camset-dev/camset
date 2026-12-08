@@ -2180,4 +2180,37 @@ mod tests {
         }
         out
     }
+
+    /// Bodies without `main_tiles` (such as ILCE-7M5) hide `Main` from `bar_keys` and redirect `View::Main` away
+    /// from an empty dead-end page; Cinema Line / 3-memory bodies with one shared dial bank keep M1–M3 offered in
+    /// `Movie` and `S&Q` menus.
+    #[test]
+    fn missing_main_tiles_redirects_and_single_bank_memories_stay_offered_in_every_mode() {
+        use crate::definitions::definitions_tests::{app_with, scratch};
+        use crate::test_support::{done, sample_app};
+
+        let (app, dir, user) = sample_app("no_main_tiles", Some(|v| {
+            v["camera"].as_object_mut().unwrap().remove("main_tiles");
+        }));
+        assert!(!app.has_main_page());
+        assert!(!app.bar_keys(false, 0, None, "", false).contains(&BarKey::Main));
+        assert_eq!(app.shown_view(View::Main), View::Tab(app.schema.tabs[0].clone()));
+        done(&dir, &user);
+
+        let user = scratch("fx3_menu_sets_user");
+        let mut fx3 = app_with(&user);
+        fx3.open_sample_by_camera_now("ILME-FX3", "7.02");
+        assert_eq!(fx3.menu_sets(Some("Still")), vec![0, 1, 2, 3]);
+        assert_eq!(fx3.menu_sets(Some("Movie")), vec![0, 1, 2, 3]);
+        assert_eq!(fx3.menu_sets(Some("S&Q")), vec![0, 1, 2, 3]);
+        let _ = std::fs::remove_dir_all(&user);
+
+        let user = scratch("m5_no_main_user");
+        let mut m5 = app_with(&user);
+        m5.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        assert!(!m5.has_main_page());
+        assert!(!m5.bar_keys(false, 0, None, "", false).contains(&BarKey::Main));
+        assert_eq!(m5.shown_view(View::Main), View::Tab("Shooting".into()));
+        let _ = std::fs::remove_dir_all(&user);
+    }
 }

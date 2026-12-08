@@ -121,6 +121,8 @@ function keepViewValid(s) {
   if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories)) view.page = "main";
   if (!view.tab || !s.tabs.includes(view.tab)) view.tab = s.tabs[0] || null;
   if (view.page === "tab" && !view.tab) view.page = "main";
+  const hasMain = !Array.isArray(s.main_sets) || s.main_sets.length > 0;
+  if (view.page === "main" && !hasMain && s.file) view.page = view.tab ? "tab" : "all";
   if (view.page !== "tab" || (view.sub && view.sub.tab && view.sub.tab !== view.tab)) view.sub = null;
 }
 
@@ -577,7 +579,7 @@ function drawSide() {
       badgeTitle: "edited settings across all tabs",
       ctl: "page:all",
     }) : null,
-    item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }),
+    (!Array.isArray(s.main_sets) || s.main_sets.length > 0) ? item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }) : null,
     // My Menu, a tab of its own on the camera, under Main as in the window
     mm ? item({ label: mm.label, color: mm.color, on: showing("mymenu"), onclick: go("mymenu"), edited: mm.edited, title: mm.title,
       badgeTitle: `places and settings edited in ${mm.name}`, ctl: "page:mymenu" }) : null,

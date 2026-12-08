@@ -154,7 +154,7 @@ def test_kit_python_writes_utf8_explicitly():
     missing = []
     for p in sorted((ROOT / "kit").rglob("*.py")):
         rel = p.relative_to(ROOT).as_posix()
-        if rel.startswith(("kit/vendor/", "kit/camkit/formats/", "kit/sdk/", "kit/tests/test_core", "kit/tests/test_setup")):
+        if rel.startswith(("kit/vendor/", "kit/camkit/formats/", "kit/sdk/")):
             continue
         for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call) or any(k.arg in ("encoding", None) for k in node.keywords):
@@ -168,3 +168,31 @@ def test_kit_python_writes_utf8_explicitly():
                     and not (f.attr == "read_text" and node.args):
                 missing.append(f"{rel}:{node.lineno}")
     assert missing == []
+
+
+def test_normalize_value_argv_handles_negative_and_dash_prefixed_values():
+    """Shared argparse value normalizer attaches negative/leading-'-' values with '=' while preserving real flags and '--'."""
+    import argparse
+    from camkit import cli
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--values")
+    ap.add_argument("--option")
+    ap.add_argument("--row")
+    ap.add_argument("--list", action="store_true")
+
+    for val in ("-300,0,300", "-.3,0", "-3.0EV", "-1/3", "-\u21920\u2192+"):
+        norm = cli.normalize_value_argv(ap, ["--values", val, "--option", val], ("--values", "--option"))
+        assert norm == [f"--values={val}", f"--option={val}"]
+        parsed = ap.parse_args(norm)
+        assert parsed.values == val and parsed.option == val
+
+    # Real flags and '--' are not swallowed as option values.
+    assert cli.normalize_value_argv(ap, ["--option", "--help"], ("--option",)) == ["--option", "--help"]
+    assert cli.normalize_value_argv(ap, ["--option", "--row", "X"], ("--option",)) == ["--option", "--row", "X"]
+    assert cli.normalize_value_argv(ap, ["--option", "--", "--option", "-3.0EV"], ("--option",)) == [
+        "--option", "--", "--option", "-3.0EV"
+    ]
+    import provers.sdk_run as sdk_run
+    assert sdk_run._normalize_argv(["--values", "-.3,0", "--list"]) == ["--values=-.3,0", "--list"]
+

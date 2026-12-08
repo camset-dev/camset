@@ -13,7 +13,7 @@ use crate::schema::FtpRecordDef;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const CASE_MAGIC: [u8; 4] = *b"CASE";
 pub const INNER_MAGIC: [u8; 4] = *b"SIPS";
@@ -407,9 +407,39 @@ fn cbc_decrypt(key: &[u8; 32], iv: &[u8; IV_LEN], ciphertext: &[u8]) -> Result<V
     Ok(out)
 }
 
-/// Fill `N` bytes from the operating system CSPRNG (`/dev/urandom` on Unix, `BCryptGenRandom` on Windows).
-fn random_bytes<const N: usize>() -> [u8; N] {
+/// Fill `N` bytes from the operating system CSPRNG. Panics if the OS CSPRNG is unavailable.
+pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut out = [0u8; N];
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "openbsd"))]
+    {
+        let mut ok = true;
+        for chunk in out.chunks_mut(256) {
+            // SAFETY: `chunk` is a writable byte slice of at most 256 bytes.
+            if unsafe { libc::getentropy(chunk.as_mut_ptr().cast(), chunk.len()) } != 0 {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            return out;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut offset = 0;
+        while offset < out.len() {
+            // SAFETY: `out[offset..]` is a writable slice of length `out.len() - offset`.
+            let n = unsafe { libc::getrandom(out[offset..].as_mut_ptr().cast(), out.len() - offset, 0) };
+            if n > 0 {
+                offset += n as usize;
+            } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+        if offset == out.len() {
+            return out;
+        }
+    }
     #[cfg(unix)]
     {
         use std::io::Read;
@@ -431,24 +461,26 @@ fn random_bytes<const N: usize>() -> [u8; N] {
             }
         }
     }
-    use std::hash::{BuildHasher, Hasher};
-    static DRAWN: AtomicUsize = AtomicUsize::new(0);
-    for (i, chunk) in out.chunks_mut(8).enumerate() {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
-        h.write_usize(DRAWN.fetch_add(1, Ordering::Relaxed));
-        h.write_usize(i);
-        chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
-    }
-    out
+    panic!("operating system CSPRNG unavailable")
 }
 
 /// Generate a fresh random password for transient camera FTP transfers (never persisted or logged).
 pub fn ephemeral_password() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-    let mut raw = random_bytes::<24>();
-    let pw: String = raw.iter().map(|&b| ALPHABET[(b as usize) % ALPHABET.len()] as char).collect();
-    wipe_bytes(&mut raw);
+    const LIMIT: u8 = ((256 / ALPHABET.len()) * ALPHABET.len()) as u8;
+    let mut pw = String::with_capacity(24);
+    while pw.len() < 24 {
+        let mut raw = random_bytes::<32>();
+        for &b in &raw {
+            if b < LIMIT {
+                pw.push(ALPHABET[(b as usize) % ALPHABET.len()] as char);
+                if pw.len() == 24 {
+                    break;
+                }
+            }
+        }
+        wipe_bytes(&mut raw);
+    }
     pw
 }
 
@@ -472,11 +504,14 @@ pub fn decrypt_case(data: &[u8], password: &str) -> Result<Vec<u8>, CaseError> {
     let mut key = derive_key(password, &salt)?;
     let res = cbc_decrypt(&key, &iv, &data[HEADER_LEN..]);
     wipe_bytes(&mut key);
-    let plain = res?;
+    let mut plain = res?;
     if !plain.starts_with(&INNER_MAGIC) {
+        wipe_bytes(&mut plain);
         return Err(CaseError::WrongPassword);
     }
-    Ok(plain[INNER_MAGIC.len()..].to_vec())
+    let out = plain[INNER_MAGIC.len()..].to_vec();
+    wipe_bytes(&mut plain);
+    Ok(out)
 }
 
 /// Wrap `payload` with `SIPS` header, encrypt with explicit `salt` and `iv`, and frame as `CASE`.
@@ -1332,13 +1367,29 @@ impl FtpDoc {
 
     /// Serialize `self.edited`, verify `CamSet` roundtrip, encrypt as `CASE`, and verify decryption roundtrip.
     pub fn encrypt_to_bytes(&self, password: &str) -> Result<Vec<u8>, String> {
-        let plain = self.edited.to_bytes();
-        CamSet::parse(&plain, self.edited.format())
-            .map_err(|e| format!("edited FTP settings file failed verification: {e}"))?;
-        let encrypted = encrypt_case(&plain, password).map_err(|e| e.to_string())?;
-        let decrypted = decrypt_case(&encrypted, password)
-            .map_err(|e| format!("encrypted FTP settings failed verification: {e}"))?;
-        if decrypted != plain {
+        let mut plain = self.edited.to_bytes();
+        if let Err(e) = CamSet::parse(&plain, self.edited.format()) {
+            wipe_bytes(&mut plain);
+            return Err(format!("edited FTP settings file failed verification: {e}"));
+        }
+        let encrypted = match encrypt_case(&plain, password) {
+            Ok(enc) => enc,
+            Err(e) => {
+                wipe_bytes(&mut plain);
+                return Err(e.to_string());
+            }
+        };
+        let mut decrypted = match decrypt_case(&encrypted, password) {
+            Ok(dec) => dec,
+            Err(e) => {
+                wipe_bytes(&mut plain);
+                return Err(format!("encrypted FTP settings failed verification: {e}"));
+            }
+        };
+        let mismatch = decrypted != plain;
+        wipe_bytes(&mut plain);
+        wipe_bytes(&mut decrypted);
+        if mismatch {
             return Err("encrypted FTP settings verification mismatch".into());
         }
         Ok(encrypted)
@@ -1577,5 +1628,14 @@ mod tests {
         assert_eq!(doc.changed_count(), 0);
         assert!(doc.live_servers[0].password.is_empty());
         assert_eq!(doc.live_servers[0].port, 2121);
+    }
+
+    #[test]
+    fn os_csprng_and_ephemeral_password_have_expected_shape() {
+        let r = random_bytes::<32>();
+        assert!(r.iter().any(|&b| b != 0));
+        let pw = ephemeral_password();
+        assert_eq!(pw.len(), 24);
+        assert!(pw.bytes().all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789".contains(&b)));
     }
 }

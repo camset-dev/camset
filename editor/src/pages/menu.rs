@@ -731,16 +731,24 @@ impl App {
         if self.camera_layout() { menu_rows::camera_group(s) } else { &s.group }
     }
 
+    /// Whether the active definition provides at least one `camera.main_tiles` set for the Main page.
+    pub(crate) fn has_main_page(&self) -> bool {
+        self.schema.camera.main_tiles.as_ref().is_some_and(|t| !t.0.is_empty())
+    }
+
     /// The page that shows `v`: a tab's view is the page of the Menu entry that shows that tab's settings
     /// (`menu_entry_of`), so a jump to a setting on My Menu's tab opens the My Menu page, and one on a tab the
-    /// definition does not list opens Other; the My Menu page gives way to the first tab without My Menu.
+    /// definition does not list opens Other; Main gives way to the first tab without `main_tiles`, and My Menu gives
+    /// way without My Menu.
     pub(crate) fn shown_view(&self, v: View) -> View {
+        let fallback = || self.schema.tabs.first().cloned().map_or(View::All, View::Tab);
         match v {
+            View::Main if !self.has_main_page() => fallback(),
             View::Tab(t) if self.has_mymenu_page() && t == self.schema.camera.text.my_menu_name() => View::MyMenu,
             // the entry for what the menus do not hold is there as on the camera only
-            View::Tab(t) if t == self.schema.camera.text.off_menu_name() && !self.camera_layout() => View::Tab(self.schema.tabs.first().cloned().unwrap_or_default()),
+            View::Tab(t) if t == self.schema.camera.text.off_menu_name() && !self.camera_layout() => fallback(),
             View::Tab(t) => View::Tab(self.menu_entry_of(&t).to_string()),
-            View::MyMenu if !self.has_mymenu_page() => View::Tab(self.schema.tabs.first().cloned().unwrap_or_default()),
+            View::MyMenu if !self.has_mymenu_page() => fallback(),
             v => v,
         }
     }
@@ -1539,14 +1547,24 @@ impl App {
     }
 
     /// The sets the "Editing:" row offers in menu `menu`: the live settings and, outside Expert mode, the memory sets
-    /// whose shooting mode is one of the menu's (`memory_sets.modes`); every set in Expert mode; without a menu (None,
-    /// or a name `menus` does not hold) the live settings and the dial's memories, as before menus.
+    /// whose shooting mode is one of the menu's (`memory_sets.modes`); when a camera has only one memory mode (such as
+    /// shared 1–3 dial memories on FX3/a1/a7S III), those dial memories stay offered in every mode menu; every set in
+    /// Expert mode; without a menu, the live settings and the dial's memories, as before menus.
     pub(crate) fn menu_sets(&self, menu: Option<&str>) -> Vec<usize> {
         if self.expert_all_memories() {
             return (0..self.n_sections()).collect();
         }
         match menu.and_then(|m| self.menu_named(m)) {
-            Some(m) => std::iter::once(0).chain((1..self.n_sections()).filter(|&s| self.schema.camera.memory_mode(s).is_some_and(|x| m.modes.iter().any(|y| y == x)))).collect(),
+            Some(m) => {
+                let matching: Vec<usize> = (1..self.n_sections())
+                    .filter(|&s| self.schema.camera.memory_mode(s).is_some_and(|x| m.modes.iter().any(|y| y == x)))
+                    .collect();
+                if matching.is_empty() && self.schema.camera.memory_sets.as_ref().is_some_and(|ms| ms.modes.len() <= 1) {
+                    std::iter::once(0).chain(self.dial_sets()).collect()
+                } else {
+                    std::iter::once(0).chain(matching).collect()
+                }
+            }
             None => std::iter::once(0).chain(self.dial_sets()).collect(),
         }
     }
@@ -1800,7 +1818,7 @@ impl App {
     /// window).
     pub(crate) fn bar_keys(&self, _compare: bool, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarKey> {
         let mut out = vec![BarKey::All];
-        if self.schema.camera.main_tiles.as_ref().is_some_and(|t| !t.0.is_empty()) {
+        if self.has_main_page() {
             out.push(BarKey::Main);
         }
         if self.has_mymenu_page() {
