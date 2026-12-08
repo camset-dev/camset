@@ -118,11 +118,13 @@ vulnerability and only warns of a crate that is unmaintained, unsound or yanked;
 `cargo install --locked cargo-audit --version 0.22.2`, then `cargo audit`.
 
 `.github/dependabot.yml` proposes newer versions every Monday, one pull request each for the workflows' actions, the
-editor's crates and the kit's packages, with three exceptions moved by hand: `dtolnay/rust-toolchain` (pinned to its
+editor's crates and the kit's packages, with four exceptions moved by hand: `dtolnay/rust-toolchain` (pinned to its
 stable branch, which has no release tags), eframe and egui_extras from 0.32 (egui 0.32 rewrote the menus and popups
-the editor uses, so it does not build unchanged, and egui_extras moves in lockstep with eframe) and numpy (pinned twice by Python version; an update could break the pin Python 3.11
-needs). A pin is raised only when its pull request is merged, after CI. Dependabot's commits carry no sign-off, so the
-maintainer takes a bump over in a signed-off commit of their own.
+the editor uses, so it does not build unchanged, and egui_extras moves in lockstep with eframe), numpy (pinned twice
+by Python version; an update could break the pin Python 3.11 needs), and `rapidocr-onnxruntime` (hash-locked
+separately in `kit/requirements-rapidocr.txt` for `--no-deps` install alongside `opencv-python-headless`, which
+Dependabot's pip updater cannot rewrite cleanly). A pin is raised only when its pull request is merged, after CI.
+Dependabot's commits carry no sign-off, so the maintainer takes a bump over in a signed-off commit of their own.
 
 `kit/requirements.txt` is hash-locked (`uv pip compile --generate-hashes --universal`, its header says how to
 regenerate). `rapidocr_onnxruntime` is hash-locked separately in `kit/requirements-rapidocr.txt` and installed with
