@@ -5,6 +5,28 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.5.1 (2026-12-08)
+
+Partly verified Sony a7R V (ILCE-7RM5, firmware 4.00) definition, refined Sony a7 V (ILCE-7M5, firmware 2.00) menu
+placement and My Menu linking, Expert view and FTP/web hardening, and expanded unattended mapping kit and safety
+guards.
+
+### The editor
+
+- Sony a7R V (ILCE-7RM5, firmware 4.00) partly verified definition: Layers 231 camera-proved settings on top of 2,606 preliminary Draft settings (mixed evidence tier) so camera-verified settings edit directly while remaining Draft entries stay view-only outside Expert mode, with verified live-mode and volatile-record metadata (contributed by Dominic Weibel, PR #19).
+- My Menu lookup and Sony a7 V (ILCE-7M5) refresh: Fixes My Menu tab resolution via row_tab for relocated settings, auto-links My Menu codes on ILCE-7M5, and refreshes ILCE-7M5 menu placement so S&Q Settings and Time-lapse Settings sit in their real camera tab and group.
+- Expert view, FTP, and web hardening: Keeps off-menu settings hidden cleanly outside Expert mode, tightens FTPSET.DAT parsing and validation, strengthens embedded web server request handling, and refines proof viewer layout and public viewer output.
+
+### The mapping kit
+
+- Camera tab and group promotion on new definitions: Promotes placed row_tab and row_group into tab and group when a new camera's setting starts outside the camera's tab list (PR #20), and prevents Tree.hang's by-name fallback from matching proof-grown child nodes from another shooting mode so placement stays idempotent.
+- Expanded unattended mapping and safety guards: Adds multi-slot exposure and memory proving, expands unattended chains and screen-reader coverage, strengthens safety guards and link protocol framing across Python and native probe/link tools, and guards one-part and empty crawl breadcrumbs against IndexError in coverage fact extraction.
+- Proof viewer and My Menu tooling: Shows Add Item frames alongside My Menu codes in the proof viewer and automatically links My Menu codes during hand-fact generation.
+
+### The project
+
+- Documentation, drafts, and CI hardening: Refreshes preliminary Draft definitions, privacy metadata, and Kaitai specs, updates README badges and guides, marks partly verified definitions in docs navigation, strengthens public privacy checks and cross-platform setup, and hardens CI workflows.
+
 ## 0.5.0 (2026-12-07)
 
 Sony a7 V (ILCE-7M5, firmware 2.00) camera-verified definition, 14 bundled Draft camera definitions with scrubbed
