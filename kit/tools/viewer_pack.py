@@ -34,6 +34,8 @@ def frame_lists(data):
         yield g["frames"]
     for p in (data.get("my_menu") or {}).get("read") or []:
         yield p["frames"]
+    for a in ((data.get("my_menu") or {}).get("added") or {}).values():
+        yield a.get("frames") or []
     for m in (data.get("main") or {}).get("modes") or []:
         yield m["frames"]
     if every_node is not None:

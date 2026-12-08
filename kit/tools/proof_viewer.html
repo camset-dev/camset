@@ -1712,6 +1712,10 @@ function mmInfo() {
       slot.set(`global:0x${hex4(M.records[p.page - 1])}[${i}]`, at);
     });
   }
+  for (const [cs, a] of Object.entries(M.added || {})) {
+    const c = Number(cs);
+    if (a.frames && a.frames.length && !shot.has(c)) shot.set(c, { ...a, code: c, kind: "add_item" });
+  }
   return (MMI = { names, shot, slot });
 }
 const mmName = (c) => (mmInfo().names.has(c) ? mmInfo().names.get(c) : `code ${c} (no name in the definition)`);
@@ -1773,10 +1777,13 @@ function mmDetail(it, crumb) {
     el("ul", { class: "reclist" }, it.opens.map((k) => recLink(k, 0)))]
     : el("p", { class: "note" }, `No setting in the definition carries menu-item code ${c}: on the camera it opens a submenu or an action, or a setting the definition has no record for.`));
   if (shot) {
-    const seq = shot.frames.map(([src, cap]) => ({ src, cap: `${cap} · item ${shot.slot + 1}: ${shot.read}` }));
-    out.push(el("div", { class: "ev proof" }, el("div", { class: "what" }, el("b", {}, "The name, read back on the camera"), ` · ${shot.run}`),
-      el("div", { class: "where" }, `A file with code ${c} in ${M.title} ${shot.page}, item ${shot.slot + 1}, was loaded into the camera; its page then showed “${shot.read}” there.`
-        + (shot.read !== mmName(c) ? ` The definition names it “${mmName(c)}”.` : "")),
+    const seq = shot.frames.map(([src, cap]) => ({ src, cap: shot.kind === "add_item" ? cap : `${cap} · item ${shot.slot + 1}: ${shot.read}` }));
+    const heading = shot.kind === "add_item" ? "Proved via Add Item" : "The name, read back on the camera";
+    const desc = shot.kind === "add_item"
+      ? `Adding “${shot.read}” in My Menu Setting > Add Item wrote code ${c} to ${M.title} ${shot.page}, item ${shot.slot + 1}.`
+      : `A file with code ${c} in ${M.title} ${shot.page}, item ${shot.slot + 1}, was loaded into the camera; its page then showed “${shot.read}” there.`;
+    out.push(el("div", { class: "ev proof" }, el("div", { class: "what" }, el("b", {}, heading), ` · ${shot.run}`),
+      el("div", { class: "where" }, desc + (shot.read !== mmName(c) ? ` The definition names it “${mmName(c)}”.` : "")),
       shotOf(seq, `${M.title} ${shot.page} on the camera, item ${shot.slot + 1}`)));
   } else if (!DATA.public) out.push(el("p", { class: "gnote" }, DATA.pictures === 0 ? "No pictures on this computer."
     : `No frame in these runs shows this name: it is the definition's. The read-back proved ${info.shot.size} of the names.`));

@@ -1642,6 +1642,11 @@
     }
   ],
   "RECORD_FIXES": {
+    "global:0x01d3": {
+      "tab": "My Menu",
+      "group": "My Menu Setting",
+      "name": "Display From My Menu"
+    },
     "global:0x04e5[0]": {
       "tab": "Exposure/Color",
       "group": "Picture Profile PP1",

@@ -1182,7 +1182,118 @@ def my_menu_meta(doc: dict) -> tuple:
             if cam_file.exists():
                 mm = (json.loads(cam_file.read_text(encoding="utf-8")).get("my_menu") or {})
     mm = mm or {}
-    return sorted(mm.get("records") or ()), mm.get("empty")
+    return list(mm.get("records") or ()), mm.get("empty")
+
+
+def _norm_mm_label(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _norm_mm_loose(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", _norm_mm_label(text))
+
+
+def _base_mm_name(text: str) -> str:
+    return re.sub(r"\s*\([^)]*\)\s*$", "", text or "").strip()
+
+
+def _with_menu_code(s: dict, code: int) -> None:
+    """Set `menu_code` cleanly in *s*, placed right after `count` when present."""
+    if "menu_code" in s or "count" not in s:
+        s["menu_code"] = code
+        return
+    items = []
+    for k, v in s.items():
+        items.append((k, v))
+        if k == "count":
+            items.append(("menu_code", code))
+    s.clear()
+    s.update(items)
+
+
+def my_menu_slot_names(doc: dict, records: list, changed: list | None = None) -> int:
+    """Name generic `Add Item` My Menu slot settings as `<my_menu_name> <page>: item <slot>`."""
+    mm_name = ((doc.get("camera") or {}).get("text") or {}).get("my_menu_name") or "My Menu"
+    page_of = {rid: page for page, rid in enumerate(records, 1)}
+    renamed = 0
+    for s in doc.get("settings") or ():
+        rid = s.get("id")
+        idx = s.get("index")
+        if s.get("area") != "global" or rid not in page_of or idx is None:
+            continue
+        old_name = (s.get("name") or "").strip()
+        if old_name not in ("", "Add Item"):
+            continue
+        want = f"{mm_name} {page_of[rid]}: item {int(idx) + 1}"
+        if changed is not None:
+            changed.append((s["key"], want, "name", s.get("name"), want))
+        s["name"] = want
+        if s.get("tab") in ("", "My Menu Setting"):
+            s["tab"] = "Setup"
+        if s.get("group") in ("", "My Menu Setting"):
+            s["group"] = mm_name
+        renamed += 1
+    return renamed
+
+
+def my_menu_codes(doc: dict, records: list) -> int:
+    """Link unambiguous My Menu item codes from slot value lists onto matching non-expert global settings."""
+    cam = doc.get("camera") or {}
+    rec_set = set(records or ())
+    if not rec_set:
+        return 0
+    empty = (cam.get("my_menu") or {}).get("empty")
+    txt = cam.get("text") or {}
+    excluded = (txt.get("mymenu_excluded_tab") or "Playback").strip()
+    mm_name = (txt.get("my_menu_name") or "My Menu").strip()
+    fam_prefixes = tuple(f["prefix"] for f in (cam.get("families") or []) if f.get("prefix"))
+
+    label_by_code: dict[int, str] = {}
+    by_exact: dict[str, list[int]] = {}
+    by_loose: dict[str, list[int]] = {}
+    for s in doc.get("settings") or ():
+        if s.get("area") != "global" or s.get("id") not in rec_set:
+            continue
+        for code, lab in s.get("values") or ():
+            if code == empty or code in label_by_code or not lab:
+                continue
+            label_by_code[code] = lab
+            by_exact.setdefault(_norm_mm_label(lab), []).append(code)
+            by_loose.setdefault(_norm_mm_loose(lab), []).append(code)
+    if not label_by_code:
+        return 0
+
+    skip_tabs = {excluded, mm_name, "My Menu", "My Menu Setting"}
+    linked = 0
+    for s in doc.get("settings") or ():
+        if s.get("area") != "global" or s.get("id") in rec_set or s.get("expert") or s.get("menu_code") is not None:
+            continue
+        tab = (s.get("row_tab") or s.get("tab") or "").strip()
+        if tab in skip_tabs:
+            continue
+        if fam_prefixes and (s.get("group") or "").startswith(fam_prefixes):
+            continue
+        name = s.get("name") or ""
+        base = _base_mm_name(name)
+        cands = [name] + ([base] if base and base != name else [])
+        hit = None
+        for cand in cands:
+            codes = by_exact.get(_norm_mm_label(cand))
+            if codes and len(codes) == 1:
+                hit = codes[0]
+                break
+            codes = by_loose.get(_norm_mm_loose(cand))
+            if codes and len(codes) == 1:
+                hit = codes[0]
+                break
+        if hit is None:
+            continue
+        row = s.get("row") or []
+        if len(row) > 1 and _norm_mm_loose(row[0]) != _norm_mm_loose(label_by_code[hit]):
+            continue
+        _with_menu_code(s, hit)
+        linked += 1
+    return linked
 
 
 def my_menu_items(proofs: list, by_key: dict, records: list) -> list:

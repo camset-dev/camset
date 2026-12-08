@@ -489,3 +489,55 @@ def test_no_tracked_file_names_the_tables_module_that_is_gone():
         except (UnicodeDecodeError, OSError):
             continue
     assert found == []
+
+
+def test_my_menu_slot_names_and_menu_codes():
+    """hand_facts.my_menu_slot_names and my_menu_codes rename Add Item slots and link unambiguous My Menu codes."""
+    from writer import hand_facts
+
+    doc = {
+        "camera": {
+            "my_menu": {"records": [0x0c87, 0x0c8e], "empty": 2},
+            "text": {"my_menu_name": "My Menu", "mymenu_excluded_tab": "Playback"},
+            "families": [{"prefix": "Picture Profile PP"}],
+        },
+        "settings": [
+            {"key": "global:0x0c87[0]", "area": "global", "id": 0x0c87, "index": 0, "name": "Add Item",
+             "tab": "My Menu Setting", "group": "My Menu Setting",
+             "values": [[2, "(empty)"], [9, "SteadyShot"], [247, "ISO"], [296, "Screen Reader"], [300, "Pre-set"], [301, "Protect"]]},
+            {"key": "global:0x0c8e[0]", "area": "global", "id": 0x0c8e, "index": 0, "name": "My Menu 2: item 1",
+             "tab": "Setup", "group": "My Menu", "values": []},
+            {"key": "global:0x02f5", "area": "global", "id": 0x02f5, "name": "SteadyShot (Movie)",
+             "tab": "", "row_tab": "Shooting", "row": ["SteadyShot"], "count": 1},
+            {"key": "global:0x0473", "area": "global", "id": 0x0473, "name": "Screen Reader",
+             "tab": "Screen Reader", "row_tab": "Setup", "row": ["Screen Reader", "Screen Reader"], "count": 1},
+            {"key": "global:0x0bfe[0]", "area": "global", "id": 0x0bfe, "index": 0, "name": "ISO",
+             "tab": "Shooting", "row": ["Reg. Custom Shoot Set", "Recall Custom hold 1", "ISO"], "count": 1},
+            {"key": "global:0x0500", "area": "global", "id": 0x0500, "name": "Protect",
+             "tab": "", "row_tab": "Playback", "row": ["Protect"], "count": 1},
+            {"key": "global:0x0501", "area": "global", "id": 0x0501, "name": "ISO",
+             "tab": "Exposure/Color", "group": "Picture Profile PP1", "row": ["Picture Profile", "PP1", "ISO"], "count": 1},
+            {"key": "global:0x0502", "area": "global", "id": 0x0502, "name": "SteadyShot",
+             "tab": "Shooting", "expert": True, "count": 1},
+            {"key": "global:0x0503", "area": "global", "id": 0x0503, "name": "Preset Kept",
+             "tab": "Shooting", "count": 1, "menu_code": 999},
+        ],
+    }
+    changed = []
+    assert hand_facts.my_menu_slot_names(doc, [0x0c87, 0x0c8e], changed) == 1
+    by_key = {s["key"]: s for s in doc["settings"]}
+    assert (by_key["global:0x0c87[0]"]["name"], by_key["global:0x0c87[0]"]["tab"], by_key["global:0x0c87[0]"]["group"]) == (
+        "My Menu 1: item 1", "Setup", "My Menu"
+    )
+    assert by_key["global:0x0c8e[0]"]["name"] == "My Menu 2: item 1"
+
+    assert hand_facts.my_menu_codes(doc, [0x0c87, 0x0c8e]) == 2
+    assert by_key["global:0x02f5"]["menu_code"] == 9
+    assert by_key["global:0x0473"]["menu_code"] == 296
+    assert "menu_code" not in by_key["global:0x0bfe[0]"]
+    assert "menu_code" not in by_key["global:0x0500"]
+    assert "menu_code" not in by_key["global:0x0501"]
+    assert "menu_code" not in by_key["global:0x0502"]
+    assert by_key["global:0x0503"]["menu_code"] == 999
+    keys = list(by_key["global:0x02f5"].keys())
+    assert keys.index("menu_code") == keys.index("count") + 1

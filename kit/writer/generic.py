@@ -372,6 +372,8 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                                       changed, readers, derived, proved, T.MY_MENU_ROW, run.name, date)
         if mm_records and T.MY_MENU_EMPTY:
             hand_facts.my_menu_empty(doc, mm_records, mm_empty, T, E, over, changed)
+        if mm_records:
+            hand_facts.my_menu_slot_names(doc, mm_records, changed)
     hand_facts.oriented_notes(by_key, report, T, date, changed)
     with_drawn(report, by_key, sampled, changed)    # a box's numbers drawn "±5" or "100+", named so over its range
     hand_facts.unproved(doc, by_key, T, E, changed, taken_out)
@@ -634,6 +636,11 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     doc = from_data(doc, rebuild)
     if tables.GROUP_NAMES:
         hand_facts.group_names(doc, tables.GROUP_NAMES)
+    mm_records, _ = hand_facts.my_menu_meta(doc)
+    if mm_records:
+        n_mc = hand_facts.my_menu_codes(doc, mm_records)
+        if n_mc:
+            print(f"my menu: linked menu_code on {n_mc} settings")
     print(f"{sum(1 for s in doc['settings'] if s.get('proved'))} of {len(doc['settings'])} settings proved; "
           f"{len(changed)} labels changed or added")
     for k, name, v, old, new in changed:

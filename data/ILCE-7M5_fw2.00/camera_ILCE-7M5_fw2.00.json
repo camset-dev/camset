@@ -155,6 +155,18 @@
     "max_items": 42,
     "packed": true
   },
+  "text": {
+    "my_menu_name": "My Menu",
+    "mymenu_excluded_tab": "Playback",
+    "mymenu_excluded_reason": "The camera does not allow Playback items in My Menu",
+    "main_title": "Main",
+    "memory_register_menu": "Camera Set. Memory",
+    "memory_dial_hint": "turning the dial to {m}",
+    "memories_title": "Memories {list}",
+    "memories_intro": "The camera's mode-dial memories. Each holds a copy of the shooting settings registered into it.",
+    "save_load_path": "MENU > Setup > Reset/Save Settings > Save/Load Settings > Save",
+    "max_settings_files_on_card": 10
+  },
   "picture_profile_in_use": {
     "live": "0x0053",
     "stills": "0x0e33",

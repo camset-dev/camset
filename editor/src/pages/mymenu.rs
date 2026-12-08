@@ -75,9 +75,9 @@ impl App {
             .unwrap_or_else(|| if code == mm.empty { "(empty)".into() } else { format!("an item the editor has no name for yet (code {code})") });
         let carried = |code: i64, name: Option<&str>| {
             let mut v: Vec<Setting> = carriers.get(&code).map(|v| v.iter().map(|s| (*s).clone()).collect()).unwrap_or_default();
-            v.sort_by_key(|s| (Some(s.name.as_str()) != name, s.index.is_some(), tab_idx(&s.tab), s.order));
+            v.sort_by_key(|s| (Some(s.name.as_str()) != name, s.index.is_some(), tab_idx(menu_rows::camera_tab(s)), s.order));
             let mut seen = std::collections::HashSet::new();
-            v.retain(|s| seen.insert((s.tab.clone(), s.group.clone(), s.name.clone())));
+            v.retain(|s| seen.insert((menu_rows::camera_tab(s).to_string(), menu_rows::camera_group(s).to_string(), s.name.clone())));
             v
         };
         Some(pages.iter().enumerate().map(|(p, page)| page.iter().enumerate().map(|(i, &code)| {
@@ -261,10 +261,10 @@ impl App {
             for (code, label) in &s.values {
                 if *code == mm.empty || !seen.insert(*code) { continue; }
                 let mut on: Vec<&Setting> = carriers.get(code).cloned().unwrap_or_default();
-                if excluded.is_some_and(|x| on.iter().any(|c| c.tab == x)) { continue; }
+                if excluded.is_some_and(|x| on.iter().any(|c| menu_rows::camera_tab(c) == x)) { continue; }
                 on.retain(|c| self.expert_hidden_settings() || !Self::expert_only(c));
-                on.sort_by_key(|c| (tab_idx(&c.tab), c.order));
-                out.push(MyMenuItem { code: *code, name: label.clone(), tab: on.first().map(|c| c.tab.clone()) });
+                on.sort_by_key(|c| (tab_idx(menu_rows::camera_tab(c)), c.order));
+                out.push(MyMenuItem { code: *code, name: label.clone(), tab: on.first().map(|c| menu_rows::camera_tab(c)).filter(|t| !t.is_empty()).map(str::to_string) });
             }
         }
         out
@@ -393,7 +393,7 @@ impl App {
                 }
                 None => {
                     ui.add_enabled(false, egui::Button::new(format!("Add to {name}")))
-                        .on_disabled_hover_text(match &excluded { Some((t, why)) if s.tab == *t => why.clone(), _ => format!("This item has no {name} entry on the camera (it is part of another item's screen)") });
+                        .on_disabled_hover_text(match &excluded { Some((t, why)) if menu_rows::camera_tab(s) == t.as_str() => why.clone(), _ => format!("This item has no {name} entry on the camera (it is part of another item's screen)") });
                 }
             }
         });
@@ -475,7 +475,7 @@ impl App {
                                     None => { ui.label(text).on_hover_text(format!("No setting the editor knows belongs to this item, so it has no value to show{was}")); }
                                 }
                                 if place.settings.len() > 1 {
-                                    let more: Vec<String> = place.settings[1..].iter().map(|s| format!("{} > {} > {}", s.tab, s.group, s.name)).collect();
+                                    let more: Vec<String> = place.settings[1..].iter().map(|s| format!("{} > {} > {}", menu_rows::camera_tab(s), menu_rows::camera_group(s), s.name)).collect();
                                     ui.label(RichText::new(format!("and {} more", more.len())).small().color(weak)).on_hover_text(format!("The item holds these settings too:\n{}", more.join("\n")));
                                 }
                             });
@@ -769,5 +769,49 @@ mod tests {
         // a camera without My Menu offers none
         app.schema.camera.my_menu = None;
         assert!(app.mymenu_items().is_empty() && app.mymenu_set(0, 0, free.code).is_err());
+    }
+
+    #[test]
+    fn my_menu_uses_row_tab_and_7m5_links_settings() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        assert_eq!(app.schema.model, "ILCE-7M5");
+        let items = app.mymenu_items();
+        assert!(!items.is_empty());
+        assert!(items.iter().any(|x| x.tab.as_deref() == Some("Shooting")), "7M5 My Menu items carry Shooting tab");
+        assert!(items.iter().all(|x| x.tab.as_deref() != Some("")), "no empty tab leaks onto MyMenuItem");
+        assert!(!app.mymenu_groups().is_empty(), "Display From My Menu appears on the My Menu page");
+
+        let code = app.schema.settings.iter().filter_map(|s| s.menu_code).find(|&c| app.mymenu_find(c).is_none()).unwrap();
+        let (acts, _) = app.mymenu_add(code).unwrap();
+        app.apply(acts);
+        let places = app.mymenu_places().unwrap();
+        assert!(!places[0][0].settings.is_empty(), "added My Menu item links to its setting on 7M5");
+
+        // Synthetic row_tab check: empty `tab` with `row_tab` = Some("Focus") resolves via camera_tab,
+        // and `row_tab` = Some("Playback") is excluded by mymenu_excluded_tab.
+        let mut test_app = App::new(vec![], Prefs::default());
+        test_app.open_sample();
+        let target_idx = test_app.schema.settings.iter().position(|s| s.area == "global" && s.menu_code.is_some() && !App::expert_only(s)).unwrap();
+        let target_code = test_app.schema.settings[target_idx].menu_code.unwrap();
+        for s in &mut test_app.schema.settings {
+            if s.menu_code == Some(target_code) {
+                s.tab.clear();
+                s.row = vec!["PlacedRow".into()];
+                s.row_at = vec![0];
+                s.row_menus = vec!["Stills".into()];
+                s.row_tab = Some("Focus".into());
+            }
+        }
+        let item = test_app.mymenu_items().into_iter().find(|x| x.code == target_code).unwrap();
+        assert_eq!(item.tab.as_deref(), Some("Focus"));
+
+        test_app.schema.camera.text.mymenu_excluded_tab = Some("Playback".into());
+        for s in &mut test_app.schema.settings {
+            if s.menu_code == Some(target_code) {
+                s.row_tab = Some("Playback".into());
+            }
+        }
+        assert!(!test_app.mymenu_items().iter().any(|x| x.code == target_code), "row_tab matching excluded tab must be filtered");
     }
 }

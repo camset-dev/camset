@@ -191,7 +191,8 @@ enums:
         camera.
     0x01d3:
       id: display_from_my_menu
-      doc: 'Display From My Menu: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Display From My Menu [My Menu > My Menu Setting]: 0 On, 1 Off. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x01d4:
       id: jpeg_heif_switch
       doc: 'JPEG/HEIF Switch: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings; 1 of 1 settings on it proved
@@ -1756,23 +1757,23 @@ enums:
       doc: 'Viewfinder Bright.: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2. live settings; 1 of 1 settings on it proved on the
         camera.'
     0x0c87:
-      id: add_item_array
-      doc: Add Item [My Menu Setting > My Menu Setting]. live settings; 7 of 7 settings on it proved on the camera.
+      id: my_menu_1_item_1_array
+      doc: 'My Menu 1: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
     0x0c8e:
-      id: add_item_array_0c8e
-      doc: Add Item [My Menu Setting > My Menu Setting]. live settings; 7 of 7 settings on it proved on the camera.
+      id: my_menu_2_item_1_array
+      doc: 'My Menu 2: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
     0x0c95:
-      id: add_item_array_0c95
-      doc: Add Item [My Menu Setting > My Menu Setting]. live settings; 7 of 7 settings on it proved on the camera.
+      id: my_menu_3_item_1_array
+      doc: 'My Menu 3: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
     0x0c9c:
-      id: add_item_array_0c9c
-      doc: Add Item [My Menu Setting > My Menu Setting]. live settings; 7 of 7 settings on it proved on the camera.
+      id: my_menu_4_item_1_array
+      doc: 'My Menu 4: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
     0x0ca3:
-      id: add_item_array_0ca3
-      doc: Add Item [My Menu Setting > My Menu Setting]. live settings; 7 of 7 settings on it proved on the camera.
+      id: my_menu_5_item_1_array
+      doc: 'My Menu 5: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
     0x0caa:
-      id: add_item_array_0caa
-      doc: Add Item [My Menu Setting > My Menu Setting]. live settings; 7 of 7 settings on it proved on the camera.
+      id: my_menu_6_item_1_array
+      doc: 'My Menu 6: item 1 [Setup > My Menu]. live settings; 7 of 7 settings on it proved on the camera.'
     0x0cb5:
       id: monitor_for_viewfinder
       doc: 'Monitor: For viewfinder [DISP (Screen Display) > DISP (Screen Display)]: 0 Included in DISP cycle, 1
@@ -3880,6 +3881,12 @@ enums:
   custom_key_dial_set_movie_t_r_rear_dial_r_4_229_322: 0x0421
   custom_key_dial_set_movie_multi_sic_center_btn_1_key_0: 0x042d
   my_dial_settings_r_rear_dial_r_448_248_array: 0x0461
+  add_item_array: 0x0c87
+  add_item_array_0c8e: 0x0c8e
+  add_item_array_0c95: 0x0c95
+  add_item_array_0c9c: 0x0c9c
+  add_item_array_0ca3: 0x0ca3
+  add_item_array_0caa: 0x0caa
   monitor_display_all_info: 0x1b63
   monitor_display_all_info_exposure_display: 0x1b80
   finder_display_all_info_exposure_display: 0x1b82

@@ -1149,18 +1149,47 @@ def my_menu(doc, here: Path):
         if isinstance(s.get("menu_code"), int) and s["key"].split("[")[0] not in ids:
             opens[str(s["menu_code"])].append(s["key"])
     read = []
-    for run in sorted({(s.get("proved") or {}).get("run") for s in slots} - {None}) if RUN_ROOT is not None else ():
+    added = {}
+    slot_runs = sorted({(s.get("proved") or {}).get("run") for s in slots} - {None}) if RUN_ROOT is not None else ()
+    for run in slot_runs:
         src = RUN_ROOT / run / "mymenu_readback.json"
-        if not src.exists():
-            continue
-        for page, info in sorted(json.loads(src.read_text(encoding="utf-8")).items(), key=lambda kv: int(kv[0])):
-            link = frame(RUN_ROOT / run, info.get("frame"), here)
-            read.append({"run": run, "page": int(page), "in_order": bool(info.get("in_order")),
-                         "slots": info.get("slots") or [],
-                         "frames": [[link, f"{run} · page {page} read back on the camera"]] if link else []})
-    return {"title": (cam.get("text") or {}).get("my_menu_name") or "My Menu", "records": mm["records"],
-            "empty": mm.get("empty"), "max_items": mm.get("max_items") or 0, "packed": mm.get("packed", True),
-            "names": sorted([v, lab] for v, lab in names.items()), "opens": dict(opens), "read": read}
+        if src.exists():
+            for page, info in sorted(json.loads(src.read_text(encoding="utf-8")).items(), key=lambda kv: int(kv[0])):
+                link = frame(RUN_ROOT / run, info.get("frame"), here)
+                read.append({"run": run, "page": int(page), "in_order": bool(info.get("in_order")),
+                             "slots": info.get("slots") or [],
+                             "frames": [[link, f"{run} · page {page} read back on the camera"]] if link else []})
+        pfile = RUN_ROOT / run / "proofs.jsonl"
+        if pfile.exists():
+            for line in pfile.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if not line.strip() or '"my_menu"' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                mm_ev = r.get("my_menu")
+                if not isinstance(mm_ev, dict) or mm_ev.get("code") is None or r.get("applied") is False or not r.get("chosen_frame"):
+                    continue
+                code_key = str(mm_ev["code"])
+                if code_key in added:
+                    continue
+                link = frame(RUN_ROOT / run, r.get("chosen_frame"), here)
+                if link:
+                    lab = str(r.get("label") or r.get("shown") or code_key)
+                    added[code_key] = {
+                        "run": run,
+                        "page": int(mm_ev.get("page") or 1),
+                        "slot": int(mm_ev.get("slot") or 0),
+                        "read": lab,
+                        "frames": [[link, f"{run} · Add Item: {lab}"]],
+                    }
+    out = {"title": (cam.get("text") or {}).get("my_menu_name") or "My Menu", "records": mm["records"],
+           "empty": mm.get("empty"), "max_items": mm.get("max_items") or 0, "packed": mm.get("packed", True),
+           "names": sorted([v, lab] for v, lab in names.items()), "opens": dict(opens), "read": read}
+    if added:
+        out["added"] = added
+    return out
 
 
 def main_pages(here: Path, modes: list, title: str = "Main") -> dict:
@@ -1265,6 +1294,7 @@ def extras_rows(data) -> list[tuple[str, str, str]]:
     mm = data.get("my_menu")
     if mm:
         seen = {c for p in mm["read"] if p["in_order"] and p["frames"] for c, _ in p["slots"]}
+        seen |= {int(c) for c, a in (mm.get("added") or {}).items() if a.get("frames")}
         names = [c for c, _ in mm["names"] if c != mm["empty"]]
         rows.append((num(sum(c in seen for c in names)), num(len(names)), "My Menu item names with a picture"))
     main = data.get("main")

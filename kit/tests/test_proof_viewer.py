@@ -429,6 +429,27 @@ def test_linked_frames_read_the_guides_my_menu_and_the_main_page():
     assert pv.relink(data, {"g.png": "frames/g.jpg"}) == 1 and data["guides"][0]["frames"] == [["frames/g.jpg", "guide"]]
 
 
+def test_my_menu_add_item_frames_fallback_and_packing(camera_root):
+    doc = {"camera": {"my_menu": {"records": [0x0c87], "empty": 2, "max_items": 7, "packed": True}},
+           "settings": [{"key": "global:0x0c87[0]", "values": [[2, "(empty)"], [9, "Thing A"], [10, "Thing B"]],
+                         "proved": {"run": "kit2_mm"}}]}
+    lines(camera_root / "kit2_mm" / "proofs.jsonl", [
+        {"my_menu": {"page": 1, "slot": 0, "code": 9}, "label": "Thing A", "chosen_frame": "add_a.png", "applied": True},
+        {"my_menu": {"page": 1, "slot": 1, "code": 10}, "label": "Thing B", "chosen_frame": "add_b.png", "applied": False},
+    ])
+    png(camera_root / "kit2_mm" / "shots" / "add_a.png")
+    png(camera_root / "kit2_mm" / "shots" / "add_b.png")
+    mm = pv.my_menu(doc, camera_root / "_viewer")
+    assert mm["read"] == []
+    assert list((mm.get("added") or {}).keys()) == ["9"]
+    assert mm["added"]["9"]["frames"] == [["../kit2_mm/shots/add_a.png", "kit2_mm · Add Item: Thing A"]]
+    data = {"my_menu": mm, "settings": [], "menu": [], "guides": [], "records": {}}
+    assert ("1", "2", "My Menu item names with a picture") in pv.extras_rows(data)
+    assert "../kit2_mm/shots/add_a.png" in pv.linked_frames(data)
+    pv.RUN_ROOT = None
+    assert "added" not in pv.my_menu(doc, camera_root / "_viewer")
+
+
 # ------------------------------------------------- the other shooting modes: their own menus (decision 28, a switcher)
 # Both cases below read the shared fixture of a camera of three menus (three_menus_doc, three_menu_page, per_menu,
 # menu_sets_of, at the end of this file): decision 28 replaces the one merged list, whose other modes' rows came after
