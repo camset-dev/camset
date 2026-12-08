@@ -1,5 +1,6 @@
 {
   "$schema": "../../schemas/hand-tables.schema.json",
+  "_comment": "The ILCE-7RM5 firmware 4.00's hand tables: what the mapping found by hand about the camera and the rules the writer applies to its definition, the same for every owner of this model and firmware. kit/schema_update.py reads them (kit/writer/hand_tables.py); edit them here, by hand. How, when and from which state each hand fact was proved is the mapper's evidence, kept in the private overlay (private/evidence/ILCE-7RM5_fw4.00.hand.json) and put back when the kit reads this file, never written here (docs/decisions/0016). schemas/hand-tables.schema.json says what each table holds.",
   "camera": "ILCE-7RM5_fw4.00",
   "MENUS": [
     {
@@ -21,18 +22,748 @@
     {
       "name": "S&Q",
       "modes": [
-        "S&Q",
-        "Time-lapse"
+        "S&Q"
       ],
-      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on S&Q: slow & quick motion, and time-lapse.",
-      "label": "S&Q / Time-lapse",
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on S&Q: slow & quick motion.",
       "main_tiles": "S&Q"
     }
   ],
   "ROW_ICONS": {
     "Setup > Operation Customize > Custom Key/Dial Set.": "Still",
-    "Setup > Operation Customize > Custom Key/Dial Set.#1": "Movie",
-    "Shooting > Media > Rec. Media Settings > Recording Media": "Still",
-    "Shooting > Media > Rec. Media Settings > Recording Media#1": "Movie"
-  }
+    "Setup > Operation Customize > Custom Key/Dial Set.#1": "Movie"
+  },
+  "ROW_NAMES": {
+    "Rec. Media Settings > Recording Media (still)": "Rec. Media Settings > Recording Media#0",
+    "Rec. Media Settings > Recording Media (movie)": "Rec. Media Settings > Recording Media#1"
+  },
+  "NEW_RECORDS": {
+    "global:0x0053": {
+      "like": "global:0x036a",
+      "name": "Picture Profile",
+      "values": [
+        [
+          0,
+          "Off"
+        ],
+        [
+          1,
+          "PP1"
+        ],
+        [
+          2,
+          "PP2"
+        ],
+        [
+          3,
+          "PP3"
+        ],
+        [
+          4,
+          "PP4"
+        ],
+        [
+          5,
+          "PP5"
+        ],
+        [
+          6,
+          "PP6"
+        ],
+        [
+          7,
+          "PP7"
+        ],
+        [
+          8,
+          "PP8"
+        ],
+        [
+          9,
+          "PP9"
+        ],
+        [
+          10,
+          "PP10"
+        ],
+        [
+          11,
+          "PP11"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0e9c": {
+      "like": "global:0x036a",
+      "name": "Picture Profile",
+      "values": [
+        [
+          0,
+          "Off"
+        ],
+        [
+          1,
+          "PP1"
+        ],
+        [
+          2,
+          "PP2"
+        ],
+        [
+          3,
+          "PP3"
+        ],
+        [
+          4,
+          "PP4"
+        ],
+        [
+          5,
+          "PP5"
+        ],
+        [
+          6,
+          "PP6"
+        ],
+        [
+          7,
+          "PP7"
+        ],
+        [
+          8,
+          "PP8"
+        ],
+        [
+          9,
+          "PP9"
+        ],
+        [
+          10,
+          "PP10"
+        ],
+        [
+          11,
+          "PP11"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0e9e": {
+      "like": "global:0x036a",
+      "name": "Picture Profile",
+      "values": [
+        [
+          0,
+          "Off"
+        ],
+        [
+          1,
+          "PP1"
+        ],
+        [
+          2,
+          "PP2"
+        ],
+        [
+          3,
+          "PP3"
+        ],
+        [
+          4,
+          "PP4"
+        ],
+        [
+          5,
+          "PP5"
+        ],
+        [
+          6,
+          "PP6"
+        ],
+        [
+          7,
+          "PP7"
+        ],
+        [
+          8,
+          "PP8"
+        ],
+        [
+          9,
+          "PP9"
+        ],
+        [
+          10,
+          "PP10"
+        ],
+        [
+          11,
+          "PP11"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0293": {
+      "like": "global:0x028f",
+      "name": "Rec. Media Settings > Auto Switch Media Card",
+      "values": [
+        [
+          0,
+          "On"
+        ],
+        [
+          1,
+          "Off"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0144": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: Aperture",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0145": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: Shutter Speed",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0146": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: ISO",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0147": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: Exposure Comp.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0148": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: Metering Mode",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x0149": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: White Balance",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x014a": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: Picture Profile",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    },
+    "global:0x014b": {
+      "like": "global:0x045a",
+      "name": "Different Set for Still/Mv: Focus Mode",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": ""
+    }
+  },
+  "FRAME_PROOFS": {
+    "global:0x0053": {
+      "note": "Picture Profile: 0 is Off, 1 to 11 are PP1 to PP11. Choosing a profile writes 0x0053, 0x0e9c and 0x0e9e alike, and nothing else.",
+      "values": [
+        [
+          0,
+          "Off"
+        ],
+        [
+          1,
+          "PP1"
+        ],
+        [
+          2,
+          "PP2"
+        ],
+        [
+          3,
+          "PP3"
+        ],
+        [
+          4,
+          "PP4"
+        ],
+        [
+          5,
+          "PP5"
+        ],
+        [
+          6,
+          "PP6"
+        ],
+        [
+          7,
+          "PP7"
+        ],
+        [
+          8,
+          "PP8"
+        ],
+        [
+          9,
+          "PP9"
+        ],
+        [
+          10,
+          "PP10"
+        ],
+        [
+          11,
+          "PP11"
+        ]
+      ]
+    },
+    "global:0x0e9c": {
+      "note": "Picture Profile: 0 is Off, 1 to 11 are PP1 to PP11. Choosing a profile writes 0x0053, 0x0e9c and 0x0e9e alike, and nothing else.",
+      "values": [
+        [
+          0,
+          "Off"
+        ],
+        [
+          1,
+          "PP1"
+        ],
+        [
+          2,
+          "PP2"
+        ],
+        [
+          3,
+          "PP3"
+        ],
+        [
+          4,
+          "PP4"
+        ],
+        [
+          5,
+          "PP5"
+        ],
+        [
+          6,
+          "PP6"
+        ],
+        [
+          7,
+          "PP7"
+        ],
+        [
+          8,
+          "PP8"
+        ],
+        [
+          9,
+          "PP9"
+        ],
+        [
+          10,
+          "PP10"
+        ],
+        [
+          11,
+          "PP11"
+        ]
+      ]
+    },
+    "global:0x0e9e": {
+      "note": "Picture Profile: 0 is Off, 1 to 11 are PP1 to PP11. Choosing a profile writes 0x0053, 0x0e9c and 0x0e9e alike, and nothing else.",
+      "values": [
+        [
+          0,
+          "Off"
+        ],
+        [
+          1,
+          "PP1"
+        ],
+        [
+          2,
+          "PP2"
+        ],
+        [
+          3,
+          "PP3"
+        ],
+        [
+          4,
+          "PP4"
+        ],
+        [
+          5,
+          "PP5"
+        ],
+        [
+          6,
+          "PP6"
+        ],
+        [
+          7,
+          "PP7"
+        ],
+        [
+          8,
+          "PP8"
+        ],
+        [
+          9,
+          "PP9"
+        ],
+        [
+          10,
+          "PP10"
+        ],
+        [
+          11,
+          "PP11"
+        ]
+      ]
+    },
+    "global:0x0293": {
+      "note": "Auto Switch Media Card: 0 is On, 1 is Off. Setting it back to On also moves 0x172d from 1 to 0, with no dialog, and no menu row sets 0x172d back; what 0x172d holds is not known.",
+      "values": [
+        [
+          0,
+          "On"
+        ],
+        [
+          1,
+          "Off"
+        ]
+      ]
+    },
+    "global:0x0c85": {
+      "note": "Interval shooting's Shooting Start Time, minutes x 60 + seconds, one record for both boxes (00:01 is 1, 50:01 is 3001, 99:01 is 5941)."
+    },
+    "global:0x0c83": {
+      "note": "Interval shooting's Number of Shots, stored as the number: four digit boxes, one record for all (0060 is 60, 5060 is 5060)."
+    },
+    "global:0x13f0": {
+      "note": "BULB Timer's Exposure Time in seconds: three digit boxes, one record for all (060 is 60, 560 is 560). The camera refuses 960 (\"The input value is invalid\")."
+    },
+    "global:0x0144": {
+      "note": "One checkbox of this menu row. Ticked, Aperture is kept apart for stills and movies; which records it keeps apart is not proved (the kit sets it through the camera's remote interface, not a menu row).",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x0145": {
+      "note": "One checkbox of this menu row. Ticked, Shutter Speed is kept apart for stills and movies; which records it keeps apart is not proved (the kit sets it through the camera's remote interface, not a menu row).",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x0146": {
+      "note": "One checkbox of this menu row. Ticked, ISO is kept apart for stills and movies: a choice writes the one in use (0x032d) and only the copy of the mode it is made in, the stills copy (0x0e68) in Stills mode, the movie copy (0x0e6a) in Movie mode. Not ticked, a choice in either mode writes the one in use and both copies. Unticked in Movie mode, the camera set the one in use and both copies to 0. S&Q is not proved yet.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x0147": {
+      "note": "One checkbox of this menu row. Ticked, Exposure Comp. is kept apart for stills and movies; which records it keeps apart is not proved (the kit sets it through the camera's remote interface, not a menu row).",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x0148": {
+      "note": "One checkbox of this menu row. Ticked, Metering Mode is kept apart for stills and movies: a choice writes the one in use (0x0349) and only the copy of the mode it is made in, the stills copy (0x0e7c) in Stills mode, the movie copy (0x0e7e) in Movie mode. Not ticked, a choice in either mode writes the one in use and both copies. Unticked in Movie mode, the camera set the one in use and both copies to 0. S&Q is not proved yet.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x0149": {
+      "note": "One checkbox of this menu row. Ticked, White Balance is kept apart for stills and movies: a choice writes the one in use (0x0360) and only the copy of the mode it is made in, the stills copy (0x0e88) in Stills mode, the movie copy (0x0e8a) in Movie mode. Not ticked, a choice in either mode writes the one in use and both copies. What unticking the box sets is not proved. S&Q is not proved yet.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x014a": {
+      "note": "One checkbox of this menu row. Ticked, Picture Profile is kept apart for stills and movies: a choice writes the one in use (0x0053) and only the copy of the mode it is made in, the stills copy (0x0e9c) in Stills mode, the movie copy (0x0e9e) in Movie mode. Not ticked, a choice in either mode writes the one in use and both copies. What unticking the box sets is not proved. S&Q is not proved yet.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    },
+    "global:0x014b": {
+      "note": "One checkbox of this menu row. Ticked, Focus Mode is kept apart for stills and movies: a choice writes the one in use (0x0374) and only the copy of the mode it is made in, the stills copy (0x0e6c) in Stills mode, the movie copy (0x0e6e) in Movie mode. Not ticked, a choice in either mode writes the one in use and both copies. Unticked in Movie mode, the camera set the one in use and both copies to 1. S&Q is not proved yet.",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ]
+    }
+  },
+  "COPIES": {
+    "global:0x032d": [
+      "global:0x0e68",
+      "global:0x0e6a"
+    ],
+    "global:0x0349": [
+      "global:0x0e7c",
+      "global:0x0e7e"
+    ],
+    "global:0x0360": [
+      "global:0x0e88",
+      "global:0x0e8a"
+    ],
+    "global:0x0053": [
+      "global:0x0e9c",
+      "global:0x0e9e"
+    ],
+    "global:0x0374": [
+      "global:0x0e6c",
+      "global:0x0e6e"
+    ]
+  },
+  "KEEPS_APART": {
+    "global:0x0146": [
+      {
+        "setting": "global:0x032d",
+        "apart": [
+          1
+        ],
+        "untick_sets": 0
+      }
+    ],
+    "global:0x0148": [
+      {
+        "setting": "global:0x0349",
+        "apart": [
+          1
+        ],
+        "untick_sets": 0
+      }
+    ],
+    "global:0x0149": [
+      {
+        "setting": "global:0x0360",
+        "apart": [
+          1
+        ]
+      }
+    ],
+    "global:0x014a": [
+      {
+        "setting": "global:0x0053",
+        "apart": [
+          1
+        ]
+      }
+    ],
+    "global:0x014b": [
+      {
+        "setting": "global:0x0374",
+        "apart": [
+          1
+        ],
+        "untick_sets": 1
+      }
+    ]
+  },
+  "COPY_MODES": [
+    [
+      "Stills"
+    ],
+    [
+      "Movie",
+      "S&Q"
+    ]
+  ],
+  "RECORD_FIXES": {
+    "global:0x01dd": {
+      "name": "JPEG or HEIF (1st record)",
+      "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike (every download the camera wrote agrees). The a1 II keeps File Format (Slot 1) and (Slot 2) at the like place (0x01e6, 0x01f2), with RAW 0 there; 0 is not seen on this body."
+    },
+    "global:0x01e9": {
+      "name": "JPEG or HEIF (2nd record)",
+      "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike (every download the camera wrote agrees). The a1 II keeps File Format (Slot 1) and (Slot 2) at the like place (0x01e6, 0x01f2), with RAW 0 there; 0 is not seen on this body."
+    },
+    "global:0x16d2": {
+      "name": "Movie File Format: 4K",
+      "note": "Written with File Format (0x01f7): 8 under XAVC HS 4K, XAVC S 4K and XAVC S-I 4K, 1 under XAVC S HD, XAVC S-I HD and XAVC HS 8K (every download the camera wrote agrees)."
+    },
+    "global:0x18a5": {
+      "name": "Rec Frame Rate (active format)",
+      "note": "The frame rate of the active movie format, written with Rec Frame Rate and with File Format: 2 50p, 4 25p, 8 100p, the codes of the a1 II's derived Rec Frame Rate (0x190c). View only."
+    }
+  },
+  "VALUE_FIXES": [
+    [
+      "global:0x01dd",
+      1,
+      "JPEG"
+    ],
+    [
+      "global:0x01dd",
+      2,
+      "HEIF"
+    ],
+    [
+      "global:0x01e9",
+      1,
+      "JPEG"
+    ],
+    [
+      "global:0x01e9",
+      2,
+      "HEIF"
+    ],
+    [
+      "global:0x16d2",
+      1,
+      "Not 4K"
+    ],
+    [
+      "global:0x16d2",
+      8,
+      "4K"
+    ],
+    [
+      "global:0x18a5",
+      2,
+      "50p"
+    ],
+    [
+      "global:0x18a5",
+      4,
+      "25p"
+    ],
+    [
+      "global:0x18a5",
+      8,
+      "100p"
+    ]
+  ]
 }

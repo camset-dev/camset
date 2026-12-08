@@ -1,6 +1,6 @@
 {
   "$schema": "../../schemas/camera.schema.json",
-  "_comment": "Camera-specific facts for ILCE-7RM5 firmware 4.00 (draft definition).",
+  "_comment": "Camera-specific facts for ILCE-7RM5 firmware 4.00.",
   "model": "ILCE-7RM5",
   "display_name": "α7R V",
   "section_counts": [
@@ -450,12 +450,11 @@
     ]
   },
   "live_mode": {
-    "key": "global:0x19e5",
+    "key": "global:0x13a4",
     "modes": {
       "0": "Stills",
       "1": "Movie",
-      "2": "S&Q",
-      "3": "Time-lapse"
+      "2": "S&Q"
     }
   },
   "link_records": [
@@ -500,7 +499,14 @@
     "movie": "0x0e9e"
   },
   "volatile_records": [
-    3208
+    825,
+    1257,
+    1262,
+    3208,
+    3766,
+    3768,
+    4790,
+    4792
   ],
   "tab_colors": {
     "Shooting": [
