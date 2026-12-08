@@ -91,11 +91,12 @@ Requires Python 3.11–3.14 and stable Rust (`rustup.rs`). With Sony's SDK zip i
 ```sh
 python3.11 -m venv .venv && .venv/bin/pip install -r kit/requirements.txt   # or python3.12 to python3.14
 .venv/bin/pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
-.venv/bin/python -m pytest -q kit/tests          # kit tests (camera-run tests skip without runs/)
+.venv/bin/python -m pytest -n auto -q kit/tests  # kit tests (camera-run tests skip without runs/)
 (cd editor && cargo test --release --locked)     # editor tests
 (cd editor && cargo run --release)               # run the editor
 .venv/bin/pre-commit install                     # install commit hooks
 .venv/bin/pre-commit run --all-files             # run all hooks manually
+.venv/bin/python kit/tools/verify_ci.py          # full local CI parity before pushing or releasing
 .venv/bin/zensical serve                         # preview docs site at http://127.0.0.1:8000
 ```
 

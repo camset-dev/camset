@@ -46,7 +46,7 @@ jobs:
           python -m pip install uv==0.11.0
           uvx ruff@0.17.4 check kit
       - name: The kit's tests
-        run: python -m pytest -q kit/tests
+        run: python -m pytest -n auto -q kit/tests
       - name: Nothing private is published
         run: python kit/tools/check_public.py --all
       # a pull request publishes its branch's whole history: every file each of its commits adds or changes is held to
@@ -116,7 +116,7 @@ jobs:
       - name: Check Node.js is available
         run: node --version
       - name: The kit's tests
-        run: python -m pytest -q kit/tests
+        run: python -m pytest -n auto -q kit/tests
       - name: The C++ self-check on Windows (camera_net_test, guards_test, lut_file_test)
         shell: pwsh
         run: |
@@ -162,7 +162,7 @@ jobs:
       - name: Check Node.js is available
         run: node --version
       - name: The kit's tests
-        run: python -m pytest -q kit/tests
+        run: python -m pytest -n auto -q kit/tests
       - name: The C++ self-check on macOS (camera_net_test, guards_test, lut_file_test)
         run: |
           for target in camera_net_test guards_test lut_file_test; do

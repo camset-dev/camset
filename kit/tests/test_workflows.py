@@ -188,12 +188,15 @@ def test_ci_and_the_hooks_check_every_data_file_against_its_schema():
 
 
 def test_ci_runs_the_kits_tests_on_windows_in_utf8_mode():
-    """The kit's tests run on Windows too (first run there 2026-11-12), with PYTHONUTF8 set for the job, as the kit
-    needs on Windows, and with the actions pinned as the Linux job's are."""
+    """The kit's tests run in parallel with xdist on Linux, macOS, and Windows (first run there 2026-11-12), with
+    PYTHONUTF8 set on Windows, and with the actions pinned as the Linux job's are."""
     jobs = workflow()["jobs"]
     win = jobs["kit-windows"]
     assert win["runs-on"] == "windows-latest" and win["env"]["PYTHONUTF8"] == "1"
-    assert step(win, "tests")["run"] == "python -m pytest -q kit/tests"
+    for name in ("kit", "kit-windows", "kit-macos"):
+        assert step(jobs[name], "The kit's tests")["run"] == "python -m pytest -n auto -q kit/tests", name
+    rel_test = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]["test"]
+    assert "python -m pytest -n auto -q kit/tests" in step(rel_test, "Python tests")["run"].splitlines()
     # a hung test stops the job, rather than running for GitHub's default 6 hours
     assert win["timeout-minutes"] == 30 and 0 < jobs["kit"]["timeout-minutes"] <= 30
     pins = {s["uses"] for s in jobs["kit"]["steps"] if "uses" in s}

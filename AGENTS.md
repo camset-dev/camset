@@ -146,3 +146,9 @@ the model's page, and pasted into the description the pass-2 report's counts and
 `kit/schema_update.py` prints without `--write` ("gate: … open questions …"); never another camera's definition, and
 never the evidence file (`private/evidence/`). Every commit is signed off (`git commit -s`). [CONTRIBUTING.md](CONTRIBUTING.md) says what the maintainer
 checks and what a contribution must keep; [the template](.github/PULL_REQUEST_TEMPLATE.md) holds the checklist.
+
+## Before pushing or cutting a release
+
+- Prefer a feature branch and pull request over pushing directly to `main`, so `Kit checks`, `Editor CI`, `Docs site`, and `Sign-offs` run before merge.
+- Run `.venv/bin/python kit/tools/verify_ci.py` (the full `kit/tests` suite via `-n auto`, C++ self-tests, `cargo clippy --release --locked --all-targets -- -D warnings`, `cargo test --release --locked`, `check_public.py --all`, `build_docs.py --check`, JSON Schemas, and strict Zensical build) before pushing or tagging; never rely on a partial test subset when shared code changes.
+- Before pushing a `v<version>` release tag, run `.venv/bin/python kit/tools/verify_ci.py --release-check` and wait for every CI workflow on `main` to complete with success on that commit ([RELEASING](docs/RELEASING.md#cutting-a-release)).
