@@ -386,8 +386,8 @@ enums:
         0 of 1 settings on it proved on the camera.'
     0x0142:
       id: aperture_block
-      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 0 of 3 settings
-        on it proved on the camera.
+      doc: Aperture, raw stop value (lens-dependent) [Exposure/Color > Memory exposure (stored per memory)]. memory
+        sets; 0 of 7 settings on it proved on the camera.
     0x0144:
       id: different_set_for_still_mv_aperture
       doc: 'Different Set for Still/Mv: Aperture [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live settings;
@@ -2721,7 +2721,7 @@ enums:
     0x0bca:
       id: exposure_mode_last_registered_to_a_memory_slot
       doc: Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]. live settings; 0
-        of 1 settings on it proved on the camera.
+        of 2 settings on it proved on the camera.
     0x0bd3:
       id: white_balance_color_temperature_color_temp_color_filter
       doc: White Balance Color Temperature Color Temp Color Filter [Exposure/Color > White Balance]. live settings;

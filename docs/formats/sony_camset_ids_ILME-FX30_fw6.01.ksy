@@ -344,7 +344,7 @@ enums:
         1 draft setting(s) (not yet proved on the camera).'
     0x0142:
       id: aperture_block
-      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 3 draft setting(s)
+      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 7 draft setting(s)
         (not yet proved on the camera).
     0x0144:
       id: separate_movie_aperture
@@ -2741,8 +2741,8 @@ enums:
         1 Auto, 2 Mass Storage, 3 Mtp, 4 Remote Pc. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0bca:
       id: exposure_mode_last_registered_to_a_memory_slot
-      doc: 'Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]: 0 Mode Auto, 1
-        Mode P, 2 Mode A, 3 Mode S, 4 Mode M. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]: 0 Auto, 1 P, 2
+        A, 3 S, 4 M. live settings; 2 draft setting(s) (not yet proved on the camera).'
     0x0bd3:
       id: white_balance_color_temperature_color_temp_color_filter
       doc: White Balance Color Temperature Color Temp Color Filter [Exposure/Color > White Balance]. live settings;

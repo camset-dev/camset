@@ -584,7 +584,7 @@
   "exposure": {
     "title": "Exposure (stills)",
     "mode_key": "global:0x1554",
-    "memory_mode_key": "global:0x0b88",
+    "memory_mode_key": "set:0x0b88",
     "mode_note": "The live mode is the mode dial's position, which the camera writes on load.",
     "control": {
       "Auto": {
@@ -623,51 +623,31 @@
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode Auto": {
+      "SCN Portrait": {
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode P": {
+      "SCN Sports Action": {
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode A": {
+      "SCN Macro": {
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode S": {
+      "SCN Landscape": {
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode M": {
+      "SCN Sunset": {
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode SCN Portrait": {
+      "SCN Night Scene": {
         "aperture": "camera",
         "shutter": "camera"
       },
-      "Mode SCN Sports Action": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode SCN Macro": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode SCN Landscape": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode SCN Sunset": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode SCN Night Scene": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode SCN Night Portrait": {
+      "SCN Night Portrait": {
         "aperture": "camera",
         "shutter": "camera"
       }
