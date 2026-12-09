@@ -776,7 +776,10 @@ def build_plan(
     has_mode_map = has_map if mode_map_rel is None else (run_root / mode_map_rel).is_file()
     survey_exists = (run_root / "kit2_memtwins" / "set_twins.json").is_file()
     has_menu_tree = datafiles.menu_tree_file(camera).is_file()
-    proofs_exist = (run_root / "kit2_pass2" / "proofs.jsonl").is_file()
+    proofs_exist = (run_root / "kit2_pass2" / "proofs.jsonl").is_file() or any(
+        (p.parent / "proofs.jsonl").is_file() and (p.parent / "proofs.jsonl").stat().st_size > 0
+        for p in run_root.glob(f"*/{runs.PROOF_RUN}")
+    )
     tables_exist = (run_root / "kit2_tables" / "tables.json").is_file()
 
     env: dict[str, str] = {}

@@ -148,8 +148,8 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, datafiles, definitions, help_files, jsonl, models, option_tree, paths, placement, row_names  # noqa: E402,F401
 from camkit.match import LOOKALIKES  # noqa: E402   (Cyrillic letters OCR reads for Latin; the proof viewer imports it)
-from pass2_report import (close, latest_run, mirrored_values, num, registration_mirrors, report_proofs,  # noqa: E402,F401
-                          row_name, scale_number)
+from pass2_report import (close, has_proofs, latest_run, mirrored_values, num, proof_runs,  # noqa: E402,F401
+                          registration_mirrors, report_proofs, row_name, scale_number)
 from runner import read_json  # noqa: E402
 import writer.gate  # noqa: E402,F401   (the tests point its accepted file at their own)
 from writer import proofs as writer_proofs  # noqa: E402   (menu_row reads the camera's reworded contexts from it)
@@ -261,10 +261,11 @@ def blocked(run: Path) -> dict:
     only the reader called grey, never asked of the camera (camkit.coverage.reader_alone), is no refusal: left out."""
     from camkit.coverage import reader_alone
     last = {}
-    for r in jsonl.read(run / "proofs.jsonl"):
-        if r["kind"] in ("list", "dialog", "sidelist") and not reader_alone(r):
-            idx = tuple(r["index"]) if isinstance(r.get("index"), list) else r.get("index")
-            last[(" > ".join(r["path"]), idx)] = r
+    for part in proof_runs(Path(run)):
+        for r in jsonl.read(part / "proofs.jsonl"):
+            if r["kind"] in ("list", "dialog", "sidelist") and not reader_alone(r):
+                idx = tuple(r["index"]) if isinstance(r.get("index"), list) else r.get("index")
+                last[(" > ".join(r["path"]), idx)] = r
     out = collections.defaultdict(list)
     for (row, _), r in last.items():
         if r.get("applied") is False and not str(r.get("via") or "").startswith("SDK ") and "kept" not in r:
@@ -405,7 +406,7 @@ def picker_groups() -> dict:
     (an icon read as a letter in front: "mFront dial / *i") is the plan's cell all the same (plan_keys)."""
     import prove_run as P
     jobs = [j for j in P.sample_pickers(P.table_jobs(None)) if j.get("opens") == "picker"]
-    lines = [r for r in jsonl.read(RUN / "proofs.jsonl")
+    lines = [r for part in proof_runs(RUN) for r in jsonl.read(part / "proofs.jsonl")
              if r.get("kind") == "table" and r.get("opens") == "picker" and r["changes"]]
     firsts = collections.defaultdict(collections.Counter)
     for r, job in zip(lines, plan_keys(lines, {P.job_key(j) for j in jobs}), strict=True):
@@ -515,7 +516,7 @@ def counted_proofs(run: Path) -> list:
     """The proofs the report counts (pass2_report.report_proofs over the camera's proof runs, the unfinished left
     out), as main() gives attach_help; [] for a run with no proofs or no report (kit/pass2_report.py writes
     report.json: before it there are no counted proofs, and schema_update does not run)."""
-    if not ((Path(run) / "proofs.jsonl").exists() and (Path(run) / "report.json").exists()):
+    if not (has_proofs(Path(run)) and (Path(run) / "report.json").exists()):
         return []
     proofs, cut_short = report_proofs(Path(run))[:2]
     return [r for i, r in enumerate(proofs) if i not in cut_short]
@@ -774,7 +775,7 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
     subs = [x for x in doc["settings"] if x.get("under_option") and x.get("row")]     # sub-choices (axis_tail_out)
     all_proofs, cut_short = [], set()
     # every proof the report read (pass2_report.report_proofs: this run's and every other proof run's of the camera)
-    if (RUN / "proofs.jsonl").exists():
+    if has_proofs(RUN):
         all_proofs, cut_short = report_proofs(RUN)[:2]
     kinds, pickers, axes = proof_shapes(all_proofs)
     menus = collections.defaultdict(set)

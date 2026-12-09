@@ -19,8 +19,18 @@ from .proofs import without_held, without_observed, without_written_with
 def model_refused(run: Path, doc: dict) -> str:
     """Why the run's proofs may not go into this definition, or "": its downloads must be the definition's model
     and firmware (camkit.models)."""
-    return models.refused(run, doc["model"], doc["layouts"][0]["firmware"],
-                          f"editor/definitions/{definitions.key(doc)}.json")
+    from pass2_report import proof_runs
+    target = f"editor/definitions/{definitions.key(doc)}.json"
+    run = Path(run)
+    parts = proof_runs(run) or [run]
+    with_dat = [part for part in parts if any((part / "dat").glob("*.DAT"))]
+    for part in with_dat:
+        why = models.refused(part, doc["model"], doc["layouts"][0]["firmware"], target)
+        if why:
+            return why
+    if with_dat:
+        return ""
+    return models.refused(run, doc["model"], doc["layouts"][0]["firmware"], target)
 
 
 EXPERT_WORDS = ("copy", "flag", "alt numbering", "working", "in use", "toggle", "alternate")

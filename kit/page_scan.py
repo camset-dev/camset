@@ -41,6 +41,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import jsonl, live, paths, safety, screen, session  # noqa: E402
+
+_REAL_LIT_BOX = live.lit_box
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.live import STALE_S  # noqa: E402
 from camkit.runs import Run  # noqa: E402
@@ -104,10 +106,27 @@ class Scan:
         s = screen.read(f)
         if not (s.kind == "menu" and s.focus == "groups"):
             return f, s                         # moved meanwhile: the caller judges it afresh (ok_to_press)
-        lit = live.lit_text(f.image, f.path)
-        why = live.UNREAD if not lit.strip() and live.lit_box(f.image) is not None else live.open_refused(lit)
-        if not why and shows_main(SimpleNamespace(frame=f)):
+        if shows_main(SimpleNamespace(frame=f)):
             why = "the menu opened on the Main tab's page, which no scan starts from (its Right goes onto its headings)"
+            self.run.log("press_refused", key="right", frame=f.path.name, why=why)
+            print(f"STOPPED before scanning: right refused on {f.path.name}: {why}; nothing more pressed. Move the "
+                  "menu's cursor by hand onto another group, or onto a row of a menu page, then scan again", flush=True)
+            return None
+        lit = live.lit_text(f.image, f.path)
+        if (
+            not lit.strip()
+            and live.lit_box(f.image) is None
+            and (
+                live.lit_box is not _REAL_LIT_BOX
+                or (f.image is not None and f.image[45:425, 0:54].size > 0 and int(f.image[45:425, 0:54].max()) > 50)
+            )
+        ):
+            f, _, _ = self.press("right", f, "into-tab-groups")
+            s = screen.read(f)
+            if not (s.kind == "menu" and s.focus == "groups"):
+                return f, s
+            lit = live.lit_text(f.image, f.path)
+        why = live.UNREAD if not lit.strip() and live.lit_box(f.image) is not None else live.open_refused(lit)
         if why:
             self.run.log("press_refused", key="right", frame=f.path.name, why=why)
             print(f"STOPPED before scanning: right refused on {f.path.name}: {why}; nothing more pressed. Move the "

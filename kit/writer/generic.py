@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 
 from camkit import definitions, help_files, option_tree, paths
-from pass2_report import latest_run, mirrored_values, num, registration_mirrors, report_proofs, scale_number
+from pass2_report import (has_proofs, latest_run, mirrored_values, num, proof_runs, registration_mirrors,
+                          report_proofs, scale_number)
 from runner import read_json
 
 from . import hand_evidence, listgaps, hand_facts, hand_tables
@@ -31,6 +32,10 @@ from .staging import apply_staging_slots, credit_whole_array, is_staging_setting
 def newest_download(run: Path) -> Path:
     files = sorted((p for p in (run / "dat").glob("*.DAT") if not p.name.startswith("_camlink_upload")),
                    key=lambda p: (p.stat().st_mtime, p.name))    # never the copy an upload left (kit/link/camlink.cpp)
+    if not files:
+        files = sorted((p for part in proof_runs(Path(run)) for p in (part / "dat").glob("*.DAT")
+                        if not p.name.startswith("_camlink_upload")),
+                       key=lambda p: (p.stat().st_mtime, p.name))
     if not files:
         sys.exit(f"schema_update: {run}/dat holds no settings file to read the layout from")
     return files[-1]
@@ -202,7 +207,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     # the values the lines the report counts wrote: of the proof the definition held before, only such a value is kept
     # beside the report's (kept_proof); an old menu row never is; and each row's own, which says a sampled record walked
     # whole by some run (walked_whole)
-    lines = report_proofs(run)[:2] if (run / "proofs.jsonl").exists() else None
+    lines = report_proofs(run)[:2] if has_proofs(run) else None
     kinds = hand_facts.proof_kinds(lines[0], definitions.key(doc)) if lines else {}
     spelled = hand_facts.label_fixes(doc, T, changed)
     modes = hand_facts.camera_modes(definitions.key(doc))     # lines of one mode never stand for another's
@@ -588,7 +593,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     with_option_trees(doc, run)
     with_scales(doc, run)
     # the values offered under one video system only, where rows were walked under each, else the hand table's
-    if with_video_systems(doc, report, report_proofs(run)[0] if (run / "proofs.jsonl").exists() else [],
+    if with_video_systems(doc, report, report_proofs(run)[0] if has_proofs(run) else [],
                           tables.VIDEO_SYSTEM_VALUES, run.parent, run) is None and tables.VIDEO_SYSTEM_VALUES:
         print("  video system  VIDEO_SYSTEM_VALUES: the run has no proofs to set it beside, not applied")
     check_video_systems(doc, run.parent)
@@ -623,7 +628,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
         import schema_update
         had = help_files.taken(doc)
         help_files.put(doc, help_files.read(private, doc) or had)
-        if (run / "proofs.jsonl").exists():
+        if has_proofs(run):
             all_p, cut = report_proofs(run)[:2]
             counted = [r for i, r in enumerate(all_p) if i not in cut]
         else:

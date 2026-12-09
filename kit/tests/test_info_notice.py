@@ -656,8 +656,8 @@ def test_the_runners_refuse_the_flag_where_it_has_no_place(monkeypatch, tmp_path
     the_map.write_text(json.dumps({"rows": [{"path": [ROW], "kind": "checklist", "options": []},
                                             {"path": ["ISO"], "kind": "list", "options": []}]}), encoding="utf-8")
     monkeypatch.setattr(prove_run.proving.base, "MAP", prove_run.proving.base.MAP)        # put back after the test
-    for argv, said in ((["prove_run", "--info-ok", INFO], "--info-ok passes a notice for the checklist and table "
-                                                          "rows named with --rows only"),
+    for argv, said in ((["prove_run", "--info-ok", INFO], "--info-ok passes a notice for --tables or for the checklist "
+                                                          "and table rows named with --rows"),
                        (["prove_run", "--info-ok", INFO, "--rows", ROW, "--network"],
                         "--info-ok passes no notice on a --network run"),
                        (["prove_run", "--info-ok", INFO, "--rows", ROW, "--help-text"],

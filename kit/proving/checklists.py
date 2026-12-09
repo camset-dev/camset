@@ -14,9 +14,9 @@ from page_model import same_text
 from runner import changes_of, info_ok_for
 
 from . import nav
-from .base import Failed, finish_attempt, frame_file, job_meta
+from .base import Failed, RestoreAfter, finish_attempt, frame_file, job_meta
 from .nav import after_download, to_row
-from .putback import mirrored_boxes, put_back_leftovers, say_put_back
+from .putback import mirrored_boxes, put_back_leftovers, say_put_back, untick_merged
 from .screens import INFO_OK, later, option_key, pass_named_notice, place, same_place, settled, vlm_option
 
 CHECK_LATER = ("DISP",)          # DISP (Screen Disp) Set: radio sub-options inside, done last, by itself (--rows names it)
@@ -345,7 +345,11 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
         if rest:
             # a record the camera keeps once touched (Rating Set(Custom Key)'s second copies, 0 until a box is
             # ticked and 1 from then on): no failure, the session's upload puts it back
-            why = put_back_leftovers(rest, history) or mirrored_boxes(rest, history, flips, labels)
+            why = (
+                put_back_leftovers(rest, history)
+                or mirrored_boxes(rest, history, flips, labels)
+                or untick_merged(rest, history, flips, labels)
+            )
             if why is None:
                 raise Failed(f"{name}: every box back, {len(rest)} records still differ")
             say_put_back(name, why)
@@ -398,5 +402,7 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
             _, changes = visit([i, j], n, "(all back)", False, {})
             all_back(changes)
     finish_attempt(run, attempt, name, put_back)
+    if (put_back or {}).get("merged"):
+        raise RestoreAfter(f"{name}: unticking a box merged camera settings; the session's upload puts the start file back")
     to_row(cam, path, top, row_place)
     return last

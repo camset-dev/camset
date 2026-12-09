@@ -883,7 +883,7 @@ def test_shoot_mode_tells_a_refusal_from_an_information_notice(monkeypatch, tmp_
                         ("look", lambda c, link, cycle, model, f: list(ModeCam.MODES)),
                         ("open_row", lambda c, cycle, model: c.open()), ("mode_name", lambda c: ModeCam.MODES[c.mode]),
                         ("vlm_option", lambda c: "made up"), ("close_screen", lambda c, link: None),
-                        ("to_shooting", lambda link, hdmi, why: None), ("verify_restore", lambda run, start: 0)):
+                        ("to_shooting", lambda link, hdmi, why: None), ("verify_restore", lambda run, start, **kw: 0)):
         monkeypatch.setattr(S, name, value)
     monkeypatch.setattr(S.time, "sleep", lambda s: None)
     start = tmp_path / "00001_dialmenu.DAT"

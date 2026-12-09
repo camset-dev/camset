@@ -28,6 +28,7 @@ from camkit import camset, ocr, paths, safety, session  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link  # noqa: E402
 from camkit.live import LiveCamera  # noqa: E402
+from camkit.not_by_file import filled_left_of  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from camkit.session import verify_restore  # noqa: E402
@@ -154,8 +155,10 @@ def on_start_or_exit(base, here: Path, start: Path) -> None:
     """The run stops, before anything is pressed, when the camera's download `here` differs from the start file
     `start` (read as `base`): the proofs are made from that file alone."""
     now = camset.read(here)
-    if camset.diff(base, now):
-        sys.exit(f"the camera is not on {start.name} ({len(camset.diff(base, now))} records differ): load it first")
+    reg_only = filled_left_of(here)
+    left = [c for c in camset.diff(base, now) if c.key not in reg_only]
+    if left:
+        sys.exit(f"the camera is not on {start.name} ({len(left)} records differ): load it first")
 
 
 def main():
@@ -219,9 +222,10 @@ def main():
                 print(f"stopped: {type(e).__name__}: {e}", flush=True)
                 looked = e
                 close_for_restore(cam, link, start)
-                ending = end_session(link, hdmi, start, "the restore after a stop", tag="stop")
+                ending = end_session(link, hdmi, start, "the restore after a stop", tag="stop",
+                                     expected=filled_left_of)
         if looked is not None:
-            restore_checked(run, ending, start)
+            restore_checked(run, ending, start, expected=filled_left_of)
             raise Failed(f"reading the Shoot Mode chooser: {looked}") from looked
         for f in fams:
             print(f"{active_families[f]}: {modes[f]}", flush=True)
@@ -289,15 +293,16 @@ def main():
                         print(f"stopped: {type(e).__name__}: {e}", flush=True)
                         failed = e
                         close_for_restore(cam, link, start)
-                        ending = end_session(link, hdmi, start, "the restore after a stop", tag="stop")
+                        ending = end_session(link, hdmi, start, "the restore after a stop", tag="stop",
+                                             expected=filled_left_of)
                     if failed is None and ch:
                         with restoring("the restore after the proof"):      # refused or unanswered: exit 4
                             link.upload(start)
                 session.MODE = started          # the start file's mode again: put back, or never left
                 if failed is not None:
-                    restore_checked(run, ending, start)
+                    restore_checked(run, ending, start, expected=filled_left_of)
                     raise Failed(f"{active_families[f]}: {modes[f][m]}: {failed}") from failed
-                if ch and verify_restore(run, start) != 0:
+                if ch and verify_restore(run, start, expected=filled_left_of) != 0:
                     raise Failed(f"the start file did not take after {active_families[f]}: {modes[f][m]}")
             # the family's own records: changed alike by every applied mode of the family
             applied = [r for r in recs if r["applied"]]
@@ -320,7 +325,7 @@ def main():
         out.close()
     if start is None:
         sys.exit(1)
-    n = verify_restore(run, start)
+    n = verify_restore(run, start, expected=filled_left_of)
     print(f"at the end: {n} records differ from the start file", flush=True)
     if n != 0:
         sys.exit(EXIT_UNRESTORED)            # the camera is not known to be as the start file (runner)

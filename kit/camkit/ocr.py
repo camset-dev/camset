@@ -50,6 +50,7 @@ class Recent(collections.OrderedDict):
 
 
 _cache: Recent = Recent(CACHE_MAX)
+_fallback_rapid: Recent = Recent(CACHE_MAX)
 _rapid = None
 _CACHE_LOCK = threading.Lock()
 _RAPID_LOCK = threading.Lock()
@@ -100,8 +101,36 @@ class Line:
         return x0 <= cx <= x1 and y0 <= cy <= y1
 
 
+def _sha1(path: Path) -> str:
+    return hashlib.sha1(Path(path).read_bytes()).hexdigest()
+
+
 def _key(path: Path, eng: str) -> str:
-    return eng + ":" + hashlib.sha1(Path(path).read_bytes()).hexdigest()
+    return eng + ":" + _sha1(path)
+
+
+def used_rapidocr_fallback(path: Path) -> bool:
+    """Whether `path`'s last OCR read fell back from a stalled Apple Vision call to RapidOCR."""
+    with _CACHE_LOCK:
+        if not _fallback_rapid:
+            return False
+    try:
+        digest = _sha1(Path(path))
+    except OSError:
+        return False
+    with _CACHE_LOCK:
+        return bool(_fallback_rapid.get(digest))
+
+
+def _apple_run(chunk: list[Path]) -> str:
+    return subprocess.run(
+        [str(OCR_BIN), *map(str, chunk)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=max(30, 5 * len(chunk)),
+        check=True,
+    ).stdout
 
 
 def _rapidocr(path: Path) -> list[dict]:
@@ -141,12 +170,35 @@ def read(paths, eng: str | None = None) -> dict[Path, list[Line]]:
     elif todo:
         for i in range(0, len(todo), APPLE_BATCH):
             chunk = todo[i:i + APPLE_BATCH]
-            out = subprocess.run([str(OCR_BIN), *map(str, chunk)], capture_output=True, text=True,
-                                 encoding="utf-8", timeout=max(30, 5 * len(chunk)), check=True).stdout
+            try:
+                try:
+                    out = _apple_run(chunk)
+                except subprocess.TimeoutExpired:
+                    out = _apple_run(chunk)
+            except subprocess.TimeoutExpired:
+                if "rapidocr" not in available():
+                    raise
+                print(
+                    f"Apple Vision OCR stalled twice on {len(chunk)} frame(s); falling back to RapidOCR",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                for p in chunk:
+                    rkey = _key(p, "rapidocr")
+                    with _CACHE_LOCK:
+                        cached = _cache.get(rkey)
+                    lines = _rapidocr(p) if cached is None else cached
+                    sha1 = _sha1(p)
+                    with _CACHE_LOCK:
+                        _cache[rkey] = lines
+                        have[keys[p]] = lines
+                        _fallback_rapid[sha1] = True
+                continue
             found, failed = _apple_lines(out, chunk)
             with _CACHE_LOCK:
                 for p, lines in found.items():
                     have[keys[p]] = _cache[keys[p]] = lines
+                    _fallback_rapid.pop(_sha1(p), None)
             if failed:
                 raise RuntimeError(failed)
     return {p: [Line(**ln) for ln in have[keys[p]]] for p in paths}

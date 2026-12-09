@@ -28,7 +28,7 @@ from camkit import paths, screen  # noqa: E402
 from camkit.frames import eyes_from_config, load  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from camkit.screen import same_position  # noqa: E402
-from crawl_run import go_to  # noqa: E402
+from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import PASS1, carousel_text, enter_any, frame_file, main_name, option_key  # noqa: E402
 from proving.base import map_key  # noqa: E402
 from proving.screens import title_settled  # noqa: E402
@@ -125,6 +125,8 @@ def main():
         try:
             menu_from_shooting(cam)
             j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
+            if j is None and cam.read().kind == "menu":
+                j = find_position(cam, cycle, model)
             if j is None:
                 raise RuntimeError(f"the menu opened on a screen the scan does not know ({cam.read().kind})")
             for row, info in todo.items():

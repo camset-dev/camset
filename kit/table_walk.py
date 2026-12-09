@@ -34,7 +34,7 @@ from camkit.link import StopRequested  # noqa: E402
 from camkit.live import leave_notice, lit_text  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from camkit.screen import same_position, same_state  # noqa: E402
-from crawl_run import go_to  # noqa: E402
+from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import Failed, at_label, bar_text, place, same_place  # noqa: E402
 from proving import prereq, screens  # noqa: E402
 from runner import (add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
@@ -183,7 +183,7 @@ def explore(cam, grid: Grid, row_place=None, name: str = ""):
         if to is None and row_place is not None and same_place(place(cam), row_place):
             grid.moves[best] = ("exit",)
             print(f"   {best[1]} at {best[0][1:]} leaves for the menu row: back in with Right", flush=True)
-            cam.press("right")
+            right_on_row(cam, name)
             to = pos_of(cam.read())
             if to is None:
                 raise Failed(f"Right from the menu row did not go back into the table ({cam.read().kind}, "
@@ -191,7 +191,8 @@ def explore(cam, grid: Grid, row_place=None, name: str = ""):
             grid.seen.add(to)
             here = to
             continue
-        if to is None and best[1] == "right" and best[0][0] == "cell" and cam.read().kind in ("list", "picker", "notice"):
+        if to is None and best[1] == "right" and best[0][0] == "cell" and cam.read().kind in (
+                "list", "picker", "notice", "dialog", "sidelist", "fields", "submenu"):
             opened = cam.read().kind
             if opened == "notice":
                 text = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
@@ -205,8 +206,10 @@ def explore(cam, grid: Grid, row_place=None, name: str = ""):
                 cam.press("menu")
             grid.moves[best] = ("opens",)
             print(f"   right at {best[0][1:]} opens its {opened}: cancelled with MENU", flush=True)
-            if pos_of(cam.read()) == best[0]:
-                here = best[0]
+            to = pos_of(cam.read())
+            if to is not None:
+                grid.seen.add(to)
+                here = to
                 continue
             if row_place is not None and same_place(place(cam), row_place):
                 right_on_row(cam, name)
@@ -350,6 +353,7 @@ def walk_table(cam, name: str, limit: int, only=None, had=None) -> dict:
         raise Failed(f"MENU on {name!r} did not go back to its row ({cam.read().kind}, {cam.frame.path.name})")
     return {"path": TABLES[name]["path"], "screen": TABLES[name]["screen"], "commit": TABLES[name].get("commit", "ok"),
             "nth": TABLES[name].get("nth", 0), "start": list(start[1:]),
+            "columns": sorted({c["pos"][0] for c in cells}),
             "cells": cells, "buttons": buttons,
             "moves": [[list(a[0]), a[1], list(b)] for a, b in grid.moves.items()]}
 
@@ -647,6 +651,8 @@ def main():
                 )
             menu_from_shooting(cam)
             j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
+            if j is None and cam.read().kind == "menu":
+                j = find_position(cam, cycle, model)
             if j is None:
                 raise Failed(f"the menu opened on a screen the scan does not know ({cam.read().kind})")
             for name in todo:

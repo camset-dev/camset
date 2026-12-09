@@ -1268,6 +1268,9 @@ def _once(frame, where: Region, expect: str, stakes: str, choices: tuple, second
     other = engine_of(other) if other else None
     other = None if other == first else other            # one engine is one vote, whatever names it goes by
     every = _ocr_lines(frame)
+    if first == "apple" and getattr(frame, "path", None) and ocr.used_rapidocr_fallback(frame.path):
+        first = "rapidocr"
+        other = None if other == first else other
     box, lit = _region_box(frame, where, every)
     raw = {"ocr": None, "ocr2": None, "reader": None}
     if box is None:

@@ -153,10 +153,11 @@ def main(argv=None):
     ap.add_argument("--alone", action="store_true", help="the run only, without the camera's other proof runs")
     a = ap.parse_args(argv)
     run = Path(a.run)
-    if not (run / "proofs.jsonl").exists():
+    parts = proof_runs(run, a.alone)
+    if not parts:
         sys.exit(f"replay_proofs: {paths.shown(run)} holds no proofs.jsonl")
     rc = 0
-    for part in proof_runs(run, a.alone):
+    for part in parts:
         rc |= replay_one(part, a)
     return rc
 

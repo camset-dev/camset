@@ -62,9 +62,31 @@ def mirrored_boxes(changes: list, history: list, flips: list, labels: list) -> d
     return {"kept": [], "not_offered": [], "mirrors": mirrors}
 
 
+def untick_merged(changes: list, history: list, flips: list, labels: list) -> dict | None:
+    """Leftover records of a checklist where unticking a box merged/reset shared settings (Different Set for Still/Mv):
+    for each leftover record, its value matches `ch.before` on every visit before `first`, jumps to `ch.after` on a
+    visit `first` that unticked at least one box, and stays `ch.after` through the final `(all back)` visit."""
+    if len(history) != len(flips):
+        return None
+    merged = {}
+    for ch in changes:
+        values = [h.get(ch.key, ch.before) for h in history]
+        first = next((i for i, v in enumerate(values) if v == ch.after), None)
+        if first is None:
+            return None
+        if any(v != ch.before for v in values[:first]) or any(v != ch.after for v in values[first:]):
+            return None
+        unticked = [b for b, ticked in flips[first].items() if ticked is False]
+        if not unticked:
+            return None
+        merged[ch.key] = labels[unticked[0]]
+    return {"kept": [], "not_offered": [], "merged": merged}
+
+
 def say_put_back(name: str, why: dict):
-    for what, keys in (("kept by the camera since an earlier option", why["kept"]),
-                       ("the saved value is not offered here", why["not_offered"])):
+    for what, keys in (("kept by the camera since an earlier option", why.get("kept") or ()),
+                       ("the saved value is not offered here", why.get("not_offered") or ()),
+                       ("merged by the camera when a box was unticked", why.get("merged") or ())):
         if keys:
             print(f"   {name}: {len(keys)} records still differ, {what}: {', '.join(keys)} (the session's upload "
                   f"puts them back)", flush=True)
