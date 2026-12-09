@@ -673,6 +673,8 @@ def leave_submenu(cam, parent_row: "Place") -> bool:
 class SubCrawl:
     rows: list = field(default_factory=list)
     stopped: str = ""
+    radios: bool = False
+    frames: list = field(default_factory=list)
 
 
 def crawl_submenu(cam, labels, path: tuple, parent: "Place", network=frozenset(), notices=None,
@@ -688,6 +690,8 @@ def crawl_submenu(cam, labels, path: tuple, parent: "Place", network=frozenset()
     cache: dict = {}
     for index in range(SUBMENU_ROWS):               # a guard: submenus have at most ~14 rows
         s = cam.read()
+        if (getattr(s, "features", None) or {}).get("sub_radios"):
+            out.radios = True
         key, page_rows = labels(cam)
         cache.setdefault(key, page_rows)
         slot = s.row if s.row is not None else 0
@@ -705,6 +709,7 @@ def crawl_submenu(cam, labels, path: tuple, parent: "Place", network=frozenset()
                             notices=notices, info_ok=info_ok, first=first, look=look)
         res.icon = entry.get("icon")
         out.rows.append(res)
+        out.frames.append(getattr(s, "frame_path", None))
         if res.outcome == "lost":
             out.stopped = f"lost at {entry.get('label')!r}"
             return out
@@ -791,34 +796,35 @@ def walk_dialog_deep(cam, labels, path, panels: bool = False, network=frozenset(
     n = len(d.main.options)
     walked = set()                 # panels mode: panel types walked fully in this dialog
     for k in range(n):
+        idx = (d.main.start_index + k) % n
         here = cam.read()
         g = here.glyphs
         side = g.get("side_right") or g.get("strip_right") or g.get("side_left") or g.get("strip_left")
         if panels and not side:
             # panels mode (a run that restores the start file afterwards): Right may open a panel,
             # which COMMITS this option; Picture Profile's ›, White Balance's ›, Creative Look's looks
-            info = open_panel(cam, here, labels, path + (f"option {k}",), walked, network=network, look=look)
+            info = open_panel(cam, here, labels, path + (f"option {idx}",), walked, network=network, look=look)
             if info is not None:
-                d.details[k] = info
+                d.details[idx] = info
             if cam.read().kind != here.kind:
-                d.note = f"option {k}: back from the panel landed on {cam.read().kind}"
+                d.note = f"option {idx}: back from the panel landed on {cam.read().kind}"
                 d.presses = cam.presses - p0
                 return d
         elif g.get("sub_box"):
-            d.details[k] = {"panel": "› (not opened in pass 1)"}
+            d.details[idx] = {"panel": "› (not opened in pass 1)"}
         if side:
             r = "side_right" if g.get("side_right") else "strip_right"
             l = "side_left" if g.get("side_left") else "strip_left"
             axis = walk_axes(cam, [("right", r), ("left", l)], kind=here.kind)
-            d.details.setdefault(k, {})["axis"] = axis
+            d.details.setdefault(idx, {})["axis"] = axis
             if cam.read().kind != here.kind:
-                d.note = f"option {k}: the second axis left the dialog ({cam.read().kind})"
+                d.note = f"option {idx}: the second axis left the dialog ({cam.read().kind})"
                 d.presses = cam.presses - p0
                 return d
         if k < n - 1:
             cam.press("down")
             if cam.read().kind != here.kind:
-                d.note = f"Down after option {k} left the dialog ({cam.read().kind})"
+                d.note = f"Down after option {idx} left the dialog ({cam.read().kind})"
                 d.presses = cam.presses - p0
                 return d
     d.complete = True

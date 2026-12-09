@@ -1455,9 +1455,9 @@ def test_greyed_asks_a_grey_question_for_its_grey_alone():
     assert not re.search(r"reading\.(read|region|choice_of|agree|tally|outcome)\(|with_options|ask_named_reader", text)
     assert not re.search(r"role\s*=\s*[\"']third|ask_role\(", text)
     from proving import greyed
-    # a carousel's lit option: its ".grey" question; a list's and a side list's: the whole list (entries.v2)
+    # a carousel's lit option: its ".grey" question; a list's, side list's and choice submenu's: the whole list (entries.v2)
     assert {k: reading.QUESTIONS[v].grey_prompt for k, v in greyed.ASKED.items()} == {"dialog": "carousel.v2.grey"}
-    assert {"list", "sidelist"} == greyed.LISTS and not greyed.LISTS & set(greyed.ASKED)
+    assert {"list", "sidelist", "submenu"} == greyed.LISTS and not greyed.LISTS & set(greyed.ASKED)
     assert greyed.ENTRIES == "entries.v2" and greyed.ENTRIES in vlm.PROMPTS
     assert "grey_prompt" in text and not re.search(r"\.prompt\b", text)      # never the kind's own question
 

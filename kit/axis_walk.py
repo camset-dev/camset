@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import paths, screen  # noqa: E402
 from camkit.frames import eyes_from_config, load  # noqa: E402
 from camkit.runs import Run  # noqa: E402
-from camkit.screen import same_position  # noqa: E402
+from camkit.screen import has_axis_glyphs, same_position  # noqa: E402
 from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import PASS1, carousel_text, enter_any, frame_file, main_name, option_key  # noqa: E402
 from proving.base import map_key  # noqa: E402
@@ -36,6 +36,7 @@ from runner import (add_scan_argument, load_scan, menu_from_shooting, prover_ses
                     write_json)
 
 AXIS_GLYPHS = ("side_left", "side_right")
+MAX_AXIS = 40
 SKIP = {"Creative Look"}         # its arrows belong to the look's parameter strip, not a second axis
 MAP = None                       # --map: a run's own map.json (main sets it), else pass 1's map_all.json
 
@@ -63,7 +64,7 @@ def axis_options() -> dict:
         for i in sorted(by):
             # the row's own crawl first (pass1_map's "run")
             p = map_frame(r, by[i]["frame"]) if MAP else frame_file(r["path"], by[i]["frame"])
-            if p and all(screen.read(load(p)).glyphs.get(g) for g in AXIS_GLYPHS):
+            if p and has_axis_glyphs(screen.read(load(p)).glyphs):
                 with_axis.append(by[i]["label"])
         if with_axis:
             out[" > ".join(r["path"])] = {"labels": labels, "axis": with_axis}
@@ -75,6 +76,70 @@ def held_elsewhere(todo: dict, found: dict, mine) -> list:
     walk is a --map's (`mine`, its map_key; None for pass 1's). Their entries stay as they are."""
     return [row for row in todo if any(not isinstance(o, dict) or o.get("map") != mine
                                        for o in (found.get(row) or {}).values())]
+
+
+def save_axis_entry(found: dict, row: str, opt: str, entry: dict, mine: str | None) -> None:
+    """Store `entry` in `axes.json`, scoping under `_maps[mine]` when `mine` shares a top-level `row` with another map."""
+    if mine and row in found and any(
+        not isinstance(o, dict) or o.get("map") != mine for o in (found.get(row) or {}).values()
+    ):
+        found.setdefault("_maps", {}).setdefault(mine, {}).setdefault(row, {})[opt] = entry
+        return
+    found.setdefault(row, {})[opt] = entry
+
+
+def walk_option_axis(cam, title_fn=None, *, max_steps: int = MAX_AXIS) -> dict:
+    """Walk one carousel option's second axis Right and (when non-wrapping) Left, returning values in left-to-right order."""
+    read_title = title_fn or title
+    seen, rights, wraps = [read_title(cam)], 0, False
+    for _ in range(max_steps):
+        g = cam.read().glyphs
+        if not (g.get("side_right") or g.get("strip_right")):
+            break
+        cam.press("right")
+        rights += 1
+        t = read_title(cam)
+        if len(seen) > 1 and option_key(t) == option_key(seen[0]):
+            wraps = True
+            break
+        if option_key(t) == option_key(seen[-1]):
+            rights -= 1
+            break
+        seen.append(t)
+    for _ in range(rights):
+        cam.press("left")
+
+    left_vals: list[str] = []
+    lefts = 0
+    if not wraps:
+        seen_keys = {option_key(x) for x in seen}
+        for _ in range(max_steps):
+            g = cam.read().glyphs
+            if not (g.get("side_left") or g.get("strip_left")):
+                break
+            cam.press("left")
+            lefts += 1
+            t = read_title(cam)
+            tk = option_key(t)
+            if (left_vals and tk == option_key(left_vals[-1])) or (tk == option_key(seen[0]) and not left_vals):
+                lefts -= 1
+                break
+            if tk in seen_keys:
+                wraps = True
+                break
+            left_vals.append(t)
+        for _ in range(lefts):
+            cam.press("right")
+        values = list(reversed(left_vals)) + seen
+    else:
+        values = seen
+
+    out = {"values": values, "rights": rights, "back": read_title(cam)}
+    if not wraps:
+        out["wraps"] = False
+    if lefts:
+        out["lefts"] = lefts
+    return out
 
 
 def back_to_page(cam, path) -> None:
@@ -109,10 +174,11 @@ def main():
     out_path = run.dir / "axes.json"
     found = read_json(out_path) if out_path.exists() else {}
     mine = map_key(a.map, run.root) if a.map else None
-    for row in held_elsewhere(todo, found, mine):
-        print(f"{row}: axes.json holds its axes from another walk ({'pass 1' if mine else 'a --map'}'s): left as it is, "
-              "not walked", flush=True)
-        del todo[row]
+    if mine is None:
+        for row in held_elsewhere(todo, found, mine):
+            print(f"{row}: axes.json holds its axes from another walk (a --map's): left as it is, "
+                  "not walked", flush=True)
+            del todo[row]
     if a.map and not todo:
         sys.exit(f"no carousel of {a.map} with a second axis to walk: nothing was sent to the camera")
     print({k: v["axis"] for k, v in todo.items()}, flush=True)
@@ -146,22 +212,10 @@ def main():
                         cam.press("down")
                     else:
                         raise RuntimeError(f"{row}: never reached {opt!r}")
-                    seen, rights = [title(cam)], 0
-                    for _ in range(12):
-                        if not cam.read().glyphs.get("side_right"):
-                            break                                      # the end of a non-wrapping axis
-                        cam.press("right")
-                        rights += 1
-                        t = title(cam)
-                        if t == seen[0] or t == seen[-1]:
-                            break
-                        seen.append(t)
-                    for _ in range(rights):
-                        cam.press("left")
-                    back = title(cam)
-                    print(f"{row} / {opt}: {seen}  (back on {back!r})", flush=True)
-                    found.setdefault(row, {})[main_name(opt, "dialog")] = {"values": seen, "rights": rights,
-                                                                           "back": back, **({"map": mine} if mine else {})}
+                    got = walk_option_axis(cam, title)
+                    print(f"{row} / {opt}: {got['values']}  (back on {got['back']!r})", flush=True)
+                    entry = {**got, **({"map": mine} if mine else {})}
+                    save_axis_entry(found, row, main_name(opt, "dialog"), entry, mine)
                     write_json(out_path, found, indent=1, ensure_ascii=False)   # whole: earlier axes stay
                     cam.press("menu")                                  # cancel: nothing committed
                     if cam.read().kind != ("menu" if len(path) == 1 else "submenu"):

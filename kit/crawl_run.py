@@ -127,9 +127,14 @@ def summary(r) -> dict:
     w = r.walk
     opts = None
     icon = {"icon": r.icon} if getattr(r, "icon", None) else {}     # an icon before the label (camkit.crawl.icon_entry)
-    if w is not None and type(w).__name__ == "SubCrawl":    # a crawled submenu: its rows, nested
+    if w is not None and type(w).__name__ == "SubCrawl":    # a crawled submenu: its rows, nested (plus choices if radio)
         out = {"page": r.page, "slot": r.slot, "label": r.label, "outcome": r.outcome, "kind": r.kind,
                "presses": r.presses, "submenu": [summary(x) for x in w.rows], "note": w.stopped, **icon}
+        if getattr(w, "radios", False) and not w.stopped:
+            out["radios"] = True
+            out["options"] = len(w.rows)
+            if any(getattr(w, "frames", ())):
+                out["frames"] = list(w.frames)
     else:
         if w is not None:
             opts = ([len(x.options) for x in w.rows] if type(w).__name__ == "GridWalk" else

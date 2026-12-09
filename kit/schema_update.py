@@ -263,7 +263,7 @@ def blocked(run: Path) -> dict:
     last = {}
     for part in proof_runs(Path(run)):
         for r in jsonl.read(part / "proofs.jsonl"):
-            if r["kind"] in ("list", "dialog", "sidelist") and not reader_alone(r):
+            if r["kind"] in ("list", "dialog", "sidelist", "submenu") and not reader_alone(r):
                 idx = tuple(r["index"]) if isinstance(r.get("index"), list) else r.get("index")
                 last[(" > ".join(r["path"]), idx)] = r
     out = collections.defaultdict(list)

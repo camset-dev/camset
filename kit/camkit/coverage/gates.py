@@ -673,7 +673,7 @@ def crawl_looks(row: dict, crumb: list, mode, run: str, camera: str, parent=()) 
 SKIP_OFF = (("context", "--context"), ("first", "--first"), ("tables", "--tables"), ("wb", "--wb"),
             ("wb_corners", "--wb-corners"), ("looks", "--looks"), ("look_base", "--look-base"), ("redo", "--redo"),
             ("help_text", "--help-text"))
-SKIPPED_KINDS = ("list", "dialog")
+SKIPPED_KINDS = ("list", "dialog", "submenu")
 
 
 def skip_off(a) -> str | None:

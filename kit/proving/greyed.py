@@ -65,7 +65,7 @@ EYES = ("pixels", "reader")
 #   on all 13 refused options, 209-255 on all 221 applied carousel frames); Qwen called 8 of 13 grey options grey and 6
 #   of 60 white, carousel.v2.grey2 (pinned, the census's alone) fewer grey (6 of 13) and as many white
 ASKED = {"dialog": "carousel"}
-LISTS = {"list", "sidelist"}
+LISTS = {"list", "sidelist", "submenu"}
 # The kinds of screen whose options listen to the second reader's whole-list flag (Flags), measured by the reader
 # census (--variants entries, Qwen3.8-27B): on side lists it called 90.8% of 142 grey entries the cursor was not on grey
 # and no white one (272 and 72 right), so side lists listen; on lists it called 3 in 100 lit white entries
@@ -584,7 +584,7 @@ def choice_drawing(cam) -> tuple:
     s = cam.read()
     kind = getattr(s, "kind", None)
     image = getattr(getattr(cam, "frame", None), "image", None)
-    if kind in ("list", "sidelist", "dialog"):
+    if kind in ("list", "sidelist", "dialog", "submenu"):
         grey, level = drawn_grey(cam)
         icon = "its lit icon" if level is not None else \
             "its lit icon is not the red one the reading measures (an Intelligent Auto's or a function's)"
