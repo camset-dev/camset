@@ -68,7 +68,6 @@ EVERYWHERE = {"ROW_NAMES": "an older row name and the camera's, one row wherever
 A1_PASS_ONLY = {}
 # a table no pass reads: a test keeps the ILCE-1M2's notes in step with it
 NO_READER = {"FRAME_STEPS": "the steps a press moved a focus frame, which only a test of the ILCE-1M2's notes reads"}
-WHOLE = re.compile(r"(global|set):0x([0-9a-f]{4})")         # a whole record's key, no slot or block
 FIELD = re.compile(r"(global|set):0x([0-9a-f]{4})(?:@(\d+))?")  # whole record or 16-bit byte field (@offset)
 LIVE = re.compile(r"global:0x([0-9a-f]{4})")                # a whole live record's key
 # a hand proof's fields in the hand evidence (FRAME_PROOFS), and those it must name to be written
@@ -85,7 +84,7 @@ def refusals(tables) -> list:
     NEW_RECORDS $ref takes in, HOLD_BRACKET_COPIES for no NEW_RECORDS entry, NEW_WHOLE_LABELS for no NEW_LIKE record,
     COPY_MODES without COPIES, a COPY_MODES_UNKNOWN family COPIES lacks, a KEEPS_APART family COPIES lacks or whose
     copies' modes are not known), or a key the plain pass cannot lay a record out by (a NEW_RECORDS key that is no whole
-    record, a NEW_LIKE key that is no whole live record). `tables`: writer/hand_tables.load's."""
+    record or 16-bit byte field, a NEW_LIKE key that is no whole live record). `tables`: writer/hand_tables.load's."""
     out = [f"{name} ({what}): read only by the ILCE-1M2's own pass so far" for name, what in A1_PASS_ONLY.items()
            if getattr(tables, name)]
     out += [f"{name} ({what})" for name, what in NO_READER.items() if getattr(tables, name)]
@@ -340,6 +339,26 @@ def live_only_stop(camera: str, keys: list) -> str:
             "showed. Take \"live_only\" off the entry, or the proof line if it is wrong, then run the command again.")
 
 
+def _new_record_order(entries: dict) -> list[str]:
+    """Order `NEW_RECORDS` keys topologically by `like` when a dependency is also in `entries`."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def visit(k: str, path: set[str]) -> None:
+        if k in seen or k not in entries or k in path:
+            return
+        like = entries[k].get("like")
+        if like in entries:
+            visit(like, path | {k})
+        if k not in seen:
+            seen.add(k)
+            out.append(k)
+
+    for k in entries:
+        visit(k, set())
+    return out
+
+
 def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, changed: list, reported: set,
                 derived: dict = None) -> None:
     """NEW_RECORDS (FILTER_FLAGS' entries among them, and HOLD_BRACKET_COPIES' live-ordered values): a record found by
@@ -361,7 +380,8 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
             doc["settings"].remove(s)
             by_key.pop(s["key"], None)
             changed.append((s["key"], s["name"], "dropped", s["name"], "(no longer in NEW_RECORDS)"))
-    for k, info in tables.NEW_RECORDS.items():
+    for k in _new_record_order(tables.NEW_RECORDS):
+        info = tables.NEW_RECORDS[k]
         bracket = k in tables.HOLD_BRACKET_COPIES
         live = tables.HOLD_BRACKET_COPIES.get(k)
         vals = [[i, lab] for i, (_, lab) in enumerate(sorted(by_key[live].get("values") or []))] \
@@ -369,6 +389,8 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
         (derived if bracket else over)[k].update(
             {v: "derived" if bracket else "hand table" for v, _ in vals})
         words = evidence_words(ev, ("NEW_RECORDS", "FILTER_FLAGS"), k)
+        m = FIELD.fullmatch(k)                       # refusals() stops any other key first
+        off = int(m[3]) if m and m[3] is not None else None
         if k in by_key:                              # added before: keep its words current
             want = {"name": info["name"], "values": merged_values(vals, k, tables)}
             fix = {f: _copy(want[f]) for f in ("name", "values") if fix_differs(by_key[k], {f: want[f]})
@@ -376,11 +398,19 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
             if fix:
                 changed.append((k, by_key[k]["name"], ",".join(fix), None, info["name"]))
                 apply_fix(by_key[k], fix)
+            if off is not None:
+                rec = cs.get(1 if m[1] == "set" else 0, int(m[2], 16))
+                if rec is not None and off + 2 <= rec.size * rec.count:
+                    if by_key[k].get("index") != (0x8000 | off):
+                        changed.append((k, by_key[k]["name"], "index", by_key[k].get("index"), 0x8000 | off))
+                        by_key[k]["index"] = 0x8000 | off
+                    if by_key[k].get("scalar") is not True:
+                        changed.append((k, by_key[k]["name"], "scalar", by_key[k].get("scalar"), True))
+                        by_key[k]["scalar"] = True
             if k not in tables.FRAME_PROOFS:
                 hand_note(by_key[k], info["note"], words, changed)
             laid_in_sets(by_key[k], info, cs, changed)
             continue
-        m = FIELD.fullmatch(k)                       # refusals() stops any other key first
         rec = cs.get(1 if m[1] == "set" else 0, int(m[2], 16)) if m else None
         if info["like"] not in by_key or rec is None:
             print(f"  new record  {k} {info['name'][:40]!r}: not added, "
@@ -609,6 +639,23 @@ def _sampled_hand_linear(s: dict, codes) -> bool:
     return False
 
 
+def _credit_registered(k: str, s: dict, fp: dict, proof: dict, got: dict | None, allowed) -> bool:
+    """Credit matching values written by a registration proof (`pass2_report.mirrored_values`) into `proof`."""
+    if not got or "values" not in proof:
+        return False
+    labels = dict((v, lab) for v, lab in fp.get("values") or s.get("values") or [])
+    fits = {v for v, lab in got["values"].items() if labels.get(v) == lab}
+    for v in sorted(set(got["values"]) - fits):
+        print(f"  registered {k} {v}: the line calls it {got['values'][v]!r}, the table {labels.get(v)!r}; "
+              "not credited")
+    proof["values"] = sorted(set(proof["values"]) | fits)
+    if fits and (got["date"] or "", got["run"]) > (proof["date"] or "", proof["run"] or ""):
+        proof.update(run=got["run"], date=got["date"])
+    if fits and got.get("allowance"):
+        allowed[k].add(got["allowance"])
+    return bool(fits)
+
+
 def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, registered: dict, allowed: dict) -> None:
     """FRAME_PROOFS: what a record holds (its note, word for word; the note's evidence and the owner's word for a
     never-open row, from the hand evidence, into note_evidence alone, hand_note) and its values' names ("hand table",
@@ -630,7 +677,13 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
         print(f"  frame proof  {k}: its hand proof taken out, the hand evidence no longer gives one")
         s.pop("proved")
         changed.append((k, s["name"], "proved", None, "(no hand proof now)"))
-    stale = [(k, s) for k, s in by_key.items() if (s.get("proved") or {}).get(BY_HAND) and k not in proofs]
+    stale = [
+        (k, s)
+        for k, s in by_key.items()
+        if (s.get("proved") or {}).get(BY_HAND)
+        and k not in proofs
+        and not (k in tables.FRAME_PROOFS and k in registered)
+    ]
     for k, s in stale:
         if not recopied(k, s):
             retract(k, s)
@@ -655,7 +708,24 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
                 apply_fix(s, {"values": _copy(values)})
             if "range" in s:
                 del s["range"]                     # a place on a grid, not a number
+        got = registered.pop(k, None)
         if not hp:
+            existing = {f: x for f, x in (s.get("proved") or {}).items() if f != "names"}
+            if got and ("values" in fp or "values" in existing):
+                proof = dict(existing) if "values" in existing else {
+                    "run": got["run"],
+                    "date": got["date"],
+                    "menu": [],
+                    "values": [],
+                }
+                if _credit_registered(k, s, fp, proof, got, allowed):
+                    got_menus = sorted(got["menu"]) if isinstance(got.get("menu"), list) else (
+                        [got["menu"]] if got.get("menu") else []
+                    )
+                    proof["menu"] = sorted(set(proof.get("menu") or ()) | set(got_menus))
+                    proof[BY_HAND] = True
+                    if existing != proof:
+                        s["proved"] = proof
             continue                               # names and note only: the report's proof stands (by_lines)
         menu = hp["menu"]
         proof = {"run": hp["run"], "date": hp["date"], "menu": sorted(menu) if isinstance(menu, list) else [menu]}
@@ -670,19 +740,7 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
                 proof["values"] = hp["proved"]
         else:
             proof.update({"values": hp["proved"]} if "proved" in hp else {"sampled": {"proofs": hp["sampled"], "linear": None}})
-        got = registered.pop(k, None)
-        if got and "values" in proof:
-            # the values a registration wrote here, each under the table's own label; the latest run and day
-            labels = dict((v, lab) for v, lab in fp.get("values") or s.get("values") or [])
-            fits = {v for v, lab in got["values"].items() if labels.get(v) == lab}
-            for v in sorted(set(got["values"]) - fits):
-                print(f"  registered {k} {v}: the line calls it {got['values'][v]!r}, the table {labels.get(v)!r}; "
-                      "not credited")
-            proof["values"] = sorted(set(proof["values"]) | fits)
-            if fits and (got["date"] or "", got["run"]) > (proof["date"], proof["run"]):
-                proof.update(run=got["run"], date=got["date"])
-            if got.get("allowance"):
-                allowed[k].add(got["allowance"])
+        _credit_registered(k, s, fp, proof, got, allowed)
         proof[BY_HAND] = True
         if {f: x for f, x in (s.get("proved") or {}).items() if f != "names"} != proof:
             s["proved"] = proof

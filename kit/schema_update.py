@@ -1346,6 +1346,10 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
         base, area, rid = by_key[info["like"]], m[1], int(m[2], 16)
         sec = 1 if area == "set" else 0
         rec = latest.get(sec, rid)
+        if rec is None:
+            continue
+        if m[4] is not None and int(m[4]) + 2 > rec.size * rec.count:
+            continue
         fields = ("tab", "group", "order", "scalar", "modes") + (("range", "unit") if m[4] is not None else ())
         s = {f: base[f] for f in fields if f in base}
         s.update(key=k, area=area, id=rid, name=info["name"], source="Derived", values=info["values"], note=info["note"],

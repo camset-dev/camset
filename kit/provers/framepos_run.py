@@ -230,6 +230,7 @@ sys.path.insert(1, str(Path(__file__).resolve().parent))
 import afreg_run  # noqa: E402
 from afreg_run import bare, setting_code, slug  # noqa: E402,F401 (setting_code: this module's name for it too)
 from camkit import definitions, jsonl, match, paths, safety  # noqa: E402
+from camkit.memory_profile import SlotScreen, load_profile  # noqa: E402
 from runner import (LATEST_SCAN, add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
                     notes_named_or_exit, read_json)
 from writer import hand_tables  # noqa: E402
@@ -260,7 +261,7 @@ NOTICE_S = 6.0                              # how long a notice over the shootin
 EXPECTED_LEFT = ("set1:0x023c", "set1:0x11ab", "set1:0x11ad")
 FILLED = ("set1:0x023c", 4)
 # the slot screen: "MR Memory 1 2 3 M1 M2 M3 M4" over the settings the slot would take (kit2_small_1109 00021_enter.png)
-SLOT_SCREEN = re.compile(r"\bmemory\b[\s\S]*\bm[1-4]\b", re.I)
+SLOT_SCREEN = re.compile(r"(?:\bmr\s*|\b)memory\b[\s\S]*\bm[1-4]\b", re.I)
 # its tabs, 60 px apart along the top: slot 1's lit tab spans x 224-273, slot 2's 284-333, slot 3's 344-393 (kit2_frame_reg
 # 00079-00081_right.png; 00021, 00154 and 00282 of kit2_small_1109 and kit2_afpoint's 00049 alike), in y 4-52
 SLOT_TABS = ("1", "2", "3", "M1", "M2", "M3", "M4")
@@ -1290,34 +1291,40 @@ def off_of(changes: list) -> list:
 
 # ---------------------------------------------------------------- the slot screen (no camera)
 
-def lit_slot(image) -> str | None:
+def lit_slot(image, screen_cfg: SlotScreen | None = None) -> str | None:
     """The slot whose tab is lit on the Camera Set. Memory slot screen ("1", "2", "3", "M1"-"M4"), measured on the
     frame: one run of orange columns, a tab wide, in the top band, centred on a tab's place; None otherwise."""
     import numpy as np
 
     from camkit import screen
-    band = screen._orange(image)[TAB_BAND[0]:TAB_BAND[1]] > 0.5
+    band_top, band_bot = screen_cfg.tab_band if screen_cfg is not None else TAB_BAND
+    first_x = screen_cfg.tab_x if screen_cfg is not None else TAB_FIRST
+    pitch = screen_cfg.tab_step if screen_cfg is not None else TAB_PITCH
+    slack = screen_cfg.tab_slack if screen_cfg is not None else 15
+    tabs = screen_cfg.tabs if screen_cfg is not None else SLOT_TABS
+    min_w, max_w = screen_cfg.tab_width if screen_cfg is not None else (30, 70)
+    band = screen._orange(image)[band_top:band_bot] > 0.5
     xs = np.nonzero(band.mean(axis=0) > 0.5)[0]
     if not len(xs):
         return None
     width = int(xs[-1] - xs[0] + 1)
-    if not 30 <= width <= 70 or width - len(xs) > 15:
+    if not min_w <= width <= max_w or width - len(xs) > 15:
         return None
     centre = (xs[0] + xs[-1]) / 2
-    i = round((centre - TAB_FIRST) / TAB_PITCH)
-    if not 0 <= i < len(SLOT_TABS) or abs(centre - (TAB_FIRST + i * TAB_PITCH)) > 15:
+    i = round((centre - first_x) / pitch)
+    if not 0 <= i < len(tabs) or abs(centre - (first_x + i * pitch)) > slack:
         return None
-    return SLOT_TABS[i]
+    return tabs[i]
 
 
-def memory_allowed(allow) -> bool:
-    want = safety.clean_label(safety.fold(MEMORY_ROW))
+def memory_allowed(allow, memory_row: str = MEMORY_ROW) -> bool:
+    want = safety.clean_label(safety.fold(memory_row))
     return any(safety.clean_label(safety.fold(x)) == want for x in allow or ())
 
 
 # ---------------------------------------------------------------- the camera
 
-def register_slot(cam, cycle, model, allow) -> dict:
+def register_slot(cam, cycle, model, allow, profile=None) -> dict:
     """Stills slot 1 registered: MENU, Camera Set. Memory by the scan, Enter (the row opened under --allow), the slot
     screen read as one and its lit tab measured as slot 1 (Left steps to it), Enter as drive.py's enter!:REGEX goes,
     "Registered." read. Returns {"frames", "said"}; the menu page is left open."""
@@ -1325,38 +1332,42 @@ def register_slot(cam, cycle, model, allow) -> dict:
     from camkit.live import text_of
     from mode_switch import find, open_menu
     from prove_run import Failed
+    memory_row = profile.memory_row if profile is not None else MEMORY_ROW
+    screen_cfg = profile.screen if profile is not None else None
+    tabs = screen_cfg.tabs if screen_cfg is not None else SLOT_TABS
+    slot_re = screen_cfg.framepos_title_re() if screen_cfg is not None else SLOT_SCREEN
     open_menu(cam)
-    find(cam, cycle, model, MEMORY_ROW)
+    find(cam, cycle, model, memory_row)
     lit = drive.highlighted(cam.frame.image, cam.frame.path)
-    if bare(MEMORY_ROW) not in bare(lit):
-        raise Failed(f"the lit row reads {lit!r}, not {MEMORY_ROW} ({cam.frame.path.name})")
+    if bare(memory_row) not in bare(lit):
+        raise Failed(f"the lit row reads {lit!r}, not {memory_row} ({cam.frame.path.name})")
     row = cam.frame.path.name
     cam.press("enter")
     t = text_of(cam)
     if cam.read().kind == "notice":
-        name = afreg_run.kept_notice(cam, f"Enter on {MEMORY_ROW}", t, "memory_notice")
+        name = afreg_run.kept_notice(cam, f"Enter on {memory_row}", t, "memory_notice")
         cam.press("menu")
-        raise Failed(f"{MEMORY_ROW}: a notice instead of the slots ({name}; its words are in the run's events.jsonl)")
-    if not SLOT_SCREEN.search(t):
-        name = afreg_run.kept_notice(cam, f"Enter on {MEMORY_ROW}", t, "memory_screen")
-        raise Failed(f"Enter on {MEMORY_ROW} opened {cam.read().kind}, not the slot screen ({name}; what it showed is "
+        raise Failed(f"{memory_row}: a notice instead of the slots ({name}; its words are in the run's events.jsonl)")
+    if not slot_re.search(t):
+        name = afreg_run.kept_notice(cam, f"Enter on {memory_row}", t, "memory_screen")
+        raise Failed(f"Enter on {memory_row} opened {cam.read().kind}, not the slot screen ({name}; what it showed is "
                      "in the run's events.jsonl)")
-    slot = lit_slot(cam.frame.image)
-    for _ in range(len(SLOT_TABS)):
+    slot = lit_slot(cam.frame.image, screen_cfg) if screen_cfg is not None else lit_slot(cam.frame.image)
+    for _ in range(len(tabs)):
         if slot in (None, "1"):
             break
         cam.press("left")
-        slot = lit_slot(cam.frame.image)
+        slot = lit_slot(cam.frame.image, screen_cfg) if screen_cfg is not None else lit_slot(cam.frame.image)
     if slot != "1":
-        raise Failed(f"{MEMORY_ROW}: the lit tab measures as {slot or 'none'}, not slot 1 ({cam.frame.path.name})")
+        raise Failed(f"{memory_row}: the lit tab measures as {slot or 'none'}, not slot 1 ({cam.frame.path.name})")
     t, lit = text_of(cam), drive.highlighted(cam.frame.image, cam.frame.path)
     # the slot screen reads as no known kind: the run's --allow is the consent to answer it, the shape check lifted and
     # the confirmation words still judged, here and by the camera (answer_once)
-    consent = f"--allow {MEMORY_ROW!r}"
-    why, _ = drive.press_decision(f"enter!:{SLOT_SCREEN.pattern}", "enter", lit, t, cam.read().kind, False, allow,
+    consent = f"--allow {memory_row!r}"
+    why, _ = drive.press_decision(f"enter!:{slot_re.pattern}", "enter", lit, t, cam.read().kind, False, allow,
                                   consent=consent)
     if why:
-        raise Failed(f"{MEMORY_ROW}: Enter refused on the slot screen ({cam.frame.path.name}): {why}")
+        raise Failed(f"{memory_row}: Enter refused on the slot screen ({cam.frame.path.name}): {why}")
     slots = cam.frame.path.name
     cam.answer_once = consent
     cam.press("enter")
@@ -1368,7 +1379,7 @@ def register_slot(cam, cycle, model, allow) -> dict:
     m = re.search(r"registered[^.\n]*\.?", said, re.I)
     if not m:                               # the screen may be the slot screen, which lists the live settings
         name = afreg_run.kept_notice(cam, "Enter on slot 1", said, "memory_screen")
-        raise Failed(f"{MEMORY_ROW}: no \"Registered.\" after Enter on slot 1 ({name}; what it showed is in the run's "
+        raise Failed(f"{memory_row}: no \"Registered.\" after Enter on slot 1 ({name}; what it showed is in the run's "
                      "events.jsonl)")
     notice = cam.frame.path.name
     time.sleep(1.0)                                     # the notice goes by itself; the menu page comes back
@@ -1512,8 +1523,9 @@ def one_area(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tuple
     turned = turned_of(grip, getattr(a, "vertical", None))
     got = afreg_run.choose_area(cam, run, cycle, model, labels, axes, r, turned)
     to_shooting(link, hdmi, "the shooting screen with the area chosen")
+    prof = {"profile": p} if (p := getattr(a, "memory_profile", None)) is not None else {}
     frames = {"chosen": got["chosen_frame"], "after_ok": got["row_frame"]}
-    frames["base_registration"] = register_slot(cam, cycle, model, a.allow)["frames"]
+    frames["base_registration"] = register_slot(cam, cycle, model, a.allow, **prof)["frames"]
     base, at = download(cam, link, hdmi, f"base-{slug(t['label'])}")
     afreg_run.ready_to_hold(cam, at, run, turned)       # the download's message gone, the menu lock passed
     sent, done = [], []
@@ -1522,7 +1534,7 @@ def one_area(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tuple
     finally:
         owed[:] = back_of(done)
     frames["moves"] = [x["frame"] for x in sent if x.get("frame")]
-    frames["moved_registration"] = register_slot(cam, cycle, model, a.allow)["frames"]
+    frames["moved_registration"] = register_slot(cam, cycle, model, a.allow, **prof)["frames"]
     moved, at = download(cam, link, hdmi, f"moved-{slug(t['label'])}")
     changes = changes_of(camset.diff(camset.read(base), camset.read(moved)))
     afreg_run.ready_to_hold(cam, at, run, turned)
@@ -1535,7 +1547,7 @@ def one_area(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tuple
     files = {"base": base.name, "moved": moved.name}
     back_changes = None
     if a.check_back:
-        frames["back_registration"] = register_slot(cam, cycle, model, a.allow)["frames"]
+        frames["back_registration"] = register_slot(cam, cycle, model, a.allow, **prof)["frames"]
         again, at = download(cam, link, hdmi, f"back-{slug(t['label'])}")
         files["back"] = again.name
         back_changes = changes_of(camset.diff(camset.read(base), camset.read(again)))
@@ -1571,9 +1583,10 @@ def zone_sweep(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tup
     if zone_cur is None:
         from prove_run import Failed
         raise Failed(f"zone sweep: no {ZONE_CURRENT_NAME!r} record in active definition for {getattr(a, 'camera_model', None)}")
+    prof = {"profile": p} if (p := getattr(a, "memory_profile", None)) is not None else {}
     got = afreg_run.choose_area(cam, run, cycle, model, labels, axes, r, turned)
     to_shooting(link, hdmi, "the shooting screen with Zone chosen")
-    register_slot(cam, cycle, model, a.allow)
+    register_slot(cam, cycle, model, a.allow, **prof)
     start, at = download(cam, link, hdmi, "zone-start")
     afreg_run.ready_to_hold(cam, at, run, turned)
     cs0 = camset.read(start)
@@ -1594,7 +1607,8 @@ def zone_sweep(cam, link, hdmi, run, cycle, model, labels, axes, t: dict, r: tup
             owed[:] = net_back(done)
 
     def registered(tag_):
-        register_slot(cam, cycle, model, a.allow)
+        prof = {"profile": p} if (p := getattr(a, "memory_profile", None)) is not None else {}
+        register_slot(cam, cycle, model, a.allow, **prof)
         dat, at_ = download(cam, link, hdmi, tag_)
         afreg_run.ready_to_hold(cam, at_, run, turned)
         return dat, camset.read(dat)
@@ -1711,7 +1725,8 @@ class Walk:
 
     def reg(self, tag: str):
         from camkit import camset
-        self.frames[tag] = register_slot(self.cam, self.cycle, self.model, self.a.allow)["frames"]
+        prof = {"profile": p} if (p := getattr(self.a, "memory_profile", None)) is not None else {}
+        self.frames[tag] = register_slot(self.cam, self.cycle, self.model, self.a.allow, **prof)["frames"]
         path, at = download(self.cam, self.link, self.hdmi, f"{self.prefix}-{tag}-{slug(self.t['label'])}")
         self.files[tag] = path.name
         afreg_run.ready_to_hold(self.cam, at, self.run, self.turned)
@@ -2541,6 +2556,7 @@ def put_back_main(a) -> int:
     run_dir = paths.run_root() / a.put_back
     lines = jsonl.read(run_dir / "edges.jsonl")
     doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
+    a.memory_profile = load_profile(doc)
     index = {s["key"]: s for s in doc.get("settings") or []}
     on_disk, said = files_lines(run_dir, lines, doc) if (run_dir / "dat").is_dir() else ([], [])
     for x in said:
@@ -2722,6 +2738,7 @@ def main(argv=None) -> int:
                  "docs/DATA_CONTRACTS.md, \"The hand tables file\"): nothing was touched")
     moves = parse_moves(a.moves) if a.moves is not None else None
     doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
+    a.memory_profile = load_profile(doc)
     index = {s["key"]: s for s in doc.get("settings") or []}
     todo = edge_plan(doc, a.areas) if a.edges else \
         plan(doc, a.areas or "default", moves) if a.areas or not a.zone_grid else []

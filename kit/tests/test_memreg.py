@@ -1191,6 +1191,8 @@ def test_put_back_shutter_and_shutter_cli_guards(M, monkeypatch, capsys, tmp_pat
         '{"model": "ILCE-7M5", "camera": {"mirrors": [{"live_record": 392, "set_record": 380, "element_bytes": 320}]}}',
         encoding="utf-8",
     )
+    monkeypatch.setattr(M.definitions, "EVIDENCE_DIR", tmp_path)
+    M.save_seen_lit("ILCE-7M5", {"1": "f1.png", "2": "f2.png", "3": "f3.png"})
     monkeypatch.setattr(M.definitions, "active", lambda: doc_file)
     monkeypatch.setattr(M.definitions, "with_evidence", lambda d, p: d)
     assert M.main(["--shutter", "--list"]) == 0
@@ -1384,6 +1386,8 @@ def test_prove_exposure_and_multi_slot_shutter_restore_and_cli_guards(M, monkeyp
         },
     }
     doc_file.write_text('{"model": "ILCE-7M5"}\n', encoding="utf-8")
+    monkeypatch.setattr(M.definitions, "EVIDENCE_DIR", tmp_path)
+    M.save_seen_lit("ILCE-7M5", {"1": "f1.png", "2": "f2.png", "3": "f3.png"})
     monkeypatch.setattr(M.definitions, "active", lambda: doc_file)
     monkeypatch.setattr(M.definitions, "with_evidence", lambda d, p: doc)
     assert M.main(["--exposure", "--list"]) == 0

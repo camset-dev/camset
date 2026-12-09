@@ -172,6 +172,79 @@
       "minimum": 0
      },
      "description": "The sections Compare starts with (0 = the live settings)."
+    },
+    "screen": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "Kit-only Camera Set. Memory slot screen tab geometry and OCR patterns (stripped when copying into a definition).",
+     "properties": {
+      "tabs": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "body_tabs": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "tab_x": {
+       "type": "number"
+      },
+      "tab_step": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "tab_strip": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "tab_band": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "tab_width": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "tab_height": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "tab_slack": {
+       "type": "number",
+       "minimum": 0
+      },
+      "title_pattern": {
+       "type": "string",
+       "minLength": 1
+      },
+      "not_stills_pattern": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
     }
    },
    "description": "The memory sets: the sections the mode dial recalls, each shooting mode's sets, their names and short column labels, and the sections Compare starts with."

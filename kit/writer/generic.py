@@ -61,7 +61,7 @@ def seed(camera: str, run: Path) -> dict:
             "settings": [], "menu": [], "camera": {}}
 
 
-GENERIC_KEY = re.compile(r"global:0x([0-9a-f]{4})(?:\[(\d+)\])?")
+GENERIC_KEY = re.compile(r"global:0x([0-9a-f]{4})(?:\[(\d+)\]|@(\d+))?")
 
 
 def grid_labels(s: dict, proved: dict, changed: list) -> None:
@@ -241,7 +241,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 or box_numbers(e, r) or grid \
                 or (r.get("sampled") is True and r.get("linear") is True) \
                 or (s is not None and r.get("linear") is True and sampled_scale(s, set(r["proved"].values())))
-            if s is None and k.split("[")[0] in by_key:
+            if s is None and "[" in k and k.split("[")[0] in by_key:
                 credit_whole_array(k, r, row, by_key, menus, proved, came, allowed, default_run=run.name)
                 continue                               # a slot of a record the definition holds whole
             if k in T.NEW_LIKE:
@@ -412,11 +412,18 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
 
 def menu_setting(k: str, m, row: str, cs, order: int, run: Path) -> dict | None:
     """A live record the definition lacks, a setting named by its menu row (`row`, the proof's, `m` its key's match),
-    laid out from the run's newest download (`cs`), numbered `order`; None when the download holds no such record."""
-    rid, index = int(m[1], 16), (int(m[2]) if m[2] else None)
+    laid out from the run's newest download (`cs`), numbered `order`; None when the download holds no such record (or
+    when a `@offset` 16-bit byte field runs past its bytes)."""
+    rid = int(m[1], 16)
+    index = int(m[2]) if m[2] is not None else None
+    off = int(m[3]) if m[3] is not None else None
     rec = cs.get(0, rid)
     if rec is None:
         return None
+    if off is not None:
+        if off + 2 > rec.size * rec.count:
+            return None
+        index = 0x8000 | off
     path = row.split(" [")[0].split(" > ")
     return {"key": k, "area": "global", "id": rid, **({"index": index} if index is not None else {}),
             "name": path[-1], "source": "Menu", "tab": path[0] if len(path) > 1 else "",

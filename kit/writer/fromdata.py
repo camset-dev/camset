@@ -116,14 +116,20 @@ def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, ha
 CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded", "not_by_file")
 
 
+def strip_camera_only(camera: dict) -> dict:
+    """Drop kit-only keys (`CAMERA_FILE_ONLY` and `memory_sets.screen`) before copying a camera file into a definition."""
+    out = {k: v for k, v in camera.items() if k not in CAMERA_FILE_ONLY}
+    if isinstance(out.get("memory_sets"), dict) and "screen" in out["memory_sets"]:
+        out["memory_sets"] = {k: v for k, v in out["memory_sets"].items() if k != "screen"}
+    return out
+
+
 def with_camera(doc: dict) -> dict:
     """"$schema" and "definition_format" first, and the camera section copied from the camera file in data/ (when
-    there is one, CAMERA_FILE_ONLY left out): the camera's own facts are edited there only."""
+    there is one, kit-only fields left out): the camera's own facts are edited there only."""
     cam = definitions.camera_file(definitions.key(doc))
     if cam.exists():
-        camera = read_json(cam)
-        for k in CAMERA_FILE_ONLY:
-            camera.pop(k, None)
+        camera = strip_camera_only(read_json(cam))
         doc = dict(doc, camera=camera)
     # the file names its JSON Schema (schemas/), so editors and check-jsonschema validate it
     return {"$schema": definitions.SCHEMA_REF, "definition_format": definitions.FORMAT,
