@@ -1342,6 +1342,20 @@ def side_kept(o: dict) -> set:
     return set(pb.get("kept") or ()) | set((pb.get("merged") or {}).keys())
 
 
+# the camera's hand tables' SIDE_EFFECTS (record key -> the row it moves with, from the start of its name), filled in
+# main for the camera of the run: a record a row's options move as a side effect is no value of them (the ILCE-7RM5's
+# last copies ([3]) of nine records, back to their default the first time a session reassigns any key, 2026-12-09)
+SIDE_ROWS: dict = {}
+
+
+def side_of_row(o: dict) -> set:
+    """The record keys the camera's SIDE_EFFECTS rule names for this proof's row: never credited to its options."""
+    if not SIDE_ROWS:
+        return set()
+    name = row_name(o)
+    return {k for k, row in SIDE_ROWS.items() if name.startswith(row)}
+
+
 def side_named(o: dict) -> set:
     """The record keys a proof names in its "side_effects" (by key, as kit/provers/afreg_run.py writes them, or as dicts
     with their values, as a by-hand proof records them): records its visit wrote, or may have written, that are no value
@@ -2168,7 +2182,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
     # a line the camera did not apply wrote nothing (an older refused line's diff is another option's); a number field
     # refused says what the camera kept, its own diff
     opts = {i: {**o, "changes": [] if o.get("applied") is False and o["kind"] != "fields" else
-                [c for c in element_changes(o) if c["key"] not in side_kept(o)]} for i, o in opts.items()}
+                [c for c in element_changes(o) if c["key"] not in side_kept(o) | side_of_row(o)]} for i, o in opts.items()}
     if any(o.get("via") == OPTION_FIELDS for o in opts.values()):
         return option_fields_values(opts, sources)
     def keep_changes(pred):
@@ -2519,6 +2533,8 @@ def _load_run_context(a) -> SimpleNamespace:
     ROW_NAMES.update(norm(re.split(r" \[", p)[0]) for r in proofs
                      for p in (*(r.get("path") or []), *row_names.renamed(r.get("path") or [], placement.camera())))
     MENU_NAMES.update(menu_names(definitions.menu_tree_file(target.stem) if target.exists() else None))
+    SIDE_ROWS.clear()
+    SIDE_ROWS.update(side_rules(cam))
     hand = hand_rules(cam)
     readouts = frozenset(k for k, x in schema.items() if "view only" in (x.get("note") or "").lower())
     stood = stood_out(run, proofs, skip, schema, hand, readouts)
@@ -2851,7 +2867,17 @@ def hand_rules(cam: tuple | None) -> set:
         print(f"(the hand tables' KEEP_LABELS not read: {e})", flush=True)
         KEEP_LABELS = set()
     own = set(WRITTEN_BY) | DISP_MODES if cam and cam[0] == models.A1II else set()
-    return {k.split("[")[0] for k in own | set(KEEP_LABELS)}
+    return {k.split("[")[0] for k in own | set(KEEP_LABELS) | set(side_rules(cam))}
+
+
+def side_rules(cam: tuple | None) -> dict:
+    """The camera's hand tables' SIDE_EFFECTS (record key -> the row it moves with), {} for none or no camera."""
+    try:
+        from writer import hand_tables
+        return dict(hand_tables.load(paths.key(*cam), evidence=False).SIDE_EFFECTS) if cam else {}
+    except Exception as e:                      # noqa: BLE001 - reported, and the values are then credited as before
+        print(f"(the hand tables' SIDE_EFFECTS not read: {e})", flush=True)
+        return {}
 
 
 def write_md(run: Path, report: list, disputes: list, carried: list, twins: list, name: str = "report",

@@ -120,6 +120,18 @@
    },
    "description": "Records the camera writes only once their screen is first saved, by record id (\"0x16bd\"): the sentence added to the note of a record first proved through a checklist. It may start with the space that separates it from the note it joins, but it must hold a word (so the bound here is \"has something to say\", not \"is trimmed\")."
   },
+  "SIDE_EFFECTS": {
+   "type": "object",
+   "description": "Records a row's options move as a side effect, by key, and the row they move with (its name as the pass-2 report writes it, matched from the start: \"Custom Key/Dial Set.\" covers every key of the table): no value of that row's options, so kit/pass2_report.py never credits them to it, and a value carried over in one is left to this rule. On the ILCE-7RM5 nine records' last copies ([3]) go back to their default the first time a session reassigns any key. No pass of the writer reads it.",
+   "propertyNames": {
+    "$ref": "#/$defs/key"
+   },
+   "additionalProperties": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   }
+  },
   "ZONE": {
    "$ref": "#/$defs/values",
    "description": "The Zone focus area's grid places, [code, name], as the zone records' values name them; kit/provers/framepos_run.py --zone-grid plans and checks its sweep by them, for the camera the kit works on; no pass of the writer reads it."

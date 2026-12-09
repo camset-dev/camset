@@ -59,8 +59,9 @@ PLAIN = ("RECORD_FIXES", "FILTER_FLAGS", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOLE_L
          "MENUS", "HAND_PLACES", "ROW_ICONS", "SCREEN_PANES", "NEW_CHECK_NAMES", "LATE_COPY", "EV_DOWN_FROM_20",
          "HOLD_TABLES", "HOLD_BRACKET_COPIES", "ISO_TABLE", "LABEL_FIXES", "GROUP_NAMES", "MY_MENU_ROW", "MY_MENU_EMPTY",
          "SHOOT_MODE_RECORDS", "ORIENTED")
-# a table a prover reads for the camera it works on, which no pass of the writer reads
-PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid"}
+# a table a prover, or the pass-2 report, reads for the camera it works on, which no pass of the writer reads
+PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid",
+           "SIDE_EFFECTS": "kit/pass2_report.py: records a row's options move as a side effect, never credited to it"}
 # a table every comparison of a row's name reads on every camera, the passes' among them (camkit.row_names): nothing the
 # plain pass puts on the definition itself
 EVERYWHERE = {"ROW_NAMES": "an older row name and the camera's, one row wherever row names are compared"}

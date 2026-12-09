@@ -128,3 +128,64 @@ def test_rapidocr_fallback_question_mark_still_refuses_enter(tmp_path, monkeypat
     text = ocr.text_in(ocr.read([p])[p], (0, 0, 640, 480))
     why = safety.enter_refused("list", text, "OK", body=text)
     assert "question mark" in why
+
+
+QMARK = {"text": "? Reg. AF Area+AF On", "conf": 0.8, "x": 73, "y": 331, "w": 242, "h": 30}
+
+
+def _stall_then(answers, p):
+    """An Apple helper that stalls on its first two calls (the read's own try and retry), then gives `answers`."""
+    calls = []
+
+    def run(chunk):
+        calls.append(list(chunk))
+        if len(calls) <= 2:
+            raise subprocess.TimeoutExpired(cmd="ocr", timeout=30)
+        if answers is None:
+            raise subprocess.TimeoutExpired(cmd="ocr", timeout=30)
+        return json.dumps({"file": str(p), "lines": answers})
+    return run, calls
+
+
+def test_a_question_mark_the_fallback_reads_goes_to_apple_once_more_and_its_text_is_kept(tmp_path, monkeypatch):
+    """RapidOCR reads the R V's circled 5 as "?", which the question-mark guard refuses: Apple Vision is asked once
+    more, its reading kept, and the frame is no longer a fallback's (ILCE-7RM5, 2026-12-08)."""
+    p = tmp_path / "keyset.png"
+    p.write_bytes(_png_bytes(20))
+    run, calls = _stall_then([dict(QMARK, text="5 Reg. AF Area+AF On", conf=1.0)], p)
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", run)
+    monkeypatch.setattr(ocr, "_rapidocr", lambda _p: [dict(QMARK)])
+    got = ocr.read([p])
+    assert len(calls) == 3
+    assert [ln.text for ln in got[p]] == ["5 Reg. AF Area+AF On"]
+    assert not safety.rows.question_mark(" ".join(ln.text for ln in got[p]))
+    assert not ocr.used_rapidocr_fallback(p)
+
+
+def test_a_question_mark_the_fallback_reads_stands_when_apple_stalls_again(tmp_path, monkeypatch):
+    """Where Apple Vision stalls a third time, RapidOCR's "?" stands and the guard still refuses."""
+    p = tmp_path / "keyset.png"
+    p.write_bytes(_png_bytes(21))
+    run, calls = _stall_then(None, p)
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", run)
+    monkeypatch.setattr(ocr, "_rapidocr", lambda _p: [dict(QMARK)])
+    got = ocr.read([p])
+    assert len(calls) == 3
+    assert safety.rows.question_mark(" ".join(ln.text for ln in got[p]))
+    assert ocr.used_rapidocr_fallback(p)
+
+
+def test_a_fallback_reading_with_no_question_mark_asks_apple_nothing_more(tmp_path, monkeypatch):
+    p = tmp_path / "menu.png"
+    p.write_bytes(_png_bytes(22))
+    run, calls = _stall_then(None, p)
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", run)
+    monkeypatch.setattr(ocr, "_rapidocr", lambda _p: [dict(QMARK, text="Reg. AF Area+AF On")])
+    ocr.read([p])
+    assert len(calls) == 2

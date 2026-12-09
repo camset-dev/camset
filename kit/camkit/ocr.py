@@ -193,6 +193,8 @@ def read(paths, eng: str | None = None) -> dict[Path, list[Line]]:
                         _cache[rkey] = lines
                         have[keys[p]] = lines
                         _fallback_rapid[sha1] = True
+                    if any("?" in ln["text"] for ln in lines):
+                        _recheck_apple(p, keys[p], sha1, have)
                 continue
             found, failed = _apple_lines(out, chunk)
             with _CACHE_LOCK:
@@ -202,6 +204,24 @@ def read(paths, eng: str | None = None) -> dict[Path, list[Line]]:
             if failed:
                 raise RuntimeError(failed)
     return {p: [Line(**ln) for ln in have[keys[p]]] for p in paths}
+
+
+def _recheck_apple(p: Path, key: str, sha1: str, have: dict) -> None:
+    """RapidOCR reads a circled digit (the ILCE-7RM5's Custom Key rows, 2026-12-08) as "?", which the question-mark
+    guard (camkit.safety.rows.question_mark) rightly refuses, stopping the run: such a frame goes to Apple Vision once
+    more, the configured reader. Its text is kept where it answers, the frame no longer a fallback's; where it stalls
+    again or fails, RapidOCR's "?" stands and the press stays refused. The guard itself is unchanged."""
+    try:
+        found, _ = _apple_lines(_apple_run([p]), [p])
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        return
+    if p not in found:
+        return
+    print(f"RapidOCR read a '?' on {p.name}; Apple Vision answered on a further try, its text kept", file=sys.stderr,
+          flush=True)
+    with _CACHE_LOCK:
+        have[key] = _cache[key] = found[p]
+        _fallback_rapid.pop(sha1, None)
 
 
 def _apple_lines(out: str, todo: list) -> tuple:
