@@ -13,7 +13,7 @@ Camera: ILCE-7RM5, body firmware 4.00 (SDK `SoftwareVersion`). Mapped with the k
 [ILCE-1M2](ILCE-1M2_fw4.00.md), over USB-C only. A finding that depends on the lens says so.
 
 **What is proved:** 231 settings were proved option by option on this body, in Stills, Movie and S&Q mode; Camset
-Editor edits them directly. The other 2,606 come from the Draft definition and stay unverified: view-only outside
+Editor edits them directly. The other 2,611 come from the Draft definition and stay unverified: view-only outside
 Expert mode. The file's `provenance.evidence_tier` is `mixed`.
 
 {{ appendix_measured() }}

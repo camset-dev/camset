@@ -146,9 +146,9 @@ def test_draft_status_md_and_ilce_7m5_tabs_and_model_appendix():
     s_fx3 = build_docs.status_md(fx3)
     assert "> **Draft definition:** extracted from camera firmware" in s_fx3
     assert "| Tab | Settings | Proved | Draft (unverified) | No proof possible | Not proved |" in s_fx3
-    assert "| **All** | **2210** | **0** | **2210** | **0** | **0** |" in s_fx3
+    assert "| **All** | **2215** | **0** | **2215** | **0** | **0** |" in s_fx3
     assert "| Live settings | 1066 | 0.0% | 0.0% | 100.0% |" in s_fx3
-    assert "All 2210 named settings in this Draft definition" in s_fx3
+    assert "All 2215 named settings in this Draft definition" in s_fx3
     m_fx3 = model_appendix.measured(fx3, fx3["layouts"][0])
     assert "(Draft — extracted from firmware, 0 proved on a camera yet)" in m_fx3
     assert "proved on the camera" not in m_fx3

@@ -133,7 +133,7 @@
             "global:0x13a3"
           ],
           "memory_keys": [
-            "global:0x0bca"
+            "set:0x0bca"
           ]
         },
         {
@@ -569,7 +569,7 @@
   "exposure": {
     "title": "Exposure (stills)",
     "mode_key": "global:0x13a3",
-    "memory_mode_key": "global:0x0bca",
+    "memory_mode_key": "set:0x0bca",
     "mode_note": "The live mode is the mode dial's position, which the camera writes on load.",
     "control": {
       "Auto": {
@@ -601,26 +601,6 @@
         "shutter": "camera"
       },
       "MR3": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode Auto": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode P": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode A": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode S": {
-        "aperture": "camera",
-        "shutter": "camera"
-      },
-      "Mode M": {
         "aperture": "camera",
         "shutter": "camera"
       }
