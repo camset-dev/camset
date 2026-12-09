@@ -103,11 +103,12 @@ from camkit.vlm import PROMPTS  # noqa: E402,F401   (reread_proofs imports it fr
 from camkit.frames import OsdSource, eyes_from_config  # noqa: E402
 from camkit.link import Link, StopRequested, configured_connection  # noqa: E402
 from camkit.live import LiveCamera, lit_text, open_refused  # noqa: E402
+from camkit.not_by_file import filled_left_of  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import Run, mark_proof_run  # noqa: E402
 from camkit.screen import same_position  # noqa: E402
 from camkit.session import check_restore, poll_thermal, verify_restore  # noqa: E402
-from crawl_run import from_main, go_to  # noqa: E402
+from crawl_run import from_main, from_tab_column, go_to  # noqa: E402
 from page_model import same_text  # noqa: E402
 from runner import (EXIT_UNRESTORED, add_allow_argument, add_audio_argument, add_network_argument, add_scan_argument,  # noqa: E402
                     allowed_or_exit, changes_of, end_session, known_groups, known_labels, known_values, label_readings,
@@ -136,7 +137,7 @@ from proving.nav import (CYCLE, MODEL, after_download, cancel, enter_any, enter_
                          find_row, move_to, shooting_like, to_row, to_shooting, where_in)
 from proving.options import (by_place, by_position, closest_function, function_name, icon_bits,  # noqa: E402,F401
                              icon_index, option_index, same_functions, walk_row, which_option)
-from proving.putback import mirrored_boxes, put_back_leftovers, say_put_back  # noqa: E402,F401
+from proving.putback import mirrored_boxes, put_back_leftovers, say_put_back, untick_merged  # noqa: E402,F401
 from proving.jobs import (APPROVED, COUPLED, EVERY_MAX, ICON_ROWS, KINDS, LABELS, OSD_ONLY, PP, PPS,  # noqa: E402,F401
                           axis_jobs, check_job, every_value, fields_job, iso_range_job, job_key, job_meta, jobs,
                           look_base_jobs, look_jobs, planned, proof_key, sample_steps, scope_rows, side_job, wb_jobs)
@@ -842,13 +843,15 @@ def put_start_back(run, hdmi, ref: Path, withheld: bool = False) -> bool:
             link.press("menu", cleanup=True)
             time.sleep(1.0)
         to_shooting(link, hdmi, "the check of the start file")
-        ch = camset.diff(camset.read(ref), camset.read(link.download("start-check")))
+        got = link.download("start-check")
+        reg_only = filled_left_of(got)
+        ch = [c for c in camset.diff(camset.read(ref), camset.read(got)) if c.key not in reg_only]
         if not ch:
             return True
         print(f"the camera differs from {ref.name} in {len(ch)} records {[c.key for c in ch][:6]}: uploading it",
               flush=True)
         print(link.upload(ref), flush=True)
-    return verify_restore(run, ref, eyes=hdmi, **values_withheld(withheld)) == 0
+    return verify_restore(run, ref, eyes=hdmi, expected=filled_left_of, **values_withheld(withheld)) == 0
 
 
 def _donor_codes_for(proofs_path: Path, job: dict) -> dict[str, int] | None:
@@ -928,6 +931,9 @@ def session(link, hdmi, run, cycle, model, pending, start, out, failures, sets=(
         menu_from_shooting(cam)
         # on the Main tab's page (runner.shows_main) a Right goes onto its headings or tiles: from_main below leaves it
         if cam.read().kind == "menu" and cam.read().focus == "groups" and not shows_main(cam):
+            if from_tab_column(cam, lit_fn=lit_text) is False:
+                raise Failed("the menu reopened in the tab column, and Right did not reach its group column: closing "
+                             "with MENU")
             # the menu reopens where a hand left it, the focus in the group column: Right moves it onto the
             # page's rows, which is where every scan position is (it chooses nothing). Only with the menu at
             # rest (cam.press waits out the slide): on a row, Right opens it. A never-open group
@@ -1238,8 +1244,8 @@ def main():
     if a.network and (a.help_text or a.looks or a.look_base or a.wb or a.wb_corners or a.tables):
         sys.exit("--network proves a Wi-Fi or Bluetooth setting's list options only: not with --help-text, --looks, "
                  "--look-base, --wb, --wb-corners or --tables")
-    if a.info_ok and not a.rows:
-        sys.exit("--info-ok passes a notice for the checklist and table rows named with --rows only")
+    if a.info_ok and not a.rows and not a.tables:
+        sys.exit("--info-ok passes a notice for --tables or for the checklist and table rows named with --rows")
     if a.info_ok and a.network:
         sys.exit("--info-ok passes no notice on a --network run: its rows are looked at, or chosen in, only")
     if a.info_ok and a.help_text:
@@ -1286,11 +1292,25 @@ def main():
             proving.base.TABLES = (tf / "tables.json") if tf.is_dir() else tf
         if a.info_ok:              # a row named by a label the definition, the map or the table walk knows, before anything connects
             mapped = read_json(proving.base.MAP).get("rows") if Path(proving.base.MAP).exists() else []
-            walked = read_json(proving.base.TABLES).values() if Path(proving.base.TABLES).exists() else []
+            walked_doc = read_json(proving.base.TABLES) if Path(proving.base.TABLES).exists() else {}
+            if a.rows and mapped:
+                a.rows = row_names.as_in(a.rows, [" > ".join(r["path"]) for r in mapped])
             known = (row_labels(definition())
                      | {x for r in mapped or [] for x in r.get("path") or [] if isinstance(x, str)}
-                     | {x for t in walked for x in t.get("path") or [] if isinstance(x, str)})
-            proving.checklists.INFO_OK.update(info_ok_or_exit(a.info_ok, a.rows, labels=known))
+                     | set(walked_doc.keys())
+                     | {x for t in walked_doc.values() for x in t.get("path") or [] if isinstance(x, str)})
+            rows_for_info = None
+            if a.rows:
+                rows_for_info = list(a.rows)
+                for r in a.rows:
+                    head = r.split(" / ")[0]
+                    if head in walked_doc and walked_doc[head].get("path"):
+                        rows_for_info.append(" > ".join(walked_doc[head]["path"]))
+            parsed_info = info_ok_or_exit(a.info_ok, rows_for_info, labels=known)
+            for k, v in list(parsed_info.items()):
+                if k in walked_doc and walked_doc[k].get("path"):
+                    parsed_info.setdefault(" > ".join(walked_doc[k]["path"]), v)
+            proving.checklists.INFO_OK.update(parsed_info)
         body = models.current(Run(a.run).root)
         if body is None:
             sys.exit("no settings file downloaded yet tells which camera this is: run pass 1 (or any download) first")

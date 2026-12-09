@@ -610,8 +610,9 @@ def test_shoot_modes_first_session(world, monkeypatch, tmp_path):
     run_main(monkeypatch, shootmode_run, "--start", str(start), "--families", "0")
     assert world.said == [
         "check readers", "link", "attach", "to_shooting: the start download", "download before",
-        "lock wait (5 s at most)", "camera", "close", "to_shooting: the restore after a stop", "finish stop []", "link closed", "check []", "eyes closed",
-        "verify"]
+        "lock wait (5 s at most)", "camera", "close", "to_shooting: the restore after a stop",
+        f"finish stop {[('expected', shootmode_run.filled_left_of)]}", "link closed", "check ['expected']",
+        "eyes closed", "verify"]
 
 
 def test_shoot_mode_stops_on_a_camera_off_its_start_file_before_any_wait(world, monkeypatch, tmp_path):

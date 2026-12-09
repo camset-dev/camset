@@ -107,6 +107,7 @@ from camkit.screen import same_position  # noqa: E402
 from camkit.crawl import LAP_TABS, crawl, lap_rows  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, StopRequested  # noqa: E402
+from camkit import live as _camkit_live  # noqa: E402
 from camkit.live import lit_box, lit_text, LiveCamera, PageLabels, reader_label, text_of  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
 from camkit.runs import Run  # noqa: E402
@@ -624,6 +625,38 @@ def group_near(text: str, names: list) -> int | None:
     return got[0] if len(got) == 1 else None
 
 
+_REAL_LIT_BOX = _camkit_live.lit_box
+
+
+def _has_tab_strip(image) -> bool:
+    return image is not None and image[45:425, 0:54].size > 0 and int(image[45:425, 0:54].max()) > 50
+
+
+def from_tab_column(cam, lit_fn=None) -> bool | None:
+    """When the menu reopened with the cursor on a non-Main tab column (empty group bar, no lit box), step Right once
+    into its group column. Returns None when not on a tab column, True on reaching a lit group, else False."""
+    s = cam.read()
+    if s.kind != "menu" or s.focus != "groups":
+        return None
+    img = getattr(cam.frame, "image", None)
+    if lit_box is _REAL_LIT_BOX and not _has_tab_strip(img):
+        return None
+    lit_of = lit_fn or lit_text
+    if lit_box(img) is not None or lit_of(img, cam.frame.path).strip():
+        return None
+    text = menu_text(cam)
+    if not text.strip() or on_main(text):
+        return None
+    cam.press("right")
+    now = cam.read()
+    return (
+        now.kind == "menu"
+        and now.focus == "groups"
+        and lit_box(cam.frame.image) is not None
+        and bool(lit_of(cam.frame.image, cam.frame.path).strip())
+    )
+
+
 def from_groups(cam, cycle, model):
     """From the group column into a group's rows, for a menu that opened with the cursor there (a jump refused before
     its Right left it so, and MENU reopens where the cursor was): the tab read off the breadcrumb, the lit
@@ -634,6 +667,8 @@ def from_groups(cam, cycle, model):
     group. Returns the scan position landed on, or None; when the tab or the lit group cannot be read, or no group of the
     tab may be entered, it presses nothing (the caller's MENU closes the menu). On a --network or --owner run nothing it
     read off the screen is printed (said)."""
+    if from_tab_column(cam) is False:
+        return None
     groups = page_groups(cycle, model)
     known = known_groups(model)
     tab = tab_shown(menu_text(cam))

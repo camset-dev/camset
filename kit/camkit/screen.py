@@ -502,6 +502,7 @@ def features(a: np.ndarray) -> dict:
     slider_boxed = _slider_boxes(g) is not None
     back = _back_box(g)
     wb = _wb_found(g)
+    tabs_bands = _icon_tabs(g, o)
     f = {
         "divider": round(divider, 3),
         "tab_sat": round(float(sat[45:425, 0:47].mean()), 1),
@@ -554,7 +555,9 @@ def features(a: np.ndarray) -> dict:
         "sub_bar": _sub_bar(o),
         "radios": len(_radios(g, o)),
         "pick_panel": _pick_panel(g, o),
-        "icon_tabs": len(_icon_tabs(g, o)),
+        "icon_tabs": len(tabs_bands),
+        "icon_tabs_span": sum(b - t for t, b in tabs_bands),
+        "menu_panel_x": _panel_x(g),
         # Custom Key/Dial Set.'s icon column ends at x 52, its keys start at x 64: nothing light between
         # (a table's row labels run across: Image Quality Settings 0.11, My Dial 0.15)
         "icon_gap": round(float((g[50:420, 52:62] > 120).mean()), 3),
@@ -1412,7 +1415,9 @@ def _classify(f: dict) -> str:
         # Fn Menu Settings' orange tile in the first column makes the left edge colourful
         if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and _fn_tile(f):
             return "fnmenu"
-        if f["menu_bar_rows"] > 0 or f["icon_tabs"] >= 3:
+        if (f["menu_bar_rows"] > 0 or f["icon_tabs"] >= 3
+                or (f.get("icon_tabs_span", 0) >= 250 and f["title_line"] < 0.5
+                    and f["footer_line"] < 0.5 and MENU_PANEL_GROUPS <= f.get("menu_panel_x", 640) < 640)):
             return "menu"
     if f.get("sub_checklist"):
         return "checklist"
@@ -1883,13 +1888,14 @@ def _picker(a, s: Screen):
               for i in range(PICK_ROWS)]
     s.group = int(np.argmax(groups)) if max(groups) > 100 else None
     s.focus = "rows"
+    panel = g.copy()
+    if s.bar:
+        panel[s.bar[0]:s.bar[1] + 1, 340:636] = 0
     _sig(s, b"picker", np.array([s.row if s.row is not None else -1, s.count, -1 if s.current is None else s.current,
                                  -1 if s.field is None else s.field, -1 if s.group is None else s.group]),
                         _binarize_small(g, (0, 0, 520, 40), (65, 6)),                   # the slot or key's name
                         _binarize_small(g, (520, 0, 640, 40), (60, 20)),                # n/N
-                        # the option under the cursor: white text on the bar
-                        _binarize_small(g, (370, *(s.bar or (0, 0))[:1], 636, (s.bar or (0, 40))[1] + 1), (66, 6), 150),
-                        _binarize_small(g, (340, 45, 636, 420), (74, 35), 150))         # every option shown
+                        _binarize_small(panel, (340, 45, 636, 420), (74, 35), 150))     # every option except scrolling bar
 
 
 def _table(a, s: Screen):

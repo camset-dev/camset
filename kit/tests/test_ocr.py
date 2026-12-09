@@ -1,0 +1,130 @@
+"""OCR engine resilience: cold retry and RapidOCR fallback on stalled Apple Vision calls."""
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "kit"))
+
+from camkit import ocr, reading, safety  # noqa: E402
+
+
+def _png_bytes(text_seed: int = 1) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 32), (text_seed, text_seed, text_seed)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture(autouse=True)
+def _clean_ocr_cache():
+    ocr._cache.clear()
+    ocr._fallback_rapid.clear()
+    yield
+    ocr._cache.clear()
+    ocr._fallback_rapid.clear()
+
+
+def test_apple_cold_retry_succeeds_without_fallback(tmp_path, monkeypatch):
+    p = tmp_path / "frame.png"
+    p.write_bytes(_png_bytes(10))
+    calls = []
+
+    def fake_apple_run(chunk):
+        calls.append(list(chunk))
+        if len(calls) == 1:
+            raise subprocess.TimeoutExpired(cmd="ocr", timeout=30)
+        return json.dumps({"file": str(p), "lines": [{"text": "File Format", "conf": 0.99, "x": 10, "y": 10, "w": 80, "h": 20}]})
+
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", fake_apple_run)
+    monkeypatch.setattr(ocr, "_rapidocr", lambda _p: pytest.fail("should not fall back when cold retry succeeds"))
+
+    got = ocr.read([p])
+    assert len(calls) == 2
+    assert [ln.text for ln in got[p]] == ["File Format"]
+    assert not ocr.used_rapidocr_fallback(p)
+    assert ocr._key(p, "apple") in ocr._cache
+    assert ocr._key(p, "rapidocr") not in ocr._cache
+
+
+def test_apple_double_timeout_falls_back_to_rapidocr_and_avoids_double_vote(tmp_path, monkeypatch):
+    p = tmp_path / "frame.png"
+    p.write_bytes(_png_bytes(20))
+    apple_calls = []
+    rapid_calls = []
+
+    def stalled_apple(chunk):
+        apple_calls.append(list(chunk))
+        raise subprocess.TimeoutExpired(cmd="ocr", timeout=30)
+
+    def fake_rapid(path):
+        rapid_calls.append(path)
+        return [{"text": "ISO", "conf": 0.95, "x": 120, "y": 100, "w": 40, "h": 18}]
+
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "second", lambda: "rapidocr")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", stalled_apple)
+    monkeypatch.setattr(ocr, "_rapidocr", fake_rapid)
+
+    got = ocr.read([p])
+    assert len(apple_calls) == 2
+    assert rapid_calls == [p]
+    assert [ln.text for ln in got[p]] == ["ISO"]
+    assert ocr.used_rapidocr_fallback(p)
+    # RapidOCR output is cached under rapidocr:, never poisoning apple:
+    assert ocr._key(p, "apple") not in ocr._cache
+    assert ocr._key(p, "rapidocr") in ocr._cache
+
+    # reading._once must credit ocr:rapidocr and must not call read_ocr2 on RapidOCR again
+    frame = SimpleNamespace(path=p, image=None)
+    where = reading.Region("title", (100, 90, 200, 140), "option", lambda a: a.get("title"))
+    monkeypatch.setattr(reading, "ask", lambda *a, **kw: reading.Asked({"title": "ISO"}, "reader1", "qwen", ""))
+    monkeypatch.setattr(reading, "_reader_model", lambda *a: None)
+    monkeypatch.setattr(reading, "_second", lambda s, f: None)
+    r = reading._once(frame, where, "label", "guard", (), None, True, False)
+    ocr_votes = [v for v in r.votes if v.eye.startswith("ocr")]
+    assert [v.source for v in ocr_votes] == ["ocr:rapidocr"]
+    assert r.raw["ocr"] == "ISO"
+    assert r.raw["ocr2"] is None
+    assert len(rapid_calls) == 1
+
+
+def test_apple_double_timeout_reraises_when_rapidocr_unavailable(tmp_path, monkeypatch):
+    p = tmp_path / "frame.png"
+    p.write_bytes(_png_bytes(30))
+    calls = []
+
+    def stalled_apple(chunk):
+        calls.append(list(chunk))
+        raise subprocess.TimeoutExpired(cmd="ocr", timeout=30)
+
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple"])
+    monkeypatch.setattr(ocr, "_apple_run", stalled_apple)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        ocr.read([p])
+    assert len(calls) == 2
+    assert not ocr.used_rapidocr_fallback(p)
+
+
+def test_rapidocr_fallback_question_mark_still_refuses_enter(tmp_path, monkeypatch):
+    p = tmp_path / "frame.png"
+    p.write_bytes(_png_bytes(40))
+
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", lambda chunk: (_ for _ in ()).throw(subprocess.TimeoutExpired(cmd="ocr", timeout=30)))
+    monkeypatch.setattr(ocr, "_rapidocr", lambda path: [{"text": "Format?", "conf": 0.9, "x": 150, "y": 120, "w": 90, "h": 20}])
+
+    text = ocr.text_in(ocr.read([p])[p], (0, 0, 640, 480))
+    why = safety.enter_refused("list", text, "OK", body=text)
+    assert "question mark" in why

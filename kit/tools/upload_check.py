@@ -211,6 +211,8 @@ def held_already(link, f: Path) -> Path | None:
         print(f"the camera's download {got.name} could not be compared with {f.name} ({type(e).__name__}: {e}): "
               "uploading it as before", flush=True)
         return None
+    reg_only = filled_left_of(got)
+    changes = [c for c in changes if c.key not in reg_only]
     if changes:
         print(f"{len(changes)} records on the camera differ from {f.name}: uploading it", flush=True)
         return None

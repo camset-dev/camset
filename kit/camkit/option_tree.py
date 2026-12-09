@@ -47,9 +47,17 @@ Main = collections.namedtuple("Main", "name held subs")      # held: the dialog'
 
 
 def read_proofs(run: Path) -> list:
-    """The proofs of a pass-2 run folder (proofs.jsonl), [] without one; a last line cut short by a crash is left
-    out (camkit.jsonl)."""
-    return jsonl.read(Path(run) / "proofs.jsonl")
+    """The proofs of a pass-2 run folder (or the camera's proof runs when `run` is MAIN_RUN), [] without one; a
+    last line cut short by a crash is left out (camkit.jsonl)."""
+    from . import runs
+    run = Path(run)
+    if run.name != runs.MAIN_RUN:
+        return jsonl.read(run / "proofs.jsonl")
+    parts = ([run] if (run / "proofs.jsonl").exists() else []) + sorted(
+        p.parent for p in run.parent.glob(f"*/{runs.PROOF_RUN}")
+        if p.parent != run and (p.parent / "proofs.jsonl").exists() and (p.parent / "proofs.jsonl").stat().st_size
+    )
+    return [r for part in parts for r in jsonl.read(part / "proofs.jsonl")]
 
 
 def axis_name(option: str, labels: list) -> str:

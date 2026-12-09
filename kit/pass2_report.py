@@ -204,8 +204,13 @@ def picker_stars(o: dict) -> int | None:
     the pixels of the frame the proof chose it on."""
     from camkit import screen
     from camkit.frames import load
-    f = paths.run_root() / "kit2_pass2" / "shots" / (o.get("chosen_frame") or "")
-    if not o.get("chosen_frame") or not f.exists():
+    cf = o.get("chosen_frame") or ""
+    if "/" in cf:
+        side, name = cf.split("/", 1)
+        f = paths.run_root() / side / "shots" / name
+    else:
+        f = paths.run_root() / MAIN_RUN / "shots" / cf
+    if not cf or not f.exists():
         return None
     img = load(f)
     s = screen.read(img)
@@ -338,6 +343,49 @@ def menu_names(tree) -> set:
     return names
 
 
+def _clean_shown(s: str, v: str) -> str:
+    """Drop a leading radio circle OCR read before the option label ("O HEIF" -> "HEIF") when the vision model
+    read the clean option name."""
+    t = str(s or "").strip()
+    if not t or not v:
+        return t
+    stripped = re.sub(r"^[Oo0•]\s+", "", t)
+    if stripped and stripped != t and (
+        kept(stripped) == kept(v) or (kept_close(v, stripped) >= AGREE and kept_close(v, stripped) > kept_close(v, t))
+    ):
+        return stripped
+    return t
+
+
+def _suppress_row_vlm(v: str, l_name: str, s_clean: str, my_menu: bool = False) -> bool:
+    """Whether a vision reading should be ignored as a menu row / button rather than the option's name."""
+    if not v or alike(v, l_name):
+        return False
+    if my_menu and norm(v) in MENU_NAMES:
+        return True
+    if not reads_a_row(v):
+        return False
+    if norm(v) in BUTTONS:
+        return True
+    return not (s_clean and kept_close(v, s_clean) >= AGREE)
+
+
+def effective_label(r: dict) -> str:
+    """Option name used for keying and 1-to-1 checks: for non-picker table cells whose bar OCR + VLM both agree on a
+    name differing from the walked table's static label (e.g. "HEIF" on a row walked with JPEG active), use that live
+    two-reader name so distinct live options at the same cell do not overwrite or collide."""
+    if r.get("kind") == "table" and r.get("opens") != "picker":
+        L = unglue(str(r.get("label") or ""), r.get("shown") or "", str(r.get("vlm") or ""))
+        S = str(r.get("shown") or "")
+        V = str(r.get("vlm") or "")
+        S_clean = _clean_shown(S, V) if S and V else S
+        if _suppress_row_vlm(V, L, S_clean, bool(r.get("my_menu"))):
+            V = ""
+        if V and not alike(V, L) and S_clean and kept(S_clean) != kept(L) and kept_close(V, S_clean) >= AGREE:
+            return S_clean
+    return str(r.get("label"))
+
+
 # OCR's reading of the camera's ± ("‡0" for "±0", as camkit.live.VALUE_FOLD and SCALE_SIGNS take it)
 OCR_PLUS_MINUS = str.maketrans({"‡": "±"})
 
@@ -397,13 +445,14 @@ def name_of(o: dict) -> tuple:
         return lab, ("two readers" if V and kept_close(V, lab) >= AGREE else "carousel"), None
     L = unglue(L, S, V)
     seen = {"label": str(o["label"]), "shown": S or None, "vlm": V or None}
-    if V and not alike(V, L) and (reads_a_row(V) or (o.get("my_menu") and norm(V) in MENU_NAMES)):
+    S_clean = _clean_shown(S, V) if S and V else S
+    if _suppress_row_vlm(V, L, S_clean, bool(o.get("my_menu"))):
         V = ""                 # another row, a header or a button read: nothing about this option's name
     if V:
         if alike(V, L):
             return L, "two readers", None
-        if S and kept(S) != kept(L) and kept_close(V, S) >= AGREE:
-            return S, "two readers", None
+        if S_clean and kept(S_clean) != kept(L) and kept_close(V, S_clean) >= AGREE:
+            return S_clean, "two readers", None
         if part_of(V, L):
             return L, "one reader (map)", None
         if S and kept(S) == kept(L):
@@ -682,14 +731,21 @@ QUALIFIED = re.compile(r"(\w[\w.-]*)/([^/]+)")     # "<run>/<file>": a file as q
 
 
 def proof_runs(run: Path, alone: bool = False) -> list:
-    """The run folders one report reads, in order: the run, then, for the camera's main run (MAIN_RUN, which
-    kit/schema_update.py writes the definition from), the camera's other proof runs (the folders marked runs.PROOF_RUN)
-    that hold proofs, by name. Another run, or alone, is read by itself."""
+    """The run folders one report reads, in order: the run (when it holds proofs.jsonl), then, for the camera's main
+    run (MAIN_RUN, which kit/schema_update.py writes the definition from), the camera's other proof runs (the folders
+    marked runs.PROOF_RUN) that hold non-empty proofs, by name. Another run, or alone, is read by itself."""
     if alone or run.name != MAIN_RUN:
-        return [run]
+        return [run] if (run / "proofs.jsonl").exists() else []
     side = {p.parent for p in run.parent.glob(f"*/{runs.PROOF_RUN}")}
-    return [run] + sorted(p for p in side if p != run and (p / "proofs.jsonl").exists()
-                          and (p / "proofs.jsonl").stat().st_size)
+    extras = sorted(p for p in side if p != run and (p / "proofs.jsonl").exists()
+                    and (p / "proofs.jsonl").stat().st_size)
+    head = [run] if (run / "proofs.jsonl").exists() else []
+    return head + extras
+
+
+def has_proofs(run: Path, alone: bool = False) -> bool:
+    """Whether `run` (or any marked side proof run of the camera when `run` is MAIN_RUN) has proofs."""
+    return bool(proof_runs(Path(run), alone))
 
 
 _DOWNLOAD_DAYS: dict = {}      # run folder -> {download file name: the day it was made} (download_days)
@@ -918,7 +974,7 @@ def silent_modes(run: Path, save: bool = True) -> dict:
     files said S&Q for 162 silent (Custom Key/Dial Set., Fn Menu Settings, Playback Filter
     Condition) and Movie for 24 (kit2_drive_tcub's Time Code and User Bit Presets). save: keep what was read in the
     camera's cache (camkit.live_modes; a dry run keeps none). {} for a run with no proofs."""
-    if not (run / "proofs.jsonl").exists():
+    if not has_proofs(run):
         return {}
     # each row named by the run's own camera's ROW_NAMES (camkit.placement.placing), whatever camera the kit works on:
     # its labels go into the proofs' evidence, where placement reads them by the same names
@@ -1104,7 +1160,7 @@ def stood_rows(proofs: list, skip: set = frozenset(), modes=()) -> dict:
 
     def option(r):
         if r.get("kind") == "table":
-            return None, norm(r.get("label"))
+            return None, norm(effective_label(r))
         return json.dumps(r.get("index")), norm(r.get("label"))
 
     def counted(r):
@@ -1280,8 +1336,10 @@ def put_back_notes(run: Path) -> dict:
 
 
 def side_kept(o: dict) -> set:
-    """The record keys the prover found kept as a side effect in the option's attempt (none without a note)."""
-    return set((PUT_BACK.get(o.get("attempt")) or {}).get("kept") or ())
+    """The record keys the prover found kept as a side effect (or merged on untick) in the option's attempt (none
+    without a note)."""
+    pb = PUT_BACK.get(o.get("attempt")) or {}
+    return set(pb.get("kept") or ()) | set((pb.get("merged") or {}).keys())
 
 
 def side_named(o: dict) -> set:
@@ -1401,10 +1459,10 @@ def option_key(r: dict, opts: dict):
     idx = tuple(r["index"]) if isinstance(r.get("index"), list) else r.get("index")
     if r.get("walk") == "grid" and isinstance(idx, tuple):
         return idx + (r.get("attempt"),)
-    have, lab = opts.get(idx), str(r.get("label"))
-    if r.get("kind") == "fields" or have is None or same_label(str(have.get("label")), lab):
+    have, lab = opts.get(idx), effective_label(r)
+    if r.get("kind") == "fields" or have is None or same_label(effective_label(have), lab):
         return idx
-    return next((k for k, o in opts.items() if same_label(str(o.get("label")), lab)), (idx, kept(lab)))
+    return next((k for k, o in opts.items() if same_label(effective_label(o), lab)), (idx, kept(lab)))
 
 
 def not_one_to_one(proofs: list, row: str, key: str, vals: dict, kinds: set, carried: frozenset = frozenset(),
@@ -1421,9 +1479,10 @@ def not_one_to_one(proofs: list, row: str, key: str, vals: dict, kinds: set, car
             if row_name(r) != row or r.get("applied") is False or r.get("planned") is False or r.get("final"):
                 continue
             idx = tuple(r["index"]) if isinstance(r["index"], list) else r["index"]
+            elab = effective_label(r)
             # a picker's function by its place in the list, also in an attempt the report leaves out
-            lab = (label_of.get((idx, kept(str(r.get("label"))))) or label_of.get(idx) or f"{r.get('label')} (place {idx})") \
-                if label_of else str(r.get("label"))          # an option kept apart at a taken index (option_key)
+            lab = (label_of.get((idx, kept(elab))) or label_of.get(idx) or f"{elab} (place {idx})") \
+                if label_of else elab                        # an option kept apart at a taken index (option_key)
             for c in element_changes(r):
                 if c["key"] == key and (r.get("dat"), key) not in carried:
                     wrote[lab].add(json.dumps(c["after"]))
@@ -1491,14 +1550,15 @@ def carried_over(proofs: list, skip: set = frozenset()) -> list:
                 # and Time-lapse); or another proof shows this option writing it from elsewhere
                 if len(values[k] - {None}) == 1 and all(st.get(k) == v for st in moved):
                     continue
-                if any(o.get("dat") != r.get("dat") and str(r.get("label")) in (str(o.get("label")),
-                                                                               str(o.get("label")).split(":")[0])
+                rlab = effective_label(r)
+                if any(o.get("dat") != r.get("dat") and rlab in (effective_label(o),
+                                                                 effective_label(o).split(":")[0])
                        and any(c["key"] == k and json.dumps(c["after"]) == v for c in element_changes(o))
                        for o in by_base.get(base_row(row), ())):
                     continue
                 if any(prev.get(o) != cur.get(o) for o in set(prev) | set(cur) if o != k) \
-                        or (prev == cur and not same_label(rs[n - 1].get("label"), r.get("label"))):
-                    out.append({"row": row, "key": k, "label": str(r.get("label")), "value": json.loads(v),
+                        or (prev == cur and not same_label(effective_label(rs[n - 1]), rlab)):
+                    out.append({"row": row, "key": k, "label": rlab, "value": json.loads(v),
                                 "dat": r.get("dat")})
     return out
 
@@ -1536,7 +1596,7 @@ def proved_options(opts: dict) -> int:
     option. option_key keys a grid's line by its attempt, so that each grid stays whole (every_pair_moved), and an
     option another walk of the row chose too is held twice: Bracket Type's grids, 60 pairs beside the fields' own walks
     along their edges, were 78 options."""
-    lines = [(str(o.get("label")), writes(o), o.get("walk") == "grid") for o in opts.values() if credited(o)]
+    lines = [(effective_label(o), writes(o), o.get("walk") == "grid") for o in opts.values() if credited(o)]
     grids = [(lab, w) for lab, w, grid in lines if grid]
     n, seen = 0, []
     for lab, w, grid in lines:
@@ -1704,7 +1764,8 @@ def grid_independence(run: Path) -> list:
     (grid_groups: a stills corner says nothing of the Movie grid's records). One line per preset and context:
     (preset with its context, corners checked, mismatches)."""
     out = []
-    for (P, ctx), rs in grid_groups(_read_proofs(run)).items():
+    proofs = [r for part in proof_runs(run) for r in _read_proofs(part)]
+    for (P, ctx), rs in grid_groups(proofs).items():
         cross = [r for r in rs if r["axis"] in ("A-B", "G-M")]
         lines = {}                                  # record -> (axis, {position: stored})
         for r in cross:
@@ -2416,10 +2477,11 @@ def _parse_args():
 def _load_run_context(a) -> SimpleNamespace:
     run = Path(a.run)
     runs.private_if_marked(run)                    # a --network or --owner run's folder: the report 0600 in it too
-    if not (run / "proofs.jsonl").exists():        # never an empty report over the one before
+    parts = proof_runs(run, a.alone)
+    if not parts:                                  # never an empty report over the one before
         sys.exit(f"{run}: no proofs.jsonl (kit/prove_run.py writes it); no report made, report.json and report.md "
                  "left as they are")
-    _BASE_DIRS[:] = [run / "dat", run]
+    _BASE_DIRS[:] = [run / "dat", run] + [p / "dat" for p in parts if p != run]
     _RUNS_ROOT[:] = [run.parent]
     target = definitions.active()
     # the menu tree the report checks readings against is the mapper's own: one still in data/ is moved first
@@ -2428,17 +2490,22 @@ def _load_run_context(a) -> SimpleNamespace:
         sys.exit(f"no definition of {target.stem} yet ({target.relative_to(ROOT).as_posix()}): --no-schema reports "
                  "the run without comparing it with any definition, and kit/schema_update.py --write starts it")
     doc = definitions.load(target) if target.exists() else {"settings": []}
-    parts = proof_runs(run, a.alone)
     for part in parts:
         why = models.refused(part, doc["model"], doc["layouts"][0]["firmware"],
                              f"editor/definitions/{target.name}") if target.exists() else ""
         if why and not a.no_schema:
             sys.exit(f"{why}. --no-schema reports the run without comparing it with any definition.")
-    if len(parts) > 1:
+    if len(parts) > 1 or (parts and parts[0] != run):
         print(f"proofs read from {len(parts)} runs: {', '.join(p.name for p in parts)}", flush=True)
     schema = {} if a.no_schema else {s["key"]: s for s in doc["settings"]}
     try:
-        cam = models.of_run(run)
+        cam = models.of_run(run) if (run / "dat").exists() else None
+        if cam is None:
+            for part in parts:
+                if (part / "dat").exists():
+                    cam = models.of_run(part)
+                    if cam is not None:
+                        break
     except ValueError as e:
         sys.exit(str(e))
     if not cam or cam[0] != models.A1II:
@@ -2620,6 +2687,7 @@ def _print_report_summary(a, ctx: SimpleNamespace, report: list, name_disputes: 
     counts = collections.Counter(seen.values())
     # whole, or the one before stays; the main run reported alone never stands in for its whole report
     out = "report_alone" if a.alone and run.name == MAIN_RUN else "report"
+    run.mkdir(parents=True, exist_ok=True)
     write_json(run / f"{out}.json", report, indent=1, ensure_ascii=False)
     print(f"{len(report)} rows proved, {sum(e['options'] for e in report)} options; "
           f"{len(seen)} records: {dict(counts)}; "
@@ -2692,10 +2760,11 @@ def _print_report_summary(a, ctx: SimpleNamespace, report: list, name_disputes: 
     for r in proofs:
         v = r.get("vlm")
         if v and r.get("kind") in ("list", "dialog", "sidelist", "axis", "table"):
-            want = re.sub(r"[\s.:()]+", "", str(r.get("label", "")).lower())
+            elab = effective_label(r)
+            want = re.sub(r"[\s.:()]+", "", elab.lower())
             got = re.sub(r"[\s.:()]+", "", str(v).lower())
             if want and got and want not in got and got not in want:
-                disagree.append((" > ".join(r["path"]), r.get("label"), v, r.get("chosen_frame")))
+                disagree.append((" > ".join(r["path"]), elab, v, r.get("chosen_frame")))
     if disagree:
         print(f"\nvLLM read something else on {len(disagree)} proofs (check the frames):")
         for row, lab, v, fr in disagree[:40]:

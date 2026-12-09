@@ -713,8 +713,8 @@ def walked_lists(doc: dict, tables, ev: dict, report: list, run: Path, sample: P
 def counted_proofs(run: Path) -> list | None:
     """The proof lines the report counts (pass2_report.report_proofs, those a run cut short left out) of the pass-2
     run `run`; None when it has no proofs.jsonl."""
-    from pass2_report import report_proofs
-    if not (run / "proofs.jsonl").exists():
+    from pass2_report import has_proofs, report_proofs
+    if not has_proofs(run):
         return None
     lines, skip = report_proofs(run)[:2]
     return [r for i, r in enumerate(lines) if i not in skip]

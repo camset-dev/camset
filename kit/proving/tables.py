@@ -607,6 +607,7 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
     tested = set(job.get("done", ()))
     escalated = False
     slot_key = None
+    entry_info = None
     while True:
         if order is not None:
             to_row(cam, path, top, row_place)
@@ -622,6 +623,8 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
             got = notice_before(cam, " > ".join(path), lit, words=not NETWORK)
             if got is not None and "refused" in got:
                 raise Failed(f"{name}: Right opened a notice before the {where}, not passed: {got['refused']}")
+            if got is not None:
+                entry_info = got
         if cam.read().kind != where:
             if order is None:
                 refuse_or_fail(cam, name, f"not a {where}")
@@ -723,7 +726,9 @@ def prove_table_row(cam, link, run, job, base_path: Path, out, top=None,
                "index": k, "label": labels[k], "shown": shown, "in_cell": in_cell, "chosen_frame": chosen,
                "cell_frame": cell_frame, "vlm": settled(seen_vlm), "row_frame": cam.frame.path.name, "dat": dat.name,
                "base": base_path.name, "changes": changes_of(changes),
-               "applied": True, "planned": table_planned(job, k), **({"info_notice": info} if info else {}),
+               "applied": True, "planned": table_planned(job, k),
+               **({"info_ok": entry_info} if entry_info else {}),
+               **({"info_notice": info} if info else {}),
                **({"chose_notice": chose_info} if chose_info else {}), **({"own_screen": own} if own else {}),
                **({"options_seen": seen} if seen else {})}
         out.write(json.dumps(rec) + "\n")
@@ -859,7 +864,7 @@ def set_table_cell(
         )
     cell_doc, _walked_name = _find_table_cell(t, cell_name, col_label=col_label)
     cell_path = [table_row, cell_name] + ([col_label] if col_label else [])
-    columns = t.get("columns")
+    columns = t.get("columns") or sorted({c["pos"][0] for c in t.get("cells") or []})
 
     cam.press("right")
     if cam.read().kind != "table":
