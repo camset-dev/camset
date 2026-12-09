@@ -3741,11 +3741,9 @@ def test_camera_json_matches_the_schema_copy():
     the container block included (docs/decisions/0020). The camera's menus are the one part the camera file never
     holds: the definition's are its hand tables' MENUS (writer.fromdata.camera_menus), or none without the table."""
     from writer import hand_tables
-    from writer.fromdata import CAMERA_FILE_ONLY, camera_menus
+    from writer.fromdata import camera_menus, strip_camera_only
     for p, doc in definitions.every():
-        data = json.loads(Path(definitions.camera_file(p.stem)).read_text(encoding="utf-8"))
-        for k in CAMERA_FILE_ONLY:          # what only the kit reads is never copied (save_load_excluded)
-            data.pop(k, None)
+        data = strip_camera_only(json.loads(Path(definitions.camera_file(p.stem)).read_text(encoding="utf-8")))
         assert "menus" not in data, p.name
         assert data == {k: v for k, v in doc["camera"].items() if k != "menus"}, p.name
         table = hand_tables.load(p.stem, evidence=False).MENUS

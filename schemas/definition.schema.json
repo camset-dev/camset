@@ -132,10 +132,22 @@
       "required": [
        "not_by_file"
       ]
+     },
+     {
+      "required": [
+       "memory_sets"
+      ],
+      "properties": {
+       "memory_sets": {
+        "required": [
+         "screen"
+        ]
+       }
+      }
      }
     ]
    },
-   "description": "The camera section: data/<model>_fw<fw>/camera_<model>_fw<fw>.json as kit/schema_update.py copies it (camera.schema.json), less what only the kit reads: save_load_excluded and not_by_file are the camera file's alone (kit/writer/fromdata.py CAMERA_FILE_ONLY), never a definition's.",
+   "description": "The camera section: data/<model>_fw<fw>/camera_<model>_fw<fw>.json as kit/schema_update.py copies it (camera.schema.json), less what only the kit reads: save_load_excluded, not_by_file, and memory_sets.screen are the camera file's alone (kit/writer/fromdata.py strip_camera_only), never a definition's.",
    "properties": {
     "menus": {
      "type": "array",

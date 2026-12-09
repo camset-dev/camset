@@ -85,6 +85,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 sys.path.insert(2, str(Path(__file__).resolve().parents[1] / "tools"))
 from camkit import camset, definitions, match, paths, safety  # noqa: E402
+from camkit.memory_profile import (SlotScreen, build_not_by_file_draft, build_screen_draft, load_profile,  # noqa: E402
+                                   load_seen_lit, save_seen_lit)
 from camkit.not_by_file import FILLED_MARK, NOT_BY_FILE, is_filled  # noqa: E402
 from runner import (EXIT_UNRESTORED, LATEST_SCAN, add_allow_argument, add_in_argument, add_scan_argument,  # noqa: E402
                     allowed_or_exit, in_mode, read_json, scan_dir, write_json)
@@ -169,7 +171,7 @@ FAMILY = _parse_families()
 TABS = ("1", "2", "3", "M1", "M2", "M3", "M4")
 BODY_TABS = TABS[:3]
 TAB_X, TAB_STEP, TAB_STRIP, TAB_WIDTH, TAB_HEIGHT, TAB_SLACK = 248, 60, 80, (40, 60), (28, 60), 15
-SLOT_SCREEN = re.compile(r"\bmemory\b", re.I)
+SLOT_SCREEN = re.compile(r"(?:\bmr\s*|\b)memory\b", re.I)
 NOT_STILLS = re.compile(r"movie|s\s*&\s*q|time-?\s?lapse", re.I)
 # The records of a slot no settings file sets are camkit.not_by_file's NOT_BY_FILE, by model; the first, its filled
 # mark, and the mark's code, are its FILLED_MARK (imported above)
@@ -194,9 +196,9 @@ def survey_rows(survey: dict, asked=None) -> list:
     return out
 
 
-def section_of(slot: str) -> int:
+def section_of(slot: str, slots: dict | None = None) -> int:
     """The file section of a slot (SLOTS: the camera file's memory_sets, section 1 Memory 1, 4 Movie Memory 1 ...)."""
-    return SLOTS[slot][2]
+    return (slots or SLOTS)[slot][2]
 
 
 def menu_of(family: str) -> str:
@@ -212,11 +214,15 @@ def run_scan(a):
     return in_mode(a.scan, a.in_mode)
 
 
-def slot_unseen(slot: str) -> str:
-    """Why the slot is not registered, its tab never seen lit on its family's memory screen (SEEN_LIT), or ""."""
-    if slot in SEEN_LIT:
+def slot_unseen(slot: str, *, camera: str | None = None, slots: dict | None = None, seen: dict | None = None) -> str:
+    """Why the slot is not registered, its tab never seen lit on its family's memory screen (SEEN_LIT / private evidence), or ""."""
+    slot_map = slots or SLOTS
+    seen_map = seen if seen is not None else (
+        load_seen_lit(camera, fallback_a1ii=SEEN_LIT) if camera is not None else SEEN_LIT
+    )
+    if slot in seen_map:
         return ""
-    family, tab, _ = SLOTS[slot]
+    family, tab, _ = slot_map[slot]
     return (f"slot {slot!r}'s tab ({tab}) has not been seen lit on the {family} memory screen (SEEN_LIT names the frames "
             f"of each slot that has): memreg_run.py --look-tabs, run in {family}, records it; no Enter goes on a tab the "
             "kit has not measured")
@@ -239,10 +245,11 @@ def family_of(cs, model: str, camera_files=None, doc: dict | None = None) -> str
     return names.get(rec.value()) if rec is not None else None
 
 
-def family_refused(cs, model: str, slot: str, camera_files=None, doc: dict | None = None) -> str:
+def family_refused(cs, model: str, slot: str, camera_files=None, doc: dict | None = None,
+                   slots: dict | None = None) -> str:
     """Why the slot may not be registered with the camera as the start file `cs` has it, or "": the camera must be in
     the slot's family (a Movie slot on the Movie memory screen), as the file says, before any press."""
-    want, got = SLOTS[slot][0], family_of(cs, model, camera_files=camera_files, doc=doc)
+    want, got = (slots or SLOTS)[slot][0], family_of(cs, model, camera_files=camera_files, doc=doc)
     if got is None:
         return (f"which shooting family the camera is in cannot be read from the start file ({model}: live_mode names no "
                 f"record for it in camera_*.json, or the file lacks it), so slot {slot!r} ({want}) is not registered")
@@ -271,16 +278,18 @@ def expected_keys_for_slots(model: str, sections) -> frozenset:
 
 def resolve_target_slots(slots_arg: str | None, slot_arg: str, in_mode_name: str,
                          start_cs=None, model_name: str | None = None,
-                         doc: dict | None = None) -> list[str]:
+                         doc: dict | None = None, *, camera: str | None = None,
+                         slots: dict | None = None) -> list[str]:
     """Resolve target slot names for `--slots` (comma-separated or `all`/`filled`) or single `--slot`."""
+    slot_map = slots or SLOTS
     if not slots_arg:
         return [slot_arg]
     raw = slots_arg.strip()
     if raw.lower() in ("all", "filled"):
         cam_family = family_of(start_cs, model_name, doc=doc) if (start_cs is not None and model_name) else None
         out: list[str] = []
-        for name, (family, _tab, sec) in SLOTS.items():
-            if menu_of(family) != in_mode_name or slot_unseen(name):
+        for name, (family, _tab, sec) in slot_map.items():
+            if menu_of(family) != in_mode_name or slot_unseen(name, camera=camera, slots=slot_map):
                 continue
             if cam_family is not None and family != cam_family:
                 continue
@@ -293,11 +302,11 @@ def resolve_target_slots(slots_arg: str | None, slot_arg: str, in_mode_name: str
         s = part.strip()
         if not s:
             continue
-        if s not in SLOTS:
-            raise ValueError(f"unknown slot {s!r} (expected one of {', '.join(SLOTS)})")
-        if menu_of(SLOTS[s][0]) != in_mode_name:
-            raise ValueError(f"slot {s!r} is on the {menu_of(SLOTS[s][0])} menu, not --in {in_mode_name}")
-        why_unseen = slot_unseen(s)
+        if s not in slot_map:
+            raise ValueError(f"unknown slot {s!r} (expected one of {', '.join(slot_map)})")
+        if menu_of(slot_map[s][0]) != in_mode_name:
+            raise ValueError(f"slot {s!r} is on the {menu_of(slot_map[s][0])} menu, not --in {in_mode_name}")
+        why_unseen = slot_unseen(s, camera=camera, slots=slot_map)
         if why_unseen:
             raise ValueError(why_unseen)
         if s not in seen_names:
@@ -313,37 +322,48 @@ def slot_filled(cs, model: str, section: int) -> bool:
     return is_filled(cs, section, model=model)
 
 
-def tab_box(image) -> tuple | None:
-    """(x0, x1) of the slot screen's lit tab square: the orange mask closed as camkit.live closes it (a square whose
-    fill is patchy still merges), the regions in the tab strip (the top TAB_STRIP rows, the whole width), the one
-    TAB_WIDTH wide and TAB_HEIGHT high with the most orange; None when there is none."""
+def tab_rect(image, screen_cfg: SlotScreen | None = None) -> tuple[int, int, int, int] | None:
+    """(x0, y0, x1, y1) of the slot screen's lit tab square in the top tab strip, or None when there is none."""
     import cv2
     import numpy as np
 
     from camkit import screen
     from camkit.live import CLOSE
-    lit = (screen._orange(image) > 0.5)[:TAB_STRIP, :]
+    strip = screen_cfg.tab_strip if screen_cfg is not None else TAB_STRIP
+    w_range = screen_cfg.tab_width if screen_cfg is not None else TAB_WIDTH
+    h_range = screen_cfg.tab_height if screen_cfg is not None else TAB_HEIGHT
+    lit = (screen._orange(image) > 0.5)[:strip, :]
     closed = cv2.morphologyEx(lit.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, CLOSE))
     n, _, stats, _ = cv2.connectedComponentsWithStats(closed, connectivity=8)
     best = None
     for i in range(1, n):
         x, y, w, h, area = (int(v) for v in stats[i, :5])
-        if TAB_WIDTH[0] <= w <= TAB_WIDTH[1] and TAB_HEIGHT[0] <= h <= TAB_HEIGHT[1] and (best is None or area > best[0]):
-            best = (area, x, x + w - 1)
-    return None if best is None else (best[1], best[2])
+        if w_range[0] <= w <= w_range[1] and h_range[0] <= h <= h_range[1] and (best is None or area > best[0]):
+            best = (area, x, y, x + w - 1, y + h - 1)
+    return None if best is None else (best[1], best[2], best[3], best[4])
 
 
-def lit_tab(image) -> str | None:
+def tab_box(image, screen_cfg: SlotScreen | None = None) -> tuple | None:
+    """(x0, x1) of the slot screen's lit tab square (tab_rect), or None when there is none."""
+    rect = tab_rect(image, screen_cfg)
+    return None if rect is None else (rect[0], rect[2])
+
+
+def lit_tab(image, screen_cfg: SlotScreen | None = None) -> str | None:
     """The slot screen's lit tab, by where its orange square sits in the tab strip (tab_box): its middle within
     TAB_SLACK of a tab's place; None when there is none, or it is not one tab's."""
-    box = tab_box(image)
+    box = tab_box(image, screen_cfg)
     if box is None:
         return None
+    tab_x = screen_cfg.tab_x if screen_cfg is not None else TAB_X
+    tab_step = screen_cfg.tab_step if screen_cfg is not None else TAB_STEP
+    tab_slack = screen_cfg.tab_slack if screen_cfg is not None else TAB_SLACK
+    tabs = screen_cfg.tabs if screen_cfg is not None else TABS
     mid = (box[0] + box[1]) / 2
-    i = round((mid - TAB_X) / TAB_STEP)
-    if not 0 <= i < len(TABS) or abs(mid - (TAB_X + i * TAB_STEP)) > TAB_SLACK:
+    i = round((mid - tab_x) / tab_step)
+    if not 0 <= i < len(tabs) or abs(mid - (tab_x + i * tab_step)) > tab_slack:
         return None
-    return TABS[i]
+    return tabs[i]
 
 
 # ---------------------------------------------------------------- the judgement (no camera)
@@ -520,7 +540,12 @@ def slot_refused(cs, model: str, section: int, slot: str, fill_empty: bool) -> s
     """Why the slot of `section` may not be registered from the start file `cs`, or "": an empty slot is refused (a
     registration fills it for good: the filled mark is one of the records no settings file sets), unless `fill_empty`
     (--fill-empty-slot, FILL_EMPTY_WORD): the slot then stays registered after the run (NOT_PUT_BACK)."""
-    if slot_filled(cs, model, section) or fill_empty:
+    if fill_empty:
+        return ""
+    if model not in FILLED_MARK:
+        return (f"which record marks slot {slot} filled is not known for {model} (not_by_file.filled_mark): "
+                "run --discover-not-by-file or add it to camera_*.json first")
+    if slot_filled(cs, model, section):
         return ""
     return (f"slot {slot} is empty in the start file: registering it would fill it for good (no settings file empties "
             "it); this run registers a filled slot only, unless --fill-empty-slot gives the owner's word")
@@ -739,14 +764,18 @@ def _secondary_targets(todo: list, held=None) -> list:
 
 
 def _validate_target_slots(start_cs, model_name: str, in_mode_name: str, target_slots: list[str],
-                           fill_empty: bool, doc: dict | None) -> None:
+                           fill_empty: bool, doc: dict | None, *, slots: dict | None = None) -> None:
     """Refuse empty/mismatched slots before any registration press."""
     from prove_run import Failed
+    slot_map = slots or SLOTS
     if not target_slots:
         raise Failed(f"no filled {in_mode_name} memory slots in the start file (never fills empty slots)")
     for sl in target_slots:
-        sec = section_of(sl)
-        why = family_refused(start_cs, model_name, sl, doc=doc) or slot_refused(start_cs, model_name, sec, sl, fill_empty)
+        sec = section_of(sl, slot_map)
+        why = (
+            family_refused(start_cs, model_name, sl, doc=doc, slots=slot_map)
+            or slot_refused(start_cs, model_name, sec, sl, fill_empty)
+        )
         if why:
             raise Failed(why)
 
@@ -781,14 +810,16 @@ def _write_exposure_mirror_summary(run_dir: Path, kind: str, lines: list[dict], 
 
 
 def _sweep_aperture_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_cs, start_dat_name: str,
-                          target_slots: list[str], say, run_dir: Path) -> tuple[bool, list[dict], list[dict], bool]:
+                          target_slots: list[str], say, run_dir: Path, *,
+                          profile=None) -> tuple[bool, list[dict], list[dict], bool]:
     """Run FNumber sweep across `target_slots`, putting live FNumber back before returning."""
+    slot_map = profile.slots if profile is not None else SLOTS
     got = fnumber_settable(link)
     held, lens = got.get("current"), list(got.get("values") or [])
     only = {int(x) for x in a.values.split(",")} if getattr(a, "values", None) else None
     beyond = bool(getattr(a, "beyond_lens", False))
     if beyond:
-        sec0 = section_of(target_slots[0])
+        sec0 = section_of(target_slots[0], slot_map)
         table = [v for v, _ in next((s.get("values") or [] for s in doc.get("settings") or []
                                      if s.get("key") == aperture_keys(sec0, doc)[0]), [])]
         todo = beyond_lens(table, lens)
@@ -822,14 +853,14 @@ def _sweep_aperture_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_cs,
     try:
         prev_base = start_dat_name
         for idx, slot_name in enumerate(target_slots):
-            section = section_of(slot_name)
+            section = section_of(slot_name, slot_map)
             slot_todo = todo if idx == 0 else _secondary_targets(todo, held=held)
             if idx > 0:
                 say(f"verifying aperture mirror on secondary filled slot {slot_name} (set{section}): "
                     f"{[f_label(v) for v in slot_todo]}")
 
             def register(sl=slot_name):
-                return register_slot(cam, cycle, model, sl, say, a.allow)
+                return _call_register(cam, cycle, model, sl, say, a.allow, profile=profile)
 
             sl_lines, sl_not_set, sl_stopped = register_apertures(
                 link, slot_todo, slot_name, section, register, dl,
@@ -851,19 +882,20 @@ def _sweep_aperture_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_cs,
     return back, all_lines, all_not_set, stopped
 
 
-def prove_apertures(a, doc: dict, allowance: str) -> int:
+def prove_apertures(a, doc: dict, allowance: str, profile=None) -> int:
     """--aperture: one session (decision 15). Registers filled slots (or an empty slot with --fill-empty-slot)
     for every F-number the lens offers, recording @288 and raw APEX @260/@272 registration mirror lines."""
     from camkit.frames import eyes_from_config
     from camkit.runs import Run, mark_proof_run
     from runner import load_scan, proofs_file, prover_session
-    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
+    profile = profile or load_profile(doc)
+    model_name = profile.model or doc.get("model") or definitions.key(doc).split("_fw")[0]
     slots_arg = getattr(a, "slots", None)
     dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
     expected_sections: set[int] = set()
     if not dynamic_all:
-        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode)
-        expected_sections.update(section_of(sl) for sl in pre_slots)
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in pre_slots)
     expected_arg = (
         (lambda _after: expected_keys_for_slots(model_name, expected_sections))
         if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
@@ -879,16 +911,18 @@ def prove_apertures(a, doc: dict, allowance: str) -> int:
         cam, link = s.cam, s.link
         start_cs = camset.read(s.start)
         target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
-                                            model_name=model_name, doc=doc)
-        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, a.fill_empty_slot, doc)
-        expected_sections.update(section_of(sl) for sl in target_slots)
+                                            model_name=model_name, doc=doc, camera=profile.camera, slots=profile.slots)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, a.fill_empty_slot, doc,
+                               slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in target_slots)
         for sl in target_slots:
-            sec = section_of(sl)
+            sec = section_of(sl, profile.slots)
             if not slot_filled(start_cs, model_name, sec):
                 say(f"slot {sl} is empty in the start file and is filled by this run for good ({FILL_EMPTY_WORD}): "
                     f"{NOT_PUT_BACK}")
         back, lines, not_set, stopped = _sweep_aperture_slots(
             a, doc, cam, link, hdmi, cycle, model, start_cs, s.start.name, target_slots, say, run.dir,
+            profile=profile,
         )
         put_back["back"] = back
         for line in lines:
@@ -1053,10 +1087,12 @@ def shutter_mirror_lines(cs, slot: str, section: int, ss_val: int, base_dat: str
 
 
 def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_name: str,
-                         target_slots: list[str], say, out, run_dir: Path) -> tuple[bool, list[dict], bool]:
+                         target_slots: list[str], say, out, run_dir: Path, *,
+                         profile=None) -> tuple[bool, list[dict], bool]:
     """Run electronic ShutterSpeed sweep across `target_slots`, putting live ShutterSpeed back before returning."""
     from prove_run import Failed, to_shooting
     from runner import close_screen
+    slot_map = profile.slots if profile is not None else SLOTS
 
     def ready():
         close_screen(cam, link)
@@ -1077,7 +1113,7 @@ def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_
     stopped = False
     try:
         for s_idx, slot_name in enumerate(target_slots):
-            section = section_of(slot_name)
+            section = section_of(slot_name, slot_map)
             slot_todo = todo if s_idx == 0 else _secondary_targets(todo)
             if s_idx > 0:
                 say(f"verifying shutter mirror on secondary filled slot {slot_name} (set{section}): "
@@ -1091,7 +1127,7 @@ def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_
                 got_back = set_shutter(link, ss_val, ready)
                 if got_back != ss_val:
                     raise Failed(f"ShutterSpeed {lbl} ({ss_val}) read back {got_back}")
-                frames = register_slot(cam, cycle, model, slot_name, say, a.allow)
+                frames = _call_register(cam, cycle, model, slot_name, say, a.allow, profile=profile)
                 p = download(cam, link, hdmi, f"ss-s{section}-{idx}-{ss_val}")
                 cs = camset.read(p)
                 mirror_ok, _sf, _lf, slot_lines = shutter_mirror_lines(
@@ -1110,7 +1146,7 @@ def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_
     return back_ok, lines, stopped
 
 
-def prove_shutter(a, doc: dict, allowance: str) -> int:
+def prove_shutter(a, doc: dict, allowance: str, profile=None) -> int:
     """--shutter: prove electronic `ShutterSpeed` exposure-block fields into already-filled memory slot(s).
 
     Electronic-only: never modifies `FNumber`, mechanical lens aperture, or empty slots.
@@ -1118,13 +1154,14 @@ def prove_shutter(a, doc: dict, allowance: str) -> int:
     from camkit.frames import eyes_from_config
     from camkit.runs import Run, mark_proof_run
     from runner import load_scan, proofs_file, prover_session
-    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
+    profile = profile or load_profile(doc)
+    model_name = profile.model or doc.get("model") or definitions.key(doc).split("_fw")[0]
     slots_arg = getattr(a, "slots", None)
     dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
     expected_sections: set[int] = set()
     if not dynamic_all:
-        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode)
-        expected_sections.update(section_of(sl) for sl in pre_slots)
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in pre_slots)
     expected_arg = (
         (lambda _after: expected_keys_for_slots(model_name, expected_sections))
         if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
@@ -1142,11 +1179,11 @@ def prove_shutter(a, doc: dict, allowance: str) -> int:
         cam, link = s.cam, s.link
         start_cs = camset.read(s.start)
         target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
-                                            model_name=model_name, doc=doc)
-        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc)
-        expected_sections.update(section_of(sl) for sl in target_slots)
+                                            model_name=model_name, doc=doc, camera=profile.camera, slots=profile.slots)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in target_slots)
         back_ok, lines, stopped = _sweep_shutter_slots(
-            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir,
+            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir, profile=profile,
         )
         if lines:
             _write_exposure_mirror_summary(run.dir, "shutter", lines, stopped)
@@ -1156,18 +1193,19 @@ def prove_shutter(a, doc: dict, allowance: str) -> int:
     return 0 if lines and not stopped and all(x["applied"] for x in lines) else 1
 
 
-def prove_exposure(a, doc: dict, allowance: str) -> int:
+def prove_exposure(a, doc: dict, allowance: str, profile=None) -> int:
     """--exposure: single-session exposure mirror prover across filled slots (ShutterSpeed, plus FNumber if --include-aperture)."""
     from camkit.frames import eyes_from_config
     from camkit.runs import Run, mark_proof_run
     from runner import load_scan, proofs_file, prover_session
-    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
+    profile = profile or load_profile(doc)
+    model_name = profile.model or doc.get("model") or definitions.key(doc).split("_fw")[0]
     slots_arg = getattr(a, "slots", None)
     dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
     expected_sections: set[int] = set()
     if not dynamic_all:
-        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode)
-        expected_sections.update(section_of(sl) for sl in pre_slots)
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in pre_slots)
     expected_arg = (
         (lambda _after: expected_keys_for_slots(model_name, expected_sections))
         if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
@@ -1185,17 +1223,18 @@ def prove_exposure(a, doc: dict, allowance: str) -> int:
         cam, link = s.cam, s.link
         start_cs = camset.read(s.start)
         target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
-                                            model_name=model_name, doc=doc)
-        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc)
-        expected_sections.update(section_of(sl) for sl in target_slots)
+                                            model_name=model_name, doc=doc, camera=profile.camera, slots=profile.slots)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in target_slots)
         shutter_back, ss_lines, stopped = _sweep_shutter_slots(
-            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir,
+            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir, profile=profile,
         )
         all_lines.extend(ss_lines)
         if getattr(a, "include_aperture", False) and not stopped:
             base_after_ss = ss_lines[-1]["dat"] if ss_lines else s.start.name
             aperture_back, ap_lines, _ap_not_set, ap_stopped = _sweep_aperture_slots(
                 a, doc, cam, link, hdmi, cycle, model, start_cs, base_after_ss, target_slots, say, run.dir,
+                profile=profile,
             )
             for line in ap_lines:
                 out.write(json.dumps(line) + "\n")
@@ -1215,16 +1254,277 @@ def prove_exposure(a, doc: dict, allowance: str) -> int:
     return 0 if all_lines and not stopped and all(x["applied"] for x in all_lines) else 1
 
 
+EXPOSURE_MODE_ORDER = ("P", "A", "S", "M")
+EXPOSURE_MODE_LABELS = {
+    "P": "Program Auto",
+    "A": "Aperture Priority",
+    "S": "Shutter Priority",
+    "M": "Manual Exposure",
+}
+
+
+def parse_exposure_modes(raw: str | None) -> list[str]:
+    """Parse `--modes` (`P,A,S,M` or full exposure-mode labels), preserving deduplicated order."""
+    if raw is None or not str(raw).strip():
+        return list(EXPOSURE_MODE_ORDER)
+    by_label = {safety.fold(v).strip().casefold(): k for k, v in EXPOSURE_MODE_LABELS.items()}
+    out: list[str] = []
+    for part in str(raw).split(","):
+        tok = part.strip()
+        if not tok:
+            continue
+        up = tok.upper()
+        code = up if up in EXPOSURE_MODE_LABELS else by_label.get(safety.fold(tok).strip().casefold())
+        if not code:
+            raise ValueError(f"unknown exposure mode {tok!r} (expected {', '.join(EXPOSURE_MODE_ORDER)})")
+        if code not in out:
+            out.append(code)
+    if not out:
+        raise ValueError(f"--modes {raw!r} named no exposure modes")
+    return out
+
+
+def _scalar_int(cs, section: int, rid: int) -> int | None:
+    rec = cs.get(section, rid)
+    if rec is None:
+        return None
+    val = rec.value()
+    return val if isinstance(val, int) and not isinstance(val, bool) else None
+
+
+def exposure_mode_lines(
+    slot: str,
+    section: int,
+    start_dat_name: str,
+    start_cs,
+    captures: list[dict],
+    *,
+    memory_row: str = MEMORY_ROW,
+    model_name: str | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Build `(summary_candidates, proof_lines)` from registered P/A/S/M slot downloads."""
+    if not captures:
+        return [], []
+    model = model_name or getattr(start_cs, "model", None) or ""
+    filled_rid = FILLED_MARK[model][0] if model in FILLED_MARK else None
+    vol = camset.volatile(model) if model else set()
+
+    common_keys: set[tuple[int, int]] | None = None
+    for cap in captures:
+        cs = cap["cs"]
+        here = {
+            (sec, rid)
+            for sec in (0, section)
+            if sec < len(cs.sections)
+            for rid in cs.sections[sec]
+            if _scalar_int(cs, sec, rid) is not None
+            and not (sec == section and filled_rid is not None and rid == filled_rid)
+            and not (sec == 0 and (0, rid) in vol)
+        }
+        common_keys = here if common_keys is None else (common_keys & here)
+
+    summary_candidates: list[dict] = []
+    lines: list[dict] = []
+    for sec, rid in sorted(common_keys or ()):
+        vals = [_scalar_int(cap["cs"], sec, rid) for cap in captures]
+        if any(v is None for v in vals):
+            continue
+        start_val = _scalar_int(start_cs, sec, rid)
+        distinct = len(set(vals))
+        if len(captures) >= 2:
+            if distinct < 2:
+                continue
+            proved_bijective = distinct == len(captures)
+        else:
+            if start_val is None or vals[0] == start_val:
+                continue
+            proved_bijective = True
+
+        rec_def = f"global:0x{rid:04x}" if sec == 0 else f"set:0x{rid:04x}"
+        rec_file = f"global:0x{rid:04x}" if sec == 0 else f"set{section}:0x{rid:04x}"
+        summary_candidates.append({
+            "record": rec_def,
+            "key": rec_file,
+            "proved_bijective": proved_bijective,
+            "modes": {
+                cap["code"]: {"index": val, "label": cap["label"], "dat": cap["dat"]}
+                for cap, val in zip(captures, vals, strict=True)
+            },
+        })
+        if not proved_bijective:
+            continue
+
+        all_sources = [(cap["dat"], val) for cap, val in zip(captures, vals, strict=True)]
+        if start_val is not None:
+            all_sources.append((start_dat_name, start_val))
+
+        for i, (cap, val) in enumerate(zip(captures, vals, strict=True)):
+            prev_dat = start_dat_name if i == 0 else captures[i - 1]["dat"]
+            prev_val = start_val if i == 0 else vals[i - 1]
+            base_dat = prev_dat if prev_val is not None and prev_val != val else next(
+                (d for d, v in all_sources if v != val), None,
+            )
+            if base_dat is None:
+                continue
+            lines.append({
+                "path": [memory_row, "Exposure mode"],
+                "menu": memory_row,
+                "kind": KIND,
+                "record": rec_def,
+                "key": rec_file,
+                "index": val,
+                "label": cap["label"],
+                "slot": slot,
+                "mode": cap["code"],
+                "via": f"Shoot Mode {cap['label']} ({cap['code']}), then slot {slot} registered ({memory_row}, Enter on the slot)",
+                "base": base_dat,
+                "dat": cap["dat"],
+                "after": cap["dat"],
+                "applied": True,
+                "frames": cap.get("frames") or {},
+            })
+    return summary_candidates, lines
+
+
+def _write_exposure_mode_summary(
+    run_dir: Path,
+    slots: list[str],
+    modes: list[str],
+    by_slot: dict[str, list[dict]],
+    lines: list[dict],
+    stopped: bool,
+) -> None:
+    write_json(
+        run_dir / "exposure_mode_summary.json",
+        {
+            "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "slots": list(slots),
+            "modes": list(modes),
+            "stopped": stopped,
+            "counts": {"lines": len(lines), "applied": sum(1 for x in lines if x.get("applied"))},
+            "slots_candidates": by_slot,
+        },
+        indent=1,
+    )
+
+
+def prove_exposure_modes(a, doc: dict, allowance: str, profile=None) -> int:
+    """--exposure-modes: switch P/A/S/M via Shoot Mode (Dial Control = Set with Menu), register slot(s), and record proof lines."""
+    from camkit.frames import eyes_from_config
+    from camkit.runs import Run, mark_proof_run
+    import mode_switch
+    import runner
+    import shootmode_run
+
+    profile = profile or load_profile(doc)
+    model_name = profile.model or doc.get("model") or definitions.key(doc).split("_fw")[0]
+    modes = parse_exposure_modes(getattr(a, "modes", None))
+    slots_arg = getattr(a, "slots", None)
+    dynamic_all = bool(slots_arg and slots_arg.strip().lower() in ("all", "filled"))
+    expected_sections: set[int] = set()
+    if not dynamic_all:
+        pre_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in pre_slots)
+    expected_arg = (
+        (lambda _after: expected_keys_for_slots(model_name, expected_sections))
+        if dynamic_all else expected_keys_for_slots(model_name, expected_sections)
+    )
+    cycle, model = runner.load_scan(run_scan(a))
+    run = Run(a.run)
+    hdmi = eyes_from_config(run)
+    say = lambda m: print(m, flush=True)     # noqa: E731
+    all_lines: list[dict] = []
+    summary_by_slot: dict[str, list[dict]] = {}
+    per_slot: dict[str, list[dict]] = {}
+    stopped = False
+    with runner.proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
+            runner.prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
+                                  end_why="the settings download after the exposure-mode registrations") as s:
+        cam, link = s.cam, s.link
+        start_cs = camset.read(s.start)
+        target_slots = resolve_target_slots(slots_arg, a.slot, a.in_mode, start_cs=start_cs,
+                                            model_name=model_name, doc=doc, camera=profile.camera, slots=profile.slots)
+        _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc, slots=profile.slots)
+        expected_sections.update(section_of(sl, profile.slots) for sl in target_slots)
+
+        families = shootmode_run.families_for(doc)
+        slot_family = profile.slots[target_slots[0]][0]
+        shoot_fam = shootmode_run._CANON_MODES.get(slot_family, slot_family)
+        family_idx = families.index(shoot_fam) if shoot_fam in families else 0
+        opened_idx = next(
+            (i for i, f in enumerate(families)
+             if mode_switch.scan_mode(f) == mode_switch.scan_mode(a.in_mode or "Stills")),
+            0,
+        )
+        fam_kw = {"families": families} if len(families) != len(shootmode_run.FAMILIES) else {}
+
+        mode_switch.open_menu(cam)
+        mode_switch.dial_by_menu(cam, cycle, model, say)
+        runner.close_screen(cam, link)
+
+        for code in modes:
+            if (run.dir / "STOP").exists():
+                say(f"stopped before exposure mode {code}: restoring start file")
+                stopped = True
+                break
+            mode_label = EXPOSURE_MODE_LABELS[code]
+            mode_switch.open_menu(cam)
+            mode_switch.shoot_mode(cam, cycle, model, family_idx, mode_label, say, opened=opened_idx, **fam_kw)
+            runner.close_screen(cam, link)
+            for slot_name in target_slots:
+                if (run.dir / "STOP").exists():
+                    say(f"stopped before slot {slot_name} ({code}): restoring start file")
+                    stopped = True
+                    break
+                frames = _call_register(cam, cycle, model, slot_name, say, a.allow, profile=profile)
+                slug = re.sub(r"[^a-z0-9]+", "_", slot_name.lower()).strip("_") or "slot"
+                dl_path = download(cam, link, hdmi, f"mode-{code.lower()}-slot-{slug}")
+                per_slot.setdefault(slot_name, []).append({
+                    "code": code,
+                    "label": mode_label,
+                    "dat": dl_path.name,
+                    "cs": camset.read(dl_path),
+                    "frames": frames,
+                })
+            if stopped:
+                break
+
+        for slot_name in target_slots:
+            captures = per_slot.get(slot_name) or []
+            if not captures:
+                continue
+            cand_rows, slot_lines = exposure_mode_lines(
+                slot_name,
+                section_of(slot_name, profile.slots),
+                s.start.name,
+                start_cs,
+                captures,
+                memory_row=profile.memory_row,
+                model_name=model_name,
+            )
+            summary_by_slot[slot_name] = cand_rows
+            for line in slot_lines:
+                out.write(json.dumps(line) + "\n")
+            out.flush()
+            all_lines.extend(slot_lines)
+        if per_slot:
+            _write_exposure_mode_summary(run.dir, target_slots, modes, summary_by_slot, all_lines, stopped)
+        if all_lines:
+            mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+    return 0 if all_lines and not stopped and all(x["applied"] for x in all_lines) else 1
+
+
 def look_tabs(a, doc: dict) -> int:
     """--look-tabs: one session (decision 15), nothing registered: the start download says the family the camera is
-    in (family_of); the slot screen opened, tabs 1 to 3 lit in turn by Right and measured (look_slot_tabs), MENU out;
-    tab_looks.json in the run folder names each frame and what it measured; the start file put back and checked.
-    Status 0 when tabs 1, 2 and 3 were measured in that order, 1 otherwise."""
+    in (family_of); the slot screen opened, body tabs lit in turn by Right and measured (look_slot_tabs), MENU out;
+    tab_looks.json in the run folder names each frame, box, and synthesized `screen_draft`; private `seen_lit` evidence
+    is saved when all body tabs were measured; the start file put back and checked."""
     from camkit.frames import eyes_from_config
     from camkit.runs import Run
     from prove_run import Failed
     from runner import load_scan, prover_session
-    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
+    profile = load_profile(doc)
+    model_name = profile.model or doc.get("model") or definitions.key(doc).split("_fw")[0]
     cycle, model = load_scan(run_scan(a))
     run = Run(a.run)
     hdmi = eyes_from_config(run)
@@ -1236,12 +1536,38 @@ def look_tabs(a, doc: dict) -> int:
         if family is None:
             raise Failed(f"which shooting family the camera is in cannot be read from the start file ({model_name}): no "
                          "look is made")
-        looked = look_slot_tabs(s.cam, cycle, model, family, a.allow)
-        write_json(run.dir / "tab_looks.json", {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "family": family,
-                                                "start": s.start.name, "looks": looked}, indent=1)
+        looked = look_slot_tabs(s.cam, cycle, model, family, a.allow, profile=profile)
+        draft = build_screen_draft(looked, existing=profile.screen)
+        write_json(
+            run.dir / "tab_looks.json",
+            {
+                "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "camera": profile.camera or model_name,
+                "family": family,
+                "start": s.start.name,
+                "looks": looked,
+                "screen_draft": draft,
+            },
+            indent=1,
+        )
         say(f"{family} memory screen: " + ", ".join(f"{x['frame']} tab {x['tab'] or '(none placed)'}" for x in looked)
             + "; MENU, nothing registered")
-    return 0 if [x["tab"] for x in looked] == list(BODY_TABS) else 1
+    body_tabs = list(profile.screen.body_tabs)
+    placed_ok = [x["tab"] for x in looked] == body_tabs
+    unplaced_ok = (
+        len(looked) == len(body_tabs)
+        and all(x.get("box") is not None for x in looked)
+        and all(looked[i]["box"][0] > looked[i - 1]["box"][0] for i in range(1, len(looked)))
+    )
+    if (placed_ok or unplaced_ok) and profile.camera:
+        seen_entries = {}
+        for idx, item in enumerate(looked):
+            tab = body_tabs[idx]
+            slot_name = tab if family == "Stills" else f"{family} {tab}"
+            seen_entries[slot_name] = f"{run.dir.name} {item['frame']}"
+        ev_path = save_seen_lit(profile.camera, seen_entries)
+        say(f"saved private seen_lit evidence for {len(seen_entries)} {family} slots in {ev_path}")
+    return 0 if (placed_ok or unplaced_ok) else 1
 
 
 def scrub(msg: str) -> str:
@@ -1284,63 +1610,89 @@ def watcher(cam, notes: list, say):
     return watch
 
 
-def memory_allowed(allow) -> bool:
+def memory_allowed(allow, memory_row: str = MEMORY_ROW) -> bool:
     """--allow names the Camera Set. Memory row (compared as the guards fold labels)."""
-    want = safety.clean_label(safety.fold(MEMORY_ROW))
+    want = safety.clean_label(safety.fold(memory_row))
     return any(safety.clean_label(safety.fold(x)) == want for x in allow or ())
 
 
-def measured_tab(cam, tag: str = "slot-tab") -> tuple:
+_REAL_LIT_TAB = lit_tab
+_REAL_TAB_BOX = tab_box
+
+
+def _measure_box_and_rect(image, screen_cfg: SlotScreen | None = None) -> tuple[list | None, list | None]:
+    if tab_box is not _REAL_TAB_BOX:
+        b = tab_box(image)
+        return (list(b) if b else None), None
+    r = tab_rect(image, screen_cfg) if screen_cfg is not None else tab_rect(image)
+    if r is None:
+        return None, None
+    return [r[0], r[2]], list(r)
+
+
+def measured_tab(cam, tag: str = "slot-tab", screen_cfg: SlotScreen | None = None) -> tuple:
     """(the slot screen's lit tab, or None; the frames it was measured on): lit_tab on the frame on show, and where it
     places none, once more on a fresh frame."""
-    tab, frames = lit_tab(cam.frame.image), [cam.frame.path.name]
+    call_lit = (lambda img: lit_tab(img, screen_cfg)) if (screen_cfg is not None and lit_tab is _REAL_LIT_TAB) else lit_tab
+    tab, frames = call_lit(cam.frame.image), [cam.frame.path.name]
     if tab is None:
         cam.refresh(tag)
-        tab = lit_tab(cam.frame.image)
+        tab = call_lit(cam.frame.image)
         frames.append(cam.frame.path.name)
     return tab, frames
 
 
-def open_slot_screen(cam, cycle, model, family: str) -> tuple:
+def open_slot_screen(cam, cycle, model, family: str, *, profile=None, allow_unplaced: bool = False) -> tuple:
     """MENU, Camera Set. Memory by the scan, its lit text read, Enter (LiveCamera's row check: never-open, and the
     run's may_open names it): (the row's frame, the slot screen's lit tab, the frames it was measured on). Fails
     before any press on the slot screen when it does not read Memory, when a Stills slot's screen names another family
     (a Movie or S&Q screen draws its family as an icon alone, which the start file's family_refused stands in for), or
     when its lit tab cannot be measured (never assumed: Enter on M1-M4 registers to the card, which no file puts
-    back)."""
+    back), unless `allow_unplaced=True` (--look-tabs measuring an uncalibrated body with a detected orange tab box)."""
     from camkit.live import lit_text, text_of
     from mode_switch import find, open_menu
     from prove_run import Failed
+    memory_row = profile.memory_row if profile is not None else MEMORY_ROW
+    screen_cfg = profile.screen if profile is not None else None
+    slot_re = screen_cfg.title_re() if screen_cfg is not None else SLOT_SCREEN
+    not_stills_re = screen_cfg.not_stills_re() if screen_cfg is not None else NOT_STILLS
     open_menu(cam)
-    find(cam, cycle, model, MEMORY_ROW)
+    find(cam, cycle, model, memory_row)
     lit = lit_text(cam.frame.image, cam.frame.path)
-    if match.key(MEMORY_ROW) not in match.key(lit):
-        raise Failed(f"the lit row reads {lit!r}, not {MEMORY_ROW} ({cam.frame.path.name})")
+    if match.key(memory_row) not in match.key(lit):
+        raise Failed(f"the lit row reads {lit!r}, not {memory_row} ({cam.frame.path.name})")
     row_frame = cam.frame.path.name
     cam.press("enter")
     t, kind = text_of(cam), cam.read().kind
-    if not SLOT_SCREEN.search(t) or (family == "Stills" and NOT_STILLS.search(t)):
-        raise Failed(f"Enter on {MEMORY_ROW} opened {kind}, not the {family} memory slots ({cam.frame.path.name})")
-    tab, frames = measured_tab(cam)
+    if not slot_re.search(t) or (family == "Stills" and not_stills_re.search(t)):
+        raise Failed(f"Enter on {memory_row} opened {kind}, not the {family} memory slots ({cam.frame.path.name})")
+    tab, frames = measured_tab(cam, screen_cfg=screen_cfg)
     if tab is None:
+        box, _rect = _measure_box_and_rect(cam.frame.image, screen_cfg)
+        if allow_unplaced and box is not None:
+            return row_frame, None, frames
         raise Failed(f"the slot screen's lit tab could not be measured ({', then '.join(frames)}): no Enter on a tab "
                      "the kit cannot place")
     return row_frame, tab, frames
 
 
-def step_to_tab(cam, tab: str, want: str) -> str:
+_REAL_OPEN_SLOT_SCREEN = open_slot_screen
+
+
+def step_to_tab(cam, tab: str, want: str, *, screen_cfg: SlotScreen | None = None) -> str:
     """From the lit tab `tab` to the body tab `want` by Right, the lit tab measured after each Right (measured_tab):
-    Right only from a body tab before `want`, so never from 3, whose next is M1, the card's; no Left (the screen has
-    opened on tab 1 on every frame the kit has). Fails, with no further press, when the screen opened past `want` or on
-    no body tab, or a Right did not light exactly the next tab. Returns `want`."""
+    Right only from a body tab before `want`, so never from the last body tab, whose next is M1, the card's; no Left
+    (the screen has opened on tab 1 on every frame the kit has). Fails, with no further press, when the screen opened
+    past `want` or on no body tab, or a Right did not light exactly the next tab. Returns `want`."""
     from prove_run import Failed
-    if tab not in BODY_TABS or BODY_TABS.index(tab) > BODY_TABS.index(want):
-        raise Failed(f"the slot screen opened on tab {tab}, past tab {want} or on none of the body's (1 to 3): no Left "
-                     f"is pressed, and no Enter ({cam.frame.path.name})")
+    body_tabs = screen_cfg.body_tabs if screen_cfg is not None else BODY_TABS
+    if tab not in body_tabs or body_tabs.index(tab) > body_tabs.index(want):
+        raise Failed(f"the slot screen opened on tab {tab}, past tab {want} or on none of the body's "
+                     f"({body_tabs[0]} to {body_tabs[-1]}): no Left is pressed, and no Enter ({cam.frame.path.name})")
     while tab != want:
-        nxt = BODY_TABS[BODY_TABS.index(tab) + 1]
+        nxt = body_tabs[body_tabs.index(tab) + 1]
         cam.press("right")
-        got, frames = measured_tab(cam)
+        got, frames = measured_tab(cam, screen_cfg=screen_cfg)
         if got != nxt:
             raise Failed(f"Right from tab {tab} lit {f'tab {got}' if got else 'no tab the kit can place'}, not {nxt} "
                          f"({', then '.join(frames)}): no Enter")
@@ -1348,41 +1700,73 @@ def step_to_tab(cam, tab: str, want: str) -> str:
     return tab
 
 
-def look_slot_tabs(cam, cycle, model, family: str, allow=(MEMORY_ROW,)) -> list:
+def look_slot_tabs(cam, cycle, model, family: str, allow=(MEMORY_ROW,), *, profile=None) -> list:
     """--look-tabs: the slot screen opened (open_slot_screen), its lit tab measured, then Right while the lit tab is a
-    body tab before 3, the lit tab measured after each; then MENU out. No Enter on the slot screen: nothing is
-    registered. [{"frame", "tab", "box"}] per look; a Right that lights no next tab ends the walk there, MENU still the
-    last press."""
-    _row, tab, frames = open_slot_screen(cam, cycle, model, family)
-    looked = [{"frame": frames[-1], "tab": tab, "box": list(tab_box(cam.frame.image) or ()) or None}]
-    while tab in BODY_TABS[:2]:
-        cam.press("right")
-        got, frames = measured_tab(cam)
-        looked.append({"frame": frames[-1], "tab": got, "box": list(tab_box(cam.frame.image) or ()) or None})
-        if got != BODY_TABS[BODY_TABS.index(tab) + 1]:
-            break
-        tab = got
+    body tab before the last body tab (or measuring unplaced advancing orange boxes on an uncalibrated body), the lit
+    tab measured after each; then MENU out. No Enter on the slot screen: nothing is registered.
+    [{"frame", "tab", "box", ...}] per look; MENU still the last press."""
+    screen_cfg = profile.screen if profile is not None else None
+    body_tabs = screen_cfg.body_tabs if screen_cfg is not None else BODY_TABS
+    if open_slot_screen is _REAL_OPEN_SLOT_SCREEN:
+        _row, tab, frames = open_slot_screen(cam, cycle, model, family, profile=profile, allow_unplaced=True)
+    else:
+        _row, tab, frames = open_slot_screen(cam, cycle, model, family)
+    box, rect = _measure_box_and_rect(cam.frame.image, screen_cfg)
+    first = {"frame": frames[-1], "tab": tab, "box": box}
+    if rect is not None:
+        first["rect"] = rect
+    looked = [first]
+    if tab is not None:
+        while tab in body_tabs[:-1]:
+            cam.press("right")
+            got, frames = measured_tab(cam, screen_cfg=screen_cfg)
+            box, rect = _measure_box_and_rect(cam.frame.image, screen_cfg)
+            entry = {"frame": frames[-1], "tab": got, "box": box}
+            if rect is not None:
+                entry["rect"] = rect
+            looked.append(entry)
+            if got != body_tabs[body_tabs.index(tab) + 1]:
+                break
+            tab = got
+    else:
+        prev_box = box
+        for _ in range(max(0, len(body_tabs) - 1)):
+            if prev_box is None:
+                break
+            cam.press("right")
+            got, frames = measured_tab(cam, screen_cfg=screen_cfg)
+            box, rect = _measure_box_and_rect(cam.frame.image, screen_cfg)
+            entry = {"frame": frames[-1], "tab": got, "box": box}
+            if rect is not None:
+                entry["rect"] = rect
+            looked.append(entry)
+            if box is None or box[0] <= prev_box[0]:
+                break
+            prev_box = box
     cam.press("menu")
     return looked
 
 
-def register_slot(cam, cycle, model, slot: str, say, allow=(MEMORY_ROW,)) -> dict:
+def register_slot(cam, cycle, model, slot: str, say, allow=(MEMORY_ROW,), *, profile=None) -> dict:
     """Step a. (and c.): the slot registered, back on the menu. Fails before Enter when the row, the screen or the lit
     tab is not the one expected: the slot screen opened (open_slot_screen), the slot's tab reached by Right with each
     tab measured (step_to_tab), and Enter only on the slot's own tab measured lit."""
     from camkit.live import text_of
     from drive import highlighted, press_decision
     from prove_run import Failed
-    family, want, _ = SLOTS[slot]
-    row_frame, tab, _frames = open_slot_screen(cam, cycle, model, family)
-    tab = step_to_tab(cam, tab, want)
+    slot_map = profile.slots if profile is not None else SLOTS
+    memory_row = profile.memory_row if profile is not None else MEMORY_ROW
+    screen_cfg = profile.screen if profile is not None else None
+    family, want, _ = slot_map[slot]
+    row_frame, tab, _frames = open_slot_screen(cam, cycle, model, family, profile=profile)
+    tab = step_to_tab(cam, tab, want, screen_cfg=screen_cfg)
     t, kind = text_of(cam), cam.read().kind
     if tab != want:
         raise Failed(f"the slot screen lights {f'tab {tab}' if tab else 'no tab the kit can place'}, not {want} "
                      f"({cam.frame.path.name})")
     # the slot screen reads as no known kind: its Enter goes by the run's --allow, consent to answer the row's own
     # screen (the shape check lifted, never the confirmation words), as the camera judges it too (answer_once)
-    consent = f"--allow {MEMORY_ROW!r}"
+    consent = f"--allow {memory_row!r}"
     why, vouched = press_decision("enter!:Memory", "enter", highlighted(cam.frame.image, cam.frame.path), t, kind,
                                   False, tuple(allow), consent=consent)
     if why:
@@ -1402,6 +1786,15 @@ def register_slot(cam, cycle, model, slot: str, say, allow=(MEMORY_ROW,)) -> dic
         f"({'vouched ' if vouched else ''}Enter on {slot_frame}, then {cam.frame.path.name})")
     return {"row_frame": row_frame, "slot_frame": slot_frame, "said_frame": cam.frame.path.name, "said": ok,
             "vouched": vouched}
+
+
+_REAL_REGISTER_SLOT = register_slot
+
+
+def _call_register(cam, cycle, model, slot: str, say, allow, profile=None) -> dict:
+    if profile is None or register_slot is not _REAL_REGISTER_SLOT:
+        return register_slot(cam, cycle, model, slot, say, allow)
+    return register_slot(cam, cycle, model, slot, say, allow, profile=profile)
 
 
 def download(cam, link, hdmi, tag: str):
@@ -1458,19 +1851,25 @@ def set_rows(cam, link, cycle, model, todo: list, start_cs, say, partial=None) -
     return out
 
 
-def discover_not_by_file(before_cs, after_reg_cs, after_restore_cs, section: int) -> dict:
+def discover_not_by_file(before_cs, after_reg_cs, after_restore_cs, section: int, *,
+                         doc: dict | None = None) -> dict:
     """Identify records written by registering a slot that restoring the start file does not clear."""
     prefix = f"set{section}:"
     changed = [c.key for c in camset.diff(before_cs, after_reg_cs)]
     left = [c.key for c in camset.diff(before_cs, after_restore_cs)]
     slot_recs = [f"0x{k.split(':0x', 1)[1]}" for k in left if k.startswith(prefix)]
     other_recs = [k for k in left if not k.startswith(prefix)]
+    slot_diffs = [
+        {"key": c.key, "before": c.before, "after": c.after}
+        for c in camset.diff(before_cs, after_restore_cs, sections={section})
+    ]
     return {
         "section": section,
         "changed_by_registration": changed,
         "left_after_restore": left,
         "slot_records": slot_recs,
         "other_records": other_recs,
+        "not_by_file_draft": build_not_by_file_draft(section, slot_recs, slot_diffs, doc=doc),
     }
 
 
@@ -1489,11 +1888,12 @@ def infra_diff(cs_a, cs_b, section: int, record: int | None = None) -> dict:
     }
 
 
-def run_discover_not_by_file(a) -> int:
+def run_discover_not_by_file(a, doc: dict | None = None) -> int:
     from camkit.frames import eyes_from_config
     from camkit.runs import Run
     from runner import load_scan, prover_session
-    section = section_of(a.slot)
+    profile = load_profile(doc) if doc is not None else None
+    section = section_of(a.slot, profile.slots if profile is not None else None)
     cycle, model = load_scan(run_scan(a))
     run = Run(a.run)
     hdmi = eyes_from_config(run)
@@ -1501,7 +1901,7 @@ def run_discover_not_by_file(a) -> int:
     dl_reg = None
     with prover_session(run, hdmi, may_open=set(a.allow), show=0, exit_unrestored=False,
                         expected=frozenset(), end_why="the settings download after restore") as s:
-        register_slot(s.cam, cycle, model, a.slot, say, a.allow)
+        _call_register(s.cam, cycle, model, a.slot, say, a.allow, profile=profile)
         dl_reg = download(s.cam, s.link, hdmi, "after-reg")
     if dl_reg is None:
         return 1
@@ -1513,7 +1913,7 @@ def run_discover_not_by_file(a) -> int:
         return 1
     after_restore = restored[-1]
     start_cs, reg_cs, restore_cs = camset.read(s.start), camset.read(dl_reg), camset.read(after_restore)
-    got = discover_not_by_file(start_cs, reg_cs, restore_cs, section)
+    got = discover_not_by_file(start_cs, reg_cs, restore_cs, section, doc=doc)
     got.update({
         "start": s.start.name,
         "after_reg": dl_reg.name,
@@ -1528,13 +1928,17 @@ def run_discover_not_by_file(a) -> int:
     return 0
 
 
-def prove(a, doc: dict, todo: list, survey: dict, allowance: str) -> int:
+_REAL_RUN_DISCOVER_NOT_BY_FILE = run_discover_not_by_file
+
+
+def prove(a, doc: dict, todo: list, survey: dict, allowance: str, profile=None) -> int:
     from camkit.frames import eyes_from_config
     from camkit.runs import Run
     from prove_run import Failed
     from runner import load_scan, proofs_file, prover_session
-    model_name = doc.get("model") or definitions.key(doc).split("_fw")[0]
-    section = section_of(a.slot)
+    profile = profile or load_profile(doc)
+    model_name = profile.model or doc.get("model") or definitions.key(doc).split("_fw")[0]
+    section = section_of(a.slot, profile.slots)
     expected = expected_keys(model_name, section)
     cycle, model = load_scan(run_scan(a))
     scan_name = scan_dir(a.scan).name           # the folder load_scan read, for the proof lines
@@ -1550,7 +1954,7 @@ def prove(a, doc: dict, todo: list, survey: dict, allowance: str) -> int:
                            end_why="the settings download after the registrations") as s:
         cam, link = s.cam, s.link
         start_cs = camset.read(s.start)
-        why = family_refused(start_cs, model_name, a.slot, doc=doc)
+        why = family_refused(start_cs, model_name, a.slot, doc=doc, slots=profile.slots)
         if why:
             raise Failed(why)
         if not slot_filled(start_cs, model_name, section):
@@ -1559,11 +1963,11 @@ def prove(a, doc: dict, todo: list, survey: dict, allowance: str) -> int:
         say(f"slot {a.slot} is filled in the start file; {len(todo)} rows to change")
         frames, dl, rows = {}, {}, []
         try:
-            frames["a"] = register_slot(cam, cycle, model, a.slot, say, a.allow)
+            frames["a"] = _call_register(cam, cycle, model, a.slot, say, a.allow, profile=profile)
             dl["A"] = download(cam, link, hdmi, "registered-a")
             rows = set_rows(cam, link, cycle, model, todo, start_cs, say, partial=partial)
             dl["B"] = download(cam, link, hdmi, "changed-b")
-            frames["c"] = register_slot(cam, cycle, model, a.slot, say, a.allow)
+            frames["c"] = _call_register(cam, cycle, model, a.slot, say, a.allow, profile=profile)
             dl["C"] = download(cam, link, hdmi, "registered-c")
         except BaseException as e:           # a stopped run keeps what it has (the rows set, the skips, the failure)
             write_json(run.dir / "spotcheck.json",
@@ -1627,14 +2031,14 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="print the plan only; no camera")
     add_scan_argument(ap, default=LATEST_SCAN, mode="Stills")
     add_in_argument(ap)
-    ap.add_argument("--slot", choices=list(SLOTS), default=None,
+    ap.add_argument("--slot", default=None,
                     help="the memory slot to register: 1, 2 or 3 (Stills), 'Movie 1', 'S&Q 1' ...; only one whose tab "
                          "has been seen lit on its family's memory screen (SEEN_LIT), with the camera in its family")
     ap.add_argument("--slots", default=None,
-                    help="with --shutter, --aperture, or --exposure: comma-separated slot names (e.g. '1,2,3') or "
-                         "'all'/'filled' for every filled slot in --in mode")
+                    help="with --shutter, --aperture, --exposure, or --exposure-modes: comma-separated slot names "
+                         "(e.g. '1,2,3') or 'all'/'filled' for every filled slot in --in mode")
     ap.add_argument("--look-tabs", action="store_true",
-                    help="look only: open the memory screen of the family the camera is in, light tabs 1 to 3 by Right "
+                    help="look only: open the memory screen of the family the camera is in, light body tabs by Right "
                          "and measure each, MENU out; nothing registered (tab_looks.json)")
     ap.add_argument("--survey", default=None, help="set_twins.json (default: runs/<camera>/kit2_memtwins/)")
     ap.add_argument("--run", default=RUN)
@@ -1647,6 +2051,11 @@ def main(argv=None) -> int:
     ap.add_argument("--exposure", action="store_true",
                     help="combined single-session exposure mirror prover across filled slots (ShutterSpeed, plus "
                          "FNumber when --include-aperture is also passed)")
+    ap.add_argument("--exposure-modes", action="store_true",
+                    help="switch P/A/S/M exposure modes via Shoot Mode (Set with Menu) and register filled slots "
+                         "(prove_exposure_modes)")
+    ap.add_argument("--modes", default=None,
+                    help="with --exposure-modes: comma-separated modes from P,A,S,M (default: P,A,S,M)")
     ap.add_argument("--include-aperture", action="store_true",
                     help="with --exposure: also sweep FNumber (moves lens aperture blades, ADR 0002)")
     ap.add_argument("--values", default=None, help="with --aperture/--shutter: these values only (comma-separated); "
@@ -1675,46 +2084,85 @@ def main(argv=None) -> int:
             print(f"  {ch['key']}: {ch['before']!r} -> {ch['after']!r}", flush=True)
         print(f"infra diff section {got['section']}: {len(got['changes'])} changes", flush=True)
         return 0
-    if a.shutter and (a.aperture or a.beyond_lens or a.fill_empty_slot or a.include_aperture or a.exposure):
+    if a.shutter and (a.aperture or a.beyond_lens or a.fill_empty_slot or a.include_aperture or a.exposure or a.exposure_modes):
         sys.exit("memreg_run: --shutter is an electronic-only ShutterSpeed run (never combined with --aperture, "
-                 "--exposure, --include-aperture, --beyond-lens, or --fill-empty-slot)")
-    if a.exposure and (a.aperture or a.beyond_lens or a.fill_empty_slot):
-        sys.exit("memreg_run: --exposure cannot be combined with --aperture, --beyond-lens, or --fill-empty-slot")
+                 "--exposure, --exposure-modes, --include-aperture, --beyond-lens, or --fill-empty-slot)")
+    if a.exposure and (a.aperture or a.beyond_lens or a.fill_empty_slot or a.exposure_modes):
+        sys.exit("memreg_run: --exposure cannot be combined with --aperture, --exposure-modes, --beyond-lens, or --fill-empty-slot")
+    if a.exposure_modes and (a.aperture or a.look_tabs or a.discover_not_by_file or a.beyond_lens or a.fill_empty_slot or a.include_aperture):
+        sys.exit("memreg_run: --exposure-modes cannot be combined with --aperture, --look-tabs, "
+                 "--discover-not-by-file, --beyond-lens, --fill-empty-slot, or --include-aperture")
+    if a.modes and not a.exposure_modes:
+        sys.exit("memreg_run: --modes is used with --exposure-modes")
     if a.include_aperture and not a.exposure:
         sys.exit("memreg_run: --include-aperture is used with --exposure (moves lens aperture blades, ADR 0002)")
     if a.fill_empty_slot and not a.aperture:
         sys.exit("memreg_run: --fill-empty-slot is the aperture run's (the owner's word for it): give it with --aperture")
     if a.beyond_lens and not a.aperture:
         sys.exit("memreg_run: --beyond-lens is the aperture run's: give it with --aperture")
-    if a.exposure and a.slots is None and explicit_slot is None:
+    if (a.exposure or a.exposure_modes) and a.slots is None and explicit_slot is None:
         a.slots = "all"
     root = paths.run_root()
     doc = definitions.with_evidence(read_json(definitions.active()), definitions.active())
+    profile = load_profile(doc)
+    if explicit_slot is not None and explicit_slot not in profile.slots:
+        sys.exit(f"memreg_run: unknown slot {explicit_slot!r} (expected one of {', '.join(profile.slots)})")
+    a.slot = explicit_slot or ("1" if "1" in profile.slots else next(iter(profile.slots), "1"))
+    memory_row = profile.memory_row
     if a.discover_not_by_file:
-        section = section_of(a.slot)
+        section = section_of(a.slot, profile.slots)
         print(f"--discover-not-by-file: register slot {a.slot} (set{section}), restore start, diff before/reg/restore",
               flush=True)
         if a.list:
             return 0
-        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
-            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --discover-not-by-file opens it only with "
-                     f"the owner's word, --allow {MEMORY_ROW!r}, and no other")
+        if not memory_allowed(a.allow, memory_row) or [x for x in a.allow if not memory_allowed([x], memory_row)]:
+            sys.exit(f"memreg_run: {memory_row} is never-open (an action); --discover-not-by-file opens it only with "
+                     f"the owner's word, --allow {memory_row!r}, and no other")
         allowed_or_exit(a.allow)
+        if run_discover_not_by_file is _REAL_RUN_DISCOVER_NOT_BY_FILE:
+            return run_discover_not_by_file(a, doc=doc)
         return run_discover_not_by_file(a)
     if a.look_tabs:
         print("--look-tabs: the memory screen of the family the camera is in (its start file says which), opened from "
-              f"{MEMORY_ROW}; tabs 1 to 3 lit by Right, each measured; MENU out, no Enter on it, nothing registered; the "
+              f"{memory_row}; body tabs lit by Right, each measured; MENU out, no Enter on it, nothing registered; the "
               "start file put back and checked")
         if a.list:
             return 0
-        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
-            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --look-tabs opens it only with the owner's "
-                     f"word, --allow {MEMORY_ROW!r}, and no other")
+        if not memory_allowed(a.allow, memory_row) or [x for x in a.allow if not memory_allowed([x], memory_row)]:
+            sys.exit(f"memreg_run: {memory_row} is never-open (an action); --look-tabs opens it only with the owner's "
+                     f"word, --allow {memory_row!r}, and no other")
         allowed_or_exit(a.allow)
         return look_tabs(a, doc)
+    if a.exposure_modes:
+        try:
+            plan_modes = parse_exposure_modes(a.modes)
+            if not a.slots:
+                why_unseen = slot_unseen(a.slot, camera=profile.camera, slots=profile.slots)
+                if why_unseen:
+                    raise ValueError(why_unseen)
+                menu = menu_of(profile.slots[a.slot][0])
+                if a.in_mode != menu:
+                    raise ValueError(f"slot {a.slot!r} is on the {menu} menu: give --in {menu}, not --in {a.in_mode}")
+                plan_slots = [a.slot]
+            else:
+                plan_slots = resolve_target_slots(
+                    a.slots, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots,
+                )
+        except ValueError as e:
+            sys.exit(f"memreg_run: {e}")
+        print(f"--exposure-modes: modes {plan_modes}, slots {plan_slots} (--in {a.in_mode}); filled slots only",
+              flush=True)
+        if a.list:
+            return 0
+        if not memory_allowed(a.allow, memory_row) or [x for x in a.allow if not memory_allowed([x], memory_row)]:
+            sys.exit(f"memreg_run: {memory_row} is never-open (an action); --exposure-modes opens it only with "
+                     f"the owner's word, --allow {memory_row!r}, and no other")
+        return prove_exposure_modes(a, doc, allowed_or_exit(a.allow))
     if a.exposure:
         try:
-            plan_slots = resolve_target_slots(a.slots, a.slot, a.in_mode)
+            plan_slots = resolve_target_slots(
+                a.slots, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots,
+            )
         except ValueError as e:
             sys.exit(f"memreg_run: {e}")
         live_rec, set_rec, block_bytes = detect_exposure_mirror(doc)
@@ -1723,25 +2171,27 @@ def main(argv=None) -> int:
               f"block {block_bytes}B); filled slots only", flush=True)
         if a.list:
             return 0
-        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
-            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --exposure opens it only with "
-                     f"the owner's word, --allow {MEMORY_ROW!r}, and no other")
+        if not memory_allowed(a.allow, memory_row) or [x for x in a.allow if not memory_allowed([x], memory_row)]:
+            sys.exit(f"memreg_run: {memory_row} is never-open (an action); --exposure opens it only with "
+                     f"the owner's word, --allow {memory_row!r}, and no other")
         return prove_exposure(a, doc, allowed_or_exit(a.allow))
     if a.shutter:
         live_rec, set_rec, block_bytes = detect_exposure_mirror(doc)
         if not a.slots:
-            section = section_of(a.slot)
+            section = section_of(a.slot, profile.slots)
             print(f"--shutter: slot {a.slot} (set{section}), electronic-only ShutterSpeed SDK set -> register -> verify "
                   f"mirror (live 0x{live_rec:04x} <-> set{section}:0x{set_rec:04x}, block {block_bytes}B); filled slot only",
                   flush=True)
-            if slot_unseen(a.slot):
-                sys.exit(f"memreg_run: {slot_unseen(a.slot)}")
-            menu = menu_of(SLOTS[a.slot][0])
+            if slot_unseen(a.slot, camera=profile.camera, slots=profile.slots):
+                sys.exit(f"memreg_run: {slot_unseen(a.slot, camera=profile.camera, slots=profile.slots)}")
+            menu = menu_of(profile.slots[a.slot][0])
             if a.in_mode != menu:
                 sys.exit(f"memreg_run: slot {a.slot!r} is on the {menu} menu: give --in {menu}, not --in {a.in_mode}")
         else:
             try:
-                plan_slots = resolve_target_slots(a.slots, a.slot, a.in_mode)
+                plan_slots = resolve_target_slots(
+                    a.slots, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots,
+                )
             except ValueError as e:
                 sys.exit(f"memreg_run: {e}")
             print(f"--shutter: slots {plan_slots}, electronic-only ShutterSpeed SDK set -> register -> verify "
@@ -1749,27 +2199,30 @@ def main(argv=None) -> int:
                   flush=True)
         if a.list:
             return 0
-        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
-            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --shutter opens it only with "
-                     f"the owner's word, --allow {MEMORY_ROW!r}, and no other")
+        if not memory_allowed(a.allow, memory_row) or [x for x in a.allow if not memory_allowed([x], memory_row)]:
+            sys.exit(f"memreg_run: {memory_row} is never-open (an action); --shutter opens it only with "
+                     f"the owner's word, --allow {memory_row!r}, and no other")
         return prove_shutter(a, doc, allowed_or_exit(a.allow))
     if a.aperture:
         if not a.slots:
-            section = section_of(a.slot)
-            print(f"--aperture: slot {a.slot} (set{section}, the {SLOTS[a.slot][0]} memory screen's tab {SLOTS[a.slot][1]}): "
+            section = section_of(a.slot, profile.slots)
+            print(f"--aperture: slot {a.slot} (set{section}, the {profile.slots[a.slot][0]} memory screen's tab "
+                  f"{profile.slots[a.slot][1]}): "
                   "every F-number the attached lens offers (the SDK's list, read "
                   f"at the run's start){f', among {a.values}' if a.values else ''}, each set through the SDK and read "
                   f"back, then the slot registered and a download: {' and '.join(aperture_keys(section, doc))} must hold it; "
                   "the held one last; the live aperture put back and read back; the start file uploaded and checked")
-            if slot_unseen(a.slot):
-                sys.exit(f"memreg_run: {slot_unseen(a.slot)}")
-            menu = menu_of(SLOTS[a.slot][0])
+            if slot_unseen(a.slot, camera=profile.camera, slots=profile.slots):
+                sys.exit(f"memreg_run: {slot_unseen(a.slot, camera=profile.camera, slots=profile.slots)}")
+            menu = menu_of(profile.slots[a.slot][0])
             if a.in_mode != menu:
                 sys.exit(f"memreg_run: slot {a.slot!r} is on the {menu} menu: give --in {menu} (the camera switched there, "
                          f"kit/provers/mode_switch.py --keep), not --in {a.in_mode}. Nothing was sent to the camera")
         else:
             try:
-                plan_slots = resolve_target_slots(a.slots, a.slot, a.in_mode)
+                plan_slots = resolve_target_slots(
+                    a.slots, a.slot, a.in_mode, camera=profile.camera, slots=profile.slots,
+                )
             except ValueError as e:
                 sys.exit(f"memreg_run: {e}")
             print(f"--aperture: slots {plan_slots} (--in {a.in_mode}), FNumber SDK set -> register -> verify "
@@ -1778,15 +2231,16 @@ def main(argv=None) -> int:
             print(f"--fill-empty-slot: an empty slot is registered for good: {NOT_PUT_BACK} ({FILL_EMPTY_WORD})")
         if a.list:
             return 0
-        if not memory_allowed(a.allow) or [x for x in a.allow if not memory_allowed([x])]:
-            sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); --aperture opens it only with the owner's "
-                     f"word, --allow {MEMORY_ROW!r}, and no other")
+        if not memory_allowed(a.allow, memory_row) or [x for x in a.allow if not memory_allowed([x], memory_row)]:
+            sys.exit(f"memreg_run: {memory_row} is never-open (an action); --aperture opens it only with the owner's "
+                     f"word, --allow {memory_row!r}, and no other")
         return prove_apertures(a, doc, allowed_or_exit(a.allow))
-    if SLOTS[a.slot][0] != "Stills" or slot_unseen(a.slot):
+    unseen_why = slot_unseen(a.slot, camera=profile.camera, slots=profile.slots)
+    if profile.slots[a.slot][0] != "Stills" or unseen_why:
         sys.exit(f"memreg_run: the rows' spot check registers Stills slots only (set_twins' rows are the Stills menu's), "
-                 f"each seen lit: {slot_unseen(a.slot) or f'slot {a.slot!r} is a {SLOTS[a.slot][0]} slot'}")
+                 f"each seen lit: {unseen_why or f'slot {a.slot!r} is a {profile.slots[a.slot][0]} slot'}")
     camera = definitions.key(doc)
-    model_name = doc.get("model") or camera.split("_fw")[0]
+    model_name = profile.model or doc.get("model") or camera.split("_fw")[0]
     if model_name not in NOT_BY_FILE:
         sys.exit(f"memreg_run: which of a {model_name} slot's records no settings file sets is not known (NOT_BY_FILE): "
                  "find them first (register by hand with drive.py, restore, and compare)")
@@ -1800,7 +2254,7 @@ def main(argv=None) -> int:
     todo = survey_rows(survey, a.rows)
     if a.limit:
         todo = todo[:a.limit]
-    section = section_of(a.slot)
+    section = section_of(a.slot, profile.slots)
     n = survey["counts"]
     print(f"{camera}: {n['twins']} twins: {n['flagged']} flagged in_sets, {n['unflagged']} unflagged (no live setting "
           f"names them: {n['candidates_unflagged']} plain list rows among them), {n['set_only']} set records with no "
@@ -1811,7 +2265,7 @@ def main(argv=None) -> int:
         print(f"  {i:2d}. {' > '.join(c['path'])} [{c['tab']} / {c['group']}, {c['twin']} twin of "
               f"set{section}:{c['record']}]: set {c.get('option')!r}")
     expected = expected_keys(model_name, section)
-    print(f"steps: a. register slot {a.slot} ({MEMORY_ROW}, Enter on the slot, operator-vouched), download A; "
+    print(f"steps: a. register slot {a.slot} ({memory_row}, Enter on the slot, operator-vouched), download A; "
           f"b. set the rows (mode_switch.set_row), download B; c. register slot {a.slot}, download C; d. judge; "
           f"e. restore the start file")
     print(f"the restore check leaves out {', '.join(sorted(expected))}: a registration writes them and no settings file "
@@ -1819,12 +2273,12 @@ def main(argv=None) -> int:
     print(f"results: {paths.shown(root / a.run / 'spotcheck.json')} and {paths.shown(root / a.run / 'proofs.jsonl')}")
     if a.list or not todo:
         return 0
-    if not memory_allowed(a.allow):
-        sys.exit(f"memreg_run: {MEMORY_ROW} is never-open (an action); a run opens it only with the owner's word, "
-                 f"--allow {MEMORY_ROW!r}")
-    others = [x for x in a.allow if not memory_allowed([x])]
+    if not memory_allowed(a.allow, memory_row):
+        sys.exit(f"memreg_run: {memory_row} is never-open (an action); a run opens it only with the owner's word, "
+                 f"--allow {memory_row!r}")
+    others = [x for x in a.allow if not memory_allowed([x], memory_row)]
     if others:
-        sys.exit(f"memreg_run: --allow names {others}: this run opens no never-open row but {MEMORY_ROW}")
+        sys.exit(f"memreg_run: --allow names {others}: this run opens no never-open row but {memory_row}")
     return prove(a, doc, todo, survey, allowed_or_exit(a.allow))
 
 
