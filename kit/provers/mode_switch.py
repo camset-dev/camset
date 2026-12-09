@@ -765,11 +765,15 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
         enter_any(cam, path, 0)
         row_refused(cam, path)
     cam.press("right")
-    opened = cam.read().kind
+    screen_now = cam.read()
+    opened = screen_now.kind
     commit_answer = None
     if opened == "dialog":
         choose_in_dialog(cam, path, option, mode)
-    elif opened == "submenu" and option_key(path[-1]) in {option_key(r) for r in SUBMENU_RADIO_ROWS}:
+    elif opened == "submenu" and (
+        (getattr(screen_now, "features", None) or {}).get("sub_radios")
+        or option_key(path[-1]) in {option_key(r) for r in SUBMENU_RADIO_ROWS}
+    ):
         for _ in range(24):
             if bar_names(bar_text(cam), option, None):
                 break

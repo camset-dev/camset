@@ -113,6 +113,8 @@ def main():
         if s.kind in ("list", "checklist", "sidelist", "submenu") and s.bar:
             # inside the panel only: past a popup's edge the dimmed menu behind shows through
             x0, x1 = {"list": (110, 556), "sidelist": (290, 612), "submenu": (55, 636)}.get(s.kind, (50, 612))
+            if s.kind == "submenu" and (getattr(s, "features", None) or {}).get("sub_radios"):
+                x0, x1 = (94, 536)
             if s.kind == "checklist" and s.boxes and s.boxes[0][1] - s.boxes[0][0] < 400:
                 x0, x1 = max(x0, s.boxes[0][0] + 50), min(x1, s.boxes[0][1])     # one of two columns
             pad = 4 if s.kind == "sidelist" else -2           # side lists: OCR cut words at a tight crop

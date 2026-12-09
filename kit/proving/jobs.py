@@ -7,21 +7,23 @@ ICON_ROWS and LABELS below are the ILCE-1M2's (firmware 4.00), as is checklists.
 another body (camkit.models). TODO: into data/<model>_fw<fw>/camera_*.json (docs/decisions/0019, 0020).
 OSD_ROWS and HELP_TEXT are the run's (main() sets jobs.OSD_ROWS and jobs.HELP_TEXT before jobs())."""
 import os
+from pathlib import Path
 import re
 
-from camkit import ROOT, safety
+from camkit import ROOT, safety, screen
+from camkit.frames import load
 from runner import read_json, reviewed_scope
 
 from . import base
 from .base import job_meta as job_meta, number
 from .checklists import CHECK_LATER, star_label
 from .looks import LOOK_CODES, LOOK_PARAMS, base_look_codes, custom_look_indices
-from .screens import option_key
+from .screens import main_name, option_key
 from .sidelists import fix_lap, signed
 from .tables import table_planned
 from .wbgrid import WB_AXES
 
-KINDS = ("list", "dialog", "fields", "sidelist", "checklist")   # list popups; carousels (main options); number fields
+KINDS = ("list", "dialog", "fields", "sidelist", "checklist", "submenu")   # list popups; carousels (main options); radio submenus; number fields
                                                    # and PP1's side lists (numbers sampled)
 PP = "PP1"                       # Picture Profile panels are proved on PP1 (the map calls it "option 1")
 PPS = [PP]                       # --pp: the profiles to prove (stills offers PP1-PP6, PP10, PP11)
@@ -307,7 +309,7 @@ def planned(job) -> set:
     if job["kind"] == "lookbase":
         return set(range(len(job.get("base_codes") or LOOK_CODES)))
     if job["kind"] == "axis":
-        return set(range(len(job["values"])))
+        return {"discover"} if job.get("values") is None else set(range(len(job["values"])))
     if job["kind"] == "look":
         return {(job["look"], p, "back") for p in LOOK_PARAMS}
     if job["kind"] == "wbgrid":
@@ -350,26 +352,48 @@ def check_job(r) -> dict:
     return {"path": r["path"], "kind": "checklist", "labels": labels}
 
 
-def axis_jobs(scope_names=None) -> list:
-    """One job per carousel option with a second axis (kit/axis_walk.py found its values, in Right
-    order from the one held then): {"path": the row's path, "kind": "axis", "option", "values"}. Only the entries of the
-    map the run proves with (base.MAP): on pass 1's map those with no "map", as before; on a run's own map (prove_run
-    --map) those its own axis walk wrote (axis_walk --map, "map": base.map_key), so a row a switched state alone opens
-    (Bracket Type, the drive mode dial on BRK) is never a job of a run made without it. A row inside a submenu is keyed
-    by its whole path ("Bracket Settings > Bracket Type"). A row of the reviewed scope's OSD group is read through the
-    camera's own picture as its list job is (osd_group: Framing Stabilizer's preview blanks HDMI whenever its On option
-    is lit, and its axis job read its title off the black frame), and on a run that does not read that group
-    so its axis jobs are left out, said, as jobs() leaves out its list job."""
-    if not base.AXES.exists():
-        return []
+def _axes_entries(raw: dict, here: str | None) -> dict[str, dict]:
+    """Collect `{row: {opt: info}}` for `here` from `axes.json`, merging `_maps[here]` for multi-map rows."""
+    out: dict[str, dict] = {}
+    for row, opts in raw.items():
+        if row == "_maps" or not isinstance(opts, dict):
+            continue
+        matched = {opt: info for opt, info in opts.items() if isinstance(info, dict) and info.get("map") == here}
+        if matched:
+            out[row] = matched
+    if here is not None:
+        scoped = (raw.get("_maps") or {}).get(here) or {}
+        if isinstance(scoped, dict):
+            for row, opts in scoped.items():
+                if isinstance(opts, dict):
+                    out.setdefault(row, {}).update(
+                        {opt: info for opt, info in opts.items() if isinstance(info, dict)},
+                    )
+    return out
+
+
+def _axis_option_frame(r: dict, fr: str, here: str | None) -> Path | None:
+    """Resolve a pass-1 option shot path under the active `MAP` or its `r["run"]` directory."""
+    root = Path(base.MAP).resolve().parent
+    p = (root.parent / r["run"] / "shots" / fr) if r.get("run") else (root / "shots" / fr)
+    if p.exists():
+        return p
+    return base.frame_file(r["path"], fr) if here is None else None
+
+
+def axis_jobs(scope_names=None, *, discover: bool = True) -> list:
+    """One job per carousel option with a second axis (walked from `axes.json` or discovered from `MAP`'s dialog
+    frames with axis arrows): {"path", "kind": "axis", "option", "values", ...}."""
     here = None if base.MAP == base.PASS1 / "map_all.json" else base.map_key(base.MAP, base.AXES.parent.parent)
     scope = scope_file()
     osd, group = osd_group(scope), set(scope["exclude"].get(OSD_GROUP, []))
-    out = []
-    for row, opts in read_json(base.AXES).items():
+    out: list[dict] = []
+    raw_axes = read_json(base.AXES) if base.AXES.exists() else {}
+    entries = _axes_entries(raw_axes, here)
+    walked_keys: set[tuple[str, str]] = set()
+    for row, opts in entries.items():
         for opt, info in opts.items():
-            if info.get("map") != here:
-                continue
+            walked_keys.add((row, option_key(opt)))
             if len(info["values"]) < 2 or (scope_names and f"{row} / {opt}" not in scope_names and row not in scope_names):
                 continue
             if row in group and row not in osd:
@@ -377,7 +401,46 @@ def axis_jobs(scope_names=None) -> list:
                       "only through the camera's own picture: --eyes osd or osd-all", flush=True)
                 continue
             out.append({"path": row.split(" > "), "kind": "axis", "option": opt, "values": info["values"],
+                        **({"wraps": False} if info.get("wraps") is False else {}),
                         **({"eyes": "osd"} if row in osd else {})})
+
+    if discover and Path(base.MAP).exists():
+        rows = read_json(base.MAP).get("rows") or []
+        allowed, excluded, approved = scope_rows(scope, rows)
+        if ALLOWED:
+            allowed |= {" > ".join(r["path"]) for r in rows if ALLOWED & set(r["path"])}
+        allowed_set = (allowed if here is None else ({" > ".join(r["path"]) for r in rows} - excluded)) | group
+        usb_link = (CONNECTION == "usb" or os.environ.get("CAMSET_USB") == "1")
+        for r in rows:
+            if r.get("kind") != "dialog":
+                continue
+            row = " > ".join(r["path"])
+            if row == "Creative Look" or row not in allowed_set:
+                continue
+            if safety.path_refused(r["path"], approved, ALLOWED, network=NETWORK, usb=usb_link,
+                                   connection=CONNECTION, allow_audio=ALLOW_AUDIO):
+                continue
+            by = {}
+            for o in r.get("options") or ():
+                by.setdefault(o["index"], o)
+            labels = [by[i]["label"] for i in sorted(by)]
+            for i in sorted(by):
+                opt_name = main_name(by[i]["label"], "dialog")
+                if (row, option_key(opt_name)) in walked_keys:
+                    continue
+                fr = by[i].get("frame")
+                p = _axis_option_frame(r, fr, here) if fr else None
+                if not p or not screen.has_axis_glyphs(screen.read(load(p)).glyphs):
+                    continue
+                if scope_names and f"{row} / {opt_name}" not in scope_names and row not in scope_names:
+                    continue
+                walked_keys.add((row, option_key(opt_name)))
+                if row in group and row not in osd:
+                    print(f"skipping {row} / {opt_name}: its row is in the reviewed scope's OSD group ({OSD_GROUP}), "
+                          "proved only through the camera's own picture: --eyes osd or osd-all", flush=True)
+                    continue
+                out.append({"path": r["path"], "kind": "axis", "option": opt_name, "values": None, "labels": labels,
+                            "discover": True, **({"eyes": "osd"} if row in osd else {})})
     return out
 
 

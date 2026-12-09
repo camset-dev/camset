@@ -90,7 +90,7 @@ def option_index(cam, labels, kind: str = "list", table=None) -> int | None:
         if len(same) == 1:
             return same[0]
     hits = _matches(bar_text(cam), labels)
-    if s.scroll is None and s.row is not None and s.count == len(labels) and frames is None:
+    if kind == "list" and s.scroll is None and s.row is not None and s.count == len(labels) and frames is None:
         # pass 1's lists are in screen order; a table walk's are in Down order from the saved option
         # (Image Quality's File Format opens on JPEG, its second row): text only there
         return s.row if (not hits or s.row in hits) else None

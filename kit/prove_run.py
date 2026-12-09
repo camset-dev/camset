@@ -115,7 +115,7 @@ from runner import (EXIT_UNRESTORED, add_allow_argument, add_audio_argument, add
                     load_scan, log_network_decided, menu_from_shooting, network_decided_or_exit, network_readings,
                     network_values, read_json, recorded_mode, restoring, row_values, scan_dir, values_withheld)
 from runner import (add_chose_info_ok_argument, add_info_ok_argument, chose_info_ok_or_exit, definition,  # noqa: E402
-                    info_ok_or_exit, row_labels, row_questions_or_exit, session_start, shows_main)
+                    info_ok_or_exit, row_labels, row_questions_or_exit, session_start, shows_main, write_json)
 # the run's settings live with their readers, and main() sets them there (proving.base.MAP, proving.jobs.HELP_TEXT,
 # proving.sidelists.SPREAD); the tests point proving.base's and proving.tables' places at their own files
 import proving.base  # noqa: E402
@@ -251,7 +251,7 @@ def _prove_row(cam, link, run, job, base_path: Path, out, top, flags) -> Path:
     cam.press("right")
     if cam.read().kind != kind:
         refuse_or_fail(cam, name, f"not a {kind}")
-    if n == 1 and kind == "list":
+    if n == 1 and kind in ("list", "submenu"):
         # one option only (XAVC HS 8K's Rec Frame Rate under PAL): nothing to choose, so its display proves it
         return prove_by_display(cam, link, run, job, base_path, out, top, row_place, attempt)
     c = which_option(cam, job)
@@ -647,14 +647,52 @@ def first_eyes_or_exit(todo: list, eyes: str) -> None:
 
 
 def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
-    """One carousel option's second axis: every value (Right/Left the short way round, axes wrap),
-    OK, download, diff. The option is found by its title being one of its axis values ("Custom 2"
-    is still the Custom option). The last visit puts the axis back on the value it held and the
+    """One carousel option's second axis: every value (Right/Left, wrapping or bounded), OK, download, diff.
+    If `job["values"]` is None (default-proof discovery without a prior `axis_walk.py`), walks the axis read-only
+    on arrival and persists it to `axes.json` first. The last visit puts the axis back on the value it held and the
     carousel back on the option it opened on; that diff must be empty."""
-    path, vals = job["path"], job["values"]
-    name, n = f"{' > '.join(path)} / {job['option']}", len(vals)       # a submenu's row by its whole path (job_key)
-    base = camset.read(base_path)
+    path, vals = job["path"], job.get("values")
+    name = f"{' > '.join(path)} / {job['option']}"       # a submenu's row by its whole path (job_key)
     row_place = place(cam)
+    if vals is None:
+        import axis_walk
+
+        cam.press("right")
+        if cam.read().kind != "dialog":
+            raise Failed(f"{name}: Right opened {cam.read().kind}, not the carousel")
+        want_opt = option_key(main_name(job["option"], "dialog"))
+        limit = max(40, len(job.get("labels") or ()) + 2)
+        for _ in range(limit):
+            if option_key(main_name(axis_title(cam), "dialog")) == want_opt:
+                break
+            cam.press("down")
+        else:
+            raise Failed(f"{name}: never reached option {job['option']!r}")
+        got_walk = axis_walk.walk_option_axis(cam, axis_title)
+        cam.press("menu")
+        if not same_place(place(cam), row_place):
+            to_row(cam, path, top, row_place)
+        axes_path = Path(proving.base.AXES)
+        found = read_json(axes_path) if axes_path.exists() else {}
+        mine = (
+            None
+            if proving.base.MAP == proving.base.PASS1 / "map_all.json"
+            else proving.base.map_key(proving.base.MAP, axes_path.parent.parent)
+        )
+        entry = {**got_walk, **({"map": mine} if mine else {})}
+        axis_walk.save_axis_entry(found, " > ".join(path), main_name(job["option"], "dialog"), entry, mine)
+        axes_path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(axes_path, found, indent=1, ensure_ascii=False)
+        vals = got_walk["values"]
+        job["values"] = vals
+        if got_walk.get("wraps") is False:
+            job["wraps"] = False
+        if len(vals) < 2:
+            print(f"{name}: single axis value {vals!r}; skipped", flush=True)
+            return base_path
+
+    n = len(vals)
+    base = camset.read(base_path)
     last, order, a0, prev, saved, downs0, rebase = base_path, None, None, None, None, 0, None
     listed = carousel_labels(path)              # the carousel's options: one OCR names plainly asks no reader (B8)
     while True:
@@ -691,8 +729,11 @@ def prove_axis_row(cam, link, run, job, base_path: Path, out, top=None) -> Path:
         elif cur != prev:
             raise Failed(f"{name}: the axis shows {vals[cur] if cur is not None else None!r}, the last OK chose {vals[prev]!r}")
         k = order.pop(0)
-        d = (k - cur) % n
-        key, steps = ("right", d) if d <= n - d else ("left", n - d)
+        if job.get("wraps", True):
+            d = (k - cur) % n
+            key, steps = ("right", d) if d <= n - d else ("left", n - d)
+        else:
+            key, steps = ("right", k - cur) if k >= cur else ("left", cur - k)
         for _ in range(steps):
             cam.press(key)
             if cam.read().kind != "dialog":
@@ -1397,7 +1438,7 @@ def _run_main(a, network, allowance, sets, body):
     if help_text:
         if a.run == "kit2_pass2":
             sys.exit("--help-text writes no proofs: give it its own --run (kit2_help)")
-        todo = [j for j in todo if j["kind"] in ("list", "dialog")]
+        todo = [j for j in todo if j["kind"] in ("list", "dialog", "submenu")]
     # the attempts prove_run finished: a cut-short attempt's proofs are left out of the report (pass2_report's
     # unfinished), so its options are made again rather than skipped (the Still Fn tile's two cut passes and a dial
     # cell stopped by the STOP file)
@@ -1432,8 +1473,11 @@ def _run_main(a, network, allowance, sets, body):
     if a.list:
         for j in todo:
             left = len(planned(j) - set(j.get("done", done.get(job_key(j), set()))))
-            print(f"   {job_key(j):60s} {j['kind']:9s} {len(planned(j)):3d} options"
-                  + (f", {left} still to prove" if left < len(planned(j)) else ""), flush=True)
+            unwalked = j["kind"] == "axis" and j.get("values") is None
+            opts_txt = "(walked on arrival)" if unwalked else f"{len(planned(j)):3d} options"
+            print(f"   {job_key(j):60s} {j['kind']:9s} {opts_txt}"
+                  + (f", {left} still to prove" if not unwalked and left < len(planned(j)) else ""),
+                  flush=True)
         return
     # no reader listed: stop before the link opens, nothing pressed; with nothing to prove no reader is asked, so the
     # start file (--start) goes back all the same, as a put-back must never need a reader

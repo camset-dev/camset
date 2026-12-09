@@ -132,6 +132,14 @@ GLYPHS = {
     "strip_left": (132, 340, 158, 375),   # ‹ › around a value strip under the title
     "strip_right": (597, 340, 623, 375),
 }
+ALL_AXIS_GLYPHS = ("side_left", "side_right", "strip_left", "strip_right")
+
+
+def has_axis_glyphs(glyphs: dict | None) -> bool:
+    """Whether a carousel frame shows any second-axis arrow (`side_*` or `strip_*`, including single-ended ones)."""
+    return bool(glyphs and any(glyphs.get(g) for g in ALL_AXIS_GLYPHS))
+
+
 SUB_BOX = (125, 176, 185, 250)         # › box: Right opens a sub-panel
 # where a carousel option's own fields are looked for: right of the divider and under the title line (x, y from). Lit,
 # the box is filled orange 211 x 56 at y 351 (Cont. Bracket's, kit2_fin_brtype_cont 00006), 248 or 58 wide (Focus
@@ -1479,6 +1487,8 @@ def _dialog(a, s: Screen):
         else:
             s.slots.append("empty")
     _dialog_field(a, s)
+    if s.field is None:
+        s.features["field_boxes"] = len(unlit_field_boxes(a))
     centre = DIALOG_SLOTS[CENTRE]
     _sig(s, b"dialog",
                         # at twice the old resolution: neighbouring Picture Profile options (PP3/PP4) were
@@ -1508,6 +1518,32 @@ def _dialog_field(a, s: Screen):
     s.boxes = _split_sides(g, _line_boxes(g, box, x0), box)
     s.field = s.boxes.index((x, x + w - 1))
     s.bar = (y, y + h - 1)
+
+
+def unlit_field_boxes(a) -> list[tuple[int, int]]:
+    """Detect unlit grey rectangular field-box outlines below a dialog title while the carousel option itself is lit."""
+    import cv2
+
+    g = _grey(a)
+    o = _orange(a)
+    x0, y0, x1, y1 = 120, 335, 632, 420
+    if g.shape[0] < y1 or g.shape[1] < x1:
+        return []
+    edge = ((g[y0:y1, x0:x1] > 75) & ~o[y0:y1, x0:x1]).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(edge, connectivity=8)
+    found: list[tuple[int, int]] = []
+    eh, ew = edge.shape
+    for i in range(1, n):
+        x, y, w, h, _area = (int(v) for v in stats[i, :5])
+        if w < 40 or not 32 <= h <= 70:
+            continue
+        top_edge = max(float(edge[yy, x:x + w].mean()) for yy in range(y, min(eh, y + 3)))
+        bot_edge = max(float(edge[yy, x:x + w].mean()) for yy in range(max(0, y + h - 3), y + h))
+        left_edge = max(float(edge[y:y + h, xx].mean()) for xx in range(x, min(ew, x + 3)))
+        right_edge = max(float(edge[y:y + h, xx].mean()) for xx in range(max(0, x + w - 3), x + w))
+        if min(top_edge, bot_edge, left_edge, right_edge) >= 0.55:
+            found.append((x0 + x, x0 + x + w - 1))
+    return sorted(found)
 
 
 def _lit_box(o):
@@ -2120,6 +2156,35 @@ def _rows_pictures(g, s: Screen, x0: int) -> tuple:
     return value, _binarize_small(others, (x0, MENU_ROW_TOP, 636, 425), (64, 38), 150)
 
 
+def _sub_radios(g, o, rows: list) -> dict[int, bool]:
+    """Detect circular radio buttons (`cx ≈ 80`) inside submenu row bands: `{row_idx: is_selected}`."""
+    import cv2
+
+    found: dict[int, bool] = {}
+    if g.shape[1] < 108:
+        return found
+    for i, (t, b) in enumerate(rows):
+        t0, b0 = max(0, int(t)), min(g.shape[0], int(b))
+        if b0 - t0 < 20:
+            continue
+        band = (g[t0:b0, 65:96] > 120).astype(np.uint8)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(band, connectivity=8)
+        for comp in range(1, n):
+            x, y, w, h, area = (int(v) for v in stats[comp, :5])
+            if not (15 <= w <= 23 and 15 <= h <= 23 and abs(w - h) <= 4 and area >= 100):
+                continue
+            if int((g[t0 + 8:b0 - 8, 58:68] > 140).sum()) >= 15:
+                continue
+            if int((g[t0 + 8:b0 - 8, 94:108] > 140).sum()) >= 15:
+                continue
+            cx = 65 + x + w // 2
+            cy = t0 + y + h // 2
+            selected = int(o[max(0, cy - 4):cy + 5, max(0, cx - 4):cx + 5].sum()) > 25
+            found[i] = selected
+            break
+    return found
+
+
 def _submenu(a, s: Screen):
     o = _orange(a)
     rows = np.nonzero(o[:, 140:636].sum(axis=1) > 250)[0]
@@ -2128,6 +2193,13 @@ def _submenu(a, s: Screen):
     s.focus = "rows"
     _page_rows(a, s, 60)
     g = _grey(a)
+    radios = _sub_radios(g, o, s.rows)
+    is_radio = len(radios) >= 2 or (len(s.rows) == 1 and len(radios) == 1)
+    s.features["sub_radios"] = len(radios) if is_radio else 0
+    if is_radio:
+        sel = next((i for i, on in radios.items() if on), None)
+        if sel is not None:
+            s.current = sel
     _sig(s, b"submenu", np.array([s.row]),
                         _binarize_small(g, (0, 0, 640, 40), (80, 6)),          # breadcrumb + n/N
                         *_rows_pictures(g, s, 55))

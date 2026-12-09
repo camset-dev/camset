@@ -1374,7 +1374,7 @@ def unfinished(proofs: list, done: set, failing: dict, kept: frozenset = frozens
             # an axis put-back ends its attempt even when it left a record differing (explained, not failed, since
             # ); a list row's last proof with changes is a sticky side effect, and that attempt never ended
             ended = bool(last.get("final")) if last.get("kind") == "axis" else \
-                not last.get("changes") and (last.get("final") or last.get("kind") in ("list", "dialog")) \
+                not last.get("changes") and (last.get("final") or last.get("kind") in ("list", "dialog", "submenu")) \
                 or proof_frame(last) in kept
             if ended and proof_frame(last) < frame:
                 continue                 # that attempt ended as it began; the failure came after it
@@ -1446,7 +1446,7 @@ def put_back_only(r: dict, last: dict) -> bool:
     start and was chosen to put the saved option back: its session's last choice (`last`: {(row, base): the session's
     last download number}, rows_of) or a table's put-back ("planned": false). Its value is only what the session
     started from."""
-    if r.get("applied") is False or r.get("kind") not in ("list", "sidelist", "dialog", "table") or wrote(r):
+    if r.get("applied") is False or r.get("kind") not in ("list", "sidelist", "dialog", "table", "submenu") or wrote(r):
         return False
     return r.get("planned") is False or (bool(r.get("dat")) and
                                          dat_number(r.get("dat")) == last.get((row_name(r), r.get("base"))))
@@ -1473,7 +1473,7 @@ def not_one_to_one(proofs: list, row: str, key: str, vals: dict, kinds: set, car
     apart by their place in the list, and a value carried over from the option before (carried: (dat, key)) is not
     the label's."""
     notes = []
-    if kinds & {"list", "dialog", "sidelist", "table", "axis"}:
+    if kinds & {"list", "dialog", "sidelist", "table", "axis", "submenu"}:
         wrote = collections.defaultdict(set)
         for r in proofs:
             if row_name(r) != row or r.get("applied") is False or r.get("planned") is False or r.get("final"):
@@ -1521,7 +1521,7 @@ def carried_over(proofs: list, skip: set = frozenset()) -> list:
     # diff is none (or, on an older line, another option's), so the next option's kept value would pass for its own
     groups = collections.defaultdict(list)
     for i, r in enumerate(proofs):
-        if i in skip or r.get("applied") is False or r.get("kind") not in ("list", "dialog", "sidelist", "table") \
+        if i in skip or r.get("applied") is False or r.get("kind") not in ("list", "dialog", "sidelist", "table", "submenu") \
                 or r.get("proof") == "display":
             continue
         groups[(row_name(r), r.get("attempt") or r.get("base"))].append(r)
@@ -1568,7 +1568,7 @@ def two_labels_one_value(opts: dict, recs: dict) -> dict:
     lines of one label (same_label) that wrote one value are one option, whatever their index: a grid's line, which
     option_key keys by its attempt, and another walk's line of the same pair (Bracket Type). One label
     writing two values is not_one_to_one's."""
-    if len(recs) != 1 or not all(o["kind"] == "list" for o in opts.values()):
+    if len(recs) != 1 or not all(o["kind"] in ("list", "submenu") for o in opts.values()):
         return {}
     (key, _), = recs.items()
     by_value = collections.defaultdict(list)
@@ -2352,7 +2352,7 @@ def scale_verdict(opts: dict, kinds: set, key: str, vals: dict, s: dict | None, 
     if "wbgrid" in kinds:
         o = next(o for o in opts.values() if o["kind"] == "wbgrid")
         return lines.get((o["preset"], o.get("context") or "", key))
-    if kinds <= {"list", "dialog", "axis"} and s and len(s.get("values") or []) > len(set(map(str, vals.values()))):
+    if kinds <= {"list", "dialog", "axis", "submenu"} and s and len(s.get("values") or []) > len(set(map(str, vals.values()))):
         return scale_line(vals)
     return None
 
@@ -2393,7 +2393,7 @@ def start_lines(opts: dict) -> frozenset:
     setting (decision 16), and it is credited to nothing, as a "planned": false line is not. A row walked whole (every place of its list chosen,
     from the first to the farthest, refused ones included) keeps its start: there it is one option among all of them.
     Carousels, dialogs, axes and tables go by their own rules (a table sampled from the start: sampled_from_start)."""
-    if not opts or any(o["kind"] not in ("list", "sidelist") for o in opts.values()):
+    if not opts or any(o["kind"] not in ("list", "sidelist", "submenu") for o in opts.values()):
         return frozenset()
     places = {i for i in opts if isinstance(i, int)}
     if not places or places == set(range(max(places) + 1)):
@@ -2759,7 +2759,7 @@ def _print_report_summary(a, ctx: SimpleNamespace, report: list, name_disputes: 
     disagree = []
     for r in proofs:
         v = r.get("vlm")
-        if v and r.get("kind") in ("list", "dialog", "sidelist", "axis", "table"):
+        if v and r.get("kind") in ("list", "dialog", "sidelist", "axis", "table", "submenu"):
             elab = effective_label(r)
             want = re.sub(r"[\s.:()]+", "", elab.lower())
             got = re.sub(r"[\s.:()]+", "", str(v).lower())

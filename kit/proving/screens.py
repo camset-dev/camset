@@ -217,7 +217,7 @@ def pass_note(cam, row: str, lit_before: str, words: bool = True) -> dict:
 # 260193-260368: 118-134 grey, 225-245 white); within GREY_TELL of GREY_LINE either way, or with fewer than GREY_MIN
 # such pixels, it cannot be told
 GREY_INK, GREY_LINE, GREY_TELL, GREY_MIN = 60, 170, 20, 150
-OPTION_X = {"list": BAR_X["list"], "sidelist": (305, 595)}      # an option's text, beside its radio or scroll bar
+OPTION_X = {"list": BAR_X["list"], "sidelist": (305, 595), "submenu": (105, 470)}      # an option's text, beside its radio or scroll bar
 
 
 def drawn_grey(cam) -> tuple:
@@ -277,7 +277,8 @@ def _grey_band(image, kind: str, t: int, b: int) -> tuple:
 
 # where a list's and a side list's options stand: from the top of the first to the bottom of the last a screen can
 # draw (camkit.screen's LIST_SCROLL and SIDE_SCROLL tracks), one bar's height and 4 px apart (sidelists.from_neighbours)
-OPTION_Y = {"list": (screen.LIST_SCROLL[2], screen.LIST_SCROLL[3]), "sidelist": (screen.SIDE_SCROLL[1], screen.SIDE_SCROLL[2])}
+OPTION_Y = {"list": (screen.LIST_SCROLL[2], screen.LIST_SCROLL[3]), "sidelist": (screen.SIDE_SCROLL[1], screen.SIDE_SCROLL[2]),
+            "submenu": (screen.MENU_ROW_TOP, 425)}
 
 
 def grey_rows(cam) -> list:
@@ -308,6 +309,8 @@ def bar_text(cam) -> str:
     if not s.bar or s.kind not in BAR_X:
         return ""
     x0, x1 = BAR_X[s.kind]
+    if s.kind == "submenu" and (getattr(s, "features", None) or {}).get("sub_radios"):
+        x0 = 94
     pad = -2 if s.kind == "list" else 0
     t = ocr.text_in(ocr.read([f.path])[f.path], (x0, s.bar[0] - pad, x1, s.bar[1] + pad)).strip(" •")
     return re.sub(r"\s+[oO0]$", "", t)              # the radio circle OCR reads as a letter
