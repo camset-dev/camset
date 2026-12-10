@@ -41,14 +41,20 @@
   ],
   "LABEL_FIXES": {
     "￾4": "4",
+    "›4": "4",
     "PPЗ": "PP3",
     "PРЗ": "PP3",
     "$709": "s709",
     "(Instant)": "IN(Instant)",
     "O Exposure: On": "Exposure: On",
     "› sRGB": "sRGB",
-    "33м L: 33M": "33M L: 33M",
-    "8.2м S: 8.2M": "8.2M S: 8.2M",
+    "33м L: 33M": "L: 33M",
+    "14M M: 14M": "M: 14M",
+    "8.2M S: 8.2M": "S: 8.2M",
+    "8.2м S: 8.2M": "S: 8.2M",
+    "RAVHQ Compressed(HQ)": "Compressed(HQ)",
+    "RAW Compressed": "Compressed",
+    "Lossless Comp RAW": "Lossless Comp",
     "- 1.5": "-1.5"
   },
   "COPY_MODES": [
@@ -9709,8 +9715,42 @@
         }
       ]
     },
+    "global:0x01d6": {
+      "name": "File Format (one slot)"
+    },
     "global:0x01d8": {
-      "name": "Image Quality Settings / RAW File Type / SLOT 1"
+      "name": "RAW File Type (one slot)"
+    },
+    "global:0x01da": {
+      "name": "JPEG/HEIF Quality (one slot)"
+    },
+    "global:0x01dc": {
+      "name": "JPEG/HEIF Quality (one slot, copy)"
+    },
+    "global:0x01de": {
+      "name": "JPEG/HEIF Image Size (one slot)"
+    },
+    "global:0x01e0": {
+      "name": "JPEG/HEIF Image Size (one slot, copy)"
+    },
+    "global:0x01e2": {
+      "name": "JPEG/HEIF Switch (Slot 1, copy)",
+      "note": "Written with JPEG/HEIF Switch (0x01d4): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike."
+    },
+    "global:0x01ee": {
+      "name": "JPEG/HEIF Switch (Slot 2, copy)",
+      "note": "Written with JPEG/HEIF Switch (0x01d4): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike."
+    },
+    "global:0x01fc": {
+      "name": "Movie File Format"
+    },
+    "global:0x1816": {
+      "name": "Movie file format is HD (flag)",
+      "note": "Written with Movie File Format (0x01fc): 1 under XAVC S HD and XAVC S-I HD, 8 under 4K formats."
+    },
+    "global:0x1a52": {
+      "name": "Rec Frame Rate (active format)",
+      "note": "The frame rate of the active movie format, written with Rec Frame Rate and with Movie File Format."
     },
     "global:0x028a": {
       "name": "Color Space",
@@ -18329,6 +18369,36 @@
       "global:0x11a1",
       3,
       "4"
+    ],
+    [
+      "global:0x01e2",
+      1,
+      "JPEG"
+    ],
+    [
+      "global:0x01e2",
+      2,
+      "HEIF"
+    ],
+    [
+      "global:0x01ee",
+      1,
+      "JPEG"
+    ],
+    [
+      "global:0x01ee",
+      2,
+      "HEIF"
+    ],
+    [
+      "global:0x1816",
+      1,
+      "HD format"
+    ],
+    [
+      "global:0x1816",
+      8,
+      "4K format"
     ]
   ],
   "HAND_PLACES": {
@@ -18814,6 +18884,12 @@
     },
     "global:0x0238": {
       "row": "Setup > NTSC/PAL Selector"
+    },
+    "global:0x1816": {
+      "row": "Shooting > File Format"
+    },
+    "global:0x1a52": {
+      "row": "Shooting > Movie Settings > Rec Frame Rate"
     }
   }
 }

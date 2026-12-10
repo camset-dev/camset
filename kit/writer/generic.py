@@ -308,10 +308,15 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 for lab, v in r["proved"].items():
                     if isinstance(v, (list, dict)):
                         continue
+                    cleaned = clean(lab)
+                    fixed = T.LABEL_FIXES.get(cleaned) or T.LABEL_FIXES.get(lab)
+                    want = fixed or cleaned
                     if v not in labels:
-                        labels[v] = clean(lab)
-                        changed.append((k, s["name"], v, None, clean(lab)))
-                    elif labels[v] != clean(lab):
+                        labels[v] = want
+                        if fixed is not None:
+                            over[k][v] = "hand table"
+                        changed.append((k, s["name"], v, None, want))
+                    elif labels[v] != want:
                         over[k][v] = "hand table"
                 s["values"] = [[v, lab] for v, lab in sorted(labels.items())]
                 unresolved += [{"key": k, "row": re.sub(r" \[field \d+\]$", "", e["row"]), "value": n["value"],
@@ -329,9 +334,12 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                     unresolved.append({"key": k, "row": re.sub(r" \[field \d+\]$", "", e["row"]), "value": v,
                                        "label": labels[v], "camera": conflicts[v].get("camera")})
                     continue
-                # a label checked by hand stands (VALUE_FIXES), and a carousel's option takes its own name (CAROUSEL)
-                new = T.VALUE_FIXES.get((k, v)) or T.CAROUSEL.get((k, v)) or clean(lab)
-                if (k, v) in T.VALUE_FIXES or (k, v) in T.CAROUSEL:
+                # a label checked by hand stands (VALUE_FIXES), a carousel's option takes its own name (CAROUSEL), and an
+                # OCR slip mended in LABEL_FIXES takes its fixed spelling
+                cleaned = clean(lab)
+                fixed = T.LABEL_FIXES.get(cleaned) or T.LABEL_FIXES.get(lab)
+                new = T.VALUE_FIXES.get((k, v)) or T.CAROUSEL.get((k, v)) or fixed or cleaned
+                if (k, v) in T.VALUE_FIXES or (k, v) in T.CAROUSEL or fixed is not None:
                     over[k][v] = "hand table"
                 if labels.get(v) != new:
                     changed.append((k, s["name"], v, labels.get(v), new))
