@@ -1335,3 +1335,19 @@ def test_new_records_supports_16bit_byte_offsets_and_guards_bounds(tmp_path, mon
     assert by["global:0x018c@262"]["in_sets"] is False
     assert "set:0x0180@999" not in by
     assert "byte offset 999 runs past the record's" in said
+
+
+def test_label_fixes_applies_to_proved_report_values(tmp_path, monkeypatch, capsys):
+    """LABEL_FIXES fixes OCR slips on newly proved values straight from report.json and credits 'hand table'."""
+    c = Cam(tmp_path, monkeypatch)
+    c.report([{
+        "row": "Exposure/Color > Color Space",
+        "options": 2,
+        "notices": [],
+        "records": {"global:0x028a": rec({"› sRGB": 0, "AdobeRGB": 1})},
+    }])
+    c.tables(LABEL_FIXES={"› sRGB": "sRGB"})
+    c.write(capsys)
+    by, ev = published(c)
+    assert by["global:0x028a"]["values"] == [[0, "sRGB"], [1, "AdobeRGB"]]
+    assert ev["global:0x028a"]["proved"]["names"] == {"0": "hand table", "1": "one reader"}

@@ -12,8 +12,8 @@ enums:
       doc: Audio Rec Level [Shooting > Audio Recording]. live settings; 1 of 1 settings on it proved on the camera.
     0x0050:
       id: power_save
-      doc: 'Power Save [Setup > Power Setting Option]: 1 30 Min, 4 1 Min. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Power Save [Setup > Power Save]: 1 30 Min, 4 1 Min. live settings; 1 of 1 settings on it proved on the
+        camera.'
     0x0051:
       id: playback_monitor_vol
       doc: Playback/Monitor. Vol. [Setup > Sound Option]. live settings; 1 of 1 settings on it proved on the camera.
@@ -34,11 +34,11 @@ enums:
         3 Diag. + Square Grid. live settings; 1 of 1 settings on it proved on the camera.'
     0x0076:
       id: bluetooth_function
-      doc: 'Bluetooth Function [Network > Bluetooth]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Bluetooth Function [Network > Bluetooth Function]: 0 Off, 1 On. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x007d:
       id: airplane_mode
-      doc: 'Airplane Mode [Network > Network Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
+      doc: 'Airplane Mode [Network > Airplane Mode]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
         the camera.'
     0x00c8:
       id: finder_frame_rate_00c8
@@ -204,45 +204,45 @@ enums:
       doc: 'JPEG/HEIF Switch [Shooting > Image Quality/Rec]: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings;
         1 of 1 settings on it proved on the camera.'
     0x01d6:
-      id: image_quality_settings_o_file_format_slot_1
-      doc: 'Image Quality Settings / o File Format / SLOT 1 [Shooting > Image Quality/Rec]: 0 RAW, 1 RAW & JPEG,
-        2 RAW & HEIF, 3 JPEG, 4 HEIF. live settings; 1 of 1 settings on it proved on the camera.'
+      id: file_format_01d6
+      doc: 'File Format (one slot) [Shooting > Image Quality/Rec]: 0 RAW, 1 RAW & JPEG, 2 RAW & HEIF, 3 JPEG, 4
+        HEIF. live settings; 1 of 1 settings on it proved on the camera.'
     0x01d8:
-      id: image_quality_settings_raw_file_type_slot_1
-      doc: 'Image Quality Settings / RAW File Type / SLOT 1 [Shooting > Image Quality/Rec]: 1 Lossless Comp RAW,
-        5 RAVHQ Compressed(HQ), 6 RAW Compressed. live settings; 1 of 1 settings on it proved on the camera.'
+      id: raw_file_type_01d8
+      doc: 'RAW File Type (one slot) [Shooting > Image Quality/Rec]: 1 Lossless Comp, 5 Compressed(HQ), 6 Compressed.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x01da:
-      id: image_quality_settings_jpeg_quality_slot_1
-      doc: 'Image Quality Settings / JPEG Quality / SLOT 1 [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine,
-        2 Standard, 3 Light. live settings; 1 of 1 settings on it proved on the camera.'
+      id: jpeg_heif_quality
+      doc: 'JPEG/HEIF Quality (one slot) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x01dc:
-      id: image_quality_settings_jpeg_quality_slot_1_01dc
-      doc: 'Image Quality Settings / JPEG Quality / SLOT 1 [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine,
-        2 Standard, 3 Light. live settings; 1 of 1 settings on it proved on the camera.'
+      id: jpeg_heif_quality_01dc
+      doc: 'JPEG/HEIF Quality (one slot, copy) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard,
+        3 Light. live settings; 1 of 1 settings on it proved on the camera.'
     0x01de:
-      id: image_quality_settings_jpeg_image_size_slot_1
-      doc: 'Image Quality Settings / JPEG Image Size / SLOT 1 [Shooting > Image Quality/Rec]: 0 33м L: 33M, 1 14M
-        M: 14M, 2 8.2M S: 8.2M. live settings; 1 of 1 settings on it proved on the camera.'
+      id: jpeg_heif_image_size
+      doc: 'JPEG/HEIF Image Size (one slot) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x01e0:
-      id: image_quality_settings_jpeg_image_size_slot_1_01e0
-      doc: 'Image Quality Settings / JPEG Image Size / SLOT 1 [Shooting > Image Quality/Rec]: 0 33м L: 33M, 1 14M
-        M: 14M, 2 8.2M S: 8.2M. live settings; 1 of 1 settings on it proved on the camera.'
+      id: jpeg_heif_image_size_01e0
+      doc: 'JPEG/HEIF Image Size (one slot, copy) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x01e2:
       id: jpeg_heif_switch_01e2
-      doc: 'JPEG/HEIF Switch [Shooting > Image Quality/Rec]: 1 JPEG, 2 HEIF(4:2:2). live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'JPEG/HEIF Switch (Slot 1, copy) [Shooting > Image Quality/Rec]: 1 JPEG, 2 HEIF. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x01ee:
       id: jpeg_heif_switch_01ee
-      doc: 'JPEG/HEIF Switch [Shooting > Image Quality/Rec]: 1 JPEG, 2 HEIF(4:2:2). live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'JPEG/HEIF Switch (Slot 2, copy) [Shooting > Image Quality/Rec]: 1 JPEG, 2 HEIF. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x01fa:
       id: aspect_ratio
       doc: 'Aspect Ratio [Shooting > Image Quality/Rec]: 0 3:2, 1 4:3, 2 16:9, 3 1:1. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x01fc:
-      id: file_format
-      doc: 'File Format [Shooting > Image Quality/Rec]: 6 XAVC HS 4K, 7 XAVC S 4K, 8 XAVC S HD, 9 XAVC S-I 4K, 10
-        XAVC S-I HD. live settings; 1 of 1 settings on it proved on the camera.'
+      id: movie_file_format
+      doc: 'Movie File Format [Shooting > Image Quality/Rec]: 6 XAVC HS 4K, 7 XAVC S 4K, 8 XAVC S HD, 9 XAVC S-I
+        4K, 10 XAVC S-I HD. live settings; 1 of 1 settings on it proved on the camera.'
     0x0200:
       id: rec_frame_rate
       doc: 'Rec Frame Rate [Shooting > Image Quality/Rec]: 0 60p, 1 50p, 4 24p, 5 120p, 6 100p. live settings; 1
@@ -408,8 +408,8 @@ enums:
         on the camera.'
     0x028a:
       id: color_space
-      doc: 'Color Space [Shooting > Image Quality/Rec]: 0 › sRGB, 1 AdobeRGB. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Color Space [Shooting > Image Quality/Rec]: 0 sRGB, 1 AdobeRGB. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x028c:
       id: shading_comp
       doc: 'Shading Comp. [Shooting > Image Quality/Rec]: 0 Auto, 1 Low, 2 Off. live settings; 1 of 1 settings on
@@ -755,7 +755,8 @@ enums:
         settings; 1 of 1 settings on it proved on the camera.'
     0x0381:
       id: af_illuminator
-      doc: 'AF Illuminator [Focus > AF/MF]: 0 Auto, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF Illuminator [Focus > AF Illuminator]: 0 Auto, 1 Off. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x0383:
       id: aperture_drive_in_af_0383
       doc: 'Aperture Drive in AF [Focus > AF/MF]: 0 Focus Priority, 1 Standard. live settings; 1 of 1 settings on
@@ -814,8 +815,8 @@ enums:
         proved on the camera.'
     0x03a3:
       id: recognition_target
-      doc: 'Recognition Target [Focus > Subject Recognition]: 0 Auto, 1 Human, 2 Animal/Bird, 3 Animal, 4 Bird,
-        5 Insect, 6 Car/Train, 7 Airplane. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Recognition Target [Focus > Recognition Target]: 0 Auto, 1 Human, 2 Animal/Bird, 3 Animal, 4 Bird, 5
+        Insect, 6 Car/Train, 7 Airplane. live settings; 1 of 1 settings on it proved on the camera.'
     0x03a5:
       id: right_left_eye_select
       doc: 'Right/Left Eye Select [Focus > Subject Recognition]: 0 Auto, 1 Right Eye, 2 Left Eye. live settings;
@@ -914,8 +915,8 @@ enums:
         settings; 1 of 1 settings on it proved on the camera.'
     0x03d3:
       id: cnct_while_power_off
-      doc: 'Cnct. while Power OFF [Network > [Cnct./Remote Sht.]: 0 On, 1 Off. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Cnct. while Power OFF [Network > Cnct. while Power OFF]: 0 On, 1 Off. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x03d4:
       id: still_img_save_dest
       doc: 'Still Img. Save Dest. [Network > [Cnct./Remote Sht.]: 0 Destination Only, 1 Dest.+Camera, 2 Camera Only.
@@ -942,28 +943,28 @@ enums:
         on it proved on the camera.'
     0x03f5:
       id: bluetooth_rmt_ctrl
-      doc: 'Bluetooth Rmt Ctrl [Network > Bluetooth]: 2 On, 3 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Bluetooth Rmt Ctrl [Network > Bluetooth Rmt Ctrl]: 2 On, 3 Off. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x03fd:
       id: bluetooth_function_03fd
-      doc: 'Bluetooth Function [Network > Bluetooth]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Bluetooth Function [Network > Bluetooth Function]: 0 On, 1 Off. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x03fe:
       id: airplane_mode_03fe
-      doc: 'Airplane Mode [Network > Network Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
+      doc: 'Airplane Mode [Network > Airplane Mode]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
         the camera.'
     0x0403:
       id: custom_key_dial_set_front_dial_4_229_218
-      doc: Custom Key/Dial Set. / Front dial @4.229.218 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Custom Key/Dial Set. / Front dial @4.229.218 [Setup > Custom Key/Dial Set. / Front dial @4.229.218].
+        live settings; 1 of 1 settings on it proved on the camera.
     0x0405:
       id: custom_key_dial_set_rear_dial_l_4_229_270
       doc: Custom Key/Dial Set. / Rear Dial L @4.229.270 [Setup > Operation Customize]. live settings; 1 of 1 settings
         on it proved on the camera.
     0x0407:
       id: custom_key_dial_set_rear_dial_r_4_229_322
-      doc: Custom Key/Dial Set. / Rear Dial R @4.229.322 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      doc: Custom Key/Dial Set. / Rear Dial R @4.229.322 [Setup > Custom Key/Dial Set. / Rear Dial R @4.229.322].
+        live settings; 1 of 1 settings on it proved on the camera.
     0x0409:
       id: custom_key_dial_set_control_wheel_4_229_374
       doc: Custom Key/Dial Set. / Control Wheel @4.229.374 [Setup > Operation Customize]. live settings; 1 of 1
@@ -986,8 +987,8 @@ enums:
         settings on it proved on the camera.
     0x0413:
       id: custom_key_dial_set_multi_slc_center_btn_1_key_0
-      doc: Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.
+      doc: Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0 [Setup > Custom Key/Dial Set. / Multi-Slc Center
+        Btn @1.key.0]. live settings; 1 of 1 settings on it proved on the camera.
     0x0414:
       id: custom_key_dial_set_center_button_1_key_1
       doc: Custom Key/Dial Set. / Center Button @1.key.1 [Setup > Operation Customize]. live settings; 1 of 1 settings
@@ -1022,16 +1023,16 @@ enums:
         1 settings on it proved on the camera.
     0x041d:
       id: custom_key_dial_set_movie_front_dial_4_229_218
-      doc: 'Custom Key/Dial Set. / movie: Front dial @4.229.218 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      doc: 'Custom Key/Dial Set. / movie: Front dial @4.229.218 [Setup > Custom Key/Dial Set. / movie: Front dial
+        @4.229.218]. live settings; 1 of 1 settings on it proved on the camera.'
     0x041f:
       id: custom_key_dial_set_movie_rear_dial_l_4_229_270
       doc: 'Custom Key/Dial Set. / movie: Rear Dial L @4.229.270 [Setup > Operation Customize]. live settings; 1
         of 1 settings on it proved on the camera.'
     0x0421:
       id: custom_key_dial_set_movie_rear_dial_r_4_229_322
-      doc: 'Custom Key/Dial Set. / movie: Rear Dial R @4.229.322 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      doc: 'Custom Key/Dial Set. / movie: Rear Dial R @4.229.322 [Setup > Custom Key/Dial Set. / movie: Rear Dial
+        R @4.229.322]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0423:
       id: custom_key_dial_set_movie_control_wheel_4_229_374
       doc: 'Custom Key/Dial Set. / movie: Control Wheel @4.229.374 [Setup > Operation Customize]. live settings;
@@ -1054,8 +1055,8 @@ enums:
         1 of 1 settings on it proved on the camera.'
     0x042d:
       id: custom_key_dial_set_movie_multi_slc_center_btn_1_key_0
-      doc: 'Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0 [Setup > Custom Key/Dial Set. / movie: Multi-Slc
+        Center Btn @1.key.0]. live settings; 1 of 1 settings on it proved on the camera.'
     0x042e:
       id: custom_key_dial_set_movie_center_button_1_key_1
       doc: 'Custom Key/Dial Set. / movie: Center Button @1.key.1 [Setup > Operation Customize]. live settings; 1
@@ -1138,8 +1139,8 @@ enums:
         proved on the camera.
     0x0461:
       id: my_dial_settings_rear_dial_r_448_248_array
-      doc: My Dial Settings / Rear Dial R @448,248 [Setup > Dial Customize]. live settings; 3 of 3 settings on it
-        proved on the camera.
+      doc: My Dial Settings / Rear Dial R @448,248 [Setup > My Dial Settings / Rear Dial R @448,248]. live settings;
+        3 of 3 settings on it proved on the camera.
     0x0464:
       id: my_dial_settings_control_wheel_448_296_array
       doc: My Dial Settings / Control Wheel @448,296 [Setup > Dial Customize]. live settings; 3 of 3 settings on
@@ -1236,15 +1237,15 @@ enums:
         on it proved on the camera.'
     0x0485:
       id: monitor_off
-      doc: 'Monitor Off [Setup > Power Setting Option]: 0 Does not turn OFF, 11 30 Min. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Monitor Off [Setup > Monitor Off]: 0 Does not turn OFF, 11 30 Min. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x0486:
       id: power_save_by_monitor
       doc: 'Power Save by Monitor [Setup > Power Setting Option]: 0 Both Linked, 1 Open: Return, 2 Close: Power
         Save, 3 Does Not Link. live settings; 1 of 1 settings on it proved on the camera.'
     0x0487:
       id: auto_power_off_temp
-      doc: 'Auto Power OFF Temp. [Setup > Power Setting Option]: 0 Standard, 1 High. live settings; 1 of 1 settings
+      doc: 'Auto Power OFF Temp. [Setup > Auto Power OFF Temp.]: 0 Standard, 1 High. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x0488:
       id: r_4ch_audio_monitoring
@@ -1256,8 +1257,8 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x048b:
       id: usb_lun_setting
-      doc: 'USB LUN Setting [Setup > USB]: 0 Multi, 1 Single. live settings; 1 of 1 settings on it proved on the
-        camera.'
+      doc: 'USB LUN Setting [Setup > USB LUN Setting]: 0 Multi, 1 Single. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x048c:
       id: usb_power_supply
       doc: 'USB Power Supply [Setup > USB]: 1 Auto, 2 PORT1, 3 PORT2, 4 Off. live settings; 1 of 1 settings on it
@@ -1300,12 +1301,12 @@ enums:
         the camera.'
     0x049a:
       id: video_light_mode
-      doc: 'Video Light Mode [Setup > Setup Option]: 0 Power Link, 1 REC Link, 2 REC Link & STBY, 3 Auto. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Video Light Mode [Setup > Video Light Mode]: 0 Power Link, 1 REC Link, 2 REC Link & STBY, 3 Auto. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x049e:
       id: shutter_when_pwr_off
-      doc: 'Shutter When Pwr OFF [Setup > Setup Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shutter When Pwr OFF [Setup > Shutter When Pwr OFF]: 0 On, 1 Off. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x04b6:
       id: drive_mode_continuous_shooting
       doc: 'Drive Mode / Continuous Shooting [Shooting > Drive Mode]: 0 Continuous Shooting: Hi+, 1 Continuous Shooting:
@@ -2687,7 +2688,7 @@ enums:
         4 5(Locked On). live settings; 1 of 1 settings on it proved on the camera.'
     0x1072:
       id: recognition_sensitivity_1072
-      doc: 'Recognition Sensitivity [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 ›4, 4 5(High).
+      doc: 'Recognition Sensitivity [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
         live settings; 1 of 1 settings on it proved on the camera.'
     0x1074:
       id: recognition_part_1074
@@ -2940,7 +2941,8 @@ enums:
         settings on it proved on the camera.'
     0x12de:
       id: wi_fi_connect
-      doc: 'Wi-Fi Connect [Network > Wi-Fi]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Wi-Fi Connect [Network > Wi-Fi Connect]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
+        the camera.'
     0x1304:
       id: custom_key_setting_af_on_button_0_key_1
       doc: Custom Key Setting / AF-ON Button @0.key.1 [Setup > Operation Customize]. live settings; 1 of 1 settings
@@ -3628,8 +3630,8 @@ enums:
         on the camera.'
     0x1616:
       id: raw_file_type
-      doc: 'RAW File Type [Shooting > Composite RAW Sht.]: 1 Lossless Comp, 2 RAVHQ Compressed(HQ), 3 RAW Compressed.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'RAW File Type [Shooting > Composite RAW Sht.]: 1 Lossless Comp, 2 Compressed(HQ), 3 Compressed. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x1618:
       id: number_of_shots_1618
       doc: 'Number of Shots [Shooting > Composite RAW Sht.]: 0 4 shots, 1 8 shots, 2 16 shots. live settings; 1
@@ -3667,9 +3669,9 @@ enums:
       doc: 'User Bit Time Rec [Shooting > TC/UB]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved on the
         camera.'
     0x1816:
-      id: file_format_1816
-      doc: 'File Format [Shooting > Image Quality/Rec]: 1 XAVC S HD, 8 XAVC HS 4K. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: movie_file_format_is_hd
+      doc: 'Movie file format is HD (flag) [Shooting > Image Quality/Rec]: 1 HD format, 8 4K format. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x181b:
       id: af_trk_for_spd_chng
       doc: 'AF Trk for Spd Chng [Focus > AF/MF]: 0 Stable, 1 Standard, 2 Responsive. live settings; 1 of 1 settings
@@ -3739,7 +3741,7 @@ enums:
         on the camera.'
     0x1a1b:
       id: monitor_low_bright
-      doc: 'Monitor Low Bright [Setup > Power Setting Option]: 0 Does not turn OFF, 3 10 Sec, 8 1 Min. live settings;
+      doc: 'Monitor Low Bright [Setup > Monitor Low Bright]: 0 Does not turn OFF, 3 10 Sec, 8 1 Min. live settings;
         1 of 1 settings on it proved on the camera.'
     0x1a22:
       id: wind_nr_int_mic
@@ -3759,7 +3761,7 @@ enums:
         on the camera.'
     0x1a2a:
       id: video_light_mode_1a2a
-      doc: 'Video Light Mode (copy) [Setup > Setup Option]: 0 Power Link, 1 REC Link, 2 REC Link & STBY, 3 Auto.
+      doc: 'Video Light Mode (copy) [Setup > Video Light Mode]: 0 Power Link, 1 REC Link, 2 REC Link & STBY, 3 Auto.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x1a41:
       id: shooting_for_hdr
@@ -3767,16 +3769,16 @@ enums:
         proved on the camera.'
     0x1a43:
       id: raw_file_type_1a43
-      doc: 'RAW File Type [Shooting > Composite RAW Sht.]: 0 Lossless Comp, 1 RAVHQ Compressed(HQ), 2 RAW Compressed.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'RAW File Type [Shooting > Composite RAW Sht.]: 0 Lossless Comp, 1 Compressed(HQ), 2 Compressed. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x1a4c:
       id: r_4k_angle_of_view_priority
       doc: '4K angle of view Priority [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x1a52:
-      id: file_format_1a52
-      doc: 'File Format [Shooting > Image Quality/Rec]: 1 60p, 2 50p, 3 30p, 4 25p, 5 24p, 7 120p, 8 100p. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: rec_frame_rate_1a52
+      doc: 'Rec Frame Rate (active format) [Shooting > Image Quality/Rec]: 1 60p, 2 50p, 3 30p, 4 25p, 5 24p, 7
+        120p, 8 100p. live settings; 1 of 1 settings on it proved on the camera.'
     0x1b01:
       id: cnt_shoot_speed_boost_array
       doc: Cnt Shoot Speed Boost [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
@@ -4020,6 +4022,13 @@ enums:
         Priority, 4 Time-lapse: Shutter Priority, 5 Time-lapse: Manual Exposure. live settings; 1 of 1 settings
         on it proved on the camera.'
 -retired-ids:
+  image_quality_settings_o_file_format_slot_1: 0x01d6
+  image_quality_settings_raw_file_type_slot_1: 0x01d8
+  image_quality_settings_jpeg_quality_slot_1: 0x01da
+  image_quality_settings_jpeg_quality_slot_1_01dc: 0x01dc
+  image_quality_settings_jpeg_image_size_slot_1: 0x01de
+  image_quality_settings_jpeg_image_size_slot_1_01e0: 0x01e0
+  file_format: 0x01fc
   custom_key_dial_set_r_rear_dial_r_4_229_322: 0x0407
   custom_key_dial_set_multi_sic_center_btn_1_key_0: 0x0413
   custom_key_dial_set_movie_t_r_rear_dial_r_4_229_322: 0x0421
@@ -4031,6 +4040,8 @@ enums:
   add_item_array_0c9c: 0x0c9c
   add_item_array_0ca3: 0x0ca3
   add_item_array_0caa: 0x0caa
+  file_format_1816: 0x1816
+  file_format_1a52: 0x1a52
   monitor_display_all_info: 0x1b63
   monitor_display_all_info_exposure_display: 0x1b80
   finder_display_all_info_exposure_display: 0x1b82
