@@ -336,6 +336,132 @@
         ]
       ],
       "note": ""
+    },
+    "global:0x02f0": {
+      "like": "global:0x02d4",
+      "name": "SteadyShot",
+      "values": [
+        [
+          0,
+          "On"
+        ],
+        [
+          1,
+          "Off"
+        ]
+      ],
+      "note": "Shooting > Image Stabilization > SteadyShot. Its memory copies share the id."
+    },
+    "global:0x03a0": {
+      "like": "global:0x02d4",
+      "name": "Recognition Target",
+      "values": [
+        [
+          0,
+          "Human"
+        ],
+        [
+          1,
+          "Animal/Bird"
+        ],
+        [
+          2,
+          "Animal"
+        ],
+        [
+          3,
+          "Bird"
+        ],
+        [
+          4,
+          "Insect"
+        ],
+        [
+          5,
+          "Car/Train"
+        ],
+        [
+          6,
+          "Airplane"
+        ]
+      ],
+      "note": "Focus > Subject Recognition > Recognition Target: the target chosen with Enter on its radio list (Right on a target opens its Detail page instead)."
+    },
+    "set:0x0142@288": {
+      "like": "global:0x02f0",
+      "name": "Aperture (F-number)",
+      "values": [],
+      "note": "F-number x 100, for example F8 as 800. Written when the memory is registered; a settings file sets it."
+    },
+    "set:0x0142@290": {
+      "like": "global:0x02f0",
+      "name": "Shutter speed: numerator",
+      "values": [],
+      "note": "The shutter speed's numerator. Written when the memory is registered; a settings file sets it."
+    },
+    "set:0x0142@292": {
+      "like": "global:0x02f0",
+      "name": "Shutter speed: denominator (1/x)",
+      "values": [],
+      "note": "The shutter speed's denominator: 1/2000 is 1 over 2000. Written when the memory is registered; a settings file sets it."
+    },
+    "set:0x0142@260": {
+      "like": "global:0x02f0",
+      "name": "Aperture, raw stop value (lens-dependent)",
+      "values": [],
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. Written when the memory is registered, kept equal to the F-number beside it."
+    },
+    "set:0x0142@262": {
+      "like": "global:0x02f0",
+      "name": "Shutter, raw stop value",
+      "values": [],
+      "note": "APEX Tv + 16, in 256ths, one stop being 256: for example 1/250, Tv 8, is stored as 6144. Written when the memory is registered, kept equal to the shutter speed beside it."
+    },
+    "set:0x0f00": {
+      "like": "global:0x02f0",
+      "name": "Memory slot exposure mode (stills registration)",
+      "values": [
+        [
+          1,
+          "P"
+        ],
+        [
+          2,
+          "A"
+        ],
+        [
+          3,
+          "S"
+        ],
+        [
+          4,
+          "M"
+        ]
+      ],
+      "note": "The exposure mode the memory recalls when registered in Stills mode: P 1, A 2, S 3 and M 4, as the ILCE-1M2 numbers them. A settings file does not set it: a file loaded leaves the registered value. The dial's recall reads set:0x0bca, not this record."
+    },
+    "set:0x0bca": {
+      "like": "global:0x02f0",
+      "name": "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls",
+      "values": [
+        [
+          1,
+          "P"
+        ],
+        [
+          2,
+          "A"
+        ],
+        [
+          3,
+          "S"
+        ],
+        [
+          4,
+          "M"
+        ]
+      ],
+      "note": "The exposure mode the memory recalls: P 1, A 2, S 3 and M 4, as the ILCE-1M2 numbers them. Written when the slot is registered; a settings file sets it, and the dial's recall follows it, not the registration-only record 0x0f00."
     }
   },
   "FRAME_PROOFS": {
@@ -623,6 +749,109 @@
           "Ticked"
         ]
       ]
+    },
+    "global:0x02f0": {
+      "values": [
+        [
+          0,
+          "On"
+        ],
+        [
+          1,
+          "Off"
+        ]
+      ],
+      "note": "SteadyShot: On or Off, as the camera's list shows them."
+    },
+    "global:0x03a0": {
+      "values": [
+        [
+          0,
+          "Human"
+        ],
+        [
+          1,
+          "Animal/Bird"
+        ],
+        [
+          2,
+          "Animal"
+        ],
+        [
+          3,
+          "Bird"
+        ],
+        [
+          4,
+          "Insect"
+        ],
+        [
+          5,
+          "Car/Train"
+        ],
+        [
+          6,
+          "Airplane"
+        ]
+      ],
+      "note": "Recognition Target: the subject the camera recognizes, as its radio list names it."
+    },
+    "set:0x0142@288": {
+      "note": "F-number x 100, for example F8 as 800. Written when the memory is registered; a settings file sets it."
+    },
+    "set:0x0142@290": {
+      "note": "The shutter speed's numerator. Written when the memory is registered; a settings file sets it."
+    },
+    "set:0x0142@292": {
+      "note": "The shutter speed's denominator: 1/2000 is 1 over 2000. Written when the memory is registered; a settings file sets it."
+    },
+    "set:0x0142@260": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256: for example F8, Av 6, is stored as 5632. Written when the memory is registered, kept equal to the F-number beside it."
+    },
+    "set:0x0142@262": {
+      "note": "APEX Tv + 16, in 256ths, one stop being 256: for example 1/250, Tv 8, is stored as 6144. Written when the memory is registered, kept equal to the shutter speed beside it."
+    },
+    "set:0x0f00": {
+      "note": "The exposure mode the memory recalls when registered in Stills mode: P 1, A 2, S 3 and M 4, as the ILCE-1M2 numbers them. A settings file does not set it: a file loaded leaves the registered value. The dial's recall reads set:0x0bca, not this record.",
+      "values": [
+        [
+          1,
+          "P"
+        ],
+        [
+          2,
+          "A"
+        ],
+        [
+          3,
+          "S"
+        ],
+        [
+          4,
+          "M"
+        ]
+      ]
+    },
+    "set:0x0bca": {
+      "note": "The exposure mode the memory recalls: P 1, A 2, S 3 and M 4, as the ILCE-1M2 numbers them. Written when the slot is registered; a settings file sets it, and the dial's recall follows it, not the registration-only record 0x0f00.",
+      "values": [
+        [
+          1,
+          "P"
+        ],
+        [
+          2,
+          "A"
+        ],
+        [
+          3,
+          "S"
+        ],
+        [
+          4,
+          "M"
+        ]
+      ]
     }
   },
   "COPIES": {
@@ -701,6 +930,53 @@
       "S&Q"
     ]
   ],
+  "LABEL_FIXES": {
+    "1(Fast)": "1 (Fast)",
+    "1(Locked on)": "1 (Locked on)",
+    "1(Low)": "1 (Low)",
+    "1(Narrow)": "1 (Narrow)",
+    "1(Not Locked On)": "1 (Not Locked On)",
+    "3(Standard)": "3 (Standard)",
+    "5(High)": "5 (High)",
+    "5(Locked On)": "5 (Locked On)",
+    "5(Responsive)": "5 (Responsive)",
+    "5(Wide)": "5 (Wide)",
+    "AEL hold (2)": "Spot AEL hold",
+    "AEL toggle (2)": "Spot AEL toggle",
+    "Add Rating (★)": "Add Rating (1 star)",
+    "Add Rating (★) (2)": "Add Rating (2 stars)",
+    "Add Rating (★★)": "Add Rating (3 stars)",
+    "Add Rating (★★) (2)": "Add Rating (4 stars)",
+    "Add Rating (★★) (3)": "Add Rating (5 stars)",
+    "Continuous Shooting: Hit": "Continuous Shooting: Hi+",
+    "Fixed Speed REC": "Custom Key Zoom: Fixed Speed REC",
+    "Fixed Speed REC (2)": "Remote Zoom: Fixed Speed REC",
+    "Fixed Speed STBY": "Custom Key Zoom: Fixed Speed STBY",
+    "Fixed Speed STBY (2)": "Remote Zoom: Fixed Speed STBY",
+    "ISO ASS 1\"": "1\"",
+    "ISO ASS 2\"": "2\"",
+    "ISO ASS 4\"": "4\"",
+    "ISO ASS 8\"": "8\"",
+    "ISO320": "ISO 320",
+    "ISO400": "ISO 400",
+    "ISO50": "ISO 50",
+    "ISO500": "ISO 500",
+    "ISO640": "ISO 640",
+    "OSI": "ISO",
+    "RAW Lossless Comp (S) S": "RAW Lossless Comp (S)",
+    "RAW& HEIF": "RAW & HEIF",
+    "RAWI Lossless Comp (L)": "RAW Lossless Comp (L)",
+    "RAWM Lossless Comp (M)": "RAW Lossless Comp (M)",
+    "SaQ Record Setting": "S&Q Record Setting",
+    "Self-timer (Single): 10 sec": "Self-timer(Single): 10 sec",
+    "Self-timer (Single): 2 sec": "Self-timer(Single): 2 sec",
+    "Self-timer(Cont.): 10 Sec. 5 Img": "Self-timer(Cont.): 10 Sec. 5 Img.",
+    "Tracking: SpotS": "Tracking: Spot S",
+    "Tracking:Zone": "Tracking: Zone",
+    "● 1 (Slow)": "1 (Slow)",
+    "● 3 (Slow)": "3 (Slow)",
+    "●8 (Fast)": "8 (Fast)"
+  },
   "RECORD_FIXES": {
     "global:0x01dd": {
       "name": "JPEG or HEIF (1st record)",
@@ -717,6 +993,145 @@
     "global:0x18a5": {
       "name": "Rec Frame Rate (active format)",
       "note": "The frame rate of the active movie format, written with Rec Frame Rate and with File Format: 2 50p, 4 25p, 8 100p, the codes of the a1 II's derived Rec Frame Rate (0x190c). View only."
+    },
+    "set:0x0142@288": {
+      "name": "Aperture (F-number)",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "set:0x0142@290": {
+      "name": "Shutter speed: numerator",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "set:0x0142@292": {
+      "name": "Shutter speed: denominator (1/x)",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "set:0x0142@260": {
+      "name": "Aperture, raw stop value (lens-dependent)",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "set:0x0142@262": {
+      "name": "Shutter, raw stop value",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "set:0x0f00": {
+      "name": "Memory slot exposure mode (stills registration)",
+      "group": "Shooting Mode"
+    },
+    "set:0x0bca": {
+      "name": "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls",
+      "group": "Shooting Mode"
+    },
+    "global:0x0418": {
+      "name": "Custom Key (Still): AEL Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0419": {
+      "name": "Custom Key (Still): AF-ON Button",
+      "group": "Operation Customize"
+    },
+    "global:0x040b": {
+      "name": "Custom Key (Still): Custom Button 1",
+      "group": "Operation Customize"
+    },
+    "global:0x040c": {
+      "name": "Custom Key (Still): Custom Button 2",
+      "group": "Operation Customize"
+    },
+    "global:0x040d": {
+      "name": "Custom Key (Still): Custom Button 3",
+      "group": "Operation Customize"
+    },
+    "global:0x040e": {
+      "name": "Custom Key (Still): Custom Button 4",
+      "group": "Operation Customize"
+    },
+    "global:0x0414": {
+      "name": "Custom Key (Still): Center Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0415": {
+      "name": "Custom Key (Still): Left Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0416": {
+      "name": "Custom Key (Still): Right Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0417": {
+      "name": "Custom Key (Still): Down Button",
+      "group": "Operation Customize"
+    },
+    "global:0x041b": {
+      "name": "Custom Key (Still): Focus Hold Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0402": {
+      "name": "Custom Key (Still): Front dial (M mode)",
+      "group": "Operation Customize"
+    },
+    "global:0x0403": {
+      "name": "Custom Key (Still): Front dial (other modes)",
+      "group": "Operation Customize"
+    },
+    "global:0x0404": {
+      "name": "Custom Key (Still): Rear Dial L (M mode)",
+      "group": "Operation Customize"
+    },
+    "global:0x0405": {
+      "name": "Custom Key (Still): Rear Dial L (other modes)",
+      "group": "Operation Customize"
+    },
+    "global:0x0406": {
+      "name": "Custom Key (Still): Rear Dial R (M mode)",
+      "group": "Operation Customize"
+    },
+    "global:0x0407": {
+      "name": "Custom Key (Still): Rear Dial R (other modes)",
+      "group": "Operation Customize"
+    },
+    "global:0x0409": {
+      "name": "Custom Key (Still): Control Wheel (M mode)",
+      "group": "Operation Customize"
+    },
+    "global:0x040a": {
+      "name": "Custom Key (Still): Control Wheel (other modes)",
+      "group": "Operation Customize"
+    },
+    "global:0x02f0": {
+      "name": "SteadyShot",
+      "tab": "Shooting",
+      "group": "Image Stabilization"
+    },
+    "global:0x03a0": {
+      "name": "Recognition Target",
+      "tab": "Focus",
+      "group": "Subject Recognition"
     }
   },
   "VALUE_FIXES": [
@@ -764,6 +1179,86 @@
       "global:0x18a5",
       8,
       "100p"
+    ],
+    [
+      "global:0x0413",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x041a",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x10f4",
+      3,
+      "Spot"
+    ],
+    [
+      "global:0x10f4",
+      5,
+      "Tracking: Spot"
+    ],
+    [
+      "global:0x10f6",
+      3,
+      "Spot"
+    ],
+    [
+      "global:0x10f6",
+      5,
+      "Tracking: Spot"
+    ],
+    [
+      "global:0x10f8",
+      3,
+      "Spot"
+    ],
+    [
+      "global:0x10f8",
+      5,
+      "Tracking: Spot"
     ]
-  ]
+  ],
+  "HAND_PLACES": {
+    "global:0x02f0": {
+      "row": "Shooting > Image Stabilization > SteadyShot"
+    },
+    "global:0x03a0": {
+      "row": "Focus > Subject Recognition > Recognition Target"
+    },
+    "set:0x0142@288": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x0142@290": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x0142@292": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x0142@260": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x0142@262": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x0f00": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x0bca": {
+      "row": "Shooting > Camera Set. Memory"
+    }
+  },
+  "SIDE_EFFECTS": {
+    "global:0x0c17[3]": "Custom Key/Dial Set.",
+    "global:0x0c1b[3]": "Custom Key/Dial Set.",
+    "global:0x0c23[3]": "Custom Key/Dial Set.",
+    "global:0x0c37[3]": "Custom Key/Dial Set.",
+    "global:0x0c3f[3]": "Custom Key/Dial Set.",
+    "global:0x0c45[3]": "Custom Key/Dial Set.",
+    "global:0x0c55[3]": "Custom Key/Dial Set.",
+    "global:0x0c61[3]": "Custom Key/Dial Set.",
+    "global:0x0c69[3]": "Custom Key/Dial Set."
+  }
 }
