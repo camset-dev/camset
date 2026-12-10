@@ -1225,7 +1225,7 @@ def credit_inputs(proofs: list, skip: set, rows: dict, hand: set) -> tuple:
     change."""
     carried = carried_over(proofs, skip)
     for c in carried:
-        c["hand_rule"] = c["key"].split("[")[0] in hand
+        c["hand_rule"] = (c["key"].split("[")[0] in hand) or side_matches(c["row"], c["key"])
     not_credited = frozenset((c["dat"], c["key"]) for c in carried if not c["hand_rule"])
     kept_over = frozenset((c["dat"], c["key"]) for c in carried)
     owners = {row: {c["key"] for o in opts.values() if o["kind"] != "checklist" and o.get("applied") is not False
@@ -1348,12 +1348,17 @@ def side_kept(o: dict) -> set:
 SIDE_ROWS: dict = {}
 
 
+def side_matches(row: str, key: str) -> bool:
+    """Whether `SIDE_ROWS` names `key` as a side effect of `row` (matched from the start of the report row name)."""
+    return bool(SIDE_ROWS) and key in SIDE_ROWS and row.startswith(SIDE_ROWS[key])
+
+
 def side_of_row(o: dict) -> set:
     """The record keys the camera's SIDE_EFFECTS rule names for this proof's row: never credited to its options."""
     if not SIDE_ROWS:
         return set()
     name = row_name(o)
-    return {k for k, row in SIDE_ROWS.items() if name.startswith(row)}
+    return {k for k in SIDE_ROWS if side_matches(name, k)}
 
 
 def side_named(o: dict) -> set:
@@ -2867,7 +2872,7 @@ def hand_rules(cam: tuple | None) -> set:
         print(f"(the hand tables' KEEP_LABELS not read: {e})", flush=True)
         KEEP_LABELS = set()
     own = set(WRITTEN_BY) | DISP_MODES if cam and cam[0] == models.A1II else set()
-    return {k.split("[")[0] for k in own | set(KEEP_LABELS) | set(side_rules(cam))}
+    return {k.split("[")[0] for k in own | set(KEEP_LABELS)}
 
 
 def side_rules(cam: tuple | None) -> dict:

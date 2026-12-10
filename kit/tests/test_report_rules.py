@@ -484,6 +484,34 @@ def test_a_record_the_cameras_side_effects_rule_names_is_never_credited_to_the_r
 
 
 def test_a_cameras_side_effects_records_are_under_a_hand_rule(monkeypatch):
-    """A value carried over in a record the SIDE_EFFECTS rule names is left to it, as KEEP_LABELS' are."""
+    """A value carried over in the matching (key, row) of SIDE_EFFECTS is left to it without exempting other slots
+    of the same record or the same slot under another row."""
+    other_slot = "global:0x0022[0]"
+    lines = [
+        key_line(8, "Hold 1", 9, "00010_base.DAT", [(KEY, 5, 8)]),
+        key_line(10, "Focus Hold", 11, "00010_base.DAT", [(KEY, 5, 10), (COPY, 3, 0), (other_slot, 2, 1)]),
+        key_line(12, "AF On", 13, "00010_base.DAT", [(KEY, 5, 12), (COPY, 3, 0), (other_slot, 2, 1)]),
+        {"path": ["Fn Menu Settings"], "kind": "table", "option": "Fn1 @0", "index": 0,
+         "label": "WB", "base": "00020_base.DAT", "chosen_frame": "00020_down.png", "dat": "00022_x.DAT",
+         "applied": True, "planned": True, "changes": [{"key": KEY, "before": 5, "after": 8}]},
+        {"path": ["Fn Menu Settings"], "kind": "table", "option": "Fn1 @0", "index": 1,
+         "label": "ISO", "base": "00020_base.DAT", "chosen_frame": "00021_down.png", "dat": "00023_x.DAT",
+         "applied": True, "planned": True, "changes": [{"key": KEY, "before": 5, "after": 10}, {"key": COPY, "before": 3, "after": 0}]},
+        {"path": ["Fn Menu Settings"], "kind": "table", "option": "Fn1 @0", "index": 2,
+         "label": "Focus Mode", "base": "00020_base.DAT", "chosen_frame": "00025_down.png", "dat": "00027_x.DAT",
+         "applied": True, "planned": True, "changes": [{"key": KEY, "before": 5, "after": 12}, {"key": COPY, "before": 3, "after": 0}]},
+    ]
+    rows = R.rows_of(None, lines)
     monkeypatch.setattr(R, "side_rules", lambda cam: {COPY: "Custom Key/Dial Set."})
-    assert "global:0x0022" in R.hand_rules(None)
+    assert "global:0x0022" not in R.hand_rules(None)
+    monkeypatch.setattr(R, "SIDE_ROWS", {COPY: "Custom Key/Dial Set."})
+    carried, not_credited, _, _ = R.credit_inputs(lines, frozenset(), rows, frozenset())
+    by_case = {(c["row"], c["key"]): c for c in carried}
+    custom_row = "Custom Key/Dial Set. / AEL Button @0.key.0"
+    fn_row = "Fn Menu Settings / Fn1 @0"
+    assert by_case[(custom_row, COPY)]["hand_rule"] is True
+    assert by_case[(custom_row, other_slot)]["hand_rule"] is False
+    assert by_case[(fn_row, COPY)]["hand_rule"] is False
+    assert (by_case[(custom_row, other_slot)]["dat"], other_slot) in not_credited
+    assert (by_case[(fn_row, COPY)]["dat"], COPY) in not_credited
+    assert (by_case[(custom_row, COPY)]["dat"], COPY) not in not_credited

@@ -189,3 +189,33 @@ def test_a_fallback_reading_with_no_question_mark_asks_apple_nothing_more(tmp_pa
     monkeypatch.setattr(ocr, "_rapidocr", lambda _p: [dict(QMARK, text="Reg. AF Area+AF On")])
     ocr.read([p])
     assert len(calls) == 2
+
+
+def test_a_non_ascii_question_mark_triggers_apple_recheck(tmp_path, monkeypatch):
+    p = tmp_path / "keyset_spanish.png"
+    p.write_bytes(_png_bytes(23))
+    run, calls = _stall_then([dict(QMARK, text="5 Reg. AF Area+AF On", conf=1.0)], p)
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", run)
+    monkeypatch.setattr(ocr, "_rapidocr", lambda _p: [dict(QMARK, text="¿ Reg. AF Area+AF On")])
+    got = ocr.read([p])
+    assert len(calls) == 3
+    assert [ln.text for ln in got[p]] == ["5 Reg. AF Area+AF On"]
+    assert not ocr.used_rapidocr_fallback(p)
+
+
+def test_a_wedged_apple_recheck_stalls_only_once_per_batch(tmp_path, monkeypatch):
+    p1 = tmp_path / "keyset1.png"
+    p2 = tmp_path / "keyset2.png"
+    p1.write_bytes(_png_bytes(24))
+    p2.write_bytes(_png_bytes(25))
+    run, calls = _stall_then(None, p1)
+    monkeypatch.setattr(ocr, "engine", lambda: "apple")
+    monkeypatch.setattr(ocr, "available", lambda: ["apple", "rapidocr"])
+    monkeypatch.setattr(ocr, "_apple_run", run)
+    monkeypatch.setattr(ocr, "_rapidocr", lambda _p: [dict(QMARK)])
+    got = ocr.read([p1, p2])
+    assert len(calls) == 3
+    assert all(safety.rows.question_mark(" ".join(ln.text for ln in got[p])) for p in (p1, p2))
+    assert all(ocr.used_rapidocr_fallback(p) for p in (p1, p2))
