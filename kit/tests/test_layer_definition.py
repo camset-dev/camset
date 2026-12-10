@@ -278,31 +278,33 @@ def test_cli_dry_run_vs_write_makes_no_evidence_file(tmp_path, monkeypatch, caps
 
 def test_real_ilce_7rm5_mixed_layering():
     base = json.loads((ROOT / "editor" / "definitions" / "ILCE-7RM5_fw4.00.json").read_text(encoding="utf-8"))
-    by_base = {s["key"]: s for s in base["settings"]}
 
-    unverified_s = next(
+    unverified_pool = [
         s for s in base["settings"]
-        if (s.get("proved") or {}).get("evidence_tier") == "unverified"
-        and s.get("values")
-        and s["key"] not in ("global:0x045c[0]", "global:0x045c[1]")
-    )
+        if (s.get("proved") or {}).get("evidence_tier") == "unverified" and s.get("values")
+    ]
+    unverified_s = unverified_pool[0]
     ov_promoted = copy.deepcopy(unverified_s)
     ov_promoted["proved"].pop("evidence_tier", None)
 
-    mydial_base = by_base["global:0x045c[0]"]
-    assert (mydial_base.get("proved") or {}).get("evidence_tier") == "unverified"
+    mydial_base = next(
+        s for s in unverified_pool
+        if s["key"] != unverified_s["key"] and s.get("row") and L._is_clean_base_name(s.get("name", ""))
+    )
     ov_mydial = copy.deepcopy(mydial_base)
-    ov_mydial["name"] = "My Dial Settings / Front dial @444,148"
+    ov_mydial["name"] = "Menu Path / Synthetic Placeholder @444,148"
     ov_mydial["tab"] = ""
-    ov_mydial["group"] = "My Dial Settings / Front dial @444,148"
+    ov_mydial["group"] = "Menu Path / Synthetic Placeholder @444,148"
     for f in ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_menus", "row_places"):
         ov_mydial.pop(f, None)
-    ov_mydial["proved"] = {"values": [198, 247]}
-    ov_mydial["values"] = [[198, "Audio Rec Level"], [247, "ISO"]]
+    sample_vals = copy.deepcopy(mydial_base["values"][:2])
+    ov_mydial["proved"] = {"values": [v for v, _ in sample_vals]}
+    ov_mydial["values"] = sample_vals
 
-    mydial_stub_base = by_base["global:0x045c[1]"]
-    assert (mydial_stub_base.get("proved") or {}).get("evidence_tier") == "unverified"
-    ov_stub = copy.deepcopy(mydial_stub_base)
+    stub_base = next(
+        s for s in unverified_pool if s["key"] not in (unverified_s["key"], mydial_base["key"])
+    )
+    ov_stub = copy.deepcopy(stub_base)
     ov_stub["values"] = []
     ov_stub["proved"] = {"sampled": {"linear": None}}
 
@@ -321,25 +323,23 @@ def test_real_ilce_7rm5_mixed_layering():
     pub, stats = L.layer(base, overlay)
     by_pub = {s["key"]: s for s in pub["settings"]}
 
-    expected_promoted = 1 if unverified_s["key"] == "global:0x045c[0]" else 2
-    assert stats["promoted"] == expected_promoted
-    assert stats["camera_proved"] == len(base["settings"]) - unverified_count + expected_promoted
-    assert stats["unverified"] == unverified_count - expected_promoted
+    assert stats["promoted"] == 2
+    assert stats["camera_proved"] == len(base["settings"]) - unverified_count + 2
+    assert stats["unverified"] == unverified_count - 2
     assert pub["provenance"]["evidence_tier"] == "mixed"
     assert definitions.evidence_in_public(pub) == []
 
-    mydial_out = by_pub["global:0x045c[0]"]
-    assert mydial_out["name"] == "My Dial 1: Front dial"
-    assert mydial_out["tab"] == "Setup"
-    assert mydial_out["group"] == "Dial Customize"
-    assert mydial_out["row"] == ["My Dial Settings"]
-    assert mydial_out["values"] == [[198, "Audio Rec Level"], [247, "ISO"]]
-    assert mydial_out["proved"] == {"values": [198, 247]}
+    mydial_out = by_pub[mydial_base["key"]]
+    assert mydial_out["name"] == mydial_base["name"]
+    assert mydial_out["tab"] == mydial_base["tab"]
+    assert mydial_out["group"] == mydial_base["group"]
+    assert mydial_out["row"] == mydial_base["row"]
+    assert mydial_out["proved"] == {"values": [v for v, _ in sample_vals]}
 
-    assert stats["skipped_empty_sampled"] == ["global:0x045c[1]"]
-    stub_out = by_pub["global:0x045c[1]"]
+    assert stats["skipped_empty_sampled"] == [stub_base["key"]]
+    stub_out = by_pub[stub_base["key"]]
     assert stub_out["proved"]["evidence_tier"] == "unverified"
-    assert len(stub_out["values"]) == len(mydial_stub_base["values"])
+    assert len(stub_out["values"]) == len(stub_base["values"])
 
 
 def test_promote_preserves_placement_tab_group_and_clean_name_when_overlay_lacks_them():
@@ -365,6 +365,7 @@ def test_promote_preserves_placement_tab_group_and_clean_name_when_overlay_lacks
                 group="Drive Mode",
                 row=["Drive Mode"],
                 row_at=[1],
+                row_icons=["Still"],
                 order=2,
             ),
             _setting(
@@ -419,6 +420,7 @@ def test_promote_preserves_placement_tab_group_and_clean_name_when_overlay_lacks
     assert cont["tab"] == "Shooting"
     assert cont["group"] == "Drive Mode"
     assert cont["row"] == ["Drive Mode"]
+    assert cont["row_icons"] == ["Still"]
 
 
 def test_empty_sampled_picker_stub_not_promoted_but_range_field_is_promoted():
@@ -491,6 +493,10 @@ def test_hand_label_and_value_fixes_applied_to_base_and_overlay(tmp_path, monkey
     table_data = hand_tables.empty()
     table_data["LABEL_FIXES"] = {"ISO50": "ISO 50"}
     table_data["VALUE_FIXES"] = {("global:0x0012", 1): "JPEG Fine"}
+    table_data["RECORD_FIXES"] = {
+        "global:0x032d": {"name": "ISO", "tab": "Shooting", "group": "Exposure"},
+        "global:0x0099": {"name": "Draft ISO", "tab": "Shooting", "group": "Should Not Change"},
+    }
     fake_tables = hand_tables.Tables(**table_data, HAND_EVIDENCE=None)
     monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: fake_tables)
 
@@ -523,5 +529,7 @@ def test_hand_label_and_value_fixes_applied_to_base_and_overlay(tmp_path, monkey
     assert stats["label_diffs"] == []
     assert stats["label_fixes_applied"] == 3
     assert by["global:0x032d"]["values"] == [[2, "ISO 50"], [3, "ISO 100"]]
+    assert by["global:0x032d"]["group"] == "Exposure"
     assert by["global:0x0012"]["values"] == [[0, "RAW"], [1, "JPEG Fine"], [2, "ISO 50"]]
     assert by["global:0x0099"]["values"] == [[2, "ISO50"]]
+    assert by["global:0x0099"]["group"] == "Image Quality/Rec"

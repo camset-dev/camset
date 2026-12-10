@@ -65,7 +65,7 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
 - **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit — currently
   **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
   records appear only in Expert mode).
-- **Partly verified (`mixed`):** **ILCE-7RM5 (α7R V), firmware 4.00**: 361 settings proved on camera and edited directly;
+- **Partly verified (`mixed`):** **ILCE-7RM5 (α7R V), firmware 4.00**: 317 settings proved on camera and edited directly;
   the remaining Draft settings stay view-only outside Expert mode.
 - **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-1** (4.00), **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
   **ILCE-7M4** (6.02), **ILCE-7SM3** (5.01), **ILCE-9M3** (4.00), **ILME-FX2** (1.01),

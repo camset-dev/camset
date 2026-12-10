@@ -930,6 +930,53 @@
       "S&Q"
     ]
   ],
+  "LABEL_FIXES": {
+    "1(Fast)": "1 (Fast)",
+    "1(Locked on)": "1 (Locked on)",
+    "1(Low)": "1 (Low)",
+    "1(Narrow)": "1 (Narrow)",
+    "1(Not Locked On)": "1 (Not Locked On)",
+    "3(Standard)": "3 (Standard)",
+    "5(High)": "5 (High)",
+    "5(Locked On)": "5 (Locked On)",
+    "5(Responsive)": "5 (Responsive)",
+    "5(Wide)": "5 (Wide)",
+    "AEL hold (2)": "Spot AEL hold",
+    "AEL toggle (2)": "Spot AEL toggle",
+    "Add Rating (★)": "Add Rating (1 star)",
+    "Add Rating (★) (2)": "Add Rating (2 stars)",
+    "Add Rating (★★)": "Add Rating (3 stars)",
+    "Add Rating (★★) (2)": "Add Rating (4 stars)",
+    "Add Rating (★★) (3)": "Add Rating (5 stars)",
+    "Continuous Shooting: Hit": "Continuous Shooting: Hi+",
+    "Fixed Speed REC": "Custom Key Zoom: Fixed Speed REC",
+    "Fixed Speed REC (2)": "Remote Zoom: Fixed Speed REC",
+    "Fixed Speed STBY": "Custom Key Zoom: Fixed Speed STBY",
+    "Fixed Speed STBY (2)": "Remote Zoom: Fixed Speed STBY",
+    "ISO ASS 1\"": "1\"",
+    "ISO ASS 2\"": "2\"",
+    "ISO ASS 4\"": "4\"",
+    "ISO ASS 8\"": "8\"",
+    "ISO320": "ISO 320",
+    "ISO400": "ISO 400",
+    "ISO50": "ISO 50",
+    "ISO500": "ISO 500",
+    "ISO640": "ISO 640",
+    "OSI": "ISO",
+    "RAW Lossless Comp (S) S": "RAW Lossless Comp (S)",
+    "RAW& HEIF": "RAW & HEIF",
+    "RAWI Lossless Comp (L)": "RAW Lossless Comp (L)",
+    "RAWM Lossless Comp (M)": "RAW Lossless Comp (M)",
+    "SaQ Record Setting": "S&Q Record Setting",
+    "Self-timer (Single): 10 sec": "Self-timer(Single): 10 sec",
+    "Self-timer (Single): 2 sec": "Self-timer(Single): 2 sec",
+    "Self-timer(Cont.): 10 Sec. 5 Img": "Self-timer(Cont.): 10 Sec. 5 Img.",
+    "Tracking: SpotS": "Tracking: Spot S",
+    "Tracking:Zone": "Tracking: Zone",
+    "● 1 (Slow)": "1 (Slow)",
+    "● 3 (Slow)": "3 (Slow)",
+    "●8 (Fast)": "8 (Fast)"
+  },
   "RECORD_FIXES": {
     "global:0x01dd": {
       "name": "JPEG or HEIF (1st record)",
@@ -1075,6 +1122,16 @@
     "global:0x040a": {
       "name": "Custom Key (Still): Control Wheel (other modes)",
       "group": "Operation Customize"
+    },
+    "global:0x02f0": {
+      "name": "SteadyShot",
+      "tab": "Shooting",
+      "group": "Image Stabilization"
+    },
+    "global:0x03a0": {
+      "name": "Recognition Target",
+      "tab": "Focus",
+      "group": "Subject Recognition"
     }
   },
   "VALUE_FIXES": [
@@ -1122,9 +1179,55 @@
       "global:0x18a5",
       8,
       "100p"
+    ],
+    [
+      "global:0x0413",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x041a",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x10f4",
+      3,
+      "Spot"
+    ],
+    [
+      "global:0x10f4",
+      5,
+      "Tracking: Spot"
+    ],
+    [
+      "global:0x10f6",
+      3,
+      "Spot"
+    ],
+    [
+      "global:0x10f6",
+      5,
+      "Tracking: Spot"
+    ],
+    [
+      "global:0x10f8",
+      3,
+      "Spot"
+    ],
+    [
+      "global:0x10f8",
+      5,
+      "Tracking: Spot"
     ]
   ],
   "HAND_PLACES": {
+    "global:0x02f0": {
+      "row": "Shooting > Image Stabilization > SteadyShot"
+    },
+    "global:0x03a0": {
+      "row": "Focus > Subject Recognition > Recognition Target"
+    },
     "set:0x0142@288": {
       "row": "Shooting > Camera Set. Memory"
     },

@@ -23,7 +23,7 @@ from camkit import ROOT, definitions, standards  # noqa: E402
 from writer import fromdata, hand_tables, labels  # noqa: E402
 
 DEFINITION_SCHEMA = ROOT / "schemas" / "definition.schema.json"
-_PLACEMENT_FIELDS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode")
+_PLACEMENT_FIELDS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_icons")
 _RAW_OVERLAY_COORD = re.compile(r"@\d+(?:,\d+|\.key\.\d+)")
 
 
@@ -130,6 +130,20 @@ def _apply_hand_label_fixes(setting: dict, label_fixes: dict, value_fixes: dict)
             pair[1] = new_lab
             fixed_codes.add(code)
     return fixed_codes
+
+
+def _apply_hand_record_fixes(setting: dict, record_fixes: dict) -> int:
+    """Apply public `RECORD_FIXES` `tab` and `group` overrides to a camera-proved setting in place."""
+    fix = record_fixes.get(setting.get("key"))
+    if not isinstance(fix, dict):
+        return 0
+    changed = 0
+    for field in ("tab", "group"):
+        val = fix.get(field)
+        if isinstance(val, str) and val and setting.get(field) != val:
+            setting[field] = val
+            changed += 1
+    return changed
 
 
 def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict) -> dict:
@@ -261,10 +275,12 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
     camera_key = f"{model}_fw{firmware}"
     label_fixes: dict = {}
     value_fixes: dict = {}
+    record_fixes: dict = {}
     if apply_hand_fixes and definitions.camera_file(camera_key).exists():
         tables = hand_tables.load(camera_key, evidence=False)
         label_fixes = dict(tables.LABEL_FIXES)
         value_fixes = dict(tables.VALUE_FIXES)
+        record_fixes = dict(tables.RECORD_FIXES)
 
     base_tier = _tier(base_pub)
     ov_tier = _tier(ov_pub)
@@ -302,6 +318,7 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             s_out = _strip_camera_tier(base_s) if base_proved else _tag_unverified(base_s, base_tier)
             if base_proved:
                 stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+                _apply_hand_record_fixes(s_out, record_fixes)
             merged_settings.append(s_out)
             stats["kept_base"] += 1
             stats["skipped_empty_sampled"].append(key)
@@ -311,11 +328,13 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             s_out = _tag_unverified(base_s, base_tier)
             if base_proved:
                 stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+                _apply_hand_record_fixes(s_out, record_fixes)
             merged_settings.append(s_out)
             stats["kept_base"] += 1
         elif not base_proved:
             s_out = _promote_setting(base_s, ov_s, base_tabs, stats)
             stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+            _apply_hand_record_fixes(s_out, record_fixes)
             merged_settings.append(s_out)
             stats["promoted"] += 1
         else:
@@ -324,7 +343,9 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             fixed_b = _apply_hand_label_fixes(b_copy, label_fixes, value_fixes)
             fixed_o = _apply_hand_label_fixes(o_copy, label_fixes, value_fixes)
             stats["label_fixes_applied"] += len(fixed_b) + len(fixed_o - fixed_b)
-            merged_settings.append(_merge_setting(b_copy, o_copy, stats))
+            s_out = _merge_setting(b_copy, o_copy, stats)
+            _apply_hand_record_fixes(s_out, record_fixes)
+            merged_settings.append(s_out)
             stats["merged"] += 1
 
     for ov_s in ov_pub.get("settings") or ():
@@ -336,6 +357,7 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
                 continue
             s_out = _strip_camera_tier(ov_s)
             stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+            _apply_hand_record_fixes(s_out, record_fixes)
             merged_settings.append(s_out)
             stats["added"] += 1
 
