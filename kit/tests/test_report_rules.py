@@ -453,3 +453,65 @@ def test_judge_ticks_and_generic_checklist_with_proofs_present(tmp_path):
     (s,) = doc["settings"]
     assert s["name"] == "Focus Area Limit [Stills mode, Focus Area Limit]: Wide"
     assert s["values"] == [[0, "Ticked"], [1, "Not ticked"]]
+
+
+# ---------------------------------------------------------------- a camera's SIDE_EFFECTS rule
+
+KEY, COPY = "global:0x0021", "global:0x0022[3]"          # made up: a key's assignment, and a copy it resets
+
+
+def key_line(index, label, frame, base, changes=()):
+    """A Custom Key proof line (a table cell; made-up records)."""
+    return {"path": ["Custom Key/Dial Set."], "kind": "table", "option": "AEL Button @0.key.0", "index": index,
+            "label": label, "base": base, "chosen_frame": f"{frame:05d}_down.png", "dat": f"{frame + 2:05d}_x.DAT",
+            "applied": True, "planned": True, "changes": [{"key": k, "before": b, "after": a} for k, b, a in changes]}
+
+
+def test_a_record_the_cameras_side_effects_rule_names_is_never_credited_to_the_rows_options(monkeypatch):
+    """The ILCE-7RM5 resets nine records' last copies the first time a session reassigns any key: the first option
+    of a session is seen to write them and every later one to keep them. Under the camera's SIDE_EFFECTS rule they are
+    no value of the row's options; the key's own record is credited as before, and another row is untouched."""
+    lines = [key_line(10, "Focus Hold", 11, "00010_base.DAT", [(KEY, 5, 10), (COPY, 3, 0)]),
+             key_line(12, "AF On", 13, "00010_base.DAT", [(KEY, 5, 12)])]
+    (_, opts), = R.rows_of(None, lines).items()
+    monkeypatch.setattr(R, "SIDE_ROWS", {})
+    assert R.values_of(opts)[COPY] == {"Focus Hold": 0, "AF On": 3}   # without the rule: "values" of the row
+    monkeypatch.setattr(R, "SIDE_ROWS", {COPY: "Custom Key/Dial Set."})
+    got = R.values_of(opts)
+    assert COPY not in got and got[KEY] == {"Focus Hold": 10, "AF On": 12}
+    monkeypatch.setattr(R, "SIDE_ROWS", {COPY: "Fn Menu Settings"})
+    assert R.values_of(opts)[COPY] == {"Focus Hold": 0, "AF On": 3}   # the rule names another row: as before
+
+
+def test_a_cameras_side_effects_records_are_under_a_hand_rule(monkeypatch):
+    """A value carried over in the matching (key, row) of SIDE_EFFECTS is left to it without exempting other slots
+    of the same record or the same slot under another row."""
+    other_slot = "global:0x0022[0]"
+    lines = [
+        key_line(8, "Hold 1", 9, "00010_base.DAT", [(KEY, 5, 8)]),
+        key_line(10, "Focus Hold", 11, "00010_base.DAT", [(KEY, 5, 10), (COPY, 3, 0), (other_slot, 2, 1)]),
+        key_line(12, "AF On", 13, "00010_base.DAT", [(KEY, 5, 12), (COPY, 3, 0), (other_slot, 2, 1)]),
+        {"path": ["Fn Menu Settings"], "kind": "table", "option": "Fn1 @0", "index": 0,
+         "label": "WB", "base": "00020_base.DAT", "chosen_frame": "00020_down.png", "dat": "00022_x.DAT",
+         "applied": True, "planned": True, "changes": [{"key": KEY, "before": 5, "after": 8}]},
+        {"path": ["Fn Menu Settings"], "kind": "table", "option": "Fn1 @0", "index": 1,
+         "label": "ISO", "base": "00020_base.DAT", "chosen_frame": "00021_down.png", "dat": "00023_x.DAT",
+         "applied": True, "planned": True, "changes": [{"key": KEY, "before": 5, "after": 10}, {"key": COPY, "before": 3, "after": 0}]},
+        {"path": ["Fn Menu Settings"], "kind": "table", "option": "Fn1 @0", "index": 2,
+         "label": "Focus Mode", "base": "00020_base.DAT", "chosen_frame": "00025_down.png", "dat": "00027_x.DAT",
+         "applied": True, "planned": True, "changes": [{"key": KEY, "before": 5, "after": 12}, {"key": COPY, "before": 3, "after": 0}]},
+    ]
+    rows = R.rows_of(None, lines)
+    monkeypatch.setattr(R, "side_rules", lambda cam: {COPY: "Custom Key/Dial Set."})
+    assert "global:0x0022" not in R.hand_rules(None)
+    monkeypatch.setattr(R, "SIDE_ROWS", {COPY: "Custom Key/Dial Set."})
+    carried, not_credited, _, _ = R.credit_inputs(lines, frozenset(), rows, frozenset())
+    by_case = {(c["row"], c["key"]): c for c in carried}
+    custom_row = "Custom Key/Dial Set. / AEL Button @0.key.0"
+    fn_row = "Fn Menu Settings / Fn1 @0"
+    assert by_case[(custom_row, COPY)]["hand_rule"] is True
+    assert by_case[(custom_row, other_slot)]["hand_rule"] is False
+    assert by_case[(fn_row, COPY)]["hand_rule"] is False
+    assert (by_case[(custom_row, other_slot)]["dat"], other_slot) in not_credited
+    assert (by_case[(fn_row, COPY)]["dat"], COPY) in not_credited
+    assert (by_case[(custom_row, COPY)]["dat"], COPY) not in not_credited

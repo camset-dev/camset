@@ -62,6 +62,7 @@ TABLES = {
     "KEEPS_APART": "keeps_apart", "LIMIT_PAIRS": "limit_pairs",
     "UNPROVED": "unproved", "CONTEXT_WORDS": "context_words", "ORIENTED": "pattern", "ROW_NAMES": "row_names",
     "MENUS": "menus", "HAND_PLACES": "hand_places", "ROW_ICONS": "row_icons", "SCREEN_PANES": "screen_panes",
+    "SIDE_EFFECTS": "words",
 }
 OWN_KEYS = ("$schema", "_comment", "camera")
 EMPTY = {"entries": dict, "new_records": dict, "new_like": dict, "words": dict, "lists": dict, "context_words": dict,
