@@ -386,8 +386,7 @@ enums:
         0 of 1 settings on it proved on the camera.'
     0x0142:
       id: aperture_block
-      doc: Aperture, raw stop value (lens-dependent) [Exposure/Color > Memory exposure (stored per memory)]. memory
-        sets; 0 of 7 settings on it proved on the camera.
+      doc: Aperture, raw stop value (lens-dependent). memory sets; 5 of 7 settings on it proved on the camera.
     0x0144:
       id: different_set_for_still_mv_aperture
       doc: 'Different Set for Still/Mv: Aperture [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live settings;
@@ -556,14 +555,14 @@ enums:
       doc: 'JPEG/HEIF Switch [Shooting > Image Quality/Rec]: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings;
         1 of 1 settings on it proved on the camera.'
     0x01d1:
-      id: file_format
-      doc: 'File Format (Stills) [Shooting > Image Quality/Rec]: 0 RAW, 1 RAW & JPEG, 2 RAW & HEIF, 3 JPEG, 4 HEIF.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: image_quality_settings_file_format_slot_1
+      doc: 'Image Quality Settings / File Format / SLOT 1: 0 RAW, 1 RAW & JPEG, 2 RAW& HEIF, 3 JPEG, 4 HEIF. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x01d3:
-      id: raw_file_type
-      doc: 'RAW File Type (Stills) [Shooting > Image Quality/Rec]: 0 Uncompressed, 1 Lossless Comp, 2 Lossless Comp
-        (L), 3 Lossless Comp (M), 4 Lossless Comp (S), 5 Compressed, 6 Compressed(HQ), 7 Compressed. live settings;
-        0 of 1 settings on it proved on the camera.'
+      id: image_quality_settings_raw_file_type_slot_1
+      doc: 'Image Quality Settings / RAW File Type / SLOT 1: 0 RAW Uncompressed, 2 RAWI Lossless Comp (L), 3 RAWM
+        Lossless Comp (M), 4 RAW Lossless Comp (S) S, 5 RAW Compressed. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x01d5:
       id: jpeg_quality
       doc: 'JPEG Quality (Stills) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light, 4 -.
@@ -916,8 +915,7 @@ enums:
         it proved on the camera.'
     0x0283:
       id: hlg_still_image
-      doc: 'HLG Still Image [Shooting > Image Quality/Rec]: 0 On, 1 Off. live settings; 0 of 1 settings on it proved
-        on the camera.'
+      doc: 'HLG Still Image: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x0285:
       id: color_space
       doc: 'Color Space [Shooting > Image Quality/Rec]: 0 sRGB, 1 AdobeRGB. live settings; 1 of 1 settings on it
@@ -1062,8 +1060,8 @@ enums:
         Shutter. live settings; 0 of 1 settings on it proved on the camera.'
     0x02c8:
       id: shoot_interval_priority
-      doc: 'Shoot Interval Priority [Shooting > Drive Mode]: 0 Off, 1 On. live settings; 0 of 1 settings on it proved
-        on the camera.'
+      doc: 'Shoot Interval Priority [Interval Shoot Func. > Interval Shoot Func.]: 0 Off, 1 On. live settings; 1
+        of 1 settings on it proved on the camera.'
     0x02ca:
       id: pixel_shift_multi_shoot
       doc: 'Pixel Shift Multi Shoot. [Shooting > Drive Mode]: 0 Off, 1 Shoot 4 Shots: Interval Shortest, 2 Shoot
@@ -1150,8 +1148,7 @@ enums:
         camera.'
     0x02f0:
       id: steadyshot
-      doc: 'SteadyShot [Shooting > Image Stabilization]: 0 On, 1 Off, 2 -. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      doc: 'SteadyShot: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x02f2:
       id: steadyshot_02f2
       doc: 'SteadyShot [Shooting > Image Stabilization]: 0 Dynamic active, 1 Active, 2 Standard, 3 Off, 4 -, 5 On.
@@ -1270,7 +1267,7 @@ enums:
       doc: ISO [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
     0x032f:
       id: iso_auto_min_ss
-      doc: ISO AUTO Min. SS [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the camera.
+      doc: ISO AUTO Min. SS. live settings; 1 of 1 settings on it proved on the camera.
     0x0331:
       id: av_auto_manual_switch
       doc: 'Av Auto/Manual Switch [Exposure/Color > Exposure]: 0 Auto, 1 Manual, 2 -. live settings; 0 of 1 settings
@@ -1360,8 +1357,7 @@ enums:
         on it proved on the camera.'
     0x035e:
       id: red_eye_reduction
-      doc: 'Red Eye Reduction [Exposure/Color > Flash]: 0 On, 1 Off. live settings; 0 of 1 settings on it proved
-        on the camera.'
+      doc: 'Red Eye Reduction: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x0360:
       id: white_balance
       doc: White Balance [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it proved on the camera.
@@ -1424,8 +1420,8 @@ enums:
       doc: 'AF Illuminator [Focus > AF/MF]: 0 Auto, 1 Off. live settings; 0 of 1 settings on it proved on the camera.'
     0x0380:
       id: aperture_drive_in_af_0380
-      doc: 'Aperture Drive in AF [Focus > AF/MF]: 0 Focus Priority, 1 Standard. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Aperture Drive in AF [Focus > AF/MF]: 0 Focus Priority, 1 Standard, 2 Silent Priority. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x0382:
       id: af_w_shutter
       doc: 'AF w/ Shutter [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
@@ -1488,8 +1484,8 @@ enums:
         proved on the camera.'
     0x03a0:
       id: recognition_target
-      doc: 'Recognition Target [Focus > Subject Recognition]: 0 Human, 1 Animal/Bird, 2 Animal, 3 Bird, 4 Insect,
-        5 Car/Train, 6 Airplane, 7 Auto. live settings; 0 of 1 settings on it proved on the camera.'
+      doc: 'Recognition Target: 0 Human, 1 Animal/Bird, 2 Animal, 3 Bird, 4 Insect, 5 Car/Train, 6 Airplane. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x03a2:
       id: right_left_eye_select
       doc: 'Right/Left Eye Select [Focus > Subject Recognition]: 0 Auto, 1 Right Eye, 2 Left Eye. live settings;
@@ -1725,53 +1721,41 @@ enums:
       doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 0 of 1 settings on it proved
         on the camera.
     0x0402:
-      id: custom_key
-      doc: 'Custom Key (Still): Front dial (M mode) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: front_dial_0402
+      doc: Front dial (M mode). live settings; 1 of 1 settings on it proved on the camera.
     0x0403:
-      id: custom_key_0403
-      doc: 'Custom Key (Still): Front dial (other modes) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: front_dial_0403
+      doc: Front dial (other modes). live settings; 1 of 1 settings on it proved on the camera.
     0x0404:
-      id: custom_key_0404
-      doc: 'Custom Key (Still): Rear Dial L (M mode) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: rear_dial_l_0404
+      doc: Rear Dial L (M mode). live settings; 1 of 1 settings on it proved on the camera.
     0x0405:
-      id: custom_key_0405
-      doc: 'Custom Key (Still): Rear Dial L (other modes) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: rear_dial_l_0405
+      doc: Rear Dial L (other modes). live settings; 1 of 1 settings on it proved on the camera.
     0x0406:
-      id: custom_key_0406
-      doc: 'Custom Key (Still): Rear Dial R (M mode) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: rear_dial_r_0406
+      doc: Rear Dial R (M mode). live settings; 1 of 1 settings on it proved on the camera.
     0x0407:
-      id: custom_key_0407
-      doc: 'Custom Key (Still): Rear Dial R (other modes) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: rear_dial_r_0407
+      doc: Rear Dial R (other modes). live settings; 1 of 1 settings on it proved on the camera.
     0x0409:
-      id: custom_key_0409
-      doc: 'Custom Key (Still): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: control_wheel
+      doc: Control Wheel (M mode). live settings; 1 of 1 settings on it proved on the camera.
     0x040a:
-      id: custom_key_040a
-      doc: 'Custom Key (Still): Control Wheel (other modes) [Setup > Operation Customize]. live settings; 0 of 1
-        settings on it proved on the camera.'
+      id: control_wheel_040a
+      doc: Control Wheel (other modes). live settings; 1 of 1 settings on it proved on the camera.
     0x040b:
       id: custom_key_still_custom_button_1
-      doc: 'Custom Key (Still): Custom Button 1 [Setup > Operation Customize]. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Still): Custom Button 1. live settings; 1 of 1 settings on it proved on the camera.'
     0x040c:
       id: custom_key_still_custom_button_2
-      doc: 'Custom Key (Still): Custom Button 2 [Setup > Operation Customize]. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Still): Custom Button 2. live settings; 1 of 1 settings on it proved on the camera.'
     0x040d:
       id: custom_key_still_custom_button_3
-      doc: 'Custom Key (Still): Custom Button 3 [Setup > Operation Customize]. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Still): Custom Button 3. live settings; 1 of 1 settings on it proved on the camera.'
     0x040e:
       id: custom_key_still_custom_button_4
-      doc: 'Custom Key (Still): Custom Button 4 [Setup > Operation Customize]. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      doc: 'Custom Key (Still): Custom Button 4. live settings; 1 of 1 settings on it proved on the camera.'
     0x040f:
       id: custom_button_5
       doc: Custom Button 5 [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 0 of 1 settings on it
@@ -1789,41 +1773,33 @@ enums:
       doc: Center Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 0 of 1 settings on it proved
         on the camera.
     0x0413:
-      id: custom_key_still_multi_slc_center_btn
-      doc: 'Custom Key (Still): Multi-Slc Center Btn [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: custom_key_dial_set_multi_slc_center_btn_1_key_0
+      doc: Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0. live settings; 1 of 1 settings on it proved on
+        the camera.
     0x0414:
       id: custom_key_still_center_button
-      doc: 'Custom Key (Still): Center Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Center Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x0415:
       id: custom_key_still_left_button
-      doc: 'Custom Key (Still): Left Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Left Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x0416:
       id: custom_key_still_right_button
-      doc: 'Custom Key (Still): Right Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Right Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x0417:
       id: custom_key_still_down_button
-      doc: 'Custom Key (Still): Down Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): Down Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x0418:
       id: custom_key_still_ael_button
-      doc: 'Custom Key (Still): AEL Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it proved
-        on the camera.'
+      doc: 'Custom Key (Still): AEL Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x0419:
       id: custom_key_still_af_on_button
-      doc: 'Custom Key (Still): AF-ON Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      doc: 'Custom Key (Still): AF-ON Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x041a:
-      id: custom_key_still_movie_button
-      doc: 'Custom Key (Still): MOVIE Button [Setup > Operation Customize]. live settings; 0 of 1 settings on it
-        proved on the camera.'
+      id: custom_key_dial_set_movie_button_2_key_0
+      doc: Custom Key/Dial Set. / MOVIE Button @2.key.0. live settings; 1 of 1 settings on it proved on the camera.
     0x041b:
       id: custom_key_still_focus_hold_button
-      doc: 'Custom Key (Still): Focus Hold Button [Setup > Operation Customize]. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      doc: 'Custom Key (Still): Focus Hold Button. live settings; 1 of 1 settings on it proved on the camera.'
     0x041c:
       id: control_ring_041c
       doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 0 of 1 settings on it proved
@@ -1973,11 +1949,11 @@ enums:
       doc: Fn Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 0 of 1 settings on it proved
         on the camera.
     0x0442:
-      id: fn_menu_still_upper_1_array
-      doc: 'Fn Menu (Still): Upper 1 [Setup > Fn Menu]. live settings; 0 of 12 settings on it proved on the camera.'
+      id: fn_menu_settings_still_upper_1_array
+      doc: Fn Menu Settings / Still Upper / 1. live settings; 12 of 12 settings on it proved on the camera.
     0x044e:
-      id: fn_menu_movie_upper_1_array
-      doc: 'Fn Menu (Movie): Upper 1 [Setup > Fn Menu]. live settings; 0 of 12 settings on it proved on the camera.'
+      id: fn_menu_settings_movie_upper_1_array
+      doc: Fn Menu Settings / Movie Upper / 1. live settings; 12 of 12 settings on it proved on the camera.
     0x045a:
       id: rec_w_shutter
       doc: 'REC w/ Shutter [Setup > Operation Customize]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
@@ -1987,20 +1963,17 @@ enums:
       doc: 'Zoom Ring Rotate [Setup > Operation Customize]: 0 Left(W)/Right(T), 1 Right(W)/Left(T), 2 -. live settings;
         0 of 1 settings on it proved on the camera.'
     0x045c:
-      id: my_dial_1_front_dial_array
-      doc: 'My Dial 1: Front dial [Setup > Dial Customize]. live settings; 0 of 3 settings on it proved on the camera.'
+      id: my_dial_settings_front_dial_444_148_array
+      doc: My Dial Settings / Front dial @444,148. live settings; 3 of 3 settings on it proved on the camera.
     0x045f:
-      id: my_dial_1_rear_dial_l_array
-      doc: 'My Dial 1: Rear Dial L [Setup > Dial Customize]. live settings; 0 of 3 settings on it proved on the
-        camera.'
+      id: my_dial_settings_rear_dial_l_444_196_array
+      doc: My Dial Settings / Rear Dial L @444,196. live settings; 3 of 3 settings on it proved on the camera.
     0x0462:
-      id: my_dial_1_rear_dial_r_array
-      doc: 'My Dial 1: Rear Dial R [Setup > Dial Customize]. live settings; 0 of 3 settings on it proved on the
-        camera.'
+      id: my_dial_settings_r_rear_dial_r_444_248_array
+      doc: My Dial Settings / R Rear Dial R @444,248. live settings; 3 of 3 settings on it proved on the camera.
     0x0465:
-      id: my_dial_1_control_wheel_array
-      doc: 'My Dial 1: Control Wheel [Setup > Dial Customize]. live settings; 0 of 3 settings on it proved on the
-        camera.'
+      id: my_dial_settings_control_wheel_444_296_array
+      doc: My Dial Settings / Control Wheel @444,296. live settings; 3 of 3 settings on it proved on the camera.
     0x0468:
       id: dial_setup
       doc: 'Dial Setup [Setup > Dial Customize]: 0 Tv Av, 1 Av Tv, 2 Tv Av, 3 Av Tv. live settings; 0 of 1 settings
@@ -2046,8 +2019,8 @@ enums:
       doc: Operation Area [Setup > Touch Operation]. live settings; 1 of 1 settings on it proved on the camera.
     0x0473:
       id: touch_func_in_shooting
-      doc: 'Touch Func. in Shooting [Setup > Touch Operation]: 0 Touch Focus, 1 Touch Tracking, 2 Touch Shutter,
-        3 Touch AE, 4 Off, 5 -. live settings; 0 of 1 settings on it proved on the camera.'
+      doc: 'Touch Func. in Shooting [Touch Panel Settings > Touch Panel Settings > Shooting Screen]: 0 Touch Focus,
+        1 Touch Tracking, 2 Touch Shutter, 4 Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x0474:
       id: screen_reader
       doc: 'Screen Reader [Setup > Accessibility]: 0 On, 1 Off. live settings; 0 of 1 settings on it proved on the
@@ -2085,8 +2058,7 @@ enums:
         on the camera.'
     0x047d:
       id: finder_frame_rate
-      doc: 'Finder Frame Rate [Setup > Finder/Monitor]: 0 Standard, 1 High, 2 Higher. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      doc: 'Finder Frame Rate: 0 Standard, 1 High. live settings; 1 of 1 settings on it proved on the camera.'
     0x047e:
       id: tc_ub_disp_setting
       doc: 'TC/UB Disp. Setting [Setup > Display Option]: 0 Counter, 1 TC, 2 U-Bit. live settings; 1 of 1 settings
@@ -2166,8 +2138,8 @@ enums:
         4 24p 10bit, 5 -, 6 24.00p 10bit. live settings; 0 of 1 settings on it proved on the camera.'
     0x0492:
       id: raw_output
-      doc: 'RAW Output [Setup > External Output]: 0 On, 1 Off. live settings; 0 of 1 settings on it proved on the
-        camera.'
+      doc: 'RAW Output [HDMI Output Settings > HDMI Output Settings]: 0 On, 1 Off. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0493:
       id: raw_output_setting
       doc: 'RAW Output Setting [Setup > External Output]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p, 5 -, 6 24.00p. live
@@ -2275,10 +2247,9 @@ enums:
       doc: Shooting Mode SCN [Setup > Still Shooting / Exposure / Media]. live settings; 0 of 1 settings on it proved
         on the camera.
     0x04b7:
-      id: drive_mode_cont_shooting
-      doc: 'Drive Mode Cont. Shooting [Shooting > Drive Mode]: 0 Continuous Shooting: Hi+, 1 Continuous Shooting:
-        Hi, 2 Continuous Shooting: Mid, 3 Continuous Shooting: Lo. live settings; 0 of 1 settings on it proved on
-        the camera.'
+      id: drive_mode_continuous_shooting
+      doc: 'Drive Mode / Continuous Shooting: 0 Continuous Shooting: Hit, 1 Continuous Shooting: Hi, 2 Continuous
+        Shooting: Mid, 3 Continuous Shooting: Lo. live settings; 1 of 1 settings on it proved on the camera.'
     0x04b9:
       id: drive_mode_cont_shooting_limited
       doc: 'Drive Mode Cont. Shooting Limited [Shooting > Drive Mode]: 0 Continuous Shooting: Hi, 1 Continuous Shooting:
@@ -2289,18 +2260,17 @@ enums:
         Shooting: Mid, 2 Single Burst Shooting: Lo. live settings; 0 of 1 settings on it proved on the camera.'
     0x04bd:
       id: drive_mode_self_timer
-      doc: 'Drive Mode Self Timer [Shooting > Drive Mode]: 0 Self-timer(Single): 10 sec, 1 Self-timer(Single): 5
-        sec, 2 Self-timer(Single): 2 sec. live settings; 0 of 1 settings on it proved on the camera.'
+      doc: 'Drive Mode / Self-timer(Single): 0 Self-timer (Single): 10 sec, 1 Self-timer(Single): 5 sec, 2 Self-timer
+        (Single): 2 sec. live settings; 1 of 1 settings on it proved on the camera.'
     0x04bf:
       id: drive_mode_self_portrait
       doc: 'Drive Mode Self Portrait [Shooting > Drive Mode]: 0 Self-portrait: One Person, 1 Self-portrait: Two
         People. live settings; 0 of 1 settings on it proved on the camera.'
     0x04c1:
-      id: drive_mode_cont_self_timer
-      doc: 'Drive Mode Cont. Self Timer [Shooting > Drive Mode]: 0 Self-timer(Cont.): 10 Sec. 3 Img., 1 Self-timer(Cont.):
-        10 Sec. 5 Img., 2 Shoots 10 cont. shots 10 sec. after shutter button is pressed., 3 Self-timer(Cont.): 5
-        Sec. 3 Img., 4 Self-timer(Cont.): 5 Sec. 5 Img., 5 Self-timer(Cont.): 2 Sec. 3 Img., 6 Self-timer(Cont.):
-        2 Sec. 5 Img.. live settings; 0 of 1 settings on it proved on the camera.'
+      id: drive_mode_self_timer_04c1
+      doc: 'Drive Mode / Self-timer(Cont.): 0 Self-timer(Cont.): 10 Sec. 3 Img., 1 Self-timer(Cont.): 10 Sec. 5
+        Img., 3 Self-timer(Cont.): 5 Sec. 3 Img., 4 Self-timer(Cont.): 5 Sec. 5 Img., 5 Self-timer(Cont.): 2 Sec.
+        3 Img., 6 Self-timer(Cont.): 2 Sec. 5 Img.. live settings; 1 of 1 settings on it proved on the camera.'
     0x04c3:
       id: drive_mode_cont_bracket
       doc: Drive Mode Cont. Bracket [Shooting > Drive Mode]. live settings; 0 of 1 settings on it proved on the
@@ -2311,12 +2281,12 @@ enums:
         camera.
     0x04c7:
       id: drive_mode_white_balance_bracket
-      doc: 'Drive Mode White Balance Bracket [Shooting > Drive Mode]: 0 White Balance Bracket: Hi, 1 White Balance
-        Bracket: Lo, 2 WB bracket. live settings; 0 of 1 settings on it proved on the camera.'
+      doc: 'Drive Mode / White Balance Bracket: 0 White Balance Bracket: Hi, 1 White Balance Bracket: Lo. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x04c9:
-      id: drive_mode_dro_adv_bracket
-      doc: 'Drive Mode DRO ADV Bracket [Shooting > Drive Mode]: 0 DRO Bracket: Hi, 1 DRO Bracket: Lo. live settings;
-        0 of 1 settings on it proved on the camera.'
+      id: drive_mode_dro_bracket
+      doc: 'Drive Mode / DRO Bracket: 0 DRO Bracket: Hi, 1 DRO Bracket: Lo. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x04cc:
       id: usb_connection_latest_selected_after_connection
       doc: 'USB Connection Latest Selected After Connection [Setup > Network / FTP / USB / Remote]: 0 USB Streaming,
@@ -2720,7 +2690,7 @@ enums:
         the camera.'
     0x0bca:
       id: exposure_mode_last_registered_to_a_memory_slot
-      doc: Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]. live settings; 0
+      doc: Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]. live settings; 1
         of 2 settings on it proved on the camera.
     0x0bd3:
       id: white_balance_color_temperature_color_temp_color_filter
@@ -3257,8 +3227,8 @@ enums:
         sets; 0 of 1 settings on it proved on the camera.'
     0x0f00:
       id: memory_slot_exposure_mode
-      doc: Memory slot exposure mode (stills registration) [Shooting > Shooting Mode]. memory sets; 0 of 1 settings
-        on it proved on the camera.
+      doc: 'Memory slot exposure mode (stills registration): 1 P, 2 A, 3 S, 4 M. memory sets; 1 of 1 settings on
+        it proved on the camera.'
     0x0f02:
       id: extern_settingsave_param_orientation_horizontal_flexiblespot
       doc: Extern Settingsave Param Orientation Horizontal Flexiblespot X [Setup > External State Mirror (EXTERN_*)].
@@ -3865,41 +3835,41 @@ enums:
       doc: 'Autofocus Area Contrast Detect AF Custom SET [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 0 of
         1 settings on it proved on the camera.'
     0x103c:
-      id: custom_area_remembered
-      doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 0 of 1 settings
-        on it proved on the camera.'
+      id: focus_area_custom_1
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x103e:
-      id: autofocus_area_contrast_detect_af_custom_0_degrees_set
-      doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_103e
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x1040:
-      id: autofocus_area_contrast_detect_af_custom_0_degrees_set_1040
-      doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_1040
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x1042:
-      id: custom_area_remembered_1042
-      doc: 'Custom area remembered (vertical, grip down) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 0 of
-        1 settings on it proved on the camera.'
+      id: focus_area_custom_1_1042
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x1044:
-      id: autofocus_area_contrast_detect_af_custom_90_degrees_set
-      doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_1044
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x1046:
-      id: autofocus_area_contrast_detect_af_custom_90_degrees_set_1046
-      doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_1046
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x1048:
-      id: custom_area_remembered_1048
-      doc: 'Custom area remembered (vertical, grip up) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 0 of
-        1 settings on it proved on the camera.'
+      id: focus_area_custom_1_1048
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x104a:
-      id: autofocus_area_contrast_detect_af_custom_270_degrees_set
-      doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2
-        3. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_104a
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x104c:
-      id: autofocus_area_contrast_detect_af_custom_270_degrees_set_104c
-      doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_104c
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x104e:
       id: autofocus_area_custom_position_x
       doc: Autofocus Area Custom Position X [Focus > Focus Area]. memory sets; 0 of 1 settings on it proved on the
@@ -4065,17 +4035,17 @@ enums:
       doc: Registration Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 0 of 1
         settings on it proved on the camera.
     0x10a2:
-      id: autofocus_area_contrast_detect_af_custom_0_degrees
-      doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_10a2
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x10a4:
-      id: autofocus_area_contrast_detect_af_custom_90_degrees
-      doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_10a4
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x10a6:
-      id: autofocus_area_contrast_detect_af_custom_270_degrees
-      doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_custom_1_10a6
+      doc: 'Focus Area / Custom 1: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x10a8:
       id: registration_autofocus_area_contrast_detect_af_custom_0_degr_10a8
       doc: 'Registration Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2,
@@ -4124,43 +4094,38 @@ enums:
       doc: 'Release Lag/Start Disp. [Shooting > Shutter/Silent]: 0 Fastest Release/On, 1 Stable Release/On, 2 Auto/Off.
         live settings; 0 of 1 settings on it proved on the camera.'
     0x10e8:
-      id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x10ea:
-      id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_10ea
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x10ec:
-      id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_10ec
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x10ee:
-      id: autofocus_area_contrast_detect_af_tracking_af_0_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees [Focus > Focus Area]. live settings; 0 of 1 settings
-        on it proved on the camera.
+      id: focus_area_tracking
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x10f0:
-      id: autofocus_area_contrast_detect_af_tracking_af_90_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees [Focus > Focus Area]. live settings; 0 of 1
-        settings on it proved on the camera.
+      id: focus_area_tracking_10f0
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x10f2:
-      id: autofocus_area_contrast_detect_af_tracking_af_270_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees [Focus > Focus Area]. live settings; 0 of 1
-        settings on it proved on the camera.
+      id: focus_area_tracking_10f2
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x10f4:
       id: focus_area_10f4
       doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4 Expand Spot, 5 Tracking:
         Expand Spot, 6 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
     0x10f6:
-      id: autofocus_area_contrast_detect_af_90_degrees
-      doc: 'Autofocus Area Contrast Detect AF 90 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
-        Spot, 4 Expanded Flexible Spot, 5 Tracking AF, 6 Custom. live settings; 0 of 1 settings on it proved on
-        the camera.'
+      id: focus_area_10f6
+      doc: 'Focus Area: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: M, 4 Expand Spot, 5 Tracking: Spot L, 6 Custom 1.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x10f8:
-      id: autofocus_area_contrast_detect_af_270_degrees
-      doc: 'Autofocus Area Contrast Detect AF 270 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
-        Spot, 4 Expanded Flexible Spot, 5 Tracking AF, 6 Custom. live settings; 0 of 1 settings on it proved on
-        the camera.'
+      id: focus_area_10f8
+      doc: 'Focus Area: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: M, 4 Expand Spot, 5 Tracking: Spot L, 6 Custom 1.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x10fa:
       id: clip_number_slotb
       doc: Clip Number Slotb [Setup > Still Shooting / Exposure / Media]. live settings; 0 of 1 settings on it proved
@@ -4651,120 +4616,102 @@ enums:
         on the camera.
     0x121e:
       id: focus_area_121e
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 6 Expand Spot, 13 Tracking: Expand Spot,
-        14 Spot: XL, 16 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
     0x1220:
       id: focus_area_1220
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 6 Expand Spot, 13 Tracking: Expand Spot,
-        14 Spot: XL, 16 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
     0x1222:
       id: focus_area_1222
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 6 Expand Spot, 13 Tracking: Expand Spot,
-        14 Spot: XL, 16 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
     0x1224:
-      id: focus_area_memory_1224
-      doc: Focus Area memory (vertical, grip down) [Focus > Focus Area]. live settings; 0 of 1 settings on it proved
-        on the camera.
+      id: focus_area_1224
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x1226:
-      id: autofocus_area_contrast_detect_af_90_degrees_set
-      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings; 0 of 1
-        settings on it proved on the camera.
+      id: focus_area_1226
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x1228:
-      id: autofocus_area_contrast_detect_af_90_degrees_set_1228
-      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings; 0 of 1
-        settings on it proved on the camera.
+      id: focus_area_1228
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x122a:
-      id: focus_area_memory_122a
-      doc: Focus Area memory (vertical, grip up) [Focus > Focus Area]. live settings; 0 of 1 settings on it proved
-        on the camera.
+      id: focus_area_122a
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x122c:
-      id: autofocus_area_contrast_detect_af_270_degrees_set
-      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings; 0 of
-        1 settings on it proved on the camera.
+      id: focus_area_122c
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x122e:
-      id: autofocus_area_contrast_detect_af_270_degrees_set_122e
-      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings; 0 of 1
-        settings on it proved on the camera.
+      id: focus_area_122e
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x1230:
       id: autofocus_area_contrast_detect_af_flexible_spot_set
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot SET [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS.
         live settings; 0 of 1 settings on it proved on the camera.'
     0x1232:
-      id: spot_size_memory
-      doc: 'Spot size memory (horizontal) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings; 0 of 1
-        settings on it proved on the camera.'
+      id: focus_area_spot_1232
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x1234:
-      id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET (stills) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_1234
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x1236:
-      id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se_1236
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET (movie) [Focus > Focus Area]: 0 S, 1 M,
-        2 L, 3 XL, 4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_1236
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x1238:
-      id: spot_size_memory_1238
-      doc: 'Spot size memory (vertical, grip down) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings;
-        0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_1238
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x123a:
-      id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET (stills) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_123a
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x123c:
-      id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_123c
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET (movie) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_123c
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x123e:
-      id: spot_size_memory_123e
-      doc: 'Spot size memory (vertical, grip up) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings;
-        0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_123e
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x1240:
-      id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1240
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (stills) [Focus > Focus Area]: 0 S,
-        1 M, 2 L, 3 XL, 4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_1240
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x1242:
-      id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1242
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (movie) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: focus_area_spot_1242
+      doc: 'Focus Area / Spot: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x1244:
       id: autofocus_area_contrast_detect_af_tracking_af_set
       doc: Autofocus Area Contrast Detect AF Tracking AF SET [Focus > Focus Area]. live settings; 0 of 1 settings
         on it proved on the camera.
     0x1246:
-      id: tracking_start_area_memory
-      doc: Tracking start area memory (horizontal) [Focus > Focus Area]. live settings; 0 of 1 settings on it proved
-        on the camera.
+      id: focus_area_tracking_1246
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x1248:
-      id: autofocus_area_contrast_detect_af_tracking_af_0_degrees_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_tracking_1248
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x124a:
-      id: autofocus_area_contrast_detect_af_tracking_af_0_degrees_set_124a
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_tracking_124a
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x124c:
-      id: tracking_start_area_memory_124c
-      doc: Tracking start area memory (vertical, grip down) [Focus > Focus Area]. live settings; 0 of 1 settings
-        on it proved on the camera.
+      id: focus_area_tracking_124c
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x124e:
-      id: autofocus_area_contrast_detect_af_tracking_af_90_degrees_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_tracking_124e
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x1250:
-      id: autofocus_area_contrast_detect_af_tracking_af_90_degrees_set_1250
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_tracking_1250
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x1252:
-      id: tracking_start_area_memory_1252
-      doc: Tracking start area memory (vertical, grip up) [Focus > Focus Area]. live settings; 0 of 1 settings on
-        it proved on the camera.
+      id: focus_area_tracking_1252
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x1254:
-      id: autofocus_area_contrast_detect_af_tracking_af_270_degrees_se
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_tracking_1254
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x1256:
-      id: autofocus_area_contrast_detect_af_tracking_af_270_degrees_se_1256
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_tracking_1256
+      doc: Focus Area / Tracking. live settings; 1 of 1 settings on it proved on the camera.
     0x1258:
       id: registration_autofocus_area_contrast_detect_af_0_degrees_set
       doc: Registration Autofocus Area Contrast Detect AF 0 Degrees SET [Focus > Focus Area]. live settings; 0 of
@@ -4863,40 +4810,31 @@ enums:
         settings on it proved on the camera.
     0x12c2:
       id: focus_area_12c2
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 6 Expand Spot, 13 Tracking: Expand Spot,
-        14 Spot: XL, 16 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
     0x12c4:
       id: focus_area_12c4
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 6 Expand Spot, 13 Tracking: Expand Spot,
-        14 Spot: XL, 16 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
     0x12c6:
       id: focus_area_12c6
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 6 Expand Spot, 13 Tracking: Expand Spot,
-        14 Spot: XL, 16 Custom 1. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
     0x12c8:
-      id: autofocus_area_contrast_detect_af_90_degrees_act
-      doc: Autofocus Area Contrast Detect AF 90 Degrees ACT [Setup > Autofocus / Subject Detection]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_12c8
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x12ca:
-      id: autofocus_area_contrast_detect_af_90_degrees_act_12ca
-      doc: Autofocus Area Contrast Detect AF 90 Degrees ACT (stills) [Setup > Autofocus / Subject Detection]. live
-        settings; 0 of 1 settings on it proved on the camera.
+      id: focus_area_12ca
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x12cc:
-      id: autofocus_area_contrast_detect_af_90_degrees_act_12cc
-      doc: Autofocus Area Contrast Detect AF 90 Degrees ACT (movie) [Setup > Autofocus / Subject Detection]. live
-        settings; 0 of 1 settings on it proved on the camera.
+      id: focus_area_12cc
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x12ce:
-      id: autofocus_area_contrast_detect_af_270_degrees_act
-      doc: Autofocus Area Contrast Detect AF 270 Degrees ACT [Setup > Autofocus / Subject Detection]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: focus_area_12ce
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x12d0:
-      id: autofocus_area_contrast_detect_af_270_degrees_act_12d0
-      doc: Autofocus Area Contrast Detect AF 270 Degrees ACT (stills) [Setup > Autofocus / Subject Detection]. live
-        settings; 0 of 1 settings on it proved on the camera.
+      id: focus_area_12d0
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x12d2:
-      id: autofocus_area_contrast_detect_af_270_degrees_act_12d2
-      doc: Autofocus Area Contrast Detect AF 270 Degrees ACT (movie) [Setup > Autofocus / Subject Detection]. live
-        settings; 0 of 1 settings on it proved on the camera.
+      id: focus_area_12d2
+      doc: Focus Area. live settings; 1 of 1 settings on it proved on the camera.
     0x12d4:
       id: white_balance_adjustment_a_b_flash_12d4
       doc: White Balance Adjustment A-B Flash (stills) [Exposure/Color > White Balance]. live settings; 0 of 1 settings
@@ -6684,6 +6622,8 @@ enums:
   separate_movie_white_balance: 0x0149
   separate_movie_picture_profile: 0x014a
   separate_movie_focus_mode: 0x014b
+  file_format: 0x01d1
+  raw_file_type: 0x01d3
   file_format_01dd: 0x01dd
   file_format_01e9: 0x01e9
   recording_media: 0x028f
@@ -6695,7 +6635,26 @@ enums:
   fixed_speed_030d: 0x030d
   face_priority_in_multi_metering: 0x034b
   af_lvl_for_crossing: 0x037c
+  custom_key: 0x0402
+  custom_key_0403: 0x0403
+  custom_key_0404: 0x0404
+  custom_key_0405: 0x0405
+  custom_key_0406: 0x0406
+  custom_key_0407: 0x0407
+  custom_key_0409: 0x0409
+  custom_key_040a: 0x040a
+  custom_key_still_multi_slc_center_btn: 0x0413
+  custom_key_still_movie_button: 0x041a
+  fn_menu_still_upper_1_array: 0x0442
+  fn_menu_movie_upper_1_array: 0x044e
+  my_dial_1_front_dial_array: 0x045c
+  my_dial_1_rear_dial_l_array: 0x045f
+  my_dial_1_rear_dial_r_array: 0x0462
+  my_dial_1_control_wheel_array: 0x0465
   operation_in_vertical_orientation: 0x0470
+  drive_mode_cont_shooting: 0x04b7
+  drive_mode_cont_self_timer: 0x04c1
+  drive_mode_dro_adv_bracket: 0x04c9
   focus_magnification_time_still: 0x0b7e
   iso_range_limit_max: 0x0ba8
   iso_range_limit_min: 0x0baa
@@ -6705,13 +6664,63 @@ enums:
   interval_rec_number_of_shots: 0x0c83
   interval_rec_shooting_start_time: 0x0c85
   time_code_preset_hours: 0x0c8a
+  custom_area_remembered: 0x103c
+  autofocus_area_contrast_detect_af_custom_0_degrees_set: 0x103e
+  autofocus_area_contrast_detect_af_custom_0_degrees_set_1040: 0x1040
+  custom_area_remembered_1042: 0x1042
+  autofocus_area_contrast_detect_af_custom_90_degrees_set: 0x1044
+  autofocus_area_contrast_detect_af_custom_90_degrees_set_1046: 0x1046
+  custom_area_remembered_1048: 0x1048
+  autofocus_area_contrast_detect_af_custom_270_degrees_set: 0x104a
+  autofocus_area_contrast_detect_af_custom_270_degrees_set_104c: 0x104c
+  autofocus_area_contrast_detect_af_custom_0_degrees: 0x10a2
+  autofocus_area_contrast_detect_af_custom_90_degrees: 0x10a4
+  autofocus_area_contrast_detect_af_custom_270_degrees: 0x10a6
+  autofocus_area_contrast_detect_af_flexible_spot_0_degrees: 0x10e8
+  autofocus_area_contrast_detect_af_flexible_spot_90_degrees: 0x10ea
+  autofocus_area_contrast_detect_af_flexible_spot_270_degrees: 0x10ec
+  autofocus_area_contrast_detect_af_tracking_af_0_degrees: 0x10ee
+  autofocus_area_contrast_detect_af_tracking_af_90_degrees: 0x10f0
+  autofocus_area_contrast_detect_af_tracking_af_270_degrees: 0x10f2
   autofocus_area_contrast_detect_af_0_degrees: 0x10f4
+  autofocus_area_contrast_detect_af_90_degrees: 0x10f6
+  autofocus_area_contrast_detect_af_270_degrees: 0x10f8
   focus_area_memory: 0x121e
   autofocus_area_contrast_detect_af_0_degrees_set: 0x1220
   autofocus_area_contrast_detect_af_0_degrees_set_1222: 0x1222
+  focus_area_memory_1224: 0x1224
+  autofocus_area_contrast_detect_af_90_degrees_set: 0x1226
+  autofocus_area_contrast_detect_af_90_degrees_set_1228: 0x1228
+  focus_area_memory_122a: 0x122a
+  autofocus_area_contrast_detect_af_270_degrees_set: 0x122c
+  autofocus_area_contrast_detect_af_270_degrees_set_122e: 0x122e
+  spot_size_memory: 0x1232
+  autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se: 0x1234
+  autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se_1236: 0x1236
+  spot_size_memory_1238: 0x1238
+  autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s: 0x123a
+  autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_123c: 0x123c
+  spot_size_memory_123e: 0x123e
+  autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1240: 0x1240
+  autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1242: 0x1242
+  tracking_start_area_memory: 0x1246
+  autofocus_area_contrast_detect_af_tracking_af_0_degrees_set: 0x1248
+  autofocus_area_contrast_detect_af_tracking_af_0_degrees_set_124a: 0x124a
+  tracking_start_area_memory_124c: 0x124c
+  autofocus_area_contrast_detect_af_tracking_af_90_degrees_set: 0x124e
+  autofocus_area_contrast_detect_af_tracking_af_90_degrees_set_1250: 0x1250
+  tracking_start_area_memory_1252: 0x1252
+  autofocus_area_contrast_detect_af_tracking_af_270_degrees_se: 0x1254
+  autofocus_area_contrast_detect_af_tracking_af_270_degrees_se_1256: 0x1256
   autofocus_area_contrast_detect_af_0_degrees_act: 0x12c2
   autofocus_area_contrast_detect_af_0_degrees_act_12c4: 0x12c4
   autofocus_area_contrast_detect_af_0_degrees_act_12c6: 0x12c6
+  autofocus_area_contrast_detect_af_90_degrees_act: 0x12c8
+  autofocus_area_contrast_detect_af_90_degrees_act_12ca: 0x12ca
+  autofocus_area_contrast_detect_af_90_degrees_act_12cc: 0x12cc
+  autofocus_area_contrast_detect_af_270_degrees_act: 0x12ce
+  autofocus_area_contrast_detect_af_270_degrees_act_12d0: 0x12d0
+  autofocus_area_contrast_detect_af_270_degrees_act_12d2: 0x12d2
   separate_flash_shooting_ss_range: 0x13e5
   separate_flash_shooting_iso: 0x13e7
   bulb_exposure_time: 0x13f0

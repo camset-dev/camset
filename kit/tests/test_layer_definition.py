@@ -290,9 +290,10 @@ def test_real_ilce_7rm5_mixed_layering():
         "menu": [],
     }
 
+    unverified = sum(1 for s in base["settings"] if (s.get("proved") or {}).get("evidence_tier") == "unverified")
     pub, stats = L.layer(base, overlay)
     assert stats["promoted"] == 1
-    assert stats["camera_proved"] == 232
-    assert stats["unverified"] == 2610
+    assert stats["camera_proved"] == len(base["settings"]) - unverified + 1
+    assert stats["unverified"] == unverified - 1
     assert pub["provenance"]["evidence_tier"] == "mixed"
     assert definitions.evidence_in_public(pub) == []
