@@ -5,6 +5,29 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.5.2 (2026-12-10)
+
+Expanded Sony a7R V (ILCE-7RM5, firmware 4.00) definition with second-mapper proofs, cleaned Sony a7 V (ILCE-7M5,
+firmware 2.00) option labels and help text, updated Draft camera definitions for memory exposure modes and raw APEX
+fields, added second-mapper definition layering, and expanded mapping kit provers, OCR rechecks, and local CI parity
+verification.
+
+### The editor
+
+- Sony a7R V (ILCE-7RM5, firmware 4.00) partly verified definition expanded to 317 camera-proved settings: Layers 86 newly proved settings and 94 new option codes across Focus Area, Drive Mode, Image Quality, Custom Keys, Fn Menu, My Dial, and memory exposure records onto the mixed definition (up from 231), marks the live mode-dial record volatile, cleans OCR option spacing and labels, and sets verified tabs, groups, and menu placement (contributed by jw-dickson, PR #35).
+- Sony a7 V (ILCE-7M5, firmware 2.00) label and help cleanup: Fixes glued option labels across Image Quality and Movie format settings, adds clean menu placements for derived format/frame-rate settings, removes stray OCR characters, and cleans corresponding help entries and Kaitai record names (PR #33).
+- Updated preliminary Draft camera definitions: Splits memory exposure mode cleanly across Draft bodies, fixes exposure control record definitions, and adds raw APEX exposure fields across Draft camera files and generated Kaitai specs (PR #31).
+
+### The mapping kit
+
+- Second-mapper definition layering: Adds layer_definition.py to merge a contributor's camera-proved public definition onto an existing Draft or mixed definition without losing prior proofs or needing another mapper's private runs, preserving base menu placement, row_icons, valid tabs/groups, and clean Draft names while skipping empty sampled stubs, applying public hand-table fixes, and validating schema compliance and public privacy (PRs #34, #37).
+- Side-effect carried-over tracking and OCR recheck fallback: Adds the SIDE_EFFECTS hand table scoped to exact (row, record) pairs in pass2_report and re-reads uncertain question-mark OCR labels via Apple Vision with batch stall protection (contributed by jw-dickson, PR #32).
+- Expanded provers and writer support: Adds memory slot body profiles, an exposure-mode prover, MRMemory title handling, and 16-bit generic field support (PR #29); adds choice-folder submenu and carousel option-axis proving (PR #30); fixes OCR fallback, side-run report labels, screens, checklists, tables, and start-file restore (PR #28); and applies LABEL_FIXES to proved report values in the generic writer (PR #33).
+
+### The project
+
+- Local CI parity gate and dependency updates: Adds verify_ci.py (including release-check verification), pytest-xdist parallel testing, .python-version, and a release CI checklist (PR #22), updates six Python package pins and GitHub Actions workflow pins (PRs #23, #24, #26), and documents second-mapper definition layering in the data contracts and mapping playbook.
+
 ## 0.5.1 (2026-12-08)
 
 Partly verified Sony a7R V (ILCE-7RM5, firmware 4.00) definition, refined Sony a7 V (ILCE-7M5, firmware 2.00) menu
