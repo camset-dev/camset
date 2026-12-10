@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "kit" / "tools"))
 
 from camkit import definitions  # noqa: E402
 import layer_definition as L  # noqa: E402
+from writer import hand_tables  # noqa: E402
 
 
 def _setting(
@@ -23,10 +24,11 @@ def _setting(
     order: int = 1,
     **extra,
 ) -> dict:
-    rid = int(key.split("0x")[1], 16)
+    area = key.split(":")[0] if ":" in key else "global"
+    rid = int(key.split("0x")[1].split("@")[0].split("[")[0], 16)
     s = {
         "key": key,
-        "area": "global",
+        "area": area,
         "id": rid,
         "name": name,
         "tab": "Shooting",
@@ -53,12 +55,14 @@ def _doc(
     firmware: str = "1.00",
     signature: str = "deadbeef01234567",
     provenance: dict | None = None,
+    tabs: list[str] | None = None,
 ) -> dict:
+    tab_list = list(tabs) if tabs is not None else ["Shooting"]
     doc = {
         "$schema": "../../schemas/definition.schema.json",
         "definition_format": definitions.FORMAT,
         "model": model,
-        "tabs": ["Shooting"],
+        "tabs": tab_list,
         "layouts": [{
             "signature": signature,
             "model": model,
@@ -70,7 +74,7 @@ def _doc(
             "model": model,
             "sample": f"{model}_fw{firmware}.DAT",
             "section_counts": [100, 50],
-            "tab_colors": {"Shooting": [214, 69, 80]},
+            "tab_colors": {t: [214, 69, 80] for t in tab_list},
         },
         "settings": settings,
         "menu": [],
@@ -274,11 +278,34 @@ def test_cli_dry_run_vs_write_makes_no_evidence_file(tmp_path, monkeypatch, caps
 
 def test_real_ilce_7rm5_mixed_layering():
     base = json.loads((ROOT / "editor" / "definitions" / "ILCE-7RM5_fw4.00.json").read_text(encoding="utf-8"))
+    by_base = {s["key"]: s for s in base["settings"]}
+
     unverified_s = next(
-        s for s in base["settings"] if (s.get("proved") or {}).get("evidence_tier") == "unverified"
+        s for s in base["settings"]
+        if (s.get("proved") or {}).get("evidence_tier") == "unverified"
+        and s.get("values")
+        and s["key"] not in ("global:0x045c[0]", "global:0x045c[1]")
     )
-    ov_s = copy.deepcopy(unverified_s)
-    ov_s["proved"].pop("evidence_tier", None)
+    ov_promoted = copy.deepcopy(unverified_s)
+    ov_promoted["proved"].pop("evidence_tier", None)
+
+    mydial_base = by_base["global:0x045c[0]"]
+    assert (mydial_base.get("proved") or {}).get("evidence_tier") == "unverified"
+    ov_mydial = copy.deepcopy(mydial_base)
+    ov_mydial["name"] = "My Dial Settings / Front dial @444,148"
+    ov_mydial["tab"] = ""
+    ov_mydial["group"] = "My Dial Settings / Front dial @444,148"
+    for f in ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_menus", "row_places"):
+        ov_mydial.pop(f, None)
+    ov_mydial["proved"] = {"values": [198, 247]}
+    ov_mydial["values"] = [[198, "Audio Rec Level"], [247, "ISO"]]
+
+    mydial_stub_base = by_base["global:0x045c[1]"]
+    assert (mydial_stub_base.get("proved") or {}).get("evidence_tier") == "unverified"
+    ov_stub = copy.deepcopy(mydial_stub_base)
+    ov_stub["values"] = []
+    ov_stub["proved"] = {"sampled": {"linear": None}}
+
     overlay = {
         "$schema": base["$schema"],
         "definition_format": base["definition_format"],
@@ -286,14 +313,215 @@ def test_real_ilce_7rm5_mixed_layering():
         "tabs": copy.deepcopy(base["tabs"]),
         "layouts": copy.deepcopy(base["layouts"]),
         "camera": copy.deepcopy(base["camera"]),
-        "settings": [ov_s],
+        "settings": [ov_promoted, ov_mydial, ov_stub],
         "menu": [],
     }
 
-    unverified = sum(1 for s in base["settings"] if (s.get("proved") or {}).get("evidence_tier") == "unverified")
+    unverified_count = sum(1 for s in base["settings"] if (s.get("proved") or {}).get("evidence_tier") == "unverified")
     pub, stats = L.layer(base, overlay)
-    assert stats["promoted"] == 1
-    assert stats["camera_proved"] == len(base["settings"]) - unverified + 1
-    assert stats["unverified"] == unverified - 1
+    by_pub = {s["key"]: s for s in pub["settings"]}
+
+    expected_promoted = 1 if unverified_s["key"] == "global:0x045c[0]" else 2
+    assert stats["promoted"] == expected_promoted
+    assert stats["camera_proved"] == len(base["settings"]) - unverified_count + expected_promoted
+    assert stats["unverified"] == unverified_count - expected_promoted
     assert pub["provenance"]["evidence_tier"] == "mixed"
     assert definitions.evidence_in_public(pub) == []
+
+    mydial_out = by_pub["global:0x045c[0]"]
+    assert mydial_out["name"] == "My Dial 1: Front dial"
+    assert mydial_out["tab"] == "Setup"
+    assert mydial_out["group"] == "Dial Customize"
+    assert mydial_out["row"] == ["My Dial Settings"]
+    assert mydial_out["values"] == [[198, "Audio Rec Level"], [247, "ISO"]]
+    assert mydial_out["proved"] == {"values": [198, 247]}
+
+    assert stats["skipped_empty_sampled"] == ["global:0x045c[1]"]
+    stub_out = by_pub["global:0x045c[1]"]
+    assert stub_out["proved"]["evidence_tier"] == "unverified"
+    assert len(stub_out["values"]) == len(mydial_stub_base["values"])
+
+
+def test_promote_preserves_placement_tab_group_and_clean_name_when_overlay_lacks_them():
+    base = _doc(
+        [
+            _setting(
+                "global:0x0473",
+                "Touch Func. in Shooting",
+                [[0, "Touch Focus"], [1, "Off"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                tab="Setup",
+                group="Touch Operation",
+                row=["Shooting Screen", "Touch Func. in Shooting"],
+                row_at=[4, 0],
+                row_menus=["Still", "Movie"],
+            ),
+            _setting(
+                "global:0x04b7",
+                "Drive Mode Cont. Shooting",
+                [[0, "Continuous Shooting: Hi+"]],
+                {"values": [0], "evidence_tier": "unverified"},
+                tab="Shooting",
+                group="Drive Mode",
+                row=["Drive Mode"],
+                row_at=[1],
+                order=2,
+            ),
+            _setting(
+                "global:0x0099",
+                "Still Draft",
+                [[0, "A"]],
+                {"values": [0], "evidence_tier": "unverified"},
+                order=3,
+            ),
+        ],
+        provenance={"evidence_tier": "unverified"},
+        tabs=["Shooting", "Setup"],
+    )
+    overlay = _doc(
+        [
+            _setting(
+                "global:0x0473",
+                "Touch Func. in Shooting",
+                [[0, "Touch Focus"], [1, "Off"]],
+                {"values": [0, 1]},
+                tab="Touch Panel Settings",
+                group="Touch Panel Settings > Shooting Screen",
+            ),
+            _setting(
+                "global:0x04b7",
+                "Drive Mode / Continuous Shooting",
+                [[0, "Continuous Shooting: Hi+"]],
+                {"values": [0]},
+                tab="",
+                group="Drive Mode / Continuous Shooting",
+                order=2,
+            ),
+        ],
+        tabs=["Shooting", "Setup"],
+    )
+
+    pub, stats = L.layer(base, overlay)
+    by = {s["key"]: s for s in pub["settings"]}
+    assert stats["promoted"] == 2
+    assert stats["preserved_placement"] == 2
+    assert len(stats["preserved_names"]) == 1 and stats["preserved_names"][0]["key"] == "global:0x04b7"
+
+    touch = by["global:0x0473"]
+    assert touch["tab"] == "Setup"
+    assert touch["group"] == "Touch Operation"
+    assert touch["row"] == ["Shooting Screen", "Touch Func. in Shooting"]
+    assert touch["row_menus"] == ["Still", "Movie"]
+    assert touch["proved"] == {"values": [0, 1]}
+
+    cont = by["global:0x04b7"]
+    assert cont["name"] == "Drive Mode Cont. Shooting"
+    assert cont["tab"] == "Shooting"
+    assert cont["group"] == "Drive Mode"
+    assert cont["row"] == ["Drive Mode"]
+
+
+def test_empty_sampled_picker_stub_not_promoted_but_range_field_is_promoted():
+    base = _doc(
+        [
+            _setting(
+                "global:0x0419",
+                "Custom Key (Still): AF-ON Button",
+                [[10, "Image Quality Settings"], [29, "Aspect Ratio"]],
+                {"values": [10, 29], "evidence_tier": "unverified"},
+            ),
+            _setting(
+                "set:0x0142@288",
+                "Aperture (F-number)",
+                [],
+                {"values": [], "evidence_tier": "unverified"},
+                range=[0, 32767],
+                order=2,
+            ),
+        ],
+        provenance={"evidence_tier": "unverified"},
+    )
+    overlay = _doc([
+        _setting(
+            "global:0x0419",
+            "Custom Key (Still): AF-ON Button",
+            [],
+            {"sampled": {"linear": None}},
+            tab="",
+        ),
+        _setting(
+            "set:0x0142@288",
+            "Aperture (F-number)",
+            [],
+            {"sampled": {"linear": None}},
+            tab="Shooting",
+            range=[0, 32767],
+            order=2,
+        ),
+        _setting(
+            "global:0x044e[9]",
+            "Fn Menu Settings / Movie Lower / 4",
+            [],
+            {"sampled": {"linear": None}},
+            tab="",
+            order=3,
+        ),
+    ])
+
+    pub, stats = L.layer(base, overlay)
+    by = {s["key"]: s for s in pub["settings"]}
+    assert stats["promoted"] == 1
+    assert stats["added"] == 0
+    assert stats["skipped_empty_sampled"] == ["global:0x0419", "global:0x044e[9]"]
+
+    assert by["global:0x0419"]["proved"]["evidence_tier"] == "unverified"
+    assert by["global:0x0419"]["values"] == [[10, "Image Quality Settings"], [29, "Aspect Ratio"]]
+    assert by["set:0x0142@288"]["proved"] == {"sampled": {"linear": None}}
+    assert "global:0x044e[9]" not in by
+
+
+def test_hand_label_and_value_fixes_applied_to_base_and_overlay(tmp_path, monkeypatch):
+    cam_path = tmp_path / "camera_ILCE-TEST_fw1.00.json"
+    cam_path.write_text(
+        json.dumps({"model": "ILCE-TEST", "section_counts": [100, 50], "tab_colors": {"Shooting": [214, 69, 80]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+
+    table_data = hand_tables.empty()
+    table_data["LABEL_FIXES"] = {"ISO50": "ISO 50"}
+    table_data["VALUE_FIXES"] = {("global:0x0012", 1): "JPEG Fine"}
+    fake_tables = hand_tables.Tables(**table_data, HAND_EVIDENCE=None)
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: fake_tables)
+
+    base = _doc(
+        [
+            _setting("global:0x032d", "ISO", [[2, "ISO50"], [3, "ISO 100"]], {"values": [2, 3]}),
+            _setting(
+                "global:0x0012",
+                "File Format",
+                [[0, "RAW"], [1, "JPEG"]],
+                {"values": [0, 1]},
+                order=2,
+            ),
+            _setting(
+                "global:0x0099",
+                "Draft ISO",
+                [[2, "ISO50"]],
+                {"values": [2], "evidence_tier": "unverified"},
+                order=3,
+            ),
+        ],
+        provenance={"evidence_tier": "mixed"},
+    )
+    overlay = _doc([
+        _setting("global:0x0012", "File Format", [[1, "JPEG"], [2, "ISO50"]], {"values": [1, 2]}, order=2),
+    ])
+
+    pub, stats = L.layer(base, overlay)
+    by = {s["key"]: s for s in pub["settings"]}
+    assert stats["label_diffs"] == []
+    assert stats["label_fixes_applied"] == 3
+    assert by["global:0x032d"]["values"] == [[2, "ISO 50"], [3, "ISO 100"]]
+    assert by["global:0x0012"]["values"] == [[0, "RAW"], [1, "JPEG Fine"], [2, "ISO 50"]]
+    assert by["global:0x0099"]["values"] == [[2, "ISO50"]]
