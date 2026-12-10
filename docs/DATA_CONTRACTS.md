@@ -67,7 +67,7 @@ When contributing additional proofs onto an existing Draft or `mixed` definition
   --out editor/definitions/<model>_fw<fw>.json --write
 ```
 
-`layer_definition.py` preserves untouched prior camera-proved settings, unions `proved.values` and `values` on overlapping settings (reporting any label differences), promotes newly proved Draft entries out of `unverified`, updates `provenance.evidence_tier` cleanly, strips private evidence, and validates against `schemas/definition.schema.json`. Afterward run `kit/schema_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
+`layer_definition.py` preserves untouched prior camera-proved settings, unions `proved.values` and `values` on overlapping settings (reporting any label differences), promotes newly proved Draft entries out of `unverified` (preserving base menu placement, valid tabs/groups, and clean Draft names when the overlay lacks them, while skipping empty sampled-only picker stubs without `range`), applies public `LABEL_FIXES` / `VALUE_FIXES` from `hand_tables` across camera-proved settings, updates `provenance.evidence_tier` cleanly, strips private evidence, and validates against `schemas/definition.schema.json`. Afterward run `kit/schema_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
 
 ### Where a setting sits on the camera (`row`, `row_at`, `under_option`, `row_tab`, `row_group`, `row_mode`)
 
