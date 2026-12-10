@@ -123,37 +123,25 @@
       ]
     },
     "global:0x01d6": {
-      "help": "Sets image compression quality, pixel dimensions, or container type for Image Quality Settings / o File Format / SLOT 1."
+      "help": "Which files a still is saved as: RAW, JPEG or HEIF, or RAW together with one of them."
     },
     "global:0x01da": {
-      "help": "Sets image compression quality, pixel dimensions, or container type for Image Quality Settings / JPEG Quality / SLOT 1."
+      "help": "Selects JPEG or HEIF compression quality for still images."
     },
     "global:0x01dc": {
-      "help": "Sets image compression quality, pixel dimensions, or container type for Image Quality Settings / JPEG Quality / SLOT 1."
+      "help": "Duplicate copy of JPEG/HEIF Quality written alongside the main setting."
     },
     "global:0x01de": {
-      "help": "Sets image compression quality, pixel dimensions, or container type for Image Quality Settings / JPEG Image Size / SLOT 1."
+      "help": "Selects JPEG or HEIF image dimensions (L, M, or S) for still images."
     },
     "global:0x01e0": {
-      "help": "Sets image compression quality, pixel dimensions, or container type for Image Quality Settings / JPEG Image Size / SLOT 1."
+      "help": "Duplicate copy of JPEG/HEIF Image Size written alongside the main setting."
     },
     "global:0x01e2": {
-      "help": "Whether processed pictures are saved as JPEG or HEIF; HEIF keeps more quality in a smaller file, but not every program opens it.",
-      "option_help": [
-        [
-          2,
-          "HEIF keeping more colour detail, for editing."
-        ]
-      ]
+      "help": "Mirror of JPEG/HEIF Switch stored per card slot (1 for JPEG, 2 for HEIF)."
     },
     "global:0x01ee": {
-      "help": "Whether processed pictures are saved as JPEG or HEIF; HEIF keeps more quality in a smaller file, but not every program opens it.",
-      "option_help": [
-        [
-          2,
-          "HEIF keeping more colour detail, for editing."
-        ]
-      ]
+      "help": "Mirror of JPEG/HEIF Switch stored per card slot (1 for JPEG, 2 for HEIF)."
     },
     "global:0x01fa": {
       "help": "The shape of still pictures: 3:2 uses the whole sensor, the others crop it."
@@ -5183,7 +5171,7 @@
       "help": "Records the time of day as the user bit."
     },
     "global:0x1816": {
-      "help": "Selects the recording container codec (such as XAVC HS, XAVC S, or XAVC S-I) and frame size for video."
+      "help": "Companion HD vs. 4K flag written automatically alongside Movie File Format (1 for HD, 8 for 4K)."
     },
     "global:0x181b": {
       "help": "Tunes focus tracking responsiveness when subjects rapidly accelerate or change direction."
@@ -5318,7 +5306,7 @@
       "help": "Prioritizes full horizontal field of view over higher frame-rate crop options when shooting 4K."
     },
     "global:0x1a52": {
-      "help": "Selects the recording container codec (such as XAVC HS, XAVC S, or XAVC S-I) and frame size for video."
+      "help": "Active recording frame rate (24p to 120p) written by Rec Frame Rate and defaulted by Movie File Format."
     },
     "global:0x1b01[0]": {
       "help": "The continuous shooting speed boost this Recall Custom hold switches to while its key is held."
