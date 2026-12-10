@@ -75,10 +75,11 @@ Both Windows steps check the built file's version details (product name, version
    `camset-editor` in `editor/Cargo.lock` so `--locked` builds match, add the release's plain-text section to
    `CHANGELOG.md` (no backticks or Markdown links in bullet items), update the version line in `docs/index.md`, and
    commit on a branch for a pull request (or on `main`) with `git commit -s`.
-3. Land the release commit on `main` through a pull request (or push `main` first **without** a tag:
-   `git push <GitHub's remote> main`), and wait for **every** CI workflow on `main` (`Kit checks` on Linux/Windows/macOS,
-   `Editor CI` on Linux/Windows/macOS/MSRV, `Docs site`, and `Dependency audit`) to finish green before creating or
-   pushing any tag. Only after CI on `main` is green, tag that verified commit and push the tag alone:
+3. Land the release commit on `main` through a pull request so all PR checks (`Kit checks`, `Editor CI`, `Docs site`,
+   `Dependency audit`, `Sign-offs`) pass before merge (if pushed directly to `main`, trigger `Kit checks` and
+   `Editor CI` manually via `workflow_dispatch`), and wait for every triggered workflow on `main` (`Docs site` and
+   `Dependency audit`) to finish green before creating or pushing any tag. Only after CI has passed, tag that verified
+   commit and push the tag alone:
    `git tag -a v<version> -m "Release <version>" && git push <GitHub's remote> v<version>`. Do not push `main` and
    `v<version>` in one command before CI passes on GitHub. (A tag on a commit GitHub's `main` does not hold stops the
    workflow before anything is built: push `main`, wait for CI, then tag or Re-run jobs on the run's page.)

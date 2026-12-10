@@ -36,13 +36,11 @@ firmware 2.00) has files the editor can edit; any Draft or unmapped camera opens
 
 ## What the maintainer checks
 
-- **On every pull request, automatically:** the kit's tests, the publish guard over every tracked file
-  (`kit/tools/check_public.py --all`) and, by the same rules, over every file each commit of the pull request adds or changes (`--commits`), the camera helpers' own test and every data file, a new camera's folder
-  included, against its JSON Schema (`.github/workflows/kit-ci.yml`); the editor's build, tests and lints on macOS,
-  Windows and Linux (`.github/workflows/editor-ci.yml`); the sign-offs (`.github/workflows/dco.yml`); and, when a pull
+- **On every pull request, automatically:** the sign-offs (`.github/workflows/dco.yml`), the publish guard over every tracked file
+  (`kit/tools/check_public.py --all`) and, by the same rules, over every file each commit of the pull request adds or changes (`--commits`), and generated-file currency (`kit/tools/build_docs.py --check`); when kit/data/schema/definition inputs change, `.github/workflows/kit-ci.yml` runs the full kit test suite on Linux, Windows, and macOS plus ruff, C++ self-tests, and JSON Schema checks (docs-only pull requests run the fast doc/public pytest subset on Linux); when editor sources or shared build/packaging inputs change, `.github/workflows/editor-ci.yml` runs the editor's build, tests, Windows installer compile check, and clippy on macOS, Windows, and Linux plus MSRV; when a pull
   request changes `editor/Cargo.lock`, `editor/Cargo.toml`, `editor/.cargo/audit.toml`, `kit/requirements.txt` or
-  `kit/requirements-rapidocr.txt`, the crates and packages against
-  the known vulnerabilities (`.github/workflows/audit.yml`, which also runs every week); and when a pull request changes
+  `kit/requirements-rapidocr.txt`, `.github/workflows/audit.yml` (which also runs every week) checks crates and packages against
+  the known vulnerabilities; and when a pull request changes
   the docs, viewer, data or definitions, `.github/workflows/docs.yml` builds the docs site (`zensical build --strict`)
   and definition viewer without deploying (pre-commit hooks also check it locally).
 - **By hand:** the pass-2 report's counts and conflicts and the writer's gate line (`kit/schema_update.py` without
