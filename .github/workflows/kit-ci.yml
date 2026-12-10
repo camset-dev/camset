@@ -1,8 +1,9 @@
-# The kit's checks on every pull request and every push to main (and by hand): its tests, the publish guard over every
-# tracked file and, for a pull request, over every one of its commits, the camera helpers' network code (its own small
-# test, which needs no SDK), and every definition and every data folder's files against their JSON Schemas
-# (docs/DATA_CONTRACTS.md). A contributor whose commit hooks did
-# not run (git commit --no-verify, or a clone set up before the hooks worked on Windows) is checked here all the same.
+# The kit's checks on every pull request (and by hand via workflow_dispatch): the publish guard over every tracked
+# file and every PR commit (`check_public.py`) and generated-file drift check (`build_docs.py --check`) always run on
+# Linux; the full test suite, ruff, C++ ASan/UBSan self-tests, JSON Schema checks, Windows/macOS matrices, and the
+# macOS OCR helper build are gated by which paths changed (docs-only PRs run only the fast doc/public pytest subset on
+# Linux). A contributor whose commit hooks did not run (git commit --no-verify, or a clone set up before the hooks
+# worked on Windows) is checked here all the same.
 # No camera and no Sony SDK here: the tests that need either skip, and nothing of private/ is present, so the guard runs
 # its generic checks (kit/tools/check_public.py). ruff checks kit/ by pyproject.toml's rules. On macOS, the OCR helper
 # (kit/ocr/ocr.swift, macOS only) is built as kit/setup.py builds it, when a change touches kit/ocr/ or this file. The
@@ -10,19 +11,76 @@
 name: Kit checks
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # a pull request's newer push cancels its older run; a push to main is a group of its own (its run id), so every
-  # commit on main keeps a finished check: in a shared group a waiting run is dropped for the next one, even without
-  # cancel-in-progress
+  # a pull request's newer push cancels its older run; manual dispatches use their own run id group
   group: kit-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      kit_full: ${{ steps.diff.outputs.kit_full }}
+      kit_matrix: ${{ steps.diff.outputs.kit_matrix }}
+      docs_tests: ${{ steps.diff.outputs.docs_tests }}
+      ocr: ${{ steps.diff.outputs.ocr }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        name: Files changed under kit/, data/, docs/, or workflows
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            kit_full=true
+            kit_matrix=true
+            docs_tests=false
+            ocr=true
+          else
+            if git diff --name-only "$BASE...$HEAD" -- \
+                kit data schemas editor/definitions editor/Cargo.toml \
+                editor/packaging/windows/installer.iss editor/packaging/windows/resources.rs \
+                LICENSE pyproject.toml .pre-commit-config.yaml .github | grep -q .; then
+              kit_full=true
+            else
+              kit_full=false
+            fi
+            if git diff --name-only "$BASE...$HEAD" -- \
+                kit data schemas editor/definitions pyproject.toml .github/workflows/kit-ci.yml | grep -q .; then
+              kit_matrix=true
+            else
+              kit_matrix=false
+            fi
+            if git diff --name-only "$BASE...$HEAD" -- \
+                docs AGENTS.md README.md CHANGELOG.md CONTRIBUTING.md mkdocs.yml .github/PULL_REQUEST_TEMPLATE.md | grep -q .; then
+              docs_tests=true
+            else
+              docs_tests=false
+            fi
+            if git diff --name-only "$BASE...$HEAD" -- kit/ocr .github/workflows/kit-ci.yml | grep -q .; then
+              ocr=true
+            else
+              ocr=false
+            fi
+          fi
+          {
+            echo "kit_full=$kit_full"
+            echo "kit_matrix=$kit_matrix"
+            echo "docs_tests=$docs_tests"
+            echo "ocr=$ocr"
+          } >> "$GITHUB_OUTPUT"
+          echo "kit_full=$kit_full kit_matrix=$kit_matrix docs_tests=$docs_tests ocr=$ocr"
+
   kit:
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 30          # generous: a hung test stops the job, instead of GitHub's default of 6 hours
     steps:
@@ -42,11 +100,16 @@ jobs:
       # the same check as the pre-commit ruff hook, at the version its rev pins (kit/tests/test_workflows.py checks that
       # the two agree); uv pinned as pip installs it
       - name: ruff over kit/ (the rules in pyproject.toml)
+        if: needs.changes.outputs.kit_full == 'true'
         run: |
           python -m pip install uv==0.11.0
           uvx ruff@0.17.4 check kit
       - name: The kit's tests
+        if: needs.changes.outputs.kit_full == 'true'
         run: python -m pytest -n auto -q kit/tests
+      - name: Fast doc and public policy tests
+        if: needs.changes.outputs.kit_full != 'true' && needs.changes.outputs.docs_tests == 'true'
+        run: python -m pytest -q kit/tests/test_build_docs.py kit/tests/test_generated_rules.py kit/tests/test_check_public.py
       - name: Nothing private is published
         run: python kit/tools/check_public.py --all
       # a pull request publishes its branch's whole history: every file each of its commits adds or changes is held to
@@ -59,20 +122,24 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: python kit/tools/check_public.py --commits "$BASE..$HEAD"
       - name: The camera helpers' network code (kit/common/camera_net_test.cpp; no camera, no SDK)
+        if: needs.changes.outputs.kit_full == 'true'
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/camera_net_test.cpp -o "$RUNNER_TEMP/camera_net_test"
           "$RUNNER_TEMP/camera_net_test"
       - name: The guards both camera helpers compile in (kit/common/guards_test.cpp; no camera, no SDK)
+        if: needs.changes.outputs.kit_full == 'true'
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/guards_test.cpp -o "$RUNNER_TEMP/guards_test"
           "$RUNNER_TEMP/guards_test"
       - name: The LUT import checks (kit/common/lut_file_test.cpp; no camera, no SDK)
+        if: needs.changes.outputs.kit_full == 'true'
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/lut_file_test.cpp -o "$RUNNER_TEMP/lut_file_test"
           "$RUNNER_TEMP/lut_file_test"
       - name: The committed generated files are current (kit/tools/build_docs.py --check)
         run: python kit/tools/build_docs.py --check
       - name: Every definition and the data files match their JSON Schemas
+        if: needs.changes.outputs.kit_full == 'true'
         run: |
           check-jsonschema --schemafile schemas/definition.schema.json editor/definitions/*.json
           check-jsonschema --schemafile schemas/camera.schema.json data/*/camera_*_fw*.json
@@ -86,18 +153,22 @@ jobs:
       # the six kinds of data file a camera's folder holds and their count is what kit/tests/test_workflows.py holds
       # the commit hooks to.
       - name: The reviewed scope template matches its schema
+        if: needs.changes.outputs.kit_full == 'true'
         run: check-jsonschema --schemafile schemas/pass2-scope.schema.json data/pass2_scope_template.json
       # a Help Guide menu list is one JSON object per line, which check-jsonschema cannot take a file at a time for:
       # jsonschema (kit/requirements.txt) validates every line of every camera's list against
       # schemas/help-guide-menu.schema.json, the shape docs/decisions/0013 keeps (decision 13: the list's tab, group,
       # name and modes and no other text of Sony's)
       - name: Every Help Guide menu list line matches its schema
+        if: needs.changes.outputs.kit_full == 'true'
         run: python kit/tools/check_help_guide_menu.py
 
   # the kit's tests on Windows as well (first run there by hand on 2026-11-12, docs/PORTING.md): only the tests, the
   # guard and the other checks above run on Linux alone. PYTHONUTF8: the kit needs Python's UTF-8 mode on Windows, and
   # the processes the tests start inherit it. No camera, no SDK, no secret: the tests that need one skip.
   kit-windows:
+    needs: changes
+    if: needs.changes.outputs.kit_matrix == 'true'
     runs-on: windows-latest
     timeout-minutes: 30          # as above; more, as Windows starts the tests' many Pythons more slowly
     env:
@@ -144,6 +215,8 @@ jobs:
   # installed and provides the OCR engine. Tests that need OCR run against it; without CAMSET_OCR they
   # would default to "apple" on macOS and skip (the helper binary is absent).
   kit-macos:
+    needs: changes
+    if: needs.changes.outputs.kit_matrix == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -170,38 +243,9 @@ jobs:
             "$RUNNER_TEMP/$target"
           done
 
-  # whether the push or pull request changed kit/ocr/ or this file: the macOS job below runs only then, or when run by
-  # hand (a path filter on the workflow would hold back the Linux job too). A base this clone does not hold (a new
-  # branch's first push) counts as changed.
-  ocr-changed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - id: diff
-        name: Files changed under kit/ocr/ or in this workflow
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: |
-          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            changed=true
-          elif git diff --name-only "$BASE...$HEAD" -- kit/ocr .github/workflows/kit-ci.yml | grep -q .; then
-            changed=true
-          else
-            changed=false
-          fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
-          echo "kit/ocr/ or this workflow changed: $changed"
   ocr:
-    needs: ocr-changed
-    if: needs.ocr-changed.outputs.changed == 'true'
+    needs: changes
+    if: needs.changes.outputs.ocr == 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -215,3 +259,35 @@ jobs:
           out=$("$RUNNER_TEMP/ocr" "$RUNNER_TEMP/no-such-image.png")
           echo "$out"
           case "$out" in *'"error":"the image could not be read"'*) ;; *) exit 1 ;; esac
+
+  kit-ci:
+    needs: [changes, kit, kit-windows, kit-macos, ocr]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all triggered Kit CI jobs to pass
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          KIT_RESULT: ${{ needs.kit.result }}
+          WIN_RESULT: ${{ needs.kit-windows.result }}
+          MAC_RESULT: ${{ needs.kit-macos.result }}
+          OCR_RESULT: ${{ needs.ocr.result }}
+          KIT_MATRIX: ${{ needs.changes.outputs.kit_matrix }}
+          OCR_CHANGED: ${{ needs.changes.outputs.ocr }}
+        run: |
+          [ "$CHANGES_RESULT" = success ] || { echo "::error::changes ended with $CHANGES_RESULT"; exit 1; }
+          [ "$KIT_RESULT" = success ] || { echo "::error::kit ended with $KIT_RESULT"; exit 1; }
+          if [ "$KIT_MATRIX" = true ]; then
+            [ "$WIN_RESULT" = success ] || { echo "::error::kit-windows ended with $WIN_RESULT"; exit 1; }
+            [ "$MAC_RESULT" = success ] || { echo "::error::kit-macos ended with $MAC_RESULT"; exit 1; }
+          else
+            case "$WIN_RESULT" in success|skipped) ;; *) echo "::error::kit-windows ended with $WIN_RESULT"; exit 1 ;; esac
+            case "$MAC_RESULT" in success|skipped) ;; *) echo "::error::kit-macos ended with $MAC_RESULT"; exit 1 ;; esac
+          fi
+          if [ "$OCR_CHANGED" = true ]; then
+            [ "$OCR_RESULT" = success ] || { echo "::error::ocr ended with $OCR_RESULT"; exit 1; }
+          else
+            case "$OCR_RESULT" in success|skipped) ;; *) echo "::error::ocr ended with $OCR_RESULT"; exit 1 ;; esac
+          fi
+          echo "Kit checks gate passed (kit=$KIT_RESULT, kit_matrix=$KIT_MATRIX/$WIN_RESULT/$MAC_RESULT, ocr=$OCR_CHANGED/$OCR_RESULT)."

@@ -1,28 +1,58 @@
-# Builds, tests and lints the editor on Linux, macOS and Windows for every pull request and every push to main, in
-# release mode as the packages are built: cargo build, cargo test, and clippy over the program and its tests with its
-# warnings as errors. Nothing here talks to a camera, and nothing touches Sony's Camera Remote SDK: the editor needs
-# none, and kit/sdk/ is never in the repository. The packages themselves are built by editor-release.yml; on Windows
-# this workflow compiles the installer as the release does (packaging/windows/installer.iss), so a broken script, or a
-# runner without Inno Setup, shows on the pull request rather than on the day of a release. Nothing built here is
-# published or attested: only a release's files get checksums and build provenance (editor-release.yml, its attest job).
+# Builds, tests and lints the editor on Linux, macOS and Windows on pull requests touching editor sources or shared
+# build/packaging inputs (and on manual workflow_dispatch), in release mode as the packages are built: cargo build,
+# cargo test, and clippy over the program and its tests with its warnings as errors. Docs-only and kit-only PRs skip
+# the heavy Rust matrix while the `editor-ci` summary gate job still reports green for branch protection. Nothing here
+# talks to a camera, and nothing touches Sony's Camera Remote SDK: the editor needs none, and kit/sdk/ is never in the
+# repository. The packages themselves are built by editor-release.yml; on Windows this workflow compiles the installer
+# as the release does (packaging/windows/installer.iss), so a broken script, or a runner without Inno Setup, shows on
+# the pull request rather than on the day of a release. Nothing built here is published or attested: only a release's
+# files get checksums and build provenance (editor-release.yml, its attest job).
 #
 # Every action is pinned to a full commit, its version in the comment beside it: checkout and rust-toolchain as in
 # editor-release.yml, actions/cache looked up 2026-11-06. Move a pin to a newer release by its commit.
 name: Editor CI
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # a pull request's newer push cancels its older run; a push to main is a group of its own (its run id), so every
-  # commit on main keeps a finished check: in a shared group a waiting run is dropped for the next one, even without
-  # cancel-in-progress
+  # a pull request's newer push cancels its older run; manual dispatches use their own run id group
   group: editor-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        name: Editor sources or build inputs changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            changed=true
+          elif git diff --name-only "$BASE...$HEAD" -- \
+              editor LICENSE CHANGELOG.md mkdocs.yml kit/probe/camset_probe.cpp \
+              .github/workflows/editor-ci.yml .github/workflows/editor-release.yml | grep -q .; then
+            changed=true
+          else
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "editor inputs changed: $changed"
+
   editor:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -127,6 +157,8 @@ jobs:
         run: cargo clippy --release --locked --all-targets -- -D warnings
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -144,3 +176,26 @@ jobs:
           msrv=$(sed -n 's/^rust-version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
           rustup toolchain install "$msrv" --profile minimal --no-self-update
           cargo +"$msrv" check --locked
+
+  editor-ci:
+    needs: [changes, editor, msrv]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all triggered Editor CI jobs to pass
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHANGED: ${{ needs.changes.outputs.changed }}
+          EDITOR_RESULT: ${{ needs.editor.result }}
+          MSRV_RESULT: ${{ needs.msrv.result }}
+        run: |
+          [ "$CHANGES_RESULT" = success ] || { echo "::error::changes ended with $CHANGES_RESULT"; exit 1; }
+          if [ "$CHANGED" = true ]; then
+            [ "$EDITOR_RESULT" = success ] || { echo "::error::editor ended with $EDITOR_RESULT"; exit 1; }
+            [ "$MSRV_RESULT" = success ] || { echo "::error::msrv ended with $MSRV_RESULT"; exit 1; }
+          else
+            case "$EDITOR_RESULT" in success|skipped) ;; *) echo "::error::editor ended with $EDITOR_RESULT"; exit 1 ;; esac
+            case "$MSRV_RESULT" in success|skipped) ;; *) echo "::error::msrv ended with $MSRV_RESULT"; exit 1 ;; esac
+          fi
+          echo "Editor CI gate passed (changed=$CHANGED, editor=$EDITOR_RESULT, msrv=$MSRV_RESULT)."

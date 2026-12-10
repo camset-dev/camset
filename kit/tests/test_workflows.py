@@ -205,21 +205,71 @@ def test_ci_runs_the_kits_tests_on_windows_in_utf8_mode():
 
 def test_ci_builds_the_ocr_helper_on_macos_as_setup_does():
     """The OCR helper (kit/ocr/ocr.swift) is built on macOS with the line kit/setup.py runs, into the runner's temp
-    folder, when a change touches kit/ocr/ or this workflow (or by hand); the Linux job runs whatever changed."""
+    folder, when a change touches kit/ocr/ or this workflow (or by hand); the Linux `kit` job runs on every PR."""
     jobs = workflow()["jobs"]
-    assert jobs["kit"]["runs-on"] == "ubuntu-latest" and "needs" not in jobs["kit"] and "if" not in jobs["kit"]
+    assert jobs["kit"]["runs-on"] == "ubuntu-latest" and jobs["kit"]["needs"] == "changes" and "if" not in jobs["kit"]
     ocr = jobs["ocr"]
-    assert ocr["runs-on"] == "macos-latest" and ocr["needs"] == "ocr-changed"
-    assert ocr["if"] == "needs.ocr-changed.outputs.changed == 'true'"
+    assert ocr["runs-on"] == "macos-latest" and ocr["needs"] == "changes"
+    assert ocr["if"] == "needs.changes.outputs.ocr == 'true'"
     setup = (ROOT / "kit" / "setup.py").read_text(encoding="utf-8")
     want = ast.literal_eval(re.search(r'cmd = (\["swiftc".*?\])', setup).group(1))
     got = shlex.split(step(ocr, "builds").get("run", ""))
     assert got[:-1] == want[:-1] and want[-2] == "-o" and got[-1] == "$RUNNER_TEMP/ocr"
-    diff = jobs["ocr-changed"]
-    assert diff["outputs"]["changed"] == "${{ steps.diff.outputs.changed }}"
+    diff = jobs["changes"]
+    assert diff["outputs"]["ocr"] == "${{ steps.diff.outputs.ocr }}"
     script = next(s for s in diff["steps"] if s.get("id") == "diff")["run"]
     assert "-- kit/ocr .github/workflows/kit-ci.yml" in script and "workflow_dispatch" in script
     assert next(s for s in diff["steps"] if "uses" in s)["with"]["fetch-depth"] == 0
+
+
+def test_pr_workflows_path_gate_heavy_jobs_and_avoid_push_duplication():
+    """Editor CI and Kit checks run on pull_request + workflow_dispatch (no duplicate push: main runs), keep
+    check_public and build_docs --check unconditional on every PR, path-gate heavy OS builds/tests, and use if: always()
+    summary gate jobs (`editor-ci`, `kit-ci`) that fail closed when any triggered job fails."""
+    ed_wf = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))
+    ed_on = ed_wf.get("on", ed_wf.get(True))
+    assert set(ed_on) == {"pull_request", "workflow_dispatch"}
+    ed_jobs = ed_wf["jobs"]
+    ed_diff = next(s for s in ed_jobs["changes"]["steps"] if s.get("id") == "diff")["run"]
+    for p in ("editor", "LICENSE", "CHANGELOG.md", "mkdocs.yml", "kit/probe/camset_probe.cpp",
+              ".github/workflows/editor-ci.yml", ".github/workflows/editor-release.yml"):
+        assert p in ed_diff, p
+    for name in ("editor", "msrv"):
+        assert ed_jobs[name]["needs"] == "changes"
+        assert ed_jobs[name]["if"] == "needs.changes.outputs.changed == 'true'"
+    ed_gate = ed_jobs["editor-ci"]
+    assert ed_gate["if"] == "always()" and set(ed_gate["needs"]) == {"changes", "editor", "msrv"}
+    assert ed_gate["runs-on"] == "ubuntu-latest"
+
+    kit_wf = workflow()
+    kit_on = kit_wf.get("on", kit_wf.get(True))
+    assert set(kit_on) == {"pull_request", "workflow_dispatch"}
+    kit_jobs = kit_wf["jobs"]
+    kit_diff = next(s for s in kit_jobs["changes"]["steps"] if s.get("id") == "diff")["run"]
+    assert {"kit_full", "kit_matrix", "docs_tests", "ocr"} <= set(kit_jobs["changes"]["outputs"])
+    for p in ("kit", "data", "schemas", "editor/definitions", "editor/Cargo.toml",
+              "editor/packaging/windows/installer.iss", "editor/packaging/windows/resources.rs"):
+        assert p in kit_diff, p
+    for title in ("Nothing private is published", "No commit of the pull request publishes what is private",
+                  "The committed generated files are current"):
+        s = step(kit_jobs["kit"], title)
+        if title == "No commit of the pull request publishes what is private":
+            assert s["if"] == "github.event_name == 'pull_request'"
+        else:
+            assert "if" not in s, title
+    docs_step = step(kit_jobs["kit"], "Fast doc and public policy tests")
+    assert docs_step["if"] == "needs.changes.outputs.kit_full != 'true' && needs.changes.outputs.docs_tests == 'true'"
+    assert ("test_build_docs.py" in docs_step["run"]
+            and "test_generated_rules.py" in docs_step["run"]
+            and "test_check_public.py" in docs_step["run"])
+    for heavy in ("ruff", "The kit's tests", "JSON Schemas"):
+        assert step(kit_jobs["kit"], heavy)["if"] == "needs.changes.outputs.kit_full == 'true'"
+    for mat in ("kit-windows", "kit-macos"):
+        assert kit_jobs[mat]["needs"] == "changes"
+        assert kit_jobs[mat]["if"] == "needs.changes.outputs.kit_matrix == 'true'"
+    kit_gate = kit_jobs["kit-ci"]
+    assert kit_gate["if"] == "always()" and set(kit_gate["needs"]) == {"changes", "kit", "kit-windows", "kit-macos", "ocr"}
+    assert kit_gate["runs-on"] == "ubuntu-latest"
 
 
 def test_release_builds_a_windows_zip_of_one_folder_the_editor_runs_from():
