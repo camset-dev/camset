@@ -56,6 +56,19 @@ Definitions describe how the camera behaves, never when, how, or in which run a 
 - `kit/tools/check_public.py` blocks any definition containing private evidence, run names, or dates.
 - See `kit/camkit/definitions.py` for stale-evidence flags (`--drop-stale`, `--accept-stale`, `--finish-write`), and [below](#the-hand-evidence-file-how-each-hand-fact-was-proved) for hand-table evidence.
 
+### Layering a second mapper's proofs
+
+When contributing additional proofs onto an existing Draft or `mixed` definition without the original mapper's private runs or `.hand.json` evidence, write your own run cleanly with `kit/schema_update.py --write` against your own seed/runs and merge onto the shared definition with `kit/tools/layer_definition.py`:
+
+```sh
+.venv/bin/python kit/tools/layer_definition.py \
+  --base editor/definitions/<model>_fw<fw>.json \
+  --overlay /path/to/your_<model>_fw<fw>.json \
+  --out editor/definitions/<model>_fw<fw>.json --write
+```
+
+`layer_definition.py` preserves untouched prior camera-proved settings, unions `proved.values` and `values` on overlapping settings (reporting any label differences), promotes newly proved Draft entries out of `unverified`, updates `provenance.evidence_tier` cleanly, strips private evidence, and validates against `schemas/definition.schema.json`. Afterward run `kit/schema_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
+
 ### Where a setting sits on the camera (`row`, `row_at`, `under_option`, `row_tab`, `row_group`, `row_mode`)
 
 `kit/schema_update.py` uses `kit/camkit/placement.py` and your private menu tree (`private/evidence/<model>_fw<fw>/`) to assign each setting's menu coordinates (`row`, `row_at`, `under_option`, `row_tab`, `row_group`, `row_mode`). Camera-layout tabs in the editor render directly from these fields, while unplaced settings appear in **Flat list** and **Expert mode**.

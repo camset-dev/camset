@@ -667,7 +667,10 @@ After the owner's Initialize, before the next run (after Reset Network Set., the
 - The `data/<model>_fw<fw>/` folder holds the files [Data files](DATA_CONTRACTS.md#what-a-mapping-delivers) lists as
   required, `kit/tools/coverage.py --check` passes, and the model's page is in `docs/models/`. The definition is as
   `kit/schema_update.py --write` wrote it, opens the owner's files in the editor, and no other camera's definition
-  changed; `kit/tools/check_public.py --all` exits 0, and its evidence stays in `private/`.
+  changed; `kit/tools/check_public.py --all` exits 0, and its evidence stays in `private/`. When contributing
+  additional proofs onto a shared Draft or `mixed` definition without the earlier mapper's private runs, layer your
+  public result with `kit/tools/layer_definition.py` ([Layering a second mapper's proofs](DATA_CONTRACTS.md#layering-a-second-mappers-proofs))
+  rather than overwriting the shared file directly.
 - The camera holds the owner's own file again: an upload, then a download that differs only in the records a file
   cannot set.
 - No setting is listed in fewer camera menus than its top row stands in. `kit/schema_update.py` prints any it finds
