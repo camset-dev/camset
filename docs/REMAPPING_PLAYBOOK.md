@@ -228,7 +228,7 @@ against the proofs. Unattended runs go through `kit/tools/chain.py`, never a she
 plans safe unattended stages (`--plan`, `--plan --json`) starting with `preflight` (`kit/tools/preflight.py`), followed
 by `page_scan`, `crawl`, `axis_walk`, `table_walk`, `pass2`, `prove_tables`, `disp`, `filter`, `shootmode`,
 `focus_last_left`, `focus_magnifier`, `enlarge_screen`, `afreg`, `framepos`, `boxsize`, `memreg`, `memreg_shutter`,
-`memreg_box_defaults`, `memreg_finder_rate`, `memreg_wb_custom`, `memreg_afreg`, `customshoot`, `mymenu`, `pp_reset`,
+`memreg_aperture`, `memreg_box_defaults`, `memreg_finder_rate`, `memreg_wb_custom`, `memreg_afreg`, `customshoot`, `mymenu`, `pp_reset`,
 `unlock_prove`, `grey_harvest`, `grey_sweep`, `grey_sweep_modes`, and `report`, generates and validates a `chain.py` TOML file (`--write-chain`, `--dry`),
 and runs it through `kit/tools/chain.py` with optional `--status-file` output; it never auto-grants `--allow`, skips
 slot-dependent stages (`framepos`, `boxsize`, `memreg*`) unless a filled memory slot is detected, and places
@@ -251,13 +251,15 @@ auto-escalation; default sampled brackets, flash reg, and custom-shoot ranges; a
 Every kit command here runs with the venv's Python, as `.venv/bin/python -u kit/page_scan.py …`
 (`.venv\Scripts\python` on Windows).
 
-**What the kit cannot yet do on a body other than the a1 II (ILCE-1M2).** Plan without these: pass 3
-(`kit/pass3_run.py` stops before it connects, since its blocker table is the a1 II's; Phase 3 says the way round); and
+**What the kit cannot yet do on a body other than the a1 II (ILCE-1M2).** Plan without these: legacy `kit/pass3_run.py`
+(which stops before it connects, since its blocker table is the a1 II's — use the generic Stage 3b workflow instead:
+`kit/tools/grey_harvest.py` + `kit/provers/grey_sweep_run.py`, or `unattended.py`'s `unlock_prove` → `grey_harvest` →
+`grey_sweep` → `grey_sweep_modes`); and
 the camera's own help text, which reaches only the a1 II's definition (section 16, step 9). `kit/provers/framepos_run.py`
 and `kit/provers/memreg_run.py` read `not_by_file` from `data/<model>_fw<fw>/camera_<model>_fw<fw>.json` (with
 `framepos_run.py` also reading `ZONE` and `FRAME_STEPS`, and `boxsize_run.py` reading `FRAME_TRAVEL`, from
-`data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json`, and `memreg_run.py` reading `live_mode` and `mirrors` from
-`camera_<model>_fw<fw>.json`), so both work on any body whose data files supply those tables.
+`data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json`, and `memreg_run.py` reading `live_mode`, `mirrors`, and
+`memory_sets.screen` from `camera_<model>_fw<fw>.json`), so both work on any body whose data files supply those tables.
 
 **Where runs go.** In `runs/<model>_fw<fw>/`, one folder per camera; a run named on a command line (`<scan>`,
 `<crawl>` below) is a folder there ([QUICKSTART, "Where the runs go"](QUICKSTART.md#where-the-runs-go)).
@@ -277,6 +279,16 @@ Use `--skip-settled` on `kit/prove_run.py` or target specific rows with `--rows`
 of re-proving settled items; reserve `--skip-settled` on `kit/crawl_run.py` for single-run `--own` checks rather than
 full Phase 1 `map_all.json` builds (holes fail `pass1_map.py` without `--own`). Finish with Phase 6 to refresh the
 report, definition, and coverage ledger.
+
+**Phase map and optimal execution order.** Phases 1 to 6 define the topics below; when running unattended
+(`kit/tools/unattended.py`), run remote stages in this optimized order before physical owner checks:
+
+- **Phase 1 (menus)** → `preflight`, `page_scan`, `crawl`
+- **Phase 2 (ordinary, table, and special provers)** → `axis_walk`, `table_walk` before `pass2` / `prove_tables`, then remote special provers (`disp`, `filter`, `shootmode`, `focus_*`, `afreg`, `framepos`, `boxsize`, `memreg*`, `customshoot`, `mymenu`, `pp_reset`; `--profile reduced` uses statistical sampling by default)
+- **Phase 4 (other modes)** → Movie and S&Q scans, crawls, mode proofs, and `Different Set for Still/Mv` (`KEEPS_APART`)
+- **Phase 3 (greyed-out settings)** → Stage 3a (`unlock_prove`) before **Stage 3b (`grey_harvest` → `grey_sweep` → `grey_sweep_modes`)**, which runs *after* mode passes so earlier runs populate `grey_observations.jsonl`
+- **Phase 5 (sessions with the owner)** → Batched physical checks (`--needs hand`: mode dial, grip orientation, memory slots across dials/modes, DISP, NTSC/PAL, optional resets), one physical action per message; re-run Stage 3b if physical states added observations *(own-words help text goes in `help_<model>_fw<fw>.json`, and private camera help capture is in [section 16, step 9](#16-new-model-first-day))*
+- **Phase 6 (report and definition)** → `replay_proofs`, `pass2_report`, `menu_tree`, `schema_update --write` (or `layer_definition.py` for incremental contributors), `build_docs`, `coverage --write --check`
 
 ### Phase 1: map the menu
 
@@ -328,7 +340,7 @@ shown (section 1, rule 2).
 | Playback Filter Condition | `kit/provers/filter_run.py [--all] [--untick] [--items ...]` (`--all` includes Date, Folder, and conditional Still Image / Movie File Format rows) |
 | AF Area Registration | `kit/provers/afreg_run.py --allow "Fn hold on the shooting screen" --areas missing` (or `--discover` before the definition exists) |
 | Focus Area last-left, Magnifier & Enlarge Screen | `kit/provers/focus_extras_run.py --last-left` (`--magnifier --allow "Focus Magnifier"`, `--enlarge-screen --allow "Enlarge Screen"`) |
-| A memory's copies | `kit/tools/set_twins.py --evidenced ''`, then `kit/provers/memreg_run.py --allow "Camera Set. Memory"`; electronic shutter-speed mirror into a filled slot: `kit/provers/memreg_run.py --shutter --allow "Camera Set. Memory" --slot N` |
+| A memory's copies | `kit/tools/set_twins.py --evidenced ''`, then `kit/provers/memreg_run.py --allow "Camera Set. Memory"` (`--look-tabs` / `--discover-not-by-file` for body profiles, `--exposure-modes` for P/A/S/M codes, `--aperture` only with explicit lens-motion confirmation); electronic shutter-speed mirror into a filled slot: `kit/provers/memreg_run.py --shutter --allow "Camera Set. Memory" --slot N` |
 | Memory slot extras | `kit/provers/memreg_extras_run.py --allow "Camera Set. Memory" --slot N` with `--box-defaults`, `--finder-rate`, `--wb-custom`, or `--afreg-memory --allow "Fn hold on the shooting screen"` |
 | Where a focus frame's place is kept | `kit/provers/framepos_run.py --allow "Camera Set. Memory"` |
 | How far a focus frame travels | `kit/provers/framepos_run.py --allow "Camera Set. Memory" --edges`, then the hand tables' `FRAME_TRAVEL`, its runs in the hand evidence |
@@ -337,7 +349,7 @@ shown (section 1, rule 2).
 | My Menu's slots | `kit/provers/mymenu_run.py --allow "Add Item"` |
 | Bracket fields | `kit/provers/bracket_run.py --option "Cont. Bracket" --look`, then without `--look` |
 | Grey-out blocker sweeps & draft rules | `kit/tools/grey_harvest.py --write`, then `kit/provers/grey_sweep_run.py [--in Stills\|Movie\|S&Q] [--eyes osd] [--list]` |
-| Unattended batch pipeline (CLI) | `kit/tools/unattended.py --plan` / `--dry` / `--profile reduced|full` (plans up to 30 stages starting with `preflight`, ordering `axis_walk` before `pass2` and `unlock_prove` before `grey_harvest` -> `grey_sweep` -> `report`, validating and running via `kit/tools/chain.py`) |
+| Unattended batch pipeline (CLI) | `kit/tools/unattended.py --plan` / `--dry` / `--profile reduced|full` (plans up to 31 stages starting with `preflight`, ordering `axis_walk` and `table_walk` before `pass2` / `prove_tables` and `unlock_prove` before `grey_harvest` -> `grey_sweep` -> `grey_sweep_modes` -> `report`, validating and running via `kit/tools/chain.py`) |
 | Anything else | `kit/drive.py`, below |
 
 - **Ordinary rows** (lists, carousels, number fields, checklists, side lists):
@@ -379,6 +391,8 @@ shown (section 1, rule 2).
   for example, manually recorded `afreg_run.py`-shaped holds in `kit2_afreg`).
 
 ### Phase 3: settings greyed by another setting
+
+> **Execution order:** Run Stage 3a (`unlock_prove`) alongside or right after Phase 2 proofs, and run **Stage 3b (`grey_harvest` → `grey_sweep` → `grey_sweep_modes`) after Phase 4 (other modes)** (and again after Phase 5 if physical states add observations), matching `kit/tools/unattended.py`.
 
 To learn what greys a menu row, ask the camera: `kit/provers/greyrow_run.py --in MODE --row ROW` reads the row's Help
 first and, only where its guide says no more than "This function is currently disabled.", presses Right once on the row
@@ -459,7 +473,10 @@ After new proofs, run these in order.
    into the hand tables file, written by hand ([which tables a new model's pass reads](DATA_CONTRACTS.md#the-hand-tables-file-what-the-mapping-found-by-hand)),
    how each was proved into the hand evidence file
    ([the hand evidence file](DATA_CONTRACTS.md#the-hand-evidence-file-how-each-hand-fact-was-proved)). Fix the kit's
-   rules or the hand tables, never the definition by hand.
+   rules or the hand tables, never the definition by hand. When contributing onto an existing Draft or `mixed` definition
+   without the earlier mapper's private runs, layer your public result with `kit/tools/layer_definition.py`
+   ([Layering a second mapper's proofs](DATA_CONTRACTS.md#layering-a-second-mappers-proofs)), then run
+   `kit/schema_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
 4. `--write` refuses (exit 1) while the report holds a question
    `private/evidence/<model>_fw<fw>/accepted_<model>_fw<fw>.json` does not accept: settle each with a proof, or look at
    it and accept it with why ([the accepted file](DATA_CONTRACTS.md#the-accepted-file-what-the-report-leaves-open)).

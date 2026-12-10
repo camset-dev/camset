@@ -46,7 +46,7 @@ Before installing anything, ask:
 6. **Run depth profile:** **Quick run** (`--skip-settled`, targeted `--rows`, `--sample`),
    **Reduced run (default, `--profile reduced`)** (`scale_run.py` auto-samples `>6`-step linear scales with full fallback;
    `prove_run.py --tables` uses stratified picker sampling with live `c > 0` auto-escalation; sampled brackets, flash
-   reg, and custom shoot ranges; plus `unlock_prove` -> `grey_harvest` -> `grey_sweep`), or **Full run (`--profile full`)**
+   reg, and custom shoot ranges; `axis_walk`/`table_walk` before `pass2`/`prove_tables`; plus `unlock_prove` -> `grey_harvest` -> `grey_sweep` -> `grey_sweep_modes`), or **Full run (`--profile full`)**
    (exhaustive option-by-option crawl and proofs).
 
 The body check at the end of step 1 checks the answers against Sony's tables.
@@ -282,7 +282,7 @@ another, it stops and prints the command to run instead.
 ```sh
 python3 kit/setup.py --check                                  # what is set up, changing nothing (--force: build from clean; --editor: the editor too)
 .venv/bin/python kit/tools/preflight.py [--allow-audio --headphones] [--high-temp | --keep-standard-temp] [--allow-battery]   # pre-run readiness: power, thermal cutoff, overheat, headphones
-.venv/bin/python kit/tools/unattended.py --plan [--json]      # inspect planned stages (default: preflight first, --profile reduced, unlock_prove before grey_harvest)
+.venv/bin/python kit/tools/unattended.py --plan [--json]      # inspect planned stages (default: preflight first, --profile reduced, axis_walk/table_walk before pass2, unlock_prove before grey_harvest -> grey_sweep -> grey_sweep_modes)
 .venv/bin/python kit/tools/unattended.py --dry [--profile full] [--link auto|lan|usb] [--high-temp] [--allow-audio --headphones]   # validate & preview the chain.py TOML without connecting
 .venv/bin/python -u kit/provers/disp_run.py [--custom-sub]    # prove DISP checklists (and Custom sub-buttons with --custom-sub)
 .venv/bin/python -u kit/provers/filter_run.py --all --untick  # prove Playback Filter Condition rows, including conditional format rows
