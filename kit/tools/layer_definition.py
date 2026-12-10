@@ -14,15 +14,17 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, definitions, standards  # noqa: E402
-from writer import fromdata, labels  # noqa: E402
+from writer import fromdata, hand_tables, labels  # noqa: E402
 
 DEFINITION_SCHEMA = ROOT / "schemas" / "definition.schema.json"
 _PLACEMENT_FIELDS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode")
+_RAW_OVERLAY_COORD = re.compile(r"@\d+(?:,\d+|\.key\.\d+)")
 
 
 def _tier(doc: dict) -> str | None:
@@ -73,6 +75,90 @@ def _check_compatible(base: dict, overlay: dict) -> tuple[str, str, str]:
     return str(b_meta[0]), str(b_meta[1]), str(b_meta[2])
 
 
+def _copy_placement(dst: dict, src: dict) -> bool:
+    """Copy missing camera menu placement fields from `src` to `dst`; return True when copied."""
+    copied = False
+    if "row" not in dst and "row" in src:
+        for f in _PLACEMENT_FIELDS:
+            if f in src:
+                dst[f] = copy.deepcopy(src[f])
+        copied = True
+    if "row_menus" not in dst and "row_menus" in src:
+        dst["row_menus"] = copy.deepcopy(src["row_menus"])
+        if "row_places" not in dst and "row_places" in src:
+            dst["row_places"] = copy.deepcopy(src["row_places"])
+    return copied
+
+
+def _is_empty_sampled(setting: dict) -> bool:
+    """Return True for a sampled-only stub lacking option values, numeric range, text, or a linear scale."""
+    if setting.get("values") or setting.get("range") or setting.get("text"):
+        return False
+    p = setting.get("proved")
+    if not isinstance(p, dict) or "values" in p:
+        return False
+    sampled = p.get("sampled")
+    return isinstance(sampled, dict) and sampled.get("linear") is not True
+
+
+def _is_raw_overlay_name(name: str) -> bool:
+    """Return True when `name` looks like an unfixed menu-path or picker-coordinate placeholder."""
+    return " / " in name or bool(_RAW_OVERLAY_COORD.search(name))
+
+
+def _is_clean_base_name(name: str) -> bool:
+    """Return True when a Draft base name is clean enough to prefer over a raw overlay placeholder."""
+    stripped = name.strip()
+    return bool(stripped) and not stripped.lower().startswith("unknown") and not _is_raw_overlay_name(stripped)
+
+
+def _apply_hand_label_fixes(setting: dict, label_fixes: dict, value_fixes: dict) -> set:
+    """Apply public `VALUE_FIXES` and `LABEL_FIXES` to `setting['values']` in place; return changed value codes."""
+    vals = setting.get("values")
+    if not isinstance(vals, list) or not (label_fixes or value_fixes):
+        return set()
+    key = setting.get("key")
+    fixed_codes: set = set()
+    for pair in vals:
+        if not isinstance(pair, list) or len(pair) != 2:
+            continue
+        code, lab = pair
+        new_lab = value_fixes.get((key, code))
+        if new_lab is None:
+            new_lab = label_fixes.get(lab)
+        if new_lab is not None and new_lab != lab:
+            pair[1] = new_lab
+            fixed_codes.add(code)
+    return fixed_codes
+
+
+def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict) -> dict:
+    """Promote unverified `base_s` with camera-proved `ov_s`, keeping base placement, tab/group, and clean names."""
+    out = _strip_camera_tier(ov_s)
+    if _copy_placement(out, base_s):
+        stats["preserved_placement"] += 1
+
+    valid_tabs = set(base_tabs)
+    ov_tab = out.get("tab") or ""
+    base_tab = base_s.get("tab") or ""
+    if (not ov_tab or (valid_tabs and ov_tab not in valid_tabs)) and base_tab and (not valid_tabs or base_tab in valid_tabs):
+        out["tab"] = base_tab
+        if (not out.get("group") or out.get("group") == ov_s.get("name") or (valid_tabs and ov_tab and ov_tab not in valid_tabs)) and base_s.get("group"):
+            out["group"] = base_s["group"]
+    elif not out.get("group") and base_s.get("group"):
+        out["group"] = base_s["group"]
+
+    ov_name = out.get("name") or ""
+    base_name = base_s.get("name") or ""
+    if _is_raw_overlay_name(ov_name) and _is_clean_base_name(base_name):
+        if out.get("group") == ov_name and base_s.get("group"):
+            out["group"] = base_s["group"]
+        out["name"] = base_name
+        stats["preserved_names"].append({"key": out["key"], "base": base_name, "overlay": ov_s.get("name")})
+
+    return out
+
+
 def _merge_proved(base_p: dict, ov_p: dict) -> dict:
     """Merge two camera-proved `proved` dicts, unioning values and preferring whole-walked lists over sampled."""
     out = {}
@@ -98,14 +184,7 @@ def _merge_setting(base_s: dict, ov_s: dict, stats: dict) -> dict:
     """Merge an overlapping camera-proved `ov_s` onto `base_s`, preserving base identity/structure."""
     out = _strip_camera_tier(base_s)
 
-    if "row" not in out and "row" in ov_s:
-        for f in _PLACEMENT_FIELDS:
-            if f in ov_s:
-                out[f] = copy.deepcopy(ov_s[f])
-    if "row_menus" not in out and "row_menus" in ov_s:
-        out["row_menus"] = copy.deepcopy(ov_s["row_menus"])
-        if "row_places" not in out and "row_places" in ov_s:
-            out["row_places"] = copy.deepcopy(ov_s["row_places"])
+    _copy_placement(out, ov_s)
     if "option_tree" not in out and "option_tree" in ov_s:
         out["option_tree"] = copy.deepcopy(ov_s["option_tree"])
 
@@ -173,24 +252,37 @@ def _with_provenance(doc: dict, base_prov: dict | None, tier: str | None) -> dic
     return out
 
 
-def layer(base_doc: dict, overlay_doc: dict) -> tuple[dict, dict]:
+def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -> tuple[dict, dict]:
     """Layer camera-proved settings from `overlay_doc` onto `base_doc` and return `(public_doc, stats)`."""
     base_pub, _ = definitions.split(copy.deepcopy(base_doc))
     ov_pub, _ = definitions.split(copy.deepcopy(overlay_doc))
     model, firmware, _sig = _check_compatible(base_pub, ov_pub)
 
+    camera_key = f"{model}_fw{firmware}"
+    label_fixes: dict = {}
+    value_fixes: dict = {}
+    if apply_hand_fixes and definitions.camera_file(camera_key).exists():
+        tables = hand_tables.load(camera_key, evidence=False)
+        label_fixes = dict(tables.LABEL_FIXES)
+        value_fixes = dict(tables.VALUE_FIXES)
+
     base_tier = _tier(base_pub)
     ov_tier = _tier(ov_pub)
+    base_tabs = list(base_pub.get("tabs") or [])
     ov_by_key = {s["key"]: s for s in ov_pub.get("settings") or ()}
     seen_keys: set[str] = set()
 
     stats: dict = {
-        "camera": f"{model}_fw{firmware}",
+        "camera": camera_key,
         "kept_base": 0,
         "promoted": 0,
         "merged": 0,
         "added": 0,
         "added_values": 0,
+        "preserved_placement": 0,
+        "preserved_names": [],
+        "skipped_empty_sampled": [],
+        "label_fixes_applied": 0,
         "label_diffs": [],
         "total": 0,
         "camera_proved": 0,
@@ -203,21 +295,48 @@ def layer(base_doc: dict, overlay_doc: dict) -> tuple[dict, dict]:
         key = base_s["key"]
         seen_keys.add(key)
         ov_s = ov_by_key.get(key)
-        if ov_s is None or not is_camera_proved(ov_s, ov_tier):
-            merged_settings.append(_tag_unverified(base_s, base_tier))
+        base_proved = is_camera_proved(base_s, base_tier)
+        ov_proved = ov_s is not None and is_camera_proved(ov_s, ov_tier)
+
+        if ov_proved and _is_empty_sampled(ov_s):
+            s_out = _strip_camera_tier(base_s) if base_proved else _tag_unverified(base_s, base_tier)
+            if base_proved:
+                stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+            merged_settings.append(s_out)
             stats["kept_base"] += 1
-        elif not is_camera_proved(base_s, base_tier):
-            merged_settings.append(_strip_camera_tier(ov_s))
+            stats["skipped_empty_sampled"].append(key)
+            continue
+
+        if not ov_proved:
+            s_out = _tag_unverified(base_s, base_tier)
+            if base_proved:
+                stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+            merged_settings.append(s_out)
+            stats["kept_base"] += 1
+        elif not base_proved:
+            s_out = _promote_setting(base_s, ov_s, base_tabs, stats)
+            stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+            merged_settings.append(s_out)
             stats["promoted"] += 1
         else:
-            merged_settings.append(_merge_setting(base_s, ov_s, stats))
+            b_copy = copy.deepcopy(base_s)
+            o_copy = copy.deepcopy(ov_s)
+            fixed_b = _apply_hand_label_fixes(b_copy, label_fixes, value_fixes)
+            fixed_o = _apply_hand_label_fixes(o_copy, label_fixes, value_fixes)
+            stats["label_fixes_applied"] += len(fixed_b) + len(fixed_o - fixed_b)
+            merged_settings.append(_merge_setting(b_copy, o_copy, stats))
             stats["merged"] += 1
 
     for ov_s in ov_pub.get("settings") or ():
         key = ov_s["key"]
         if key not in seen_keys and is_camera_proved(ov_s, ov_tier):
             seen_keys.add(key)
-            merged_settings.append(_strip_camera_tier(ov_s))
+            if _is_empty_sampled(ov_s):
+                stats["skipped_empty_sampled"].append(key)
+                continue
+            s_out = _strip_camera_tier(ov_s)
+            stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+            merged_settings.append(s_out)
             stats["added"] += 1
 
     has_proved = any(is_camera_proved(s, None) for s in merged_settings)
@@ -230,12 +349,12 @@ def layer(base_doc: dict, overlay_doc: dict) -> tuple[dict, dict]:
         final_tier = base_tier
 
     merged = dict(base_pub)
-    base_tabs = list(base_pub.get("tabs") or [])
+    merged_tabs = list(base_tabs)
     for t in ov_pub.get("tabs") or ():
-        if t not in base_tabs:
-            base_tabs.append(t)
-    if base_tabs:
-        merged["tabs"] = base_tabs
+        if t not in merged_tabs:
+            merged_tabs.append(t)
+    if merged_tabs:
+        merged["tabs"] = merged_tabs
     merged["settings"] = merged_settings
     merged = _with_provenance(merged, base_pub.get("provenance"), final_tier)
 
@@ -283,9 +402,17 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{action} ({stats['camera']}, tier={stats['evidence_tier']}): "
             f"{stats['total']} settings ({stats['camera_proved']} camera-proved, {stats['unverified']} unverified); "
-            f"promoted={stats['promoted']}, merged={stats['merged']} (+{stats['added_values']} values), "
-            f"added={stats['added']}, kept_base={stats['kept_base']}, label_diffs={len(stats['label_diffs'])}"
+            f"promoted={stats['promoted']} (kept placement={stats['preserved_placement']}, names={len(stats['preserved_names'])}), "
+            f"merged={stats['merged']} (+{stats['added_values']} values), "
+            f"added={stats['added']}, kept_base={stats['kept_base']}, "
+            f"skipped_empty_sampled={len(stats['skipped_empty_sampled'])}, "
+            f"label_fixes={stats['label_fixes_applied']}, label_diffs={len(stats['label_diffs'])}"
         )
+        skipped = stats["skipped_empty_sampled"]
+        if skipped:
+            shown = ", ".join(skipped[:10])
+            more = f" (+{len(skipped) - 10} more)" if len(skipped) > 10 else ""
+            print(f"  skipped empty sampled stubs: {shown}{more}")
         for d in stats["label_diffs"]:
             print(f"  label diff {d['key']} value {d['value']}: base={d['base']!r} overlay={d['overlay']!r}")
     return 0
