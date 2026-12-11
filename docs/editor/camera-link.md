@@ -4,9 +4,13 @@ Connect a Sony camera directly over USB or Wi-Fi/LAN using the local camera link
 
 ## Setting up the camera helper
 
-1. Download the Camera Remote SDK from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
-2. Drop the downloaded zip into `kit/sdk/` and run `python3 kit/setup.py` ([Quick start](../QUICKSTART.md)).
-3. An editor launched from the repository finds `camset_probe` automatically; standalone installs ask for it once via **Choose the program…** inside **Connect to the camera**.
+Standalone editor downloads (the macOS `.dmg`, Linux tarball, and Windows installer) ship only the editor app — they do not include `kit/` or Sony's Camera Remote SDK because Sony's SDK agreement forbids redistributing the SDK.
+
+1. Download the Camera Remote SDK zip from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
+2. Clone or download the Camset source repository, drop the SDK zip into `kit/sdk/` inside it, and run `python3 kit/setup.py` ([Quick start](../QUICKSTART.md)).
+3. Point the editor at the built executable:
+   - An editor launched directly from the source repository finds it automatically.
+   - For standalone installs (such as `/Applications/Camset Editor.app` from the `.dmg`), open **Connect to the camera**, click **Choose camset_probe…**, and select `<camset-repo>/kit/probe/build/camset_probe` (on Windows: `<camset-repo>\kit\probe\build\Release\camset_probe.exe` or `<camset-repo>\kit\probe\build\camset_probe.exe`). Leave it inside its `build/` folder so it keeps Sony's sibling SDK libraries (`libCr_Core.dylib` / `Contents/Frameworks/CrAdapter/` on macOS, `.so` on Linux, `.dll` on Windows).
 
 ## Connecting over USB or network
 

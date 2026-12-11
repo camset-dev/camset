@@ -105,7 +105,7 @@ fn consume_pane_tab(ctx: &egui::Context) -> (bool, bool) {
 
 impl App {
     pub(crate) fn modal_open(&self) -> bool {
-        self.show_settings || self.show_connect || self.show_history || self.show_backups
+        self.show_settings || self.show_connect || self.show_history || self.show_backups || self.show_samples
             || self.show_log || self.show_changes || self.show_unchecked || self.show_draft_unlock
             || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
             || self.untick_pending.is_some() || self.unsaved_ask.is_some()
@@ -808,6 +808,7 @@ impl App {
             else if self.show_connect { self.show_connect = false; }
             else if self.show_history { self.show_history = false; }
             else if self.show_backups { self.show_backups = false; }
+            else if self.show_samples { self.show_samples = false; }
             else if self.show_log { self.show_log = false; }
             // Changes opens from Settings > About, over it, but the status bar's version brings Settings back over it:
             // of the two, the one on top

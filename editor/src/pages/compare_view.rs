@@ -1690,6 +1690,53 @@ pub(crate) mod screen_reader_tests {
         crate::test_support::done(&dir, &user);
     }
 
+    #[test]
+    fn welcome_samples_window_opens_and_closes_cleanly() {
+        use egui::accesskit::{Action as Ak, ActionRequest, NodeId};
+        let mut app = App::new(vec![], Prefs::default());
+        let (verified, draft) = app.sample_groups();
+        assert!(!verified.is_empty() && !draft.is_empty(), "shipped verified and draft samples present");
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut run = |app: &mut App, events: Vec<egui::Event>| {
+            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+            out.platform_output.accesskit_update
+                .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string()))).collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target, data: None })];
+        let esc = || vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }];
+
+        let _ = run(&mut app, vec![]);
+        let said = run(&mut app, vec![]);
+        assert!(!said.iter().any(|(_, _, l)| l == "Explore a sample camera" || l == "Draft (view-only):"),
+            "welcome page omits inline sample chip wall: {said:?}");
+        let sample_card = said.iter().find(|(_, r, l)| *r == Role::Button && l == "Explore a sample")
+            .expect("Explore a sample welcome card").0;
+
+        let _ = run(&mut app, click(sample_card));
+        assert!(app.show_samples && app.doc.is_none(), "clicking card opens Sample cameras picker");
+        let said = run(&mut app, vec![]);
+        let v = &verified[0];
+        let d = &draft[0];
+        let vlabel = format!("Open {} (fw {})", v.words, v.firmware);
+        let dlabel = format!("Open {} (fw {})", d.words, d.firmware);
+        assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == vlabel), "missing verified sample {}: {said:?}", v.model);
+        assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == dlabel), "missing draft sample {}: {said:?}", d.model);
+
+        let _ = run(&mut app, esc());
+        assert!(!app.show_samples, "Escape closes Sample cameras picker");
+
+        app.show_samples = true;
+        let said = run(&mut app, vec![]);
+        let open_verified = said.iter().find(|(_, r, l)| *r == Role::Button && *l == vlabel).unwrap().0;
+        let _ = run(&mut app, click(open_verified));
+        assert!(!app.show_samples, "opening a sample closes Sample cameras picker");
+        let doc = app.doc.as_ref().expect("sample opened");
+        assert_eq!(doc.original.model(), v.model.as_str());
+    }
+
     /// The status bar names the editor and its short version at its right end, on the welcome page (the only version
     /// there) and with a file open. It is the one version that can be clicked, wherever the window is (the welcome page,
     /// a file open, any Settings tab, Changes open), and a click opens Settings on its last tab, About, whether Settings

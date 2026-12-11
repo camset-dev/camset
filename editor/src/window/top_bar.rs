@@ -540,13 +540,14 @@ impl App {
         self.editing_sets_in(self.target, self.menu_shown().as_deref())
     }
 
-    /// The File menu: opening (and the recent files), saving, exporting, the kept copies, the edit history, closing.
+    /// The File menu: opening (and the recent files and bundled samples), saving, exporting, the kept copies, the edit history, closing.
     fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, has_edits: bool) {
         let ctx = ui.ctx().clone();
         let has_doc = self.doc.is_some();
         let ftp_active = self.mode == Mode::Edit && self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
         let n_changes = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
         let mut open: Option<PathBuf> = None;
+        let mut pick_sample: Option<(String, String)> = None;
         ui.menu_button("File ⏷", |ui| {
             ui.set_min_width(220.0);
             if ui.add(egui::Button::new("Open…").shortcut_text(ctx.format_shortcut(&KEY_OPEN))).clicked() {
@@ -581,6 +582,41 @@ impl App {
                             ui.close_menu();
                         }
                     }
+                });
+            });
+            let (verified, draft) = self.sample_groups();
+            ui.add_enabled_ui(!verified.is_empty() || !draft.is_empty(), |ui| {
+                ui.menu_button("Samples", |ui| {
+                    ui.set_min_width(240.0);
+                    egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                        if !verified.is_empty() {
+                            ui.label(RichText::new("Verified").small().color(tone::weak(ui.visuals())));
+                            for entry in &verified {
+                                if ui.button(format!("{} (fw {})", entry.words, entry.firmware))
+                                    .on_hover_text(format!("Open scrubbed sample for {} firmware {}", entry.words, entry.firmware))
+                                    .clicked()
+                                {
+                                    pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
+                                    ui.close_menu();
+                                }
+                            }
+                        }
+                        if !verified.is_empty() && !draft.is_empty() {
+                            ui.separator();
+                        }
+                        if !draft.is_empty() {
+                            ui.label(RichText::new("Draft (view-only)").small().color(tone::weak(ui.visuals())));
+                            for entry in &draft {
+                                if ui.button(format!("{} (fw {})", entry.words, entry.firmware))
+                                    .on_hover_text("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing.")
+                                    .clicked()
+                                {
+                                    pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
+                                    ui.close_menu();
+                                }
+                            }
+                        }
+                    });
                 });
             });
             let save_enabled = ftp_active || (has_doc && can_save);
@@ -631,6 +667,7 @@ impl App {
             }
         });
         if let Some(p) = open { self.open(p); }
+        if let Some((m, fw)) = pick_sample { self.open_sample_camera(&m, &fw); }
     }
 
     fn recent_menu(&self, ui: &mut egui::Ui) -> Option<PathBuf> {

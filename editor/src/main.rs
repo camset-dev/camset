@@ -333,6 +333,7 @@ struct App {
     camera_backup: Option<(String, PathBuf)>,
     show_history: bool,
     show_backups: bool,
+    show_samples: bool,
     /// The window that turns editing on for a file from a firmware not checked.
     show_unchecked: bool,
     /// The window that turns editing on for settings from an unverified draft definition.
@@ -682,6 +683,7 @@ impl App {
             camera_backup: None,
             show_history: false,
             show_backups: false,
+            show_samples: false,
             show_unchecked: false,
             show_draft_unlock: false,
             open_draft_unlock: std::cell::Cell::new(false),
@@ -909,6 +911,7 @@ impl App {
             Ok("write_reading") => app.write_window_shot(true),
             Ok("history") => app.show_history = true,
             Ok("backups") => { app.show_backups = true; app.backups = Self::list_backups(); }
+            Ok("samples") => app.show_samples = true,
             Ok("connect") => app.show_connect = true,
             Ok("statuslog") => {
                 app.log_status();
@@ -1329,6 +1332,7 @@ impl eframe::App for App {
         self.connect_window(ctx);
         self.history_window(ctx);
         self.backups_window(ctx);
+        self.samples_window(ctx);
         self.unchecked_window(ctx);
         self.draft_unlock_window(ctx);
         self.def_replace_window(ctx);

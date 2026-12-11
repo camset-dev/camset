@@ -12,7 +12,7 @@ To inspect a settings file in your browser with nothing to install, open the [br
 
 Download the latest release from the [Releases page](https://github.com/camset-dev/camset/releases):
 
-- **macOS** (Apple silicon): Open the `.dmg` and drag **Camset Editor** into Applications. Since the app is not notarized, open **System Settings > Privacy & Security > Open Anyway** on first launch (macOS 14 and earlier: right-click > **Open**).
+- **macOS** (Apple silicon): Open the `.dmg` and drag **Camset Editor** into Applications. Because releases are ad-hoc signed and not notarized, macOS Gatekeeper reports a downloaded copy as *"damaged and can't be opened"* until you clear its download quarantine flag in Terminal: `xattr -dr com.apple.quarantine "/Applications/Camset Editor.app"` (if macOS still prompts on first launch, use **System Settings > Privacy & Security > Open Anyway**; macOS 14 and earlier: right-click > **Open**).
 - **Linux:** Unpack the tarball and run `sh install.sh` inside the folder to install per-user without root.
 - **Windows** (10 or 11, 64-bit): Run the per-user installer `camset-editor-<version>-windows-x64-setup.exe` (no admin rights needed; updates in place), or unpack the portable zip `camset-editor-<version>-windows-x64.zip` and run `camset_editor.exe`. Neither touches [your own files](docs/editor/backups-and-recovery.md#what-the-editor-keeps-on-this-computer). Because binaries are not code-signed yet ([code signing policy](https://camset-dev.github.io/camset/CODE_SIGNING_POLICY/)), SmartScreen prompts on first run (**More info > Run anyway**), and Smart App Control blocks unsigned apps where enabled.
 

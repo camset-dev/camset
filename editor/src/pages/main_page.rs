@@ -2,6 +2,13 @@
 
 use crate::*;
 
+/// A bundled sample camera entry for the Sample cameras picker and `File > Samples` menu.
+pub(crate) struct SampleEntry {
+    pub(crate) model: String,
+    pub(crate) firmware: String,
+    pub(crate) words: String,
+}
+
 /// A Main tile whose live value the file does not hold (the shutter speed and aperture set on the dials), and why.
 pub(crate) const ON_CAMERA: &str = "on the camera";
 
@@ -71,46 +78,15 @@ impl App {
             if open {
                 self.ask(ui.ctx(), DialogKind::OpenA, None);
             }
-            if sample { self.open_sample(); }
-            ui.add_space(20.0);
-            ui.label(RichText::new(NOT_SONY).small().color(tone::weak(ui.visuals())));
-            let samples = self.defs.samples();
-            if samples.len() > 1 {
-                let mut verified = Vec::new();
-                let mut draft = Vec::new();
-                for (i, _) in samples {
-                    let s = &self.defs.list[i];
-                    let item = (s.model.clone(), s.firmware().to_string(), format!("{} (fw {})", s.model_words(), s.firmware()));
-                    if s.is_unverified_draft() { draft.push(item); } else { verified.push(item); }
-                }
-                let mut pick_sample: Option<(String, String)> = None;
-                ui.add_space(18.0);
-                ui.label(RichText::new("Explore a sample camera").strong());
-                ui.add_space(4.0);
-                if !verified.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Verified:").small().color(tone::weak(ui.visuals())));
-                        for (m, fw, label) in verified {
-                            if ui.small_button(label).clicked() {
-                                pick_sample = Some((m, fw));
-                            }
-                        }
-                    });
-                }
-                if !draft.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Draft (view-only):").small().color(tone::weak(ui.visuals())));
-                        for (m, fw, label) in draft {
-                            if ui.small_button(label).on_hover_text("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing.").clicked() {
-                                pick_sample = Some((m, fw));
-                            }
-                        }
-                    });
-                }
-                if let Some((m, fw)) = pick_sample {
-                    self.open_sample_camera(&m, &fw);
+            if sample {
+                if self.defs.samples().len() > 1 {
+                    self.show_samples = true;
+                } else {
+                    self.open_sample();
                 }
             }
+            ui.add_space(20.0);
+            ui.label(RichText::new(NOT_SONY).small().color(tone::weak(ui.visuals())));
             // which editor this is: the status bar's version, at its right end (a click opens Settings > About), alone
             if self.defs.shipped_dir.is_none() {
                 let looked: Vec<String> = self.defs.looked_in.iter().map(|d| shown_path(d)).collect();
@@ -129,6 +105,93 @@ impl App {
                 if let Some(r) = pick { self.open(PathBuf::from(r)); }
             }
         });
+    }
+
+    /// Bundled sample cameras split into `(verified, draft)` entries.
+    pub(crate) fn sample_groups(&self) -> (Vec<SampleEntry>, Vec<SampleEntry>) {
+        let mut verified = Vec::new();
+        let mut draft = Vec::new();
+        for (i, _) in self.defs.samples() {
+            let s = &self.defs.list[i];
+            let item = SampleEntry {
+                model: s.model.clone(),
+                firmware: s.firmware().to_string(),
+                words: s.model_words(),
+            };
+            if s.is_unverified_draft() { draft.push(item); } else { verified.push(item); }
+        }
+        (verified, draft)
+    }
+
+    /// The Sample cameras picker window: bundled scrubbed samples grouped into Verified and Draft (view-only).
+    pub(crate) fn samples_window(&mut self, ctx: &egui::Context) {
+        if !self.show_samples { return; }
+        let mut shown = true;
+        let mut pick: Option<(String, String)> = None;
+        egui::Window::new("Sample cameras").open(&mut shown).resizable(true).default_width(520.0).show(ctx, |ui| {
+            ui.add(egui::Label::new(
+                RichText::new("Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera.")
+                    .small()
+                    .color(tone::weak(ui.visuals())),
+            ).wrap());
+            ui.add_space(8.0);
+            let (verified, draft) = self.sample_groups();
+            if verified.is_empty() && draft.is_empty() {
+                ui.label("No bundled sample cameras found.");
+                return;
+            }
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                if !verified.is_empty() {
+                    ui.label(RichText::new(format!("Verified ({})", verified.len())).strong());
+                    ui.add_space(4.0);
+                    egui::Grid::new("samples_verified").striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
+                        for entry in &verified {
+                            ui.label(&entry.words);
+                            ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
+                            let btn = as_button(
+                                ui.small_button("Open").on_hover_text(format!("Open scrubbed sample for {} firmware {}", entry.words, entry.firmware)),
+                                &format!("Open {} (fw {})", entry.words, entry.firmware),
+                            );
+                            if btn.clicked() {
+                                pick = Some((entry.model.clone(), entry.firmware.clone()));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                }
+                if !draft.is_empty() {
+                    if !verified.is_empty() {
+                        ui.add_space(10.0);
+                    }
+                    ui.label(RichText::new(format!("Draft — view-only ({})", draft.len())).strong());
+                    ui.add(egui::Label::new(
+                        RichText::new("Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).")
+                            .small()
+                            .color(tone::weak(ui.visuals())),
+                    ).wrap());
+                    ui.add_space(4.0);
+                    egui::Grid::new("samples_draft").striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
+                        for entry in &draft {
+                            ui.label(&entry.words);
+                            ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
+                            let btn = as_button(
+                                ui.small_button("Open").on_hover_text("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing."),
+                                &format!("Open {} (fw {})", entry.words, entry.firmware),
+                            );
+                            if btn.clicked() {
+                                pick = Some((entry.model.clone(), entry.firmware.clone()));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                }
+            });
+        });
+        if !shown { self.show_samples = false; }
+        if let Some((m, fw)) = pick {
+            self.show_samples = false;
+            self.open_sample_camera(&m, &fw);
+        }
     }
 
     /// The tile set the Main page shows (an index into `camera.main_tiles`), and whether the page offers its own buttons

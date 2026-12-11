@@ -629,6 +629,7 @@ function drawMore(s, f) {
     sel.value = "";
   }
   $("b-recent-box").hidden = !recent.length;
+  $("b-samples").hidden = !s.sample;
   $("b-csv").hidden = !f;
   const hist = $("b-history");
   hist.hidden = !f;
@@ -981,35 +982,6 @@ function noteRows(rows, asKey) {
 /** A text with a place to break the line after each "/", so a path on the card (PRIVATE/SONY/…) wraps at its folders. */
 const slashBreaks = (t) => t.split("/").flatMap((part, i) => (i ? ["/", el("wbr"), part] : [part]));
 
-function samplePicker(samples) {
-  if (!samples || samples.length <= 1) return null;
-  const verified = samples.filter((x) => !x.draft);
-  const draft = samples.filter((x) => x.draft);
-  const chip = (x) => el("button", {
-    class: "small sample-chip",
-    title: x.draft
-      ? "Draft definition — opens view-only by default; confirm Edit draft anyway to try editing."
-      : `${x.model_words} firmware ${x.firmware}`,
-    onclick: () => replaceAct(
-      "sample",
-      { model: x.model, firmware: x.firmware },
-      null,
-      "Explore a sample",
-      opening(`${x.model_words} sample`),
-      "Open the sample",
-    ),
-  }, `${x.model_words} (fw ${x.firmware})`);
-  const row = (label, list) => (list.length
-    ? el("div", { class: "sample-group" },
-      el("span", { class: "small weak sample-group-label" }, label),
-      el("div", { class: "sample-chips" }, ...list.map(chip)))
-    : null);
-  return el("div", { class: "sample-picker" },
-    el("div", { class: "strong", style: { "margin-bottom": "6px" } }, "Explore a sample camera"),
-    row("Verified:", verified),
-    row("Draft (view-only):", draft));
-}
-
 /** What the window shows before a file is open: the ways in (Read names the camera it reads, or opens Connect to the
  *  camera while no link is chosen; a file; the sample), then the recent files. */
 function welcome() {
@@ -1026,9 +998,11 @@ function welcome() {
         () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); }),
       card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
       s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
-        () => replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample")) : null),
+        () => {
+          if ((s.samples || []).length > 1) openWindow("samples");
+          else replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
+        }) : null),
     el("p", { class: "small weak" }, s.not_sony),
-    samplePicker(s.samples),
     // which editor this is: the status bar's version (a tap opens Settings > About), alone
     recent.length ? el("div", { class: "strong", style: { "margin-top": "24px" } }, "Recent files") : null,
     ...recent.map((r, i) => el("div", { style: { margin: "4px 0" } },

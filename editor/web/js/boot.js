@@ -1,7 +1,7 @@
 // --- the toolbar: what does not fit folds into More ---
 
 // the top bar keeps one row: the buttons that do not fit fold into More, the lowest data-fold first (the text size,
-// Recent, Export CSV, Backups, History, Download, Settings, Redo, Open, the camera, then Edit/Compare), so on a phone
+// Recent, Samples, Export CSV, Backups, History, Download, Settings, Redo, Open, the camera, then Edit/Compare), so on a phone
 // Undo, Read, Write and More stay; the row wraps only when even those do not fit
 const bar1 = $("bar1");
 function fitBar() {
@@ -351,6 +351,10 @@ $("b-recent").addEventListener("change", () => {
   const i = sel.value === "" ? -1 : Number(sel.value);
   sel.value = "";
   if (i >= 0) openRecent(i);
+});
+$("b-samples").addEventListener("click", () => {
+  if (state && (state.samples || []).length > 1) toggleWindow("samples");
+  else replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
 });
 $("b-csv").addEventListener("click", () => downloadAnswer("csv", { target: view.target, q: view.q, only: view.only }, "settings.csv"));
 $("b-backups").addEventListener("click", () => toggleWindow("backups"));

@@ -302,7 +302,7 @@ function drawWindows() {
     xp.cameraKey = ck;
     if (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1)) loadCameraCards();
   }
-  const draw = { backups: drawBackups, history: drawHistory, settings: drawSettings, connect: drawConnect, changelog: drawChangelog };
+  const draw = { backups: drawBackups, samples: drawSamples, history: drawHistory, settings: drawSettings, connect: drawConnect, changelog: drawChangelog };
   for (const name of Object.keys(xp.windows)) {
     const box = $(name);
     if (!xp.windows[name]) {
@@ -624,7 +624,7 @@ function cameraCards(where) {
   }
 
   cards.push(setCard("Camera link program",
-    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe)."),
+    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe, built at kit/probe/build/camset_probe alongside Sony's SDK libraries)."),
     el("div", { class: "set-row" }, "Program:", deskButton("Choose…", "A program on the editor's computer: chosen in the desktop app")),
     el("div", { class: "mono" }, c.helper)));
   return cards;
@@ -731,6 +731,47 @@ function drawBackups() {
     list.length ? el("div", { class: "scrollx" }, el("table", { class: "egrid" }, el("tbody", {}, ...list.map((x) => el("tr", {},
       el("td", {}, x.when), el("td", {}, x.kind), el("td", { class: "small" }, x.name),
       el("td", {}, el("button", { class: "small", onclick: open(x), title: "Open this copy; edits go to a new file with Save As, so the copy stays as it is" }, "Open"))))))) : null);
+}
+
+/** Sample cameras: bundled scrubbed camera files grouped into Verified and Draft (view-only). */
+function drawSamples() {
+  const list = state.samples || [];
+  if (drawnFor("samples", JSON.stringify(list))) return;
+  const verified = list.filter((x) => !x.draft);
+  const draft = list.filter((x) => x.draft);
+  const openSample = (x) => () => {
+    closeWindow("samples");
+    replaceAct(
+      "sample",
+      { model: x.model, firmware: x.firmware },
+      null,
+      "Explore a sample",
+      opening(`${x.model_words} sample`),
+      "Open the sample",
+    );
+  };
+  const group = (heading, note, items, topMargin) => (items.length
+    ? el("div", topMargin ? { style: { "margin-top": "10px" } } : {},
+      el("div", { class: "strong", style: { "margin-bottom": "4px" } }, heading),
+      note ? el("p", { class: "small weak", style: { margin: "0 0 6px" } }, note) : null,
+      el("div", { class: "scrollx" }, el("table", { class: "egrid" }, el("tbody", {},
+        ...items.map((x) => el("tr", {},
+          el("td", {}, x.model_words),
+          el("td", { class: "small weak" }, `fw ${x.firmware}`),
+          el("td", {}, el("button", {
+            class: "small",
+            "aria-label": `Open ${x.model_words} (fw ${x.firmware})`,
+            title: x.draft
+              ? "Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing."
+              : `Open scrubbed sample for ${x.model_words} firmware ${x.firmware}`,
+            onclick: openSample(x),
+          }, "Open"))))))))
+    : null);
+  fillWindow("samples", "Sample cameras",
+    el("p", { class: "small weak" }, "Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera."),
+    !list.length ? el("p", {}, "No bundled sample cameras found.") : null,
+    group(`Verified (${verified.length})`, null, verified, false),
+    group(`Draft — view-only (${draft.length})`, "Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).", draft, verified.length > 0));
 }
 
 /** Ask the editor for the session's edits, for Edit history. Two edits in a row ask twice: the answer to the older

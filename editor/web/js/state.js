@@ -208,7 +208,7 @@ const xp = {
   reveal: null,                                               // a setting to bring into view once its tab is drawn
   expert: null,                                               // the Expert switch as the Menu column was drawn for
   rm: { unmapped: false, edited: false, open: new Set() },    // the record map's filters and unfolded records
-  windows: { backups: false, history: false, settings: false, connect: false, changelog: false },   // the windows open, by their element's id
+  windows: { backups: false, samples: false, history: false, settings: false, connect: false, changelog: false },   // the windows open, by their element's id
   keys: {},                                                   // what each window was last drawn for
   backups: null, history: null, historyRev: null,             // the lists Backups and Edit history show
   changelog: null, changelogFailed: false,                    // the changelog the Changes window shows, and whether asking failed

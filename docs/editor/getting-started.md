@@ -12,7 +12,7 @@ To view a settings file directly in your browser with nothing to install, open t
 
 Download the latest package from the [Releases page](https://github.com/camset-dev/camset/releases):
 
-- **macOS (Apple silicon):** Open the `.dmg` and drag **Camset Editor** into Applications. Because releases are not notarized yet, open **System Settings > Privacy & Security > Open Anyway** on first launch (macOS 14 and earlier: right-click > **Open**).
+- **macOS (Apple silicon):** Open the `.dmg` and drag **Camset Editor** into Applications. Because releases are ad-hoc signed and not notarized yet, macOS Gatekeeper reports a downloaded copy as *"damaged and can't be opened"* ("Move to Trash") until you clear its download quarantine attribute in Terminal: `xattr -dr com.apple.quarantine "/Applications/Camset Editor.app"`. If macOS still prompts on first launch, open **System Settings > Privacy & Security > Open Anyway** (macOS 14 and earlier: right-click > **Open**).
 - **Linux:** Unpack the tarball and run `sh install.sh` inside the folder for a per-user install without root.
 - **Windows (10 or 11, 64-bit):** Run the per-user installer `camset-editor-<version>-windows-x64-setup.exe` (no administrator rights needed; updates in place) or unpack the portable zip and run `camset_editor.exe`. Because binaries are not code-signed yet ([Code signing policy](../CODE_SIGNING_POLICY.md)), SmartScreen prompts on first run (**More info > Run anyway**).
 - **Verify a download:** Every release ships `SHA256SUMS` (`shasum -a 256 -c --ignore-missing SHA256SUMS` on macOS, `sha256sum -c --ignore-missing SHA256SUMS` on Linux) and supports `gh attestation verify <file> --repo camset-dev/camset --signer-workflow camset-dev/camset/.github/workflows/editor-release.yml`.
@@ -31,13 +31,13 @@ Use the `.DAT` file your camera saves to its memory card — no cables or Sony s
 
 ## The welcome screen
 
-On startup, pick one of three ways to start (both Desktop and Web UI include the sample picker):
+On startup, pick one of three ways to start:
 
 | Action | What it does |
 | --- | --- |
 | **Read from camera** | Downloads your camera's live settings over USB or network ([Camera link](camera-link.md)). |
 | **Open a settings file** | Opens a `CAMSET*.DAT` file from disk or a memory card. |
-| **Explore a sample** | Pick a built-in scrubbed camera sample grouped into **Verified** (`ILCE-1M2`, `ILCE-7M5`) and **Draft (view-only)** models. Never load a sample file onto a real camera. |
+| **Explore a sample** | Opens the **Sample cameras** list (also under **File > Samples** in the desktop app, or **✨ Samples** in the web toolbar) grouped into **Verified** and **Draft (view-only)** models. Never load a sample file onto a real camera. |
 
 **Draft cameras, unchecked firmware, and automatic warnings:**
 

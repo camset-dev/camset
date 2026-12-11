@@ -137,19 +137,41 @@ pub(crate) struct CameraCardsOutcome {
     pub(crate) forget: Option<usize>,
 }
 
+fn probe_exe_name() -> String {
+    format!("camset_probe{}", std::env::consts::EXE_SUFFIX)
+}
+
+fn probe_built_hint() -> &'static str {
+    if cfg!(windows) {
+        r"<camset-repo>\kit\probe\build\Release\camset_probe.exe (or kit\probe\build\camset_probe.exe)"
+    } else {
+        "<camset-repo>/kit/probe/build/camset_probe"
+    }
+}
+
 impl App {
     /// What the camera link program is and how to get it, with a link to Sony's SDK page and a button to choose
     /// the program once built (the camera cards, when it is not found).
     fn helper_howto_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label("Reading from and writing to the camera go through the camera link program. It is not in the editor's download: you build it yourself from Sony's Camera Remote SDK, which Sony gives out free under its own agreement.");
+        let exe = probe_exe_name();
+        let built = probe_built_hint();
+        ui.add(egui::Label::new(format!(
+            "Reading from and writing to the camera go through the camera link program ({exe}). Standalone app installs (such as the macOS .dmg) do not include it or Sony's Camera Remote SDK because Sony's agreement forbids redistributing the SDK."
+        )).wrap());
         ui.add_space(2.0);
-        ui.label("Put the SDK's zip into kit/sdk/ in the Camset folder and run python3 kit/setup.py: it builds the program, and the editor finds it there. Or choose the program below once it is built.");
+        ui.add(egui::Label::new(
+            "To build it, clone or download the Camset source repository, drop Sony's SDK zip into kit/sdk/, and run python3 kit/setup.py (only the source repository includes kit/)."
+        ).wrap());
         ui.add_space(2.0);
-        ui.label(RichText::new("Without it, everything else works: copy settings files from the camera's card, edit them, and copy them back.").color(tone::weak(ui.visuals())));
+        ui.add(egui::Label::new(format!(
+            "Then click \"Choose {exe}…\" and pick {built}. Leave {exe} in its build folder so it stays beside Sony's SDK libraries."
+        )).wrap());
+        ui.add_space(2.0);
+        ui.add(egui::Label::new(RichText::new("Without it, everything else works: copy settings files from the camera's card, edit them, and copy them back.").color(tone::weak(ui.visuals()))).wrap());
         ui.horizontal(|ui| {
             ui.hyperlink_to("Sony's Camera Remote SDK page", "https://support.d-imaging.sony.co.jp/app/sdk/l/index.php");
-            if ui.button("Choose the program…").clicked() {
-                self.ask(ui.ctx(), DialogKind::ProbePath, None);
+            if ui.button(format!("Choose {exe}…")).clicked() {
+                self.ask_titled(ui.ctx(), DialogKind::ProbePath, None, Some(format!("Choose {exe}")));
             }
         });
     }
@@ -401,11 +423,19 @@ impl App {
 
         if self.expert_tech_details() || self.prefs.probe_path.is_some() {
             Self::settings_card(ui, "Camera link program", |ui| {
-                ui.label(RichText::new("Reading and writing go through the camera link program (camset_probe).").small().color(tone::weak(ui.visuals())));
+                let exe = probe_exe_name();
+                let built = probe_built_hint();
+                ui.add(egui::Label::new(
+                    RichText::new(format!(
+                        "Reading and writing go through {exe} (point this at {built}, kept in its build folder beside Sony's SDK libraries)."
+                    ))
+                    .small()
+                    .color(tone::weak(ui.visuals())),
+                ).wrap());
                 ui.horizontal(|ui| {
                     ui.label("Program:");
                     if ui.button("Choose…").clicked() {
-                        self.ask(ui.ctx(), DialogKind::ProbePath, None);
+                        self.ask_titled(ui.ctx(), DialogKind::ProbePath, None, Some(format!("Choose {exe}")));
                     }
                     if self.prefs.probe_path.is_some() && ui.button("Find it by itself").on_hover_text("Forget the program chosen and look for it next to the editor and in the kit").clicked() {
                         self.prefs.probe_path = None;

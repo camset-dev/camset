@@ -482,9 +482,6 @@ button.card { flex-direction: column; align-items: flex-start; justify-content: 
 button.card:hover:not(:disabled) { border-radius: 6px; }
 button.card .ct { font-size: 1.429rem; color: var(--strong); }
 button.card .weak { max-width: 100%; overflow-wrap: anywhere; }   /* a card path (PRIVATE/SONY/…) breaks inside the card */
-.sample-picker { margin-top: 18px; }
-.sample-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin: 4px 0 8px; }
-.sample-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 /* memories */
 .mem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 10px; }
 .mem-banks, .mem-tabs, .mem-slot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 6px; margin: 6px 0 8px; }
@@ -750,29 +747,30 @@ td.mm-do button + button { margin-left: 4px; }
   <header id="top">
     <!-- one row: what does not fit folds into More, in the order of data-fold (the lowest first) -->
     <div class="bar" id="bar1" role="toolbar" aria-label="Toolbar">
-      <span id="mode" class="mode" data-fold="12">
+      <span id="mode" class="mode" data-fold="13">
         <button id="b-edit" class="on" aria-pressed="true" title="Edit the open file">Edit</button>
         <button id="b-compare" aria-pressed="false" title="Compare file A with file B (and a base file) side by side">Compare</button>
       </span>
       <span class="vsep"></span>
-      <button id="b-open" data-fold="10" title="Open a settings file the camera saved to a card">Open…</button>
-      <button id="b-download" data-fold="7" title="Save / download the open file with its edits (Cmd/Ctrl+S)">Save / Download</button>
+      <button id="b-open" data-fold="11" title="Open a settings file the camera saved to a card">Open…</button>
+      <button id="b-download" data-fold="8" title="Save / download the open file with its edits (Cmd/Ctrl+S)">Save / Download</button>
       <span class="combo narrow" id="b-recent-box" data-fold="3" hidden><select id="b-recent" aria-label="Recent files" title="Open a file opened before"></select></span>
-      <button id="b-csv" data-fold="4" title="The settings of this set as a spreadsheet (export only)" hidden>Export CSV…</button>
-      <button id="b-backups" data-fold="5" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
+      <button id="b-samples" data-fold="4" title="Open a bundled sample camera to explore the editor" hidden>✨ Samples</button>
+      <button id="b-csv" data-fold="5" title="The settings of this set as a spreadsheet (export only)" hidden>Export CSV…</button>
+      <button id="b-backups" data-fold="6" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
       <span class="vsep"></span>
       <button id="b-undo" title="Undo the last edit (Cmd/Ctrl+Z)">↺&#xFE0E; Undo</button>
-      <button id="b-redo" data-fold="9" title="Redo (Shift+Cmd/Ctrl+Z)">↻&#xFE0E; Redo</button>
-      <button id="b-history" data-fold="6" title="Every edit of this session, with its before and after, each one revertable" hidden>🕓 History</button>
+      <button id="b-redo" data-fold="10" title="Redo (Shift+Cmd/Ctrl+Z)">↻&#xFE0E; Redo</button>
+      <button id="b-history" data-fold="7" title="Every edit of this session, with its before and after, each one revertable" hidden>🕓 History</button>
       <span class="vsep"></span>
-      <button id="b-camera" data-fold="11" title="Click to open Connect to the camera">📷 Camera Setup…</button>
+      <button id="b-camera" data-fold="12" title="Click to open Connect to the camera">📷 Camera Setup…</button>
       <button id="b-read" title="Read the camera's current settings over USB or the network">⬇&#xFE0E; Read</button>
       <button id="b-send" title="Write this file to the camera after an acceptance check. The camera's settings are read and kept first; the camera restarts">⬆&#xFE0E; Write…</button>
       <!-- seen only: the status bar says in words what the camera is doing, so this says nothing to a screen reader -->
       <span id="busy" class="spinner" aria-hidden="true" hidden></span>
       <button id="b-more" aria-haspopup="menu" aria-expanded="false" aria-controls="moremenu" title="The toolbar's other buttons" aria-label="More">⋯<span class="lbl">&nbsp;More</span></button>
       <div class="right">
-        <button id="b-settings" data-fold="8" title="Camera definitions, camera link program, startup and recent files">⚙&#xFE0E; Settings</button>
+        <button id="b-settings" data-fold="9" title="Camera definitions, camera link program, startup and recent files">⚙&#xFE0E; Settings</button>
         <span id="link" data-fold="2"></span>
         <span class="vsep"></span>
         <span class="font-scale" id="font-scale" data-fold="1">
@@ -849,6 +847,7 @@ td.mm-do button + button { margin-left: 4px; }
   <section id="settings" class="window wide" hidden></section>
   <section id="connect" class="window wide" hidden></section>
   <section id="backups" class="window" hidden></section>
+  <section id="samples" class="window" hidden></section>
   <section id="history" class="window" hidden></section>
   <section id="changelog" class="window wide" hidden></section>
   <div id="mymenu" role="dialog" aria-label="My Menu" hidden></div>
