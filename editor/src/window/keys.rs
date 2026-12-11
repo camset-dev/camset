@@ -105,7 +105,7 @@ fn consume_pane_tab(ctx: &egui::Context) -> (bool, bool) {
 
 impl App {
     pub(crate) fn modal_open(&self) -> bool {
-        self.show_settings || self.show_connect || self.show_history || self.show_backups || self.show_samples
+        self.show_settings || self.show_connect || self.show_sdk_setup || self.show_history || self.show_backups || self.show_samples
             || self.show_log || self.show_changes || self.show_unchecked || self.show_draft_unlock
             || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
             || self.untick_pending.is_some() || self.unsaved_ask.is_some()
@@ -805,6 +805,7 @@ impl App {
             if self.camera_report.is_some() { self.camera_report = None; }
             else if self.show_unchecked { self.show_unchecked = false; }
             else if self.show_draft_unlock { self.show_draft_unlock = false; }
+            else if self.show_sdk_setup { self.show_sdk_setup = false; }
             else if self.show_connect { self.show_connect = false; }
             else if self.show_history { self.show_history = false; }
             else if self.show_backups { self.show_backups = false; }

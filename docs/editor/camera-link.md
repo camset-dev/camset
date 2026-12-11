@@ -6,11 +6,18 @@ Connect a Sony camera directly over USB or Wi-Fi/LAN using the local camera link
 
 Standalone editor downloads (the macOS `.dmg`, Linux tarball, and Windows installer) ship only the editor app — they do not include `kit/` or Sony's Camera Remote SDK because Sony's SDK agreement forbids redistributing the SDK.
 
-1. Download the Camera Remote SDK zip from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
-2. Clone or download the Camset source repository, drop the SDK zip into `kit/sdk/` inside it, and run `python3 kit/setup.py` ([Quick start](../QUICKSTART.md)).
-3. Point the editor at the built executable:
-   - An editor launched directly from the source repository finds it automatically.
-   - For standalone installs (such as `/Applications/Camset Editor.app` from the `.dmg`), open **Connect to the camera**, click **Choose camset_probe…**, and select `<camset-repo>/kit/probe/build/camset_probe` (on Windows: `<camset-repo>\kit\probe\build\Release\camset_probe.exe` or `<camset-repo>\kit\probe\build\camset_probe.exe`). Leave it inside its `build/` folder so it keeps Sony's sibling SDK libraries (`libCr_Core.dylib` / `Contents/Frameworks/CrAdapter/` on macOS, `.so` on Linux, `.dll` on Windows).
+### Option 1: Set up inside Camset Editor (recommended for `.dmg` and standalone installs)
+
+1. Open **Connect to the camera** (the **📷** button) and click **⚙ Set up from Sony SDK…**.
+2. Check **1. Build tools** (macOS: Xcode Command Line Tools + CMake; Linux: C++ compiler/`build-essential` + CMake; Windows: Visual Studio C++ build tools + CMake) and click **Re-check** if you install anything.
+3. Download the Camera Remote SDK zip for your OS from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
+4. Click **Select Sony SDK zip & build…** and pick your downloaded `CrSDK_v..._<OS>.zip` (on macOS, if Safari already unzipped the download into a folder, click **Select unpacked SDK folder & build…** instead).
+5. Camset Editor unpacks the SDK into your local settings folder (`~/.config/camset_editor/camera_link/` on macOS/Linux, `%APPDATA%\camset_editor\camera_link\` on Windows), builds `camset_probe`, verifies it, and starts using it automatically — even across app upgrades.
+
+### Option 2: Build from a source checkout (`kit/setup.py`)
+
+1. Clone or download the Camset source repository, drop Sony's SDK zip into `kit/sdk/`, and run `python3 kit/setup.py` ([Quick start](../QUICKSTART.md)).
+2. An editor launched from the repository finds `camset_probe` automatically. Standalone installs can also click **Choose existing camset_probe…** and pick `<camset-repo>/kit/probe/build/camset_probe` (on Windows: `<camset-repo>\kit\probe\build\Release\camset_probe.exe` or `<camset-repo>\kit\probe\build\camset_probe.exe`), keeping it inside its `build/` folder beside Sony's sibling SDK libraries (`libCr_Core.dylib` / `Contents/Frameworks/CrAdapter/` on macOS, `.so` on Linux, `.dll` on Windows).
 
 ## Connecting over USB or network
 

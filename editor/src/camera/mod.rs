@@ -7,6 +7,7 @@ pub(crate) mod job;
 pub(crate) mod known;
 pub(crate) mod net_health;
 pub(crate) mod report;
+pub(crate) mod sdk_setup;
 pub(crate) mod write;
 
 pub(crate) use connect::*;
@@ -14,4 +15,5 @@ pub(crate) use job::*;
 pub(crate) use known::*;
 pub(crate) use net_health::*;
 pub(crate) use report::*;
+pub(crate) use sdk_setup::*;
 pub(crate) use write::*;

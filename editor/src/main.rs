@@ -334,6 +334,8 @@ struct App {
     show_history: bool,
     show_backups: bool,
     show_samples: bool,
+    show_sdk_setup: bool,
+    sdk_setup: SdkSetupState,
     /// The window that turns editing on for a file from a firmware not checked.
     show_unchecked: bool,
     /// The window that turns editing on for settings from an unverified draft definition.
@@ -684,6 +686,8 @@ impl App {
             show_history: false,
             show_backups: false,
             show_samples: false,
+            show_sdk_setup: false,
+            sdk_setup: SdkSetupState::default(),
             show_unchecked: false,
             show_draft_unlock: false,
             open_draft_unlock: std::cell::Cell::new(false),
@@ -912,6 +916,7 @@ impl App {
             Ok("history") => app.show_history = true,
             Ok("backups") => { app.show_backups = true; app.backups = Self::list_backups(); }
             Ok("samples") => app.show_samples = true,
+            Ok("sdk_setup") => app.open_sdk_setup(),
             Ok("connect") => app.show_connect = true,
             Ok("statuslog") => {
                 app.log_status();
@@ -1330,6 +1335,7 @@ impl eframe::App for App {
         self.pending_window(ctx);
         self.camera_report_window(ctx);
         self.connect_window(ctx);
+        self.sdk_setup_window(ctx);
         self.history_window(ctx);
         self.backups_window(ctx);
         self.samples_window(ctx);
@@ -1344,9 +1350,10 @@ impl eframe::App for App {
         self.shortcuts(ctx);
         self.poll_camera_job();
         self.poll_net_check();
+        self.poll_sdk_setup();
         self.note_foreign();
         self.web_poll(ctx);
-        if self.camera_job.is_some() || self.net_check.is_some() {
+        if self.camera_job.is_some() || self.net_check.is_some() || self.sdk_setup.is_busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
 

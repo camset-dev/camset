@@ -624,8 +624,10 @@ function cameraCards(where) {
   }
 
   cards.push(setCard("Camera link program",
-    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe, built at kit/probe/build/camset_probe alongside Sony's SDK libraries)."),
-    el("div", { class: "set-row" }, "Program:", deskButton("Choose…", "A program on the editor's computer: chosen in the desktop app")),
+    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe). You can build it directly inside the desktop app from Sony's SDK zip, or select kit/probe/build/camset_probe."),
+    el("div", { class: "set-row" }, "Program:",
+      deskButton("Set up from Sony SDK…", "Builds camset_probe on the editor's computer: open Connect to the camera in the desktop app"),
+      deskButton("Choose…", "A program on the editor's computer: chosen in the desktop app")),
     el("div", { class: "mono" }, c.helper)));
   return cards;
 }

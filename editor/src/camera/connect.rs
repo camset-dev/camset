@@ -150,29 +150,35 @@ fn probe_built_hint() -> &'static str {
 }
 
 impl App {
-    /// What the camera link program is and how to get it, with a link to Sony's SDK page and a button to choose
-    /// the program once built (the camera cards, when it is not found).
+    /// What the camera link program is and how to get it, with an in-app SDK setup button, a link to Sony's SDK
+    /// page, and a button to choose an existing program (the camera cards, when it is not found).
     fn helper_howto_ui(&mut self, ui: &mut egui::Ui) {
         let exe = probe_exe_name();
         let built = probe_built_hint();
         ui.add(egui::Label::new(format!(
-            "Reading from and writing to the camera go through the camera link program ({exe}). Standalone app installs (such as the macOS .dmg) do not include it or Sony's Camera Remote SDK because Sony's agreement forbids redistributing the SDK."
+            "Reading from and writing to the camera go through the camera link program ({exe}). Standalone installs do not include it or Sony's Camera Remote SDK because Sony's agreement forbids redistributing the SDK."
         )).wrap());
         ui.add_space(2.0);
         ui.add(egui::Label::new(
-            "To build it, clone or download the Camset source repository, drop Sony's SDK zip into kit/sdk/, and run python3 kit/setup.py (only the source repository includes kit/)."
+            "Download Sony's free SDK zip from the page below, then build camset_probe directly inside Camset Editor (no repository clone needed), or point to an existing build."
         ).wrap());
         ui.add_space(2.0);
-        ui.add(egui::Label::new(format!(
-            "Then click \"Choose {exe}…\" and pick {built}. Leave {exe} in its build folder so it stays beside Sony's SDK libraries."
-        )).wrap());
-        ui.add_space(2.0);
         ui.add(egui::Label::new(RichText::new("Without it, everything else works: copy settings files from the camera's card, edit them, and copy them back.").color(tone::weak(ui.visuals()))).wrap());
-        ui.horizontal(|ui| {
-            ui.hyperlink_to("Sony's Camera Remote SDK page", "https://support.d-imaging.sony.co.jp/app/sdk/l/index.php");
-            if ui.button(format!("Choose {exe}…")).clicked() {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("⚙ Set up from Sony SDK…")
+                .on_hover_text("Check build tools and compile camset_probe locally from your downloaded Sony Camera Remote SDK zip")
+                .clicked()
+            {
+                self.open_sdk_setup();
+            }
+            if ui.button(format!("Choose existing {exe}…"))
+                .on_hover_text(format!("Select an already-built {exe} (for example {built})"))
+                .clicked()
+            {
                 self.ask_titled(ui.ctx(), DialogKind::ProbePath, None, Some(format!("Choose {exe}")));
             }
+            ui.hyperlink_to("Sony's Camera Remote SDK page", SONY_SDK_URL);
         });
     }
 
@@ -421,23 +427,26 @@ impl App {
             });
         }
 
-        if self.expert_tech_details() || self.prefs.probe_path.is_some() {
+        if self.expert_tech_details() || self.prefs.probe_path.is_some() || self.has_managed_probe() {
             Self::settings_card(ui, "Camera link program", |ui| {
                 let exe = probe_exe_name();
                 let built = probe_built_hint();
                 ui.add(egui::Label::new(
                     RichText::new(format!(
-                        "Reading and writing go through {exe} (point this at {built}, kept in its build folder beside Sony's SDK libraries)."
+                        "Reading and writing go through {exe} (built in-app from Sony's SDK or pointed at {built}, kept beside Sony's SDK libraries)."
                     ))
                     .small()
                     .color(tone::weak(ui.visuals())),
                 ).wrap());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Program:");
+                    if ui.button("Set up / Rebuild from SDK…").clicked() {
+                        self.open_sdk_setup();
+                    }
                     if ui.button("Choose…").clicked() {
                         self.ask_titled(ui.ctx(), DialogKind::ProbePath, None, Some(format!("Choose {exe}")));
                     }
-                    if self.prefs.probe_path.is_some() && ui.button("Find it by itself").on_hover_text("Forget the program chosen and look for it next to the editor and in the kit").clicked() {
+                    if self.prefs.probe_path.is_some() && ui.button("Find it by itself").on_hover_text("Forget the program chosen and look in the app folder, managed setup folder, and kit").clicked() {
                         self.prefs.probe_path = None;
                         self.helper_seen.set(None);
                         out.changed = true;

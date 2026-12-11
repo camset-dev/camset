@@ -9,6 +9,8 @@ enum Verb {
     Open,
     /// a name to save to
     Save,
+    /// a folder to select
+    Folder,
 }
 
 /// The files a dialog lists: a name and the extensions (None: every file).
@@ -23,11 +25,18 @@ const FTP_DAT_FILTER: Filter = ("FTP settings files (FTPSET*.DAT)", &["DAT", "da
 /// The files Add definition… lists.
 const DEFINITION_FILTER: Filter = ("Camera definition", &["json", "JSON"]);
 
+/// The archive files Sony SDK setup lists.
+const ZIP_FILTER: Filter = ("Sony Camera Remote SDK archive (*.zip)", &["zip", "ZIP"]);
+
 /// A file dialog the editor opened, carried to its answer (`App::ask`, then `App::on_dialog`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DialogKind {
     /// The camera cards' camera link helper: the camset_probe program.
     ProbePath,
+    /// Sony Camera Remote SDK archive for the in-app camera link setup.
+    SdkZip,
+    /// Unpacked Sony Camera Remote SDK folder for the in-app camera link setup.
+    SdkFolder,
     /// Settings, Add definition…: a camera definition to copy into the user's folder.
     AddDefinition,
     /// Open…: file A, the one edited (Edit mode, Compare's A, the welcome page).
@@ -53,6 +62,8 @@ impl DialogKind {
     fn spec(&self) -> (Verb, Option<Filter>) {
         match self {
             DialogKind::ProbePath => (Verb::Open, None),
+            DialogKind::SdkZip => (Verb::Open, Some(ZIP_FILTER)),
+            DialogKind::SdkFolder => (Verb::Folder, None),
             DialogKind::AddDefinition => (Verb::Open, Some(DEFINITION_FILTER)),
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => (Verb::Open, Some(DAT_FILTER)),
             DialogKind::OpenFtp => (Verb::Open, Some(FTP_DAT_FILTER)),
@@ -98,6 +109,7 @@ impl App {
         let answer: std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>> = match verb {
             Verb::Open => Box::pin(dialog.pick_file()),
             Verb::Save => Box::pin(dialog.save_file()),
+            Verb::Folder => Box::pin(dialog.pick_folder()),
         };
         self.dialog_open = true;
         let tx = self.dialog_tx.clone();
@@ -123,6 +135,12 @@ impl App {
                     self.prefs.save();
                     self.helper_seen.set(None);
                 }
+            }
+            DialogKind::SdkZip => {
+                if let Some(p) = path { self.start_sdk_build(SdkSource::Zip(p)); }
+            }
+            DialogKind::SdkFolder => {
+                if let Some(p) = path { self.start_sdk_build(SdkSource::Folder(p)); }
             }
             DialogKind::AddDefinition => {
                 if let Some(p) = path { self.add_definition(&p, false); }
@@ -212,6 +230,11 @@ impl App {
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => card().or_else(last),
             DialogKind::SaveFtp => self.ftp_doc.as_ref().and_then(|d| d.path.parent()).filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SaveAs(_, from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
+            DialogKind::SdkZip | DialogKind::SdkFolder => ["HOME", "USERPROFILE"]
+                .iter()
+                .find_map(std::env::var_os)
+                .map(|h| PathBuf::from(h).join("Downloads"))
+                .filter(|d| d.is_dir()),
             _ => None,
         }
     }
@@ -235,6 +258,8 @@ pub(crate) mod dialog_tests {
         assert_eq!(DialogKind::ExportCsv.spec(), (Verb::Save, Some(("CSV", &["csv"][..]))));
         assert_eq!(DialogKind::ExportLayout(String::new()).spec(), (Verb::Save, None));
         assert_eq!(DialogKind::ProbePath.spec(), (Verb::Open, None));
+        assert_eq!(DialogKind::SdkZip.spec(), (Verb::Open, Some(ZIP_FILTER)));
+        assert_eq!(DialogKind::SdkFolder.spec(), (Verb::Folder, None));
         assert_eq!(DialogKind::AddDefinition.spec(), (Verb::Open, Some(DEFINITION_FILTER)));
     }
 

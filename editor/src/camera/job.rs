@@ -509,13 +509,17 @@ pub(crate) fn net_test(prefs: &Prefs) {
     let _ = std::fs::write(dir.join("nettest.txt"), out);
 }
 
-/// The probe executable: the one chosen in Settings, else the first of `probe_candidates` that exists.
+/// The probe executable: the one chosen in Settings, else beside the program / in the kit tree, else built by the in-app setup.
 fn find_probe(prefs: &Prefs) -> Option<PathBuf> {
     if let Some(p) = prefs.probe_path.as_ref().map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
     }
-    let exe = std::env::current_exe().ok()?;
-    probe_candidates(&exe).into_iter().find(|p| p.is_file())
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(found) = probe_candidates(&exe).into_iter().find(|p| p.is_file()) {
+            return Some(found);
+        }
+    }
+    managed_probe_candidates(&camset_editor::schema::config_dir()).into_iter().find(|p| p.is_file())
 }
 
 /// Where `find_probe` looks for the helper, for the program at `exe`: beside it (in the macOS app, Contents/MacOS),
@@ -557,13 +561,21 @@ impl App {
         (bw.came.elapsed() < BEFORE_WRITE_FRESH && bw.target == self.current_write_target()).then_some(bw)
     }
 
-    /// The probe executable: from the preferences, else next to the program or in the kit tree.
+    /// The probe executable: from the preferences, else next to the program, in the kit tree, or built in-app.
     pub(crate) fn probe_path(&self) -> Option<PathBuf> {
         // tests never run the camera link program they might find next to the build: only one a test names
         if cfg!(test) {
             return self.prefs.probe_path.as_ref().map(PathBuf::from).filter(|p| p.is_file());
         }
         find_probe(&self.prefs)
+    }
+
+    /// True when the in-app setup has already built `camset_probe` inside the user's config folder.
+    pub(crate) fn has_managed_probe(&self) -> bool {
+        if cfg!(test) {
+            return false;
+        }
+        managed_probe_candidates(&camset_editor::schema::config_dir()).iter().any(|p| p.is_file())
     }
 
     /// The camera button's words, as the top bar and the web page show them: the link, with the camera's address when
