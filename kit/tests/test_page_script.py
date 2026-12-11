@@ -2172,7 +2172,7 @@ def test_the_status_bar_version_opens_settings_on_about_and_its_changes(tmp_path
     assert "0.2.0" not in got["welcomeText"] and got["welcomeLinks"] == [], "no version on the welcome page"
     assert "Works with:" not in got["welcomeText"], "welcome page omits Works with wall"
     assert got["shown"] == {"open": True, "tab": 5, "about": 5, "hidden": False, "title": "Settings", "on": ["ℹ About"],
-                            "windows": ["backups", "history", "settings", "connect", "changelog"]}, "no About window of its own"
+                            "windows": ["backups", "samples", "history", "settings", "connect", "changelog"]}, "no About window of its own"
     for t in ["Camset Editor", "Version 0.2.0", "Build 1a2b3c4", "Supported cameras: 1 supported", "Supported camera list", "Not Sony's.", "Which editor this is."]:
         assert t in got["texts"] or any(t in x for x in got["texts"]), (t, got["texts"])
     assert ["Changes", False] in got["buttons"] and ["View supported cameras…", False] in got["buttons"] and ["Third-party licences", True] in got["buttons"]
@@ -2181,6 +2181,58 @@ def test_the_status_bar_version_opens_settings_on_about_and_its_changes(tmp_path
     assert got["changes"]["heads"] == ["Unreleased"] and "A point." in got["changes"]["text"] and "Camset Editor 0.2.0 (build 1a2b3c4)" in got["changes"]["text"]
     assert "Build" not in got["noBuild"] and "Version 0.2.0" in got["noBuild"]
     assert (got["away"], got["back"]) == (0, 5)
+
+
+@needs_node
+def test_welcome_opens_samples_window_instead_of_inline_wall(tmp_path):
+    """The welcome screen omits the inline multi-camera chip wall; clicking Explore a sample opens the Sample cameras
+    modal grouped into Verified and Draft, and opening one closes the modal and requests that sample."""
+    got = run(tmp_path, """
+(async () => {
+  const calls = [];
+  api = async (name, body) => { calls.push([name, body]); return {}; };
+  refresh = async () => {};
+  state = {
+    ...state,
+    sample: true,
+    samples: [
+      { model: "ILCE-1M2", model_words: "ILCE-1M2 · α1 II", firmware: "4.00", draft: false },
+      { model: "ILCE-7M4", model_words: "ILCE-7M4 · α7 IV", firmware: "6.02", draft: true },
+    ],
+  };
+  const w = welcome();
+  const welcomeText = w.textContent;
+  const exploreBtn = w.querySelectorAll("button.card").find((b) => b.textContent.includes("Explore a sample"));
+  exploreBtn.click();
+  const box = $("samples");
+  const modal = {
+    open: xp.windows.samples,
+    hidden: box.hidden,
+    title: box.querySelector(".title > span").textContent,
+    text: box.textContent,
+    buttons: box.querySelectorAll(".wbody button.small").map((b) => b.getAttribute("aria-label")),
+  };
+  const draftBtn = box.querySelectorAll("button.small").find((b) => b.getAttribute("aria-label") === "Open ILCE-7M4 · α7 IV (fw 6.02)");
+  draftBtn.click();
+  await tick();
+  console.log(JSON.stringify({
+    welcomeText,
+    modal,
+    afterOpen: xp.windows.samples,
+    calls,
+  }));
+})();
+""")
+    assert "Explore a sample camera" not in got["welcomeText"] and "Draft (view-only):" not in got["welcomeText"], got["welcomeText"]
+    assert got["modal"]["open"] is True and got["modal"]["hidden"] is False
+    assert got["modal"]["title"] == "Sample cameras"
+    assert "Verified (1)" in got["modal"]["text"] and "Draft — view-only (1)" in got["modal"]["text"]
+    assert got["modal"]["buttons"] == [
+        "Open ILCE-1M2 · α1 II (fw 4.00)",
+        "Open ILCE-7M4 · α7 IV (fw 6.02)",
+    ]
+    assert got["afterOpen"] is False
+    assert got["calls"] == [["sample", {"model": "ILCE-7M4", "firmware": "6.02"}]]
 
 
 @needs_node
