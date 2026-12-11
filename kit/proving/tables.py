@@ -353,7 +353,7 @@ def to_cell(cam, cell, limit: int = 12, kind: str = "table", columns=None):
         if s.kind != kind or (kind == "keyset" and s.focus != "cell"):
             raise Failed(f"on the way to the cell at {cell} the screen is {s.kind} ({cam.frame.path.name})")
         side = table_column(s, cell, columns) if kind == "table" and s.focus == "cell" else None
-        if side == "gone":
+        if side == "gone" and abs(cell[1] - s.marker[1]) <= 6:
             raise Failed(f"the table shows fewer columns than the walk saw ({len(columns)}), and the cell at {cell} "
                          f"is in one it no longer shows (the camera records to one slot?): it cannot be proved "
                          f"on this screen ({cam.frame.path.name})")

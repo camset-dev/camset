@@ -50,7 +50,7 @@ enums:
         on it proved on the camera.'
     0x017c:
       id: shutter_raw_stop_value_block
-      doc: Shutter, raw stop value [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 4 of 4 settings
+      doc: Shutter, raw stop value [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 7 of 7 settings
         on it proved on the camera.
     0x017e:
       id: different_set_for_still_mv_focus_mode_automatic_af_aperture
@@ -87,7 +87,7 @@ enums:
     0x0188:
       id: still_memory_1_shutter_raw_stop_value_block
       doc: 'Still Memory 1: Shutter, raw stop value [Exposure/Color > Memory exposure (live copy)]. live settings;
-        4 of 4 settings on it proved on the camera.'
+        7 of 7 settings on it proved on the camera.'
     0x0196:
       id: zone_position
       doc: Zone position (current). memory sets; 1 of 1 settings on it proved on the camera.
@@ -228,13 +228,53 @@ enums:
       doc: 'JPEG/HEIF Image Size (one slot, copy) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x01e2:
-      id: jpeg_heif_switch_01e2
-      doc: 'JPEG/HEIF Switch (Slot 1, copy) [Shooting > Image Quality/Rec]: 1 JPEG, 2 HEIF. live settings; 1 of
-        1 settings on it proved on the camera.'
+      id: file_format_01e2
+      doc: 'File Format (Slot 1) [Shooting > Image Quality/Rec]: 0 RAW, 1 JPEG, 2 HEIF. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x01e4:
+      id: raw_file_type_01e4
+      doc: 'RAW File Type (Slot 1) [Shooting > Image Quality/Rec]: 1 Lossless Comp, 5 Compressed(HQ), 6 Compressed.
+        live settings; 1 of 1 settings on it proved on the camera.'
+    0x01e6:
+      id: jpeg_heif_quality_01e6
+      doc: 'JPEG/HEIF Quality (Slot 1) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light.
+        live settings; 1 of 1 settings on it proved on the camera.'
+    0x01e8:
+      id: jpeg_heif_quality_01e8
+      doc: 'JPEG/HEIF Quality (Slot 1, copy) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3
+        Light. live settings; 1 of 1 settings on it proved on the camera.'
+    0x01ea:
+      id: jpeg_heif_image_size_01ea
+      doc: 'JPEG/HEIF Image Size (Slot 1) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M. live settings;
+        1 of 1 settings on it proved on the camera.'
+    0x01ec:
+      id: jpeg_heif_image_size_01ec
+      doc: 'JPEG/HEIF Image Size (Slot 1, copy) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x01ee:
-      id: jpeg_heif_switch_01ee
-      doc: 'JPEG/HEIF Switch (Slot 2, copy) [Shooting > Image Quality/Rec]: 1 JPEG, 2 HEIF. live settings; 1 of
-        1 settings on it proved on the camera.'
+      id: file_format_01ee
+      doc: 'File Format (Slot 2) [Shooting > Image Quality/Rec]: 0 RAW, 1 JPEG, 2 HEIF. live settings; 1 of 1 settings
+        on it proved on the camera.'
+    0x01f0:
+      id: raw_file_type_01f0
+      doc: 'RAW File Type (Slot 2) [Shooting > Image Quality/Rec]: 1 Lossless Comp, 5 Compressed(HQ), 6 Compressed.
+        live settings; 1 of 1 settings on it proved on the camera.'
+    0x01f2:
+      id: jpeg_heif_quality_01f2
+      doc: 'JPEG/HEIF Quality (Slot 2) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light.
+        live settings; 1 of 1 settings on it proved on the camera.'
+    0x01f4:
+      id: jpeg_heif_quality_01f4
+      doc: 'JPEG/HEIF Quality (Slot 2, copy) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3
+        Light. live settings; 1 of 1 settings on it proved on the camera.'
+    0x01f6:
+      id: jpeg_heif_image_size_01f6
+      doc: 'JPEG/HEIF Image Size (Slot 2) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M. live settings;
+        1 of 1 settings on it proved on the camera.'
+    0x01f8:
+      id: jpeg_heif_image_size_01f8
+      doc: 'JPEG/HEIF Image Size (Slot 2, copy) [Shooting > Image Quality/Rec]: 0 L: 33M, 1 M: 14M, 2 S: 8.2M. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x01fa:
       id: aspect_ratio
       doc: 'Aspect Ratio [Shooting > Image Quality/Rec]: 0 3:2, 1 4:3, 2 16:9, 3 1:1. live settings; 1 of 1 settings
@@ -1617,8 +1657,8 @@ enums:
         on the camera.
     0x0b8a:
       id: exposure_mode_last_registered_to_a_memory_slot
-      doc: 'Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]: 1 P, 4 M. live
-        settings; 2 of 2 settings on it proved on the camera.'
+      doc: 'Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]: 1 P, 2 A, 3 S,
+        4 M. live settings; 2 of 2 settings on it proved on the camera.'
     0x0bce:
       id: shoot_mode_registered_array
       doc: 'Shoot Mode: registered [Shooting > Recall Custom hold 1]. live settings; 4 of 4 settings on it proved
@@ -4004,8 +4044,8 @@ enums:
     0x1c3b:
       id: shoot_mode_stills
       doc: 'Shoot Mode / Stills [Shooting > Shooting Mode]: 0 Stills: Intelligent Auto, 2 Stills: Program Auto,
-        4 Stills: Shutter Priority, 5 Stills: Manual Exposure. live settings; 1 of 1 settings on it proved on the
-        camera.'
+        3 Stills: Aperture Priority, 4 Stills: Shutter Priority, 5 Stills: Manual Exposure. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x1c3c:
       id: exposure_ctrl_type_1c3c
       doc: 'Exposure Ctrl Type [Shooting > Shooting Mode]: 0 Movie: Intelligent Auto, 2 Movie: Program Auto, 3 Movie:
@@ -4028,6 +4068,8 @@ enums:
   image_quality_settings_jpeg_quality_slot_1_01dc: 0x01dc
   image_quality_settings_jpeg_image_size_slot_1: 0x01de
   image_quality_settings_jpeg_image_size_slot_1_01e0: 0x01e0
+  jpeg_heif_switch_01e2: 0x01e2
+  jpeg_heif_switch_01ee: 0x01ee
   file_format: 0x01fc
   custom_key_dial_set_r_rear_dial_r_4_229_322: 0x0407
   custom_key_dial_set_multi_sic_center_btn_1_key_0: 0x0413

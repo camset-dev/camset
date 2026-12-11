@@ -132,7 +132,39 @@
       1,
       2,
       3
-    ]
+    ],
+    "screen": {
+      "tabs": [
+        "1",
+        "2",
+        "3",
+        "M1",
+        "M2",
+        "M3",
+        "M4"
+      ],
+      "body_tabs": [
+        "1",
+        "2",
+        "3"
+      ],
+      "tab_x": 248.5,
+      "tab_step": 60.0,
+      "tab_strip": 80,
+      "tab_band": [
+        0,
+        55
+      ],
+      "tab_width": [
+        42,
+        58
+      ],
+      "tab_height": [
+        34,
+        50
+      ],
+      "tab_slack": 15.0
+    }
   },
   "live_mode": {
     "key": "global:0x1167",

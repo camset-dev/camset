@@ -138,10 +138,40 @@
       "help": "Duplicate copy of JPEG/HEIF Image Size written alongside the main setting."
     },
     "global:0x01e2": {
-      "help": "Mirror of JPEG/HEIF Switch stored per card slot (1 for JPEG, 2 for HEIF)."
+      "help": "Which kind of still file the card in Slot 1 records under Sort Recording."
+    },
+    "global:0x01e4": {
+      "help": "How RAW files recorded to Slot 1 under Sort Recording are stored."
+    },
+    "global:0x01e6": {
+      "help": "How finely JPEG or HEIF pictures recorded to Slot 1 under Sort Recording are compressed."
+    },
+    "global:0x01e8": {
+      "help": "Duplicate copy of Slot 1 JPEG/HEIF Quality written alongside the main Slot 1 quality setting under Sort Recording."
+    },
+    "global:0x01ea": {
+      "help": "The size of JPEG or HEIF pictures recorded to Slot 1 under Sort Recording."
+    },
+    "global:0x01ec": {
+      "help": "Duplicate copy of Slot 1 JPEG/HEIF Image Size written alongside the main Slot 1 size setting under Sort Recording."
     },
     "global:0x01ee": {
-      "help": "Mirror of JPEG/HEIF Switch stored per card slot (1 for JPEG, 2 for HEIF)."
+      "help": "Which kind of still file the card in Slot 2 records under Sort Recording."
+    },
+    "global:0x01f0": {
+      "help": "How RAW files recorded to Slot 2 under Sort Recording are stored."
+    },
+    "global:0x01f2": {
+      "help": "How finely JPEG or HEIF pictures recorded to Slot 2 under Sort Recording are compressed."
+    },
+    "global:0x01f4": {
+      "help": "Duplicate copy of Slot 2 JPEG/HEIF Quality written alongside the main Slot 2 quality setting under Sort Recording."
+    },
+    "global:0x01f6": {
+      "help": "The size of JPEG or HEIF pictures recorded to Slot 2 under Sort Recording."
+    },
+    "global:0x01f8": {
+      "help": "Duplicate copy of Slot 2 JPEG/HEIF Image Size written alongside the main Slot 2 size setting under Sort Recording."
     },
     "global:0x01fa": {
       "help": "The shape of still pictures: 3:2 uses the whole sensor, the others crop it."
@@ -5740,11 +5770,20 @@
     "global:0x1b89": {
       "help": "Controls whether exposure values stay visible or time out on Finder Histogram&Level in Movie shooting."
     },
+    "set:0x017c@260": {
+      "help": "Stores the recalled aperture as a raw APEX stop value (Av + 16 in 1/256 stops, lens-dependent) for this memory slot."
+    },
     "set:0x017c@262": {
       "help": "Stores the recalled shutter speed as a raw APEX stop value (Tv + 16 in 1/256 stops) for this memory slot."
     },
+    "set:0x017c@272": {
+      "help": "Duplicate raw APEX aperture stop field inside the memory slot exposure block."
+    },
     "set:0x017c@274": {
       "help": "Duplicate raw APEX shutter stop field inside the memory slot exposure block."
+    },
+    "set:0x017c@288": {
+      "help": "Aperture value (F-number x 100) stored for this Camera Set. Memory slot."
     },
     "set:0x017c@290": {
       "help": "Numerator of the shutter speed fraction stored for this Camera Set. Memory slot."
@@ -5752,11 +5791,20 @@
     "set:0x017c@292": {
       "help": "Denominator (1/x seconds) of the shutter speed fraction stored for this Camera Set. Memory slot."
     },
+    "global:0x0188@260": {
+      "help": "Live copy of Still Memory 1's raw APEX aperture stop value (Av + 16 in 1/256 stops, lens-dependent)."
+    },
     "global:0x0188@262": {
       "help": "Live copy of Still Memory 1's raw APEX shutter stop value (Tv + 16 in 1/256 stops)."
     },
+    "global:0x0188@272": {
+      "help": "Live copy of Still Memory 1's duplicate raw APEX aperture stop field."
+    },
     "global:0x0188@274": {
       "help": "Live copy of Still Memory 1's duplicate raw APEX shutter stop field."
+    },
+    "global:0x0188@288": {
+      "help": "Live copy of Still Memory 1's aperture value (F-number x 100)."
     },
     "global:0x0188@290": {
       "help": "Live copy of Still Memory 1's shutter speed numerator."

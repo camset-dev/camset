@@ -53,6 +53,7 @@
     "8.2M S: 8.2M": "S: 8.2M",
     "8.2м S: 8.2M": "S: 8.2M",
     "RAVHQ Compressed(HQ)": "Compressed(HQ)",
+    "O RAVHQ Compressed (HQ)": "Compressed(HQ)",
     "RAW Compressed": "Compressed",
     "Lossless Comp RAW": "Lossless Comp",
     "- 1.5": "-1.5"
@@ -8051,8 +8052,28 @@
       "name": "Power Save",
       "group": "Power Save"
     },
+    "set:0x017c@260": {
+      "name": "Aperture, raw stop value (lens-dependent)",
+      "tab": "Exposure/Color",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
     "set:0x017c@262": {
       "name": "Shutter, raw stop value",
+      "tab": "Exposure/Color",
+      "group": "Memory exposure (stored per memory)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "set:0x017c@272": {
+      "name": "Aperture, raw stop value (copy)",
       "tab": "Exposure/Color",
       "group": "Memory exposure (stored per memory)",
       "range": [
@@ -8070,6 +8091,11 @@
         32767
       ],
       "unit": ""
+    },
+    "set:0x017c@288": {
+      "name": "Aperture (F-number)",
+      "tab": "Exposure/Color",
+      "group": "Memory exposure (stored per memory)"
     },
     "set:0x017c@290": {
       "name": "Shutter speed: numerator",
@@ -8091,8 +8117,28 @@
       ],
       "unit": ""
     },
+    "global:0x0188@260": {
+      "name": "Still Memory 1: Aperture, raw stop value (lens-dependent)",
+      "tab": "Exposure/Color",
+      "group": "Memory exposure (live copy)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
     "global:0x0188@262": {
       "name": "Still Memory 1: Shutter, raw stop value",
+      "tab": "Exposure/Color",
+      "group": "Memory exposure (live copy)",
+      "range": [
+        0,
+        32767
+      ],
+      "unit": ""
+    },
+    "global:0x0188@272": {
+      "name": "Still Memory 1: Aperture, raw stop value (copy)",
       "tab": "Exposure/Color",
       "group": "Memory exposure (live copy)",
       "range": [
@@ -8110,6 +8156,11 @@
         32767
       ],
       "unit": ""
+    },
+    "global:0x0188@288": {
+      "name": "Still Memory 1: Aperture (F-number)",
+      "tab": "Exposure/Color",
+      "group": "Memory exposure (live copy)"
     },
     "global:0x0188@290": {
       "name": "Still Memory 1: Shutter speed: numerator",
@@ -9734,12 +9785,40 @@
       "name": "JPEG/HEIF Image Size (one slot, copy)"
     },
     "global:0x01e2": {
-      "name": "JPEG/HEIF Switch (Slot 1, copy)",
-      "note": "Written with JPEG/HEIF Switch (0x01d4): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike."
+      "name": "File Format (Slot 1)"
+    },
+    "global:0x01e4": {
+      "name": "RAW File Type (Slot 1)"
+    },
+    "global:0x01e6": {
+      "name": "JPEG/HEIF Quality (Slot 1)"
+    },
+    "global:0x01e8": {
+      "name": "JPEG/HEIF Quality (Slot 1, copy)"
+    },
+    "global:0x01ea": {
+      "name": "JPEG/HEIF Image Size (Slot 1)"
+    },
+    "global:0x01ec": {
+      "name": "JPEG/HEIF Image Size (Slot 1, copy)"
     },
     "global:0x01ee": {
-      "name": "JPEG/HEIF Switch (Slot 2, copy)",
-      "note": "Written with JPEG/HEIF Switch (0x01d4): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike."
+      "name": "File Format (Slot 2)"
+    },
+    "global:0x01f0": {
+      "name": "RAW File Type (Slot 2)"
+    },
+    "global:0x01f2": {
+      "name": "JPEG/HEIF Quality (Slot 2)"
+    },
+    "global:0x01f4": {
+      "name": "JPEG/HEIF Quality (Slot 2, copy)"
+    },
+    "global:0x01f6": {
+      "name": "JPEG/HEIF Image Size (Slot 2)"
+    },
+    "global:0x01f8": {
+      "name": "JPEG/HEIF Image Size (Slot 2, copy)"
     },
     "global:0x01fc": {
       "name": "Movie File Format"
@@ -10918,15 +10997,33 @@
       ],
       "note": ""
     },
+    "set:0x017c@260": {
+      "like": "set:0x0196",
+      "name": "Aperture, raw stop value (lens-dependent)",
+      "values": [],
+      "note": ""
+    },
     "set:0x017c@262": {
       "like": "set:0x0196",
       "name": "Shutter, raw stop value",
       "values": [],
       "note": ""
     },
+    "set:0x017c@272": {
+      "like": "set:0x0196",
+      "name": "Aperture, raw stop value (copy)",
+      "values": [],
+      "note": ""
+    },
     "set:0x017c@274": {
       "like": "set:0x0196",
       "name": "Shutter, raw stop value (copy)",
+      "values": [],
+      "note": ""
+    },
+    "set:0x017c@288": {
+      "like": "set:0x0196",
+      "name": "Aperture (F-number)",
       "values": [],
       "note": ""
     },
@@ -10942,15 +11039,33 @@
       "values": [],
       "note": ""
     },
+    "global:0x0188@260": {
+      "like": "global:0x0330",
+      "name": "Still Memory 1: Aperture, raw stop value (lens-dependent)",
+      "values": [],
+      "note": ""
+    },
     "global:0x0188@262": {
       "like": "global:0x0330",
       "name": "Still Memory 1: Shutter, raw stop value",
       "values": [],
       "note": ""
     },
+    "global:0x0188@272": {
+      "like": "global:0x0330",
+      "name": "Still Memory 1: Aperture, raw stop value (copy)",
+      "values": [],
+      "note": ""
+    },
     "global:0x0188@274": {
       "like": "global:0x0330",
       "name": "Still Memory 1: Shutter, raw stop value (copy)",
+      "values": [],
+      "note": ""
+    },
+    "global:0x0188@288": {
+      "like": "global:0x0330",
+      "name": "Still Memory 1: Aperture (F-number)",
       "values": [],
       "note": ""
     },
@@ -16822,11 +16937,86 @@
       ],
       "note": "Exposure info display timeout behavior for Finder Histogram&Level in Movie mode."
     },
+    "set:0x017c@260": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256 (for example F8, Av 6, is stored as 5632). Written when the memory is registered."
+    },
     "set:0x017c@262": {
       "note": "APEX Tv + 16, in 256ths, one stop being 256 (for example 1/500, Tv 9, is stored as 6400). Written when the memory is registered."
     },
+    "set:0x017c@272": {
+      "note": "Copy of the raw aperture stop value (APEX Av + 16 in 256ths) inside the memory exposure block. Written when the memory is registered."
+    },
     "set:0x017c@274": {
       "note": "Copy of the raw shutter stop value (APEX Tv + 16 in 256ths) inside the memory exposure block. Written when the memory is registered."
+    },
+    "set:0x017c@288": {
+      "values": [
+        [
+          400,
+          "F4"
+        ],
+        [
+          450,
+          "F4.5"
+        ],
+        [
+          500,
+          "F5"
+        ],
+        [
+          560,
+          "F5.6"
+        ],
+        [
+          630,
+          "F6.3"
+        ],
+        [
+          710,
+          "F7.1"
+        ],
+        [
+          800,
+          "F8"
+        ],
+        [
+          900,
+          "F9"
+        ],
+        [
+          1000,
+          "F10"
+        ],
+        [
+          1100,
+          "F11"
+        ],
+        [
+          1300,
+          "F13"
+        ],
+        [
+          1400,
+          "F14"
+        ],
+        [
+          1600,
+          "F16"
+        ],
+        [
+          1800,
+          "F18"
+        ],
+        [
+          2000,
+          "F20"
+        ],
+        [
+          2200,
+          "F22"
+        ]
+      ],
+      "note": "F-number x 100. Written when the memory is registered."
     },
     "set:0x017c@290": {
       "note": "The shutter speed's numerator. Written when the memory is registered."
@@ -16834,11 +17024,86 @@
     "set:0x017c@292": {
       "note": "The shutter speed's denominator. Written when the memory is registered."
     },
+    "global:0x0188@260": {
+      "note": "APEX Av + 16, in 256ths, one stop being 256 (for example F8, Av 6, is stored as 5632). Written when Stills slot 1 is registered. The live copy of memory 1's block."
+    },
     "global:0x0188@262": {
       "note": "APEX Tv + 16, in 256ths, one stop being 256 (for example 1/500, Tv 9, is stored as 6400). Written when Stills slot 1 is registered. The live copy of memory 1's block."
     },
+    "global:0x0188@272": {
+      "note": "Copy of the raw aperture stop value (APEX Av + 16 in 256ths). Written when Stills slot 1 is registered. The live copy of memory 1's block."
+    },
     "global:0x0188@274": {
       "note": "Copy of the raw shutter stop value (APEX Tv + 16 in 256ths). Written when Stills slot 1 is registered. The live copy of memory 1's block."
+    },
+    "global:0x0188@288": {
+      "values": [
+        [
+          400,
+          "F4"
+        ],
+        [
+          450,
+          "F4.5"
+        ],
+        [
+          500,
+          "F5"
+        ],
+        [
+          560,
+          "F5.6"
+        ],
+        [
+          630,
+          "F6.3"
+        ],
+        [
+          710,
+          "F7.1"
+        ],
+        [
+          800,
+          "F8"
+        ],
+        [
+          900,
+          "F9"
+        ],
+        [
+          1000,
+          "F10"
+        ],
+        [
+          1100,
+          "F11"
+        ],
+        [
+          1300,
+          "F13"
+        ],
+        [
+          1400,
+          "F14"
+        ],
+        [
+          1600,
+          "F16"
+        ],
+        [
+          1800,
+          "F18"
+        ],
+        [
+          2000,
+          "F20"
+        ],
+        [
+          2200,
+          "F22"
+        ]
+      ],
+      "note": "F-number x 100. Written when Stills slot 1 is registered. The live copy of memory 1's block."
     },
     "global:0x0188@290": {
       "note": "The shutter speed's numerator. Written when Stills slot 1 is registered. The live copy of memory 1's block."
@@ -17654,11 +17919,19 @@
           "P"
         ],
         [
+          2,
+          "A"
+        ],
+        [
+          3,
+          "S"
+        ],
+        [
           4,
           "M"
         ]
       ],
-      "note": "The exposure mode last registered to a memory slot (P 1, M 4 observed); a choice in the Shoot Mode carousel leaves it."
+      "note": "The exposure mode last registered to a memory slot (P 1, A 2, S 3, M 4); a choice in the Shoot Mode carousel leaves it."
     },
     "set:0x0b8a": {
       "values": [
@@ -17667,11 +17940,19 @@
           "P"
         ],
         [
+          2,
+          "A"
+        ],
+        [
+          3,
+          "S"
+        ],
+        [
           4,
           "M"
         ]
       ],
-      "note": "Written when the slot is registered (P 1, M 4 observed)."
+      "note": "Written when the slot is registered (P 1, A 2, S 3, M 4)."
     },
     "set:0x1608": {
       "note": "Custom 1's default height: scales with Aspect Ratio in memory sets, and Reset puts the box back to it."
@@ -18495,10 +18776,19 @@
     "global:0x1b89": {
       "row": "Setup > DISP (Screen Display)#1 > Finder"
     },
+    "set:0x017c@260": {
+      "row": "Shooting > Camera Set. Memory"
+    },
     "set:0x017c@262": {
       "row": "Shooting > Camera Set. Memory"
     },
+    "set:0x017c@272": {
+      "row": "Shooting > Camera Set. Memory"
+    },
     "set:0x017c@274": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "set:0x017c@288": {
       "row": "Shooting > Camera Set. Memory"
     },
     "set:0x017c@290": {
@@ -18507,10 +18797,19 @@
     "set:0x017c@292": {
       "row": "Shooting > Camera Set. Memory"
     },
+    "global:0x0188@260": {
+      "row": "Shooting > Camera Set. Memory"
+    },
     "global:0x0188@262": {
       "row": "Shooting > Camera Set. Memory"
     },
+    "global:0x0188@272": {
+      "row": "Shooting > Camera Set. Memory"
+    },
     "global:0x0188@274": {
+      "row": "Shooting > Camera Set. Memory"
+    },
+    "global:0x0188@288": {
       "row": "Shooting > Camera Set. Memory"
     },
     "global:0x0188@290": {

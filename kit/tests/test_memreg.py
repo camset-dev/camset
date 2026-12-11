@@ -1297,6 +1297,34 @@ def test_exposure_field_keys_and_shutter_mirror_lines_emit_canonical_registratio
     assert bad_ok is False and all(x["applied"] is False and "not_applied" in x for x in bad_lines)
 
 
+def test_shutter_mirror_lines_accepts_reduced_and_unreduced_fractions_and_rejects_mixed(M):
+    import replay_proofs
+    doc = {"model": "ILCE-7M5", "camera": {"mirrors": [{"live_record": 0x0188, "set_record": 0x017C, "element_bytes": 320}],
+                                           "live_mode": {"key": "global:0x1167", "modes": {"0": "Stills"}}}}
+    ss_2s = (20 << 16) | 10
+
+    cs_red = _exposure_file({1: {262: 3840, 274: 3840, 290: 2, 292: 1}})
+    ok_red, _sf, _lf, lines_red = M.shutter_mirror_lines(cs_red, "1", 1, ss_2s, "01_before.DAT", "02_ss.DAT",
+                                                         {"slot_frame": "f1.png"}, doc=doc)
+    assert ok_red is True and len(lines_red) == 8
+    assert all(x["applied"] is True for x in lines_red)
+    for ln in lines_red:
+        assert replay_proofs.mirror_held(cs_red, ln) == ln["index"]
+
+    cs_raw = _exposure_file({1: {262: 3840, 274: 3840, 290: 20, 292: 10}})
+    ok_raw, _sf, _lf, lines_raw = M.shutter_mirror_lines(cs_raw, "1", 1, ss_2s, "01_before.DAT", "02_ss.DAT",
+                                                         {"slot_frame": "f1.png"}, doc=doc)
+    assert ok_raw is True and all(x["applied"] is True for x in lines_raw)
+
+    cs_mix = _exposure_file({1: {262: 3840, 274: 3840, 290: 2, 292: 10}})
+    ok_mix, _sf, _lf, lines_mix = M.shutter_mirror_lines(cs_mix, "1", 1, ss_2s, "01_before.DAT", "02_ss.DAT",
+                                                         {"slot_frame": "f1.png"}, doc=doc)
+    assert ok_mix is True
+    for ln in lines_mix:
+        if ln["record"].endswith(("@290", "@292")) or ln["key"].endswith(("@610", "@612")):
+            assert ln["applied"] is False and "not_applied" in ln
+
+
 def test_register_apertures_with_include_raw_apex_emits_260_272_and_288(M):
     import replay_proofs
     doc = {"camera": {"mirrors": [{"live_record": 0x018C, "set_record": 0x0180, "element_bytes": 320}]}}

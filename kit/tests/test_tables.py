@@ -59,6 +59,46 @@ def test_a_later_slots_cell_is_never_taken_for_the_first():
     assert cam.presses == []
 
 
+def test_passing_merged_middle_row_reaches_slot2_and_single_column_still_fails():
+    """Passing vertically through a merged full-width row (RAW File Type at [464, 176]) on the way to SLOT 2
+    must not trigger the 'fewer columns' guard while not yet on the target row."""
+    walked = [376, 464, 548]
+
+    class MixedTable:
+        def __init__(self, col=0, row=0):
+            self.col, self.row, self.presses = col, row, []
+            self.frame = SimpleNamespace(path=Path("00127_down.png"))
+
+        def read(self):
+            if self.row == 1:
+                x0, x1 = 296, 631
+            else:
+                x0, x1 = TWO[self.col]
+            return SimpleNamespace(kind="table", focus="cell", boxes=[(x0, x1)], marker=((x0 + x1) // 2, ROWS[self.row]))
+
+        def press(self, key):
+            self.presses.append(key)
+            if key in ("left", "right"):
+                if self.row != 1:
+                    self.col = max(0, min(1, self.col + (1 if key == "right" else -1)))
+            else:
+                self.row = max(0, min(len(ROWS) - 1, self.row + (1 if key == "down" else -1)))
+
+    cam = MixedTable(col=1, row=0)
+    tables.to_cell(cam, [548, 228], columns=walked)
+    assert cam.presses == ["down", "down"]
+    assert tables.on_table_cell(cam.read(), [548, 228], walked)
+
+    cam2 = MixedTable(col=0, row=0)
+    tables.to_cell(cam2, [548, 284], columns=walked)
+    assert cam2.presses == ["down", "down", "down", "right"]
+    assert tables.on_table_cell(cam2.read(), [548, 284], walked)
+
+    one_col = Table(ONE, col=0, row=0)
+    with pytest.raises(Failed, match=r"shows fewer columns than the walk saw \(2\)"):
+        tables.to_cell(one_col, [548, 120], columns=WALKED)
+
+
 def test_the_two_column_layout_is_walked_as_before():
     cam = Table(TWO, col=1, row=2)                               # SLOT 2, JPEG Quality, to SLOT 1, File Format
     tables.to_cell(cam, [376, 120], columns=WALKED)

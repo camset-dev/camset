@@ -75,6 +75,7 @@ set_twins.json to read), --run (default kit2_memtwins, beside the survey).
 """
 import argparse
 import json
+import math
 import re
 import struct
 import sys
@@ -1042,7 +1043,12 @@ def shutter_mirror_lines(cs, slot: str, section: int, ss_val: int, base_dat: str
         read_u16_fields(rec_live.raw[start_off:start_off + block_bytes])
         if rec_live is not None and len(rec_live.raw) >= start_off + block_bytes else {}
     )
-    num, den, lbl = int(ss_val) >> 16, int(ss_val) & 0xFFFF, decode_shutter(ss_val)
+    raw_num, raw_den = int(ss_val) >> 16, int(ss_val) & 0xFFFF
+    g = math.gcd(raw_num, raw_den) if raw_num > 0 and raw_den > 0 else 1
+    red_num, red_den = raw_num // g, raw_den // g
+    lbl = decode_shutter(ss_val)
+    pair_ok = (set_fields.get(290), set_fields.get(292)) in {(raw_num, raw_den), (red_num, red_den)}
+    num, den = (set_fields.get(290), set_fields.get(292)) if pair_ok else (red_num, red_den)
     via = f"ShutterSpeed {lbl} ({ss_val}) set through the SDK and read back, then slot {slot} registered ({MEMORY_ROW}, Enter on the slot)"
     lines: list[dict] = []
     for off in SHUTTER_OFFSETS:
@@ -1057,7 +1063,7 @@ def shutter_mirror_lines(cs, slot: str, section: int, ss_val: int, base_dat: str
             expected_val, field_lbl = sval, lbl
         for rec_def, rec_file, got_val in ((set_def_key, set_file_key, sval), (live_key, live_key, lval)):
             ok = (
-                bool(mirror_ok and got_val == expected_val)
+                bool(mirror_ok and pair_ok and got_val == expected_val)
                 if off in (290, 292)
                 else bool(mirror_ok and sval is not None and lval is not None and sval > 0 and sval == lval)
             )

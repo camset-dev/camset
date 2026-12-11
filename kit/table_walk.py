@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camkit import ocr, safety, screen  # noqa: E402
+from camkit import ocr, paths, safety, screen  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import StopRequested  # noqa: E402
 from camkit.live import leave_notice, lit_text  # noqa: E402
@@ -36,7 +36,7 @@ from camkit.runs import Run  # noqa: E402
 from camkit.screen import same_position, same_state  # noqa: E402
 from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import Failed, at_label, bar_text, place, same_place  # noqa: E402
-from proving import prereq, screens  # noqa: E402
+from proving import base, prereq, screens  # noqa: E402
 from runner import (add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
                     info_ok_or_exit, load_scan, menu_from_shooting, prover_session, read_json, recorded_mode,
                     scan_dir, write_json)
@@ -591,8 +591,9 @@ def main():
                          "keep the others' earlier walk")
     ap.add_argument("--diff-pickers", action="store_true",
                     help="offline: diff walked picker/list options across slots in tables.json")
-    ap.add_argument("--tables-file", default=None,
-                    help="with --diff-pickers: path to tables.json (default: runs/<camera>/kit2_tables/tables.json)")
+    ap.add_argument("--tables-file", default=None, type=paths.run_arg,
+                    help="path or run folder of tables.json (for --diff-pickers or --set table cells; default: "
+                         "runs/<camera>/kit2_tables/tables.json)")
     ap.add_argument("--baseline", default=None,
                     help="with --diff-pickers: slot name substring to use as baseline instead of largest cluster")
     ap.add_argument("--run", default="kit2_tables",
@@ -603,7 +604,8 @@ def main():
     add_allow_argument(ap)
     a = ap.parse_args()
     if a.diff_pickers:
-        src = Path(a.tables_file) if a.tables_file else (Run("kit2_tables").dir / "tables.json")
+        tf = Path(a.tables_file) if a.tables_file else (Run("kit2_tables").dir / "tables.json")
+        src = (tf / "tables.json") if tf.is_dir() else tf
         if not src.exists():
             sys.exit(f"tables file not found: {src}")
         tables_data = read_json(src)
@@ -618,6 +620,9 @@ def main():
         return 0
     if a.allow:
         allowed_or_exit(a.allow)
+    if a.tables_file:
+        tf = Path(a.tables_file)
+        base.TABLES = (tf / "tables.json") if tf.is_dir() else tf
     sets = prereq.parse_sets(a.set, a.allow)
     todo = [t for t in TABLES if not a.rows or t in a.rows]
     # --info-ok names a table's first-time screen by its row ("Custom Key/Dial Set.") and the screen's whole text
