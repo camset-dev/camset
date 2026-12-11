@@ -16,7 +16,7 @@ Camset opens Sony camera settings backup files (`CAMSET*.DAT`) so you can review
 | Camera | Firmware | Status |
 | --- | --- | --- |
 | ILCE-1M2 (α1 II) | 4.00 | **Verified** — 2,344 settings named (2,081 proved on camera). See [ILCE-1M2 notes](models/ILCE-1M2_fw4.00.md) and [Status](STATUS.md). |
-| ILCE-7M5 (α7 V) | 2.00 | **Verified** — 1,762 settings proved on camera. See [ILCE-7M5 notes](models/ILCE-7M5_fw2.00.md) and [Status](STATUS.md). |
+| ILCE-7M5 (α7 V) | 2.00 | **Verified** — 1,778 settings proved on camera. See [ILCE-7M5 notes](models/ILCE-7M5_fw2.00.md) and [Status](STATUS.md). |
 | ILCE-7RM5 (α7R V) | 4.00 | **Partly verified** — 317 settings proved on camera; remaining Draft settings stay view-only outside Expert mode. See [ILCE-7RM5 notes](models/ILCE-7RM5_fw4.00.md) and [Status](STATUS.md). |
 | 13 Draft models (`ILCE-1`, `ILCE-6700`, `ILCE-7CM2`, `ILCE-7CR`, `ILCE-7M4`, `ILCE-7SM3`, `ILCE-9M3`, `ILME-FX2`, `ILME-FX3`, `ILME-FX3A`, `ILME-FX30`, `ZV-E1`, `ZV-E10M2`) | Bundled draft firmware (see [Status](STATUS.md)) | **Draft (unverified)** — bundled with scrubbed sample files; open view-only with an automatic popup and optional **Edit draft anyway…** unlock on Desktop and Web UI. See [Status](STATUS.md) for per-camera counts. |
 
@@ -48,4 +48,4 @@ To map your own camera, clone the repository, open an AI coding agent, and ask i
 
 ## Version
 
-0.5.2 (released 2026-12-10; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).
+0.5.3 (released 2026-12-11; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).

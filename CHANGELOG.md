@@ -5,6 +5,27 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.5.3 (2026-12-11)
+
+Added an in-app Sony Camera Remote SDK setup wizard for standalone installs, replaced the welcome page's long inline
+sample wall with a compact Sample cameras picker and File > Samples menu, expanded Sony a7 V (ILCE-7M5, firmware 2.00)
+with Sort Recording and memory exposure proofs, documented the macOS Gatekeeper quarantine command, refined kit
+provers, and path-gated heavy CI workflows.
+
+### The editor
+
+- In-app Sony Camera Remote SDK setup: Adds a guided Set up camera link window inside Connect to the camera so standalone macOS, Linux, and Windows installs can check CMake and C++ build tools, unpack Sony's downloaded SDK zip or Safari-unzipped folder, compile camset_probe locally into the editor's settings folder, smoke-test it, and discover it automatically across upgrades without cloning the repository or bundling any Sony SDK files.
+- Compact Sample cameras picker and File > Samples menu: Removes the long inline sample button wall from the Desktop and Web welcome pages, opens a scrollable Sample cameras window grouped into Verified and Draft (view-only) from Explore a sample, and adds File > Samples in the desktop app and Samples in the web toolbar.
+- Sony a7 V (ILCE-7M5, firmware 2.00) definition expanded to 1,778 proved settings: Proves Sort Recording with HEIF(4:2:0) slot formats, adds memory F-number aperture mirrors, completes P/A/S/M dial modes and Stills Aperture Priority, and records memory-set screen geometry.
+
+### The mapping kit
+
+- Prover and table-walk fixes: Guards merged-row column stepping in table_walk.py, adds --tables-file support for table_walk.py --set, and accepts reduced shutter fractions in shutter_mirror_lines with unit tests.
+
+### The project
+
+- Documentation and CI refinements: Documents the macOS Gatekeeper quarantine workaround for downloaded disk images, clarifies standalone camset_probe setup, aligns mapping playbook phases and unattended stages with the current kit (PR #38), and path-gates heavy CI workflow jobs to avoid duplicating PR checks on main pushes (PR #39).
+
 ## 0.5.2 (2026-12-10)
 
 Expanded Sony a7R V (ILCE-7RM5, firmware 4.00) definition with second-mapper proofs, cleaned Sony a7 V (ILCE-7M5,
