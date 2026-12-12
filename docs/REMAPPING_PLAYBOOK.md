@@ -225,7 +225,9 @@ axis is proved again from a start file the camera wrote holding the other value.
 
 Before calling a model done, check the evidence offline: each proof's frames against its label, and the report's rules
 against the proofs. Unattended runs go through `kit/tools/chain.py`, never a shell script. `kit/tools/unattended.py`
-plans safe unattended stages (`--plan`, `--plan --json`) starting with `preflight` (`kit/tools/preflight.py`), followed
+plans safe unattended stages (`--plan`, `--plan --json`) starting with `preflight` (`kit/tools/preflight.py`) and
+`calibrate` (`kit/tools/settle_probe.py calibrate --write`, run automatically whenever the active `hdmi` / `osd_lan` /
+`osd_usb` profile is not yet calibrated), followed
 by `page_scan`, `crawl`, `axis_walk`, `table_walk`, `pass2`, `prove_tables`, `disp`, `filter`, `shootmode`,
 `focus_last_left`, `focus_magnifier`, `enlarge_screen`, `afreg`, `framepos`, `boxsize`, `memreg`, `memreg_shutter`,
 `memreg_aperture`, `memreg_box_defaults`, `memreg_finder_rate`, `memreg_wb_custom`, `memreg_afreg`, `customshoot`, `mymenu`, `pp_reset`,
@@ -283,7 +285,7 @@ report, definition, and coverage ledger.
 **Phase map and optimal execution order.** Phases 1 to 6 define the topics below; when running unattended
 (`kit/tools/unattended.py`), run remote stages in this optimized order before physical owner checks:
 
-- **Phase 1 (menus)** → `preflight`, `page_scan`, `crawl`
+- **Phase 1 (menus)** → `preflight`, `calibrate` (auto-scheduled when the active `hdmi`/`osd_lan`/`osd_usb` profile is uncalibrated), `page_scan`, `crawl`
 - **Phase 2 (ordinary, table, and special provers)** → `axis_walk`, `table_walk` before `pass2` / `prove_tables`, then remote special provers (`disp`, `filter`, `shootmode`, `focus_*`, `afreg`, `framepos`, `boxsize`, `memreg*`, `customshoot`, `mymenu`, `pp_reset`; `--profile reduced` uses statistical sampling by default)
 - **Phase 4 (other modes)** → Movie and S&Q scans, crawls, mode proofs, and `Different Set for Still/Mv` (`KEEPS_APART`)
 - **Phase 3 (greyed-out settings)** → Stage 3a (`unlock_prove`) before **Stage 3b (`grey_harvest` → `grey_sweep` → `grey_sweep_modes`)**, which runs *after* mode passes so earlier runs populate `grey_observations.jsonl`
@@ -292,6 +294,9 @@ report, definition, and coverage ledger.
 
 ### Phase 1: map the menu
 
+0. **Benchmark PC timing** before scanning: `.venv/bin/python -u kit/tools/settle_probe.py calibrate --write` (once per PC
+   for each eyes+link profile used — `hdmi`, `osd_lan`, or `osd_usb`; `kit/tools/unattended.py` schedules it automatically
+   before `page_scan` whenever the active profile is not yet in `private/config.json`).
 1. **Page scan,** Down only, one full lap: `kit/page_scan.py --mode Stills|Movie|S&Q --run kit2_page_scan[_movie|_sq]`,
    `--mode` naming the mode the camera is in, each mode's scan in a run of its own. A scan matches only frames from
    the eyes it was made with (HDMI or the camera's own picture), and no tool checks that: scan with the eyes the runs

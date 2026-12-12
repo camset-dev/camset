@@ -35,7 +35,9 @@ from camkit import (  # noqa: E402
     datafiles,
     definitions,
     first_open,
+    frames,
     jsonl,
+    link as cam_link,
     match,
     not_by_file,
     paths,
@@ -54,6 +56,7 @@ except ImportError:  # direct script execution (`python kit/tools/unattended.py`
 
 STAGES = (
     "preflight",
+    "calibrate",
     "page_scan",
     "crawl",
     "axis_walk",
@@ -750,6 +753,8 @@ def build_plan(
     keep_standard_temp: bool = False,
     allow_battery: bool = False,
     skip_preflight: bool = False,
+    recalibrate: bool = False,
+    skip_calibrate: bool = False,
     skip_settled: bool = False,
     never_enter_grey: bool = False,
     include_aperture: bool = False,
@@ -760,6 +765,11 @@ def build_plan(
     audio_on = bool(allow_audio or headphones)
     chosen_stages = select_stages(stages, skip, start_from)
     chosen_set = set(chosen_stages)
+
+    active_eyes = "osd" if eyes == "osd-all" else (eyes if eyes in runner.EYES else runner.current_eyes())
+    active_conn = link if link in ("lan", "usb") else (cam_link.configured_connection() or "")
+    timing_profile = frames.timing_profile_name(active_eyes, active_conn)
+    is_calibrated = frames.timing_calibrated(active_eyes, active_conn)
 
     ready_scan, target_scan = detect_scan(run_root, in_mode, scan, eyes=eyes)
     filled_slots, slot_dat = detect_filled_slots(
@@ -824,6 +834,21 @@ def build_plan(
                 stage_steps.append({
                     "title": "camera preflight",
                     "run": pf_cmd,
+                })
+
+        elif stage == "calibrate":
+            if skip_calibrate:
+                skip_reason = "skipped via --skip-calibrate"
+            elif is_calibrated and not recalibrate:
+                skip_reason = (
+                    f"PC timing already calibrated for {timing_profile!r} in private/config.json; "
+                    "pass --recalibrate to re-benchmark"
+                )
+            else:
+                stage_steps.append({
+                    "title": f"benchmark PC timing ({timing_profile})",
+                    "run": ["kit/tools/settle_probe.py", "calibrate", "--write"],
+                    "stop": "kit2_settle_calibrate/STOP",
                 })
 
         elif stage == "page_scan":
@@ -1620,6 +1645,8 @@ def build_plan(
         "allow": allow_list,
         "profile": profile,
         "link": link,
+        "timing_profile": timing_profile,
+        "timing_calibrated": is_calibrated,
         "end": chain_rel_path(end_file, run_root) if end_file else None,
         "env": env,
         "selected": selected,
@@ -1716,6 +1743,8 @@ def build_multi_mode_plan(
     keep_standard_temp: bool = False,
     allow_battery: bool = False,
     skip_preflight: bool = False,
+    recalibrate: bool = False,
+    skip_calibrate: bool = False,
     skip_settled: bool = False,
     never_enter_grey: bool = False,
     include_aperture: bool = False,
@@ -1736,6 +1765,7 @@ def build_multi_mode_plan(
         high_temp=high_temp,
         keep_standard_temp=keep_standard_temp,
         allow_battery=allow_battery,
+        recalibrate=recalibrate,
         skip_settled=skip_settled,
         never_enter_grey=never_enter_grey,
         include_aperture=include_aperture,
@@ -1771,6 +1801,7 @@ def build_multi_mode_plan(
             dat_file=dat_file,
             camera_files=camera_files,
             skip_preflight=skip_preflight or bool(per_mode),
+            skip_calibrate=skip_calibrate or bool(per_mode),
             **shared_kw,
         )
         if p["steps"]:
@@ -1810,6 +1841,7 @@ def build_multi_mode_plan(
             dat_file=dat_file,
             camera_files=camera_files,
             skip_preflight=skip_preflight,
+            skip_calibrate=skip_calibrate,
             **shared_kw,
         )
         base["all_modes"] = True
@@ -1821,10 +1853,14 @@ def build_multi_mode_plan(
     combined_selected: list[dict[str, Any]] = []
     combined_skipped: list[dict[str, Any]] = list(mode_switch_skipped)
     combined_env: dict[str, str] = {}
-    if per_mode[0]["in_mode"] != "Stills" and per_mode[0]["steps"]:
-        first_step = per_mode[0]["steps"][0]
-        if first_step.get("run") and "preflight.py" in str(first_step["run"][0]):
-            combined_steps.append(per_mode[0]["steps"].pop(0))
+    if per_mode[0]["in_mode"] != "Stills":
+        while per_mode[0]["steps"]:
+            first_step = per_mode[0]["steps"][0]
+            cmd0 = str((first_step.get("run") or [""])[0])
+            if "preflight.py" in cmd0 or "settle_probe.py" in cmd0:
+                combined_steps.append(per_mode[0]["steps"].pop(0))
+            else:
+                break
     switch_scan = stills_ready or stills_target
     for p in per_mode:
         combined_env.update(p.get("env") or {})
@@ -1889,6 +1925,8 @@ def build_multi_mode_plan(
         "allow": list(allow or ()),
         "profile": profile,
         "link": link,
+        "timing_profile": first["timing_profile"],
+        "timing_calibrated": first["timing_calibrated"],
         "end": chain_rel_path(end_file, run_root) if end_file else None,
         "env": combined_env,
         "selected": combined_selected,
@@ -2333,6 +2371,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--keep-standard-temp", action="store_true", help="allow Standard Auto Power OFF Temp. in preflight")
     ap.add_argument("--allow-battery", action="store_true", help="allow running without external/charging power")
     ap.add_argument("--skip-preflight", action="store_true", help="omit preflight readiness check stage")
+    ap.add_argument("--recalibrate", action="store_true", help="force PC timing calibration stage even when private/config.json already has it")
+    ap.add_argument("--skip-calibrate", action="store_true", help="omit PC timing calibration stage")
     ap.add_argument("--skip-settled", action="store_true", help="pass --skip-settled to prove_run.py")
     ap.add_argument("--never-enter-grey", action="store_true", help="pass --never-enter-grey to prove_run.py")
     ap.add_argument(
@@ -2400,6 +2440,8 @@ def main(argv=None) -> int:
         keep_standard_temp=a.keep_standard_temp,
         allow_battery=a.allow_battery,
         skip_preflight=a.skip_preflight,
+        recalibrate=a.recalibrate,
+        skip_calibrate=a.skip_calibrate,
         skip_settled=a.skip_settled,
         never_enter_grey=a.never_enter_grey,
         include_aperture=a.include_aperture,

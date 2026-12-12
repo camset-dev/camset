@@ -3145,3 +3145,182 @@ def test_off_the_menu_pages_the_look_before_right_refuses_only_a_screen_that_cha
     with pytest.raises(safety.Refused, match="could not be looked at again"):
         cam.press("right")
     assert sent == [] and cam.read().kind == "menu"
+
+
+def test_timing_overrides_validation_and_settle_and_hold_ms(tmp_path, monkeypatch):
+    """private/config.json per-profile timing overrides validate cleanly, stay isolated between hdmi / osd_lan /
+    osd_usb, and scale HdmiSource.settle, OsdSource.settle, LiveCamera.press hold_ms, and LiveCamera.look_late."""
+    import json
+
+    import camkit
+    from camkit import frames, live
+
+    assert frames.timing_overrides({}) == {}
+    assert frames.timing_profile_name("hdmi", "lan") == "hdmi"
+    assert frames.timing_profile_name("hdmi", "usb") == "hdmi"
+    assert frames.timing_profile_name("osd", "lan") == "osd_lan"
+    assert frames.timing_profile_name("osd", "usb") == "osd_usb"
+    assert frames.timing_profile_name("osd", "") == "osd"
+
+    for bad in (
+        {"timing": "fast"},
+        {"timing": {"hdmi_quiet": 0.4}},
+        {"timing": {"bogus": {"quiet": 0.4}}},
+        {"timing": {"hdmi": "fast"}},
+        {"timing": {"osd_lan": {"nothing": 1.0}}},
+        {"timing": {"hdmi": {"late": 6.0}}},
+        {"timing": {"hdmi": {"press_hold_ms": True}}},
+        {"timing": {"hdmi": {"press_hold_ms": 60.5}}},
+        {"timing": {"hdmi": {"quiet": 0.01}}},
+        {"timing": {"osd_lan": {"late": 99.0}}},
+    ):
+        with pytest.raises(ValueError, match="timing"):
+            frames.timing_overrides(bad)
+
+    cfg = tmp_path / "config.json"
+    cfg.write_text(
+        json.dumps({
+            "eyes": "hdmi",
+            "timing": {
+                "_note": "ok",
+                "hdmi": {"_comment": "dongle", "quiet": 0.4, "nothing": 2.0, "step_retry_pause": 0.45, "press_hold_ms": 85},
+                "hdmi_usb": {"press_hold_ms": 90},
+                "osd_lan": {"quiet": 1.1, "late": 8.0, "step_retry_pause": 0.65, "press_hold_ms": 95},
+                "osd_usb": {"quiet": 1.4, "late": 9.5, "step_retry_pause": 0.75, "press_hold_ms": 105},
+            },
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(camkit, "CONFIG", cfg)
+    assert live.default_hold_ms("hdmi", "lan") == 85
+    assert live.default_hold_ms("hdmi", "usb") == 90
+    assert live.default_hold_ms("osd", "lan") == 95
+    assert live.default_hold_ms("osd", "usb") == 105
+    assert frames.timing_calibrated("hdmi", "lan") is True
+    assert frames.timing_calibrated("osd", "lan") is True
+    assert frames.timing_calibrated("osd", "usb") is True
+
+    with monkeypatch.context() as mp:
+        now = [0.0]
+        mp.setattr(frames.time, "monotonic", lambda: now[0])
+        mp.setattr(frames.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+        mp.setattr(frames.Frame, "save", lambda self, path, withheld=False: path)
+
+        hsrc = frames.HdmiSource.__new__(frames.HdmiSource)
+        hsrc.link = None
+        hsrc.noisy = lambda until: np.zeros((60, 80), bool)
+        hsrc.grab = lambda tag="f", save=True: SimpleNamespace(t=now[0])
+        hsrc.latest = lambda: (now.__setitem__(0, now[0] + 0.01) or SimpleNamespace(t=now[0], small=np.full((60, 80), 50.0 if now[0] > 0.05 else 0.0)))
+        before = SimpleNamespace(image=np.zeros((480, 640, 3), np.uint8))
+        hsrc.settle(before, "down", expect_change=True, sent_at=0.0)
+        assert now[0] == pytest.approx(0.06 + 0.4, abs=0.04)
+
+        assert osd_settle_on(mp, [0.25], frames.MENU_ROWS, connection="lan") == pytest.approx(0.25 + 1.1, abs=0.06)
+        assert osd_settle_on(mp, [0.25], frames.MENU_ROWS, connection="usb") == pytest.approx(0.25 + 1.4, abs=0.06)
+
+    # LiveCamera.press resolves hold_ms per (eyes, connection), and look_late extends list steps over OSD
+    held = []
+    cam, sent, _, _ = fresh_camera(tmp_path, monkeypatch, np.zeros((480, 640, 3), np.uint8),
+                                   [np.zeros((480, 640, 3), np.uint8)], name="osd")
+    cam.link.connection = "lan"
+    cam.screen = SimpleNamespace(kind="list", row=0, slots=["cursor", "normal"], focus="rows",
+                                 signature="s0", struct=(b"0",), bits=np.zeros(0, np.uint8), frame_path="0.png")
+    cam.reading = lambda f: SimpleNamespace(kind="list", row=1 if getattr(f, "t", 0) >= 11.2 else 0,
+                                            slots=["normal", "cursor"], focus="rows",
+                                            signature="s1" if getattr(f, "t", 0) >= 11.2 else "s0",
+                                            struct=(b"1",) if getattr(f, "t", 0) >= 11.2 else (b"0",),
+                                            bits=np.zeros(0, np.uint8), frame_path="f.png")
+    cam.link.press = lambda key, hold, screen=None, **k: held.append((key, hold))
+    cam.hdmi.settle = lambda b, tag="f", **kw: (frames.Frame(b.image, cam.hdmi.now[0], None, "osd"), False)
+    cam.press("down")
+    assert held == [("down", 95)]
+    assert cam.read().row == 1
+
+    # Calibrating only osd_lan does not count as calibrated for osd_usb or hdmi
+    lan_only = {"eyes": "osd", "timing": {"osd_lan": {"quiet": 0.9}}}
+    assert frames.timing_calibrated("osd", "lan", lan_only) is True
+    assert frames.timing_calibrated("osd", "usb", lan_only) is False
+    assert frames.timing_calibrated("hdmi", "lan", lan_only) is False
+    assert frames.timing_for("osd", "usb", lan_only) == {}
+
+
+def test_settle_probe_recommend_timing_and_write_config(tmp_path, monkeypatch):
+    """settle_probe.recommend_timing computes per-profile overrides from measured latencies, write_timing_config
+    merges atomically into private/config.json without clobbering sibling profiles, and `calibrate` writes cleanly."""
+    import json
+
+    import camkit
+    import settle_probe as P
+
+    fast_hdmi = [{"key": "down", "kind_before": "menu", "first": 0.08, "last": 0.08, "changes": 1} for _ in range(10)]
+    rec_fast = P.recommend_timing(fast_hdmi, "hdmi", connection="lan")
+    assert rec_fast["profile"] == "hdmi"
+    assert rec_fast["timing"] == {"quiet": 0.15, "nothing": 1.0, "step_retry_pause": 0.2, "press_hold_ms": 60}
+    assert rec_fast["notes"] == []
+
+    slow_dropped = [
+        {"key": "down", "first": 0.52, "last": 0.90, "changes": 2},
+        {"key": "up", "first": None, "last": None, "changes": 0},
+    ]
+    rec_slow = P.recommend_timing(slow_dropped, "hdmi", current_hold_ms=60)
+    assert rec_slow["profile"] == "hdmi"
+    assert rec_slow["timing"]["quiet"] == pytest.approx(0.48, abs=0.01)
+    assert rec_slow["timing"]["nothing"] == pytest.approx(1.02, abs=0.01)
+    assert rec_slow["timing"]["press_hold_ms"] == 80
+    assert "80 ms" in rec_slow["notes"][0]
+
+    slow_osd = [{"key": "down", "first": 0.60, "last": 1.40, "changes": 2}]
+    rec_osd_lan = P.recommend_timing(slow_osd, "osd", connection="lan", current_hold_ms=60)
+    assert rec_osd_lan["profile"] == "osd_lan"
+    assert rec_osd_lan["timing"] == {"quiet": 1.15, "late": 6.0, "step_retry_pause": 0.85, "press_hold_ms": 60}
+
+    rec_osd_usb = P.recommend_timing(slow_osd, "osd", connection="usb", current_hold_ms=60)
+    assert rec_osd_usb["profile"] == "osd_usb"
+    assert rec_osd_usb["timing"] == {"quiet": 1.15, "late": 6.0, "step_retry_pause": 0.85, "press_hold_ms": 60}
+
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"camera_ip": "192.0.2.10", "eyes": "hdmi", "timing": {"osd_lan": {"late": 7.5}}}), encoding="utf-8")
+    monkeypatch.setattr(camkit, "CONFIG", cfg)
+    P.write_timing_config("hdmi", rec_fast["timing"])
+    P.write_timing_config("osd_usb", rec_osd_usb["timing"])
+    saved = json.loads(cfg.read_text(encoding="utf-8"))
+    assert saved["camera_ip"] == "192.0.2.10"
+    assert saved["timing"]["osd_lan"] == {"late": 7.5}
+    assert saved["timing"]["hdmi"]["quiet"] == 0.15
+    assert saved["timing"]["osd_usb"]["late"] == 6.0
+
+    # calibrate with no --path never calls load_scan, saves timing_recommendation.json, and writes config with --write
+    import runner
+    from camkit.runs import Run
+
+    monkeypatch.setattr(runner, "load_scan", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not load_scan")))
+    monkeypatch.setattr(P, "Run", lambda name: Run(name, root=tmp_path))
+    monkeypatch.setattr(P, "eyes_from_config", lambda run: SimpleNamespace(name="hdmi"))
+
+    class DummySession:
+        def __init__(self, *a, **k):
+            self.cam = SimpleNamespace(read=lambda: SimpleNamespace(kind="menu"))
+            self.link = SimpleNamespace(connection="lan")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(runner, "prover_session", DummySession)
+    import camkit.live as live_mod
+    monkeypatch.setattr(live_mod, "menu_from_shooting", lambda *a, **k: None)
+    monkeypatch.setattr(P, "probe_presses", lambda *a, **k: fast_hdmi)
+    assert P.main(["calibrate", "--write"]) == 0
+    assert (tmp_path / "kit2_settle_calibrate" / "timing_recommendation.json").is_file()
+    assert json.loads(cfg.read_text(encoding="utf-8"))["timing"]["hdmi"]["press_hold_ms"] == 60
+
+    monkeypatch.setattr(P, "eyes_from_config", lambda run: SimpleNamespace(name="osd"))
+    assert P.main(["calibrate", "--profile", "osd_lan", "--write"]) == 0
+    saved_after = json.loads(cfg.read_text(encoding="utf-8"))
+    assert saved_after["timing"]["osd_lan"]["step_retry_pause"] == 0.5
+    assert saved_after["timing"]["hdmi"]["press_hold_ms"] == 60

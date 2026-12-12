@@ -80,15 +80,20 @@ def test_page_scan_auto_skipped_when_ready_and_forced_with_rescan(tmp_path):
     assert plan_default["scan"] == "kit2_page_scan"
 
     plan_rescan = unattended.build_plan("TEST-CAM_fw9.99", run_root, in_mode="Stills", rescan=True)
-    assert [s["stage"] for s in plan_rescan["selected"]][:2] == ["preflight", "page_scan"]
+    assert [s["stage"] for s in plan_rescan["selected"]][:3] == ["preflight", "calibrate", "page_scan"]
     assert plan_rescan["selected"][1]["steps"][0]["run"] == [
+        "kit/tools/settle_probe.py",
+        "calibrate",
+        "--write",
+    ]
+    assert plan_rescan["selected"][2]["steps"][0]["run"] == [
         "kit/page_scan.py",
         "--mode",
         "Stills",
         "--run",
         "kit2_page_scan",
     ]
-    assert plan_rescan["selected"][1]["steps"][1]["run"] == ["kit/page_model.py", "--vlm", "kit2_page_scan"]
+    assert plan_rescan["selected"][2]["steps"][1]["run"] == ["kit/page_model.py", "--vlm", "kit2_page_scan"]
 
 
 def test_allow_is_never_auto_granted(tmp_path, monkeypatch):
@@ -259,6 +264,7 @@ def test_cli_plan_json_write_chain_dry_and_status_file(tmp_path, capsys):
     assert out_json["camera"] == cam
     assert [s["stage"] for s in out_json["selected"]] == [
         "preflight",
+        "calibrate",
         "crawl",
         "axis_walk",
         "table_walk",
@@ -278,6 +284,7 @@ def test_cli_plan_json_write_chain_dry_and_status_file(tmp_path, capsys):
     plan_no_crawl = unattended.build_plan(cam, run_root, skip=["crawl"])
     assert [s["stage"] for s in plan_no_crawl["selected"]] == [
         "preflight",
+        "calibrate",
         "disp",
         "filter",
         "focus_last_left",
@@ -596,6 +603,7 @@ def test_full_allow_toml_validates_and_marks_refused(tmp_path):
     assert selected_stages.index("axis_walk") < selected_stages.index("pass2")
     for expected in (
         "preflight",
+        "calibrate",
         "crawl",
         "axis_walk",
         "pass2",
@@ -965,6 +973,8 @@ def test_unattended_v05_flags_fresh_all_modes_and_decorated_mode_switch(tmp_path
     pf_steps = [s for s in multi["steps"] if "preflight.py" in s["run"][0]]
     assert len(pf_steps) == 1
     assert "--high-temp" in pf_steps[0]["run"] and "--headphones" in pf_steps[0]["run"] and "--allow-battery" in pf_steps[0]["run"]
+    cal_steps = [s for s in multi["steps"] if "settle_probe.py" in s["run"][0]]
+    assert len(cal_steps) == 1 and cal_steps[0]["run"] == ["kit/tools/settle_probe.py", "calibrate", "--write"]
     ms_steps = [s for s in multi["steps"] if "mode_switch.py" in s["run"][0]]
     assert len(ms_steps) == 4 and all("log" in s and s.get("go_on_after_error") is True for s in ms_steps)
 
@@ -1067,14 +1077,28 @@ def test_unattended_body_agnostic_mode_switch_map_own_preflight_order_and_single
         encoding="utf-8",
     )
     multi_fresh = unattended.build_multi_mode_plan(
-        cam_fresh, run_fresh, stages=["preflight", "crawl", "axis_walk", "pass2"], profile="full", eyes="osd",
+        cam_fresh, run_fresh, stages=["preflight", "calibrate", "crawl", "axis_walk", "pass2"], profile="full", eyes="osd",
         allow_battery=True, high_temp=True,
     )
     assert "preflight.py" in multi_fresh["steps"][0]["run"][0]
+    assert "settle_probe.py" in multi_fresh["steps"][1]["run"][0]
     mv_crawl = next(s["run"] for s in multi_fresh["steps"] if "crawl_map.py" in s["run"][0] and "movie" in " ".join(s["run"]))
     mv_prove = next(s["run"] for s in multi_fresh["steps"] if "prove_run.py" in s["run"][0] and "--map" in s["run"])
     assert "--own" in mv_crawl
     assert "kit2_crawl_movie/map.json" in mv_prove and "--full" in mv_prove
+
+    # When Stills has no ready steps and Movie starts first, preflight and calibrate both hoist BEFORE mode_switch.
+    cam_mv = "MV-FIRST_fw1.00"
+    run_mv = tmp_path / "runs" / cam_mv
+    _write_ready_scan(run_mv, name="kit2_page_scan_movie_osd", mode="Movie", eyes="osd")
+    multi_mv = unattended.build_multi_mode_plan(
+        cam_mv, run_mv, stages=["preflight", "calibrate", "crawl"], eyes="osd",
+        allow_battery=True, high_temp=True,
+    )
+    assert multi_mv["modes"] == ["Movie"]
+    assert "preflight.py" in multi_mv["steps"][0]["run"][0]
+    assert "settle_probe.py" in multi_mv["steps"][1]["run"][0]
+    assert "mode_switch.py" in multi_mv["steps"][2]["run"][0]
 
     # 3. Single-slot Image Quality RAW File Type unlock uses walked cell name without hardcoding '/ SLOT 1'.
     (run_fresh / "kit2_tables").mkdir(parents=True, exist_ok=True)
@@ -1149,4 +1173,52 @@ def test_detect_filled_slots_and_multi_slot_shutter_and_aperture_gating(tmp_path
     ap_step = next(s["steps"][0]["run"] for s in plan_multi["selected"] if s["stage"] == "memreg_aperture")
     assert "--aperture" in ap_step and ap_step[ap_step.index("--slots") + 1] == "1,2,3"
     assert plan_multi["filled_slots"] == ["1", "2", "3"]
+
+
+def test_unattended_auto_schedules_per_profile_calibrate(tmp_path, monkeypatch):
+    """calibrate runs automatically before page_scan per profile (hdmi, osd_lan, osd_usb), auto-skips once that
+    profile is calibrated in private/config.json, and obeys --recalibrate / --skip-calibrate."""
+    import camkit
+
+    cam = "CAL-CAM_fw1.00"
+    run_root = tmp_path / "runs" / cam
+    _write_ready_scan(run_root, name="kit2_page_scan", mode="Stills", eyes="osd")
+
+    cfg = tmp_path / "config.json"
+    cfg.write_text(
+        json.dumps({
+            "camera_ip": "192.0.2.10",
+            "eyes": "osd",
+            "timing": {
+                "osd_lan": {"quiet": 0.75, "late": 6.0, "step_retry_pause": 0.5, "press_hold_ms": 60},
+            },
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(camkit, "CONFIG", cfg)
+
+    # Active profile osd_lan is calibrated -> auto-skips calibrate
+    plan_lan = unattended.build_plan(cam, run_root, eyes="osd", link="lan")
+    assert plan_lan["timing_profile"] == "osd_lan" and plan_lan["timing_calibrated"] is True
+    assert "calibrate" not in [s["stage"] for s in plan_lan["selected"]]
+    assert "already calibrated for 'osd_lan'" in dict((s["stage"], s["reason"]) for s in plan_lan["skipped"])["calibrate"]
+
+    # --recalibrate forces calibrate even when osd_lan is present
+    plan_recal = unattended.build_plan(cam, run_root, eyes="osd", link="lan", recalibrate=True)
+    assert [s["stage"] for s in plan_recal["selected"]][:2] == ["preflight", "calibrate"]
+
+    # Switching to osd_usb triggers calibration again because osd_lan does not calibrate osd_usb
+    plan_usb = unattended.build_plan(cam, run_root, eyes="osd", link="usb")
+    assert plan_usb["timing_profile"] == "osd_usb" and plan_usb["timing_calibrated"] is False
+    assert [s["stage"] for s in plan_usb["selected"]][:2] == ["preflight", "calibrate"]
+
+    # Switching to hdmi also schedules calibration until hdmi is calibrated
+    plan_hdmi = unattended.build_plan(cam, run_root, eyes="hdmi", link="usb")
+    assert plan_hdmi["timing_profile"] == "hdmi" and plan_hdmi["timing_calibrated"] is False
+    assert [s["stage"] for s in plan_hdmi["selected"]][:2] == ["preflight", "calibrate"]
+
+    # --skip-calibrate skips it explicitly
+    plan_skip = unattended.build_plan(cam, run_root, eyes="hdmi", skip_calibrate=True)
+    assert "calibrate" not in [s["stage"] for s in plan_skip["selected"]]
+    assert dict((s["stage"], s["reason"]) for s in plan_skip["skipped"])["calibrate"] == "skipped via --skip-calibrate"
 

@@ -4,9 +4,15 @@ the settle's windows (camkit.frames: HDMI_QUIET, HDMI_NOTHING, OSD_QUIET, OSD_LA
 and 11, its measurements 5.1, 5.4 and 5.5; the owner's question for OSD eyes). Nothing it presses chooses
 anything; it changes no setting of the kit's.
 
-    .venv/bin/python -u kit/tools/settle_probe.py presses [--path ROW ...] [--count 200] [--hold 2.0] [--keys up,down]
+    .venv/bin/python -u kit/tools/settle_probe.py presses [--path ROW ...] [--count 200] [--hold 2.0] [--keys up,down] [--write]
+    .venv/bin/python -u kit/tools/settle_probe.py calibrate [--count 24] [--profile PROFILE] [--write]
     .venv/bin/python -u kit/tools/settle_probe.py lock [--delays 1.6,2.0,2.4,2.8,3.2] [--trials 5] [--after-notice]
     CAMSET_EYES=osd .venv/bin/python -u kit/tools/settle_probe.py presses     # the camera's own picture over the link
+    CAMSET_EYES=osd .venv/bin/python -u kit/tools/settle_probe.py calibrate --write
+
+calibrate: a short read-only benchmark (24 presses by default, no page scan required) that measures this PC's
+dongle/link settle and press latency, prints a recommended per-profile `"timing"` entry (`hdmi`, `osd_lan`, or
+`osd_usb`), and merges it into `private/config.json` under `"timing.<profile>"` when `--write` is passed.
 
 presses: from the menu (one MENU from the shooting screen, camkit.live.menu_from_shooting; --path walks to a row
 first, Right only into submenus, as the provers walk: prove_run.enter_any, and only where this body has been seen to
@@ -32,13 +38,16 @@ Either way the run starts from the camera's file and ends restoring it (runner.p
 press or trial (probe.jsonl) and a table (probe_table.txt, printed too) naming the eyes and the connection, "lan" or
 "usb" (a USB run told from a LAN run later; nothing else of the address)."""
 import argparse
+import contextlib
 import json
+import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import frames, screen, session  # noqa: E402  (camkit first: it says so when the venv is not the one used)
+from camkit import frames, link as cam_link, screen, session  # noqa: E402  (camkit first: it says so when the venv is not the one used)
 from camkit.frames import eyes_from_config, keep  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 import numpy as np  # noqa: E402
@@ -241,15 +250,15 @@ def centiles(xs: list) -> str:
 
 
 def table(rows: list, mode: str, eyes: str, connection: str, scan_mode=None) -> str:
-    """The run's table: for presses, by key and screen kind before it, the first and last change's median, 90th and
-    99th centiles and maximum (s after the press went out), how many last changed later than 0.3, 0.5, 0.75 and 1.0 s,
+    """The run's table: for presses/calibrate, by key and screen kind before it, the first and last change's median, 90th
+    and 99th centiles and maximum (s after the press went out), how many last changed later than 0.3, 0.5, 0.75 and 1.0 s,
     how many showed no change, and how many still pairs were alike; for the lock, by delay, how many MENUs opened the
     menu and how soon."""
     head = [f"settle_probe {mode}: eyes {eyes}, connection {connection}, shooting mode {scan_mode or 'not known'}",
             f"windows now: HDMI quiet {frames.HDMI_QUIET}, nothing {frames.HDMI_NOTHING}; OSD quiet {frames.OSD_QUIET},"
             f" late {frames.OSD_LATE}"]
     out = []
-    if mode == "presses":
+    if mode in ("presses", "calibrate"):
         out.append(f"{'key':6s} {'screen':9s} {'n':>4s}  {'first p50/p90/p99/max':24s} {'last p50/p90/p99/max':24s} "
                    f"{'>0.3':>5s} {'>0.5':>5s} {'>0.75':>5s} {'>1.0':>5s} {'none':>5s} {'alike':>6s}")
         groups = {}
@@ -284,25 +293,140 @@ def connection_of(run) -> str:
         return "not said"
 
 
+def recommend_timing(
+    rows: list[dict],
+    eyes: str,
+    connection: str = "",
+    current_hold_ms: int = 60,
+    profile: str | None = None,
+) -> dict:
+    """Compute per-profile `"timing"` overrides for `private/config.json` from `probe_presses` measurements."""
+    prof = profile or frames.timing_profile_name(eyes, connection)
+    if prof not in frames.TIMING_PROFILES:
+        allowed = ", ".join(frames.TIMING_PROFILES)
+        raise ValueError(f"unknown timing profile {prof!r} (expected one of: {allowed})")
+    firsts = [r["first"] for r in rows if r.get("first") is not None]
+    lasts = [r["last"] for r in rows if r.get("last") is not None]
+    spans = [
+        max(0.0, float(r["last"]) - float(r["first"]))
+        for r in rows
+        if (r.get("changes") or 0) > 1 and r.get("first") is not None and r.get("last") is not None
+    ]
+    dropped = sum(1 for r in rows if r.get("last") is None)
+    notes: list[str] = []
+
+    if prof.startswith("osd"):
+        quiet = round(max(0.75, min(3.0, (max(spans) if spans else 0.0) + 0.35)), 2)
+        late = round(max(6.0, min(15.0, (max(lasts) if lasts else 0.0) + 2.0)), 2)
+        step_retry_pause = round(max(0.50, min(2.0, (max(firsts) if firsts else 0.0) + 0.25)), 2)
+        timing: dict = {
+            "quiet": quiet,
+            "late": late,
+            "step_retry_pause": step_retry_pause,
+        }
+    else:
+        quiet = round(max(0.15, min(2.0, (max(spans) if spans else 0.0) + 0.10)), 2)
+        nothing = round(max(1.0, min(5.0, (max(firsts) if firsts else 0.0) + 0.50)), 2)
+        step_retry_pause = round(max(0.20, min(2.0, quiet + 0.05)), 2)
+        timing = {
+            "quiet": quiet,
+            "nothing": nothing,
+            "step_retry_pause": step_retry_pause,
+        }
+
+    if dropped > 0:
+        new_hold = min(150, max(int(current_hold_ms) + 20, 80))
+        timing["press_hold_ms"] = new_hold
+        notes.append(
+            f"saw {dropped} of {len(rows)} press(es) with no visible change; raised press_hold_ms to {new_hold} ms"
+            " — re-run calibrate to verify zero drops"
+        )
+    else:
+        timing["press_hold_ms"] = int(current_hold_ms)
+
+    return {
+        "profile": prof,
+        "timing": timing,
+        "measured": {
+            "count": len(rows),
+            "dropped": dropped,
+            "max_first": max(firsts) if firsts else None,
+            "max_last": max(lasts) if lasts else None,
+            "max_span": max(spans) if spans else 0.0,
+        },
+        "notes": notes,
+    }
+
+
+def write_timing_config(profile: str, timing: dict, config_path: Path | None = None) -> Path:
+    """Validate and atomically merge `{profile: timing}` into `private/config.json`'s `"timing"` block."""
+    import camkit
+
+    if profile not in frames.TIMING_PROFILES:
+        allowed = ", ".join(frames.TIMING_PROFILES)
+        raise ValueError(f"unknown timing profile {profile!r} (expected one of: {allowed})")
+    parsed = frames.timing_overrides({"timing": {profile: timing}})
+    if profile not in parsed:
+        raise ValueError(f"timing values for {profile!r} must not be empty")
+    clean = parsed[profile]
+    target = Path(config_path) if config_path is not None else Path(camkit.CONFIG)
+    if not target.exists():
+        raise SystemExit(
+            f"No {target} found: run `cp kit/config.example.json private/config.json` first (nothing written)."
+        )
+    doc = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise SystemExit(f"{target} must hold a JSON object")
+    existing = doc.get("timing")
+    merged = {
+        k: v
+        for k, v in (existing.items() if isinstance(existing, dict) else ())
+        if str(k).startswith("_") or (k in frames.TIMING_PROFILES and isinstance(v, dict))
+    }
+    merged_prof = dict(merged.get(profile) or {})
+    merged_prof.update(clean)
+    merged[profile] = merged_prof
+    doc["timing"] = merged
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+        os.replace(tmp, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            Path(tmp).unlink()
+        raise
+    return target
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("mode", choices=("presses", "lock"))
-    ap.add_argument("--path", action="append", default=[], help="presses: the row to go to first, then its submenus")
-    ap.add_argument("--keys", default="up,down", help=f"presses: the keys in turn, of {', '.join(KEYS)}")
-    ap.add_argument("--count", type=int, default=200, help="presses: how many")
-    ap.add_argument("--hold", type=float, default=2.0, help="presses: s watched after the kit's own settle ended")
+    ap.add_argument("mode", choices=("presses", "lock", "calibrate"))
+    ap.add_argument("--path", action="append", default=[], help="presses/calibrate: the row to go to first, then its submenus")
+    ap.add_argument("--keys", default="up,down", help=f"presses/calibrate: the keys in turn, of {', '.join(KEYS)}")
+    ap.add_argument("--count", type=int, default=None, help="presses/calibrate: how many (default: 200 presses, 24 calibrate)")
+    ap.add_argument("--hold", type=float, default=None, help="presses/calibrate: s watched after settle ended (default: 2.0 presses, 1.0 calibrate)")
     ap.add_argument("--delays", default="1.6,2.0,2.4,2.8,3.2", help="lock: s after the download, comma-separated")
     ap.add_argument("--trials", type=int, default=5, help="lock: trials per delay")
     ap.add_argument("--after-notice", action="store_true",
                     help="lock: the delays from the first frame read as the shooting screen after the saving notice")
-    ap.add_argument("--run", default=None, help="run folder (default kit2_settle_presses or kit2_settle_lock)")
+    ap.add_argument("--write", action="store_true",
+                    help="calibrate/presses: merge recommended timing into private/config.json")
+    ap.add_argument(
+        "--profile",
+        choices=frames.TIMING_PROFILES,
+        default=None,
+        help="calibrate/presses --write: target timing profile in private/config.json (default: auto-detected from eyes + link)",
+    )
+    ap.add_argument("--run", default=None, help="run folder (default kit2_settle_presses, kit2_settle_calibrate, or kit2_settle_lock)")
     from runner import add_scan_argument
     add_scan_argument(ap)
     a = ap.parse_args(argv)
     keys = [k.strip() for k in a.keys.split(",") if k.strip()]
     if any(k not in KEYS for k in keys) or not keys:
         sys.exit(f"--keys takes {', '.join(KEYS)}: nothing was sent to the camera")
-    if a.mode == "presses" and a.path:
+    if a.mode in ("presses", "calibrate") and a.path:
         # the walk opens each row above the last with Right: one this body has not been seen to open would be its first
         # open, which goes only under drive.py's procedure (camkit.first_open), so the probe stops here as drive.py does
         from types import SimpleNamespace
@@ -311,13 +435,17 @@ def main(argv=None) -> int:
         from drive import first_open_or_exit
         first_open_or_exit(SimpleNamespace(path=a.path, press=[], owner=False), first_open.seen_record())
     delays = [float(x) for x in a.delays.split(",") if x.strip()]
+    count = a.count if a.count is not None else (24 if a.mode == "calibrate" else 200)
+    hold = a.hold if a.hold is not None else (1.0 if a.mode == "calibrate" else 2.0)
+    from camkit.live import default_hold_ms
     from runner import load_scan, prover_session
-    cycle, model = load_scan(a.scan)            # the menu's map, and the shooting mode it was made in (session.MODE)
+    cycle, model = load_scan(a.scan) if a.path else ([], {})
     run = Run(a.run or f"kit2_settle_{a.mode}")
     eyes = eyes_from_config(run)
-    rows = []
+    rows, link_conn = [], ""
     with prover_session(run, eyes, say_start=True, end_why="the settings download after the probe") as s:
-        if a.mode == "presses":
+        link_conn = frames.link_connection(getattr(s, "link", None))
+        if a.mode in ("presses", "calibrate"):
             from camkit.live import menu_from_shooting
             from crawl_run import find_position, go_to
             from prove_run import enter_any
@@ -327,13 +455,40 @@ def main(argv=None) -> int:
                 if j is None or go_to(s.cam, cycle, model, j, a.path[0]) is None:
                     raise RuntimeError(f"{a.path[0]!r} was not reached by the scan: nothing pressed on it")
                 enter_any(s.cam, a.path, 0)
-            rows = probe_presses(s.cam, s.link, eyes, run, keys, a.count, a.hold)
+            rows = probe_presses(s.cam, s.link, eyes, run, keys, count, hold)
         else:
             rows = probe_lock(s.cam, s.link, eyes, run, delays, a.trials, a.after_notice)
         s.close()                                       # back to the shooting screen with cleanup presses
-    text = table(rows, a.mode, getattr(eyes, "name", "?"), connection_of(run), session.MODE)
+    conn = connection_of(run)
+    if conn == "not said" and link_conn:
+        conn = link_conn
+    eyes_name = getattr(eyes, "name", "?")
+    text = table(rows, a.mode, eyes_name, conn, session.MODE)
     (run.dir / "probe_table.txt").write_text(text + "\n", encoding="utf-8")
     print(text, flush=True)
+    if a.mode == "calibrate" or (a.mode == "presses" and a.write):
+        rec_eyes = eyes_name if eyes_name in ("hdmi", "osd") else "hdmi"
+        rec_conn = "" if conn == "not said" else conn
+        if not rec_conn:
+            rec_conn = cam_link.configured_connection() or ""
+        prof = a.profile or frames.timing_profile_name(rec_eyes, rec_conn)
+        rec = recommend_timing(
+            rows,
+            rec_eyes,
+            connection=rec_conn,
+            current_hold_ms=default_hold_ms(rec_eyes, rec_conn),
+            profile=prof,
+        )
+        (run.dir / "timing_recommendation.json").write_text(
+            json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print("\nRecommended private/config.json \"timing\":", flush=True)
+        print(json.dumps({"timing": {rec["profile"]: rec["timing"]}}, indent=2), flush=True)
+        for note in rec["notes"]:
+            print(f"note: {note}", flush=True)
+        if a.write:
+            cfg_path = write_timing_config(rec["profile"], rec["timing"])
+            print(f"updated timing.{rec['profile']} in {cfg_path}", flush=True)
     return 0
 
 

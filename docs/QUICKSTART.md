@@ -117,6 +117,7 @@ keys.
 - **`camera`** and **`cameras`** (optional): which camera the kit works on, as `<model>_fw<firmware>` (step 4 prints
   it), and an entry for each of several cameras. With one camera, leave them out.
 - **`ocr`** (optional): `"apple"` (the Mac's default) or `"rapidocr"` (the default elsewhere).
+- **`timing`:** per-profile settle, retry-glance, and `press_hold_ms` settings keyed by eyes and link (`"hdmi"`, `"osd_lan"`, `"osd_usb"`). Populated by step 6's required `kit/tools/settle_probe.py calibrate --write` benchmark (or automatically at the start of `kit/tools/unattended.py`) so slower PCs, capture dongles, and USB links use measured timings without HDMI/LAN/USB values colliding.
 - **`readers`:** one entry per VLM ([Choosing a reader](#choosing-a-reader)).
 - **`roles`** (optional): `{"second": ..., "third": ...}`, the reader that gives the second reading and the one that
   breaks ties; `"third"` may be a list, `["gemma", "glm"]`, asked in turn until two independent votes name one option.
@@ -224,15 +225,22 @@ That saves the start file, `runs/$CAM/kit2_pass2/dat/NNNNN_start.DAT`, and lists
 HDMI ones should). If nothing needed changing, the owner's file is the start file. Before each run,
 `kit/prove_run.py --start` uploads the start file if the camera differs from it.
 
-## 6. Check the eyes
+## 6. Check the eyes and calibrate PC timing
 
 ```sh
 .venv/bin/python kit/tools/selftest.py           # MENU open and close only, with the configured eyes (--eyes hdmi|osd, --no-press)
 PYTHONPATH=kit .venv/bin/python -m camkit.safety  # review what the walker will never open
+.venv/bin/python -u kit/tools/settle_probe.py calibrate --write   # required: benchmark PC/dongle/link timing into private/config.json
 ```
 
 The self-test must read the shooting screen and a menu page. If it cannot, recalibrate the HDMI crop, or recut the
 battery templates from the new camera's own frames (playbook, "New model: first day").
+
+Next, run `kit/tools/settle_probe.py calibrate --write` (~24 read-only cursor presses, no page scan required) to
+benchmark settle latency and press hold time for this PC under the active profile — HDMI dongle (`hdmi`), SDK OSD over
+Ethernet (`osd_lan`), or SDK OSD over USB (`osd_usb`) — and store it under `private/config.json` `"timing.<profile>"`.
+Run it once per PC for each eyes/link combination you use (`kit/tools/unattended.py` also runs this `calibrate` stage
+automatically before `page_scan` whenever the active profile is not yet calibrated).
 
 ## 7. Map the menu: scan, read and crawl one row
 
@@ -282,7 +290,7 @@ another, it stops and prints the command to run instead.
 ```sh
 python3 kit/setup.py --check                                  # what is set up, changing nothing (--force: build from clean; --editor: the editor too)
 .venv/bin/python kit/tools/preflight.py [--allow-audio --headphones] [--high-temp | --keep-standard-temp] [--allow-battery]   # pre-run readiness: power, thermal cutoff, overheat, headphones
-.venv/bin/python kit/tools/unattended.py --plan [--json]      # inspect planned stages (default: preflight first, --profile reduced, axis_walk/table_walk before pass2, unlock_prove before grey_harvest -> grey_sweep -> grey_sweep_modes)
+.venv/bin/python kit/tools/unattended.py --plan [--json]      # inspect planned stages (default: preflight, calibrate if uncalibrated, page_scan, --profile reduced, axis_walk/table_walk before pass2, unlock_prove before grey_harvest -> grey_sweep -> grey_sweep_modes)
 .venv/bin/python kit/tools/unattended.py --dry [--profile full] [--link auto|lan|usb] [--high-temp] [--allow-audio --headphones]   # validate & preview the chain.py TOML without connecting
 .venv/bin/python -u kit/provers/disp_run.py [--custom-sub]    # prove DISP checklists (and Custom sub-buttons with --custom-sub)
 .venv/bin/python -u kit/provers/filter_run.py --all --untick  # prove Playback Filter Condition rows, including conditional format rows
@@ -296,6 +304,7 @@ python3 kit/setup.py --check                                  # what is set up, 
 .venv/bin/python -u kit/provers/scale_run.py --row "Monitor Brightness" [--full]   # scale/slider prover (>6-step scales sample by default; pass --full for every step)
 .venv/bin/python -u kit/prove_run.py --map kit2_play2/map.json --rows "Rating Set(Custom Key)" --retry-failed --start kit2_pass2/dat/NNNNN_start.DAT
 .venv/bin/python -u kit/page_scan.py --camera ILCE-7M4_fw2.00 --mode Stills --run kit2_page_scan   # any command: another camera's runs
+.venv/bin/python -u kit/tools/settle_probe.py calibrate --write   # benchmark active profile (hdmi, osd_lan, or osd_usb) and save into private/config.json
 .venv/bin/python kit/definition_update.py [--write]               # the active camera's definition from its runs (playbook, Phase 6)
 .venv/bin/python kit/tools/build_docs.py [--check]           # the generated files, the reader and the viewer (--check: list the stale ones)
 .venv/bin/python kit/tools/build_docs.py --write-definition   # the definition first, then the generated files

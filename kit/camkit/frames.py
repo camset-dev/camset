@@ -12,6 +12,7 @@ unexpected change is confirmed by a second frame.
 """
 import atexit
 import contextlib
+import math
 import os
 import re
 import shutil
@@ -171,6 +172,115 @@ def window(table: dict, key, default: float, on=None) -> float:
     return table.get((key, on), table.get(key, default)) if on is not None else table.get(key, default)
 
 
+TIMING_PROFILES = ("hdmi", "hdmi_lan", "hdmi_usb", "osd", "osd_lan", "osd_usb")
+HDMI_TIMING_BOUNDS = {
+    "quiet": (0.10, 2.0, float),
+    "nothing": (0.5, 5.0, float),
+    "step_retry_pause": (0.05, 2.0, float),
+    "press_hold_ms": (40, 250, int),
+}
+OSD_TIMING_BOUNDS = {
+    "quiet": (0.20, 3.0, float),
+    "late": (2.0, 15.0, float),
+    "step_retry_pause": (0.05, 2.0, float),
+    "press_hold_ms": (40, 250, int),
+}
+
+
+def _norm_eyes(eyes: str | None) -> str:
+    return "osd" if str(eyes or "").strip().lower() in ("osd", "osd-all") else "hdmi"
+
+
+def _norm_connection(connection: str | None) -> str:
+    c = str(connection or "").strip().lower()
+    if c == "usb":
+        return "usb"
+    if c in ("lan", "network", "wifi", "ethernet"):
+        return "lan"
+    return ""
+
+
+def timing_profile_name(eyes: str, connection: str = "") -> str:
+    """Canonical `timing` profile key for (`eyes`, `connection`): `hdmi`, `osd_lan`, `osd_usb`, or `osd`."""
+    e = _norm_eyes(eyes)
+    if e == "hdmi":
+        return "hdmi"
+    c = _norm_connection(connection)
+    return f"osd_{c}" if c in ("lan", "usb") else "osd"
+
+
+def timing_overrides(cfg: dict | None = None) -> dict[str, dict]:
+    """Validated per-profile PC settle/press timing overrides from `private/config.json`'s `"timing"` block."""
+    if cfg is None:
+        cfg = config(required=False)
+    raw = cfg.get("timing") if isinstance(cfg, dict) else None
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError('private/config.json "timing" must be an object keyed by profile (hdmi, osd_lan, osd_usb)')
+    out: dict[str, dict] = {}
+    for prof, pvals in raw.items():
+        if str(prof).startswith("_"):
+            continue
+        if prof not in TIMING_PROFILES:
+            allowed_prof = ", ".join(TIMING_PROFILES)
+            raise ValueError(
+                f'private/config.json "timing" has unknown key/profile {prof!r} '
+                f'(expected per-profile objects under: {allowed_prof})'
+            )
+        if not isinstance(pvals, dict):
+            raise ValueError(f'private/config.json "timing.{prof}" must be an object of timing overrides')
+        bounds = OSD_TIMING_BOUNDS if prof.startswith("osd") else HDMI_TIMING_BOUNDS
+        cleaned: dict = {}
+        for k, v in pvals.items():
+            if str(k).startswith("_"):
+                continue
+            if k not in bounds:
+                allowed_fields = ", ".join(sorted(bounds))
+                raise ValueError(
+                    f'private/config.json "timing.{prof}" has unknown key {k!r} '
+                    f'(expected one of: {allowed_fields})'
+                )
+            lo, hi, typ = bounds[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+                raise ValueError(
+                    f'private/config.json "timing.{prof}.{k}" must be a finite number ({lo}..{hi}), got {v!r}'
+                )
+            if typ is int and not isinstance(v, int):
+                raise ValueError(
+                    f'private/config.json "timing.{prof}.{k}" must be a whole number ({lo}..{hi}), got {v!r}'
+                )
+            if not (lo <= v <= hi):
+                raise ValueError(
+                    f'private/config.json "timing.{prof}.{k}" is {v!r}; must be between {lo} and {hi}'
+                )
+            cleaned[k] = typ(v)
+        if cleaned:
+            out[prof] = cleaned
+    return out
+
+
+def timing_for(eyes: str, connection: str = "", cfg: dict | None = None) -> dict:
+    """Merged timing overrides for (`eyes`, `connection`): base profile overlaid by link-specific profile."""
+    ov = timing_overrides(cfg)
+    e, c = _norm_eyes(eyes), _norm_connection(connection)
+    out = dict(ov.get(e) or {})
+    if c in ("lan", "usb") and f"{e}_{c}" in ov:
+        out.update(ov[f"{e}_{c}"])
+    return out
+
+
+def timing_calibrated(eyes: str, connection: str = "", cfg: dict | None = None) -> bool:
+    """Whether `private/config.json` already holds calibrated timing overrides for (`eyes`, `connection`)."""
+    ov = timing_overrides(cfg)
+    e, c = _norm_eyes(eyes), _norm_connection(connection)
+    if e == "hdmi":
+        return bool(ov.get("hdmi") or (c in ("lan", "usb") and ov.get(f"hdmi_{c}")))
+    if c in ("lan", "usb"):
+        return bool(ov.get(f"osd_{c}") or ov.get("osd"))
+    return bool(ov.get("osd"))
+
+
 # ------------------------------------------------------------------ sources
 
 class OsdSource:
@@ -262,10 +372,13 @@ class OsdSource:
         OSD_QUIET, OSD_LATE; the class's QUIET and LATE for any other) and the screen it went out on (`on`, where
         camkit.live.step_place names one, over a link of a kind those windows were measured over: OSD_MEASURED_LINKS)."""
         start = time.monotonic()
-        if link_connection(getattr(self, "link", None)) not in OSD_MEASURED_LINKS:
+        conn = link_connection(getattr(self, "link", None))
+        ov = timing_for("osd", conn)
+        if conn not in OSD_MEASURED_LINKS:
             on = None                       # a link not measured: the key's window
-        quiet = max(quiet, window(OSD_QUIET, tag, self.QUIET, on))
-        late = window(OSD_LATE, tag, self.LATE, on)
+        default_quiet = ov["quiet"] if "quiet" in ov else window(OSD_QUIET, tag, self.QUIET, on)
+        quiet = max(quiet, default_quiet)
+        late = ov["late"] if "late" in ov else window(OSD_LATE, tag, self.LATE, on)
         timeout = max(timeout, quiet + late)
         last, stable_since, moved = None, None, before is None
         while time.monotonic() - start < timeout:
@@ -506,6 +619,7 @@ class HdmiSource:
         if not (device in found or device.startswith("/dev/") or (linux and any(device.lower() in d.lower() for d in found))):
             raise ValueError(f"no capture device named {device!r}; found {found}")
         self.run, self.crop, self.calibrated_size = run, crop, tuple(size)
+        self.link = None
         self.cmd, self.out = hdmi_command(device, size, fps, crop, capture)
         self.capture_size, self.fps = (tuple(capture[0]), capture[1]) if capture else (tuple(size), fps)
         self.size = self.capture_size       # what the dongle sends, for anything that times or sizes by the source
@@ -655,8 +769,11 @@ class HdmiSource:
         (unless the caller gives one) and the wait for a press that shows nothing go by the press's key (`tag`:
         HDMI_QUIET, HDMI_NOTHING; the class's QUIET and NOTHING for any other) and the screen it went out on (`on`,
         where camkit.live.step_place names one); a settle that expects no change waits UNEXPECTED."""
-        quiet = window(HDMI_QUIET, tag, self.QUIET, on) if quiet is None else quiet
-        nothing = window(HDMI_NOTHING, tag, self.NOTHING, on) if expect_change else self.UNEXPECTED
+        ov = timing_for("hdmi", link_connection(getattr(self, "link", None)))
+        if quiet is None:
+            quiet = ov.get("quiet") or window(HDMI_QUIET, tag, self.QUIET, on)
+        nothing = (ov.get("nothing") or window(HDMI_NOTHING, tag, self.NOTHING, on)) if expect_change else self.UNEXPECTED
+        timeout = max(timeout, quiet + nothing + 0.5)
         start = sent_at or time.monotonic()
         steady = ~self.noisy(start)
 
@@ -718,7 +835,8 @@ class HdmiSource:
         return Frame(f.image, f.t, None, "hdmi", f.small), changed
 
     def attach(self, link):
-        """Nothing to do: HDMI needs no camera link (OsdFeed does)."""
+        """Remember the open link so per-transport timing overrides (`hdmi_lan` / `hdmi_usb`) apply if configured."""
+        self.link = link
 
     def close(self):
         self._running = False

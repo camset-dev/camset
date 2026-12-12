@@ -674,3 +674,100 @@ def test_find_row_recovers_from_dropped_first_down(monkeypatch, tmp_path):
     monkeypatch.setattr(nav, "at_label", lambda c, k, lbl, prev=None: c.labels[c.at] == lbl)
     monkeypatch.setattr(nav, "same_state", lambda a, b: a.signature == b.signature)
     assert nav.find_row(scam, "Gamma") is True and scam.dropped is True and scam.at == 1
+
+
+def test_step_option_glances_before_retry_to_avoid_double_step_on_late_frame(monkeypatch, tmp_path):
+    """If a frame arrives late during the retry pause, step_option catches it via glance+refresh instead of double-stepping."""
+    from types import SimpleNamespace
+    import numpy as np
+    import camkit
+    from camkit import frames
+    from proving import nav
+
+    sleeps = []
+    monkeypatch.setattr(nav.time, "sleep", lambda s: sleeps.append(s))
+
+    # 1. Signature-based screen arriving late over OSD (default pause 0.5 s)
+    events = []
+    frame0 = frames.Frame(np.zeros((480, 640, 3), np.uint8), 1.0, Path("0.png"), "osd")
+    frame1 = frames.Frame(np.full((480, 640, 3), 40, np.uint8), 1.6, None, "osd")
+
+    class LateSigCam:
+        def __init__(self):
+            self.hdmi = SimpleNamespace(name="osd", TOL=0.01)
+            self.run = SimpleNamespace(log=lambda ev, **kw: events.append((ev, kw)))
+            self.frame = frame0
+            self.pressed = []
+            self.glanced = 0
+            self.refreshed = 0
+            self.cur_sig = "opt-0"
+
+        def read(self):
+            return SimpleNamespace(kind="list", signature=self.cur_sig, struct=(self.cur_sig.encode(),))
+
+        def press(self, key):
+            self.pressed.append(key)
+
+        def glance(self, tag):
+            self.glanced += 1
+            return frame1, SimpleNamespace(kind="list", signature="opt-1", struct=(b"opt-1",))
+
+        def refresh(self, tag, frame=None):
+            self.refreshed += 1
+            self.frame = frame
+            self.cur_sig = "opt-1"
+            return self.read()
+
+    lcam = LateSigCam()
+    assert nav.step_option(lcam, "down", expected_kinds=("list",), retries=1) is True
+    assert lcam.pressed == ["down"]
+    assert lcam.glanced == 1 and lcam.refreshed == 1
+    assert sleeps == [0.5]
+    assert [e[0] for e in events] == ["step_late"]
+
+    # 2. Label-based screen (no signature/pos) arriving late over HDMI (with timing.hdmi.step_retry_pause override,
+    #    isolated from OSD timing)
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"timing": {"hdmi": {"step_retry_pause": 0.35}}}), encoding="utf-8")
+    monkeypatch.setattr(camkit, "CONFIG", cfg)
+
+    # HDMI override does not leak into OSD default 0.5 s pause
+    sleeps_osd = []
+    monkeypatch.setattr(nav.time, "sleep", lambda s: sleeps_osd.append(s))
+    lcam_isolated = LateSigCam()
+    lcam_isolated.link = SimpleNamespace(connection="lan")
+    assert nav.step_option(lcam_isolated, "down", expected_kinds=("list",), retries=1) is True
+    assert sleeps_osd == [0.5]
+
+    sleeps2, events2 = [], []
+    monkeypatch.setattr(nav.time, "sleep", lambda s: sleeps2.append(s))
+    img_before = frames.Frame(np.zeros((480, 640, 3), np.uint8), 1.0, Path("0.png"), "hdmi")
+    img_after = frames.Frame(np.full((480, 640, 3), 80, np.uint8), 1.4, None, "hdmi")
+
+    class LateLabelCam:
+        def __init__(self):
+            self.hdmi = SimpleNamespace(name="hdmi", TOL=0.001)
+            self.run = SimpleNamespace(log=lambda ev, **kw: events2.append((ev, kw)))
+            self.frame = img_before
+            self.pressed = []
+            self.lbl = "Off"
+
+        def read(self):
+            return SimpleNamespace(kind="dialog")
+
+        def press(self, key):
+            self.pressed.append(key)
+
+        def glance(self, tag):
+            return img_after, SimpleNamespace(kind="dialog")
+
+        def refresh(self, tag, frame=None):
+            self.frame = frame
+            self.lbl = "PP1"
+            return self.read()
+
+    lbl_cam = LateLabelCam()
+    assert nav.step_option(lbl_cam, "down", expected_kinds=("dialog",), label_fn=lambda c: c.lbl) is True
+    assert lbl_cam.pressed == ["down"]
+    assert sleeps2 == [0.35]
+    assert [e[0] for e in events2] == ["step_late"]

@@ -112,3 +112,38 @@ def test_preflight_yes_never_bypasses_low_battery_or_headphones():
         yes=True,
     )
     assert no_phones["ready"] is False and any("headphones" in b for b in no_phones["blockers"])
+
+
+def test_preflight_reports_per_profile_timing_calibration_status(tmp_path, monkeypatch):
+    import camkit
+
+    uncal = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="lan", eyes="osd", high_temp=True)
+    assert uncal["ready"] is True
+    assert uncal["timing_profile"] == "osd_lan" and uncal["timing_calibrated"] is False
+    assert any("not yet calibrated" in w and "settle_probe.py calibrate --write" in w for w in uncal["warnings"])
+
+    cfg = tmp_path / "config.json"
+    cfg.write_text(
+        json.dumps({
+            "eyes": "osd",
+            "timing": {
+                "osd_lan": {"quiet": 0.75, "late": 6.0, "step_retry_pause": 0.5, "press_hold_ms": 60},
+            },
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(camkit, "CONFIG", cfg)
+
+    cal_lan = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="lan", eyes="osd", high_temp=True)
+    assert cal_lan["ready"] is True
+    assert cal_lan["timing_profile"] == "osd_lan" and cal_lan["timing_calibrated"] is True
+    assert any("PC timing calibrated (osd_lan)" in n for n in cal_lan["notes"])
+
+    cal_usb = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="usb", eyes="osd", high_temp=True)
+    assert cal_usb["ready"] is True
+    assert cal_usb["timing_profile"] == "osd_usb" and cal_usb["timing_calibrated"] is False
+    assert any("osd_usb" in w and "not yet calibrated" in w for w in cal_usb["warnings"])
+
+    cfg.write_text(json.dumps({"timing": {"hdmi": {"quiet": 99.0}}}), encoding="utf-8")
+    bad = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="lan", eyes="hdmi", high_temp=True)
+    assert bad["ready"] is False and any("invalid timing config" in b for b in bad["blockers"])

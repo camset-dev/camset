@@ -95,7 +95,25 @@ from pathlib import Path
 import numpy as np
 
 from . import ocr, safety, screen, vlm
-from .frames import MENU, MENU_ROWS, OSD_LATE, SUBMENU_ROWS, OsdSource, keep, window
+from .frames import (
+    MENU,
+    MENU_ROWS,
+    OSD_LATE,
+    STEPS,
+    SUBMENU_ROWS,
+    OsdSource,
+    eyes_default,
+    keep,
+    link_connection,
+    timing_for,
+    window,
+)
+
+
+def default_hold_ms(eyes: str = "", connection: str = "") -> int:
+    """Default button press duration in milliseconds (60 ms unless `private/config.json` `"timing.<profile>.press_hold_ms"` sets otherwise)."""
+    active_eyes = eyes or os.environ.get("CAMSET_EYES") or eyes_default()
+    return timing_for(active_eyes, connection).get("press_hold_ms", 60)
 from .link import CameraRefused, LinkError
 from .session import kind_seen, playback_kind
 from .vlm import PROMPTS, ask_role, log_to, scrub
@@ -1261,7 +1279,7 @@ class LiveCamera:
         self.run.log("frame_stale", key=key, frame=getattr(self.frame.path, "name", None), age=round(age, 3))
         self.refresh("fresh")
 
-    def press(self, key: str, allow=frozenset(), hold_ms=60, on_shooting=frozenset(), notice_ok: str = "",
+    def press(self, key: str, allow=frozenset(), hold_ms=None, on_shooting=frozenset(), notice_ok: str = "",
               require_notice: bool = False, row=None, seen_enough: bool = False):
         """One press, read once it settles (look_late: seen_enough, a box prover's step, ends it on a change the settle
         saw). allow: the guarded buttons named (safety.GUARDED_INPUTS); on_shooting: the
@@ -1275,6 +1293,10 @@ class LiveCamera:
         disk; None names none, and a never-open bar then opens on a look lap to no one's word. A press whose lit row
         the reader named (about a second) on a frame by then older than STALE_S is judged again from the top on a fresh
         frame, or refused where the screen changed (lit_by_reader); the one-press words below are spent once, here."""
+        if hold_ms is None:
+            eyes_name = getattr(getattr(self, "hdmi", None), "name", "") or "hdmi"
+            conn = getattr(self, "connection", None) or link_connection(getattr(self, "link", None))
+            hold_ms = default_hold_ms(eyes_name, conn)
         exact = getattr(self, "may_open_exact", None)
         if exact is not None:
             self.may_open_exact = None      # one press only, whatever it is
@@ -1527,9 +1549,15 @@ class LiveCamera:
         if not screen.same_state(self.screen, before) or (seen_enough and moved):
             return f
         end = time.monotonic() + (OK_LATE if key == "enter" else 0.5)
-        if on in (MENU_ROWS, SUBMENU_ROWS) and getattr(self.hdmi, "name", "") == "osd":
+        if getattr(self.hdmi, "name", "") == "osd":
+            conn = getattr(self, "connection", None) or link_connection(getattr(self, "link", None))
+            ov = timing_for("osd", conn)
             went = sent_at if isinstance(sent_at, (int, float)) else time.monotonic()
-            end = max(end, went + window(OSD_LATE, key, OsdSource.LATE))
+            osd_late = ov["late"] if "late" in ov else window(OSD_LATE, key, OsdSource.LATE)
+            if on in (MENU_ROWS, SUBMENU_ROWS):
+                end = max(end, went + osd_late)
+            elif safety.canonical_input(key) in STEPS and getattr(before, "kind", None) in ("list", "dialog"):
+                end = max(end, went + min(2.0, osd_late))
         while True:
             time.sleep(0.5)
             f2 = self.hdmi.grab(f"{key}-late", save=False)

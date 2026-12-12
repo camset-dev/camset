@@ -8,7 +8,7 @@ proved, and main() fills CYCLE and MODEL from the page scan."""
 import re
 import time
 
-from camkit import live, ocr, reading, safety, screen, vlm
+from camkit import frames, live, ocr, reading, safety, screen, vlm
 from camkit.link import CameraRefused, Disconnected, LinkError, StopRequested
 from camkit.screen import same_position, same_state
 from camkit.session import kind_seen, osd_shooting
@@ -44,11 +44,24 @@ def step_option(
     expected_kinds: tuple[str, ...] | None = None,
     retries: int = 1,
     label_fn=None,
-    pause: float = 0.2,
+    pause: float | None = None,
 ) -> bool:
-    """Press navigation `key` once and retry up to `retries` times if the cursor state did not move."""
+    """Press navigation `key` once; if unmoved, glance once for a late frame before retrying up to `retries` times."""
     if key not in ("up", "down", "left", "right"):
         raise ValueError(f"step_option only accepts navigation keys, got {key!r}")
+    if pause is None:
+        eyes_name = getattr(getattr(cam, "hdmi", None), "name", "") or "hdmi"
+        conn = getattr(cam, "connection", None) or frames.link_connection(getattr(cam, "link", None))
+        ov_pause = frames.timing_for(eyes_name, conn).get("step_retry_pause")
+        if ov_pause is not None:
+            wait_s = ov_pause
+        elif eyes_name == "osd":
+            wait_s = 0.5
+        else:
+            wait_s = 0.2
+    else:
+        wait_s = float(pause)
+
     def _pos(s) -> tuple:
         return tuple(getattr(s, a, None) for a in _NAV_POS_ATTRS)
 
@@ -58,7 +71,7 @@ def step_option(
     has_pos = any(v is not None for v in before_pos)
     before_lbl = label_fn(cam) if (label_fn is not None and not has_sig and not has_pos) else None
 
-    def _moved(after) -> bool:
+    def _moved(after, *, check_label: bool = True) -> bool:
         if expected_kinds and after.kind not in expected_kinds:
             return True
         if has_sig and hasattr(after, "signature"):
@@ -66,21 +79,39 @@ def step_option(
         after_pos = _pos(after)
         if has_pos or any(v is not None for v in after_pos):
             return after.kind != before.kind or after_pos != before_pos
-        if label_fn is not None:
+        if check_label and label_fn is not None:
             after_lbl = label_fn(cam)
             if not before_lbl and not after_lbl:
                 return True
             return after_lbl != before_lbl
-        return True
+        return check_label
 
     cam.press(key)
     after = cam.read()
     if _moved(after):
         return True
+    run = getattr(cam, "run", None)
+    has_glance = callable(getattr(cam, "glance", None)) and callable(getattr(cam, "refresh", None))
     for attempt in range(1, retries + 1):
-        if getattr(cam, "hdmi", None) is not None and pause > 0:
-            time.sleep(pause)
-        run = getattr(cam, "run", None)
+        if getattr(cam, "hdmi", None) is not None and wait_s > 0:
+            time.sleep(wait_s)
+        if has_glance:
+            f_late, s_late = cam.glance(f"{key}-step-check")
+            if has_sig or has_pos or (expected_kinds and s_late.kind not in expected_kinds):
+                if _moved(s_late, check_label=False):
+                    cam.refresh(f"{key}-step-late", frame=f_late)
+                    if run is not None and hasattr(run, "log"):
+                        run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+                    return True
+            elif label_fn is not None:
+                cur_frame = getattr(cam, "frame", None)
+                tol = getattr(getattr(cam, "hdmi", None), "TOL", 0.001)
+                if cur_frame is None or not frames.same(f_late, cur_frame, tol):
+                    cam.refresh(f"{key}-step-late", frame=f_late)
+                    if _moved(cam.read()):
+                        if run is not None and hasattr(run, "log"):
+                            run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+                        return True
         if run is not None and hasattr(run, "log"):
             run.log("step_retry", key=key, kind=getattr(before, "kind", None), attempt=attempt)
         cam.press(key)

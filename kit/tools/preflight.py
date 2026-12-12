@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ _KIT_DIR = Path(__file__).resolve().parents[1]
 if str(_KIT_DIR) not in sys.path:
     sys.path.insert(0, str(_KIT_DIR))
 
-from camkit import paths, statements  # noqa: E402
+from camkit import frames, paths, statements  # noqa: E402
 from camkit.link import Link, LinkError  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from runner import statements_scope_or_exit  # noqa: E402
@@ -39,6 +40,8 @@ def evaluate_preflight(
     status: dict[str, Any],
     *,
     transport: str = "",
+    eyes: str = "",
+    timing_calibrated: bool | None = None,
     high_temp: bool = False,
     keep_standard_temp: bool = False,
     allow_battery: bool = False,
@@ -139,9 +142,29 @@ def evaluate_preflight(
         else:
             notes.append("blank-cards owner statement present")
 
+    active_eyes = eyes or os.environ.get("CAMSET_EYES") or frames.eyes_default()
+    timing_profile = frames.timing_profile_name(active_eyes, transport)
+    timing_error = False
+    if timing_calibrated is None:
+        try:
+            timing_calibrated = frames.timing_calibrated(active_eyes, transport)
+        except ValueError as e:
+            blockers.append(f"invalid timing config: {e}")
+            timing_calibrated = False
+            timing_error = True
+    if timing_calibrated:
+        notes.append(f"PC timing calibrated ({timing_profile})")
+    elif not timing_error:
+        warnings.append(
+            f"PC timing for {timing_profile!r} is not yet calibrated in private/config.json "
+            "(run kit/tools/settle_probe.py calibrate --write before page_scan; unattended.py schedules it automatically)"
+        )
+
     return {
         "ready": not blockers,
         "transport": transport or "unknown",
+        "timing_profile": timing_profile,
+        "timing_calibrated": bool(timing_calibrated),
         "power_thermal": status,
         "blockers": blockers,
         "warnings": warnings,
