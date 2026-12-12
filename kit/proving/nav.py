@@ -16,7 +16,7 @@ from crawl_run import go_to
 from camkit.live import menu_from_shooting
 
 from . import screens
-from .base import LOCK_S, Failed, LockSeen, lock_log, lock_measured, lock_over
+from .base import LOCK_S, Failed, LockSeen, NavFailed, lock_log, lock_measured, lock_over
 from .screens import (SEEN, at_label, bar_text, carousel_text, closest_row, glued, option_key, place, run_tmp_png,
                       same_place, title_settled)
 
@@ -32,6 +32,62 @@ def shooting_like(s, waited: float | None = None) -> bool:
 
 CYCLE: list = []                 # the page scan's Down cycle and page model, for finding the way back
 MODEL: dict = {}
+
+
+_NAV_POS_ATTRS = ("row", "field", "group", "marker")
+
+
+def step_option(
+    cam,
+    key: str,
+    *,
+    expected_kinds: tuple[str, ...] | None = None,
+    retries: int = 1,
+    label_fn=None,
+    pause: float = 0.2,
+) -> bool:
+    """Press navigation `key` once and retry up to `retries` times if the cursor state did not move."""
+    if key not in ("up", "down", "left", "right"):
+        raise ValueError(f"step_option only accepts navigation keys, got {key!r}")
+    def _pos(s) -> tuple:
+        return tuple(getattr(s, a, None) for a in _NAV_POS_ATTRS)
+
+    before = cam.read()
+    has_sig = hasattr(before, "signature")
+    before_pos = _pos(before)
+    has_pos = any(v is not None for v in before_pos)
+    before_lbl = label_fn(cam) if (label_fn is not None and not has_sig and not has_pos) else None
+
+    def _moved(after) -> bool:
+        if expected_kinds and after.kind not in expected_kinds:
+            return True
+        if has_sig and hasattr(after, "signature"):
+            return not same_state(after, before)
+        after_pos = _pos(after)
+        if has_pos or any(v is not None for v in after_pos):
+            return after.kind != before.kind or after_pos != before_pos
+        if label_fn is not None:
+            after_lbl = label_fn(cam)
+            if not before_lbl and not after_lbl:
+                return True
+            return after_lbl != before_lbl
+        return True
+
+    cam.press(key)
+    after = cam.read()
+    if _moved(after):
+        return True
+    for attempt in range(1, retries + 1):
+        if getattr(cam, "hdmi", None) is not None and pause > 0:
+            time.sleep(pause)
+        run = getattr(cam, "run", None)
+        if run is not None and hasattr(run, "log"):
+            run.log("step_retry", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+        cam.press(key)
+        after = cam.read()
+        if _moved(after):
+            return True
+    return False
 
 
 def find_row(cam, label, at=None) -> bool:
@@ -54,7 +110,7 @@ def find_row(cam, label, at=None) -> bool:
                     return True
                 break
             before = getattr(cam, "frame", None)
-            cam.press("down")
+            step_option(cam, "down", expected_kinds=("submenu",), retries=1)
             if same_state(cam.read(), first):
                 break
     first = cam.read()
@@ -64,7 +120,7 @@ def find_row(cam, label, at=None) -> bool:
             return True
         texts.append(bar_text(cam))
         prev = getattr(cam, "frame", None)
-        cam.press("down")
+        step_option(cam, "down", expected_kinds=("submenu",), retries=1)
         if same_state(cam.read(), first):
             # back on the row the walk began on, read the first time with no frame before: read again with one
             if prev is not None and at_label(cam, "submenu", label, prev=prev):
@@ -74,7 +130,7 @@ def find_row(cam, label, at=None) -> bool:
     if best is None:
         return False
     for _ in range(best):                           # back at the first row: Down to the closest
-        cam.press("down")
+        step_option(cam, "down", expected_kinds=("submenu",), retries=1)
     SEEN[label] = bar_text(cam)
     # a --network or --owner run (local readers only) says no text read off the screen: a bar can carry a value
     seen = "(its text withheld)" if vlm.is_local_only() else repr(SEEN[label])
@@ -173,7 +229,7 @@ def move_to(cam, cur: int, k: int, n: int, kind: str = "list"):
     d = (k - cur) % n
     key, steps = ("down", d) if d <= n - d else ("up", n - d)
     for _ in range(steps):
-        cam.press(key)
+        step_option(cam, key, expected_kinds=(kind,), retries=1)
         if cam.read().kind != kind:
             raise Failed(f"{key} in the {kind} left it ({cam.read().kind})")
 
@@ -195,10 +251,10 @@ def enter_pp(cam, path, at=None):
     read comes round again (PP_LAP at most), so its length is the camera's: a profile it does not hold fails after one
     lap, and a reading of nothing ends no lap. No reading's text is said (the option it opens on is the one in use)."""
     if cam.read().kind != "menu" or not at_label(cam, "menu", path[0]):
-        raise Failed(f"not on the Picture Profile row ({cam.read().kind}, {cam.frame.path.name})")
+        raise NavFailed(f"not on the Picture Profile row ({cam.read().kind}, {cam.frame.path.name})")
     cam.press("right")
     if cam.read().kind != "dialog":
-        raise Failed(f"Right on Picture Profile opened {cam.read().kind}, not its carousel")
+        raise NavFailed(f"Right on Picture Profile opened {cam.read().kind}, not its carousel")
     first = None
     for n in range(PP_LAP):
         title_settled(cam)          # the title redraws after the side strip: watched over HDMI, 0.4 s over OSD as before
@@ -206,22 +262,22 @@ def enter_pp(cam, path, at=None):
         if option_key(t) == option_key(path[1]) or reading.code_same(t, path[1]):
             break
         if first is not None and t.strip() and reading.code_same(t, first):
-            raise Failed(f"the Picture Profile carousel never showed {path[1]!r}: it came round to the option it "
-                         f"opened on after {n} options ({cam.frame.path.name})")
+            raise NavFailed(f"the Picture Profile carousel never showed {path[1]!r}: it came round to the option it "
+                            f"opened on after {n} options ({cam.frame.path.name})")
         first = first if first is not None or not t.strip() else t
-        cam.press("down")
+        step_option(cam, "down", expected_kinds=("dialog",), retries=1, label_fn=carousel_text)
     else:
-        raise Failed(f"the Picture Profile carousel never showed {path[1]!r} in {PP_LAP} options")
+        raise NavFailed(f"the Picture Profile carousel never showed {path[1]!r} in {PP_LAP} options")
     cam.press("right")
     if cam.read().kind != "submenu":
-        raise Failed(f"Right on {path[1]} opened {cam.read().kind}, not its panel")
+        raise NavFailed(f"Right on {path[1]} opened {cam.read().kind}, not its panel")
     for k, label in enumerate(path[2:]):
         if not find_row(cam, label, at=at if k == len(path) - 3 else None):
-            raise Failed(f"no row {label!r} in {' > '.join(path[:2 + k])}")
+            raise NavFailed(f"no row {label!r} in {' > '.join(path[:2 + k])}")
         if k < len(path) - 3:
             cam.press("right")
             if cam.read().kind != "submenu":
-                raise Failed(f"Right on {label!r} opened {cam.read().kind}, not its submenu")
+                raise NavFailed(f"Right on {label!r} opened {cam.read().kind}, not its submenu")
 
 
 def enter_any(cam, path, start: int, at=None):

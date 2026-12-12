@@ -16,6 +16,7 @@ KIT = Path(__file__).resolve().parents[1]
 for p in (KIT, KIT / "provers", KIT / "tests"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
+import boxes_run  # noqa: E402,F401
 import greyrow_run as G  # noqa: E402
 import test_greyrow as T  # noqa: E402   (its made-up camera)
 from camkit import first_open, paths  # noqa: E402
@@ -768,7 +769,6 @@ def test_sweep_options_for_tables_and_slow_states_and_two_box(tmp_path, monkeypa
     }
     assert slow_states.sets_state(doc, ["S&Q Settings", "Frame Rate Settings", "Frame Rate"], "1fps")
 
-    import boxes_run
     import mode_switch
     import prove_run
 
@@ -808,3 +808,164 @@ def test_sweep_options_for_tables_and_slow_states_and_two_box(tmp_path, monkeypa
     )
     assert got["already_held"] is True
     assert calls == [(["S&Q Settings", "Frame Rate Settings"], "Frame Rate", "60fps", True)]
+
+
+def test_draft_rules_from_sweep_excludes_subparams_copies_unverified_and_splits_diagnostics():
+    doc = {
+        "camera": {"live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills"}}},
+        "provenance": {"evidence_tier": "mixed"},
+        "settings": [
+            {"key": "global:0x0053", "id": 0x0053, "name": "Picture Profile", "row": ["Picture Profile"],
+             "values": [[0, "Off"], [1, "PP1"]], "proved": {"values": [0, 1]}},
+            {"key": "global:0x036a", "id": 0x036a, "name": "Creative Look", "row": ["Creative Look"],
+             "values": [[0, "ST"]], "proved": {"values": [0]}},
+            {"key": "global:0x0d20[0]", "id": 0x0d20, "index": 0, "name": "Contrast", "row": ["Creative Look"],
+             "under_option": "ST(Standard)", "values": [], "proved": {"values": [], "evidence_tier": "unverified"}},
+            {"key": "global:0x0e9c", "id": 0x0e9c, "name": "Creative Look (copy)", "row": ["Creative Look"],
+             "copy_of": "global:0x036a", "values": [[0, "ST"]], "proved": {"values": [0]}},
+            {"key": "global:0x034b", "id": 0x034b, "name": "Face Priority in Mul...", "row": ["Face Priority in Mul..."],
+             "values": [[0, "Off"], [1, "On"]], "proved": {"values": [0, 1]}},
+            {"key": "global:0x0490", "id": 0x0490, "name": "Output Resolution", "row": ["Output Resolution"],
+             "values": [[0, "Auto"]], "proved": {"values": [0], "evidence_tier": "unverified"}},
+        ],
+    }
+    looks = [
+        {"option": "PP1", "blocker_code": 1, "drawn_grey": True, "line": 1},
+        {"option": "Off", "blocker_code": 0, "drawn_grey": False, "line": 2},
+    ]
+    summary = {
+        "blocker": ["Picture Profile"],
+        "mode": "Stills",
+        "rows": {
+            "Creative Look": {"status": "varies", "looks": looks, "grey_options": ["PP1"], "white_options": ["Off"]},
+            "Face Priority in Mul…": {"status": "varies", "looks": looks, "grey_options": ["PP1"], "white_options": ["Off"]},
+            "Output Resolution": {"status": "varies", "looks": looks, "grey_options": ["PP1"], "white_options": ["Off"]},
+            "No Decode": {
+                "status": "varies",
+                "looks": [{"option": "Mystery", "blocker_code": None, "drawn_grey": True, "line": 3}, looks[1]],
+                "grey_options": ["Mystery"],
+                "white_options": ["Off"],
+            },
+            "Unknown Row": {"status": "varies", "looks": looks, "grey_options": ["PP1"], "white_options": ["Off"]},
+        },
+    }
+    drafts = G.draft_rules_from_sweep(summary, [], "kit2_grey_test", doc)
+    assert set(drafts["RECORD_FIXES"]) == {"global:0x036a", "global:0x034b"}
+    assert "global:0x0d20[0]" not in drafts["RECORD_FIXES"]
+    assert "global:0x0e9c" not in drafts["RECORD_FIXES"]
+    assert set(drafts["unverified_candidates"]) == {"global:0x0490"}
+    assert drafts["unverified_candidates"]["global:0x0490"]["target_unverified"] is True
+    assert set(drafts["undecoded_blockers"]) == {"No Decode"}
+    assert drafts["undecoded_blockers"]["No Decode"]["missing_options"] == ["Mystery"]
+    assert set(drafts["unmatched_targets"]) == {"Unknown Row"}
+
+
+def test_look_options_recovers_from_dropped_first_down(monkeypatch, tmp_path):
+    import mode_switch
+
+    class FlakyOptCam:
+        def __init__(self):
+            self.kind = "submenu"
+            self.opts = ["JPEG", "HEIF(4:2:0)", "HEIF(4:2:2)"]
+            self.at = 0
+            self.dropped_once = False
+            self.presses = []
+            self.frame = SimpleNamespace(path=tmp_path / "f.png")
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind)
+
+        def press(self, key, **kw):
+            self.presses.append(key)
+            if self.kind == "submenu" and key == "right":
+                self.kind = "list"
+                self.at = 0
+            elif self.kind == "list":
+                if key == "down":
+                    if not self.dropped_once:
+                        self.dropped_once = True
+                        return
+                    self.at = (self.at + 1) % len(self.opts)
+                elif key == "menu":
+                    self.kind = "submenu"
+
+    cam = FlakyOptCam()
+    monkeypatch.setattr(G, "reach", lambda *a: None)
+    monkeypatch.setattr(greyrow, "closed", lambda *a: "")
+    monkeypatch.setattr(greyrow, "open_refused", lambda *a, **k: "")
+    monkeypatch.setattr(greyrow, "lit_of", lambda c: "File Format")
+    monkeypatch.setattr(greyrow, "look", lambda *a, **k: {
+        "kind": greyrow.LOOK, "path": ["File Format"], "outcome": greyrow.NOT_GREY, "row_frame": "r.png"
+    })
+    monkeypatch.setattr(mode_switch, "_option_text", lambda c, _o: c.opts[c.at])
+    monkeypatch.setattr(mode_switch, "option_drawn", lambda c: (False, SimpleNamespace(level=240.0)))
+
+    lines = G.look_options(cam, [], {}, ["File Format"], Seen())
+    assert [ln["option_label"] for ln in lines] == ["JPEG", "HEIF(4:2:0)", "HEIF(4:2:2)"]
+    assert cam.dropped_once is True and cam.presses.count("down") == 4
+
+
+def test_sweep_classifies_nav_failure_distinct_from_camera_refusal(tmp_path, monkeypatch, own_runs):
+    import sys as _sys
+    import afreg_run
+    import mode_switch
+    import prove_run
+    import proving.base
+    from conftest import TEST_CAMERA
+
+    run_root = own_runs / TEST_CAMERA
+    run_dir = run_root / "kit2_nav_fail_sweep"
+    (run_dir / "dat").mkdir(parents=True)
+    d_start = run_dir / "dat" / "00001_before.DAT"
+    d_start.write_bytes(b"\x00" * 16)
+    doc = {
+        "camera": {"live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills"}}},
+        "settings": [
+            {"key": "global:0x01d1", "id": 0x01d1, "name": "File Format", "row": ["Image Quality Settings", "File Format"],
+             "values": [[0, "JPEG"], [1, "HEIF(4:2:0)"]]},
+            {"key": "global:0x0285", "id": 0x0285, "name": "Color Space", "row": ["Color Space"], "values": [[0, "sRGB"]]},
+        ],
+    }
+    import runner
+    monkeypatch.setattr(G, "definition", lambda: doc)
+    monkeypatch.setattr(runner, "definition", lambda: doc)
+    monkeypatch.setattr(G, "load_scan", lambda s: ([], {}))
+    monkeypatch.setattr(G, "blocker_labels", lambda model: set())
+    monkeypatch.setattr(first_open, "seen_record", lambda camera=None: Seen())
+    monkeypatch.setattr(G, "eyes_from_config", lambda run: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(G, "close_screen", lambda cam, link: None)
+    monkeypatch.setattr(G, "current_eyes", lambda: "hdmi")
+    monkeypatch.setattr(mode_switch, "open_menu", lambda cam: None)
+    monkeypatch.setattr(prove_run, "to_shooting", lambda link, hdmi, why: None)
+    monkeypatch.setattr(proving.base, "wait_lock", lambda *a, **k: None)
+
+    def fake_set(cam, cycle, model, bpath, opt, mode="Stills"):
+        if opt == "HEIF(4:2:0)":
+            raise G.NavFailed("Image Quality Settings > File Format: 'HEIF(4:2:0)' not in cell list")
+        if opt == "GreyOpt":
+            raise prove_run.Failed("option currently greyed")
+
+    monkeypatch.setattr(afreg_run, "set_setup_row", fake_set)
+    monkeypatch.setattr(G, "one_row", lambda *a, **k: {"kind": greyrow.LOOK, "path": ["Color Space"], "outcome": greyrow.NOT_GREY})
+
+    @contextlib.contextmanager
+    def session(run, eyes, **kw):
+        yield SimpleNamespace(cam="cam", link=SimpleNamespace(download=lambda tag: d_start), start=d_start)
+
+    monkeypatch.setattr(G, "prover_session", session)
+    monkeypatch.setattr(
+        _sys,
+        "argv",
+        [
+            "greyrow_run.py", "--in", "Stills",
+            "--sweep", "Image Quality Settings > File Format",
+            "--options", "JPEG,HEIF(4:2:0),GreyOpt",
+            "--look", "--run", "kit2_nav_fail_sweep", "--row", "Color Space",
+        ],
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        G.main()
+    summary = json.loads((run_dir / "sweep_summary.json").read_text(encoding="utf-8"))
+    outcomes = {x["option"]: x["outcome"] for x in summary["rows"]["Color Space"]["looks"]}
+    assert outcomes["HEIF(4:2:0)"] == "blocker_nav_failed"
+    assert outcomes["GreyOpt"] == "blocker_option_refused"

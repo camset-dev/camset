@@ -732,6 +732,8 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
     combined_fixes: dict[str, dict] = {}
     combined_looks: dict[str, dict] = {}
     combined_unmatched: dict[str, dict] = {}
+    combined_undecoded: dict[str, dict] = {}
+    combined_unverified: dict[str, dict] = {}
     combined_problems: dict[str, list[str]] = {}
     cross_mode_evidence: list[dict[str, Any]] = []
 
@@ -749,6 +751,10 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
                     combined_looks[k] = v
                 for k, v in (sub.get("unmatched_targets") or {}).items():
                     combined_unmatched[k] = v
+                for k, v in (sub.get("undecoded_blockers") or {}).items():
+                    combined_undecoded[k] = v
+                for k, v in (sub.get("unverified_candidates") or {}).items():
+                    combined_unverified[k] = v
                 for k, v in (sub.get("problems") or {}).items():
                     combined_problems[k] = v
             if d.name.endswith("_cross_mode") and (d / "greyrows.jsonl").is_file():
@@ -774,6 +780,8 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
         "RECORD_FIXES": combined_fixes,
         "evidence": {"RECORD_FIXES": combined_looks},
         "unmatched_targets": combined_unmatched,
+        "undecoded_blockers": combined_undecoded,
+        "unverified_candidates": combined_unverified,
         "problems": combined_problems,
         "cross_mode_shoot_mode_looks": cross_mode_evidence,
     }

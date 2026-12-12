@@ -490,3 +490,187 @@ def test_prove_run_marks_non_main_proof_run(tmp_path, monkeypatch):
     with pytest.raises(StopBeforeSession):
         prove_run.main()
     assert (run_root / "kit2_side" / runs.PROOF_RUN).exists()
+
+
+def test_step_option_and_stepping_loops_recover_from_dropped_first_down(monkeypatch, tmp_path):
+    """Short list / submenu / carousel stepping recovers cleanly from a dropped first Down press."""
+    from types import SimpleNamespace
+    import table_walk
+    from proving import base as proving_base, nav, tables as proving_tables
+
+    # 1. nav.step_option logs step_retry and recovers on a single dropped press
+    events = []
+
+    class FlakySigCam:
+        def __init__(self):
+            self.at = 0
+            self.dropped = False
+            self.run = SimpleNamespace(log=lambda ev, **kw: events.append((ev, kw)))
+
+        def read(self):
+            return SimpleNamespace(kind="list", signature=f"opt-{self.at}", struct=(str(self.at).encode(),))
+
+        def press(self, key):
+            if key == "down" and not self.dropped:
+                self.dropped = True
+                return
+            self.at += 1
+
+    fcam = FlakySigCam()
+    assert nav.step_option(fcam, "down", expected_kinds=("list",), retries=1) is True
+    assert fcam.at == 1 and len(events) == 1 and events[0][0] == "step_retry"
+    with pytest.raises(ValueError, match="navigation keys"):
+        nav.step_option(fcam, "enter")
+
+    # 2. nav.move_to reaches target despite dropped first down
+    fcam2 = FlakySigCam()
+    nav.move_to(fcam2, 0, 2, 4, "list")
+    assert fcam2.at == 2
+
+    # 3. nav.enter_pp recovers when first down in PP carousel is dropped, and raises NavFailed if absent
+    class FlakyPP:
+        def __init__(self, labels):
+            self.labels = labels
+            self.kind = "menu"
+            self.at = 0
+            self.dropped = False
+            self.frame = SimpleNamespace(path=tmp_path / "pp.png", image=None)
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind)
+
+        def press(self, key):
+            if self.kind == "menu" and key == "right":
+                self.kind = "dialog"
+            elif self.kind == "dialog":
+                if key == "down":
+                    if not self.dropped:
+                        self.dropped = True
+                        return
+                    self.at = (self.at + 1) % len(self.labels)
+                elif key == "right":
+                    self.kind = "submenu"
+
+    monkeypatch.setattr(nav, "title_settled", lambda *a, **k: None)
+    monkeypatch.setattr(nav, "at_label", lambda *a, **k: True)
+    monkeypatch.setattr(nav, "carousel_text", lambda c: c.labels[c.at])
+    monkeypatch.setattr(nav, "find_row", lambda c, lbl, at=None: lbl in ("Gamma", "Knee", "Mode"))
+    pp = FlakyPP(["Off", "PP1", "PP2"])
+    nav.enter_pp(pp, ["Picture Profile", "PP1", "Gamma"])
+    assert pp.kind == "submenu" and pp.at == 1 and pp.dropped is True
+
+    pp_missing = FlakyPP(["Off", "PP1", "PP2"])
+    with pytest.raises(proving_base.NavFailed, match="never showed 'PP9'"):
+        nav.enter_pp(pp_missing, ["Picture Profile", "PP9", "Gamma"])
+
+    # 4. table_walk.walk_options recovers instead of returning 1-option wrapped=True
+    class FlakyWalkCam:
+        def __init__(self):
+            self.at = 0
+            self.dropped = False
+            self.frame = SimpleNamespace(path=tmp_path / "tw.png", image=None)
+
+        def read(self):
+            sig = f"o{self.at}"
+            return SimpleNamespace(kind="list", row=self.at, current=0, signature=sig, struct=(sig.encode(),))
+
+        def press(self, key):
+            if key == "down":
+                if not self.dropped:
+                    self.dropped = True
+                    return
+                self.at = (self.at + 1) % 3
+
+    monkeypatch.setattr(table_walk, "bar_text", lambda c: ["JPEG", "HEIF(4:2:0)", "HEIF(4:2:2)"][c.at])
+    walked = table_walk.walk_options(FlakyWalkCam(), "list", 10)
+    assert walked["wrapped"] is True
+    assert [o["label"] for o in walked["options"]] == ["JPEG", "HEIF(4:2:0)", "HEIF(4:2:2)"]
+
+    # 5. proving.tables.set_table_cell selects HEIF(4:2:0) when first down is dropped
+    monkeypatch.setattr(
+        proving_tables,
+        "_table_entry",
+        lambda _name: {
+            "path": ["Image Quality Settings"],
+            "screen": "table",
+            "commit": "ok",
+            "cells": [{
+                "pos": [464, 120],
+                "row_label": "File Format",
+                "col_label": "SLOT 1",
+                "opens": "list",
+                "options": [{"label": "JPEG"}, {"label": "HEIF(4:2:0)"}],
+            }],
+        },
+    )
+    monkeypatch.setattr(proving_tables, "to_cell", lambda *a, **k: None)
+    monkeypatch.setattr(proving_tables, "to_ok", lambda *a, **k: None)
+    monkeypatch.setattr(proving_tables, "table_button", lambda _c: "OK")
+    import mode_switch
+    monkeypatch.setattr(mode_switch, "grey_refused", lambda *a, **k: "")
+    monkeypatch.setattr(mode_switch, "bar_names", lambda got, opt, labels=None: got == opt)
+
+    class FlakyTableCellCam:
+        def __init__(self):
+            self.kind = "menu"
+            self.opts = ["JPEG", "HEIF(4:2:0)"]
+            self.at = 0
+            self.dropped = False
+            self.frame = SimpleNamespace(path=tmp_path / "tc.png", image=None)
+
+        def read(self):
+            return SimpleNamespace(kind=self.kind)
+
+        def press(self, key):
+            if self.kind == "menu" and key == "right":
+                self.kind = "table"
+            elif self.kind == "table" and key == "enter":
+                if getattr(self, "_committed", False):
+                    self.kind = "menu"
+                else:
+                    self.kind = "list"
+                    self.at = 0
+            elif self.kind == "list":
+                if key == "down":
+                    if not self.dropped:
+                        self.dropped = True
+                        return
+                    self.at = (self.at + 1) % len(self.opts)
+                elif key == "enter":
+                    self._committed = True
+                    self.kind = "table"
+
+    monkeypatch.setattr(proving_tables, "bar_text", lambda c: c.opts[c.at])
+    tcam = FlakyTableCellCam()
+    chosen = []
+    proving_tables.set_table_cell(tcam, [], {}, "Image Quality Settings", "File Format", "HEIF(4:2:0)", chosen.append)
+    assert tcam.dropped is True and any("HEIF(4:2:0)" in s for s in chosen)
+
+
+def test_find_row_recovers_from_dropped_first_down(monkeypatch, tmp_path):
+    """nav.find_row recovers when a first Down press in a short submenu is dropped."""
+    from types import SimpleNamespace
+    from proving import nav
+
+    class FlakySubmenu:
+        def __init__(self):
+            self.labels = ["Black Level", "Gamma"]
+            self.at = 0
+            self.dropped = False
+            self.frame = SimpleNamespace(path=tmp_path / "sm.png", image=None)
+
+        def read(self):
+            return SimpleNamespace(kind="submenu", row=self.at, signature=f"r{self.at}", struct=(str(self.at).encode(),))
+
+        def press(self, key):
+            if key == "down":
+                if not self.dropped:
+                    self.dropped = True
+                    return
+                self.at = (self.at + 1) % len(self.labels)
+
+    scam = FlakySubmenu()
+    monkeypatch.setattr(nav, "bar_text", lambda c: c.labels[c.at])
+    monkeypatch.setattr(nav, "at_label", lambda c, k, lbl, prev=None: c.labels[c.at] == lbl)
+    monkeypatch.setattr(nav, "same_state", lambda a, b: a.signature == b.signature)
+    assert nav.find_row(scam, "Gamma") is True and scam.dropped is True and scam.at == 1

@@ -37,6 +37,7 @@ from camkit.screen import same_position, same_state  # noqa: E402
 from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import Failed, at_label, bar_text, place, same_place  # noqa: E402
 from proving import base, prereq, screens  # noqa: E402
+from proving.nav import step_option  # noqa: E402
 from runner import (add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
                     info_ok_or_exit, load_scan, menu_from_shooting, prover_session, read_json, recorded_mode,
                     scan_dir, write_json)
@@ -240,7 +241,7 @@ def walk_options(cam, kind: str, limit: int) -> dict:
                          **picker_where(cam)})
         else:
             opts.append({"label": bar_text(cam), "frame": cam.frame.path.name, "saved": s.current == s.row})
-        cam.press("down")
+        step_option(cam, "down", expected_kinds=(kind,), retries=1)
         if cam.read().kind != kind:
             raise Failed(f"Down in the {kind} left it ({cam.read().kind}, {cam.frame.path.name})")
         if same_state(cam.read(), first):

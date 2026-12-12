@@ -24,7 +24,7 @@ CYRILLIC = str.maketrans("аеорсухкмтвн", "aeopcyxkmtbh")    # lower 
 LOOKALIKES = str.maketrans("СсАаЕеОоРрТтНМВКХху", "CcAaEeOoPpTtHMBKXxy")
 
 _DEC_DOT = re.compile(r"(?<=\d)\.(?=\d)")
-_WS_DOT = re.compile(r"[\s.]+")
+_WS_DOT = re.compile(r"[\s.\u2026]+")
 _FOLD_TRANS = str.maketrans("l1|0", "iiio")
 _DOT_DIGIT = re.compile(r"\d\.\d")
 _OK_RE = re.compile(r"(?<![a-z0-9])ok(?![a-z0-9])")

@@ -51,8 +51,8 @@ from camkit.link import configured_connection  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to, target_of  # noqa: E402
 from proving import greyrow, prereq  # noqa: E402
-from proving.base import Failed  # noqa: E402
-from proving.nav import enter_any  # noqa: E402
+from proving.base import Failed, NavFailed  # noqa: E402
+from proving.nav import enter_any, step_option  # noqa: E402
 from runner import (LATEST_SCAN, add_allow_argument, add_audio_argument, add_in_argument, allowed_or_exit, blocker_labels,  # noqa: E402
                     close_screen, current_eyes, definition, in_mode, load_scan, menu_from_shooting, prover_session,
                     read_json, scan_arg, scan_position, write_json)
@@ -298,7 +298,13 @@ def look_options(
             }
             say(f"  {name} [{rec['option_label']}]: {outcome}")
             results.append(rec)
-            cam.press("down")
+            step_option(
+                cam,
+                "down",
+                expected_kinds=(opened,),
+                retries=1,
+                label_fn=lambda c: match.norm(match.clean(_option_text(c, opened))) or match.key(_option_text(c, opened)),
+            )
     finally:
         if flags is not None:
             flags.close()
@@ -609,14 +615,24 @@ def draft_rules_from_sweep(
         if primary_blocker and primary_blocker.get("row")
         else (blocker_path[-1] if blocker_path else "")
     )
+    doc_tier = ((doc or {}).get("provenance") or {}).get("evidence_tier")
 
-    by_row_settings: dict[tuple[str, ...], list[str]] = {}
+    def _is_unverified(st: dict | None) -> bool:
+        if not isinstance(st, dict):
+            return False
+        return ((st.get("proved") or {}).get("evidence_tier") or doc_tier) == "unverified"
+
+    blocker_unverified = _is_unverified(primary_blocker)
+
+    by_row_settings: dict[tuple[str, ...], list[dict]] = {}
     for st in (doc or {}).get("settings") or ():
+        if st.get("under_option") is not None or st.get("copy_of") is not None:
+            continue
         row = st.get("row") or []
         key = st.get("key")
         if row and key:
             rp = tuple(match.key(str(x)) for x in row)
-            by_row_settings.setdefault(rp, []).append(str(key))
+            by_row_settings.setdefault(rp, []).append(st)
 
     use_hdmi_if = (
         hdmi_eff == "in"
@@ -627,6 +643,8 @@ def draft_rules_from_sweep(
     draft_fixes: dict[str, dict] = {}
     draft_looks: dict[str, dict] = {}
     unmatched_targets: dict[str, dict] = {}
+    undecoded_blockers: dict[str, dict] = {}
+    unverified_candidates: dict[str, dict] = {}
     problems: dict[str, list[str]] = {}
 
     for row_name, res in (summary.get("rows") or {}).items():
@@ -636,7 +654,7 @@ def draft_rules_from_sweep(
         grey_codes: set[int] = set()
         white_pairs: list[tuple[int, str]] = []
         built_looks: list[dict] = []
-        missing_codes = False
+        missing_code_options: list[str] = []
 
         for look in looks_data:
             dg = look.get("drawn_grey")
@@ -647,8 +665,8 @@ def draft_rules_from_sweep(
             if not isinstance(code, int) or isinstance(code, bool):
                 code = _decode_blocker_code(None, blocker_path, opt_lbl, doc)
             if not isinstance(code, int) or isinstance(code, bool):
-                missing_codes = True
-                break
+                missing_code_options.append(opt_lbl)
+                continue
             if dg is True:
                 grey_codes.add(int(code))
             else:
@@ -669,14 +687,19 @@ def draft_rules_from_sweep(
                 lk["help"] = "another setting"
             built_looks.append(lk)
 
-        if missing_codes or rec_id is None or not grey_codes or not white_pairs or not built_looks:
-            if res.get("status") == "varies":
-                unmatched_targets[row_name] = {
-                    "blocker": blocker_path,
-                    "grey_options": res.get("grey_options") or [],
-                    "white_options": res.get("white_options") or [],
-                    "reason": "missing blocker record id or integer option code" if (rec_id is None or missing_codes) else "incomplete looks",
-                }
+        if missing_code_options or rec_id is None or not grey_codes or not white_pairs or not built_looks:
+            reason = (
+                f"missing blocker option code(s): {', '.join(missing_code_options)}"
+                if missing_code_options
+                else ("missing blocker record id" if rec_id is None else "incomplete looks")
+            )
+            undecoded_blockers[row_name] = {
+                "blocker": blocker_path,
+                "grey_options": res.get("grey_options") or [],
+                "white_options": res.get("white_options") or [],
+                "missing_options": missing_code_options,
+                "reason": reason,
+            }
             continue
 
         rule: dict = {
@@ -697,8 +720,8 @@ def draft_rules_from_sweep(
         all_errs = shape_errs + look_errs
 
         row_segs = [x.strip() for x in row_name.split(" > ") if x.strip()]
-        target_keys = by_row_settings.get(tuple(match.key(x) for x in row_segs), [])
-        if not target_keys:
+        target_sts = by_row_settings.get(tuple(match.key(x) for x in row_segs), [])
+        if not target_sts:
             unmatched_targets[row_name] = {
                 field: rule,
                 "looks": built_looks,
@@ -708,7 +731,19 @@ def draft_rules_from_sweep(
                 problems[row_name] = all_errs
             continue
 
-        for tk in target_keys:
+        for st in target_sts:
+            tk = str(st["key"])
+            target_unverified = _is_unverified(st)
+            if blocker_unverified or target_unverified:
+                unverified_candidates[tk] = {
+                    "name": st.get("name"),
+                    field: rule,
+                    "looks": built_looks,
+                    "blocker_unverified": blocker_unverified,
+                    "target_unverified": target_unverified,
+                    "reason": "target or blocker is unverified",
+                }
+                continue
             draft_fixes[tk] = {field: rule}
             draft_looks[tk] = {"looks": built_looks}
             if all_errs:
@@ -721,8 +756,32 @@ def draft_rules_from_sweep(
         "RECORD_FIXES": draft_fixes,
         "evidence": {"RECORD_FIXES": draft_looks},
         "unmatched_targets": unmatched_targets,
+        "undecoded_blockers": undecoded_blockers,
+        "unverified_candidates": unverified_candidates,
         "problems": problems,
     }
+
+
+_NAV_FAIL_PARTS = (
+    "not in cell list",
+    "not found in ",
+    "never showed",
+    "did not come round",
+    "did not move",
+    "left the list",
+    "not reached",
+    "no row ",
+    "page scan does not lead to",
+    "could not tell which",
+)
+
+
+def _is_nav_failure(err: Exception) -> bool:
+    """Return True when `err` represents cursor/menu navigation failure rather than camera grey/notice refusal."""
+    if isinstance(err, NavFailed):
+        return True
+    msg = str(err).lower()
+    return any(part in msg for part in _NAV_FAIL_PARTS)
 
 
 def _drawn_grey_of(line: dict):
@@ -913,11 +972,14 @@ def main(argv=None):
                         **({"allow_audio": True} if a.allow_audio else {}),
                     )
                 except Failed as e:
-                    _say(f"sweep {' > '.join(blocker_path)}={opt!r}: refused by camera ({e}); skipping option")
+                    nav_failed = _is_nav_failure(e)
+                    outcome = "blocker_nav_failed" if nav_failed else "blocker_option_refused"
+                    why_msg = "navigation failed" if nav_failed else "refused by camera"
+                    _say(f"sweep {' > '.join(blocker_path)}={opt!r}: {why_msg} ({e}); skipping option")
                     close_screen(s.cam, s.link)
                     skip_line_no = write(
                         {**({"kind": greyrow.LOOK} if look_mode else {"right": None}),
-                         "path": blocker_path, "outcome": "blocker_option_refused", "why": str(e)},
+                         "path": blocker_path, "outcome": outcome, "why": str(e)},
                         (greyrow.label_key(blocker_path),),
                         sweep_ctx,
                         {"sweep": {"blocker": blocker_path, "option": opt},
@@ -927,7 +989,7 @@ def main(argv=None):
                         by_row[row_name].append({
                             "option": opt,
                             "drawn_grey": None,
-                            "outcome": "blocker_option_refused",
+                            "outcome": outcome,
                             "grey": None,
                             "help_text": None,
                             "notice": None,

@@ -533,3 +533,93 @@ def test_hand_label_and_value_fixes_applied_to_base_and_overlay(tmp_path, monkey
     assert by["global:0x0012"]["values"] == [[0, "RAW"], [1, "JPEG Fine"], [2, "ISO 50"]]
     assert by["global:0x0099"]["values"] == [[2, "ISO50"]]
     assert by["global:0x0099"]["group"] == "Image Quality/Rec"
+
+
+def test_hand_grey_rules_applied_only_to_proved_targets_and_blockers(tmp_path, monkeypatch):
+    cam_path = tmp_path / "camera_ILCE-TEST_fw1.00.json"
+    cam_path.write_text(
+        json.dumps({"model": "ILCE-TEST", "section_counts": [100, 50], "tab_colors": {"Shooting": [214, 69, 80]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+
+    table_data = hand_tables.empty()
+    proved_rule = {"record": 0x0053, "name": "Picture Profile", "values": [1], "unlock": 0, "unlock_label": "Off"}
+    unproved_rule = {"record": 0x048f, "name": "Rec. Media", "values": [1], "unlock": 0, "unlock_label": "On"}
+    table_data["RECORD_FIXES"] = {
+        "global:0x036a": {"name": "Creative Look", "inactive_when": proved_rule},
+        "global:0x027f": {"name": "Long Exposure NR", "inactive_when": None},
+        "global:0x0280": {"name": "BlockedByDraft", "inactive_when": unproved_rule},
+        "global:0x0490": {"name": "Draft Target", "inactive_when": proved_rule},
+    }
+    fake_tables = hand_tables.Tables(**table_data, HAND_EVIDENCE=None)
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: fake_tables)
+
+    base = _doc(
+        [
+            _setting("global:0x0053", "Picture Profile", [[0, "Off"], [1, "PP1"]], {"values": [0, 1]}),
+            _setting("global:0x036a", "Creative Look", [[0, "ST"]], {"values": [0]}, order=2),
+            _setting(
+                "global:0x027f",
+                "Long Exposure NR",
+                [[0, "On"], [1, "Off"]],
+                {"values": [0, 1]},
+                order=3,
+                inactive_when=proved_rule,
+            ),
+            _setting("global:0x0280", "BlockedByDraft", [[0, "On"]], {"values": [0]}, order=4),
+            _setting(
+                "global:0x048f",
+                "Rec. Media",
+                [[0, "On"], [1, "Off"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=5,
+            ),
+            _setting(
+                "global:0x0490",
+                "Draft Target",
+                [[0, "Auto"]],
+                {"values": [0], "evidence_tier": "unverified"},
+                order=6,
+            ),
+        ],
+        provenance={"evidence_tier": "mixed"},
+    )
+    pub, stats = L.layer(base, base)
+    by = {s["key"]: s for s in pub["settings"]}
+    assert stats["grey_rules_applied"] == 2
+    assert by["global:0x036a"]["inactive_when"] == proved_rule
+    assert "inactive_when" not in by["global:0x027f"]
+    assert "inactive_when" not in by["global:0x0280"]
+    assert "inactive_when" not in by["global:0x0490"]
+    skipped = {(e["key"], e["reason"]) for e in stats["skipped_unverified_grey_rules"]}
+    assert skipped == {
+        ("global:0x0280", "blocker missing or unverified"),
+        ("global:0x0490", "target is unverified"),
+    }
+
+
+def test_cli_refresh_hand_fixes_without_overlay(tmp_path, monkeypatch, capsys):
+    cam_path = tmp_path / "camera_ILCE-TEST_fw1.00.json"
+    cam_path.write_text(
+        json.dumps({"model": "ILCE-TEST", "section_counts": [100, 50], "tab_colors": {"Shooting": [214, 69, 80]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+    table_data = hand_tables.empty()
+    rule = {"record": 0x0053, "name": "Picture Profile", "values": [1], "unlock": 0, "unlock_label": "Off"}
+    table_data["RECORD_FIXES"] = {"global:0x036a": {"name": "Creative Look", "inactive_when": rule}}
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**table_data, HAND_EVIDENCE=None))
+
+    base = _doc([
+        _setting("global:0x0053", "Picture Profile", [[0, "Off"], [1, "PP1"]], {"values": [0, 1]}),
+        _setting("global:0x036a", "Creative Look", [[0, "ST"]], {"values": [0]}, order=2),
+    ])
+    base_p = tmp_path / "base.json"
+    base_p.write_text(json.dumps(base), encoding="utf-8")
+
+    assert L.main(["--base", str(base_p), "--refresh-hand-fixes", "--write"]) == 0
+    out = capsys.readouterr().out
+    assert "grey_rules=1" in out
+    written = json.loads(base_p.read_text(encoding="utf-8"))
+    assert written["settings"][1]["inactive_when"] == rule

@@ -847,6 +847,12 @@ impl App {
         self.locked_why(s, section).map(|(w, _)| w)
     }
 
+    /// The first lock (`locked_why`) of a setting living in `slot` of set `section` (single-slot UI lookup).
+    pub(crate) fn slot_locked_why(&self, section: usize, slot: Slot) -> Option<String> {
+        let s = self.schema.settings.iter().find(|s| s.slot() == slot && kept_in(s, section) && self.locked(s, section))?;
+        self.locked_why(s, section).map(|(w, _)| w)
+    }
+
     /// Whether setting `v` in `slot` of set `section` only puts a setting living there back where the camera keeps it
     /// (`put_back_value`).
     fn puts_back(&self, section: usize, slot: Slot, v: i64, at: &std::collections::HashMap<Slot, Vec<usize>>) -> bool {
@@ -2126,6 +2132,28 @@ pub(crate) mod copies_tests {
         assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
         assert!(error.starts_with("View only") && app.status == error, "{error} / {}", app.status);
         assert_eq!(app.doc.as_ref().unwrap().value(0, (rule.record, None)), before);
+    }
+
+    #[test]
+    fn slot_locked_why_flags_unverified_blocker_outside_expert_mode() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+        let (slot, proven) = app.schema.settings.iter()
+            .find(|s| kept_in(s, 0) && !app.locked(s, 0))
+            .map(|s| (s.slot(), s.proved.clone()))
+            .expect("a camera-proved setting");
+        assert!(app.slot_locked_why(0, slot).is_none());
+        for s in app.schema.settings.iter_mut().filter(|s| s.slot() == slot) {
+            if let Some(p) = &mut s.proved {
+                p.evidence_tier = Some("unverified".into());
+            } else {
+                s.proved = proven.clone();
+            }
+        }
+        app.schema_gen += 1;
+        assert!(app.slot_locked_why(0, slot).is_some_and(|w| w.starts_with("View only")));
+        app.prefs.expert = true;
+        assert!(app.slot_locked_why(0, slot).is_none());
     }
 
     /// The Expert-mode dead end: a copy changed by itself, its setting left as the file held it, the other copy still

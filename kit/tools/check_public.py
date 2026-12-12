@@ -1085,6 +1085,10 @@ def lean_problems() -> list:
         out += [f"{rel}: " + MENU_WORDS.format(why=why) for why in menus[:5]]
         if len(menus) > 5:
             out.append(f"{rel}: {len(menus)} places its camera menus say more in all")
+        refs = grey_rules.reference_problems(doc)
+        out += [f"{rel}: {why}" for why in refs[:5]]
+        if len(refs) > 5:
+            out.append(f"{rel}: {len(refs)} broken grey-rule references in all")
     return out
 
 

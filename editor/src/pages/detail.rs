@@ -638,6 +638,18 @@ impl App {
         self.copy_badge_ui(ui, linked, editable, actions);
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn activate_button_ui(&self, ui: &mut egui::Ui, sec: usize, slot: Slot, unlock: i64, name: &str, label: &str, framed: bool, actions: &mut Vec<Action>) {
+        let btn_lbl = format!("Activate (set {name} to {label})");
+        let btn = if framed { egui::Button::new(btn_lbl) } else { egui::Button::new(btn_lbl).small() };
+        let lock_why = self.slot_locked_why(sec, slot);
+        let resp = ui.add_enabled(lock_why.is_none(), btn);
+        let resp = if let Some(why) = lock_why { resp.on_disabled_hover_text(why) } else { resp };
+        if resp.clicked() {
+            actions.push(Action::Set(sec, slot, unlock));
+        }
+    }
+
     /// Greyed-out rule banners (`inactive_when`, `inactive_if`, `inactive_rules`, `option_inactive`) rendered compactly or inside frames.
     fn detail_grey_notices_ui(&self, ui: &mut egui::Ui, s: &Setting, editable: bool, framed: bool, actions: &mut Vec<Action>) {
         if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, self.target) {
@@ -653,11 +665,7 @@ impl App {
                 let lbl = RichText::new(msg);
                 ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
                 if editable && !r.unlock_label.is_empty() {
-                    let btn_lbl = format!("Activate (set {} to {})", r.name, r.unlock_label);
-                    let clicked = if framed { ui.button(btn_lbl).clicked() } else { ui.small_button(btn_lbl).clicked() };
-                    if clicked {
-                        actions.push(Action::Set(sec, slot, r.unlock));
-                    }
+                    self.activate_button_ui(ui, sec, slot, r.unlock, &r.name, &r.unlock_label, framed, actions);
                 }
             };
             if framed {
@@ -673,11 +681,7 @@ impl App {
                 ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
                 if let Some((sec, slot, unlock, name, label)) = &line.activate {
                     if editable {
-                        let btn_lbl = format!("Activate (set {name} to {label})");
-                        let clicked = if framed { ui.button(btn_lbl).clicked() } else { ui.small_button(btn_lbl).clicked() };
-                        if clicked {
-                            actions.push(Action::Set(*sec, *slot, *unlock));
-                        }
+                        self.activate_button_ui(ui, *sec, *slot, *unlock, name, label, framed, actions);
                     }
                 }
                 if framed {

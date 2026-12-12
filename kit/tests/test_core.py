@@ -4360,6 +4360,9 @@ def test_option_keys_take_any_seconds_mark_alike():
     from camkit import match
     assert match.key('2"') == match.key("2″") == match.key("2”") and match.key('0.5"') == match.key("0.5″")
     assert match.key('2"') != match.key('4"')
+    # Unicode horizontal ellipsis (…) folds identically to ASCII ellipsis (...)
+    assert match.key("Face Priority in Mul…") == match.key("Face Priority in Mul...")
+    assert match.norm("Face Priority in Mul…") == match.norm("Face Priority in Mul...")
 
 
 def test_a_groups_name_matches_without_the_icon_glyph_each_reader_glues_on():

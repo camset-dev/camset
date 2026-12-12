@@ -5,6 +5,17 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+### The editor
+
+- Sony a7R V (ILCE-7RM5, firmware 4.00) grey-out rules: Adds camera-proved `inactive_when` grey-out rules for `Long Exposure NR` (under `Shutter Type` = `Electronic Shutter`), `Creative Look`, and `D-Range Optimizer` (under `Picture Profile` PP1–PP11) (grey sweep data contributed by `jw-dickson`, PR #40).
+- Desktop grey-out Activate guard: Disables the `Activate` button with an explanatory tooltip when the blocker setting is view-only outside Expert mode instead of showing an error only after clicking.
+
+### The mapping kit
+
+- Closed-loop list/submenu/carousel stepping and error classification: Adds bounded single-retry recovery (`step_option` in `proving/nav.py`) across `find_row`, `move_to`, `enter_pp`, `to_option`, `set_table_cell`, `table_walk.walk_options`, and `greyrow_run.look_options` so a dropped first `Down` press on short option lists or carousels does not silently truncate walks or trigger premature wrap/missing errors, and distinguishes navigation failures (`blocker_nav_failed`) from camera refusals (`blocker_option_refused`) in `greyrow_run`.
+- Grey-sweep matching and rule filtering: Folds Unicode horizontal ellipsis (`…`) alongside ASCII dots in `camkit.match`, excludes `under_option` sub-parameters and `copy_of` mirrors from `greyrow_run.draft_rules_from_sweep`, keeps unverified targets/blockers in `unverified_candidates`, and separates `undecoded_blockers` from `unmatched_targets`.
+- Definition layering and grey-rule validation: Adds `grey_rules.reference_problems` validation (enforced in `check_public.py` and `layer_definition.py`) and extends `layer_definition.py` (with `--refresh-hand-fixes`) to apply `RECORD_FIXES` grey rules only when both target and blocker settings are camera-proved.
+
 ## 0.5.3 (2026-12-11)
 
 Added an in-app Sony Camera Remote SDK setup wizard for standalone installs, replaced the welcome page's long inline

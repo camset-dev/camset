@@ -14,8 +14,8 @@ from camkit.vlm import PROMPTS
 from runner import INFO_OK_SLACK, read_json, changes_of, write_json
 
 from . import base
-from .base import RUN_ROOT, Failed, RestoreAfter, job_meta
-from .nav import after_download, move_to, to_row
+from .base import RUN_ROOT, Failed, NavFailed, RestoreAfter, job_meta
+from .nav import after_download, move_to, step_option, to_row
 from .options import function_name, option_index, same_functions
 from .putback import put_back_leftovers, say_put_back
 from .sampling import (plan_picker_sample, stratified_sample_indices,
@@ -545,7 +545,7 @@ def to_option(cam, labels, cur: int, k: int, kind: str, job, name: str) -> list:
             raise Failed(f"{name}: no cursor on the list ({cam.frame.path.name})")
         key = "down" if rows[0] > at else "up"
         for _ in range(abs(rows[0] - at)):
-            cam.press(key)
+            step_option(cam, key, expected_kinds=(kind,), retries=1)
             if cam.read().kind != kind:
                 raise Failed(f"{key} in the {kind} left it ({cam.read().kind})")
     else:
@@ -929,9 +929,15 @@ def set_table_cell(
                 cam.press("menu")
             if cam.read().kind == "table":
                 cam.press("menu")
-            raise Failed(f"{' > '.join(cell_path)}: {option!r} not in cell list ({seen_keys})")
+            raise NavFailed(f"{' > '.join(cell_path)}: {option!r} not in cell list ({seen_keys})")
         seen_keys.append(cur_key)
-        cam.press("down")
+        step_option(
+            cam,
+            "down",
+            expected_kinds=("list",),
+            retries=1,
+            label_fn=lambda c: match.norm(match.clean(bar_text(c) or row_text(c))) or option_key(bar_text(c) or row_text(c)),
+        )
         if cam.read().kind != "list":
             opened = cam.read().kind
             if opened == "notice":
@@ -944,13 +950,13 @@ def set_table_cell(
                 cam.press("menu")
             if cam.read().kind == "table":
                 cam.press("menu")
-            raise Failed(f"{' > '.join(cell_path)}: Down left the list ({opened})")
+            raise NavFailed(f"{' > '.join(cell_path)}: Down left the list ({opened})")
     else:
         if cam.read().kind == "list":
             cam.press("menu")
         if cam.read().kind == "table":
             cam.press("menu")
-        raise Failed(f"{' > '.join(cell_path)}: {option!r} not found in 40 list steps ({seen_keys})")
+        raise NavFailed(f"{' > '.join(cell_path)}: {option!r} not found in 40 list steps ({seen_keys})")
 
     if cam.read().kind == "notice":
         note = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))

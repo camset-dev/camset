@@ -24,6 +24,10 @@ class Failed(Exception):
     pass
 
 
+class NavFailed(Failed):
+    """Cursor navigation failed (option/row not found or list step stalled), distinct from camera grey/notice refusal."""
+
+
 class Blocked(Failed):
     """The camera would not open the row: "not available as follows <setting> <value>". A skip, not
     a failure: nothing changed, the run goes on to the next row."""

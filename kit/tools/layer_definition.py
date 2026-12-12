@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import ROOT, definitions, standards  # noqa: E402
+from camkit import ROOT, definitions, grey_rules, standards  # noqa: E402
 from writer import fromdata, hand_tables, labels  # noqa: E402
 
 DEFINITION_SCHEMA = ROOT / "schemas" / "definition.schema.json"
@@ -130,6 +130,81 @@ def _apply_hand_label_fixes(setting: dict, label_fixes: dict, value_fixes: dict)
             pair[1] = new_lab
             fixed_codes.add(code)
     return fixed_codes
+
+
+_GREY_FIX_FIELDS = ("inactive_when", "inactive_if", "inactive_rules", "grey_in", "option_inactive")
+
+
+def _extract_clause_rules(field: str, val) -> list[dict]:
+    if field in ("inactive_when", "inactive_if"):
+        return [val] if isinstance(val, dict) else []
+    if field in ("inactive_rules", "option_inactive") and isinstance(val, list):
+        return [
+            r
+            for c in val
+            if isinstance(c, dict)
+            for r in (c.get("all") or ())
+            if isinstance(r, dict)
+        ]
+    return []
+
+
+def _apply_hand_grey_fixes(settings: list[dict], record_fixes: dict, stats: dict) -> None:
+    """Apply `RECORD_FIXES` grey rules only when both target setting and all referenced blockers are camera-proved."""
+    if not record_fixes:
+        return
+    by_slot: dict[tuple[int, int | None], list[dict]] = {}
+    for s in settings:
+        slot = grey_rules._slot_from_setting(s)
+        if slot is not None:
+            by_slot.setdefault(slot, []).append(s)
+
+    for s in settings:
+        key = s.get("key")
+        fix = record_fixes.get(key)
+        if not isinstance(fix, dict):
+            continue
+        grey_keys = [f for f in _GREY_FIX_FIELDS if f in fix]
+        if not grey_keys:
+            continue
+        if not is_camera_proved(s, None):
+            for f in grey_keys:
+                stats["skipped_unverified_grey_rules"].append({
+                    "key": key,
+                    "field": f,
+                    "reason": "target is unverified",
+                })
+            continue
+        for f in grey_keys:
+            val = fix[f]
+            if val is None:
+                if f in s:
+                    s.pop(f, None)
+                    stats["grey_rules_applied"] += 1
+                continue
+            if f != "grey_in":
+                unproved_blocker = None
+                for r in _extract_clause_rules(f, val):
+                    rec = r.get("record")
+                    idx = r.get("index") if grey_rules._is_int(r.get("index")) else None
+                    if not grey_rules._is_int(rec):
+                        unproved_blocker = rec
+                        break
+                    hits = by_slot.get((rec, idx), [])
+                    if not hits or not any(is_camera_proved(b, None) for b in hits):
+                        unproved_blocker = rec
+                        break
+                if unproved_blocker is not None:
+                    stats["skipped_unverified_grey_rules"].append({
+                        "key": key,
+                        "field": f,
+                        "blocker_record": unproved_blocker,
+                        "reason": "blocker missing or unverified",
+                    })
+                    continue
+            if s.get(f) != val:
+                s[f] = copy.deepcopy(val)
+                stats["grey_rules_applied"] += 1
 
 
 def _apply_hand_record_fixes(setting: dict, record_fixes: dict) -> int:
@@ -300,6 +375,8 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
         "skipped_empty_sampled": [],
         "label_fixes_applied": 0,
         "label_diffs": [],
+        "grey_rules_applied": 0,
+        "skipped_unverified_grey_rules": [],
         "total": 0,
         "camera_proved": 0,
         "unverified": 0,
@@ -379,6 +456,8 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
         merged["tabs"] = merged_tabs
     merged["settings"] = merged_settings
     merged = _with_provenance(merged, base_pub.get("provenance"), final_tier)
+    if apply_hand_fixes and record_fixes:
+        _apply_hand_grey_fixes(merged["settings"], record_fixes, stats)
 
     camera_key = definitions.key(merged)
     if definitions.camera_file(camera_key).exists():
@@ -388,6 +467,9 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
     leaks = definitions.evidence_in_public(pub)
     if leaks:
         raise ValueError(f"Merged definition is not lean for public export: {leaks[0]}")
+    grey_errs = grey_rules.problems(pub) + grey_rules.reference_problems(pub)
+    if grey_errs:
+        raise ValueError(f"Merged definition has invalid grey rule(s): {grey_errs[0]}")
     standards.validate_draft202012(pub, DEFINITION_SCHEMA, f"{camera_key}.json")
 
     stats["total"] = len(pub.get("settings") or ())
@@ -402,14 +484,22 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", type=Path, required=True, help="Existing base public definition (.json)")
-    ap.add_argument("--overlay", type=Path, required=True, help="Second mapper's definition (.json)")
+    ap.add_argument("--overlay", type=Path, default=None, help="Second mapper's definition (.json)")
+    ap.add_argument(
+        "--refresh-hand-fixes",
+        action="store_true",
+        help="Re-apply public hand_tables fixes onto --base without a separate --overlay file",
+    )
     ap.add_argument("--out", type=Path, help="Output definition path (defaults to --base when --write is set)")
     ap.add_argument("--write", action="store_true", help="Write the merged public definition to --out")
     ap.add_argument("--json", action="store_true", help="Print machine-readable merge summary as JSON")
     args = ap.parse_args(argv)
 
+    if args.overlay is None and not args.refresh_hand_fixes:
+        ap.error("pass --overlay PATH or --refresh-hand-fixes")
+
     base_doc = json.loads(args.base.read_text(encoding="utf-8"))
-    ov_doc = json.loads(args.overlay.read_text(encoding="utf-8"))
+    ov_doc = json.loads(args.overlay.read_text(encoding="utf-8")) if args.overlay else base_doc
     pub, stats = layer(base_doc, ov_doc)
 
     if args.write:
@@ -428,7 +518,9 @@ def main(argv: list[str] | None = None) -> int:
             f"merged={stats['merged']} (+{stats['added_values']} values), "
             f"added={stats['added']}, kept_base={stats['kept_base']}, "
             f"skipped_empty_sampled={len(stats['skipped_empty_sampled'])}, "
-            f"label_fixes={stats['label_fixes_applied']}, label_diffs={len(stats['label_diffs'])}"
+            f"label_fixes={stats['label_fixes_applied']}, grey_rules={stats['grey_rules_applied']}, "
+            f"skipped_unverified_grey_rules={len(stats['skipped_unverified_grey_rules'])}, "
+            f"label_diffs={len(stats['label_diffs'])}"
         )
         skipped = stats["skipped_empty_sampled"]
         if skipped:

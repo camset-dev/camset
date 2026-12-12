@@ -365,6 +365,38 @@ def test_option_inactive_and_compound_look_problems():
     assert any("option 2" in m for m in grey_rules.look_problems(opt_fix, opt_looks[:-1]))
 
 
+def test_reference_problems_validates_blocker_existence_and_unlock():
+    good = {
+        "settings": [
+            {"key": "global:0x0053", "area": "global", "id": 0x0053, "name": "Picture Profile",
+             "values": [[0, "Off"], [1, "PP1"]]},
+            {"key": "global:0x036a", "area": "global", "id": 0x036a, "name": "Creative Look",
+             "inactive_when": {"record": 0x0053, "name": "Picture Profile", "values": [], "except": [0], "unlock": 0, "unlock_label": "Off"}},
+        ],
+    }
+    assert grey_rules.reference_problems(good) == []
+
+    bad = {
+        "settings": [
+            {"key": "global:0x0053", "area": "global", "id": 0x0053, "name": "Picture Profile",
+             "values": [[0, "Off"], [1, "PP1"]]},
+            {"key": "global:0x0100", "area": "global", "id": 0x0100, "name": "Missing",
+             "inactive_when": {"record": 0x9999, "name": "Ghost", "values": [1], "unlock": 0, "unlock_label": "Off"}},
+            {"key": "global:0x0101", "area": "global", "id": 0x0101, "name": "SelfTrig",
+             "inactive_when": {"record": 0x0053, "name": "Picture Profile", "values": [0, 1], "unlock": 0, "unlock_label": "Off"}},
+            {"key": "global:0x0102", "area": "global", "id": 0x0102, "name": "SelfExcept",
+             "inactive_when": {"record": 0x0053, "name": "Picture Profile", "values": [], "except": [1], "unlock": 0, "unlock_label": "Off"}},
+            {"key": "global:0x0103", "area": "global", "id": 0x0103, "name": "BadUnlock",
+             "inactive_when": {"record": 0x0053, "name": "Picture Profile", "values": [1], "unlock": 9, "unlock_label": "Weird"}},
+        ],
+    }
+    msgs = "\n".join(grey_rules.reference_problems(bad))
+    assert "missing blocker record 0x9999" in msgs
+    assert "global:0x0101: inactive_when's unlock value 0 triggers its own grey rule" in msgs
+    assert "global:0x0102: inactive_when's unlock value 0 triggers its own grey rule" in msgs
+    assert "global:0x0103: inactive_when's unlock value 9 is not among blocker 0x0053's values" in msgs
+
+
 def test_schemas_accept_index_inactive_rules_option_inactive_and_blockers():
     import jsonschema
     from camkit import definitions

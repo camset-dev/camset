@@ -187,6 +187,89 @@ def grey_in_problems(grey, where: str, names: list = (), served: list = None) ->
     return out
 
 
+def _slot_from_setting(s: dict) -> tuple[int, int | None] | None:
+    """Return `(record_id, index)` for a global setting dict, or None for non-global/unparseable entries."""
+    key = str(s.get("key") or "")
+    is_global = s.get("area") == "global" or key.startswith("global:")
+    if not is_global:
+        return None
+    rid = s.get("id")
+    if not _is_int(rid):
+        m = re.match(r"^global:0x([0-9a-fA-F]+)(?:\[(\d+)\])?$", key)
+        if not m:
+            return None
+        rid = int(m.group(1), 16)
+        idx = int(m.group(2)) if m.group(2) is not None else None
+        return (rid, idx)
+    idx = s.get("index") if _is_int(s.get("index")) else None
+    if idx is None and "[" in key and key.endswith("]"):
+        part_idx = key.rsplit("[", 1)[1][:-1]
+        if part_idx.isdigit():
+            idx = int(part_idx)
+    return (rid, idx)
+
+
+def iter_rule_clauses(setting: dict):
+    """Yield `(field_label, rule_dict)` for every blocker clause attached to `setting`."""
+    iw = setting.get("inactive_when")
+    if isinstance(iw, dict):
+        yield "inactive_when", iw
+    iif = setting.get("inactive_if")
+    if isinstance(iif, dict):
+        yield "inactive_if", iif
+    for i, clause in enumerate(setting.get("inactive_rules") or ()):
+        if isinstance(clause, dict):
+            for j, sub in enumerate(clause.get("all") or ()):
+                if isinstance(sub, dict):
+                    yield f"inactive_rules[{i}].all[{j}]", sub
+    for i, entry in enumerate(setting.get("option_inactive") or ()):
+        if isinstance(entry, dict):
+            for j, sub in enumerate(entry.get("all") or ()):
+                if isinstance(sub, dict):
+                    yield f"option_inactive[{i}].all[{j}]", sub
+
+
+def reference_problems(doc: dict) -> list[str]:
+    """Validate referential integrity of grey rules in a full definition: existing blocker record/index,
+    non-self-triggering unlock value, and valid unlock code when the blocker defines enumerated values."""
+    by_slot: dict[tuple[int, int | None], list[dict]] = {}
+    for s in doc.get("settings") or ():
+        if isinstance(s, dict):
+            slot = _slot_from_setting(s)
+            if slot is not None:
+                by_slot.setdefault(slot, []).append(s)
+
+    out: list[str] = []
+    for s in doc.get("settings") or ():
+        if not isinstance(s, dict):
+            continue
+        where = s.get("key") or s.get("name") or "a setting"
+        for field, rule in iter_rule_clauses(s):
+            rec = rule.get("record")
+            if not _is_int(rec):
+                continue
+            idx = rule.get("index") if _is_int(rule.get("index")) else None
+            hits = by_slot.get((rec, idx))
+            if not hits:
+                slot_s = f"0x{rec:04x}[{idx}]" if idx is not None else f"0x{rec:04x}"
+                out.append(f"{where}: {field} references missing blocker record {slot_s}")
+                continue
+            unlock = rule.get("unlock")
+            if _is_int(unlock) and holds(rule, unlock):
+                out.append(f"{where}: {field}'s unlock value {unlock} triggers its own grey rule")
+                continue
+            known = {
+                v
+                for h in hits
+                for v, _ in (h.get("values") or ())
+                if isinstance(v, int) and not isinstance(v, bool)
+            }
+            if known and not any("range" in h for h in hits) and _is_int(unlock) and unlock not in known:
+                slot_s = f"0x{rec:04x}[{idx}]" if idx is not None else f"0x{rec:04x}"
+                out.append(f"{where}: {field}'s unlock value {unlock} is not among blocker {slot_s}'s values")
+    return out
+
+
 def problems(doc: dict) -> list:
     """Each place a definition's grey_in, inactive_if or inactive_when is not as this module says, one line each,
     naming the setting and the field, never a value but the camera's mode names: grey_in and inactive_if as
