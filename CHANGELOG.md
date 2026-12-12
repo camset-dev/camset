@@ -8,7 +8,7 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 ### The editor
 
 - Sony a7R V (ILCE-7RM5, firmware 4.00) grey-out rules: Adds camera-proved `inactive_when` grey-out rules for `Long Exposure NR` (under `Shutter Type` = `Electronic Shutter`), `Creative Look`, and `D-Range Optimizer` (under `Picture Profile` PP1–PP11) (grey sweep data contributed by `jw-dickson`, PR #40).
-- Desktop grey-out Activate guard: Disables the `Activate` button with an explanatory tooltip when the blocker setting is view-only outside Expert mode instead of showing an error only after clicking.
+- Grey-out Activate guard: Disables the `Activate` button with an explanatory tooltip in both the desktop Detail panel and the Web UI when the blocker setting is view-only outside Expert mode instead of showing an error only after clicking.
 
 ### The mapping kit
 

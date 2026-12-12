@@ -827,18 +827,23 @@ impl App {
                 row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
             }
         }
-        if let Some((r, _sec, slot, bv)) = self.inactive_when_holds(s, target) {
+        if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, target) {
+            let can_unlock = editable && !r.unlock_label.is_empty();
+            let unlock_why = if can_unlock { self.slot_locked_why(sec, slot) } else { None };
             row["inactive"] = json!({
                 "text": format!("Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
                     r.name, Self::describe_slot(&self.schema, slot, bv), r.name),
-                "unlock": if editable && !r.unlock_label.is_empty() { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
+                "unlock": if can_unlock { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
+                "unlock_why": unlock_why,
                 "menu": now,
             });
         } else {
             let lines: Vec<_> = self.grey_lines(s, target, now).into_iter().filter(|l| l.is_rule).collect();
             let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
-                let unlock = l.activate.as_ref().filter(|_| editable).map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
-                let mut obj = json!({ "text": l.text, "unlock": unlock, "muted": l.muted, "cable": l.cable, "menu": now });
+                let act = l.activate.as_ref().filter(|_| editable);
+                let unlock = act.map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
+                let unlock_why = act.and_then(|(sec, slot, _, _, _)| self.slot_locked_why(*sec, *slot));
+                let mut obj = json!({ "text": l.text, "unlock": unlock, "unlock_why": unlock_why, "muted": l.muted, "cable": l.cable, "menu": now });
                 if clause > 0 {
                     obj["clause"] = json!(clause);
                 }

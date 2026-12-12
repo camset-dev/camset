@@ -2138,6 +2138,45 @@ fn set_refreshes_compound_and_option_inactive_dependents() {
     crate::test_support::done(&dir, &user);
 }
 
+#[test]
+fn web_activate_disabled_when_blocker_is_unverified_outside_expert_mode() {
+    let (mut app, dir, user) = crate::test_support::sample_app("web_activate_locked", Some(crate::test_support::grey_stub));
+    let set_val = |app: &mut App, id: u16, v: i64| {
+        app.doc.as_mut().unwrap().edited.sections[0].get_mut(id).unwrap().put(None, v).unwrap();
+    };
+    set_val(&mut app, 0x13bf, 0);
+    set_val(&mut app, 0x0248, 2); // S&Q Frame Rate = 120fps (greys Zoom Range in S&Q)
+    let fallback_proved = app.schema.settings.iter().find_map(|s| s.proved.clone());
+    for s in app.schema.settings.iter_mut().filter(|s| s.slot() == (0x0248, None)) {
+        if s.proved.is_none() {
+            s.proved = fallback_proved.clone();
+        }
+        if let Some(p) = &mut s.proved {
+            p.evidence_tier = Some("unverified".into());
+        }
+    }
+    app.schema_gen += 1;
+
+    let find_zoom = |app: &mut App| {
+        let tab: Value = serde_json::from_slice(&answer(app, "tab", json!({ "target": 0, "tab": "Shooting", "menu": "S&Q" })).body).unwrap();
+        tab["groups"].as_array().unwrap().iter()
+            .flat_map(|g| g["rows"].as_array().unwrap().iter())
+            .find(|r| r["key"] == "global:0x02ff").cloned().expect("Zoom Range row")
+    };
+
+    let row = find_zoom(&mut app);
+    assert!(row["inactive"]["unlock"].as_str().is_some());
+    assert!(row["inactive"]["unlock_why"].as_str().is_some_and(|w| w.starts_with("View only")), "got {row}");
+    assert_eq!(answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "S&Q" })).status, 409);
+
+    app.prefs.expert = true;
+    let row_exp = find_zoom(&mut app);
+    assert!(row_exp["inactive"]["unlock"].as_str().is_some());
+    assert!(row_exp["inactive"]["unlock_why"].is_null(), "expert mode unlocks blocker: {row_exp}");
+    assert_eq!(answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "S&Q" })).status, 200);
+    crate::test_support::done(&dir, &user);
+}
+
 /// The page's status line names no folder of this computer and no address, whatever the window's says.
 #[test]
 fn the_page_status_names_no_folder_or_address() {

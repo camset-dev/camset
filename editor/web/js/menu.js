@@ -1483,7 +1483,7 @@ function drawRow(r) {
   }
   for (const inact of [r.inactive, ...(r.inactive_extra || [])].filter(Boolean)) {
     under.push(el("div", { class: "weak" }, inact.text, " ",
-      inact.unlock ? el("button", { class: "small", onclick: () => act("activate", {
+      inact.unlock ? el("button", { class: "small", disabled: !!inact.unlock_why, title: inact.unlock_why || undefined, onclick: () => act("activate", {
         target: rowTarget(r), key: r.key, ...(inact.menu ? { menu: inact.menu } : {}),
         ...(typeof inact.clause === "number" && inact.clause > 0 ? { clause: inact.clause } : {}),
       }) }, inact.unlock) : null,
